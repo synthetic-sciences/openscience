@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
 - Trashing an artifact that is already in the trash no longer restarts its 30-day deletion countdown.
 - Apply the same install-time security review to a skill's reference files as to its scripts and instructions, so unsafe commands or injected instructions hidden in a `references/` file are no longer installed unnoticed.
 - `openscience stats --models` now renders its table with plain text only: redirected output no longer contains a terminal cursor-control character, and a zero limit no longer leaves an empty table behind.
