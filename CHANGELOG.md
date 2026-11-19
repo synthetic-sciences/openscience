@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Apply the same install-time security review to a skill's reference files as to its scripts and instructions, so unsafe commands or injected instructions hidden in a `references/` file are no longer installed unnoticed.
 - `openscience stats --models` now renders its table with plain text only: redirected output no longer contains a terminal cursor-control character, and a zero limit no longer leaves an empty table behind.
 - Recognize single-quoted XML attributes in arXiv Atom metadata so PDF links and primary categories are not silently lost.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
