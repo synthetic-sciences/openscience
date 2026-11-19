@@ -1,5 +1,3 @@
-import { sep } from "node:path"
-
 export namespace FileIgnore {
   const FOLDERS = new Set([
     "node_modules",
@@ -73,7 +71,8 @@ export namespace FileIgnore {
       if (glob.match(filepath)) return false
     }
 
-    const parts = filepath.split(sep)
+    // Windows accepts both separators. A POSIX filename may contain a literal backslash.
+    const parts = process.platform === "win32" ? filepath.split(/[/\\]/) : filepath.split("/")
     for (let i = 0; i < parts.length; i++) {
       if (FOLDERS.has(parts[i])) return true
     }
