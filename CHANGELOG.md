@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Preserve tabs, newlines and surrounding whitespace in Git-modified, untracked and deleted file paths reported by the file explorer.
 - Refuse and back up malformed object-shaped credential stores (arrays, null and scalars) rather than silently discarding new credentials.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.
 - Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
