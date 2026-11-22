@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Refuse and back up malformed object-shaped credential stores (arrays, null and scalars) rather than silently discarding new credentials.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.
 - Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
 - Retry lazy service initialization when the initializer throws synchronously rather than caching an undefined result as successful.
