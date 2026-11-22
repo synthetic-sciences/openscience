@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
 - Retry lazy service initialization when the initializer throws synchronously rather than caching an undefined result as successful.
 - Fix Windows ZIP-based language server installation for user and archive paths containing apostrophes or bracket characters.
 - Ignore Markdown HTML-commented figure references in manuscript previews and publication reviews so commented-out draft images do not trigger missing-figure errors.
