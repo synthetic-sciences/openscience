@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.
 - Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
 - Retry lazy service initialization when the initializer throws synchronously rather than caching an undefined result as successful.
 - Fix Windows ZIP-based language server installation for user and archive paths containing apostrophes or bracket characters.
