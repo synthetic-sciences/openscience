@@ -3,6 +3,7 @@
 // https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/utils/editCorrector.ts
 // https://github.com/cline/cline/blob/main/evals/diff-edits/diff-apply/diff-06-26-25.ts
 
+import { NotebookSeen } from "@/science/notebook/seen"
 import { NotebookSaves } from "@/science/notebook/saves"
 import z from "zod"
 import * as path from "path"
@@ -89,6 +90,7 @@ export const EditTool = Tool.define("edit", {
           event: existed ? "change" : "add",
         })
         FileTime.read(ctx.sessionID, filePath)
+        await NotebookSeen.observe(ctx.sessionID, filePath, contentNew).catch(() => {})
         return
       }
 
@@ -128,6 +130,7 @@ export const EditTool = Tool.define("edit", {
         createTwoFilesPatch(filePath, filePath, normalizeLineEndings(contentOld), normalizeLineEndings(contentNew)),
       )
       FileTime.read(ctx.sessionID, filePath)
+      await NotebookSeen.observe(ctx.sessionID, filePath, contentNew).catch(() => {})
     })
 
     const filediff: Snapshot.FileDiff = {

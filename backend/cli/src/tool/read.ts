@@ -1,4 +1,5 @@
 import z from "zod"
+import { NotebookSeen } from "@/science/notebook/seen"
 import * as fs from "fs"
 import * as path from "path"
 import { Tool } from "./tool"
@@ -329,6 +330,7 @@ export const ReadTool = Tool.define("read", {
     // just warms the lsp client
     if (!ctx.extra?.["skipLSP"]) LSP.touchFile(filepath, false)
     FileTime.read(ctx.sessionID, filepath)
+    await NotebookSeen.observe(ctx.sessionID, filepath).catch(() => {})
 
     if (instructions.length > 0) {
       output += `\n\n<system-reminder>\n${instructions.map((i) => i.content).join("\n\n")}\n</system-reminder>`

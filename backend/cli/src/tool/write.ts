@@ -1,4 +1,5 @@
 import z from "zod"
+import { NotebookSeen } from "@/science/notebook/seen"
 import { NotebookSaves } from "@/science/notebook/saves"
 import * as path from "path"
 import { Tool } from "./tool"
@@ -70,6 +71,7 @@ export const WriteTool = Tool.define("write", {
       event: exists ? "change" : "add",
     })
     FileTime.read(ctx.sessionID, filepath)
+    await NotebookSeen.observe(ctx.sessionID, filepath, params.content).catch(() => {})
 
     let output = "Wrote file successfully."
     await LSP.touchFile(filepath, true)

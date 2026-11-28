@@ -1,4 +1,5 @@
 import z from "zod"
+import { NotebookSeen } from "@/science/notebook/seen"
 import { NotebookSaves } from "@/science/notebook/saves"
 import { PayloadIntegrity } from "./payload-integrity"
 import * as path from "path"
@@ -752,6 +753,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         const snapshot = await SafeFileIO.read(change.movePath ?? change.filePath)
         return { ...snapshot, content: snapshot.bytes.toString("utf8") }
       })
+      await NotebookSeen.observe(ctx.sessionID, change.movePath ?? change.filePath, saved.content).catch(() => {})
       const changes = diffLines(change.oldContent, saved.content)
       savedFiles.push({
         ...files[index],
