@@ -10,6 +10,8 @@ import { KernelRuntime } from "../../src/science/kernel/registry"
 import { KernelMetrics } from "../../src/science/kernel/metrics"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { SessionFilesystem } from "../../src/session/filesystem"
+import { ExecutionHistory } from "../../src/science/execution/history"
+import { codeHash } from "../../src/science/notebook/cells"
 import fs from "node:fs/promises"
 import path from "node:path"
 
@@ -286,6 +288,60 @@ describe("/notebook routes", () => {
         expect(project.kernels).toEqual([])
         expect(scoped.kernels).toEqual([])
         expect(KernelRuntime.list()).toEqual([])
+      },
+    })
+  })
+
+  test("a person's run records who ran it and which cell; a bare run is unattributed", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await trustProject()
+        const kernels = KernelRoutes()
+        const notebook = NotebookRoutes()
+        const session = await Session.create({})
+        const post = (app: ReturnType<typeof KernelRoutes>, body: Record<string, unknown>) =>
+          app.request("/execute", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionID: session.id, language: "python", ...body }),
+          })
+        try {
+          expect(
+            (
+              await post(kernels, {
+                code: "6 * 7",
+                actor: "person",
+                file: "a.ipynb",
+                unitID: "abc",
+                unitPosition: 3,
+                source: "a.ipynb#cell-3",
+              })
+            ).status,
+          ).toBe(200)
+          expect((await post(kernels, { code: "y = 1", file: "a.ipynb", unitPosition: 2 })).status).toBe(200)
+          expect((await post(kernels, { code: "z = 1", actor: "agent" })).status).toBe(400)
+          expect(
+            (await post(notebook, { id: "n.ipynb", code: "w = 1", actor: "person", file: "n.ipynb" })).status,
+          ).toBe(200)
+
+          const scope = { projectID: Instance.project.id, directory: Instance.directory }
+          const runs = await ExecutionHistory.list(scope, session.id)
+          expect(runs).toHaveLength(3)
+          expect(runs[0]).toMatchObject({
+            actor: "person",
+            notebook: "a.ipynb",
+            cellKey: "id:abc",
+            cellPosition: 3,
+            codeHash: codeHash("6 * 7"),
+          })
+          expect(runs[0].summaryLine).toContain("42")
+          expect(runs[1]).toMatchObject({ actor: "unattributed", cellKey: "pos:2", codeHash: codeHash("y = 1") })
+          expect(runs[2]).toMatchObject({ actor: "person", notebook: "n.ipynb" })
+        } finally {
+          await KernelRuntime.releaseSession(session.id)
+        }
       },
     })
   })

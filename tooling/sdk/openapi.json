@@ -47946,6 +47946,23 @@
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
                   },
+                  "actor": {
+                    "type": "string",
+                    "const": "person"
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "unitID": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "unitPosition": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "source": {
                     "type": "string",
                     "minLength": 1,
@@ -53373,6 +53390,23 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 1024
+                  },
+                  "actor": {
+                    "type": "string",
+                    "const": "person"
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "unitID": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "unitPosition": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "code": {
                     "type": "string",
@@ -62062,10 +62096,56 @@
             "properties": {
               "file": {
                 "type": "string"
+              },
+              "actor": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "agent"
+                ]
+              },
+              "sessionID": {
+                "type": "string"
               }
             },
             "required": [
               "file"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ]
+      },
+      "Event.notebook.saved": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "notebook.saved"
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "agent",
+                  "outside"
+                ]
+              },
+              "sessionID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "file",
+              "actor"
             ]
           }
         },
@@ -65168,6 +65248,9 @@
           },
           {
             "$ref": "#/components/schemas/Event.file.edited"
+          },
+          {
+            "$ref": "#/components/schemas/Event.notebook.saved"
           },
           {
             "$ref": "#/components/schemas/Event.todo.updated"

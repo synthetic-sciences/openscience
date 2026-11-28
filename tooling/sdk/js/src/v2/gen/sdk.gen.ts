@@ -8064,6 +8064,10 @@ export class Kernels extends HeyApiClient {
       sessionID: string
       language: "python" | "r"
       environment?: string
+      actor?: "person"
+      file?: string
+      unitID?: string
+      unitPosition?: number
       source?: string
       code: string
       timeout?: number
@@ -8079,6 +8083,10 @@ export class Kernels extends HeyApiClient {
             { in: "body", key: "sessionID" },
             { in: "body", key: "language" },
             { in: "body", key: "environment" },
+            { in: "body", key: "actor" },
+            { in: "body", key: "file" },
+            { in: "body", key: "unitID" },
+            { in: "body", key: "unitPosition" },
             { in: "body", key: "source" },
             { in: "body", key: "code" },
             { in: "body", key: "timeout" },
@@ -8511,6 +8519,10 @@ export class Notebook extends HeyApiClient {
       language: "python" | "r"
       environment?: string
       id: string
+      actor?: "person"
+      file?: string
+      unitID?: string
+      unitPosition?: number
       code: string
       timeout?: number
     },
@@ -8526,6 +8538,10 @@ export class Notebook extends HeyApiClient {
             { in: "body", key: "language" },
             { in: "body", key: "environment" },
             { in: "body", key: "id" },
+            { in: "body", key: "actor" },
+            { in: "body", key: "file" },
+            { in: "body", key: "unitID" },
+            { in: "body", key: "unitPosition" },
             { in: "body", key: "code" },
             { in: "body", key: "timeout" },
           ],

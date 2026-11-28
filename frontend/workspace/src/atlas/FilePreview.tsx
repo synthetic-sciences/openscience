@@ -1028,7 +1028,7 @@ export function FileView(props: {
                       onOpenFile={openFile}
                       run={
                         activeSessionID() && writable() !== false
-                          ? async (cell, index) => {
+                          ? async (cell, index, position) => {
                               const response = await sdk.request("/kernels/execute", {
                                 method: "POST",
                                 headers: { "Content-Type": "application/json" },
@@ -1037,6 +1037,10 @@ export function FileView(props: {
                                   language: cell.language,
                                   code: cell.source,
                                   source: `${requestPath()}#cell-${index + 1}`,
+                                  actor: "person",
+                                  file: requestPath(),
+                                  ...(cell.id ? { unitID: cell.id } : {}),
+                                  unitPosition: position,
                                   timeout: 60000,
                                 }),
                                 signal: AbortSignal.timeout(65000),

@@ -981,6 +981,17 @@ export type EventFileEdited = {
   type: "file.edited"
   properties: {
     file: string
+    actor?: "person" | "agent"
+    sessionID?: string
+  }
+}
+
+export type EventNotebookSaved = {
+  type: "notebook.saved"
+  properties: {
+    file: string
+    actor: "person" | "agent" | "outside"
+    sessionID?: string
   }
 }
 
@@ -1884,6 +1895,7 @@ export type Event =
   | EventQuestionRejected
   | EventSessionCompacted
   | EventFileEdited
+  | EventNotebookSaved
   | EventTodoUpdated
   | EventExperimentRunUpdated
   | EventExperimentRunPoints
@@ -18075,6 +18087,10 @@ export type KernelsExecuteData = {
     sessionID: string
     language: "python" | "r"
     environment?: string
+    actor?: "person"
+    file?: string
+    unitID?: string
+    unitPosition?: number
     source?: string
     code: string
     timeout?: number
@@ -19255,6 +19271,10 @@ export type NotebookExecuteData = {
     language: "python" | "r"
     environment?: string
     id: string
+    actor?: "person"
+    file?: string
+    unitID?: string
+    unitPosition?: number
     code: string
     timeout?: number
   }

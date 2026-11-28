@@ -92,7 +92,19 @@ export interface ExecuteOptions {
   /** Whether to capture rich (MIME) display outputs. Default true. */
   rich?: boolean
   /** Message, tool call, and human-facing cell identity used for lineage/UI. */
-  origin?: { messageID?: string; callID?: string; title?: string; source?: string }
+  origin?: {
+    messageID?: string
+    callID?: string
+    title?: string
+    source?: string
+    /** Who asked for the run. Never inferred from a missing message id. */
+    actor?: "person" | "agent" | "unattributed"
+    /** Notebook path the run belongs to, when it was run from a notebook. */
+    notebook?: string
+    /** `id:<nbformat id>` or `pos:<code-cell ordinal>`. */
+    cellKey?: string
+    cellPosition?: number
+  }
   /** Internal lifecycle hook fired when a queued cell actually starts. */
   onStart?: () => void | Promise<void>
 }

@@ -1,4 +1,6 @@
 import { Instance } from "@/project/instance"
+import { codeHash } from "../notebook/cells"
+import { summarizeRun } from "../notebook/summary"
 import { Provenance } from "@/science/provenance/store"
 import { ProvenanceEnvelope } from "@/science/provenance/envelope"
 import { ExecutionAuthority } from "@/project/execution"
@@ -655,6 +657,9 @@ async function provenance(
         projectID: identity.projectID,
         ...(origin?.messageID !== undefined ? { messageID: origin.messageID } : {}),
         ...(origin?.callID !== undefined ? { callID: origin.callID } : {}),
+        ...(origin?.actor !== undefined ? { actor: origin.actor } : {}),
+        ...(origin?.notebook !== undefined ? { notebook: origin.notebook } : {}),
+        ...(origin?.cellKey !== undefined ? { cellKey: origin.cellKey } : {}),
         kernelID: value.key,
         kernelName: identity.name,
         kernelEnvironment: identity.environmentName ?? value.environment?.interpreter.name ?? identity.language,
@@ -970,6 +975,11 @@ export namespace KernelRuntime {
       code,
       messageID: options?.origin?.messageID,
       callID: options?.origin?.callID,
+      actor: options?.origin?.actor,
+      notebook: options?.origin?.notebook,
+      cellKey: options?.origin?.cellKey,
+      cellPosition: options?.origin?.cellPosition,
+      codeHash: codeHash(code),
     })
     running.sequence = running.journal.sequence
     let value: Entry
@@ -1082,6 +1092,9 @@ export namespace KernelRuntime {
             outputCount: complete.outputs.length,
             resources,
             files,
+            // errorLines (key error lines for the change note) have no journal
+            // field yet; only the one-line summary is stored.
+            summaryLine: summarizeRun(complete).line,
           })
           const node = await saveOptionalProvenance(() =>
             provenance(

@@ -860,7 +860,7 @@ async function executePython(params: PythonInput, ctx: Tool.Context, compatibili
       {
         timeout: params.timeout,
         signal: ctx.abort,
-        origin: { messageID: ctx.messageID, callID: ctx.callID, title, source: params.source },
+        origin: { messageID: ctx.messageID, callID: ctx.callID, title, source: params.source, actor: "agent" },
       },
       runtime,
     )
