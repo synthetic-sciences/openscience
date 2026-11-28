@@ -136,34 +136,59 @@ function lcs(before: CodeCell[], after: CodeCell[], bi: number[], ai: number[]):
   return out
 }
 
-/** Character-bigram Dice similarity of two sources (unigrams when either is shorter than 2 chars). */
-function similarity(a: string, b: string): number {
-  const norm = (text: string) => text.replace(/\s+/g, " ").trim()
-  const n = Math.min(norm(a).length, norm(b).length) < 2 ? 1 : 2
-  const grams = (text: string) => {
-    const t = norm(text)
-    const out = new Map<string, number>()
-    for (let i = 0; i + n <= t.length; i++) out.set(t.slice(i, i + n), (out.get(t.slice(i, i + n)) ?? 0) + 1)
-    return out
-  }
-  const x = grams(a)
-  const y = grams(b)
+type Grams = { counts: Map<string, number>; total: number }
+/** A source prepared for similarity once per cell: whitespace collapsed, bigrams counted, unigrams on demand. */
+type Prepared = { text: string; two: Grams; one?: Grams }
+
+function count(text: string, n: number): Grams {
+  const counts = new Map<string, number>()
   let total = 0
+  for (let i = 0; i + n <= text.length; i++) {
+    const gram = text.slice(i, i + n)
+    counts.set(gram, (counts.get(gram) ?? 0) + 1)
+    total++
+  }
+  return { counts, total }
+}
+
+function prepare(source: string): Prepared {
+  const text = source.replace(/\s+/g, " ").trim()
+  return { text, two: count(text, 2) }
+}
+
+/** Character-bigram Dice similarity of two sources (unigrams when either is shorter than 2 chars). */
+function similarity(a: Prepared, b: Prepared): number {
+  const short = Math.min(a.text.length, b.text.length) < 2
+  const x = short ? (a.one ??= count(a.text, 1)) : a.two
+  const y = short ? (b.one ??= count(b.text, 1)) : b.two
+  const total = x.total + y.total
+  if (!total) return 0
+  const [small, large] = x.counts.size <= y.counts.size ? [x, y] : [y, x]
   let overlap = 0
-  for (const v of x.values()) total += v
-  for (const v of y.values()) total += v
-  for (const [k, v] of x) overlap += Math.min(v, y.get(k) ?? 0)
-  return total ? (2 * overlap) / total : 0
+  for (const [k, v] of small.counts) overlap += Math.min(v, large.counts.get(k) ?? 0)
+  return (2 * overlap) / total
 }
 
 /** Pairs below this similarity are reported as delete + insert rather than an edit. */
 const EDIT_THRESHOLD = 0.4
 
+/** Above this many candidate pairs in one gap, cells pair by position instead of by best total similarity. */
+const MAX_GAP_PAIRS = 2500
+
 /** Order-preserving pairing inside a gap maximising total similarity; pairs under the threshold are dropped. */
 function pairGap(before: CodeCell[], after: CodeCell[], bs: number[], as: number[]): Array<[number, number]> {
   const n = bs.length
   const m = as.length
-  const score = bs.map((b) => as.map((a) => similarity(before[b].source, after[a].source)))
+  if (!n || !m) return []
+  const gb = bs.map((b) => prepare(before[b].source))
+  const ga = as.map((a) => prepare(after[a].source))
+  if (n * m > MAX_GAP_PAIRS) {
+    // A large rewrite: pair in order, position by position, and keep the similar pairs.
+    const out: Array<[number, number]> = []
+    for (let k = 0; k < Math.min(n, m); k++) if (similarity(gb[k], ga[k]) >= EDIT_THRESHOLD) out.push([as[k], bs[k]])
+    return out
+  }
+  const score = gb.map((b) => ga.map((a) => similarity(b, a)))
   const table = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0))
   for (let i = n - 1; i >= 0; i--)
     for (let j = m - 1; j >= 0; j--) {

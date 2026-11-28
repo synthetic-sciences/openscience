@@ -147,3 +147,18 @@ test("align: wholesale replacement with equal counts stays unpaired", () => {
   expect(pairs.filter((p) => p.before && p.after).length).toBe(1)
   expect(pairs.length).toBe(3)
 })
+
+test("a 300-cell rewrite where every cell changed aligns quickly", () => {
+  const body = (i: number, v: number) =>
+    Array.from({ length: 30 }, (_, l) => `value_${i}_${l} = compute(${v}, ${l}, "column_${l}")`).join("\n")
+  const plain = (v: number) =>
+    nb(Array.from({ length: 300 }, (_, i) => ({ cell_type: "code", source: body(i, v), outputs: [] })))
+  const before = parseCodeCells("a.ipynb", plain(1))
+  const after = parseCodeCells("a.ipynb", plain(2))
+  const start = performance.now()
+  const pairs = alignCells(before, after)
+  expect(performance.now() - start).toBeLessThan(300)
+  // Every cell is accounted for once on each side.
+  expect(pairs.filter((p) => p.before).length).toBe(300)
+  expect(pairs.filter((p) => p.after).length).toBe(300)
+})

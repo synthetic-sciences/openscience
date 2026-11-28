@@ -9,7 +9,7 @@ import { SessionTraceStore } from "../../src/session/trace-store"
 import { Session } from "../../src/session"
 import { codeHash, parseCodeCells } from "../../src/science/notebook/cells"
 import { NotebookSeen } from "../../src/science/notebook/seen"
-import { NotebookTracker } from "../../src/science/notebook/tracker"
+import { NotebookTracker, changedLines } from "../../src/science/notebook/tracker"
 import { NotebookDelivery } from "../../src/science/notebook/deliver"
 import "../../src/tool/notebook"
 import { executionSession, tmpdir } from "../fixture/fixture"
@@ -442,4 +442,19 @@ test("an R Markdown chunk edited and run, then a chunk inserted above it, is rep
       expect(note?.text).not.toContain("edited cell")
     },
   })
+})
+
+test("a diff of a 20,000-line cell returns quickly with a bounded result", () => {
+  const before = Array.from({ length: 20_000 }, (_, i) => `row_${i} = ${i}`).join("\n")
+  const after = Array.from({ length: 20_000 }, (_, i) => `row_${i} = ${i % 7 === 0 ? -i : i}`).join("\n")
+  const start = performance.now()
+  const lines = changedLines(before, after)
+  expect(performance.now() - start).toBeLessThan(500)
+  expect(lines.length).toBeGreaterThan(0)
+  expect(lines.length).toBeLessThanOrEqual(6)
+})
+
+test("a diff trims the shared head and tail and still shows the change", () => {
+  const head = Array.from({ length: 5_000 }, (_, i) => `a${i}`).join("\n")
+  expect(changedLines(`${head}\nx = 1\n${head}`, `${head}\nx = 2\n${head}`)).toEqual(["- x = 1", "+ x = 2"])
 })

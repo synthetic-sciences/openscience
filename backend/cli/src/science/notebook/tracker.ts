@@ -19,10 +19,30 @@ type Draft = Omit<NotebookEvent, "sequence" | "at" | "actor">
 type Run = { hash: string; code?: string; at: number }
 type Version = { cells: CodeCell[]; at: number }
 
+/** Above this many LCS table cells (after trimming the shared head and tail), the diff is summarised instead. */
+const MAX_DIFF_CELLS = 1_000_000
+
 /** Unified-diff style `- old` / `+ new` lines between two sources, at most {@link MAX_CHANGED_LINES}. */
-function changedLines(before: string, after: string) {
-  const a = before.replace(/\r\n/g, "\n").split("\n")
-  const b = after.replace(/\r\n/g, "\n").split("\n")
+export function changedLines(before: string, after: string) {
+  const all = { a: before.replace(/\r\n/g, "\n").split("\n"), b: after.replace(/\r\n/g, "\n").split("\n") }
+  // Only the middle that differs needs a table.
+  let head = 0
+  while (head < all.a.length && head < all.b.length && all.a[head] === all.b[head]) head++
+  let tail = 0
+  while (
+    tail < all.a.length - head &&
+    tail < all.b.length - head &&
+    all.a[all.a.length - 1 - tail] === all.b[all.b.length - 1 - tail]
+  )
+    tail++
+  const a = all.a.slice(head, all.a.length - tail)
+  const b = all.b.slice(head, all.b.length - tail)
+  const visible = (lines: string[]) => lines.filter((line) => line.slice(2).trim())
+  if ((a.length + 1) * (b.length + 1) > MAX_DIFF_CELLS) {
+    // Too large to diff line by line: the first changed lines, then a count.
+    const first = visible([...(a.length ? [`- ${a[0]}`] : []), ...(b.length ? [`+ ${b[0]}`] : [])])
+    return [...first, `~ ${Math.max(a.length, b.length)} lines changed`].slice(0, MAX_CHANGED_LINES)
+  }
   const table = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--)
@@ -37,7 +57,7 @@ function changedLines(before: string, after: string) {
     } else if (j >= b.length || (i < a.length && table[i + 1][j] >= table[i][j + 1])) out.push(`- ${a[i++]}`)
     else out.push(`+ ${b[j++]}`)
   }
-  return out.filter((line) => line.slice(2).trim()).slice(0, MAX_CHANGED_LINES)
+  return visible(out).slice(0, MAX_CHANGED_LINES)
 }
 
 function structure(prev: CodeCell[], next: CodeCell[]) {
