@@ -513,6 +513,9 @@ async function reclaimEntry(value: Entry) {
 /** Why a kernel lost its state or was interrupted; the event's actor follows from it. */
 export type KernelCause = NonNullable<NotebookEvent["cause"]>
 
+/** Kernels whose crash is already in the journal: queued cells fail one by one on the same crash. */
+const crashRecorded = new WeakSet<object>()
+
 /** Records a restart or interrupt for the session's journal. The agent's own
  * actions (its stop, its package-install restart) are written as `agent` so
  * they are never reported back to it. Scratch notebook kernels are not recorded.
@@ -525,7 +528,14 @@ async function noteKernelEvent(identity: KernelIdentity, kind: "restart" | "inte
     kind,
     cause,
     language: identity.language,
-  }).catch(() => undefined)
+  }).catch((error) =>
+    log.warn("kernel event not recorded", {
+      kind,
+      cause,
+      sessionID: identity.sessionID,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
 }
 
 function releaseEntry(value: Entry) {
@@ -1187,7 +1197,10 @@ export namespace KernelRuntime {
                   .catch(() => [])
               : []
           const status = options?.signal?.aborted ? "cancelled" : kernel.crashed ? "interrupted" : "failed"
-          if (status === "interrupted") await noteKernelEvent(identity, "restart", "crash")
+          if (status === "interrupted" && !crashRecorded.has(kernel)) {
+            crashRecorded.add(kernel)
+            await noteKernelEvent(identity, "restart", "crash")
+          }
           await ExecutionHistory.complete(running.journal!, {
             status,
             completedAt,

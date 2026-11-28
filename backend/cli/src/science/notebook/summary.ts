@@ -154,7 +154,9 @@ export function summarizeRun(result: ExecuteResult): { line: string; errorLines:
     outputs
       .filter((o) => o.type === "stream" && o.name === "stderr")
       .map((o) => text(o) ?? "")
-      .join("") || result.stderr || ""
+      .join("") ||
+    result.stderr ||
+    ""
   if (errText.trim()) return { line: summarizeText(stripAnsi(errText)), errorLines: [] }
 
   return { line: "", errorLines: [] }

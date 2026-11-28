@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import { Bus } from "@/bus"
 import { Instance } from "@/project/instance"
-import { Session } from "@/session"
+import { Log } from "@/util/log"
 import { ExecutionHistory, type ExecutionRecord } from "@/science/execution/history"
 import { NotebookEvents, type NotebookEvent } from "@/science/execution/events"
 import { alignCells, parseCodeCells, type CodeCell } from "./cells"
@@ -9,6 +9,8 @@ import { NotebookSaves } from "./saves"
 import { NotebookSeen } from "./seen"
 
 const MAX_CHANGED_LINES = 6
+const log = Log.create({ service: "science.notebook.tracker" })
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 type Saved = { file: string; actor: "person" | "agent" | "outside"; sessionID?: string }
 type Draft = Omit<NotebookEvent, "sequence" | "at" | "actor">
@@ -60,7 +62,13 @@ export namespace NotebookTracker {
       const versions = new Map<string, CodeCell[]>()
       const queues = new Map<string, Promise<void>>()
       const unsubscribe = [
-        Bus.subscribe(NotebookSaves.Event.Changed, (evt) => void handle(evt.properties).catch(() => {})),
+        Bus.subscribe(
+          NotebookSaves.Event.Changed,
+          (evt) =>
+            void handle(evt.properties).catch((error) =>
+              log.warn("notebook save not tracked", { file: evt.properties.file, error: message(error) }),
+            ),
+        ),
       ]
       return { versions, queues, unsubscribe }
     },
@@ -77,11 +85,7 @@ export namespace NotebookTracker {
   async function sessions(notebook: string, saver: string | undefined) {
     const ids = new Set<string>()
     if (saver) ids.add(saver)
-    for await (const session of Session.list()) {
-      if (ids.has(session.id)) continue
-      const known = await NotebookSeen.read(session.id).catch(() => undefined)
-      if (known?.known.includes(notebook)) ids.add(session.id)
-    }
+    for (const id of await NotebookSeen.knowers(notebook)) ids.add(id)
     return [...ids]
   }
 
@@ -90,7 +94,10 @@ export namespace NotebookTracker {
     const scope = { projectID: Instance.project.id, directory: Instance.directory }
     const latest = new Map<string, Run>()
     for (const id of ids) {
-      const records: ExecutionRecord[] = await ExecutionHistory.list(scope, id).catch(() => [])
+      const records: ExecutionRecord[] = await ExecutionHistory.list(scope, id).catch((error) => {
+        log.warn("run history unreadable", { sessionID: id, error: message(error) })
+        return []
+      })
       for (const record of records) {
         if (record.notebook !== notebook || !record.cellKey || !record.codeHash) continue
         const created = record.timing.created_at
@@ -112,7 +119,9 @@ export namespace NotebookTracker {
     const current = await state()
     const key = await NotebookSaves.normalize(saved.file)
     const previous = current.queues.get(key) ?? Promise.resolve()
-    const next = previous.then(() => apply(current.versions, key, saved)).catch(() => {})
+    const next = previous
+      .then(() => apply(current.versions, key, saved))
+      .catch((error) => log.warn("notebook save not tracked", { file: saved.file, error: message(error) }))
     current.queues.set(key, next)
     await next
     if (current.queues.get(key) === next) current.queues.delete(key)
@@ -130,51 +139,63 @@ export namespace NotebookTracker {
     const notebook = NotebookSeen.relative(saved.file)
     const ids = await sessions(notebook, saved.actor === "person" ? saved.sessionID : undefined)
     if (!ids.length) return
-    const runs = await latestRuns(notebook, ids)
+    const edit = (after: CodeCell, lines?: string[]): Draft => ({
+      kind: "edit",
+      language: after.language,
+      notebook,
+      cellKey: after.key,
+      cellPosition: after.position,
+      firstLine: after.firstLine,
+      ...(lines ? { changedLines: lines } : {}),
+    })
 
-    const drafts: Draft[] = []
-    const edited = (before: CodeCell | undefined, after: CodeCell) => {
-      const run = runs.get((before ?? after).key)
-      if (!run || run.hash === after.hash) return
-      drafts.push({
-        kind: "edit",
-        language: after.language,
-        notebook,
-        cellKey: after.key,
-        cellPosition: after.position,
-        firstLine: after.firstLine,
-        changedLines: changedLines(run.code ?? before?.source ?? "", after.source),
-      })
-    }
-    if (!prev) for (const cell of cells) edited(undefined, cell)
-    else
-      for (const pair of structure(prev, cells)) {
-        if (pair.before && pair.after) {
-          if (pair.before.hash !== pair.after.hash) edited(pair.before, pair.after)
-        } else if (pair.after)
-          drafts.push({
-            kind: "insert",
-            language: pair.after.language,
-            notebook,
-            cellKey: pair.after.key,
-            cellPosition: pair.after.position,
-            firstLine: pair.after.firstLine,
-            changedLines: pair.after.source
-              .split("\n")
-              .filter((line) => line.trim())
-              .slice(0, MAX_CHANGED_LINES)
-              .map((line) => `+ ${line}`),
-          })
-        else if (pair.before)
-          drafts.push({
-            kind: "delete",
-            language: pair.before.language,
-            notebook,
-            cellKey: pair.before.key,
-            cellPosition: pair.before.position,
-            firstLine: pair.before.firstLine,
-          })
+    if (!prev) {
+      // No baseline (first save since boot): judge each session by what its agent last saw.
+      for (const id of ids) {
+        const seen = (await NotebookSeen.read(id).catch(() => undefined))?.seen[notebook]
+        if (!seen) continue
+        for (const cell of cells) {
+          const hash = seen[cell.key]
+          if (hash !== undefined && hash !== cell.hash)
+            await NotebookEvents.record({ projectID: Instance.project.id }, id, { ...edit(cell), actor: saved.actor })
+        }
       }
+      return
+    }
+
+    const runs = await latestRuns(notebook, ids)
+    const drafts: Draft[] = []
+    for (const pair of structure(prev, cells)) {
+      if (pair.before && pair.after) {
+        if (pair.before.hash === pair.after.hash) continue
+        const run = runs.get(pair.before.key)
+        // Saved with the content that last ran: nothing is stale.
+        if (run?.hash === pair.after.hash) continue
+        drafts.push(edit(pair.after, changedLines(run?.code ?? pair.before.source, pair.after.source)))
+      } else if (pair.after)
+        drafts.push({
+          kind: "insert",
+          language: pair.after.language,
+          notebook,
+          cellKey: pair.after.key,
+          cellPosition: pair.after.position,
+          firstLine: pair.after.firstLine,
+          changedLines: pair.after.source
+            .split("\n")
+            .filter((line) => line.trim())
+            .slice(0, MAX_CHANGED_LINES)
+            .map((line) => `+ ${line}`),
+        })
+      else if (pair.before)
+        drafts.push({
+          kind: "delete",
+          language: pair.before.language,
+          notebook,
+          cellKey: pair.before.key,
+          cellPosition: pair.before.position,
+          firstLine: pair.before.firstLine,
+        })
+    }
 
     for (const id of ids)
       for (const draft of drafts)

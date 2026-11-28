@@ -1,11 +1,12 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../../src/project/instance"
 import { ExecutionHistory } from "../../src/science/execution/history"
 import { NotebookEvents } from "../../src/science/execution/events"
 import { KernelRuntime, type KernelIdentity } from "../../src/science/kernel/registry"
-import { codeHash } from "../../src/science/notebook/cells"
+import { SessionTraceStore } from "../../src/session/trace-store"
+import { codeHash, parseCodeCells } from "../../src/science/notebook/cells"
 import { NotebookSeen } from "../../src/science/notebook/seen"
 import { NotebookTracker } from "../../src/science/notebook/tracker"
 import "../../src/tool/notebook"
@@ -180,7 +181,10 @@ test("a scratch notebook outside the project never merges with a same-named proj
       await fs.writeFile(outside, nb("y = 2"))
       await NotebookTracker.handle({ file: outside, actor: "person", sessionID: session.id })
       const found = await events(session.id)
-      expect(found).toHaveLength(0)
+      // Recorded under its own "../" key, diffed against its own previous source, not the project notebook's run.
+      expect(found).toHaveLength(1)
+      expect(found[0].notebook?.startsWith("..")).toBe(true)
+      expect(found[0].changedLines).toEqual(["- y = 1", "+ y = 2"])
     },
   })
 })
@@ -245,6 +249,120 @@ test("a stop of a kernel that is not running, or with no cause, records nothing"
       await KernelRuntime.execute(id, "1")
       await KernelRuntime.release(id)
       expect(await events(session.id)).toEqual([])
+    },
+  })
+})
+
+test("a person's edit to a cell that never ran is recorded", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1", "b = 2"))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: session.id })
+      await fs.writeFile(file, nb("a = 1", "b = 3"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found).toHaveLength(1)
+      expect(found[0]).toMatchObject({ kind: "edit", cellKey: "id:c1", changedLines: ["- b = 2", "+ b = 3"] })
+    },
+  })
+})
+
+test("with no baseline, edits are judged against what the session last saw", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      // The agent last saw both cells; the person has since changed c0 while the server was down.
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, nb("a = 1", "b = 2")))
+      await fs.writeFile(file, nb("a = 5", "b = 2"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found.map((e) => [e.kind, e.cellKey, e.firstLine])).toEqual([["edit", "id:c0", "a = 5"]])
+      expect(found[0].changedLines).toBeUndefined()
+    },
+  })
+})
+
+test("after a restart, the agent's own edit is not attributed to the person", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      // The agent wrote c0 itself, so what it saw is the current c0.
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, nb("a = 'agent'", "b = 2")))
+      await fs.writeFile(file, nb("a = 'agent'", "b = 3"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      expect((await events(session.id)).map((e) => e.cellKey)).toEqual(["id:c1"])
+    },
+  })
+})
+
+test("with no baseline and nothing seen, the save only sets the baseline", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      expect(await events(session.id)).toEqual([])
+      await fs.writeFile(file, nb("a = 2"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      expect((await events(session.id)).map((e) => e.kind)).toEqual(["edit"])
+    },
+  })
+})
+
+test("fan-out reads trace state only for sessions that know the notebook", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const knows = await executionSession()
+      const stranger = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1"))
+      await NotebookSeen.markKnown(knows.id, file, parseCodeCells(file, nb("a = 1")))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: knows.id })
+      const read = spyOn(SessionTraceStore, "read")
+      await fs.writeFile(file, nb("a = 2"))
+      await NotebookTracker.handle({ file, actor: "outside" })
+      const touched = read.mock.calls.map((call) => call[0])
+      read.mockRestore()
+      expect(touched).not.toContain(stranger.id)
+      expect((await events(knows.id)).map((e) => e.actor)).toEqual(["outside"])
+    },
+  })
+})
+
+test("one crash with several queued cells records one crash event", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const id = identity(session.id, "agent")
+      try {
+        await KernelRuntime.execute(id, "1")
+        await Promise.allSettled([
+          KernelRuntime.execute(id, "import os\nos._exit(1)"),
+          KernelRuntime.execute(id, "2"),
+          KernelRuntime.execute(id, "3"),
+        ])
+        const crashes = (await events(session.id)).filter((e) => e.cause === "crash")
+        expect(crashes).toHaveLength(1)
+      } finally {
+        await KernelRuntime.release(id)
+      }
     },
   })
 })

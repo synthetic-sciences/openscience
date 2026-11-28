@@ -1,5 +1,7 @@
+import crypto from "node:crypto"
 import path from "node:path"
 import { Instance } from "@/project/instance"
+import { Storage } from "@/storage/storage"
 import { SessionTraceStore } from "@/session/trace-store"
 import { parseCodeCells, type CodeCell } from "./cells"
 import { NotebookSaves } from "./saves"
@@ -20,6 +22,17 @@ export namespace NotebookSeen {
     return rel.split(path.sep).join("/")
   }
 
+  const indexKey = (notebook: string) => [
+    "notebook_known",
+    Instance.project.id,
+    crypto.createHash("sha256").update(notebook).digest("hex"),
+  ]
+
+  /** Sessions that know this notebook (project-relative path), without reading any session's trace. */
+  export async function knowers(notebook: string): Promise<string[]> {
+    return (await Storage.read<{ sessions: string[] }>(indexKey(notebook)).catch(() => undefined))?.sessions ?? []
+  }
+
   export async function read(sessionID: string): Promise<State> {
     return (await SessionTraceStore.read(sessionID)).notebook ?? { toldSequence: 0, known: [], seen: {} }
   }
@@ -31,7 +44,13 @@ export namespace NotebookSeen {
       ...value,
       known: value.known.includes(name) ? value.known : [...value.known, name],
       seen: cells ? { ...value.seen, [name]: hashes(cells) } : value.seen,
-    }))
+    })).then(async (state) => {
+      // Keep the notebook -> sessions index in step, so a save can find who to tell without scanning sessions.
+      await Storage.upsert<{ sessions: string[] }>(indexKey(name), (current) =>
+        current?.sessions.includes(sessionID) ? current : { sessions: [...(current?.sessions ?? []), sessionID] },
+      )
+      return state
+    })
   }
 
   /** Journal entries up to `sequence` have been told; never moves backwards. */
