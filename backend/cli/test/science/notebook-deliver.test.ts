@@ -107,3 +107,63 @@ test("a journaled run left in progress by a dead backend is reported as interrup
     },
   })
 })
+
+const writeEvent = (sessionID: string, sequence: number, line: string) =>
+  Storage.write(["notebook_event", Instance.project.id, sessionID, sequence.toString().padStart(12, "0")], {
+    sequence,
+    at: Date.now(),
+    actor: "person",
+    kind: "edit",
+    notebook: "analysis.ipynb",
+    cellKey: "id:c0",
+    cellPosition: 1,
+    firstLine: "x = 41",
+    changedLines: [line],
+  })
+
+test("a missing record followed by a landed one holds the marker before the hole, and tells both once it lands", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      await known(tmp.path, session.id)
+      const hole = await ExecutionHistory.nextSequence(Instance.project.id, session.id)
+      await run(session.id, "x = 42", "person")
+
+      const first = await NotebookDelivery.pending(session.id, false)
+      await first?.told()
+      expect((await NotebookSeen.read(session.id)).toldSequence).toBeLessThan(hole)
+
+      await writeEvent(session.id, hole, "+ y = 2")
+      const second = await NotebookDelivery.pending(session.id, false)
+      expect(second?.text).toContain("+ y = 2")
+      expect(second?.text).toContain("ran cell 1")
+      await second!.told()
+      expect((await NotebookSeen.read(session.id)).toldSequence).toBe(hole + 1)
+    },
+  })
+})
+
+test("a hole that never lands is stepped over after the grace, and the entries after it are still told", async () => {
+  await using tmp = await tmpdir({ git: true })
+  let now = 1_000_000
+  HarnessState.clock.now = () => now
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      await known(tmp.path, session.id)
+      const hole = await ExecutionHistory.nextSequence(Instance.project.id, session.id)
+      await run(session.id, "x = 42", "person")
+
+      await (await NotebookDelivery.pending(session.id, false))?.told()
+      expect(await NotebookDelivery.pending(session.id, false)).toBeUndefined()
+      now += NotebookDelivery.HOLE_GRACE_MS + 1
+      const late = await NotebookDelivery.pending(session.id, false)
+      expect(late?.text).toContain("ran cell 1")
+      await late!.told()
+      expect((await NotebookSeen.read(session.id)).toldSequence).toBe(hole + 1)
+    },
+  })
+})
