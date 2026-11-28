@@ -28,6 +28,7 @@ import { Lock } from "@/util/lock"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { Project } from "@/project/project"
 import { ProjectPreview } from "./project-preview"
+import { NotebookSaves } from "@/science/notebook/saves"
 
 export namespace File {
   const log = Log.create({ service: "file" })
@@ -847,7 +848,10 @@ export namespace File {
         throw conflict()
       }
       const changed = !approved?.bytes.equals(Buffer.from(content))
-      if (changed) await SafeFileIO.write(full, content, approved)
+      if (changed) {
+        await NotebookSaves.expect(full, content)
+        await SafeFileIO.write(full, content, approved)
+      }
       return { full, exists: !!approved, changed, content: await readPath(file, full) }
     }
     const result = await (async () => {
@@ -983,6 +987,7 @@ export namespace File {
           if (expected.type === "directory" && Filesystem.contains(currentSource.path, currentTarget.path)) {
             throw new HTTPException(409, { message: "A folder cannot be moved inside itself" })
           }
+          if (expected.type === "file") await NotebookSaves.moved(currentSource.path, currentTarget.path)
           await SafeFileIO.rename(currentSource.path, currentTarget.path, expected).catch(
             (error: NodeJS.ErrnoException) => {
               if (error.errno === 17 || error.code === "EEXIST" || error.code === "ENOTEMPTY") {

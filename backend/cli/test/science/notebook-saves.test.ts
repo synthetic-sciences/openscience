@@ -9,6 +9,8 @@ import { Instance } from "../../src/project/instance"
 import { FileRoutes } from "../../src/server/routes/file"
 import { NotebookSaves } from "../../src/science/notebook/saves"
 import { EditTool } from "../../src/tool/edit"
+import { WriteTool } from "../../src/tool/write"
+import { ApplyPatchTool } from "../../src/tool/apply_patch"
 import { executionSession, tmpdir } from "../fixture/fixture"
 
 type Saved = { file: string; actor: string; sessionID?: string }
@@ -129,8 +131,157 @@ test("an edit event without an actor is never guessed", async () => {
       const stop = collect(events)
       const target = path.join(tmp.path, "e.qmd")
       await fs.writeFile(target, "# t\n")
+      await NotebookSaves.expect(target, "# t\n")
       await Bus.publish(File.Event.Edited, { file: target })
       await watch(target)
+      stop()
+      expect(events).toEqual([])
+    },
+  })
+})
+
+const toolCtx = (sessionID: string) => ({
+  sessionID,
+  messageID: "",
+  callID: "",
+  agent: "research",
+  abort: AbortSignal.any([]),
+  messages: [],
+  metadata: () => {},
+  ask: async () => {},
+})
+
+// The real watcher flushes on its own timer, so its event can reach us before
+// the Edited handling of the same save has finished.
+const racing = (file: string) =>
+  Bus.subscribe(File.Event.Edited, async (evt) => {
+    if (evt.properties.file === file) await watch(file)
+  })
+
+test("normalize resolves symlinked directories, including for files that do not exist yet", async () => {
+  await using tmp = await tmpdir()
+  const real = path.join(tmp.path, "real")
+  await fs.mkdir(real)
+  await fs.symlink(real, path.join(tmp.path, "link"))
+  const viaLink = await NotebookSaves.normalize(path.join(tmp.path, "link", "new.ipynb"))
+  const viaReal = await NotebookSaves.normalize(path.join(real, "new.ipynb"))
+  expect(viaLink).toBe(viaReal)
+  expect(path.basename(viaLink)).toBe("new.ipynb")
+  expect(await NotebookSaves.normalize(path.join(tmp.path, "missing", "deep", "x.ipynb"))).toBe(
+    path.join(await fs.realpath(tmp.path), "missing", "deep", "x.ipynb"),
+  )
+})
+
+test("a watcher event that arrives before the save is fully handled is not outside", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const target = path.join(tmp.path, "race.ipynb")
+      await fs.writeFile(target, nb("1"))
+      const early = racing(target)
+      await NotebookSaves.ready()
+      const events: Saved[] = []
+      const stop = collect(events)
+      const session = await executionSession()
+      await put(target, session.id, nb("2"))
+      await Bun.sleep(50)
+      stop()
+      early()
+      expect(events.map((e) => e.actor)).toEqual(["person"])
+    },
+  })
+})
+
+test("the watcher path may differ from the saved path by a symlink", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await NotebookSaves.ready()
+      const events: Saved[] = []
+      const stop = collect(events)
+      const session = await executionSession()
+      const real = path.join(tmp.path, "real")
+      await fs.mkdir(real)
+      await fs.symlink(real, path.join(tmp.path, "link"))
+      const viaLink = path.join(tmp.path, "link", "s.ipynb")
+      await fs.writeFile(viaLink, nb("1"))
+      await put(viaLink, session.id, nb("2"))
+      await watch(path.join(real, "s.ipynb"))
+      stop()
+      expect(events.map((e) => e.actor)).toEqual(["person"])
+    },
+  })
+})
+
+test("write and apply_patch attribute to the agent and are not outside", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const agent = await executionSession()
+      const wrote = path.join(tmp.path, "w.ipynb")
+      const patched = path.join(tmp.path, "p.ipynb")
+      await fs.writeFile(patched, "alpha\n")
+      FileTime.read(agent.id, patched)
+      const early = [racing(wrote), racing(patched)]
+      await NotebookSaves.ready()
+      const events: Saved[] = []
+      const stop = collect(events)
+      await (await WriteTool.init()).execute({ filePath: wrote, content: nb("w") }, toolCtx(agent.id))
+      await (
+        await ApplyPatchTool.init()
+      ).execute(
+        { patchText: `*** Begin Patch\n*** Update File: ${patched}\n@@\n-alpha\n+beta\n*** End Patch` },
+        toolCtx(agent.id),
+      )
+      await Bun.sleep(50)
+      stop()
+      early.forEach((off) => off())
+      expect(events).toEqual([
+        { file: wrote, actor: "agent", sessionID: agent.id },
+        { file: patched, actor: "agent", sessionID: agent.id },
+      ])
+    },
+  })
+})
+
+test("renaming a notebook in the UI is not an outside change", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await NotebookSaves.ready()
+      const events: Saved[] = []
+      const stop = collect(events)
+      const session = await executionSession()
+      const from = path.join(tmp.path, "old.ipynb")
+      const to = path.join(tmp.path, "new.ipynb")
+      await fs.writeFile(from, nb("1"))
+      await put(from, session.id, nb("2"))
+      await File.rename({ from, to, sessionID: session.id })
+      await Bun.sleep(30)
+      stop()
+      expect(events.map((e) => e.actor)).toEqual(["person"])
+    },
+  })
+})
+
+test("renaming a notebook that was never saved here is not outside either", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await NotebookSaves.ready()
+      const events: Saved[] = []
+      const stop = collect(events)
+      const session = await executionSession()
+      const from = path.join(tmp.path, "o.ipynb")
+      const to = path.join(tmp.path, "n.ipynb")
+      await fs.writeFile(from, nb("1"))
+      await File.rename({ from, to, sessionID: session.id })
+      await Bun.sleep(30)
       stop()
       expect(events).toEqual([])
     },

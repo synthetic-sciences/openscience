@@ -1,4 +1,5 @@
 import z from "zod"
+import { NotebookSaves } from "@/science/notebook/saves"
 import * as path from "path"
 import { Tool } from "./tool"
 import { LSP } from "../lsp"
@@ -56,6 +57,7 @@ export const WriteTool = Tool.define("write", {
     await AuthoritySignal.exclusive(async () => {
       const current = (await access?.revalidate()) ?? filepath
       if (current !== filepath) throw new Error("File authority changed before the write")
+      await NotebookSaves.expect(current, params.content)
       await SafeFileIO.write(current, params.content, approved)
     })
     await Bus.publish(File.Event.Edited, {

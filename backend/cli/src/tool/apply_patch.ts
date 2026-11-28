@@ -1,4 +1,5 @@
 import z from "zod"
+import { NotebookSaves } from "@/science/notebook/saves"
 import { PayloadIntegrity } from "./payload-integrity"
 import * as path from "path"
 import * as fs from "fs/promises"
@@ -684,6 +685,10 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       if (change.type === "move" && change.movePath) await assertAbsent(change.movePath)
     }
 
+    for (const change of fileChanges) {
+      if (change.type === "delete") continue
+      await NotebookSaves.expect(change.movePath ?? change.filePath, change.newContent)
+    }
     const trash = await applyTransaction(fileChanges, ctx)
     const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
     for (const change of fileChanges) {
