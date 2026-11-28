@@ -31,6 +31,33 @@ const ArtifactRecord = z.object({
   version_id: z.string().optional(),
 })
 
+const VariableRecord = z.object({
+  name: z.string(),
+  descriptor: z.string(),
+  previous: z.string().optional(),
+})
+
+/** Optional attribution, cell and summary fields shared by the journal and the
+ * public record. All optional so version-1 journal entries keep parsing. */
+const journalAttribution = {
+  actor: z.enum(["person", "agent", "unattributed"]).optional(),
+  notebook: z.string().optional(),
+  cell_key: z.string().optional(),
+  cell_position: z.number().int().nonnegative().optional(),
+  code_hash: z.string().optional(),
+  summary_line: z.string().max(400).optional(),
+  variables: VariableRecord.array().optional(),
+}
+const attribution = {
+  actor: journalAttribution.actor,
+  notebook: journalAttribution.notebook,
+  cellKey: z.string().optional(),
+  cellPosition: journalAttribution.cell_position,
+  codeHash: journalAttribution.code_hash,
+  summaryLine: journalAttribution.summary_line,
+  variables: journalAttribution.variables,
+}
+
 const ExecutionRecord = z.object({
   id: z.string(),
   session_id: z.string(),
@@ -77,6 +104,7 @@ const ExecutionRecord = z.object({
   provenance_id: z.string().nullable(),
   message_id: z.string().optional(),
   call_id: z.string().optional(),
+  ...attribution,
 })
 export type ExecutionRecord = z.infer<typeof ExecutionRecord>
 
@@ -172,6 +200,7 @@ const JournalRecord = z.object({
   provenance_id: z.string().optional(),
   message_id: z.string().optional(),
   call_id: z.string().optional(),
+  ...journalAttribution,
   owner: z.object({ pid: z.number().int().positive(), boot: z.string(), token: z.string().optional() }),
 })
 type JournalRecord = z.infer<typeof JournalRecord>
@@ -230,6 +259,18 @@ function fileRecords(files: ProvenanceEnvelope.Output[]) {
   )
 }
 
+function journalAttributes(record: JournalRecord) {
+  return {
+    ...(record.actor ? { actor: record.actor } : {}),
+    ...(record.notebook ? { notebook: record.notebook } : {}),
+    ...(record.cell_key ? { cellKey: record.cell_key } : {}),
+    ...(record.cell_position !== undefined ? { cellPosition: record.cell_position } : {}),
+    ...(record.code_hash ? { codeHash: record.code_hash } : {}),
+    ...(record.summary_line ? { summaryLine: record.summary_line } : {}),
+    ...(record.variables ? { variables: record.variables } : {}),
+  }
+}
+
 function fromJournal(record: JournalRecord): ExecutionRecord {
   const started = record.started_at ? Date.parse(record.started_at) : undefined
   const completed = record.completed_at ? Date.parse(record.completed_at) : undefined
@@ -270,6 +311,7 @@ function fromJournal(record: JournalRecord): ExecutionRecord {
     provenance_id: record.provenance_id ?? null,
     ...(record.message_id ? { message_id: record.message_id } : {}),
     ...(record.call_id ? { call_id: record.call_id } : {}),
+    ...journalAttributes(record),
   })
 }
 
@@ -280,6 +322,13 @@ export namespace ExecutionHistory {
    * Separate Python/R queues can share timestamps, so time cannot be the
    * durable source of truth for order; this journal also survives a backend
    * crash before terminal provenance can be written. */
+  /** One counter per session orders runs and notebook events together. */
+  export async function nextSequence(projectID: string, sessionID: string) {
+    return Storage.upsert<{ next: number }>(["execution_sequence", projectID, sessionID], (current) => ({
+      next: (current?.next ?? 0) + 1,
+    })).then((current) => Sequence.parse(current.next))
+  }
+
   export async function submit(input: {
     sessionID: string
     language: string
@@ -288,11 +337,13 @@ export namespace ExecutionHistory {
     code: string
     messageID?: string
     callID?: string
+    actor?: "person" | "agent" | "unattributed"
+    notebook?: string
+    cellKey?: string
+    cellPosition?: number
+    codeHash?: string
   }) {
-    const sequence = await Storage.upsert<{ next: number }>(
-      ["execution_sequence", Instance.project.id, input.sessionID],
-      (current) => ({ next: (current?.next ?? 0) + 1 }),
-    ).then((current) => Sequence.parse(current.next))
+    const sequence = await nextSequence(Instance.project.id, input.sessionID)
     const record = JournalRecord.parse({
       version: 1,
       id: `execution-${crypto.randomUUID()}`,
@@ -308,6 +359,11 @@ export namespace ExecutionHistory {
       files: [],
       ...(input.messageID ? { message_id: input.messageID } : {}),
       ...(input.callID ? { call_id: input.callID } : {}),
+      ...(input.actor ? { actor: input.actor } : {}),
+      ...(input.notebook ? { notebook: input.notebook } : {}),
+      ...(input.cellKey ? { cell_key: input.cellKey } : {}),
+      ...(input.cellPosition !== undefined ? { cell_position: input.cellPosition } : {}),
+      ...(input.codeHash ? { code_hash: input.codeHash } : {}),
       owner,
     })
     await Storage.write(journalKey(record.project_id, record.session_id, record.sequence), record)
@@ -357,6 +413,9 @@ export namespace ExecutionHistory {
       outputCount?: number
       resources?: KernelMetrics.Sample
       files?: ProvenanceEnvelope.Output[]
+      summaryLine?: string
+      variables?: Array<{ name: string; descriptor: string; previous?: string }>
+      codeHash?: string
     },
   ) {
     return Storage.upsert<JournalRecord>(
@@ -376,6 +435,9 @@ export namespace ExecutionHistory {
           },
           ...(input.resources && Object.keys(input.resources).length ? { resources: input.resources } : {}),
           files: fileRecords(input.files ?? []),
+          ...(input.summaryLine ? { summary_line: input.summaryLine.slice(0, 400) } : {}),
+          ...(input.variables?.length ? { variables: input.variables } : {}),
+          ...(input.codeHash ? { code_hash: input.codeHash } : {}),
           owner,
         })
       },
@@ -533,7 +595,11 @@ export namespace ExecutionHistory {
         legacy.push(record)
         continue
       }
-      merged.set(`${record.session_id}\0${sequence.data}`, record)
+      const key = `${record.session_id}\0${sequence.data}`
+      const journaled = durable.find(
+        (entry) => entry.session_id === record.session_id && entry.sequence === sequence.data,
+      )
+      merged.set(key, journaled ? { ...record, ...journalAttributes(journaled) } : record)
     }
 
     const ordered = [...legacy, ...merged.values()].sort((left, right) => {
