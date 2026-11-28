@@ -105,10 +105,14 @@ test("writing and patching a notebook records its cells as seen", async () => {
       const { WriteTool } = await import("../../src/tool/write")
       const { ApplyPatchTool } = await import("../../src/tool/apply_patch")
       const text = nb("w = 1")
-      await (await WriteTool.init()).execute({ filePath: path.join(tmp.path, "w.ipynb"), content: text }, ctx(session.id))
+      await (
+        await WriteTool.init()
+      ).execute({ filePath: path.join(tmp.path, "w.ipynb"), content: text }, ctx(session.id))
       const state = await NotebookSeen.read(session.id)
       expect(state.known).toEqual(["w.ipynb"])
-      expect(state.seen["w.ipynb"]).toEqual(Object.fromEntries(parseCodeCells("w.ipynb", text).map((c) => [c.key, c.hash])))
+      expect(state.seen["w.ipynb"]).toEqual(
+        Object.fromEntries(parseCodeCells("w.ipynb", text).map((c) => [c.key, c.hash])),
+      )
       const patched = nb("p = 2")
       const patch = `*** Begin Patch\n*** Add File: ${path.join(tmp.path, "q.ipynb")}\n+${patched}\n*** End Patch`
       await (await ApplyPatchTool.init()).execute({ patchText: patch }, ctx(session.id))
@@ -150,7 +154,9 @@ test("a complete multi-line read records every cell from the returned text", asy
       await Bun.write(path.join(tmp.path, "full.ipynb"), text)
       await (await ReadTool.init()).execute({ filePath: path.join(tmp.path, "full.ipynb") }, ctx(session.id))
       const state = await NotebookSeen.read(session.id)
-      expect(state.seen["full.ipynb"]).toEqual(Object.fromEntries(parseCodeCells("full.ipynb", text).map((c) => [c.key, c.hash])))
+      expect(state.seen["full.ipynb"]).toEqual(
+        Object.fromEntries(parseCodeCells("full.ipynb", text).map((c) => [c.key, c.hash])),
+      )
     },
   })
 })

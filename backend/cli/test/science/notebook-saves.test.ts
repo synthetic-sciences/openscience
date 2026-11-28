@@ -17,7 +17,8 @@ type Saved = { file: string; actor: string; sessionID?: string }
 
 const nb = (text: string) => JSON.stringify({ cells: [{ cell_type: "code", source: [text], outputs: [] }] })
 
-const collect = (events: Saved[]) => Bus.subscribe(NotebookSaves.Event.Changed, (evt) => void events.push(evt.properties))
+const collect = (events: Saved[]) =>
+  Bus.subscribe(NotebookSaves.Event.Changed, (evt) => void events.push(evt.properties))
 
 const put = (file: string, sessionID: string, content: string) =>
   FileRoutes().request("/file/content", {

@@ -22,7 +22,13 @@ test("ipynb with ids: keys use nbformat ids, sources join arrays, markdown not c
 })
 
 test("ipynb without ids uses positional keys; invalid input yields no cells", () => {
-  const cells = parseCodeCells("a.ipynb", nb([{ cell_type: "code", source: "a" }, { cell_type: "code", source: "b" }]))
+  const cells = parseCodeCells(
+    "a.ipynb",
+    nb([
+      { cell_type: "code", source: "a" },
+      { cell_type: "code", source: "b" },
+    ]),
+  )
   expect(cells.map((c) => [c.key, c.position, c.nbformatID])).toEqual([
     ["pos:1", 1, undefined],
     ["pos:2", 2, undefined],
@@ -31,7 +37,26 @@ test("ipynb without ids uses positional keys; invalid input yields no cells", ()
 })
 
 test("qmd: YAML header and prose are skipped, chunks numbered", () => {
-  const text = ["---", "title: t", "---", "", "Some prose", "", "```{python}", "a = 1", "```", "", "```python", "not = chunk", "```", "", "```{r, fit}", "b <- 2", "```", ""].join("\n")
+  const text = [
+    "---",
+    "title: t",
+    "---",
+    "",
+    "Some prose",
+    "",
+    "```{python}",
+    "a = 1",
+    "```",
+    "",
+    "```python",
+    "not = chunk",
+    "```",
+    "",
+    "```{r, fit}",
+    "b <- 2",
+    "```",
+    "",
+  ].join("\n")
   const cells = parseCodeCells("doc.qmd", text)
   expect(cells.map((c) => [c.key, c.position, c.language, c.source])).toEqual([
     ["pos:1", 1, "python", "a = 1"],
@@ -50,7 +75,10 @@ test("hash ignores trailing whitespace per line", () => {
 })
 
 const mk = (sources: string[], ids?: string[]) =>
-  parseCodeCells("a.ipynb", nb(sources.map((s, i) => ({ cell_type: "code", source: s, ...(ids ? { id: ids[i] } : {}) }))))
+  parseCodeCells(
+    "a.ipynb",
+    nb(sources.map((s, i) => ({ cell_type: "code", source: s, ...(ids ? { id: ids[i] } : {}) }))),
+  )
 
 test("align: cell inserted above an edited cell pairs edited cell with its old self", () => {
   const before = mk(["a", "b", "c"])
@@ -80,14 +108,29 @@ const B2 = "df['ratio'] = df.a / df.b\ndf = df.dropna(how='all')\nprint(df.descr
 const C = "import matplotlib.pyplot as plt\nplt.hist(df.ratio)\nplt.show()"
 const X = "from sklearn.model_selection import train_test_split\ntrain, test = train_test_split(df)\nlen(train)"
 const shape = (b: string[], a: string[]) =>
-  alignCells(mk(b), mk(a)).map((p) => [p.before === undefined ? "-" : p.before.source.slice(0, 12), p.after === undefined ? "-" : p.after.source.slice(0, 12)])
+  alignCells(mk(b), mk(a)).map((p) => [
+    p.before === undefined ? "-" : p.before.source.slice(0, 12),
+    p.after === undefined ? "-" : p.after.source.slice(0, 12),
+  ])
 
 test("align: dissimilar inserted cell is not paired with an edited neighbour", () => {
   for (const [b, a] of [
-    [[A, B2], [A, X, B]],
-    [[A, B], [A, X, B2]],
-    [[A, B, C], [A, X, B2, C]],
-    [[A, B2, C], [A, B, X, C]],
+    [
+      [A, B2],
+      [A, X, B],
+    ],
+    [
+      [A, B],
+      [A, X, B2],
+    ],
+    [
+      [A, B, C],
+      [A, X, B2, C],
+    ],
+    [
+      [A, B2, C],
+      [A, B, X, C],
+    ],
   ]) {
     const pairs = alignCells(mk(b), mk(a))
     const x = pairs.find((p) => p.after?.source === X)!

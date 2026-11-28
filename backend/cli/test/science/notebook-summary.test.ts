@@ -128,7 +128,9 @@ describe("summarizeRun", () => {
       "    indexer = self.columns.get_loc(key)",
       "KeyError: 'dose'",
     ]
-    const r = summarizeRun(run([{ type: "error", error: { name: "KeyError", message: "'dose'", traceback: tb } }], { ok: false }))
+    const r = summarizeRun(
+      run([{ type: "error", error: { name: "KeyError", message: "'dose'", traceback: tb } }], { ok: false }),
+    )
     expect(r.errorLines).toEqual(["KeyError: 'dose'", 'File "<python>", line 2, in <module>'])
   })
 
@@ -140,7 +142,9 @@ describe("summarizeRun", () => {
       "    x = y[k]",
       "KeyError: 'k'",
     ]
-    const r = summarizeRun(run([{ type: "error", error: { name: "KeyError", message: "'k'", traceback: tb } }], { ok: false }))
+    const r = summarizeRun(
+      run([{ type: "error", error: { name: "KeyError", message: "'k'", traceback: tb } }], { ok: false }),
+    )
     expect(r.errorLines[0]).toBe("KeyError: 'k'")
     expect(r.errorLines.length).toBe(4)
     expect(r.errorLines.at(-1)).toBe("x = y[k]")
