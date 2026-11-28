@@ -347,6 +347,12 @@ export namespace ExecutionHistory {
     return (parsed.data.status === "queued" || parsed.data.status === "running") && !orphaned(parsed.data)
   }
 
+  /** Whether this sequence's journal record exists and parses: a cheap single-record read. */
+  export async function recorded(projectID: string, sessionID: string, sequence: number) {
+    const raw = await Storage.read<unknown>(journalKey(projectID, sessionID, sequence)).catch(() => undefined)
+    return JournalRecord.safeParse(raw).success
+  }
+
   /** Persist the exact submission before interpreter startup or queue entry.
    * Separate Python/R queues can share timestamps, so time cannot be the
    * durable source of truth for order; this journal also survives a backend

@@ -15,6 +15,20 @@ import { NotebookSeen } from "./seen"
  */
 export namespace NotebookDelivery {
   export const LABEL = "Notebook changes"
+  /** How long a handed-out sequence may stay without its record before the marker steps past it. */
+  export const HOLE_GRACE_MS = 30_000
+  /** At most this many missing sequences are probed one by one; a wider gap is read in full. */
+  const PROBE_LIMIT = 16
+
+  /** Whether any record in (after, counter] has landed since, by single-record reads. */
+  async function landed(projectID: string, sessionID: string, after: number, counter: number) {
+    if (counter - after > PROBE_LIMIT) return true
+    for (let sequence = after + 1; sequence <= counter; sequence++) {
+      if (await ExecutionHistory.recorded(projectID, sessionID, sequence)) return true
+      if (await NotebookEvents.recorded(projectID, sessionID, sequence)) return true
+    }
+    return false
+  }
 
   export type Pending = {
     /** Undefined when nothing new is reportable; `told` must still run to advance the marker. */
@@ -28,8 +42,8 @@ export namespace NotebookDelivery {
   /**
    * Undefined when there is nothing to tell or advance. The common case costs
    * two small reads: the told marker and the session's sequence counter. While a
-   * person run is in progress, or a handed-out sequence never got its record,
-   * the full journal read happens once and later steps check only that.
+   * person run is in progress, or a handed-out sequence has no record yet, the
+   * full journal read happens once and later steps re-read only that record.
    */
   export async function pending(sessionID: string, midTurn: boolean): Promise<Pending | undefined> {
     const projectID = Instance.project.id
@@ -44,12 +58,17 @@ export namespace NotebookDelivery {
         // Entries after an in-progress run are held back with it, so only its status matters.
         if (await ExecutionHistory.inProgress(projectID, sessionID, idle.blocking)) return
       } else if (idle.counter === counter) {
-        if (!idle.hole) return
-        // Still missing a whole step later: the record never landed (or no longer parses). Step past it.
-        harness.notebookIdle = undefined
-        return { count: 0, told: () => NotebookSeen.markTold(sessionID, counter, {}) }
+        if (idle.holeSince === undefined) return
+        // Read the hole's records one by one: a write that lands late is told, not skipped.
+        if (!(await landed(projectID, sessionID, after, counter))) {
+          if (HarnessState.clock.now() - idle.holeSince < HOLE_GRACE_MS) return
+          // Missing for the whole grace: the record never landed (or no longer parses). Step past it.
+          harness.notebookIdle = undefined
+          return { count: 0, told: () => NotebookSeen.markTold(sessionID, counter, {}) }
+        }
       }
     }
+    const prior = idle
     harness.notebookIdle = undefined
 
     const [runs, events] = await Promise.all([
@@ -68,8 +87,15 @@ export namespace NotebookDelivery {
         undefined,
       )
     if (blocking !== undefined) harness.notebookIdle = { counter, told: upTo, blocking }
-    // Short of the counter with nothing in progress: a record not written yet, or never. Look again next step.
-    else if (upTo < counter) harness.notebookIdle = { counter, told: upTo, hole: true }
+    // Short of the counter with nothing in progress: a record not written yet
+    // (a sequence is handed out before its write), or never. Watch it, and step
+    // past it only after the grace; the clock runs from when it was first seen.
+    else if (upTo < counter)
+      harness.notebookIdle = {
+        counter,
+        told: upTo,
+        holeSince: prior?.holeSince !== undefined && prior.told === upTo ? prior.holeSince : HarnessState.clock.now(),
+      }
     if (upTo <= after) return
 
     const reported = [

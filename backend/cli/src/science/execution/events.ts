@@ -40,6 +40,14 @@ export namespace NotebookEvents {
     await Storage.write([...prefix(scope.projectID, sessionID), sequence.toString().padStart(12, "0")], entry)
   }
 
+  /** Whether this sequence's event record exists: a cheap single-record read. */
+  export async function recorded(projectID: string, sessionID: string, sequence: number) {
+    const key = [...prefix(projectID, sessionID), sequence.toString().padStart(12, "0")]
+    return Storage.read<NotebookEvent>(key)
+      .then((event) => Boolean(event))
+      .catch(() => false)
+  }
+
   export async function list(projectID: string, sessionID: string, afterSequence: number) {
     const keys = await Storage.list(prefix(projectID, sessionID))
     const events = await Promise.all(keys.map((key) => Storage.read<NotebookEvent>(key).catch(() => undefined)))

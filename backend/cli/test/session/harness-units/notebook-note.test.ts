@@ -7,6 +7,7 @@ import { ExecutionHistory } from "../../../src/science/execution/history"
 import { codeHash, parseCodeCells } from "../../../src/science/notebook/cells"
 import { NotebookSeen } from "../../../src/science/notebook/seen"
 import { Session } from "../../../src/session"
+import { Storage } from "../../../src/storage/storage"
 import { SessionPrompt } from "../../../src/session/prompt"
 import { tmpdir, trustProject } from "../../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../../fixture/stress-provider"
@@ -296,9 +297,63 @@ test("a long person run in progress costs one full history read, and is told onc
   }
 })
 
-test("a hole at the counter's tail advances the marker without repeated full reads", async () => {
+test("a record that lands a few steps late, within the grace, is still told", async () => {
+  let directory = ""
+  let sessionID = ""
+  let hole = 0
+  const fixture = server({
+    toolSteps: 3,
+    onRequest: async (index) => {
+      if (index !== 2) return
+      // The handed-out sequence's record finally lands, two model steps later.
+      await Instance.provide({
+        directory,
+        fn: () =>
+          Storage.write(["notebook_event", Instance.project.id, sessionID, hole.toString().padStart(12, "0")], {
+            sequence: hole,
+            at: Date.now(),
+            actor: "person",
+            kind: "edit",
+            notebook: "analysis.ipynb",
+            cellKey: "id:c0",
+            cellPosition: 1,
+            firstLine: "x = 41",
+            changedLines: ["+ y = 2"],
+          }),
+      })
+    },
+  })
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    directory = tmp.path
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        sessionID = session.id
+        await setup(tmp.path, session.id)
+        hole = await ExecutionHistory.nextSequence(Instance.project.id, session.id)
+        await ask(session.id, "Work for a while.")
+        const steps = main(fixture.requests)
+        expect(steps).toHaveLength(4)
+        for (const step of steps.slice(0, 3)) expect(notes(step)).toBe(0)
+        expect(notes(steps[3]!)).toBe(1)
+        expect(text(steps[3]!)).toContain("+ y = 2")
+        expect((await NotebookSeen.read(session.id)).toldSequence).toBe(hole)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+test("a hole persisting past the grace is stepped over without repeated full reads", async () => {
   const list = spyOn(ExecutionHistory, "list")
-  const fixture = server({ toolSteps: 3 })
+  let now = 1_000_000
+  HarnessState.clock.now = () => now
+  // Each model step takes "31 seconds".
+  const fixture = server({ toolSteps: 3, onRequest: async () => void (now += 31_000) })
   try {
     await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
     await Instance.provide({
