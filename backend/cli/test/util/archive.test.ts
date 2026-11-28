@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test"
 import path from "node:path"
 import { Archive } from "../../src/util/archive"
+import { tmpdir } from "../fixture/fixture"
 
-test("PowerShell ZIP extraction escapes apostrophes and treats brackets literally", () => {
-  const zip = path.resolve("O'Brien", "[results].zip")
-  const dest = path.resolve("O'Brien", "[unpacked]")
-  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`
-  const command = Archive.windowsExtractCommand(zip, dest)
-  expect(command).toContain(`Expand-Archive -LiteralPath ${quote(zip)}`)
-  expect(command).toContain(`-DestinationPath ${quote(dest)} -Force`)
-  expect(command).not.toContain("Expand-Archive -Path ")
+test("extracts an archive when paths contain apostrophes and brackets", async () => {
+  await using tmp = await tmpdir({})
+  const zip = path.join(tmp.path, "O'Brien’s [results].zip")
+  const dest = path.join(tmp.path, "O'Brien’s [unpacked]")
+  const archive =
+    "UEsDBBQAAAAAAAAAIVAgMDo2BgAAAAYAAAAJAAAAaGVsbG8udHh0aGVsbG8KUEsBAhQDFAAAAAAAAAAhUCAwOjYGAAAABgAAAAkAAAAAAAAAAAAAAIABAAAAAGhlbGxvLnR4dFBLBQYAAAAAAQABADcAAAAtAAAAAAA="
+  await Bun.write(zip, Buffer.from(archive, "base64"))
+  await Archive.extractZip(zip, dest)
+  expect(await Bun.file(path.join(dest, "hello.txt")).text()).toBe("hello\n")
 })

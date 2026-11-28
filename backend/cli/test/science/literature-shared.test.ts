@@ -36,7 +36,6 @@ describe("fromInverted", () => {
   })
 })
 
-
 describe("XML/Atom attributes", () => {
   test("reads single-quoted arXiv category terms", () => {
     expect(xmlAttr("<arxiv:primary_category term='cs.AI' />", "arxiv:primary_category", "term")).toBe("cs.AI")
@@ -61,7 +60,7 @@ test("XML tag scanners preserve greater-than signs inside quoted attribute value
   expect(xmlAttr("<arxiv:primary_category note='a>b' term='cs.AI' />", "arxiv:primary_category", "term")).toBe("cs.AI")
   const links = xmlSelfClosing(
     "<link title='pdf' href='https://arxiv.org/pdf/x?comparison=a>b' />" +
-    '<link title="other" href="https://example.org?q=x>y" />',
+      '<link title="other" href="https://example.org?q=x>y" />',
     "link",
   )
   expect(links.map((link) => link.attrs.href)).toEqual([

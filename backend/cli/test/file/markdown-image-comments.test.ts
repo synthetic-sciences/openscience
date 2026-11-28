@@ -28,3 +28,12 @@ test("an unmatched backtick does not hide a subsequent HTML comment", () => {
   const text = "An unmatched `code\n<!-- ![Hidden](ghost.png) -->\n![Shown](figure.png)"
   expect(markdownImages(text).map((image) => image.target)).toEqual(["figure.png"])
 })
+
+test("preserves visible images after leading comments and indented closing delimiters", () => {
+  const source = "<!-- hidden --> ![One](one.png)\n<!--\n    -->\n![Two](two.png)"
+  const images = markdownImages(source)
+  expect(images.map((image) => [image.target, source.slice(image.start, image.end)])).toEqual([
+    ["one.png", "![One](one.png)"],
+    ["two.png", "![Two](two.png)"],
+  ])
+})
