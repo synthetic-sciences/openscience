@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { HarnessState } from "../../../src/harness/state"
@@ -31,10 +31,10 @@ const main = (requests: Request[]) => requests.filter((request) => text(request)
 const notes = (request: Request) => text(request).split("[OpenScience]").length - 1
 
 /**
- * A model that answers with text; with `toolFirst`, its first research request
- * calls glob instead. `onRequest` runs before each research response.
+ * A model that answers with text; its first `toolSteps` research requests call
+ * glob instead. `onRequest` runs before each research response.
  */
-function server(options: { toolFirst?: boolean; onRequest?: (index: number) => Promise<void> } = {}) {
+function server(options: { toolSteps?: number; onRequest?: (index: number) => Promise<void> } = {}) {
   const requests: Request[] = []
   let research = 0
   const chunk = (delta: object, finish: string | null) =>
@@ -56,7 +56,7 @@ function server(options: { toolFirst?: boolean; onRequest?: (index: number) => P
       if (isResearch) {
         const index = research++
         await options.onRequest?.(index)
-        if (options.toolFirst && index === 0) {
+        if (index < (options.toolSteps ?? 0)) {
           return new Response(
             chunk(
               {
@@ -66,7 +66,7 @@ function server(options: { toolFirst?: boolean; onRequest?: (index: number) => P
                     index: 0,
                     id: `call_glob_${index}`,
                     type: "function",
-                    function: { name: "glob", arguments: JSON.stringify({ pattern: "*.md" }) },
+                    function: { name: "glob", arguments: JSON.stringify({ pattern: `*.md${index}` }) },
                   },
                 ],
               },
@@ -87,19 +87,26 @@ function server(options: { toolFirst?: boolean; onRequest?: (index: number) => P
   return { instance, requests }
 }
 
-async function personRun(sessionID: string, code: string) {
-  const record = await ExecutionHistory.submit({
+function personSubmit(sessionID: string, code: string, notebook = "analysis.ipynb", cell = 0) {
+  return ExecutionHistory.submit({
     sessionID,
     language: "python",
     environmentName: "analysis",
     kernelName: "python",
     code,
     actor: "person",
-    notebook: "analysis.ipynb",
-    cellKey: "id:c0",
-    cellPosition: 1,
+    notebook,
+    cellKey: `id:c${cell}`,
+    cellPosition: cell + 1,
     codeHash: codeHash(code),
   })
+}
+
+async function personRun(sessionID: string, code: string, notebook = "analysis.ipynb", cell = 0) {
+  await finish(await personSubmit(sessionID, code, notebook, cell), code)
+}
+
+async function finish(record: Awaited<ReturnType<typeof ExecutionHistory.submit>>, code: string) {
   await ExecutionHistory.complete(record, {
     status: "succeeded",
     completedAt: Date.now(),
@@ -176,7 +183,7 @@ test("a person run recorded while the agent works is told once, mid-turn, before
   let directory = ""
   let sessionID = ""
   const fixture = server({
-    toolFirst: true,
+    toolSteps: 1,
     onRequest: async (index) => {
       if (index !== 0) return
       await Instance.provide({ directory, fn: () => personRun(sessionID, "x = 42") })
@@ -240,6 +247,140 @@ test("a resumed session does not repeat a delivered note", async () => {
         expect(steps).toHaveLength(2)
         expect(notes(steps[1]!)).toBe(1)
         expect(await notebookParts(session!.id)).toHaveLength(1)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+test("a long person run in progress costs one full history read, and is told once it completes", async () => {
+  let directory = ""
+  let sessionID = ""
+  let running: Awaited<ReturnType<typeof ExecutionHistory.submit>> | undefined
+  let readsWhileRunning = -1
+  const list = spyOn(ExecutionHistory, "list")
+  const fixture = server({
+    toolSteps: 4,
+    onRequest: async (index) => {
+      if (index !== 3) return
+      readsWhileRunning = list.mock.calls.length
+      await Instance.provide({ directory, fn: () => finish(running!, "x = 42") })
+    },
+  })
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    directory = tmp.path
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        sessionID = session.id
+        await setup(tmp.path, session.id)
+        running = await personSubmit(session.id, "x = 42")
+        list.mockClear()
+        await ask(session.id, "Work for a while.")
+        const steps = main(fixture.requests)
+        expect(steps).toHaveLength(5)
+        expect(readsWhileRunning).toBe(1)
+        for (const step of steps.slice(0, 4)) expect(notes(step)).toBe(0)
+        expect(notes(steps[4]!)).toBe(1)
+        expect(text(steps[4]!)).toContain(`[OpenScience] While you were working, ${HEADER}`)
+        expect(await notebookParts(session.id)).toHaveLength(1)
+      },
+    })
+  } finally {
+    list.mockRestore()
+    fixture.instance.stop(true)
+  }
+})
+
+test("a hole at the counter's tail advances the marker without repeated full reads", async () => {
+  const list = spyOn(ExecutionHistory, "list")
+  const fixture = server({ toolSteps: 3 })
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        await setup(tmp.path, session.id)
+        // A sequence handed out whose record never landed.
+        const hole = await ExecutionHistory.nextSequence(Instance.project.id, session.id)
+        list.mockClear()
+        await ask(session.id, "Work for a while.")
+        expect(main(fixture.requests)).toHaveLength(4)
+        expect(list.mock.calls.length).toBeLessThanOrEqual(1)
+        expect((await NotebookSeen.read(session.id)).toldSequence).toBe(hole)
+        expect(await notebookParts(session.id)).toHaveLength(0)
+      },
+    })
+  } finally {
+    list.mockRestore()
+    fixture.instance.stop(true)
+  }
+})
+
+test("a turn that starts with a /skill preload still gets the start-of-turn header", async () => {
+  const fixture = server()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await Bun.write(
+      path.join(tmp.path, ".openscience", "skill", "notes-helper", "SKILL.md"),
+      ["---", "name: notes-helper", "description: Helps with notes.", "---", "", "# Notes helper", ""].join("\n"),
+    )
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        await setup(tmp.path, session.id)
+        await personRun(session.id, "x = 42")
+        await ask(session.id, "Use /notes-helper for this.")
+        const steps = main(fixture.requests)
+        expect(steps).toHaveLength(1)
+        // The skill was preloaded before the first model request.
+        expect(text(steps[0]!)).toContain("Notes helper")
+        expect(text(steps[0]!)).toContain(`[OpenScience] Since your last turn, ${HEADER}`)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+test("a note cut by the line cap marks only the notebooks it showed whole as seen", async () => {
+  const fixture = server()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        const before = Array.from({ length: 60 }, (_, i) => `v${i} = 0`)
+        const after = before.map((_, i) => `v${i} = 1`)
+        for (const name of ["b.ipynb", "a.ipynb"]) {
+          const file = path.join(tmp.path, name)
+          await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, nb(...before)))
+          await fs.writeFile(file, nb(...after))
+        }
+        await personRun(session.id, after[0]!, "b.ipynb", 0)
+        for (let i = 0; i < 60; i++) await personRun(session.id, after[i]!, "a.ipynb", i)
+        const seenBefore = (await NotebookSeen.read(session.id)).seen
+        await ask(session.id, "What changed?")
+        const body = text(main(fixture.requests)[0]!)
+        expect(body).toMatch(/more changes/)
+        const state = await NotebookSeen.read(session.id)
+        const current = (name: string) =>
+          Object.fromEntries(
+            parseCodeCells(path.join(tmp.path, name), nb(...after)).map((cell) => [cell.key, cell.hash]),
+          )
+        expect(state.seen["b.ipynb"]).toEqual(current("b.ipynb"))
+        expect(state.seen["a.ipynb"]).toEqual(seenBefore["a.ipynb"])
+        expect(state.toldSequence).toBe(await ExecutionHistory.lastSequence(Instance.project.id, session.id))
       },
     })
   } finally {

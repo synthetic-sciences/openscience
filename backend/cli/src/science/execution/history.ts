@@ -338,6 +338,15 @@ export namespace ExecutionHistory {
     return current?.next ?? 0
   }
 
+  /** Whether this one run is still queued or running (and its backend alive): a cheap single-record read. */
+  export async function inProgress(projectID: string, sessionID: string, sequence: number) {
+    const parsed = JournalRecord.safeParse(
+      await Storage.read<unknown>(journalKey(projectID, sessionID, sequence)).catch(() => undefined),
+    )
+    if (!parsed.success) return false
+    return (parsed.data.status === "queued" || parsed.data.status === "running") && !orphaned(parsed.data)
+  }
+
   /** Persist the exact submission before interpreter startup or queue entry.
    * Separate Python/R queues can share timestamps, so time cannot be the
    * durable source of truth for order; this journal also survives a backend

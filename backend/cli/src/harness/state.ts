@@ -72,6 +72,11 @@ export namespace HarnessState {
     statusDelivered?: Record<string, string>
     /** The tool-availability notice last appended, for the same reason. */
     toolNoticeDelivered?: string
+    /** The journal state at which the last notebook-change check found
+     * nothing to tell (see NotebookDelivery): the session's sequence counter,
+     * the told marker, and the person run still in progress (`blocking`) or a
+     * sequence handed out whose record never landed (`hole`). */
+    notebookIdle?: { counter: number; told: number; blocking?: number; hole?: boolean }
   }
 
   const sessions = new Map<string, Session>()

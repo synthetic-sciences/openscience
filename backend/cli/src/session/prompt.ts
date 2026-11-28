@@ -990,6 +990,9 @@ export namespace SessionPrompt {
     // Harness units may continue a finished turn or redirect a tripped guard;
     // both are bounded here so a unit cannot keep a loop alive forever.
     let harnessInjections = 0
+    // The turn whose model request this process last sent: the notebook note
+    // says "while you were working" only after the turn's first model request.
+    let requestedTurn: string | undefined
     const guardTrips = { output_stall: 0, text_loop: 0, tool_errors: 0, repeated_call: 0 }
     const guard = async (input: { sessionID: string; kind: keyof typeof guardTrips; tool?: string; trips: number }) => {
       const output = { message: undefined as string | undefined }
@@ -1664,7 +1667,10 @@ export namespace SessionPrompt {
       let dispatched!: () => void
       const sent = new Promise<void>((resolve) => (dispatched = resolve))
       const processor = SessionProcessor.create({
-        onDispatch: () => dispatched(),
+        onDispatch: () => {
+          requestedTurn = turn
+          dispatched()
+        },
         assistantMessage: {
           id: await MessageV2.nextMessageID(sessionID),
           parentID: lastUser.id,
@@ -1770,7 +1776,17 @@ export namespace SessionPrompt {
       // appended note, after the person's message at the start of a turn and
       // after the step's tool results mid-turn. The told marker advances even
       // when nothing was reportable (only the agent's own runs, say).
-      const notebook = await NotebookDelivery.pending(sessionID, step > 0).catch((error) => {
+      // `step` also counts a /skill preload, a compaction and a subtask, which
+      // are not model requests; a finished model step leaves token usage.
+      const midTurn =
+        requestedTurn === turn ||
+        SessionLoopState.epochMessages(msgs).some(
+          (message) =>
+            message.info.role === "assistant" &&
+            !message.info.summary &&
+            message.info.tokens.input + message.info.tokens.output > 0,
+        )
+      const notebook = await NotebookDelivery.pending(sessionID, midTurn).catch((error) => {
         log.warn("notebook changes unavailable", { sessionID, error: String(error) })
         return undefined
       })
@@ -1783,6 +1799,7 @@ export namespace SessionPrompt {
             text: notebook.text,
             metadata: { "openscience.notebook": { label: NotebookDelivery.LABEL, count: notebook.count } },
           })
+        // Not caught: a marker that failed to move would re-enqueue this note every step.
         await notebook.told()
         if (notebook.text) continue
       }

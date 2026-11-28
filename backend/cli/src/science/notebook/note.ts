@@ -32,7 +32,7 @@ type Input = {
   midTurn: boolean
 }
 
-type Unit = { lines: string[]; header?: string[] }
+type Unit = { lines: string[]; header?: string[]; notebook?: string }
 
 const clip = (text: string, max: number) => {
   const one = text.replace(/\s+/g, " ").trim()
@@ -89,11 +89,17 @@ function kernelLine(event: NotebookEvent) {
   return "kernel interrupted"
 }
 
-export function buildNote(input: Input): { text?: string; lastSequence: number } {
+/**
+ * `rendered` (present with `text`): the known notebooks whose every line made it
+ * into the note, so the caller may mark their cells as seen. A notebook cut by
+ * the line cap, or reported only as an unknown one-liner, is not rendered.
+ */
+export function buildNote(input: Input): { text?: string; lastSequence: number; rendered?: string[] } {
   // A person run still in progress holds the marker (and everything after it) back.
   let cutoff = Infinity
   for (const r of input.runs)
-    if (r.actor === "person" && (r.status === "running" || r.status === "queued") && r.sequence < cutoff) cutoff = r.sequence
+    if (r.actor === "person" && (r.status === "running" || r.status === "queued") && r.sequence < cutoff)
+      cutoff = r.sequence
   let lastSequence = 0
   for (const r of input.runs) if (r.sequence < cutoff && r.sequence > lastSequence) lastSequence = r.sequence
   for (const e of input.events) if (e.sequence < cutoff && e.sequence > lastSequence) lastSequence = e.sequence
@@ -141,7 +147,9 @@ export function buildNote(input: Input): { text?: string; lastSequence: number }
     if (!s) continue
     if (n !== NONE && !input.known.has(n)) {
       const edited = new Set(
-        s.events.filter((e) => e.actor === "person" && !isKernel(e)).map((e) => e.cellKey ?? e.cellPosition ?? e.sequence),
+        s.events
+          .filter((e) => e.actor === "person" && !isKernel(e))
+          .map((e) => e.cellKey ?? e.cellPosition ?? e.sequence),
       ).size
       if (s.runs.length || edited)
         unknownLines.push(
@@ -214,7 +222,8 @@ export function buildNote(input: Input): { text?: string; lastSequence: number }
       if (handled.has(id)) continue
       handled.add(id)
       const first = e.firstLine ? ` \`${clip(e.firstLine, MAX_FIRST_LINE)}\`` : ""
-      const num = e.cellPosition !== undefined || e.cellKey !== undefined ? ` ${cellName(e.cellPosition, e.cellKey)}` : ""
+      const num =
+        e.cellPosition !== undefined || e.cellKey !== undefined ? ` ${cellName(e.cellPosition, e.cellKey)}` : ""
       if (e.actor === "outside") {
         const verb = e.kind === "insert" ? "added" : e.kind === "delete" ? "removed" : "changed"
         const lines = [`- cell${num}${first} ${verb} outside OpenScience`]
@@ -222,14 +231,18 @@ export function buildNote(input: Input): { text?: string; lastSequence: number }
         tailItems.push({ sequence: e.sequence, kernel: false, lines })
       } else if (e.kind === "edit") {
         const rerun = s.runs.some(
-          (r) => r.sequence > e.sequence && (e.cellKey !== undefined ? r.cellKey === e.cellKey : r.cellPosition === e.cellPosition),
+          (r) =>
+            r.sequence > e.sequence &&
+            (e.cellKey !== undefined ? r.cellKey === e.cellKey : r.cellPosition === e.cellPosition),
         )
         if (rerun) continue
         const lines = [`- edited cell${num}${first} · saved, not run since`]
         if (e.changedLines?.length) lines.push(...changedBlock(e.changedLines))
         tailItems.push({ sequence: e.sequence, kernel: false, lines })
-      } else if (e.kind === "insert") tailItems.push({ sequence: e.sequence, kernel: false, lines: [`- inserted cell${num}${first}`] })
-      else if (e.kind === "delete") tailItems.push({ sequence: e.sequence, kernel: false, lines: [`- deleted cell${num}${first}`] })
+      } else if (e.kind === "insert")
+        tailItems.push({ sequence: e.sequence, kernel: false, lines: [`- inserted cell${num}${first}`] })
+      else if (e.kind === "delete")
+        tailItems.push({ sequence: e.sequence, kernel: false, lines: [`- deleted cell${num}${first}`] })
     }
     tailItems.sort((a, b) => a.sequence - b.sequence)
 
@@ -238,7 +251,7 @@ export function buildNote(input: Input): { text?: string; lastSequence: number }
       if (item.kernel && i < all.length - 1) item.lines[0] += ", then:"
     })
     if (all.length) {
-      const body: Unit[] = all.map((item) => ({ lines: item.lines }))
+      const body: Unit[] = all.map((item) => ({ lines: item.lines, ...(n !== NONE ? { notebook: n } : {}) }))
       body[0] = { ...body[0]!, header: [header] }
       units.push(...body)
     }
@@ -282,5 +295,9 @@ export function buildNote(input: Input): { text?: string; lastSequence: number }
   const omitted = all.slice(take).filter((u) => u.lines.length).length
   if (omitted) out.push(`… and ${omitted} more change${omitted === 1 ? "" : "s"} (${POINTER})`)
   out.push(...tail)
-  return { text: out.join("\n"), lastSequence }
+  const shown = all.slice(0, take)
+  const rendered = [...new Set(shown.flatMap((u) => (u.notebook !== undefined ? [u.notebook] : [])))].filter(
+    (n) => !all.slice(take).some((u) => u.notebook === n),
+  )
+  return { text: out.join("\n"), lastSequence, rendered }
 }
