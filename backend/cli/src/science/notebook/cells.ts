@@ -136,6 +136,51 @@ function lcs(before: CodeCell[], after: CodeCell[], bi: number[], ai: number[]):
   return out
 }
 
+/** Character-bigram Dice similarity of two sources (unigrams when either is shorter than 2 chars). */
+function similarity(a: string, b: string): number {
+  const norm = (text: string) => text.replace(/\s+/g, " ").trim()
+  const n = Math.min(norm(a).length, norm(b).length) < 2 ? 1 : 2
+  const grams = (text: string) => {
+    const t = norm(text)
+    const out = new Map<string, number>()
+    for (let i = 0; i + n <= t.length; i++) out.set(t.slice(i, i + n), (out.get(t.slice(i, i + n)) ?? 0) + 1)
+    return out
+  }
+  const x = grams(a)
+  const y = grams(b)
+  let total = 0
+  let overlap = 0
+  for (const v of x.values()) total += v
+  for (const v of y.values()) total += v
+  for (const [k, v] of x) overlap += Math.min(v, y.get(k) ?? 0)
+  return total ? (2 * overlap) / total : 0
+}
+
+/** Pairs below this similarity are reported as delete + insert rather than an edit. */
+const EDIT_THRESHOLD = 0.4
+
+/** Order-preserving pairing inside a gap maximising total similarity; pairs under the threshold are dropped. */
+function pairGap(before: CodeCell[], after: CodeCell[], bs: number[], as: number[]): Array<[number, number]> {
+  const n = bs.length
+  const m = as.length
+  const score = bs.map((b) => as.map((a) => similarity(before[b].source, after[a].source)))
+  const table = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0))
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) {
+      const take = score[i][j] >= EDIT_THRESHOLD ? score[i][j] + table[i + 1][j + 1] : -1
+      table[i][j] = Math.max(table[i + 1][j], table[i][j + 1], take)
+    }
+  const out: Array<[number, number]> = []
+  let i = 0
+  let j = 0
+  while (i < n && j < m) {
+    if (score[i][j] >= EDIT_THRESHOLD && table[i][j] === score[i][j] + table[i + 1][j + 1]) out.push([as[j++], bs[i++]])
+    else if (table[i][j] === table[i + 1][j]) i++
+    else j++
+  }
+  return out
+}
+
 /**
  * Pair cells across two versions: nbformat id first, then equal hash (order-preserving LCS),
  * then cells left between matched neighbours are paired in order as edits. The rest are inserts/deletes.
@@ -171,9 +216,9 @@ export function alignCells(before: CodeCell[], after: CodeCell[]): Pair[] {
     for (let j = prevA + 1; j < endA; j++) if (!match.has(j)) as.push(j)
     const bs = []
     for (let i = prevB + 1; i < endB; i++) if (!used.has(i)) bs.push(i)
-    for (let k = 0; k < Math.min(as.length, bs.length); k++) {
-      match.set(as[k], bs[k])
-      used.add(bs[k])
+    for (const [a, b] of pairGap(before, after, bs, as)) {
+      match.set(a, b)
+      used.add(b)
     }
   }
   for (const [j, i] of anchors) {

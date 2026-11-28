@@ -73,3 +73,34 @@ test("align: nbformat ids win over hashes; deletes are unmatched", () => {
     ["y", "y changed"],
   ])
 })
+
+const A = "import pandas as pd\ndf = pd.read_csv('data.csv')\nprint(df.shape)"
+const B = "df['ratio'] = df.a / df.b\ndf = df.dropna()\nprint(df.describe())"
+const B2 = "df['ratio'] = df.a / df.b\ndf = df.dropna(how='all')\nprint(df.describe())"
+const C = "import matplotlib.pyplot as plt\nplt.hist(df.ratio)\nplt.show()"
+const X = "from sklearn.model_selection import train_test_split\ntrain, test = train_test_split(df)\nlen(train)"
+const shape = (b: string[], a: string[]) =>
+  alignCells(mk(b), mk(a)).map((p) => [p.before === undefined ? "-" : p.before.source.slice(0, 12), p.after === undefined ? "-" : p.after.source.slice(0, 12)])
+
+test("align: dissimilar inserted cell is not paired with an edited neighbour", () => {
+  for (const [b, a] of [
+    [[A, B2], [A, X, B]],
+    [[A, B], [A, X, B2]],
+    [[A, B, C], [A, X, B2, C]],
+    [[A, B2, C], [A, B, X, C]],
+  ]) {
+    const pairs = alignCells(mk(b), mk(a))
+    const x = pairs.find((p) => p.after?.source === X)!
+    expect(x.before).toBeUndefined()
+    const edited = pairs.find((p) => p.after && [B, B2].includes(p.after.source))
+    expect(edited?.before?.source === B || edited?.before?.source === B2).toBe(true)
+    expect(pairs.filter((p) => !p.before).length).toBe(1)
+    expect(pairs.filter((p) => !p.after).length).toBe(0)
+  }
+})
+
+test("align: wholesale replacement with equal counts stays unpaired", () => {
+  const pairs = alignCells(mk([A, B]), mk([A, X]))
+  expect(pairs.filter((p) => p.before && p.after).length).toBe(1)
+  expect(pairs.length).toBe(3)
+})
