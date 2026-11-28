@@ -94,6 +94,12 @@ export namespace SessionCompaction {
    * before the boundary keeps the session on the cheap side; a turn that
    * names the full window opts out. */
   export function defaultContext(model: Provider.Model, capacity: number): number {
+    if (
+      model.contextDefault &&
+      model.contextDefault <= capacity &&
+      model.contextOptions?.includes(model.contextDefault)
+    )
+      return model.contextDefault
     const base = model.cost
     const tiered = (base?.tiers ?? [])
       .filter(

@@ -279,6 +279,17 @@ describe("session.compaction.isOverflow", () => {
     })
   })
 
+  test("compaction uses the subscription route's default unless a turn selects its full window", () => {
+    const model = {
+      ...createModel({ context: 872_000, output: 128_000 }),
+      contextOptions: [500_000, 872_000],
+      contextDefault: 500_000,
+    }
+    expect(SessionCompaction.usableContext(model, {}).context).toBe(500_000)
+    expect(SessionCompaction.usableContext(model, {}, 872_000).context).toBe(872_000)
+    expect(SessionCompaction.usableContext(model, {}, undefined, { tiers: false }).context).toBe(872_000)
+  })
+
   test("a model priced in tiers budgets its context at the first boundary unless the turn names the window", async () => {
     await using tmp = await tmpdir()
     await Instance.provide({

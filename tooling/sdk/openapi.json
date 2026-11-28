@@ -67692,6 +67692,11 @@
               "exclusiveMinimum": 0
             }
           },
+          "contextDefault": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
           "variants": {
             "type": "object",
             "propertyNames": {

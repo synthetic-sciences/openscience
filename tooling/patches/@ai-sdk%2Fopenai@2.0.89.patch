@@ -31,7 +31,7 @@ index ba86783033e3fa24faf7c919374d548316f2cd1f..654343cdaf9674c95a17a9f6bab405f0
  function getOpenAILanguageModelCapabilities(modelId) {
    const supportsFlexProcessing = modelId.startsWith("o3") || modelId.startsWith("o4-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-chat");
 -  const supportsPriorityProcessing = modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
-+  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
++  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId === "gpt-6.2-astra" || modelId === "gpt-6.2-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
    const isReasoningModel = !(modelId.startsWith("gpt-3") || modelId.startsWith("gpt-4") || modelId.startsWith("chatgpt-4o") || modelId.startsWith("gpt-5-chat"));
    const supportsNonReasoningParameters = modelId.startsWith("gpt-5.1") || modelId.startsWith("gpt-5.2");
    const systemMessageMode = isReasoningModel ? "developer" : "system";
@@ -122,7 +122,7 @@ index a740f1650ff7cf157bd5b7dc78b1256e5a204292..c7bd77b6976fb9f5fd94a8f9d0312ddc
  function getOpenAILanguageModelCapabilities(modelId) {
    const supportsFlexProcessing = modelId.startsWith("o3") || modelId.startsWith("o4-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-chat");
 -  const supportsPriorityProcessing = modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
-+  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
++  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId === "gpt-6.2-astra" || modelId === "gpt-6.2-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
    const isReasoningModel = !(modelId.startsWith("gpt-3") || modelId.startsWith("gpt-4") || modelId.startsWith("chatgpt-4o") || modelId.startsWith("gpt-5-chat"));
    const supportsNonReasoningParameters = modelId.startsWith("gpt-5.1") || modelId.startsWith("gpt-5.2");
    const systemMessageMode = isReasoningModel ? "developer" : "system";
@@ -213,7 +213,7 @@ index d191a78cd4874889239b15b1ec131f65a1cd9e41..841fa765e15af48334a0300f38b0dbb2
  function getOpenAILanguageModelCapabilities(modelId) {
    const supportsFlexProcessing = modelId.startsWith("o3") || modelId.startsWith("o4-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-chat");
 -  const supportsPriorityProcessing = modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
-+  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
++  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId === "gpt-6.2-astra" || modelId === "gpt-6.2-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
    const isReasoningModel = !(modelId.startsWith("gpt-3") || modelId.startsWith("gpt-4") || modelId.startsWith("chatgpt-4o") || modelId.startsWith("gpt-5-chat"));
    const supportsNonReasoningParameters = modelId.startsWith("gpt-5.1") || modelId.startsWith("gpt-5.2");
    const systemMessageMode = isReasoningModel ? "developer" : "system";
@@ -304,7 +304,7 @@ index d3959d8bd4fe137d32202b871ed6a354a4606492..5e6f1b8053463d5674f6b3db51d46837
  function getOpenAILanguageModelCapabilities(modelId) {
    const supportsFlexProcessing = modelId.startsWith("o3") || modelId.startsWith("o4-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-chat");
 -  const supportsPriorityProcessing = modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
-+  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
++  const supportsPriorityProcessing = modelId === "gpt-6-sol" || modelId === "gpt-6.1-sol" || modelId === "gpt-6.2-astra" || modelId === "gpt-6.2-sol" || modelId.startsWith("gpt-4") || modelId.startsWith("gpt-5-mini") || modelId.startsWith("gpt-5") && !modelId.startsWith("gpt-5-nano") && !modelId.startsWith("gpt-5-chat") || modelId.startsWith("o3") || modelId.startsWith("o4-mini");
    const isReasoningModel = !(modelId.startsWith("gpt-3") || modelId.startsWith("gpt-4") || modelId.startsWith("chatgpt-4o") || modelId.startsWith("gpt-5-chat"));
    const supportsNonReasoningParameters = modelId.startsWith("gpt-5.1") || modelId.startsWith("gpt-5.2");
    const systemMessageMode = isReasoningModel ? "developer" : "system";

@@ -19,6 +19,7 @@ describe("curated composer models", () => {
   test("interleaves connected choices and placeholders in DOM order before explicit exceptions", () => {
     const choice = (key: string) => ({ key })
     const rows = curateQuickModelRows([
+      choice("openai/gpt-6-2-astra"),
       choice("openai/gpt-6-sol"),
       choice("openai/gpt-6-luna"),
       choice("anthropic/claude-opus-5-5"),
@@ -28,30 +29,30 @@ describe("curated composer models", () => {
     ])
 
     expect(rows.map((row) => row.key)).toEqual([
+      "openai/gpt-6-2-astra",
+      "openai/gpt-6-2-sol",
       "openai/gpt-6-1-sol",
       "openai/gpt-6-sol",
       "openai/gpt-6-astra",
       "openai/gpt-6-luna",
       "anthropic/claude-opus-5-5",
+      "anthropic/claude-fable-5-2",
       "anthropic/claude-fable-5-1",
+      "moonshotai/kimi-k3-1-pro",
       "moonshotai/kimi-k3",
       "zai/glm-5-3",
       "deepseek/deepseek-v4-1-flash",
       "xai/grok-4-7",
       "google/gemini-3-6-flash",
     ])
-    expect(rows.map((row) => row.kind)).toEqual([
-      "unavailable",
-      "choice",
-      "unavailable",
-      "choice",
-      "choice",
-      "unavailable",
-      "choice",
-      "unavailable",
-      "choice",
-      "unavailable",
-      "choice",
+    expect(rows.filter((row) => row.kind === "choice").map((row) => row.key)).toEqual([
+      "openai/gpt-6-2-astra",
+      "openai/gpt-6-sol",
+      "openai/gpt-6-luna",
+      "anthropic/claude-opus-5-5",
+      "moonshotai/kimi-k3",
+      "deepseek/deepseek-v4-1-flash",
+      "google/gemini-3-6-flash",
     ])
   })
 
@@ -80,8 +81,8 @@ describe("curated composer models", () => {
     expect(rows.slice(0, 4).map((row) => row.key)).toEqual([
       "anthropic/claude-opus-5-5",
       "google/gemini-3-6-flash",
-      "openai/gpt-6-1-sol",
-      "openai/gpt-6-sol",
+      "openai/gpt-6-2-astra",
+      "openai/gpt-6-2-sol",
     ])
   })
 

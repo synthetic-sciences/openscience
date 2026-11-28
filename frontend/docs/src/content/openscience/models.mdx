@@ -113,6 +113,25 @@ Open the context indicator for the latest request's token breakdown and the sess
 
 The token breakdown separates ordinary input, cache reads, cache writes, and output when reported by the model service. Cache writes are counted once in the total. A reported request charge takes precedence over an estimate from the token rates. Ace applies the same rounding to each reported request charge as Wallet settlement; provider-key costs retain the provider's reported precision.
 
+### GPT-6.2, Claude Fable 5.2, and Kimi K3.1 Pro
+
+Choose a model in the composer and select the connection you want to use. For the CLI, pass an exact ID to `openscience run --model`.
+
+| Model | Provider-key CLI ID | ChatGPT subscription CLI ID |
+| --- | --- | --- |
+| GPT-6.2 Astra | `openai/gpt-6.2-astra` | `openai-codex/gpt-6.2-astra` |
+| GPT-6.2 Sol | `openai/gpt-6.2-sol` | `openai-codex/gpt-6.2-sol` |
+| Claude Fable 5.2 | `anthropic/claude-fable-5-2` | — |
+| Kimi K3.1 Pro | `moonshotai/kimi-k3.1-pro` | — |
+
+Both GPT models use Responses for native OpenAI requests and offer Low, Medium, High, Extra high, and Max reasoning. On the ChatGPT route, Astra offers 272K and 872K context budgets, and Sol offers 500K and 872K. With your own OpenRouter key, select `openrouter/openai/gpt-6.2-astra`, `openrouter/openai/gpt-6.2-sol`, or `openrouter/moonshotai/kimi-k3.1-pro`.
+
+For Fable 5.2, the Anthropic connection supports adaptive thinking and preserves signed thinking blocks across tool calls. Eligible Anthropic accounts can also select Fast mode at twice the standard token rates. OpenScience lists Fable automatically on the native Anthropic connection, where it can configure replay after the conversation changes.
+
+Ace enables each new model when the managed service confirms a route for your account. Run `openscience models --flat` to see the IDs available on your connections.
+
+Provider references are available for [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [Claude Fable 5.2](https://platform.claude.com/docs/en/models/fable-5-2/overview), and [Kimi K3.1 Pro](https://www.kimi.com/en/blog/kimi-k3-1-pro).
+
 ### GPT-6.1 Sol with ChatGPT
 
 After connecting ChatGPT in **Customize → Models**, choose **6.1 Sol** and its **ChatGPT** access route. The CLI model ID is `openai-codex/gpt-6.1-sol`. It offers **Low, Medium, High, Extra high, and Max** reasoning, plus **Fast** mode. Usage counts against your ChatGPT/Codex allowance; the API-key route remains available separately.

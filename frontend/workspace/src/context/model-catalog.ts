@@ -36,12 +36,16 @@ const GLM_PROVIDER_ALIASES = new Set(["zai", "opencode-go", "zai-coding-plan", "
 /** Ordered product roster for the composer. Missing entries are presentation-
  * only placeholders; this list never fabricates a callable provider route. */
 export const COMPOSER_MODEL_ROSTER = [
+  { key: "openai/gpt-6-2-astra", label: "6.2 Astra", provider: "openai" },
+  { key: "openai/gpt-6-2-sol", label: "6.2 Sol", provider: "openai" },
   { key: "openai/gpt-6-1-sol", label: "6.1 Sol", provider: "openai" },
   { key: "openai/gpt-6-sol", label: "6 Sol", provider: "openai" },
   { key: "openai/gpt-6-astra", label: "6 Astra", provider: "openai" },
   { key: "openai/gpt-6-luna", label: "6 Luna", provider: "openai" },
   { key: "anthropic/claude-opus-5-5", label: "Opus 5.5", provider: "anthropic" },
+  { key: "anthropic/claude-fable-5-2", label: "Fable 5.2", provider: "anthropic" },
   { key: "anthropic/claude-fable-5-1", label: "Fable 5.1", provider: "anthropic" },
+  { key: "moonshotai/kimi-k3-1-pro", label: "Kimi K3.1 Pro", provider: "moonshotai" },
   { key: "moonshotai/kimi-k3", label: "Kimi K3", provider: "moonshotai" },
   { key: "zai/glm-5-3", label: "GLM 5.3", provider: "zai" },
   { key: "deepseek/deepseek-v4-1-flash", label: "DeepSeek V4.1 Flash", provider: "deepseek" },
@@ -52,6 +56,8 @@ export const COMPOSER_MODEL_ROSTER = [
 // Keep the release's broader frontier defaults intact; the composer roster
 // above only controls ordering and passive unavailable placeholders.
 export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
+  "openai/gpt-6-2-astra",
+  "openai/gpt-6-2-sol",
   "openai/gpt-6-1-sol",
   "openai/gpt-6-astra",
   "openai/gpt-6-sol",
@@ -84,6 +90,7 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "anthropic/claude-opus-5-5",
   "anthropic/claude-fable-5",
   "anthropic/claude-fable-5-1",
+  "anthropic/claude-fable-5-2",
   "anthropic/claude-haiku-4-5",
   "anthropic/claude-opus-4-8",
   "google/gemini-3-6-flash",
@@ -99,6 +106,7 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "nvidia/nemotron-3-ultra-550b-a55b",
   "moonshotai/kimi-k2-7-code",
   "moonshotai/kimi-k3",
+  "moonshotai/kimi-k3-1-pro",
   "xiaomi/mimo-v2-6-pro",
   "deepseek/deepseek-v4-pro",
   "deepseek/deepseek-v4-flash",

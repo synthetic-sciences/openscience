@@ -541,6 +541,12 @@ test("managed availability controls selection independently of pricing and canno
   let clock = Date.now()
   const now = spyOn(Date, "now").mockImplementation(() => clock)
   const id = "anthropic/claude-fable-5.1"
+  const additions = [
+    "openai/gpt-6.2-astra",
+    "openai/gpt-6.2-sol",
+    "anthropic/claude-fable-5.2",
+    "moonshotai/kimi-k3.1-pro",
+  ]
   let allowed = false
   let calls = 0
   globalThis.fetch = (async (input, init) => {
@@ -552,6 +558,13 @@ test("managed availability controls selection independently of pricing and canno
       {
         models: [
           { ...entry, id, upstream_provider: "openrouter", hosting_provider: "anthropic", available: allowed },
+          ...additions.map((id) => ({
+            ...entry,
+            id,
+            upstream_provider: "openrouter",
+            hosting_provider: "openrouter",
+            ...(allowed ? { available: true } : {}),
+          })),
           // No prices: an explicit disabled established route must still be removed.
           { id: "openai/gpt-6-luna", available: false },
           { id: "openai/gpt-6-sol", available: true },
@@ -597,19 +610,26 @@ test("managed availability controls selection independently of pricing and canno
         expect((await Provider.list()).openrouter.models[id]).toBeUndefined()
         const disabled = await waitFor((models) => !models["openai/gpt-6-luna"])
         expect(disabled[id]).toBeUndefined()
+        for (const addition of additions) expect(disabled[addition]).toBeUndefined()
         expect(disabled["openai/gpt-6-sol"]).toBeUndefined()
         await expect(Provider.getModel("openrouter", "openai/gpt-6-sol")).rejects.toThrow()
         expect(disabled["openai/gpt-6-astra"]).toBeDefined()
         await expect(Provider.getModel("openrouter", id)).rejects.toThrow()
         allowed = true
         clock += 61_000
-        await waitFor((models) => !!models[id])
+        const enabled = await waitFor((models) => !!models[id])
+        for (const addition of additions) {
+          expect(enabled[addition].api.id).toBe(addition)
+          expect(enabled[addition].pricing?.hosting_provider).toBe("openrouter")
+          expect(enabled[addition].modes).toEqual({})
+        }
         expect((await Provider.getModel("openrouter", id)).name).toBe("Configured Fable")
         await expect(Provider.getModel("openrouter", "anthropic/claude-fable-5")).rejects.toThrow()
         expect((await Provider.getModel("openrouter", id)).pricing?.hosting_provider).toBe("anthropic")
         allowed = false
         clock += 61_000
-        await waitFor((models) => !models[id])
+        const revoked = await waitFor((models) => !models[id])
+        for (const addition of additions) expect(revoked[addition]).toBeUndefined()
         await expect(Provider.getModel("openrouter", id)).rejects.toThrow()
         expect(calls).toBe(3)
       },

@@ -3050,6 +3050,7 @@ export type Model = {
     [key: string]: unknown
   }>
   contextOptions?: Array<number>
+  contextDefault?: number
   variants?: {
     [key: string]: {
       [key: string]: unknown

@@ -87,6 +87,26 @@ describe("frontier model canonicalization", () => {
     expect(isFrontier({ providerID: "anthropic", modelID: "claude-fable-5" })).toBe(true)
   })
 
+  test.each([
+    ["openai-codex", "gpt-6.2-astra", "openai/gpt-6.2-astra", "6.2 Astra"],
+    ["openai", "gpt-6.2-sol", "openai/gpt-6.2-sol", "6.2 Sol"],
+    ["anthropic", "claude-fable-5-2", "anthropic/claude-fable-5.2", "Fable 5.2"],
+    ["moonshotai", "kimi-k3.1-pro", "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro"],
+  ])("%s/%s groups with its matching OpenRouter route", (providerID, modelID, routedID, label) => {
+    const direct = { providerID, modelID }
+    const models = [
+      { id: routedID, provider: { id: "openrouter" } },
+      { id: modelID, provider: { id: providerID } },
+    ]
+    const groups = groupModelRoutes({ models, current: direct })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.routes).toEqual([models[1], models[0]])
+    for (const model of models) {
+      expect(isFrontier({ providerID: model.provider.id, modelID: model.id })).toBe(true)
+      expect(modelDisplayName(model.id, model.provider.id, model.id)).toBe(label)
+    }
+  })
+
   test("the generic GPT-5.6 API route stays exact while presentation groups it with Sol", () => {
     for (const id of ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
       expect(canonicalKey("openai", id)).toBe(canonicalKey("openrouter", `openai/${id}`))
@@ -283,12 +303,16 @@ describe("frontier model canonicalization", () => {
 
   test("uses the requested composer roster and normalizes GLM provider aliases", () => {
     expect(COMPOSER_MODEL_ROSTER.map((model) => model.label)).toEqual([
+      "6.2 Astra",
+      "6.2 Sol",
       "6.1 Sol",
       "6 Sol",
       "6 Astra",
       "6 Luna",
       "Opus 5.5",
+      "Fable 5.2",
       "Fable 5.1",
+      "Kimi K3.1 Pro",
       "Kimi K3",
       "GLM 5.3",
       "DeepSeek V4.1 Flash",

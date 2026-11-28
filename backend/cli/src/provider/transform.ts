@@ -542,7 +542,8 @@ export namespace ProviderTransform {
   function openaiEfforts(model: Provider.Model): string[] {
     const id = model.id.toLowerCase()
     if (!/(^|\/)(gpt-|o[1-9](?:\b|-))/.test(id)) return []
-    if (/(^|\/)gpt-(?:6-astra|6[.-]1-sol)$/.test(id)) return [...WIDELY_SUPPORTED_EFFORTS, "xhigh", "max"]
+    if (/(^|\/)gpt-(?:6-astra|6[.-]1-sol|6[.-]2-(?:astra|sol))$/.test(id))
+      return [...WIDELY_SUPPORTED_EFFORTS, "xhigh", "max"]
     // OpenRouter publishes separate GPT-5.6 `-pro` routes, but their effort
     // contract is still the full 5.6 ladder. Check 5.6 before the generic
     // historical Pro handling below.
@@ -559,11 +560,15 @@ export namespace ProviderTransform {
     return arr
   }
 
+  export function isGPT62(id: unknown): boolean {
+    return id === "gpt-6.2-astra" || id === "gpt-6.2-sol"
+  }
+
   // ChatGPT/Codex is not the public OpenAI API. Keep this exact model-by-model
   // ladder in sync with the OAuth model catalog rather than deriving it from a
   // release date or inheriting API-only `none`/`minimal` values.
   function codexOAuthEfforts(id: string): string[] | undefined {
-    if (id === "gpt-6-astra" || id === "gpt-6-sol" || id === "gpt-6.1-sol")
+    if (id === "gpt-6-astra" || id === "gpt-6-sol" || id === "gpt-6.1-sol" || isGPT62(id))
       return [...WIDELY_SUPPORTED_EFFORTS, "xhigh", "max"]
     if (/^gpt-5[.-]6-(?:sol|terra)$/.test(id)) {
       return [...WIDELY_SUPPORTED_EFFORTS, "xhigh", "max"]
@@ -1103,7 +1108,8 @@ export namespace ProviderTransform {
       (input.model.api.id.includes("gpt-5") ||
         input.model.api.id === "gpt-6-astra" ||
         input.model.api.id === "gpt-6-sol" ||
-        input.model.api.id === "gpt-6.1-sol") &&
+        input.model.api.id === "gpt-6.1-sol" ||
+        isGPT62(input.model.api.id)) &&
       !input.model.api.id.includes("gpt-5-chat") &&
       input.model.api.npm !== "@openrouter/ai-sdk-provider"
     ) {
@@ -1117,7 +1123,7 @@ export namespace ProviderTransform {
         // GPT-5.5 and GPT-5.6 default to medium.
         const apiID = input.model.api.id.toLowerCase()
         result["reasoningEffort"] =
-          input.model.providerID === "openai-codex" && /^gpt-5[.-]6-sol$/.test(apiID)
+          input.model.providerID === "openai-codex" && (/^gpt-5[.-]6-sol$/.test(apiID) || isGPT62(apiID))
             ? "low"
             : input.model.providerID === "openai" && /^gpt-5[.-]4(?:-mini)?$/.test(apiID)
               ? "none"
@@ -1179,7 +1185,11 @@ export namespace ProviderTransform {
 
   export function smallOptions(model: Provider.Model) {
     const apiID = model.api.id.toLowerCase()
-    if (/(^|\/)gpt-(?:6-astra|6-sol|6[.-]1-sol)$|(^|\/)claude-(?:fable-5[.-]1|opus-5[.-]5)$/.test(apiID)) {
+    if (
+      /(^|\/)gpt-(?:6-astra|6-sol|6[.-]1-sol|6[.-]2-(?:astra|sol))$|(^|\/)claude-(?:fable-5[.-][12]|opus-5[.-]5)$/.test(
+        apiID,
+      )
+    ) {
       return model.api.npm === "@openrouter/ai-sdk-provider"
         ? { reasoning: { effort: "low" } }
         : apiID.includes("claude-")
