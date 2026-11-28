@@ -22,6 +22,7 @@ import {
   preferredModels,
   preservedModelRoute,
   routableModelKey,
+  restoreModelChoice,
 } from "./model-catalog"
 
 describe("frontier model canonicalization", () => {
@@ -72,7 +73,7 @@ describe("frontier model canonicalization", () => {
     expect(grouped[0]?.routes).toHaveLength(3)
   })
 
-  test("Fable 5.1 native ids resolve to the dotted OpenRouter slug only when that route exists", () => {
+  test("retired Fable representations share a label while saved selections stay on their provider", () => {
     const direct = { providerID: "anthropic", modelID: "claude-fable-5-1" }
     const managed = { providerID: "openrouter", modelID: "anthropic/claude-fable-5.1" }
     for (const model of [direct, managed]) {
@@ -82,7 +83,7 @@ describe("frontier model canonicalization", () => {
     expect(logicalModelKey(direct.providerID, direct.modelID)).toBe(
       logicalModelKey(managed.providerID, managed.modelID),
     )
-    expect(routableModelKey(direct, (model) => model.modelID === managed.modelID)).toEqual(managed)
+    expect(routableModelKey(direct, (model) => model.modelID === managed.modelID)).toEqual(direct)
     expect(routableModelKey(direct, () => true)).toEqual(direct)
     expect(routableModelKey(direct, () => false)).toEqual(direct)
     expect(isFrontier({ providerID: "anthropic", modelID: "claude-fable-5" })).toBe(false)
@@ -419,6 +420,21 @@ describe("frontier model canonicalization", () => {
     expect(isFrontier({ providerID: "openai-codex", modelID: "gpt-5.4-mini" })).toBe(false)
   })
 
+  test("restoring a retired BYOK selection cannot choose the Wallet’s older model or another default", () => {
+    const old = { providerID: "openai", modelID: "gpt-6-astra" }
+    const newer = { providerID: "openai", modelID: "gpt-6.2-astra" }
+    const wallet = { providerID: "openrouter", modelID: "openai/gpt-6-astra" }
+    const available = [newer, wallet]
+    const connected = (model: typeof old) =>
+      available.some((item) => item.providerID === model.providerID && item.modelID === model.modelID)
+    expect(restoreModelChoice([old], connected, () => wallet)).toBeUndefined()
+    expect(restoreModelChoice([undefined, old, wallet], connected, () => newer)).toBeUndefined()
+    expect(restoreModelChoice([wallet], connected, () => newer)).toEqual(wallet)
+    expect(restoreModelChoice([newer], connected, () => wallet)).toEqual(newer)
+    const catalog = available.map((item) => ({ id: item.modelID, provider: { id: item.providerID } }))
+    expect(preferredModel(catalog, old)).toBeUndefined()
+  })
+
   test("stale direct model selections route to managed OpenRouter aliases when present", () => {
     const available = new Set([
       "openrouter:anthropic/claude-opus-4.8",
@@ -432,16 +448,16 @@ describe("frontier model canonicalization", () => {
       available.has(`${model.providerID}:${model.modelID}`)
 
     expect(routableModelKey({ providerID: "anthropic", modelID: "claude-sonnet-5" }, hasModel)).toEqual({
-      providerID: "openrouter",
-      modelID: "anthropic/claude-sonnet-5",
+      providerID: "anthropic",
+      modelID: "claude-sonnet-5",
     })
     expect(routableModelKey({ providerID: "anthropic", modelID: "claude-opus-4-8" }, hasModel)).toEqual({
       providerID: "openrouter",
       modelID: "anthropic/claude-opus-4.8",
     })
     expect(routableModelKey({ providerID: "openai", modelID: "gpt-5.6" }, hasModel)).toEqual({
-      providerID: "openrouter",
-      modelID: "openai/gpt-5.6-sol",
+      providerID: "openai",
+      modelID: "gpt-5.6",
     })
     expect(routableModelKey({ providerID: "gemini", modelID: "gemini-3.6-flash" }, hasModel)).toEqual({
       providerID: "openrouter",

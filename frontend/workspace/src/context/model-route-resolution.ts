@@ -38,10 +38,11 @@ export function resolveModelAccessRoute<T extends ModelAccessRoute>(input: {
 }
 
 /** The first-run Sol preference follows the connected account's actual model catalog. */
-export function initialSolRoute(
+export function initialModelRoute(
   providers: readonly { id: string; source: string; models: Record<string, unknown> }[],
   billing: ModelBillingMode,
-) {
+  defaults: Readonly<Record<string, string>> = {},
+): ModelKey | undefined {
   const candidates = [
     { providerID: "openai", modelID: "gpt-6.2-sol" },
     { providerID: "openai-codex", modelID: "gpt-6.2-sol" },
@@ -52,5 +53,13 @@ export function initialSolRoute(
     const access = provider.id === "openai-codex" ? "chatgpt" : provider.source === "managed" ? "managed" : "byok"
     return [{ ...route, access }]
   })
-  return resolveModelAccessRoute({ routes: candidates, billing })
+  const sol = resolveModelAccessRoute({ routes: candidates, billing })
+  if (sol) return { providerID: sol.providerID, modelID: sol.modelID }
+  for (const provider of providers) {
+    if (billing === "managed" && provider.source !== "managed") continue
+    if (billing === "byok" && provider.source === "managed") continue
+    const configured = defaults[provider.id]
+    const modelID = configured && provider.models[configured] ? configured : Object.keys(provider.models)[0]
+    if (modelID) return { providerID: provider.id, modelID }
+  }
 }

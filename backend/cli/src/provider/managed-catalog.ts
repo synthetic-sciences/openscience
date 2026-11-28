@@ -1,16 +1,6 @@
-// Exact model identities. Funding, account entitlements and saved selections
-// are resolved separately for each route.
-export const MODEL_SUCCESSORS: ReadonlyMap<string, string> = new Map([
-  ["openai/gpt-6-astra", "openai/gpt-6.2-astra"],
-  ["openai/gpt-5.6-sol", "openai/gpt-6.2-sol"],
-  ["openai/gpt-6-sol", "openai/gpt-6.2-sol"],
-  ["openai/gpt-6.1-sol", "openai/gpt-6.2-sol"],
-  ["anthropic/claude-fable-5", "anthropic/claude-fable-5.2"],
-  ["anthropic/claude-fable-5.1", "anthropic/claude-fable-5.2"],
-  ["anthropic/claude-sonnet-5", "anthropic/claude-sonnet-5.5"],
-  ["anthropic/claude-haiku-4.5", "anthropic/claude-haiku-5.5"],
-  ["moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro"],
-])
+import { MODEL_SUCCESSORS } from "../../../../tooling/util/src/model-successors"
+
+export { MODEL_SUCCESSORS }
 
 // Includes reviewed predecessors for workspaces whose gateway has not rolled
 // out the successor. A replacement mapping alone never admits an Ace route.

@@ -5,12 +5,11 @@ description: "Set up managed access, choose a funding workspace, and manage your
 
 Ace provides managed models and research search using purchased Wallet funds or valid promotional credits. Promotional credit is separate from purchased funds and keeps its expiry. You do not need separate model-provider keys to use it.
 
-Ace's GPT-6 Astra and Luna routes use Azure OpenAI Global Standard, with OpenAI priority processing for Fast. Claude Opus 5.5,
-Fable 5.1, Sonnet 5, and Haiku 4.5 use Anthropic's API directly. Gemini 3.1
-Pro Preview and 3.8 Flash use Google's Gemini API, as does Nano Banana Pro
-image generation; choose a `.png` output path for generated images. Graph
-search embeddings run on Azure. Grok 4.7 and the other managed models,
-including Muse Spark 1.3, continue through OpenRouter.
+Ace serves GPT-6 Luna through Azure OpenAI Global Standard, with OpenAI priority processing for Fast.
+Claude Opus 5.5 uses Anthropic's API directly. Gemini 3.1 Pro Preview, Gemini 3.8 Flash,
+and Nano Banana Pro image generation use Google's Gemini API. Choose a `.png` output path
+for generated images. Graph search embeddings run on Azure. Grok 4.7 and Muse Spark 1.3
+use OpenRouter.
 
 Charges use the serving provider's token rates, including cached input and
 long-context tiers. Direct routes add no funding or service fee; the OpenRouter

@@ -13,6 +13,7 @@ import { BunProc } from "../bun"
 import { Plugin } from "../plugin"
 import { ModelsDev } from "./models"
 import { NamedError } from "@synsci/util/error"
+import { modelCatalogID } from "@synsci/util/model-successors"
 import { Auth } from "../auth"
 import { Env } from "../env"
 import { Instance } from "../project/instance"
@@ -2557,23 +2558,7 @@ export namespace Provider {
     // Connected gateways can expose the same IDs with a vendor prefix or as
     // native IDs. Only retire a third-party route when its own catalog offers
     // the replacement, so a limited subscription keeps a usable model.
-    const key = (id: string) => {
-      const bare = id.replace(/^~/, "")
-      const slug = bare.includes("/")
-        ? bare
-        : bare.startsWith("claude-")
-          ? `anthropic/${bare}`
-          : bare.startsWith("gpt-")
-            ? `openai/${bare}`
-            : bare.startsWith("kimi-")
-              ? `moonshotai/${bare}`
-              : `${vendor}/${bare}`
-      const stable = slug
-        .replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "")
-        .replace(/^(anthropic\/claude-(?:fable|haiku|sonnet)-\d+)-(\d+)$/, "$1.$2")
-        .replace(/^(openai\/gpt-\d+)-(\d+)(?=-|$)/, "$1.$2")
-      return stable === "openai/gpt-5.6" ? "openai/gpt-5.6-sol" : stable
-    }
+    const key = (id: string) => modelCatalogID(provider.id, id)
     const entries = Object.entries(provider.models)
     const available = curated ? undefined : new Set(entries.map(([id]) => key(id)))
     const models = entries.filter(([id]) => {
@@ -3231,7 +3216,8 @@ export namespace Provider {
 
   function resolveAvailableModel(s: Awaited<ReturnType<typeof state>>, providerID: string, modelID: string) {
     const exact = s.providers[providerID]?.models[modelID]
-    return exact ?? resolveOpenRouterAlias(s, providerID, modelID)
+    if (exact || MODEL_SUCCESSORS.has(modelCatalogID(providerID, modelID))) return exact
+    return resolveOpenRouterAlias(s, providerID, modelID)
   }
 
   export async function list(options: { refresh?: boolean } = {}) {
@@ -3684,10 +3670,10 @@ export namespace Provider {
     "No model providers are available. Sign in to Ace, add your own API key, or connect a local/subscription model in Customize → Models."
 
   const priority = [
+    "gpt-6.2-sol",
     "claude-sonnet-5",
     "claude-sonnet-4",
     "claude-opus-4",
-    "gpt-6.2-sol",
     "gpt-6.2-astra",
     "gpt-5",
     "gemini-3.1-pro",
@@ -3737,19 +3723,23 @@ export namespace Provider {
     const cfg = await Config.get()
     const available = await list()
     if (cfg.model) {
-      // Only honor the configured model when its provider is actually available
-      // (e.g. a saved `anthropic/...` model with no API key must not be returned)
-      // — otherwise fall through to the priority-based selection below.
+      // A retired model may still be available on the original connection.
+      // Substituting another connection could charge a different account.
       const parsed = parseModel(cfg.model)
       const resolved = resolveAvailableModel(await state(), parsed.providerID, parsed.modelID)
       if (resolved) return { providerID: resolved.providerID, modelID: resolved.id }
+      if (MODEL_SUCCESSORS.has(modelCatalogID(parsed.providerID, parsed.modelID)))
+        throw new Error(
+          `Configured model ${cfg.model} is unavailable on this connection. Run openscience models --flat to list available models.`,
+        )
       log.warn("configured model is not available, falling back to default selection", parsed)
     }
 
     const providers = Object.values(available)
     const configured = (p: Info) =>
       !Object.keys(cfg.provider ?? {}).length || Object.keys(cfg.provider ?? {}).includes(p.id)
-    const candidates = providers.filter((p) => configured(p))
+    const candidates =
+      cfg.billing?.llm === "managed" ? providers.filter((p) => p.source === "managed") : providers.filter(configured)
     const provider = candidates.find((p) => Object.keys(p.models).length > 0) ?? candidates[0]
     if (!provider) throw new Error(NO_PROVIDER_HINT)
     const [model] = sort(Object.values(provider.models))

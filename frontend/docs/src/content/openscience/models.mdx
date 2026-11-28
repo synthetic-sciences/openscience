@@ -42,10 +42,6 @@ Other examples include `OPENAI_API_KEY`, `GEMINI_API_KEY`, and `DEEPSEEK_API_KEY
 
 Remove a saved connection in Customize or with `openscience keys rm`. If a key is still present in your environment or shared workspace, remove that source too.
 
-### GPT-6.1 Sol
-
-Connect an OpenAI API key, then choose **6.1 Sol** in the model picker. OpenScience uses the Responses API for tools and offers **low**, **medium** (default), **high**, **xhigh**, and **max** reasoning. Fast mode costs twice the standard token rates and is unavailable with EU data residency. The previous 6 Sol model remains selectable. Availability depends on your OpenAI API account; this does not add a ChatGPT subscription or Ace route.
-
 ## Use a supported provider sign-in
 
 Where a connection offers browser sign-in, follow that flow instead of entering an API key. For supported ChatGPT access:
@@ -65,7 +61,7 @@ The two connections remain separate. In the conversation model controls, select
 `openai-codex`, for example:
 
 ```bash
-openscience run --model openai-codex/gpt-6.1-sol "Review this project"
+openscience run --model openai-codex/gpt-6.2-sol "Review this project"
 ```
 
 Automatic access prefers a connected ChatGPT subscription when choosing a new
@@ -132,7 +128,7 @@ For Fable 5.2, the Anthropic connection supports adaptive thinking and preserves
 
 Sonnet 5.5 and Haiku 5.5 also support OpenRouter keys as `openrouter/anthropic/claude-sonnet-5.5` and `openrouter/anthropic/claude-haiku-5.5`.
 
-These six models replace the earlier Astra, Sol, Fable, Sonnet, Haiku, and Kimi choices. New installs prefer GPT-6.2 Sol when a matching connection is available. The CLI command `openscience models --flat` lists the model IDs available on your connections.
+These six models replace the earlier Astra, Sol, Fable, Sonnet, Haiku, and Kimi choices. On first use, the workspace composer prefers GPT-6.2 Sol when a matching connection is available. The CLI honors your configured provider defaults. Run `openscience models --flat` to see the model IDs available on your connections.
 
 On Ace, each workspace switches one family at a time, as the gateway enables its successor. An existing conversation retains the model ID recorded for each turn. If its Ace route has retired, choose the current model before continuing.
 

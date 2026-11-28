@@ -1,3 +1,5 @@
+import { MODEL_SUCCESSORS, modelCatalogID } from "@synsci/util/model-successors"
+
 export type ModelKey = { providerID: string; modelID: string }
 export type ModelProviderDisplay = { id: string; name: string }
 
@@ -151,11 +153,31 @@ function openrouterModelAlias(providerID: string, modelID: string): ModelKey | u
   return { providerID: "openrouter", modelID: `${vendor}/${alias}` }
 }
 
+function superseded(model: ModelKey) {
+  return MODEL_SUCCESSORS.has(modelCatalogID(model.providerID, model.modelID))
+}
+
 export function routableModelKey(model: ModelKey, hasModel: (model: ModelKey) => boolean): ModelKey {
-  if (hasModel(model)) return model
+  if (hasModel(model) || superseded(model)) return model
   const alias = openrouterModelAlias(model.providerID, model.modelID)
   if (alias && hasModel(alias)) return alias
   return model
+}
+
+/** A missing retired preference needs a new choice. Falling through to another
+ * preference or default could silently move the next request onto the Wallet. */
+export function restoreModelChoice(
+  candidates: readonly (ModelKey | undefined)[],
+  hasModel: (model: ModelKey) => boolean,
+  fallback: () => ModelKey | undefined,
+): ModelKey | undefined {
+  for (const model of candidates) {
+    if (!model) continue
+    const resolved = routableModelKey(model, hasModel)
+    if (hasModel(resolved)) return resolved
+    if (superseded(model)) return undefined
+  }
+  return fallback()
 }
 
 export function displayProviderForModel(provider: ModelProviderDisplay, modelID: string): ModelProviderDisplay {
@@ -497,6 +519,7 @@ export function preferredModel<T extends CatalogModel>(models: T[], key: ModelKe
   const found = exact(key)
   if (found) return found
 
+  if (superseded(key)) return undefined
   const folded = models.find((model) => foldedRouteMode(key, model))
   if (folded) return folded
 

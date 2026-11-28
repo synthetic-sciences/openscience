@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { initialSolRoute, resolveModelAccessRoute, type ModelAccessRoute } from "./model-route-resolution"
+import { initialModelRoute, resolveModelAccessRoute, type ModelAccessRoute } from "./model-route-resolution"
 
 const managed: ModelAccessRoute = {
   providerID: "openrouter",
@@ -31,16 +31,27 @@ test("the first-run Sol choice uses the current model on the selected account", 
     { id: "openai-codex", source: "custom", models: { "gpt-5.6-sol": {}, "gpt-6.2-sol": {} } },
     { id: "openrouter", source: "managed", models: { "openai/gpt-6.2-sol": {} } },
   ]
-  expect(initialSolRoute(providers, null)).toEqual({
+  expect(initialModelRoute(providers, null)).toEqual({
     providerID: "openai-codex",
     modelID: "gpt-6.2-sol",
-    access: "chatgpt",
   })
-  expect(initialSolRoute(providers, "byok")).toEqual({ providerID: "openai", modelID: "gpt-6.2-sol", access: "byok" })
-  expect(initialSolRoute(providers, "managed")).toEqual({
+  expect(initialModelRoute(providers, "byok")).toEqual({ providerID: "openai", modelID: "gpt-6.2-sol" })
+  expect(initialModelRoute(providers, "managed")).toEqual({
     providerID: "openrouter",
     modelID: "openai/gpt-6.2-sol",
-    access: "managed",
   })
-  expect(initialSolRoute([{ id: "openai", source: "api", models: { "gpt-6-sol": {} } }], "byok")).toBeUndefined()
+  const wallet = {
+    id: "openrouter",
+    source: "managed",
+    models: { "openai/gpt-6-astra": {}, "google/gemini-4-argon": {} },
+  }
+  expect(initialModelRoute([providers[0]!, wallet], "managed", { openrouter: "google/gemini-4-argon" })).toEqual({
+    providerID: "openrouter",
+    modelID: "google/gemini-4-argon",
+  })
+  expect(initialModelRoute([providers[0]!, wallet], "managed")).toEqual({
+    providerID: "openrouter",
+    modelID: "openai/gpt-6-astra",
+  })
+  expect(initialModelRoute([providers[0]!], "managed")).toBeUndefined()
 })

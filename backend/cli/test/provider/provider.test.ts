@@ -65,7 +65,9 @@ const SONNET = "claude-sonnet-4-6"
 const OPUS = "claude-opus-4-5"
 
 test("Ace preserves reviewed fallback models but requires approval for new bound-thinking routes", async () => {
-  await using tmp = await tmpdir({ config: { billing: { llm: "managed" } } })
+  await using tmp = await tmpdir({
+    config: { billing: { llm: "managed" }, provider: { anthropic: { options: { apiKey: "fixture-native-key" } } } },
+  })
   await OpenScience.saveSession({
     api_key: "osk_fixture_managed_catalog",
     user_id: "fixture",
@@ -78,6 +80,10 @@ test("Ace preserves reviewed fallback models but requires approval for new bound
       fn: async () => {
         const provider = (await Provider.list()).openrouter
         expect(provider.source).toBe("managed")
+        expect((await Provider.list()).anthropic).toBeDefined()
+        expect((await Provider.defaultModel()).providerID).toBe("openrouter")
+        await expect(Provider.getModel("openai", "gpt-6-astra")).rejects.toThrow()
+        expect((await Provider.getModel("openrouter", "openai/gpt-6-astra")).providerID).toBe("openrouter")
         const available = Object.entries(MANAGED_MODEL_DETAILS).filter(([, model]) => !model.requiresApproval)
         expect(Object.keys(provider.models).sort()).toEqual(available.map(([id]) => id).sort())
         expect(Object.keys(provider.models)).toHaveLength(20)
@@ -1218,6 +1224,19 @@ test("defaultModel respects an explicitly configured predecessor", async () => {
       const model = await Provider.defaultModel()
       expect(model.providerID).toBe("anthropic")
       expect(model.modelID).toBe("claude-sonnet-5")
+    },
+  })
+})
+
+test("a configured predecessor requires a new choice if its connection is gone", async () => {
+  await using tmp = await tmpdir({
+    config: { model: "openai/gpt-6-astra", provider: { anthropic: { options: { apiKey: "fixture-native-key" } } } },
+  })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      expect((await Provider.list()).anthropic).toBeDefined()
+      await expect(Provider.defaultModel()).rejects.toThrow("openai/gpt-6-astra is unavailable on this connection")
     },
   })
 })

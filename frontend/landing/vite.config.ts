@@ -2,6 +2,7 @@ import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react-swc"
 import path from "path"
 import { cp } from "node:fs/promises"
+import tsconfig from "./tsconfig.app.json"
 
 export default defineConfig(({ isSsrBuild }) => ({
   server: {
@@ -11,6 +12,12 @@ export default defineConfig(({ isSsrBuild }) => ({
   },
   plugins: [
     react(),
+    {
+      name: "landing-tsconfig",
+      apply: "build",
+      // Apply after React so catalog imports compile with the standalone landing configuration.
+      config: () => ({ esbuild: { tsconfigRaw: JSON.stringify(tsconfig) } }),
+    },
     {
       name: "publish-openscience-docs",
       apply: (_config, env) => env.command === "build" && !env.isSsrBuild,

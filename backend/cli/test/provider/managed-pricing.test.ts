@@ -623,6 +623,7 @@ test("managed availability controls selection independently of pricing and canno
         available.add(sol)
         clock += 61_000
         const upgraded = await waitFor((models) => !!models[sol])
+        expect(await Provider.defaultModel()).toEqual({ providerID: "openrouter", modelID: sol })
         for (const [old, next] of families) {
           expect(upgraded[old]).toBeUndefined()
           expect(upgraded[next].api.id).toBe(next)
