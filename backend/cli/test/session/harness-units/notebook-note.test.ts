@@ -260,7 +260,7 @@ test("a long person run in progress costs one full history read, and is told onc
   let sessionID = ""
   let running: Awaited<ReturnType<typeof ExecutionHistory.submit>> | undefined
   let readsWhileRunning = -1
-  const list = spyOn(ExecutionHistory, "list")
+  const list = spyOn(ExecutionHistory, "since")
   const fixture = server({
     toolSteps: 4,
     onRequest: async (index) => {
@@ -349,7 +349,7 @@ test("a record that lands a few steps late, within the grace, is still told", as
 })
 
 test("a hole persisting past the grace is stepped over without repeated full reads", async () => {
-  const list = spyOn(ExecutionHistory, "list")
+  const list = spyOn(ExecutionHistory, "since")
   let now = 1_000_000
   HarnessState.clock.now = () => now
   // Each model step takes "31 seconds".

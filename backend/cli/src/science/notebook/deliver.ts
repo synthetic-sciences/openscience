@@ -71,11 +71,10 @@ export namespace NotebookDelivery {
     const prior = idle
     harness.notebookIdle = undefined
 
+    // Only the new entries, by key: this runs before every model step.
     const [runs, events] = await Promise.all([
-      ExecutionHistory.list({ projectID, directory: Instance.directory }, sessionID).then((records) =>
-        records.filter((record) => record.sequence > after),
-      ),
-      NotebookEvents.list(projectID, sessionID, after),
+      ExecutionHistory.since(projectID, sessionID, after, counter),
+      NotebookEvents.since(projectID, sessionID, after, counter),
     ])
     const known = new Set(state.known)
     const note = buildNote({ runs, events, known, seen: state.seen, midTurn })

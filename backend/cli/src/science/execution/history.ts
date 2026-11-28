@@ -353,6 +353,29 @@ export namespace ExecutionHistory {
     return JournalRecord.safeParse(raw).success
   }
 
+  /**
+   * The journal records with sequences in (after, upTo], read one key each: no
+   * listing, no provenance graph, no recovery writes. A run whose backend died
+   * reads as interrupted, as recover() would make it. Records not written yet
+   * (or not runs: notebook events share the sequence) are simply absent.
+   */
+  export async function since(projectID: string, sessionID: string, after: number, upTo: number) {
+    const sequences = Array.from({ length: Math.max(0, upTo - after) }, (_, i) => after + 1 + i)
+    const records = await Promise.all(
+      sequences.map(async (sequence) => {
+        const parsed = JournalRecord.safeParse(
+          await Storage.read<unknown>(journalKey(projectID, sessionID, sequence)).catch(() => undefined),
+        )
+        if (!parsed.success) return undefined
+        const record = parsed.data
+        if ((record.status === "queued" || record.status === "running") && orphaned(record))
+          return fromJournal({ ...record, status: "interrupted" })
+        return fromJournal(record)
+      }),
+    )
+    return records.filter((record): record is ExecutionRecord => Boolean(record))
+  }
+
   /** Persist the exact submission before interpreter startup or queue entry.
    * Separate Python/R queues can share timestamps, so time cannot be the
    * durable source of truth for order; this journal also survives a backend
@@ -632,7 +655,8 @@ export namespace ExecutionHistory {
 
     // A terminal provenance node supersedes its journal snapshot. Nonterminal
     // and provenance-failure records stay visible from the durable journal.
-    const merged = new Map(durable.map((record) => [`${record.session_id}\0${record.sequence}`, fromJournal(record)]))
+    const byKey = new Map(durable.map((record) => [`${record.session_id}\0${record.sequence}`, record]))
+    const merged = new Map([...byKey].map(([key, record]) => [key, fromJournal(record)]))
     const legacy: ExecutionRecord[] = []
     for (const [index, record] of completed.entries()) {
       const run = runs[index]!
@@ -642,9 +666,7 @@ export namespace ExecutionHistory {
         continue
       }
       const key = `${record.session_id}\0${sequence.data}`
-      const journaled = durable.find(
-        (entry) => entry.session_id === record.session_id && entry.sequence === sequence.data,
-      )
+      const journaled = byKey.get(key)
       merged.set(key, journaled ? { ...record, ...journalAttributes(journaled) } : record)
     }
 

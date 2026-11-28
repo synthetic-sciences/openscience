@@ -48,6 +48,19 @@ export namespace NotebookEvents {
       .catch(() => false)
   }
 
+  /** The events with sequences in (after, upTo], read one key each, without listing the session's events. */
+  export async function since(projectID: string, sessionID: string, after: number, upTo: number) {
+    const sequences = Array.from({ length: Math.max(0, upTo - after) }, (_, i) => after + 1 + i)
+    const events = await Promise.all(
+      sequences.map((sequence) =>
+        Storage.read<NotebookEvent>([...prefix(projectID, sessionID), sequence.toString().padStart(12, "0")]).catch(
+          () => undefined,
+        ),
+      ),
+    )
+    return events.filter((event): event is NotebookEvent => Boolean(event))
+  }
+
   export async function list(projectID: string, sessionID: string, afterSequence: number) {
     const keys = await Storage.list(prefix(projectID, sessionID))
     const events = await Promise.all(keys.map((key) => Storage.read<NotebookEvent>(key).catch(() => undefined)))
