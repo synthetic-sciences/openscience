@@ -39,3 +39,10 @@ test("the default cap is the first pricing boundary the route offers, else the f
     }),
   ).toBe(500_000)
 })
+
+test("a subscription route budgets its published default window", () => {
+  const model = { limit: { context: 872_000 }, contextOptions: [500_000, 872_000], contextDefault: 500_000, cost: {} }
+  expect(modelDefaultContext(model)).toBe(500_000)
+  expect(modelContextOptions(model)).toEqual([500_000, 872_000])
+  expect(modelDefaultContext({ ...model, contextDefault: 1_050_000 })).toBe(872_000)
+})

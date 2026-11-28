@@ -25,6 +25,7 @@ mock.module("@gitlab/openscience-gitlab-auth", () => ({ default: mockPlugin }))
 import { tmpdir } from "../fixture/fixture"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
+import { ProviderTransform } from "../../src/provider/transform"
 import { Env } from "../../src/env"
 import { Auth } from "../../src/auth"
 import { ModelsDev } from "../../src/provider/models"
@@ -231,6 +232,22 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         expect(sol61.modes?.fast.cost).toBeUndefined()
         expect(providers.openai?.models[sol61.id].cost.input).toBe(2)
 
+        for (const [id, window] of [
+          ["gpt-6.2-astra", 272_000],
+          ["gpt-6.2-sol", 500_000],
+        ] as const) {
+          const model = codex.models[id]
+          expect(model.api.id).toBe(id)
+          expect(model.limit).toEqual({ context: 872_000, output: 128_000 })
+          expect(model.contextOptions).toEqual([window, 872_000])
+          expect(model.contextDefault).toBe(window)
+          expect(model.capabilities.input.pdf).toBe(false)
+          expect(model.cost).toEqual({ input: 0, output: 0, cache: { read: 0, write: 0 } })
+          expect(model.modes?.fast.provider?.body).toEqual({ service_tier: "priority" })
+          expect(Object.keys(model.variants ?? {})).toEqual(["low", "medium", "high", "xhigh", "max"])
+          expect(ProviderTransform.options({ model, sessionID: "fixture" }).reasoningEffort).toBe("low")
+        }
+
         expect(codex.models["gpt-5.4"]).toBeUndefined()
         expect(codex.models["gpt-5.4-mini"]).toBeUndefined()
         expect(providers.openai?.models["gpt-5.4"]).toBeDefined()
@@ -245,7 +262,9 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         expect(Object.keys(astra.variants ?? {})).toEqual(["low", "medium", "high", "xhigh", "max"])
         for (const [id, model] of Object.entries(codex.models)) {
           expect(model.limit.context).toBe(
-            id === "gpt-6-astra" || id === "gpt-6-sol" ? 872_000 : providers.openai?.models[id]?.limit.context,
+            id === "gpt-6-astra" || id === "gpt-6-sol" || id === "gpt-6.2-astra" || id === "gpt-6.2-sol"
+              ? 872_000
+              : providers.openai?.models[id]?.limit.context,
           )
         }
         expect(Object.keys(publicSol?.variants ?? {})).toEqual(["none", "low", "medium", "high", "xhigh", "max"])

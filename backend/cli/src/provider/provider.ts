@@ -723,6 +723,8 @@ export namespace Provider {
     "gpt-6-astra",
     "gpt-6-sol",
     "gpt-6.1-sol",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
     "gpt-5.6-sol",
     "gpt-5-6-sol",
     "gpt-5.6-terra",
@@ -737,10 +739,20 @@ export namespace Provider {
     return CODEX_MODEL_IDS.has(modelID)
   }
 
+  // The subscription catalog reports a default window and a larger selectable
+  // window. Its limits are independent of the public API pricing thresholds.
+  const CODEX_CONTEXT: Record<string, number> = {
+    "gpt-6-astra": 272_000,
+    "gpt-6-sol": 272_000,
+    "gpt-6.2-astra": 272_000,
+    "gpt-6.2-sol": 500_000,
+  }
+
   function codexOAuthModes(modelID: string) {
     if (
       modelID !== "gpt-6-sol" &&
       modelID !== "gpt-6.1-sol" &&
+      !ProviderTransform.isGPT62(modelID) &&
       !/^gpt-5[.-](?:5|6(?:-(?:sol|terra|luna))?)$/.test(modelID)
     )
       return undefined
@@ -891,6 +903,30 @@ export namespace Provider {
     options: {},
   } satisfies ModelsDev.Model
 
+  // OpenAI model pages and OpenRouter endpoints agree on the 6.2 context
+  // budget, short-context rates and long-context threshold.
+  const SOL62 = {
+    ...SOL61,
+    id: "gpt-6.2-sol",
+    name: "GPT-6.2 Sol",
+    release_date: "2026-11-17",
+    knowledge: "2026-06-01",
+  } satisfies ModelsDev.Model
+
+  const ASTRA62 = {
+    ...SOL62,
+    id: "gpt-6.2-astra",
+    name: "GPT-6.2 Astra",
+    knowledge: "2026-05-18",
+    cost: {
+      input: 8,
+      output: 40,
+      cache_read: 0.4,
+      cache_write: 10,
+      tiers: [{ input: 16, output: 60, cache_read: 0.8, cache_write: 20, tier: { type: "context", size: 272_000 } }],
+    },
+  } satisfies ModelsDev.Model
+
   const FABLE51 = {
     id: "claude-fable-5-1",
     name: "Claude Fable 5.1",
@@ -907,6 +943,66 @@ export namespace Provider {
     modalities: { input: ["text", "image", "pdf"], output: ["text"] },
     options: {},
   } satisfies ModelsDev.Model
+
+  const FABLE52 = {
+    ...FABLE51,
+    id: "claude-fable-5-2",
+    name: "Claude Fable 5.2",
+    release_date: "2026-11-09",
+    knowledge: "2026-06",
+    cost: { input: 8, output: 40, cache_read: 0.2, cache_write: 10 },
+    experimental: {
+      modes: {
+        fast: {
+          cost: { input: 16, output: 80, cache_read: 0.4, cache_write: 20 },
+          provider: { body: { speed: "fast" } },
+        },
+      },
+    },
+  } satisfies ModelsDev.Model
+
+  const KIMI31 = {
+    id: "kimi-k3.1-pro",
+    name: "Kimi K3.1 Pro",
+    family: "kimi-pro",
+    release_date: "2026-10-23",
+    provider: { npm: "@ai-sdk/openai-compatible" },
+    attachment: true,
+    reasoning: true,
+    reasoning_options: [{ type: "effort", values: ["low", "high", "max"] }],
+    temperature: false,
+    tool_call: true,
+    interleaved: { field: "reasoning_content" },
+    cost: { input: 2, output: 10, cache_read: 0.2, cache_write: 2 },
+    limit: { context: 1_048_576, output: 1_048_576 },
+    // Both installed chat adapters can send images but do not encode Moonshot's video input.
+    modalities: { input: ["text", "image"], output: ["text"] },
+    options: {},
+  } satisfies ModelsDev.Model
+
+  const openrouterSDK = { npm: "@openrouter/ai-sdk-provider" }
+  const ROUTED_KIMI31 = {
+    ...KIMI31,
+    id: "moonshotai/kimi-k3.1-pro",
+    provider: openrouterSDK,
+    temperature: true,
+    interleaved: undefined,
+    limit: { context: 1_048_576, output: 943_718 },
+    cost: { input: 0.2403, output: 8.4023, cache_read: 0.2 },
+  } satisfies ModelsDev.Model
+
+  const reviewed = new Map<string, ModelsDev.Model[]>([
+    ["openai", [ASTRA, SOL61, ASTRA62, SOL62]],
+    ["anthropic", [FABLE51, FABLE52]],
+    ["moonshotai", [KIMI31]],
+    [
+      "openrouter",
+      [
+        ...[ASTRA, ASTRA62, SOL62].map((model) => ({ ...model, id: `openai/${model.id}`, provider: openrouterSDK })),
+        ROUTED_KIMI31,
+      ],
+    ],
+  ])
 
   function isRemovedModel(modelID: string) {
     const normalized = modelID.toLowerCase()
@@ -1213,7 +1309,8 @@ export namespace Provider {
   }
 
   export function normalizeOpenAIReasoningRequestBody(value: Record<string, unknown>) {
-    if (value.model !== "gpt-6-astra" && value.model !== "gpt-6.1-sol") return value
+    if (value.model !== "gpt-6-astra" && value.model !== "gpt-6.1-sol" && !ProviderTransform.isGPT62(value.model))
+      return value
     const body = { ...value }
     for (const key of ["temperature", "top_p", "logprobs", "top_logprobs"]) delete body[key]
     if (Array.isArray(body.include)) {
@@ -1223,18 +1320,21 @@ export namespace Provider {
   }
 
   export function normalizeFableRequestBody(value: Record<string, unknown>) {
-    if (value.model !== "claude-fable-5-1") return value
+    if (value.model !== FABLE51.id && value.model !== FABLE52.id) return value
     const choice = value.tool_choice as { type?: string } | undefined
     if (choice?.type === "any" || choice?.type === "tool") {
-      throw new Error("Claude Fable 5.1 does not support forced tool selection. Use automatic tool selection.")
+      const name = value.model === FABLE51.id ? FABLE51.name : FABLE52.name
+      throw new Error(`${name} does not support forced tool selection. Use automatic tool selection.`)
     }
-    // Fable 5.1 binds thinking signatures to the preceding conversation,
+    // Both Fable versions bind thinking signatures to the preceding conversation,
     // system prompt and tools. OpenScience may compact history or change the
     // available tools: ask Anthropic to drop only invalidated blocks instead
     // of rejecting the whole request. Unchanged reasoning remains preserved.
-    // https://platform.claude.com/docs/en/models/fable-5-1/migration-guide
+    // https://platform.claude.com/docs/en/models/fable-5-2/migration-guide
+    const body = { ...value }
+    for (const key of ["temperature", "top_p", "top_k"]) delete body[key]
     return {
-      ...value,
+      ...body,
       thinking: {
         type: "adaptive",
         // The provider otherwise omits readable reasoning and between-tool
@@ -2065,6 +2165,7 @@ export namespace Provider {
       knowledge: z.string().optional(),
       reasoningOptions: z.array(z.record(z.string(), z.any())).optional(),
       contextOptions: z.array(z.number().positive()).optional(),
+      contextDefault: z.number().int().positive().optional(),
       variants: z.record(z.string(), z.record(z.string(), z.any())).optional(),
       modes: z.record(z.string(), Mode).optional(),
     })
@@ -2196,7 +2297,7 @@ export namespace Provider {
           if (providerID === "xai" && key === "fast") return /^grok-4[.-][67]\b/.test(modelID)
           if (providerID !== "anthropic" || key !== "fast") return true
           const id = modelID.toLowerCase().replaceAll(".", "-")
-          return id.startsWith("claude-opus-5") || id.startsWith("claude-opus-4-8")
+          return id === FABLE52.id || id.startsWith("claude-opus-5") || id.startsWith("claude-opus-4-8")
         })
         .map(([key, mode]) => [
           key,
@@ -2263,7 +2364,9 @@ export namespace Provider {
     // class) but models.dev's snapshot can lag a launch, so the direct route
     // would lose the tier the Ace route offers for the same model.
     const openai: NonNullable<Model["modes"]> =
-      provider.id === "openai" && /^gpt-(?:6-(?:astra|sol|luna)|6\.1-sol)$/.test(model.id) && !direct.fast
+      provider.id === "openai" &&
+      (/^gpt-(?:6-(?:astra|sol|luna)|6\.1-sol)$/.test(model.id) || ProviderTransform.isGPT62(model.id)) &&
+      !direct.fast
         ? { fast: priority() }
         : {}
     const result = provider.id === "openrouter" ? openrouter : { ...direct, ...xai, ...openai }
@@ -2304,7 +2407,7 @@ export namespace Provider {
       options: model.options ?? {},
       modes: modelModes(provider, model),
       reasoningOptions:
-        provider.id === "anthropic" && model.id === FABLE51.id
+        provider.id === "anthropic" && (model.id === FABLE51.id || model.id === FABLE52.id)
           ? FABLE51.reasoning_options.map((option) => ({ ...option, default: "high" }))
           : model.reasoning_options,
       cost: {
@@ -2371,26 +2474,24 @@ export namespace Provider {
   }
 
   export function fromModelsDevProvider(provider: ModelsDev.Provider): Info {
-    const reviewed =
-      provider.id === "openai"
-        ? [ASTRA, SOL61]
-        : provider.id === "anthropic"
-          ? [FABLE51]
-          : provider.id === "openrouter"
-            ? [{ ...ASTRA, id: "openai/gpt-6-astra", provider: { npm: "@openrouter/ai-sdk-provider" } }]
-            : []
     const models =
       (provider.id === "zai" || provider.id === "zhipuai") && !provider.models[GLM53.id]
         ? { ...provider.models, [GLM53.id]: GLM53 }
         : { ...provider.models }
     if (provider.id === "openai" && !models[SOL6.id]) models[SOL6.id] = SOL6
-    for (const model of reviewed) {
-      models[model.id] = { ...provider.models[model.id], ...model, experimental: undefined }
+    for (const model of reviewed.get(provider.id) ?? []) {
+      const existing = provider.models[model.id]
+      // OpenRouter's Kimi rate follows its available inference endpoints.
+      const cost = model === ROUTED_KIMI31 ? (existing?.cost ?? model.cost) : model.cost
+      models[model.id] = { ...existing, ...model, cost, experimental: model.experimental }
     }
     // OpenRouter's changed-prefix thinking replay is not verified yet. Do not
     // advertise it from a generic catalog. Explicit BYOK config may add it;
     // the managed route is synthesized only after gateway approval below.
-    if (provider.id === "openrouter") delete models["anthropic/claude-fable-5.1"]
+    if (provider.id === "openrouter") {
+      delete models["anthropic/claude-fable-5.1"]
+      delete models["anthropic/claude-fable-5.2"]
+    }
     return {
       id: provider.id,
       source: "custom",
@@ -2628,6 +2729,7 @@ export namespace Provider {
           knowledge: model.knowledge ?? existingModel?.knowledge,
           reasoningOptions: existingModel?.reasoningOptions,
           contextOptions: existingModel?.contextOptions,
+          contextDefault: existingModel?.contextDefault,
           variants: {},
           modes: directModes(providerID, modelID, model.experimental) ?? existingModel?.modes,
         }
@@ -2657,6 +2759,7 @@ export namespace Provider {
       const codexModels: Record<string, (typeof baseOpenai.models)[string]> = {}
       for (const [id, model] of Object.entries(baseOpenai.models)) {
         if (isCodexOAuthModel(id)) {
+          const context = CODEX_CONTEXT[id]
           const codexModel = {
             ...model,
             providerID: "openai-codex",
@@ -2664,16 +2767,25 @@ export namespace Provider {
             // Keep each model's catalog window. Flattening the whole Codex
             // family to a legacy input allowance made flagship and mini
             // models advertise the same, incorrect context in every picker.
-            limit:
-              id === "gpt-6-astra" || id === "gpt-6-sol" ? { context: 872_000, output: 128_000 } : { ...model.limit },
+            limit: context ? { context: 872_000, output: 128_000 } : { ...model.limit },
+            ...(ProviderTransform.isGPT62(id)
+              ? {
+                  contextDefault: context,
+                  capabilities: { ...model.capabilities, input: { ...model.capabilities.input, pdf: false } },
+                }
+              : {}),
             // The subscription catalog advertises a smaller default/maximum
             // context than the public API. Ultra is a Codex orchestration mode,
             // not an additional Responses reasoning.effort value.
-            ...(id === "gpt-6-astra" || id === "gpt-6-sol"
+            ...(context
               ? {
-                  contextOptions: [272_000, 872_000],
+                  contextOptions: [context, 872_000],
                   reasoningOptions: [
-                    { type: "effort", values: ["low", "medium", "high", "xhigh", "max"], default: "medium" },
+                    {
+                      type: "effort",
+                      values: ["low", "medium", "high", "xhigh", "max"],
+                      default: ProviderTransform.isGPT62(id) ? "low" : "medium",
+                    },
                   ],
                 }
               : {
@@ -3225,7 +3337,7 @@ export namespace Provider {
 
         if (model.api.npm === "@ai-sdk/anthropic" && typeof opts.body === "string" && opts.method === "POST") {
           const body = JSON.parse(opts.body)
-          if (body.model === "claude-fable-5-1") {
+          if (body.model === FABLE51.id || body.model === FABLE52.id) {
             opts.body = JSON.stringify(normalizeFableRequestBody(body))
             const headers = new Headers(opts.headers as HeadersInit | undefined)
             const beta = new Set((headers.get("anthropic-beta") ?? "").split(",").filter(Boolean))

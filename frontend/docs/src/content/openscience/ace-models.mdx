@@ -3,7 +3,7 @@ title: "Ace model directory"
 description: "Browse the reviewed managed model identities and token limits shipped with this documentation version."
 ---
 
-This directory is generated from the reviewed Ace roster shipped with OpenScience. It contains 22 chat models. Live account access, route availability, pricing, and supported controls still come from the managed service. A listed model is not a guarantee that it is available to your account at this moment.
+This directory is generated from the reviewed Ace roster shipped with OpenScience. It contains 26 chat models. Live account access, route availability, pricing, and supported controls still come from the managed service. A listed model is not a guarantee that it is available to your account at this moment.
 
 ## Choose and verify a model
 
@@ -15,9 +15,12 @@ Context and maximum output are token limits, not a promise that both can be used
 
 | Model | Service model ID | Context tokens | Maximum output tokens |
 | --- | --- | ---: | ---: |
+| GPT-6.2 Astra | `openai/gpt-6.2-astra` | 1,050,000 | 128,000 |
+| GPT-6.2 Sol | `openai/gpt-6.2-sol` | 1,050,000 | 128,000 |
 | GPT-6 Astra | `openai/gpt-6-astra` | 1,050,000 | 128,000 |
 | GPT-6 Luna | `openai/gpt-6-luna` | 1,050,000 | 128,000 |
 | Claude Opus 5.5 | `anthropic/claude-opus-5.5` | 1,000,000 | 128,000 |
+| Claude Fable 5.2 | `anthropic/claude-fable-5.2` | 1,000,000 | 128,000 |
 | Claude Fable 5.1 | `anthropic/claude-fable-5.1` | 1,000,000 | 128,000 |
 | Claude Sonnet 5 | `anthropic/claude-sonnet-5` | 1,000,000 | 128,000 |
 | Claude Haiku 4.5 | `anthropic/claude-haiku-4.5` | 200,000 | 64,000 |
@@ -31,6 +34,7 @@ Context and maximum output are token limits, not a promise that both can be used
 | DeepSeek V4.1 Flash | `deepseek/deepseek-v4.1-flash` | 1,048,576 | 384,000 |
 | Qwen 3.8 Max | `qwen/qwen3.8-max` | 1,000,000 | 131,072 |
 | Qwen 3.8 Flash Next | `qwen/qwen3.8-flash` | 1,000,000 | 131,072 |
+| Kimi K3.1 Pro | `moonshotai/kimi-k3.1-pro` | 1,048,576 | 943,718 |
 | Kimi K3 | `moonshotai/kimi-k3` | 1,048,576 | 943,718 |
 | Kimi K2.7 Code | `moonshotai/kimi-k2.7-code` | 262,144 | 235,929 |
 | MiniMax M3 | `minimax/minimax-m3` | 1,048,576 | 512,000 |
@@ -38,11 +42,13 @@ Context and maximum output are token limits, not a promise that both can be used
 | Muse Spark 1.3 | `meta/muse-spark-1.3` | 1,048,576 | 943,718 |
 | Nemotron 3 Ultra | `nvidia/nemotron-3-ultra-550b-a55b` | 262,144 | 16,384 |
 
+GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2, and Kimi K3.1 Pro appear as Ace choices only when the managed service confirms the specific model for your account. The picker shows the rates and controls for that route.
+
 Gemini 4 Argon uses the backend Gemini route with Low, Medium and High reasoning (Medium by default). Ace currently limits synchronous output to the deployed key’s verified 32,768 tokens. It appears only after the managed service explicitly confirms availability.
 
 ## Effort and Fast mode
 
-Supported effort choices vary by model and connection. GPT-6 Astra, Claude Opus 5.5, and Claude Fable 5.1 expose Low through Max; Sol and Luna also support a no-reasoning option. The picker is authoritative for the route you selected. Research effort (Normal or Ultra) and worker delegation are separate controls from model reasoning effort.
+Supported effort choices vary by model and connection. GPT-6 Astra, Claude Opus 5.5, and Claude Fable 5.1 expose Low through Max. GPT-6 Luna also supports a no-reasoning option. The picker is authoritative for the route you selected. Research effort (Normal or Ultra) and worker delegation are separate controls from model reasoning effort.
 
 Ace Fast for the GPT-6 family uses its separately verified priority route and pricing. Claude and Gemini do not offer Ace Fast. Fast only appears after route metadata confirms support; Refresh options reloads metadata without sending a paid inference request.
 

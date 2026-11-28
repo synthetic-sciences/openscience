@@ -12,15 +12,16 @@ export function modelContextOptions(model: {
     .sort((a, b) => a - b)
 }
 
-/** The cap a model budgets when the person has not chosen one: the first
- * pricing boundary below the full window, where a tiered catalog raises every
- * input rate (mirrors the server's default), else the full window. */
+/** Use the route's published default, then its first pricing boundary, then
+ * the full window. The server applies the same order for compaction. */
 export function modelDefaultContext(model: {
   limit: { context: number }
   contextOptions?: number[]
+  contextDefault?: number
   cost: { tiers?: Array<{ threshold: number }>; experimentalOver200K?: unknown }
 }) {
   const options = modelContextOptions(model)
+  if (model.contextDefault && options.includes(model.contextDefault)) return model.contextDefault
   const thresholds = model.cost.tiers?.map((tier) => tier.threshold) ?? []
   const legacy = model.cost.experimentalOver200K ? [200_000] : []
   const boundary = [...thresholds, ...legacy]

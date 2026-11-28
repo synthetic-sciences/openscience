@@ -1,8 +1,11 @@
 /** Reviewed Ace roster shipped with the client. No dashboard sync is required. */
 export const MANAGED_OPENROUTER_MODELS = Object.freeze([
+  "openai/gpt-6.2-astra",
+  "openai/gpt-6.2-sol",
   "openai/gpt-6-astra",
   "openai/gpt-6-luna",
   "anthropic/claude-opus-5.5",
+  "anthropic/claude-fable-5.2",
   "anthropic/claude-fable-5.1",
   "anthropic/claude-sonnet-5",
   "anthropic/claude-haiku-4.5",
@@ -16,6 +19,7 @@ export const MANAGED_OPENROUTER_MODELS = Object.freeze([
   "deepseek/deepseek-v4.1-flash",
   "qwen/qwen3.8-max",
   "qwen/qwen3.8-flash",
+  "moonshotai/kimi-k3.1-pro",
   "moonshotai/kimi-k3",
   "moonshotai/kimi-k2.7-code",
   "minimax/minimax-m3",
@@ -40,10 +44,28 @@ type ManagedModel = {
 
 // Verified against https://openrouter.ai/api/v1/models and the per-model
 // endpoints (https://openrouter.ai/api/v1/models/{id}/endpoints, which report
-// max_prompt_tokens) on 2026-09-24.
+// max_prompt_tokens).
 // Runtime metadata supplies prices for the actual upstream route; this fallback
 // only keeps model identity and token budgeting usable when models.dev lags.
 export const MANAGED_MODEL_DETAILS: Record<(typeof MANAGED_OPENROUTER_MODELS)[number], ManagedModel> = {
+  "openai/gpt-6.2-astra": {
+    name: "GPT-6.2 Astra",
+    context: 1_050_000,
+    maxInput: 922_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    requiresApproval: true,
+  },
+  "openai/gpt-6.2-sol": {
+    name: "GPT-6.2 Sol",
+    context: 1_050_000,
+    maxInput: 922_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    requiresApproval: true,
+  },
   "openai/gpt-6-astra": {
     name: "GPT-6 Astra",
     context: 1_050_000,
@@ -73,6 +95,14 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof MANAGED_OPENROUTER_MODELS)[nu
     temperature: false,
     efforts: ["low", "medium", "high", "xhigh", "max"],
     defaultEffort: "high",
+  },
+  "anthropic/claude-fable-5.2": {
+    name: "Claude Fable 5.2",
+    context: 1_000_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    requiresApproval: true,
   },
   "anthropic/claude-fable-5.1": {
     name: "Claude Fable 5.1",
@@ -154,6 +184,13 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof MANAGED_OPENROUTER_MODELS)[nu
     context: 1_000_000,
     output: 131_072,
     input: ["text", "image", "video"],
+  },
+  "moonshotai/kimi-k3.1-pro": {
+    name: "Kimi K3.1 Pro",
+    context: 1_048_576,
+    output: 943_718,
+    input: ["text", "image", "video"],
+    requiresApproval: true,
   },
   "moonshotai/kimi-k3": { name: "Kimi K3", context: 1_048_576, output: 943_718, input: ["text", "image", "video"] },
   "moonshotai/kimi-k2.7-code": { name: "Kimi K2.7 Code", context: 262_144, output: 235_929, input: ["text", "image"] },
