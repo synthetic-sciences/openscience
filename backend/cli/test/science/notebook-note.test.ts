@@ -287,3 +287,25 @@ test("an unchanged position-keyed cell shifted down by an insert is not reported
   expect(note.text).not.toContain("changed since you last saw it")
   expect(note.text).not.toContain("changed:")
 })
+
+test("an in-progress person run to announce gets one still-running line and does not move the marker", () => {
+  seq = 0
+  const done = run({ cellKey: "a", cellPosition: 1 })
+  const going = run({
+    cellKey: "b",
+    cellPosition: 2,
+    status: "running",
+    code: { status: "available", value: "train(model)" },
+    timing: { created_at: { status: "available", value: "2026-11-28T10:00:00.000Z" } },
+  })
+  const note = buildNote(input({ runs: [done, going], running: [going] }))
+  expect(note.lastSequence).toBe(done.sequence)
+  expect(note.text).toMatch(/- cell 2 `train\(model\)` still running \(started \d\d:\d\d\)/)
+  expect(note.announced).toEqual([going.sequence])
+  // Alone, it still makes a note.
+  const alone = buildNote(input({ runs: [going], running: [going] }))
+  expect(alone.text).toContain("still running")
+  expect(alone.lastSequence).toBe(0)
+  // The cell is not marked seen from a still-running line alone.
+  expect(alone.rendered).toEqual([])
+})

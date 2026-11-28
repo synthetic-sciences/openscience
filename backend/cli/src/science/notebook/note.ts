@@ -30,9 +30,12 @@ type Input = {
   known: Set<string>
   seen: Record<string, Record<string, string>>
   midTurn: boolean
+  /** In-progress person runs not yet announced: each gets one still-running line; the marker still stops before them. */
+  running?: ExecutionRecord[]
 }
 
-type Unit = { lines: string[]; header?: string[]; notebook?: string }
+/** `announce`: the in-progress run this unit's still-running line tells. */
+type Unit = { lines: string[]; header?: string[]; notebook?: string; announce?: number }
 
 const clip = (text: string, max: number) => {
   const one = text.replace(/\s+/g, " ").trim()
@@ -51,6 +54,17 @@ const codeOf = (run: ExecutionRecord) => {
 const firstLineOf = (code: string) => code.split("\n").find((l) => l.trim()) ?? ""
 
 const cellName = (position: number | undefined, key: string | undefined) => position ?? key ?? "?"
+
+/** Local HH:MM of when a run started (or was submitted). */
+const startedAt = (run: ExecutionRecord) => {
+  const field = (run.timing?.started_at?.status === "available" ? run.timing.started_at : run.timing?.created_at) as
+    | { status: string; value?: string }
+    | undefined
+  const at = field?.status === "available" && field.value ? Date.parse(field.value) : Number.NaN
+  if (!Number.isFinite(at)) return undefined
+  const date = new Date(at)
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+}
 
 const changedBlock = (lines: string[]) => {
   const shown = lines.slice(0, MAX_CHANGED)
@@ -94,7 +108,13 @@ function kernelLine(event: NotebookEvent) {
  * into the note, so the caller may mark their cells as seen. A notebook cut by
  * the line cap, or reported only as an unknown one-liner, is not rendered.
  */
-export function buildNote(input: Input): { text?: string; lastSequence: number; rendered?: string[] } {
+export function buildNote(input: Input): {
+  text?: string
+  lastSequence: number
+  rendered?: string[]
+  /** Sequences of the in-progress runs whose still-running line made it into the note. */
+  announced?: number[]
+} {
   // A person run still in progress holds the marker (and everything after it) back.
   let cutoff = Infinity
   for (const r of input.runs)
@@ -111,26 +131,31 @@ export function buildNote(input: Input): { text?: string; lastSequence: number; 
     .filter((e) => e.sequence < cutoff && (e.actor === "person" || e.actor === "outside" || e.actor === "system"))
     .sort((a, b) => a.sequence - b.sequence)
   const isKernel = (e: NotebookEvent) => e.kind === "restart" || e.kind === "interrupt"
+  // Still-running lines only for notebooks the agent knows; others are told once the run ends.
+  const running = (input.running ?? [])
+    .filter((r) => r.notebook !== undefined && input.known.has(r.notebook) && !r.kernelName?.startsWith("notebook:"))
+    .sort((a, b) => a.sequence - b.sequence)
 
   const order: string[] = []
   const touch = (n: string | undefined) => {
     if (n !== undefined && !order.includes(n)) order.push(n)
   }
-  for (const item of [...runs, ...events].sort((a, b) => a.sequence - b.sequence)) touch(item.notebook)
+  for (const item of [...runs, ...events, ...running].sort((a, b) => a.sequence - b.sequence)) touch(item.notebook)
   // Kernel events carry no notebook: they go to the first known notebook with
   // activity, else the first known notebook, else a section that names no path.
   const home = order.find((n) => input.known.has(n)) ?? input.known.values().next().value
   const NONE = ""
   if (home !== undefined && events.some((e) => isKernel(e) && e.notebook === undefined)) touch(home)
 
-  type Section = { notebook: string; runs: ExecutionRecord[]; events: NotebookEvent[] }
+  type Section = { notebook: string; runs: ExecutionRecord[]; events: NotebookEvent[]; running: ExecutionRecord[] }
   const sections = new Map<string, Section>()
   const section = (n: string) => {
     let s = sections.get(n)
-    if (!s) sections.set(n, (s = { notebook: n, runs: [], events: [] }))
+    if (!s) sections.set(n, (s = { notebook: n, runs: [], events: [], running: [] }))
     return s
   }
   for (const r of runs) if (r.notebook !== undefined) section(r.notebook).runs.push(r)
+  for (const r of running) section(r.notebook!).running.push(r)
   for (const e of events) {
     const n = e.notebook ?? (isKernel(e) ? (home ?? NONE) : undefined)
     if (n !== undefined) section(n).events.push(e)
@@ -159,7 +184,7 @@ export function buildNote(input: Input): { text?: string; lastSequence: number; 
     }
 
     const name = label(n)
-    const personTouched = s.runs.length > 0 || s.events.some((e) => e.actor === "person")
+    const personTouched = s.runs.length > 0 || s.running.length > 0 || s.events.some((e) => e.actor === "person")
     const outsideTouched = s.events.some((e) => e.actor === "outside")
     const header =
       n === NONE
@@ -175,7 +200,7 @@ export function buildNote(input: Input): { text?: string; lastSequence: number; 
 
     // Ordered items: kernel lines and run groups interleaved by sequence. A run
     // group sits at its LAST run, where its latest result happened.
-    type Item = { sequence: number; kernel: boolean; lines: string[] }
+    type Item = { sequence: number; kernel: boolean; lines: string[]; announce?: number }
     const items: Item[] = []
     for (const e of kernel) items.push({ sequence: e.sequence, kernel: true, lines: [`- ${kernelLine(e)}`] })
 
@@ -250,12 +275,30 @@ export function buildNote(input: Input): { text?: string; lastSequence: number; 
     }
     tailItems.sort((a, b) => a.sequence - b.sequence)
 
-    const all = [...items, ...tailItems]
+    // In-progress runs come last: they started after everything above was settled.
+    const live: Item[] = s.running.map((r) => {
+      const started = startedAt(r)
+      return {
+        sequence: r.sequence,
+        kernel: false,
+        announce: r.sequence,
+        lines: [
+          `- cell ${cellName(r.cellPosition, r.cellKey)} \`${clip(firstLineOf(codeOf(r)), MAX_FIRST_LINE)}\` still running${started ? ` (started ${started})` : ""}`,
+        ],
+      }
+    })
+
+    const all = [...items, ...tailItems, ...live]
     all.forEach((item, i) => {
       if (item.kernel && i < all.length - 1) item.lines[0] += ", then:"
     })
     if (all.length) {
-      const body: Unit[] = all.map((item) => ({ lines: item.lines, ...(n !== NONE ? { notebook: n } : {}) }))
+      // A still-running line alone says nothing about the cells' content, so it does not mark the notebook seen.
+      const body: Unit[] = all.map((item) =>
+        item.announce !== undefined
+          ? { lines: item.lines, announce: item.announce }
+          : { lines: item.lines, ...(n !== NONE ? { notebook: n } : {}) },
+      )
       body[0] = { ...body[0]!, header: [header] }
       units.push(...body)
     }
@@ -303,5 +346,6 @@ export function buildNote(input: Input): { text?: string; lastSequence: number; 
   const rendered = [...new Set(shown.flatMap((u) => (u.notebook !== undefined ? [u.notebook] : [])))].filter(
     (n) => !all.slice(take).some((u) => u.notebook === n),
   )
-  return { text: out.join("\n"), lastSequence, rendered }
+  const announced = shown.flatMap((u) => (u.announce !== undefined ? [u.announce] : []))
+  return { text: out.join("\n"), lastSequence, rendered, announced }
 }

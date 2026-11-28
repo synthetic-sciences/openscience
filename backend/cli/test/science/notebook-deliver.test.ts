@@ -167,3 +167,46 @@ test("a hole that never lands is stepped over after the grace, and the entries a
     },
   })
 })
+
+test("a long person run is told once as still running, not again on later steps or after a resume, then in full", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      await known(tmp.path, session.id)
+      const record = await run(session.id, "train(model)", "person", { finish: false })
+
+      const first = await NotebookDelivery.pending(session.id, false)
+      expect(first?.text).toMatch(/- cell 1 `train\(model\)` still running \(started \d\d:\d\d\)/)
+      await first!.told()
+      expect((await NotebookSeen.read(session.id)).toldSequence).toBeLessThan(record.sequence)
+
+      const inProgress = spyOn(ExecutionHistory, "since")
+      try {
+        expect(await NotebookDelivery.pending(session.id, false)).toBeUndefined()
+        // The cheap guard: no new entries are read while the run is going.
+        expect(inProgress).not.toHaveBeenCalled()
+      } finally {
+        inProgress.mockRestore()
+      }
+      // A restart loses the in-memory guard; the durable record keeps it from repeating.
+      HarnessState.reset()
+      const resumed = await NotebookDelivery.pending(session.id, false)
+      expect(resumed?.text).toBeUndefined()
+      await resumed?.told()
+
+      await ExecutionHistory.complete(record, {
+        status: "succeeded",
+        completedAt: Date.now(),
+        summaryLine: "printed 42",
+        codeHash: codeHash("train(model)"),
+      })
+      const done = await NotebookDelivery.pending(session.id, false)
+      expect(done?.text).toContain("ran cell 1 `train(model)` → ok · printed 42")
+      expect(done?.text).not.toContain("still running")
+      await done!.told()
+      expect((await NotebookSeen.read(session.id)).toldSequence).toBe(record.sequence)
+    },
+  })
+})

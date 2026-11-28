@@ -61,15 +61,22 @@ export namespace NotebookSeen {
     })
   }
 
-  /** Journal entries up to `sequence` have been told; never moves backwards. */
+  /**
+   * Journal entries up to `sequence` have been told; never moves backwards.
+   * `running`: in-progress runs past the marker just told as still running.
+   */
   export function markTold(
     sessionID: string,
     sequence: number,
     cells: Record<string, Pick<CodeCell, "key" | "hash">[]>,
+    running: number[] = [],
   ) {
     return SessionTraceStore.updateNotebook(sessionID, (value) => ({
       ...value,
       toldSequence: Math.max(value.toldSequence, sequence),
+      running: [...new Set([...(value.running ?? []), ...running])].filter(
+        (told) => told > Math.max(value.toldSequence, sequence),
+      ),
       seen: { ...value.seen, ...Object.fromEntries(Object.entries(cells).map(([f, c]) => [relative(f), hashes(c)])) },
       seenAt: { ...value.seenAt, ...Object.fromEntries(Object.keys(cells).map((f) => [relative(f), Date.now()])) },
     }))

@@ -71,6 +71,8 @@ export namespace SessionTraceStore {
     seen: z.record(z.string(), z.record(z.string(), z.string())),
     /** When each notebook's `seen` baseline was last set (ms). */
     seenAt: z.record(z.string(), z.number()).optional(),
+    /** In-progress runs (by sequence, past toldSequence) already told as still running, so a resume does not repeat them. */
+    running: z.array(z.number().int().positive()).optional(),
   })
   export type Notebook = z.infer<typeof Notebook>
 

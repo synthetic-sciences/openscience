@@ -83,7 +83,18 @@ export namespace NotebookDelivery {
     const runs = read.filter((run) => run.sequence < hole)
     const events = readEvents.filter((event) => event.sequence < hole)
     const known = new Set(state.known)
-    const note = buildNote({ runs, events, known, seen: state.seen, midTurn })
+    // In-progress person runs not yet told as still running get one line each.
+    // The in-memory guard below keeps later steps from re-reading; the durable
+    // list keeps a resumed session from repeating the line.
+    const announcedBefore = new Set(state.running ?? [])
+    const running = runs.filter(
+      (run) =>
+        run.actor === "person" &&
+        (run.status === "queued" || run.status === "running") &&
+        !announcedBefore.has(run.sequence),
+    )
+    const note = buildNote({ runs, events, known, seen: state.seen, midTurn, running })
+    const announced = note.announced ?? []
     const upTo = Math.max(after, note.lastSequence)
     const blocking = runs
       .filter((run) => run.actor === "person" && (run.status === "queued" || run.status === "running"))
@@ -102,7 +113,8 @@ export namespace NotebookDelivery {
         holeSince:
           !skipped && prior?.holeSince !== undefined && prior.told === upTo ? prior.holeSince : HarnessState.clock.now(),
       }
-    if (upTo <= after) return skipped ? { count: 0, told: () => NotebookSeen.markTold(sessionID, after, {}) } : undefined
+    if (upTo <= after && !announced.length)
+      return skipped ? { count: 0, told: () => NotebookSeen.markTold(sessionID, after, {}) } : undefined
 
     const reported = [
       ...runs.filter(
@@ -121,8 +133,8 @@ export namespace NotebookDelivery {
     }
     return {
       text: note.text,
-      count: reported.length,
-      told: () => NotebookSeen.markTold(sessionID, upTo, cells),
+      count: reported.length + announced.length,
+      told: () => NotebookSeen.markTold(sessionID, upTo, cells, announced),
     }
   }
 }

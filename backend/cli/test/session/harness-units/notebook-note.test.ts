@@ -256,7 +256,7 @@ test("a resumed session does not repeat a delivered note", async () => {
   }
 })
 
-test("a long person run in progress costs one full history read, and is told once it completes", async () => {
+test("a long person run in progress costs one read, is told once as still running, and in full once it completes", async () => {
   let directory = ""
   let sessionID = ""
   let running: Awaited<ReturnType<typeof ExecutionHistory.submit>> | undefined
@@ -286,10 +286,13 @@ test("a long person run in progress costs one full history read, and is told onc
         const steps = main(fixture.requests)
         expect(steps).toHaveLength(5)
         expect(readsWhileRunning).toBe(1)
-        for (const step of steps.slice(0, 4)) expect(notes(step)).toBe(0)
-        expect(notes(steps[4]!)).toBe(1)
+        // Told once as still running on the first step, not again while it runs.
+        expect(text(steps[0]!)).toMatch(/- cell 1 `x = 42` still running \(started \d\d:\d\d\)/)
+        for (const step of steps.slice(0, 4)) expect(notes(step)).toBe(1)
+        expect(notes(steps[4]!)).toBe(2)
         expect(text(steps[4]!)).toContain(`[OpenScience] While you were working, ${HEADER}`)
-        expect(await notebookParts(session.id)).toHaveLength(1)
+        expect(text(steps[4]!)).toContain("ran cell 1 `x = 42` → ok")
+        expect(await notebookParts(session.id)).toHaveLength(2)
       },
     })
   } finally {
