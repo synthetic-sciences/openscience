@@ -14,7 +14,7 @@ const PIECE = 200
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g
-const FRAME = /Cell In\[\d+\]|Input In \[\d+\]|<ipython-input-|<stdin>|<cell/
+const FRAME = /File "<python>"|Cell In\[\d+\]|Input In \[\d+\]|<ipython-input-|<stdin>|<cell/
 const DATAFRAME = /\[(\d+) rows x (\d+) columns\]\s*$/
 
 const stripAnsi = (s: string) => s.replace(ANSI, "")
@@ -92,11 +92,18 @@ function errorSummary(error: NonNullable<KernelOutput["error"]>) {
   }
   const key: string[] = []
   if (at >= 0) {
-    for (let i = at; i < lines.length && key.length < MAX_ERROR_LINES - 1; i++) {
-      // The final "Name: message" line repeats the header.
+    key.push(lines[at]!)
+    // Code lines shown under the frame, up to the next frame.
+    for (let i = at + 1; i < lines.length && key.length < MAX_ERROR_LINES - 1; i++) {
+      if (/^\s*File "/.test(lines[i]!)) break
       if (i === lines.length - 1 && lines[i]!.startsWith(error.name)) break
       key.push(lines[i]!)
     }
+  } else {
+    // No frame names the cell: the last few lines before "Name: message".
+    let stop = lines.length
+    if (stop > 0 && lines[stop - 1]!.startsWith(error.name)) stop--
+    key.push(...lines.slice(Math.max(0, stop - 3), stop).filter((l) => !/^Traceback \(most/.test(l)))
   }
   return {
     line: clip(head),

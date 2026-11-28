@@ -119,4 +119,31 @@ describe("summarizeRun", () => {
   test("falls back to result.stdout when no outputs", () => {
     expect(summarizeRun(run([], { stdout: "hi\n" })).line).toBe("hi")
   })
+
+  test("kernel-style traceback keeps the <python> frame", () => {
+    const tb = [
+      "Traceback (most recent call last):",
+      '  File "<python>", line 2, in <module>',
+      '  File ".../frame.py", line 3, in __getitem__',
+      "    indexer = self.columns.get_loc(key)",
+      "KeyError: 'dose'",
+    ]
+    const r = summarizeRun(run([{ type: "error", error: { name: "KeyError", message: "'dose'", traceback: tb } }], { ok: false }))
+    expect(r.errorLines).toEqual(["KeyError: 'dose'", 'File "<python>", line 2, in <module>'])
+  })
+
+  test("no cell frame falls back to last traceback lines", () => {
+    const tb = [
+      "Traceback (most recent call last):",
+      '  File "/a/one.py", line 1, in f',
+      '  File "/a/two.py", line 3, in g',
+      "    x = y[k]",
+      "KeyError: 'k'",
+    ]
+    const r = summarizeRun(run([{ type: "error", error: { name: "KeyError", message: "'k'", traceback: tb } }], { ok: false }))
+    expect(r.errorLines[0]).toBe("KeyError: 'k'")
+    expect(r.errorLines.length).toBe(4)
+    expect(r.errorLines.at(-1)).toBe("x = y[k]")
+    expect(r.errorLines.join("\n")).not.toContain("Traceback (most")
+  })
 })
