@@ -1,0 +1,183 @@
+import fs from "node:fs/promises"
+import { Bus } from "@/bus"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { ExecutionHistory, type ExecutionRecord } from "@/science/execution/history"
+import { NotebookEvents, type NotebookEvent } from "@/science/execution/events"
+import { alignCells, parseCodeCells, type CodeCell } from "./cells"
+import { NotebookSaves } from "./saves"
+import { NotebookSeen } from "./seen"
+
+const MAX_CHANGED_LINES = 6
+
+type Saved = { file: string; actor: "person" | "agent" | "outside"; sessionID?: string }
+type Draft = Omit<NotebookEvent, "sequence" | "at" | "actor">
+type Run = { hash: string; code?: string; at: number }
+
+/** Unified-diff style `- old` / `+ new` lines between two sources, at most {@link MAX_CHANGED_LINES}. */
+function changedLines(before: string, after: string) {
+  const a = before.replace(/\r\n/g, "\n").split("\n")
+  const b = after.replace(/\r\n/g, "\n").split("\n")
+  const table = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1])
+  const out: string[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      i++
+      j++
+    } else if (j >= b.length || (i < a.length && table[i + 1][j] >= table[i][j + 1])) out.push(`- ${a[i++]}`)
+    else out.push(`+ ${b[j++]}`)
+  }
+  return out.filter((line) => line.slice(2).trim()).slice(0, MAX_CHANGED_LINES)
+}
+
+function structure(prev: CodeCell[], next: CodeCell[]) {
+  const pairs = alignCells(prev, next)
+  // A cell that only moved (equal source, no match across a crossing) is not a change.
+  const deleted = pairs.filter((p) => p.before && !p.after).map((p) => p.before!)
+  const inserted = pairs.filter((p) => p.after && !p.before).map((p) => p.after!)
+  const moved = new Set<CodeCell>()
+  for (const cell of inserted) {
+    const twin = deleted.find((old) => old.hash === cell.hash && !moved.has(old))
+    if (twin) {
+      moved.add(twin)
+      moved.add(cell)
+    }
+  }
+  return pairs.filter(
+    (p) => !(p.before && !p.after && moved.has(p.before)) && !(p.after && !p.before && moved.has(p.after)),
+  )
+}
+
+export namespace NotebookTracker {
+  const state = Instance.state(
+    async () => {
+      // Absolute normalised path -> the cells as last saved, by anyone.
+      const versions = new Map<string, CodeCell[]>()
+      const queues = new Map<string, Promise<void>>()
+      const unsubscribe = [
+        Bus.subscribe(NotebookSaves.Event.Changed, (evt) => void handle(evt.properties).catch(() => {})),
+      ]
+      return { versions, queues, unsubscribe }
+    },
+    async (current) => {
+      for (const stop of current.unsubscribe) stop()
+    },
+  )
+
+  /** Starts turning notebook saves into edit events for the current instance. */
+  export function subscribe() {
+    void state()
+  }
+
+  async function sessions(notebook: string, saver: string | undefined) {
+    const ids = new Set<string>()
+    if (saver) ids.add(saver)
+    for await (const session of Session.list()) {
+      if (ids.has(session.id)) continue
+      const known = await NotebookSeen.read(session.id).catch(() => undefined)
+      if (known?.known.includes(notebook)) ids.add(session.id)
+    }
+    return [...ids]
+  }
+
+  /** The latest run of each cell of this notebook across the sessions that will be told. */
+  async function latestRuns(notebook: string, ids: string[]) {
+    const scope = { projectID: Instance.project.id, directory: Instance.directory }
+    const latest = new Map<string, Run>()
+    for (const id of ids) {
+      const records: ExecutionRecord[] = await ExecutionHistory.list(scope, id).catch(() => [])
+      for (const record of records) {
+        if (record.notebook !== notebook || !record.cellKey || !record.codeHash) continue
+        const created = record.timing.created_at
+        const at = created.status === "available" ? Date.parse(created.value) || 0 : 0
+        const prior = latest.get(record.cellKey)
+        if (prior && prior.at > at) continue
+        latest.set(record.cellKey, {
+          hash: record.codeHash,
+          code: record.code.status === "available" ? record.code.value : undefined,
+          at,
+        })
+      }
+    }
+    return latest
+  }
+
+  export async function handle(saved: Saved) {
+    if (!NotebookSaves.tracked(saved.file)) return
+    const current = await state()
+    const key = await NotebookSaves.normalize(saved.file)
+    const previous = current.queues.get(key) ?? Promise.resolve()
+    const next = previous.then(() => apply(current.versions, key, saved)).catch(() => {})
+    current.queues.set(key, next)
+    await next
+    if (current.queues.get(key) === next) current.queues.delete(key)
+  }
+
+  async function apply(versions: Map<string, CodeCell[]>, key: string, saved: Saved) {
+    const text = await fs.readFile(saved.file, "utf8").catch(() => undefined)
+    if (text === undefined) return
+    const cells = parseCodeCells(saved.file, text)
+    const prev = versions.get(key)
+    versions.set(key, cells)
+    // The agent made this save itself: it only moves the baseline.
+    if (saved.actor === "agent") return
+
+    const notebook = NotebookSeen.relative(saved.file)
+    const ids = await sessions(notebook, saved.actor === "person" ? saved.sessionID : undefined)
+    if (!ids.length) return
+    const runs = await latestRuns(notebook, ids)
+
+    const drafts: Draft[] = []
+    const edited = (before: CodeCell | undefined, after: CodeCell) => {
+      const run = runs.get((before ?? after).key)
+      if (!run || run.hash === after.hash) return
+      drafts.push({
+        kind: "edit",
+        language: after.language,
+        notebook,
+        cellKey: after.key,
+        cellPosition: after.position,
+        firstLine: after.firstLine,
+        changedLines: changedLines(run.code ?? before?.source ?? "", after.source),
+      })
+    }
+    if (!prev) for (const cell of cells) edited(undefined, cell)
+    else
+      for (const pair of structure(prev, cells)) {
+        if (pair.before && pair.after) {
+          if (pair.before.hash !== pair.after.hash) edited(pair.before, pair.after)
+        } else if (pair.after)
+          drafts.push({
+            kind: "insert",
+            language: pair.after.language,
+            notebook,
+            cellKey: pair.after.key,
+            cellPosition: pair.after.position,
+            firstLine: pair.after.firstLine,
+            changedLines: pair.after.source
+              .split("\n")
+              .filter((line) => line.trim())
+              .slice(0, MAX_CHANGED_LINES)
+              .map((line) => `+ ${line}`),
+          })
+        else if (pair.before)
+          drafts.push({
+            kind: "delete",
+            language: pair.before.language,
+            notebook,
+            cellKey: pair.before.key,
+            cellPosition: pair.before.position,
+            firstLine: pair.before.firstLine,
+          })
+      }
+
+    for (const id of ids)
+      for (const draft of drafts)
+        await NotebookEvents.record({ projectID: Instance.project.id }, id, { ...draft, actor: saved.actor })
+  }
+}

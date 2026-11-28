@@ -788,7 +788,7 @@ async function executePython(params: PythonInput, ctx: Tool.Context, compatibili
       title: compatibilityNamed ? `Stopped Python · ${name}` : "Stopped Python",
       metadata: { kernel: name, environment, language: "python", stopped: true },
     })
-    await KernelRuntime.release(identity)
+    await KernelRuntime.release(identity, "agent")
     return {
       title: compatibilityNamed ? `Stopped Python · ${name}` : "Stopped Python",
       output: `Managed Python runtime for ${environment} stopped. Its in-memory state was cleared.`,
@@ -872,10 +872,14 @@ async function executePython(params: PythonInput, ctx: Tool.Context, compatibili
   let restarted = false
   if (mutation) {
     if (result.ok) {
-      await KernelRuntime.restart(identity, await KernelEnvironmentMutation.pythonRuntime(environment))
+      await KernelRuntime.restart(
+        identity,
+        await KernelEnvironmentMutation.pythonRuntime(environment),
+        "package-install",
+      )
       restarted = true
     } else {
-      await KernelRuntime.release(identity)
+      await KernelRuntime.release(identity, "package-install")
     }
   }
 

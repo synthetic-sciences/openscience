@@ -1,0 +1,250 @@
+import { expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { Instance } from "../../src/project/instance"
+import { ExecutionHistory } from "../../src/science/execution/history"
+import { NotebookEvents } from "../../src/science/execution/events"
+import { KernelRuntime, type KernelIdentity } from "../../src/science/kernel/registry"
+import { codeHash } from "../../src/science/notebook/cells"
+import { NotebookSeen } from "../../src/science/notebook/seen"
+import { NotebookTracker } from "../../src/science/notebook/tracker"
+import "../../src/tool/notebook"
+import { executionSession, tmpdir } from "../fixture/fixture"
+
+const nb = (...sources: string[]) =>
+  JSON.stringify({
+    nbformat: 4,
+    nbformat_minor: 5,
+    metadata: { kernelspec: { language: "python", name: "python3" } },
+    cells: sources.map((s, i) => ({ cell_type: "code", id: `c${i}`, source: [s], outputs: [], metadata: {} })),
+  })
+
+const scope = () => ({ projectID: Instance.project.id })
+
+async function ran(sessionID: string, notebook: string, cellKey: string, code: string) {
+  const record = await ExecutionHistory.submit({
+    sessionID,
+    language: "python",
+    environmentName: "analysis",
+    kernelName: "python",
+    code,
+    actor: "person",
+    notebook,
+    cellKey,
+    codeHash: codeHash(code),
+  })
+  await ExecutionHistory.complete(record, { status: "succeeded", completedAt: Date.now(), codeHash: codeHash(code) })
+}
+
+const events = (sessionID: string) => NotebookEvents.list(Instance.project.id, sessionID, 0)
+
+test("a person save that edits a run cell records one edit with the changed lines", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1", "plot(df)"))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: session.id })
+      await ran(session.id, "a.ipynb", "id:c1", "plot(df)")
+      await fs.writeFile(file, nb("a = 1", "plot(df, x=1)"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found).toHaveLength(1)
+      expect(found[0]).toMatchObject({
+        actor: "person",
+        kind: "edit",
+        notebook: "a.ipynb",
+        cellKey: "id:c1",
+        cellPosition: 2,
+        firstLine: "plot(df, x=1)",
+        changedLines: ["- plot(df)", "+ plot(df, x=1)"],
+      })
+    },
+  })
+})
+
+test("a save that only reorders cells records no edits", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1", "b = 2"))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: session.id })
+      await ran(session.id, "a.ipynb", "id:c0", "a = 1")
+      await ran(session.id, "a.ipynb", "id:c1", "b = 2")
+      const swapped = JSON.parse(nb("a = 1", "b = 2"))
+      swapped.cells.reverse()
+      await fs.writeFile(file, JSON.stringify(swapped))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      expect(await events(session.id)).toEqual([])
+    },
+  })
+})
+
+test("an id-less reorder is a move, not an insert and a delete", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      const plain = (...sources: string[]) =>
+        JSON.stringify({
+          nbformat: 4,
+          nbformat_minor: 4,
+          metadata: {},
+          cells: sources.map((s) => ({ cell_type: "code", source: [s], outputs: [], metadata: {} })),
+        })
+      await fs.writeFile(file, plain("import numpy", "total = 1"))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: session.id })
+      await fs.writeFile(file, plain("total = 1", "import numpy"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      expect(await events(session.id)).toEqual([])
+    },
+  })
+})
+
+test("inserted and deleted cells are recorded as structure changes", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1", "model.fit(train, labels)"))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: session.id })
+      const next = JSON.parse(nb("a = 1", "b"))
+      next.cells.splice(1, 1)
+      next.cells.push({
+        cell_type: "code",
+        id: "new",
+        source: ["import matplotlib.pyplot as plt"],
+        outputs: [],
+        metadata: {},
+      })
+      await fs.writeFile(file, JSON.stringify(next))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found.map((e) => [e.kind, e.cellKey, e.firstLine]).sort()).toEqual([
+        ["delete", "id:c1", "model.fit(train, labels)"],
+        ["insert", "id:new", "import matplotlib.pyplot as plt"],
+      ])
+    },
+  })
+})
+
+test("an outside change reaches only sessions that know the notebook; a person save also reaches its own session", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const knows = await executionSession()
+      const stranger = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("plot(df)"))
+      await NotebookSeen.markKnown(knows.id, file)
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: knows.id })
+      await ran(knows.id, "a.ipynb", "id:c0", "plot(df)")
+
+      await fs.writeFile(file, nb("plot(df, 2)"))
+      await NotebookTracker.handle({ file, actor: "outside" })
+      expect((await events(knows.id)).map((e) => [e.actor, e.kind])).toEqual([["outside", "edit"]])
+      expect(await events(stranger.id)).toEqual([])
+
+      await fs.writeFile(file, nb("plot(df, 3)"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: stranger.id })
+      expect((await events(stranger.id)).map((e) => [e.actor, e.kind])).toEqual([["person", "edit"]])
+      expect((await events(knows.id)).map((e) => e.actor)).toEqual(["outside", "person"])
+    },
+  })
+})
+
+test("a scratch notebook outside the project never merges with a same-named project notebook", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using scratch = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const inside = path.join(tmp.path, "a.ipynb")
+      const outside = path.join(scratch.path, "a.ipynb")
+      await fs.writeFile(inside, nb("x = 1"))
+      await fs.writeFile(outside, nb("y = 1"))
+      await NotebookTracker.handle({ file: inside, actor: "agent", sessionID: session.id })
+      await NotebookTracker.handle({ file: outside, actor: "agent", sessionID: session.id })
+      await ran(session.id, "a.ipynb", "id:c0", "x = 1")
+      await fs.writeFile(outside, nb("y = 2"))
+      await NotebookTracker.handle({ file: outside, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found).toHaveLength(0)
+    },
+  })
+})
+
+const identity = (sessionID: string, name: string): KernelIdentity => ({
+  projectID: Instance.project.id,
+  sessionID,
+  name,
+  language: "python",
+})
+
+test("a person restart records cause person; an agent stop records cause agent with actor agent", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const id = identity(session.id, "agent")
+      try {
+        await KernelRuntime.execute(id, "1")
+        await KernelRuntime.restart(id, undefined, "person")
+        await KernelRuntime.execute(id, "2")
+        await KernelRuntime.release(id, "agent")
+        const found = await events(session.id)
+        expect(found.map((e) => [e.kind, e.actor, e.cause])).toEqual([
+          ["restart", "person", "person"],
+          ["restart", "agent", "agent"],
+        ])
+      } finally {
+        await KernelRuntime.release(id)
+      }
+    },
+  })
+})
+
+test("a package-install restart is recorded as the agent's own", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const id = identity(session.id, "agent")
+      try {
+        await KernelRuntime.execute(id, "1")
+        await KernelRuntime.restart(id, undefined, "package-install")
+        expect((await events(session.id)).map((e) => [e.actor, e.cause])).toEqual([["agent", "package-install"]])
+      } finally {
+        await KernelRuntime.release(id)
+      }
+    },
+  })
+})
+
+test("a stop of a kernel that is not running, or with no cause, records nothing", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const id = identity(session.id, "agent")
+      await KernelRuntime.release(id, "person")
+      await KernelRuntime.execute(id, "1")
+      await KernelRuntime.release(id)
+      expect(await events(session.id)).toEqual([])
+    },
+  })
+})

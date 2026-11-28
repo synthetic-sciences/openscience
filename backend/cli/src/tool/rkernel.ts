@@ -652,7 +652,7 @@ async function executeR(params: RInput, ctx: Tool.Context, compatibilityNamed: b
       title: compatibilityNamed ? `Stopped R · ${name}` : "Stopped R",
       metadata: { kernel: name, language: "r", stopped: true },
     })
-    await KernelRuntime.release(identity)
+    await KernelRuntime.release(identity, "agent")
     return {
       title: compatibilityNamed ? `Stopped R · ${name}` : "Stopped R",
       output: "Managed R runtime stopped. Its in-memory state was cleared.",
@@ -727,10 +727,10 @@ async function executeR(params: RInput, ctx: Tool.Context, compatibilityNamed: b
   let restarted = false
   if (mutation) {
     if (result.ok) {
-      await KernelRuntime.restart(identity, await KernelEnvironmentMutation.rRuntime())
+      await KernelRuntime.restart(identity, await KernelEnvironmentMutation.rRuntime(), "package-install")
       restarted = true
     } else {
-      await KernelRuntime.release(identity)
+      await KernelRuntime.release(identity, "package-install")
     }
   }
 

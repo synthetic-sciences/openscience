@@ -407,7 +407,7 @@ function routes(surface: RouteSurface) {
         if (!input || (canonical && !canonicalIdentity(input))) {
           return c.json({ error: "kernel_not_found", message: "The kernel does not exist in this session." }, 404)
         }
-        return c.json(present(await KernelRuntime.restart(input, await runtime(input)), canonical))
+        return c.json(present(await KernelRuntime.restart(input, await runtime(input), "person"), canonical))
       },
     )
     .post(
@@ -433,7 +433,7 @@ function routes(surface: RouteSurface) {
         if (!input || (canonical && !canonicalIdentity(input))) {
           return c.json({ error: "kernel_not_found", message: "The kernel does not exist in this session." }, 404)
         }
-        await KernelRuntime.release(input)
+        await KernelRuntime.release(input, "person")
         return c.json(present(KernelRuntime.status(input), canonical))
       },
     )
@@ -460,7 +460,7 @@ function routes(surface: RouteSurface) {
         if (!input || (canonical && !canonicalIdentity(input))) {
           return c.json({ error: "kernel_not_found", message: "The kernel does not exist in this session." }, 404)
         }
-        return c.json(present(await KernelRuntime.interrupt(input), canonical))
+        return c.json(present(await KernelRuntime.interrupt(input, "person"), canonical))
       },
     )
     .delete(
@@ -580,7 +580,7 @@ function routes(surface: RouteSurface) {
         if (denied) return denied
         await KernelRuntime.restoreSession(Instance.project.id, body.sessionID)
         const selected = identity(body, canonical)
-        return c.json(present(await KernelRuntime.restart(selected, await runtime(selected)), canonical))
+        return c.json(present(await KernelRuntime.restart(selected, await runtime(selected), "person"), canonical))
       },
     )
     .post(
@@ -602,7 +602,7 @@ function routes(surface: RouteSurface) {
         if (denied) return denied
         await KernelRuntime.restoreSession(Instance.project.id, body.sessionID)
         const selected = identity(body, canonical)
-        await KernelRuntime.release(selected)
+        await KernelRuntime.release(selected, "person")
         return c.json(present(KernelRuntime.status(selected), canonical))
       },
     )
@@ -627,7 +627,7 @@ function routes(surface: RouteSurface) {
         const denied = await owner(c, body.sessionID)
         if (denied) return denied
         await KernelRuntime.restoreSession(Instance.project.id, body.sessionID)
-        return c.json(present(await KernelRuntime.interrupt(identity(body, canonical)), canonical))
+        return c.json(present(await KernelRuntime.interrupt(identity(body, canonical), "person"), canonical))
       },
     )
 }

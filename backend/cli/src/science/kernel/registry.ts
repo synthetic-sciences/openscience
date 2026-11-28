@@ -16,6 +16,7 @@ import { KernelMetrics } from "./metrics"
 import { ProcessIdentity } from "@/process/process-identity"
 import * as ExecutionFiles from "@/science/execution/files"
 import { ExecutionHistory } from "@/science/execution/history"
+import { NotebookEvents, type NotebookEvent } from "@/science/execution/events"
 import { Log } from "@/util/log"
 import { UpdateQuiescence } from "@/process/update-quiescence"
 import type {
@@ -509,6 +510,24 @@ async function reclaimEntry(value: Entry) {
   if (failures.length) throw new AggregateError(failures, "Kernel manager cleanup failed after durable teardown")
 }
 
+/** Why a kernel lost its state or was interrupted; the event's actor follows from it. */
+export type KernelCause = NonNullable<NotebookEvent["cause"]>
+
+/** Records a restart or interrupt for the session's journal. The agent's own
+ * actions (its stop, its package-install restart) are written as `agent` so
+ * they are never reported back to it. Scratch notebook kernels are not recorded.
+ * Never throws: the journal must not break a kernel operation. */
+async function noteKernelEvent(identity: KernelIdentity, kind: "restart" | "interrupt", cause?: KernelCause) {
+  if (!cause || identity.name.startsWith("notebook:")) return
+  const actor = cause === "person" ? "person" : cause === "agent" || cause === "package-install" ? "agent" : "system"
+  await NotebookEvents.record({ projectID: identity.projectID }, identity.sessionID, {
+    actor,
+    kind,
+    cause,
+    language: identity.language,
+  }).catch(() => undefined)
+}
+
 function releaseEntry(value: Entry) {
   if (value.expiring) return value.expiring
   const pending = reclaimEntry(value)
@@ -542,6 +561,7 @@ function scheduleIdle(value: Entry) {
       scheduleIdle(value)
       return
     }
+    void noteKernelEvent(value.identity, "restart", "idle")
     void releaseEntry(value).catch(() => undefined)
   }, delay)
   timer.unref?.()
@@ -1167,6 +1187,7 @@ export namespace KernelRuntime {
                   .catch(() => [])
               : []
           const status = options?.signal?.aborted ? "cancelled" : kernel.crashed ? "interrupted" : "failed"
+          if (status === "interrupted") await noteKernelEvent(identity, "restart", "crash")
           await ExecutionHistory.complete(running.journal!, {
             status,
             completedAt,
@@ -1269,15 +1290,19 @@ export namespace KernelRuntime {
     return identity
   }
 
-  export async function release(identity: KernelIdentity) {
+  /** Stops the kernel. A `cause` records that its state was lost (as a restart event) when it was running. */
+  export async function release(identity: KernelIdentity, cause?: KernelCause) {
     const value = records().entries.get(key(identity))
     if (!value) return
+    const running = value.kernel?.ready === true
     await releaseEntry(value)
+    if (running) await noteKernelEvent(identity, "restart", cause)
   }
 
-  export async function restart(identity: KernelIdentity, options?: KernelStartOptions) {
+  export async function restart(identity: KernelIdentity, options?: KernelStartOptions, cause?: KernelCause) {
     await release(identity)
     await entry(identity, options)
+    await noteKernelEvent(identity, "restart", cause)
     return status(identity)
   }
 
@@ -1291,10 +1316,11 @@ export namespace KernelRuntime {
     return removed
   }
 
-  export async function interrupt(identity: KernelIdentity) {
+  export async function interrupt(identity: KernelIdentity, cause?: KernelCause) {
     const value = records().entries.get(key(identity))
     if (!value?.kernel?.ready) return { ...status(identity), state_preserved: false }
     if (!value.kernel.busy) return { ...status(identity), state_preserved: true }
+    await noteKernelEvent(identity, "interrupt", cause)
 
     const signaled = (await value.kernel.interrupt?.()) ?? false
     const wait = async (attempt = 0): Promise<boolean> => {
@@ -1306,7 +1332,7 @@ export namespace KernelRuntime {
     }
     const preserved = signaled && (await wait())
     if (preserved) return { ...status(identity), state_preserved: true }
-    await release(identity)
+    await release(identity, cause)
     return { ...status(identity), state_preserved: false }
   }
 
