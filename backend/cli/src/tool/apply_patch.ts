@@ -1,5 +1,6 @@
 import z from "zod"
 import { NotebookSeen } from "@/science/notebook/seen"
+import { NotebookBackstop } from "@/science/notebook/backstop"
 import { NotebookSaves } from "@/science/notebook/saves"
 import { PayloadIntegrity } from "./payload-integrity"
 import * as path from "path"
@@ -686,6 +687,11 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       if (change.type === "move" && change.movePath) await assertAbsent(change.movePath)
     }
 
+    let backstop = ""
+    for (const change of fileChanges) {
+      if (change.type === "update" || change.type === "move")
+        backstop += await NotebookBackstop.warn(ctx.sessionID, change.filePath, change.oldContent).catch(() => "")
+    }
     for (const change of fileChanges) {
       if (change.type === "delete") continue
       await NotebookSaves.expect(change.movePath ?? change.filePath, change.newContent)
@@ -781,7 +787,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       const target = change.movePath ?? change.filePath
       return `M ${path.relative(Instance.worktree, target)}`
     })
-    let output = `Success. Updated the following files:\n${summaryLines.join("\n")}`
+    let output = `Success. Updated the following files:\n${summaryLines.join("\n")}${backstop}`
     const formatting: Record<string, string> = {}
     for (const [index, file] of savedFiles.entries()) {
       if (!file.formatted) continue

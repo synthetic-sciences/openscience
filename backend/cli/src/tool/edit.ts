@@ -4,6 +4,7 @@
 // https://github.com/cline/cline/blob/main/evals/diff-edits/diff-apply/diff-06-26-25.ts
 
 import { NotebookSeen } from "@/science/notebook/seen"
+import { NotebookBackstop } from "@/science/notebook/backstop"
 import { NotebookSaves } from "@/science/notebook/saves"
 import z from "zod"
 import * as path from "path"
@@ -60,6 +61,7 @@ export const EditTool = Tool.define("edit", {
 
     let diff = ""
     let contentOld = ""
+    let backstop = ""
     let contentNew = ""
     await FileTime.withLock(filePath, async () => {
       if (params.oldString === "") {
@@ -116,6 +118,7 @@ export const EditTool = Tool.define("edit", {
         },
       })
 
+      backstop = await NotebookBackstop.warn(ctx.sessionID, filePath, contentOld).catch(() => "")
       await write(contentNew, approved)
       await Bus.publish(File.Event.Edited, {
         file: filePath,
@@ -154,6 +157,7 @@ export const EditTool = Tool.define("edit", {
     })
 
     let output = "Edit applied successfully."
+    output += backstop
     await LSP.touchFile(filePath, true)
     const diagnostics = await LSP.diagnostics()
     const normalizedFilePath = Filesystem.normalizePath(filePath)
