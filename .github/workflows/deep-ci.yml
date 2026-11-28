@@ -159,6 +159,8 @@ jobs:
             runner: windows-latest
             command: >-
               bun test --timeout 15000
+              ./test/util/archive.test.ts
+              ./test/file/ignore.test.ts
               test/global/data-dir.test.ts
               test/process/windows-job.test.ts
               test/util/atomic-rename.test.ts
