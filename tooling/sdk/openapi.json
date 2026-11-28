@@ -59262,7 +59262,8 @@
                       "compaction",
                       "task",
                       "context",
-                      "harness"
+                      "harness",
+                      "notebook"
                     ]
                   },
                   "text": {

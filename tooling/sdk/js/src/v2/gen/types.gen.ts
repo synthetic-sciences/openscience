@@ -208,7 +208,16 @@ export type UserMessage = {
       }
     | {
         type: "continuation"
-        kind: "output" | "contract" | "review" | "review-summary" | "compaction" | "task" | "context" | "harness"
+        kind:
+          | "output"
+          | "contract"
+          | "review"
+          | "review-summary"
+          | "compaction"
+          | "task"
+          | "context"
+          | "harness"
+          | "notebook"
         text: string
         epoch: string
         transaction: string

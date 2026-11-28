@@ -87,6 +87,7 @@ import { Auth } from "@/auth"
 import { SafeFileIO } from "@/file/safe-io"
 import { UpdateQuiescence } from "@/process/update-quiescence"
 import { SubtaskAttachments } from "./subtask-attachments"
+import { NotebookDelivery } from "@/science/notebook/deliver"
 
 // @ts-ignore
 globalThis.AI_SDK_LOG_WARNINGS = false
@@ -589,6 +590,8 @@ export namespace SessionPrompt {
     routing?: string
     progress?: string
     repair?: boolean
+    /** Extra part metadata, for a notice the UI labels (e.g. notebook changes). */
+    metadata?: Record<string, unknown>
   }) {
     const id = await MessageV2.nextMessageID(input.user.sessionID)
     const message: MessageV2.User = {
@@ -617,12 +620,15 @@ export namespace SessionPrompt {
       sessionID: message.sessionID,
       type: "text",
       synthetic: true,
-      metadata: SessionLoopState.continuation(
-        input.kind,
-        input.kind === "contract" && input.progress
-          ? { progress: input.progress, repair: input.repair === true }
-          : undefined,
-      ),
+      metadata: {
+        ...input.metadata,
+        ...SessionLoopState.continuation(
+          input.kind,
+          input.kind === "contract" && input.progress
+            ? { progress: input.progress, repair: input.repair === true }
+            : undefined,
+        ),
+      },
       text: input.text,
     } satisfies MessageV2.TextPart)
     return message
@@ -1760,6 +1766,26 @@ export namespace SessionPrompt {
       // message differs every step re-reads the whole conversation each time
       // (measured: cache reads stuck at the system prompt with the tail, and
       // growing step by step without it).
+      // What the person did in a notebook since the agent was last told: one
+      // appended note, after the person's message at the start of a turn and
+      // after the step's tool results mid-turn. The told marker advances even
+      // when nothing was reportable (only the agent's own runs, say).
+      const notebook = await NotebookDelivery.pending(sessionID, step > 0).catch((error) => {
+        log.warn("notebook changes unavailable", { sessionID, error: String(error) })
+        return undefined
+      })
+      if (notebook) {
+        if (notebook.text)
+          await enqueue({
+            user: lastUser,
+            kind: "notebook",
+            epoch: turn,
+            text: notebook.text,
+            metadata: { "openscience.notebook": { label: NotebookDelivery.LABEL, count: notebook.count } },
+          })
+        await notebook.told()
+        if (notebook.text) continue
+      }
       const envLines: string[] = []
       const envRules: string[] = []
       const status: string[] = []

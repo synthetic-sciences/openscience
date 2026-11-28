@@ -330,6 +330,14 @@ export namespace ExecutionHistory {
     })).then((current) => Sequence.parse(current.next))
   }
 
+  /** The latest sequence handed out in this session (runs and notebook events), 0 when none. */
+  export async function lastSequence(projectID: string, sessionID: string) {
+    const current = await Storage.read<{ next: number }>(["execution_sequence", projectID, sessionID]).catch(
+      () => undefined,
+    )
+    return current?.next ?? 0
+  }
+
   /** Persist the exact submission before interpreter startup or queue entry.
    * Separate Python/R queues can share timestamps, so time cannot be the
    * durable source of truth for order; this journal also survives a backend
