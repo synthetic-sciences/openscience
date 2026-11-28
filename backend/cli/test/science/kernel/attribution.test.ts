@@ -38,6 +38,26 @@ test("a python tool run is recorded as the agent, with a code hash and summary l
         expect(runs).toHaveLength(1)
         expect(runs[0]).toMatchObject({ actor: "agent", codeHash: codeHash("6 * 7") })
         expect(runs[0].summaryLine).toContain("42")
+        expect(runs[0].kernelName).toBe("python")
+        await tool.execute(
+          { code: "1 / 0", timeout: 30_000 },
+          {
+            sessionID: session.id,
+            messageID: "message_attr",
+            callID: "call_attr_err",
+            agent: "research",
+            abort: new AbortController().signal,
+            messages: [],
+            metadata() {},
+            async ask() {},
+          },
+        )
+        const after = await ExecutionHistory.list(scope, session.id)
+        const failed = after[after.length - 1]
+        expect(failed.status).toBe("failed")
+        expect(failed.summaryLine).toContain("ZeroDivisionError")
+        expect(failed.errorLines?.length).toBeGreaterThan(0)
+        expect(failed.errorLines!.length).toBeLessThanOrEqual(5)
       } finally {
         await KernelRuntime.release(identity)
       }

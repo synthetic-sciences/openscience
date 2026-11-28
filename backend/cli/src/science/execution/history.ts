@@ -46,6 +46,7 @@ const journalAttribution = {
   cell_position: z.number().int().nonnegative().optional(),
   code_hash: z.string().optional(),
   summary_line: z.string().max(400).optional(),
+  error_lines: z.string().max(400).array().max(5).optional(),
   variables: VariableRecord.array().optional(),
 }
 const attribution = {
@@ -55,6 +56,8 @@ const attribution = {
   cellPosition: journalAttribution.cell_position,
   codeHash: journalAttribution.code_hash,
   summaryLine: journalAttribution.summary_line,
+  errorLines: journalAttribution.error_lines,
+  kernelName: z.string().optional(),
   variables: journalAttribution.variables,
 }
 
@@ -267,6 +270,8 @@ function journalAttributes(record: JournalRecord) {
     ...(record.cell_position !== undefined ? { cellPosition: record.cell_position } : {}),
     ...(record.code_hash ? { codeHash: record.code_hash } : {}),
     ...(record.summary_line ? { summaryLine: record.summary_line } : {}),
+    ...(record.error_lines?.length ? { errorLines: record.error_lines } : {}),
+    kernelName: record.kernel_name,
     ...(record.variables ? { variables: record.variables } : {}),
   }
 }
@@ -414,6 +419,7 @@ export namespace ExecutionHistory {
       resources?: KernelMetrics.Sample
       files?: ProvenanceEnvelope.Output[]
       summaryLine?: string
+      errorLines?: string[]
       variables?: Array<{ name: string; descriptor: string; previous?: string }>
       codeHash?: string
     },
@@ -436,6 +442,11 @@ export namespace ExecutionHistory {
           ...(input.resources && Object.keys(input.resources).length ? { resources: input.resources } : {}),
           files: fileRecords(input.files ?? []),
           ...(input.summaryLine ? { summary_line: OpenScience.redactSecrets(input.summaryLine).slice(0, 400) } : {}),
+          ...(input.errorLines?.length
+            ? {
+                error_lines: input.errorLines.slice(0, 5).map((line) => OpenScience.redactSecrets(line).slice(0, 400)),
+              }
+            : {}),
           ...(input.variables?.length ? { variables: input.variables } : {}),
           ...(input.codeHash ? { code_hash: input.codeHash } : {}),
           owner,

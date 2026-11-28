@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono"
+import { NotebookSeen } from "@/science/notebook/seen"
 import { HTTPException } from "hono/http-exception"
 import { describeRoute, resolver, validator } from "hono-openapi"
 import z from "zod"
@@ -518,7 +519,7 @@ function routes(surface: RouteSurface) {
             timeout: body.timeout,
             origin: {
               actor: body.actor === "person" ? "person" : "unattributed",
-              ...(body.file ? { notebook: body.file } : {}),
+              ...(body.file ? { notebook: NotebookSeen.relative(body.file) } : {}),
               ...(body.unitID
                 ? { cellKey: `id:${body.unitID}` }
                 : body.unitPosition

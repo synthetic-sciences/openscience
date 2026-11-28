@@ -15,7 +15,7 @@ export namespace NotebookSeen {
 
   const hashes = (cells: Pick<CodeCell, "key" | "hash">[]) => Object.fromEntries(cells.map((c) => [c.key, c.hash]))
 
-  function relative(file: string) {
+  export function relative(file: string) {
     const rel = path.isAbsolute(file) ? path.relative(Instance.worktree, file) : file
     return rel.split(path.sep).join("/")
   }
@@ -35,7 +35,11 @@ export namespace NotebookSeen {
   }
 
   /** Journal entries up to `sequence` have been told; never moves backwards. */
-  export function markTold(sessionID: string, sequence: number, cells: Record<string, Pick<CodeCell, "key" | "hash">[]>) {
+  export function markTold(
+    sessionID: string,
+    sequence: number,
+    cells: Record<string, Pick<CodeCell, "key" | "hash">[]>,
+  ) {
     return SessionTraceStore.updateNotebook(sessionID, (value) => ({
       ...value,
       toldSequence: Math.max(value.toldSequence, sequence),

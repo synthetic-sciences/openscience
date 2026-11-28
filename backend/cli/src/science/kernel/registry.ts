@@ -681,6 +681,29 @@ async function provenance(
   )
 }
 
+const summaryFields = (result: ExecuteResult) => {
+  const { line, errorLines } = summarizeRun(result)
+  return { summaryLine: line, ...(errorLines.length ? { errorLines } : {}) }
+}
+
+/** A run that ended without an ExecuteResult still gets the same summary shape. */
+const thrownSummary = (error: unknown) =>
+  summaryFields({
+    ok: false,
+    stdout: "",
+    stderr: "",
+    outputs: [
+      {
+        type: "error",
+        error: {
+          name: error instanceof Error ? error.name : "Error",
+          message: error instanceof Error ? error.message : String(error),
+          traceback: [],
+        },
+      },
+    ],
+  } as unknown as ExecuteResult)
+
 type Handoff = (value: Entry, kernel: Kernel) => void
 
 const entry = async (identity: KernelIdentity, options?: KernelStartOptions, handoff?: Handoff) => {
@@ -1032,6 +1055,7 @@ export namespace KernelRuntime {
         status: options?.signal?.aborted || error instanceof KernelStartupCancelled ? "cancelled" : "failed",
         completedAt: Date.now(),
         error: error instanceof Error ? error.message : String(error),
+        ...thrownSummary(error),
       })
       throw error
     }
@@ -1042,6 +1066,7 @@ export namespace KernelRuntime {
         status: "failed",
         completedAt: Date.now(),
         error: "Kernel startup completed without a queued execution",
+        ...thrownSummary(new Error("Kernel startup completed without a queued execution")),
       })
       throw new Error("Kernel startup completed without a queued execution")
     }
@@ -1092,9 +1117,7 @@ export namespace KernelRuntime {
             outputCount: complete.outputs.length,
             resources,
             files,
-            // errorLines (key error lines for the change note) have no journal
-            // field yet; only the one-line summary is stored.
-            summaryLine: summarizeRun(complete).line,
+            ...summaryFields(complete),
           })
           const node = await saveOptionalProvenance(() =>
             provenance(
@@ -1150,6 +1173,7 @@ export namespace KernelRuntime {
             error: error instanceof Error ? error.message : String(error),
             resources,
             files,
+            ...thrownSummary(error),
           })
           const node = await saveOptionalProvenance(() =>
             provenance(

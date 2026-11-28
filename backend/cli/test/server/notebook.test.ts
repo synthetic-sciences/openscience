@@ -339,6 +339,14 @@ describe("/notebook routes", () => {
           expect(runs[0].summaryLine).toContain("42")
           expect(runs[1]).toMatchObject({ actor: "unattributed", cellKey: "pos:2", codeHash: codeHash("y = 1") })
           expect(runs[2]).toMatchObject({ actor: "person", notebook: "n.ipynb" })
+
+          expect(
+            (await post(kernels, { code: "q = 1", actor: "person", file: path.join(tmp.path, "sub", "b.ipynb") }))
+              .status,
+          ).toBe(200)
+          const last = (await ExecutionHistory.list(scope, session.id)).at(-1)!
+          expect(last.notebook).toBe("sub/b.ipynb")
+          expect(runs[2].kernelName?.startsWith("notebook:")).toBe(true)
         } finally {
           await KernelRuntime.releaseSession(session.id)
         }
