@@ -23,9 +23,16 @@ export namespace NotebookSaves {
         file: z.string(),
         actor: z.enum(["person", "agent", "outside"]),
         sessionID: z.string().optional(),
+        /** For an outside save: sessions running a command (bash, python, r) when it landed, which may have made it. */
+        commands: z.array(z.string()).optional(),
       }),
     ),
   }
+
+  /** Tools that run arbitrary code, which can rewrite a notebook without an edit tool. */
+  export const COMMAND_TOOLS = new Set(["bash", "python", "r", "notebook", "rkernel"])
+  /** A watcher event can trail the write by its flush delay; a command counts as running this long after it ends. */
+  export const COMMAND_TAIL_MS = 2_000
 
   export function tracked(file: string) {
     return EXTENSIONS.has(path.extname(file).toLowerCase())
@@ -63,6 +70,9 @@ export namespace NotebookSaves {
     async () => {
       // Key -> hash of the content OpenScience last wrote (or is about to).
       const written = new Map<string, string>()
+      // Session -> commands running now, and when its last one ended.
+      const running = new Map<string, number>()
+      const ended = new Map<string, number>()
       const unsubscribe = [
         Bus.subscribe(File.Event.Edited, async (evt) => {
           const { file, actor, sessionID } = evt.properties
@@ -80,10 +90,14 @@ export namespace NotebookSaves {
           const current = await hash(file)
           if (!current || current === written.get(key)) return
           written.set(key, current)
-          await Bus.publish(Event.Changed, { file, actor: "outside" })
+          const now = Date.now()
+          const commands = [...new Set([...running.keys(), ...ended.keys()])].filter(
+            (id) => (running.get(id) ?? 0) > 0 || now - (ended.get(id) ?? -Infinity) <= COMMAND_TAIL_MS,
+          )
+          await Bus.publish(Event.Changed, { file, actor: "outside", ...(commands.length ? { commands } : {}) })
         }),
       ]
-      return { written, unsubscribe }
+      return { written, running, ended, unsubscribe }
     },
     async (current) => {
       for (const stop of current.unsubscribe) stop()
@@ -99,6 +113,25 @@ export namespace NotebookSaves {
     if (!tracked(file)) return
     const current = await state()
     current.written.set(await normalize(file), digest(content))
+  }
+
+  /**
+   * Runs one tool call. For a command tool, outside saves that land while it
+   * runs (or just after) name this session, so its own scripted notebook
+   * writes are not told back to it as someone else's.
+   */
+  export async function during<T>(sessionID: string, tool: string, fn: () => Promise<T>): Promise<T> {
+    if (!COMMAND_TOOLS.has(tool)) return fn()
+    const current = await state()
+    current.running.set(sessionID, (current.running.get(sessionID) ?? 0) + 1)
+    try {
+      return await fn()
+    } finally {
+      const left = (current.running.get(sessionID) ?? 1) - 1
+      if (left > 0) current.running.set(sessionID, left)
+      else current.running.delete(sessionID)
+      current.ended.set(sessionID, Date.now())
+    }
   }
 
   /** Carries the stored hash to a renamed file, taking the file's own bytes if none was stored. */

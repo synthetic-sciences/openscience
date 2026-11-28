@@ -51,10 +51,17 @@ test("edit on a cell the person changed appends the note", async () => {
     fn: async () => {
       const session = await executionSession()
       const file = await arrange(tmp.path, session.id, nb("a = 1", "b = 2"), nb("a = 100", "b = 2"))
+      await NotebookEvents.record({ projectID: Instance.project.id }, session.id, {
+        actor: "person",
+        kind: "edit",
+        notebook: "a.ipynb",
+        cellKey: "id:c0",
+        cellPosition: 1,
+      })
       const result = await (
         await EditTool.init()
       ).execute({ filePath: file, oldString: "b = 2", newString: "b = 3" }, ctx(session.id))
-      expect(result.output).toContain("\nNote: the person changed cell 1 since you last saw it (edited).")
+      expect(result.output).toContain("\nNote: cell 1 changed since you last saw it (edited by the person).")
       expect(result.output).not.toContain("cell 2")
     },
   })
@@ -78,7 +85,7 @@ test("outside edits are labelled", async () => {
         await EditTool.init()
       ).execute({ filePath: file, oldString: "a = 100", newString: "a = 5" }, ctx(session.id))
       expect(result.output).toContain(
-        "Note: the person changed cell 1 since you last saw it (edited outside OpenScience).",
+        "Note: cell 1 changed since you last saw it (changed outside OpenScience).",
       )
     },
   })
@@ -117,7 +124,7 @@ test("write and apply_patch warn too; more than five cells are collapsed", async
       const many = Array.from({ length: 7 }, (_, i) => `v${i} = 1`)
       const file = await arrange(tmp.path, session.id, nb(...many), nb(...many.map((s) => s.replace("1", "9"))))
       const written = await (await WriteTool.init()).execute({ filePath: file, content: nb("q = 1") }, ctx(session.id))
-      expect(written.output.match(/Note: the person changed cell/g)?.length).toBe(5)
+      expect(written.output.match(/Note: cell \d changed/g)?.length).toBe(5)
       expect(written.output).toContain("+2 more")
 
       const session2 = await executionSession()
@@ -129,7 +136,7 @@ test("write and apply_patch warn too; more than five cells are collapsed", async
       await FileTime.read(session2.id, f2)
       const patch = `*** Begin Patch\n*** Update File: ${f2}\n@@\n-   "a = 7"\n+   "a = 8"\n*** End Patch`
       const patched = await (await ApplyPatchTool.init()).execute({ patchText: patch }, ctx(session2.id))
-      expect(patched.output).toContain("Note: the person changed cell 1 since you last saw it (edited).")
+      expect(patched.output).toContain("Note: cell 1 changed since you last saw it")
     },
   })
 })
@@ -153,6 +160,24 @@ test("cells only shifted by an insert above are not flagged; the inserted cell i
       expect(result.output).not.toContain("cell 2")
       expect(result.output).not.toContain("cell 3")
       expect(result.output).toMatch(/cell 1 .*since you last saw it/)
+    },
+  })
+})
+
+test("a change with no person or outside event since the baseline is named as a command's", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = await arrange(tmp.path, session.id, nb("a = 1"), nb("a = 100"))
+      const result = await (
+        await EditTool.init()
+      ).execute({ filePath: file, oldString: "a = 100", newString: "a = 5" }, ctx(session.id))
+      expect(result.output).toContain(
+        "Note: cell 1 changed since you last saw it (changed by a command or outside your edit tools).",
+      )
+      expect(result.output).not.toContain("the person")
     },
   })
 })

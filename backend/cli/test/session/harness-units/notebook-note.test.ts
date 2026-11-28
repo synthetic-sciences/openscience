@@ -6,6 +6,7 @@ import { Instance } from "../../../src/project/instance"
 import { ExecutionHistory } from "../../../src/science/execution/history"
 import { codeHash, parseCodeCells } from "../../../src/science/notebook/cells"
 import { NotebookSeen } from "../../../src/science/notebook/seen"
+import { NotebookSaves } from "../../../src/science/notebook/saves"
 import { Session } from "../../../src/session"
 import { Storage } from "../../../src/storage/storage"
 import { SessionPrompt } from "../../../src/session/prompt"
@@ -439,6 +440,26 @@ test("a note cut by the line cap marks only the notebooks it showed whole as see
       },
     })
   } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+test("every tool call the model makes runs through the command marker", async () => {
+  const during = spyOn(NotebookSaves, "during")
+  const fixture = server({ toolSteps: 1 })
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const session = await Session.create({ workspace: "project" })
+        await ask(session.id, "Look around.")
+        expect(during.mock.calls.map((call) => [call[0], call[1]])).toContainEqual([session.id, "glob"])
+      },
+    })
+  } finally {
+    during.mockRestore()
     fixture.instance.stop(true)
   }
 })

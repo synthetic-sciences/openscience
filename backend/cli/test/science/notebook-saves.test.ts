@@ -288,3 +288,41 @@ test("renaming a notebook that was never saved here is not outside either", asyn
     },
   })
 })
+
+test("a disk write while a session runs a command names that session; after the command and its tail, none", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await NotebookSaves.ready()
+      const events: Array<Saved & { commands?: string[] }> = []
+      const stop = collect(events)
+      const session = await executionSession()
+      const target = path.join(tmp.path, "f.ipynb")
+      await NotebookSaves.during(session.id, "bash", async () => {
+        await fs.writeFile(target, nb("by a script"))
+        await watch(target)
+      })
+      const tail = NotebookSaves.COMMAND_TAIL_MS
+      const now = Date.now
+      Date.now = () => now() + tail + 1
+      try {
+        await fs.writeFile(target, nb("later"))
+        await watch(target)
+        // A tool that runs no code never marks the session.
+        await NotebookSaves.during(session.id, "read", async () => {
+          await fs.writeFile(target, nb("while reading"))
+          await watch(target)
+        })
+      } finally {
+        Date.now = now
+      }
+      stop()
+      expect(events.map((e) => [e.actor, e.commands])).toEqual([
+        ["outside", [session.id]],
+        ["outside", undefined],
+        ["outside", undefined],
+      ])
+    },
+  })
+})

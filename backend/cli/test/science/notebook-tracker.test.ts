@@ -458,3 +458,23 @@ test("a diff trims the shared head and tail and still shows the change", () => {
   const head = Array.from({ length: 5_000 }, (_, i) => `a${i}`).join("\n")
   expect(changedLines(`${head}\nx = 1\n${head}`, `${head}\nx = 2\n${head}`)).toEqual(["- x = 1", "+ x = 2"])
 })
+
+test("an outside save during a session's command moves that session's baseline instead of telling it", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const runner = await executionSession()
+      const other = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1"))
+      for (const session of [runner, other]) await NotebookSeen.observe(session.id, file, nb("a = 1"))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: runner.id })
+      await fs.writeFile(file, nb("a = 2"))
+      await NotebookTracker.handle({ file, actor: "outside", commands: [runner.id] })
+      expect(await events(runner.id)).toEqual([])
+      expect((await NotebookSeen.read(runner.id)).seen["a.ipynb"]).toEqual({ "id:c0": codeHash("a = 2") })
+      expect((await events(other.id)).map((e) => [e.actor, e.kind])).toEqual([["outside", "edit"]])
+    },
+  })
+})

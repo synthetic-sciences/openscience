@@ -69,6 +69,8 @@ export namespace SessionTraceStore {
     toldSequence: z.number().int().nonnegative(),
     known: z.array(z.string()),
     seen: z.record(z.string(), z.record(z.string(), z.string())),
+    /** When each notebook's `seen` baseline was last set (ms). */
+    seenAt: z.record(z.string(), z.number()).optional(),
   })
   export type Notebook = z.infer<typeof Notebook>
 

@@ -14,7 +14,7 @@ const MAX_CHANGED_LINES = 6
 const log = Log.create({ service: "science.notebook.tracker" })
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-type Saved = { file: string; actor: "person" | "agent" | "outside"; sessionID?: string }
+type Saved = { file: string; actor: "person" | "agent" | "outside"; sessionID?: string; commands?: string[] }
 type Draft = Omit<NotebookEvent, "sequence" | "at" | "actor">
 type Run = { hash: string; code?: string; at: number }
 type Version = { cells: CodeCell[]; at: number }
@@ -180,7 +180,12 @@ export namespace NotebookTracker {
     if (saved.actor === "agent") return
 
     const notebook = NotebookSeen.relative(saved.file)
-    const ids = await sessions(notebook, saved.actor === "person" ? saved.sessionID : undefined)
+    const everyone = await sessions(notebook, saved.actor === "person" ? saved.sessionID : undefined)
+    // A session running a command may have written this itself (an nbformat or
+    // jupytext script): it is not told, its baseline moves to this version.
+    const ran = new Set(saved.actor === "outside" ? (saved.commands ?? []) : [])
+    for (const id of everyone.filter((id) => ran.has(id))) await NotebookSeen.markKnown(id, saved.file, cells)
+    const ids = everyone.filter((id) => !ran.has(id))
     if (!ids.length) return
     const edit = (after: CodeCell, lines?: string[]): Draft => ({
       kind: "edit",

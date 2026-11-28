@@ -51,6 +51,7 @@ export namespace NotebookSeen {
       ...value,
       known: value.known.includes(name) ? value.known : [...value.known, name],
       seen: cells ? { ...value.seen, [name]: hashes(cells) } : value.seen,
+      ...(cells ? { seenAt: { ...value.seenAt, [name]: Date.now() } } : {}),
     })).then(async (state) => {
       // Keep the notebook -> sessions index in step, so a save can find who to tell without scanning sessions.
       await Storage.upsert<{ sessions: string[] }>(indexKey(name), (current) =>
@@ -70,6 +71,7 @@ export namespace NotebookSeen {
       ...value,
       toldSequence: Math.max(value.toldSequence, sequence),
       seen: { ...value.seen, ...Object.fromEntries(Object.entries(cells).map(([f, c]) => [relative(f), hashes(c)])) },
+      seenAt: { ...value.seenAt, ...Object.fromEntries(Object.keys(cells).map((f) => [relative(f), Date.now()])) },
     }))
   }
 

@@ -88,6 +88,7 @@ import { SafeFileIO } from "@/file/safe-io"
 import { UpdateQuiescence } from "@/process/update-quiescence"
 import { SubtaskAttachments } from "./subtask-attachments"
 import { NotebookDelivery } from "@/science/notebook/deliver"
+import { NotebookSaves } from "@/science/notebook/saves"
 
 // @ts-ignore
 globalThis.AI_SDK_LOG_WARNINGS = false
@@ -2469,7 +2470,8 @@ export namespace SessionPrompt {
               args,
             },
           )
-          const result = await item.execute(args, ctx)
+          // A command can rewrite a notebook without an edit tool; saves it makes are not told back as outside.
+          const result = await NotebookSaves.during(ctx.sessionID, item.id, () => item.execute(args, ctx))
           await Plugin.trigger(
             "tool.execute.after",
             {
