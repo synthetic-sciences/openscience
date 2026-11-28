@@ -194,3 +194,21 @@ test("file mutations advance project activity but previews, no-op saves, and aut
     },
   })
 })
+
+test("editor saves publish file.edited with the person actor and session", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const { Bus } = await import("../../src/bus")
+      const session = await executionSession()
+      const target = path.join(tmp.path, "draft.txt")
+      await fs.writeFile(target, "one\n")
+      const seen: unknown[] = []
+      const stop = Bus.subscribe(File.Event.Edited, (evt) => void seen.push(evt.properties))
+      expect((await save(target, session.id, "two\n")).status).toBe(200)
+      stop()
+      expect(seen).toEqual([{ file: target, actor: "person", sessionID: session.id }])
+    },
+  })
+})

@@ -60,6 +60,8 @@ export const WriteTool = Tool.define("write", {
     })
     await Bus.publish(File.Event.Edited, {
       file: filepath,
+      actor: "agent",
+      sessionID: ctx.sessionID,
     })
     await Bus.publish(FileWatcher.Event.Updated, {
       file: filepath,

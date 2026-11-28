@@ -79,6 +79,8 @@ export const EditTool = Tool.define("edit", {
         await write(params.newString, approved)
         await Bus.publish(File.Event.Edited, {
           file: filePath,
+          actor: "agent",
+          sessionID: ctx.sessionID,
         })
         await Bus.publish(FileWatcher.Event.Updated, {
           file: filePath,
@@ -113,6 +115,8 @@ export const EditTool = Tool.define("edit", {
       await write(contentNew, approved)
       await Bus.publish(File.Event.Edited, {
         file: filePath,
+        actor: "agent",
+        sessionID: ctx.sessionID,
       })
       await Bus.publish(FileWatcher.Event.Updated, {
         file: filePath,

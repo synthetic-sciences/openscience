@@ -35,6 +35,7 @@ import { RuntimeEvents } from "@/runtime/events"
 import { SessionPrompt } from "@/session/prompt"
 import { BiologyKernelLifecycle } from "@/tool/biology/kernel-lifecycle"
 import { subscribeFilesystemEvents } from "./filesystem-event-sync"
+import { NotebookSaves } from "@/science/notebook/saves"
 
 async function invalidateProjectTokenCache(projectID: string) {
   const { Provider } = await import("@/provider/provider")
@@ -370,6 +371,8 @@ export async function InstanceBootstrap() {
       Log.Default.warn("project activity update failed", { error }),
     )
   })
+
+  NotebookSaves.subscribe()
 
   Bus.subscribe(Command.Event.Executed, async (payload) => {
     if (payload.properties.name === Command.Default.INIT) {

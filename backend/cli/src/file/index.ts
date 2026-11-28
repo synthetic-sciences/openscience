@@ -170,6 +170,8 @@ export namespace File {
       "file.edited",
       z.object({
         file: z.string(),
+        actor: z.enum(["person", "agent"]).optional(),
+        sessionID: z.string().optional(),
       }),
     ),
   }
@@ -267,7 +269,7 @@ export namespace File {
   }
 
   type RawOptions = AccessOptions & { maxBytes?: number }
-  type WriteOptions = AccessOptions & { expectedRevision?: string }
+  type WriteOptions = AccessOptions & { expectedRevision?: string; actor?: "person" | "agent" }
 
   export type RawSource = SafeFileIO.Source & {
     mimeType: string
@@ -878,6 +880,8 @@ export namespace File {
       )
       await Bus.publish(File.Event.Edited, {
         file: result.full,
+        actor: options?.actor,
+        sessionID: options?.sessionID,
       })
       await Bus.publish(FileWatcher.Event.Updated, {
         file: result.full,
