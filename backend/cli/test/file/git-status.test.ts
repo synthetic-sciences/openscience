@@ -22,11 +22,15 @@ test("NUL-delimited change lists retain tabs, newlines and whitespace in filenam
     await fs.writeFile(path.join(dir, untracked), "untracked\n")
 
     const stats = GitStatus.numstat(run("-c", "core.quotepath=false", "diff", "--numstat", "-z", "--relative", "HEAD"))
-    expect(stats).toEqual(expect.arrayContaining([
-      { path: tracked, added: 1, removed: 1 },
-      { path: deleted, added: 0, removed: 1 },
-    ]))
-    const unknown = GitStatus.paths(run("-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", "-z"))
+    expect(stats).toEqual(
+      expect.arrayContaining([
+        { path: tracked, added: 1, removed: 1 },
+        { path: deleted, added: 0, removed: 1 },
+      ]),
+    )
+    const unknown = GitStatus.paths(
+      run("-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", "-z"),
+    )
     expect(unknown).toContain(untracked)
     const deletedList = GitStatus.paths(run("diff", "--name-only", "--diff-filter=D", "--relative", "HEAD", "-z"))
     expect(deletedList).toEqual([deleted])

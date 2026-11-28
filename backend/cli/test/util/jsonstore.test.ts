@@ -50,7 +50,6 @@ test("a store that cannot be parsed still names the backup it wrote", async () =
   }
 })
 
-
 test("refuses valid JSON that is not an object-shaped credential store", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-jsonstore-shapes-"))
   try {

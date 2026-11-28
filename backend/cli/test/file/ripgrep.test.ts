@@ -63,6 +63,7 @@ test("file listing surfaces a ripgrep failure instead of an empty list", async (
     },
   })
 
+  expect(await Array.fromAsync(Ripgrep.files({ cwd: project.path, glob: ["*.missing"] }))).toEqual([])
   await expect(Array.fromAsync(Ripgrep.files({ cwd: project.path, glob: ["["] }))).rejects.toThrow(/exit code 2/)
 })
 

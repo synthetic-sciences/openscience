@@ -245,7 +245,6 @@ export namespace Ripgrep {
     const decoder = new TextDecoder()
     let buffer = ""
     let finished = false
-    let code: number | null = null
 
     try {
       while (true) {
@@ -274,16 +273,13 @@ export namespace Ripgrep {
         await reader.cancel().catch(() => undefined)
       }
       reader.releaseLock()
-      code = await proc.exited
+      if (!finished) await proc.exited
     }
 
     input.signal?.throwIfAborted()
-    // A capped buffer used to kill rg mid-walk, and the partial list was
-    // returned as if complete. Surface a failed listing instead: callers
-    // cannot tell a truncated index from a project with fewer files.
-    if (finished && code !== 0) {
-      throw new Error(`ripgrep file listing failed in ${input.cwd} (exit code ${code})`)
-    }
+    const code = await proc.exited
+    // rg reports an empty listing with status 1. Errors can follow partial output.
+    if (code !== 0 && code !== 1) throw new Error(`ripgrep file listing failed in ${input.cwd} (exit code ${code})`)
   }
 
   export async function tree(input: { cwd: string; limit?: number; signal?: AbortSignal }) {

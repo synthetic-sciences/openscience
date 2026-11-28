@@ -23,6 +23,7 @@ const lines = (source: string) => {
 /** Hide HTML comments without changing source offsets. An image commented out of a
  * manuscript must not become a missing-figure finding or a preview asset. */
 const withoutComments = (source: string) => {
+  if (!source.includes("<!--")) return source
   const state = { comment: false, code: "", fence: "", size: 0, offset: 0 }
   const closes = (ticks: string, start: number) => {
     for (let match = source.indexOf(ticks, start); match !== -1; match = source.indexOf(ticks, match + ticks.length))
@@ -44,21 +45,23 @@ const withoutComments = (source: string) => {
         }
         return line.raw
       }
-      if (state.fence || /^(?: {4}|\t)/.test(line.text)) return line.raw
+      if (state.fence || (!state.comment && /^(?: {4}|\t)/.test(line.text))) return line.raw
+      // A non-whitespace placeholder keeps an inline comment from turning the
+      // remaining text into an indented code block and preserves source offsets.
       const output: string[] = []
-      for (let index = 0; index < line.text.length; ) {
+      for (let index = 0; index < line.text.length;) {
         if (state.comment && line.text.startsWith("-->", index)) {
           state.comment = false
-          output.push("   ")
+          output.push("\0\0\0")
           index += 3
           continue
         }
         if (state.comment) {
-          output.push(" ")
+          output.push("\0")
           index++
           continue
         }
-        const ticks = /^`+/.exec(line.text.slice(index))?.[0]
+        const ticks = line.text[index] === "`" ? /^`+/.exec(line.text.slice(index))?.[0] : undefined
         if (ticks) {
           if (!state.code && closes(ticks, offset + index + ticks.length)) state.code = ticks
           else if (state.code === ticks) state.code = ""
@@ -68,7 +71,7 @@ const withoutComments = (source: string) => {
         }
         if (!state.code && line.text.startsWith("<!--", index) && !escaped(line.text, index)) {
           state.comment = true
-          output.push("    ")
+          output.push("\0\0\0\0")
           index += 4
           continue
         }

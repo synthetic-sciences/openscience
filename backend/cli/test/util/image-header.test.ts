@@ -35,7 +35,6 @@ test("accepts GIF87a/GIF89a but rejects GIF8 with an invalid version", () => {
   expect(detectImageMime(valid)).toBe("image/gif")
 })
 
-
 test("rejects PNG dimensions above the 31-bit format limit", () => {
   const max = validPNG()
   const header = new DataView(max.buffer)
