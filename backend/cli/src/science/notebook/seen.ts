@@ -33,6 +33,13 @@ export namespace NotebookSeen {
     return (await Storage.read<{ sessions: string[] }>(indexKey(notebook)).catch(() => undefined))?.sessions ?? []
   }
 
+  /** Drop a session from a notebook's index (the session is gone). */
+  export async function forget(notebook: string, sessionID: string) {
+    await Storage.upsert<{ sessions: string[] }>(indexKey(notebook), (current) => ({
+      sessions: (current?.sessions ?? []).filter((id) => id !== sessionID),
+    }))
+  }
+
   export async function read(sessionID: string): Promise<State> {
     return (await SessionTraceStore.read(sessionID)).notebook ?? { toldSequence: 0, known: [], seen: {} }
   }

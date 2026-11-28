@@ -2,6 +2,8 @@ import fs from "node:fs/promises"
 import { Bus } from "@/bus"
 import { Instance } from "@/project/instance"
 import { Log } from "@/util/log"
+import { Session } from "@/session"
+import { Storage } from "@/storage/storage"
 import { ExecutionHistory, type ExecutionRecord } from "@/science/execution/history"
 import { NotebookEvents, type NotebookEvent } from "@/science/execution/events"
 import { alignCells, parseCodeCells, type CodeCell } from "./cells"
@@ -82,22 +84,38 @@ export namespace NotebookTracker {
     void state()
   }
 
+  /** Who to tell: the saver plus the live, unarchived sessions that know the notebook. A deleted session leaves the index. */
   async function sessions(notebook: string, saver: string | undefined) {
     const ids = new Set<string>()
     if (saver) ids.add(saver)
-    for (const id of await NotebookSeen.knowers(notebook)) ids.add(id)
+    for (const id of await NotebookSeen.knowers(notebook)) {
+      if (ids.has(id)) continue
+      const session = await Session.get(id).catch((error) => error)
+      if (Storage.NotFoundError.isInstance(session)) {
+        await NotebookSeen.forget(notebook, id)
+        continue
+      }
+      if (session instanceof Error) {
+        log.warn("session unreadable", { sessionID: id, error: message(session) })
+        continue
+      }
+      if (session.time.archived) continue
+      ids.add(id)
+    }
     return [...ids]
   }
 
-  /** The latest run of each cell of this notebook across the sessions that will be told. */
+  /** The latest run of each cell of this notebook across the sessions that will be told, from the journal alone. */
   async function latestRuns(notebook: string, ids: string[]) {
-    const scope = { projectID: Instance.project.id, directory: Instance.directory }
+    const projectID = Instance.project.id
     const latest = new Map<string, Run>()
     for (const id of ids) {
-      const records: ExecutionRecord[] = await ExecutionHistory.list(scope, id).catch((error) => {
-        log.warn("run history unreadable", { sessionID: id, error: message(error) })
-        return []
-      })
+      const records: ExecutionRecord[] = await ExecutionHistory.lastSequence(projectID, id)
+        .then((last) => ExecutionHistory.since(projectID, id, 0, last))
+        .catch((error) => {
+          log.warn("run history unreadable", { sessionID: id, error: message(error) })
+          return []
+        })
       for (const record of records) {
         if (record.notebook !== notebook || !record.cellKey || !record.codeHash) continue
         const created = record.timing.created_at

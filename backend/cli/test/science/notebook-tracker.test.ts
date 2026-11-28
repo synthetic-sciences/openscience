@@ -6,6 +6,7 @@ import { ExecutionHistory } from "../../src/science/execution/history"
 import { NotebookEvents } from "../../src/science/execution/events"
 import { KernelRuntime, type KernelIdentity } from "../../src/science/kernel/registry"
 import { SessionTraceStore } from "../../src/session/trace-store"
+import { Session } from "../../src/session"
 import { codeHash, parseCodeCells } from "../../src/science/notebook/cells"
 import { NotebookSeen } from "../../src/science/notebook/seen"
 import { NotebookTracker } from "../../src/science/notebook/tracker"
@@ -363,6 +364,40 @@ test("one crash with several queued cells records one crash event", async () => 
       } finally {
         await KernelRuntime.release(id)
       }
+    },
+  })
+})
+
+test("a deleted session gets no events and leaves the index; an archived one is skipped; runs come from the journal only", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const live = await executionSession()
+      const gone = await executionSession()
+      const archived = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1"))
+      for (const session of [live, gone, archived]) await NotebookSeen.markKnown(session.id, file)
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: live.id })
+      await ran(live.id, "a.ipynb", "id:c0", "a = 1")
+      await Session.update(archived.id, (draft) => {
+        draft.time.archived = Date.now()
+      })
+      await Session.remove(gone.id)
+
+      const list = spyOn(ExecutionHistory, "list")
+      await fs.writeFile(file, nb("a = 2"))
+      await NotebookTracker.handle({ file, actor: "outside" })
+      const calls = list.mock.calls.length
+      list.mockRestore()
+      expect(calls).toBe(0)
+      expect((await events(live.id)).map((e) => e.actor)).toEqual(["outside"])
+      expect(await events(gone.id)).toEqual([])
+      expect(await events(archived.id)).toEqual([])
+      const knowers = await NotebookSeen.knowers("a.ipynb")
+      expect(knowers).not.toContain(gone.id)
+      expect(knowers).toContain(archived.id)
     },
   })
 })
