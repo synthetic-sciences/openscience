@@ -97,6 +97,7 @@ function kernelLine(event: NotebookEvent) {
   if (event.kind === "restart") {
     if (event.cause === "idle") return "kernel shut down while idle (all variables cleared)"
     if (event.cause === "crash") return "kernel crashed and restarted (all variables cleared)"
+    if (event.cause === "timeout") return "kernel stopped after the cell timed out (all variables cleared)"
     if (event.cause === "package-install") return "kernel restarted after a package install (all variables cleared)"
     return "kernel restarted (all variables cleared)"
   }

@@ -309,3 +309,11 @@ test("an in-progress person run to announce gets one still-running line and does
   // The cell is not marked seen from a still-running line alone.
   expect(alone.rendered).toEqual([])
 })
+
+test("a kernel stopped by a timed-out cell is rendered as such", () => {
+  seq = 0
+  const events = [ev({ actor: "system", kind: "restart", cause: "timeout" })]
+  expect(buildNote(input({ events })).text).toContain(
+    "- kernel stopped after the cell timed out (all variables cleared)",
+  )
+})

@@ -10,7 +10,7 @@ export type NotebookEvent = {
   at: number
   actor: "person" | "agent" | "outside" | "system"
   kind: "restart" | "interrupt" | "edit" | "insert" | "delete"
-  cause?: "person" | "idle" | "crash" | "package-install" | "agent"
+  cause?: "person" | "idle" | "crash" | "package-install" | "agent" | "timeout"
   language?: string
   notebook?: string
   cellKey?: string

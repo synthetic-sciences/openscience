@@ -478,3 +478,40 @@ test("an outside save during a session's command moves that session's baseline i
     },
   })
 })
+
+test("a person run that times out or is aborted, stopping the kernel, records one timeout restart; an agent's does not", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const person = identity(session.id, "person-kernel")
+      const agent = identity(session.id, "agent-kernel")
+      try {
+        await KernelRuntime.execute(person, "1", { origin: { actor: "person" } } as any)
+        const abort = new AbortController()
+        const slow = KernelRuntime.execute(person, "import time\ntime.sleep(30)", {
+          origin: { actor: "person" },
+          signal: abort.signal,
+        } as any)
+        setTimeout(() => abort.abort(), 500)
+        await slow.catch(() => undefined)
+
+        await KernelRuntime.execute(agent, "1", { origin: { actor: "agent" } } as any)
+        const stop = new AbortController()
+        const own = KernelRuntime.execute(agent, "import time\ntime.sleep(30)", {
+          origin: { actor: "agent" },
+          signal: stop.signal,
+        } as any)
+        setTimeout(() => stop.abort(), 500)
+        await own.catch(() => undefined)
+
+        const stops = (await events(session.id)).filter((e) => e.kind === "restart")
+        expect(stops.map((e) => [e.actor, e.cause])).toEqual([["system", "timeout"]])
+      } finally {
+        await KernelRuntime.release(person)
+        await KernelRuntime.release(agent)
+      }
+    },
+  })
+}, 30_000)

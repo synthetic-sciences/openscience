@@ -1270,6 +1270,21 @@ export namespace KernelRuntime {
             crashRecorded.add(kernel)
             await noteKernelEvent(identity, "restart", "crash")
           }
+          // A cell that timed out (or was aborted) stops its kernel to free the
+          // queue: every variable is gone. The agent sees its own run's error,
+          // so only a run it did not make is recorded, once per kernel.
+          const timedOut =
+            options?.signal?.aborted || (error instanceof Error && error.message.startsWith("Cell execution timed out"))
+          if (
+            timedOut &&
+            !kernel.ready &&
+            !kernel.crashed &&
+            options?.origin?.actor !== "agent" &&
+            !crashRecorded.has(kernel)
+          ) {
+            crashRecorded.add(kernel)
+            await noteKernelEvent(identity, "restart", "timeout")
+          }
           await ExecutionHistory.complete(running.journal!, {
             status,
             completedAt,
