@@ -427,3 +427,32 @@ test("attribution, cell and summary fields round-trip through list", async () =>
     },
   })
 })
+
+test("summaryLine is stored secret-redacted", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const sessionID = "ses_summary_redact"
+      const value = ["sk", "live", "abcdef1234567890"].join("-")
+      const queued = await ExecutionHistory.submit({
+        sessionID,
+        language: "python",
+        environmentName: "analysis",
+        kernelName: "python",
+        code: "x = 1",
+      })
+      await ExecutionHistory.complete(queued, {
+        status: "succeeded",
+        completedAt: Date.now(),
+        summaryLine: `printed api_key = "${value}"`,
+      })
+      const [record] = await ExecutionHistory.list(
+        { projectID: Instance.project.id, directory: Instance.directory },
+        sessionID,
+      )
+      expect(record!.summaryLine).not.toContain(value)
+      expect(record!.summaryLine).toContain("[REDACTED]")
+    },
+  })
+})

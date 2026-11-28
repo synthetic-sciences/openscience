@@ -318,10 +318,6 @@ function fromJournal(record: JournalRecord): ExecutionRecord {
 export namespace ExecutionHistory {
   const Sequence = z.number().int().positive()
 
-  /** Persist the exact submission before interpreter startup or queue entry.
-   * Separate Python/R queues can share timestamps, so time cannot be the
-   * durable source of truth for order; this journal also survives a backend
-   * crash before terminal provenance can be written. */
   /** One counter per session orders runs and notebook events together. */
   export async function nextSequence(projectID: string, sessionID: string) {
     return Storage.upsert<{ next: number }>(["execution_sequence", projectID, sessionID], (current) => ({
@@ -329,6 +325,10 @@ export namespace ExecutionHistory {
     })).then((current) => Sequence.parse(current.next))
   }
 
+  /** Persist the exact submission before interpreter startup or queue entry.
+   * Separate Python/R queues can share timestamps, so time cannot be the
+   * durable source of truth for order; this journal also survives a backend
+   * crash before terminal provenance can be written. */
   export async function submit(input: {
     sessionID: string
     language: string
@@ -435,7 +435,7 @@ export namespace ExecutionHistory {
           },
           ...(input.resources && Object.keys(input.resources).length ? { resources: input.resources } : {}),
           files: fileRecords(input.files ?? []),
-          ...(input.summaryLine ? { summary_line: input.summaryLine.slice(0, 400) } : {}),
+          ...(input.summaryLine ? { summary_line: OpenScience.redactSecrets(input.summaryLine).slice(0, 400) } : {}),
           ...(input.variables?.length ? { variables: input.variables } : {}),
           ...(input.codeHash ? { code_hash: input.codeHash } : {}),
           owner,

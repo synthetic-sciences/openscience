@@ -36,3 +36,27 @@ test("notebook events interleave with runs on one sequence and list after a curs
     },
   })
 })
+
+test("event code lines are stored secret-redacted", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const sessionID = "ses_events_redact"
+      const scope = { projectID: Instance.project.id, directory: Instance.directory }
+      const value = ["sk", "live", "abcdef1234567890"].join("-")
+      const secret = `api_key = "${value}"`
+      await NotebookEvents.record(scope, sessionID, {
+        actor: "outside",
+        kind: "edit",
+        firstLine: secret,
+        changedLines: ["+" + secret, "+y = 2"],
+      })
+      const [event] = await NotebookEvents.list(Instance.project.id, sessionID, 0)
+      const stored = JSON.stringify(event)
+      expect(stored).not.toContain(value)
+      expect(event!.firstLine).toContain("[REDACTED]")
+      expect(event!.changedLines![1]).toBe("+y = 2")
+    },
+  })
+})

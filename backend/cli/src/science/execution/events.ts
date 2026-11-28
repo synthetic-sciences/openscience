@@ -1,4 +1,5 @@
 import { Storage } from "@/storage/storage"
+import { OpenScience } from "@/openscience"
 import { ExecutionHistory } from "./history"
 
 /** What happened in a notebook that is not a run: restarts, interrupts and
@@ -27,7 +28,15 @@ export namespace NotebookEvents {
     event: Omit<NotebookEvent, "sequence" | "at"> & Partial<Pick<NotebookEvent, "at">>,
   ) {
     const sequence = await ExecutionHistory.nextSequence(scope.projectID, sessionID)
-    const entry: NotebookEvent = { ...event, sequence, at: event.at ?? Date.now() }
+    const entry: NotebookEvent = {
+      ...event,
+      ...(event.firstLine !== undefined ? { firstLine: OpenScience.redactSecrets(event.firstLine) } : {}),
+      ...(event.changedLines
+        ? { changedLines: event.changedLines.map((line) => OpenScience.redactSecrets(line)) }
+        : {}),
+      sequence,
+      at: event.at ?? Date.now(),
+    }
     await Storage.write([...prefix(scope.projectID, sessionID), sequence.toString().padStart(12, "0")], entry)
   }
 
