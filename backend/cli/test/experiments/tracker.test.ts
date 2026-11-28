@@ -137,9 +137,13 @@ describe("tracking SDK over stdout", () => {
         script,
         [
           "import wandb",
+          "assert wandb.run is None",
           "wandb.init(project='p', name='first')",
+          "from wandb import *",
+          "assert run is wandb.run",
           "print('first=' + wandb.run.name + ':' + wandb.run.id)",
           "wandb.finish()",
+          "assert wandb.run is None",
           "wandb.init(project='p', name='second')",
           "print('second=' + wandb.run.name + ':' + wandb.run.id)",
           "wandb.finish()",

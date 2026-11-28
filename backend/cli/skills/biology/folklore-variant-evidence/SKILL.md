@@ -281,8 +281,7 @@ Include:
 
 ## Illustrative ambiguity smoke test
 
-This request template describes ambiguity handling; it was not rerun for the
-2026-11-01 documentation update:
+Use this example to check ambiguity handling:
 
 ```text
 Call classify_germline_variant with assembly GRCh38 and query rs80357914. If the

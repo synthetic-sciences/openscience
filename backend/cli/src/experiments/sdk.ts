@@ -33,6 +33,7 @@ set OPENSCIENCE_TRACK_URL to send records over HTTP.
 from __future__ import annotations
 
 import atexit
+from argparse import Namespace
 import json
 import os
 import sys
@@ -190,11 +191,7 @@ def init(project=None, name=None, config=None, **_ignored):
     global _active, run
     if _active is not None and not _active._finished:
         return _active
-    try:
-        cfg = dict(config or {})
-    except (TypeError, ValueError):
-        # wandb.init also takes an argparse.Namespace (config=args), which dict() cannot read.
-        cfg = dict(vars(config))
+    cfg = dict(vars(config)) if isinstance(config, Namespace) else dict(config or {})
     globals()["config"].clear()
     globals()["config"].update(cfg)
     summary.clear()
@@ -242,8 +239,7 @@ def finish(status="finished"):
 from openscience_track import init as _init, log, log_artifact, finish, summary, config, Run  # noqa: F401
 import openscience_track as _track
 
-# init() rebinds run; a snapshot imported here would leave wandb.run stale, so
-# __getattr__ resolves the active one instead.
+__all__ = [*_track.__all__, "Table", "Image", "login"]
 
 
 def init(*args, **kwargs):
@@ -252,7 +248,8 @@ def init(*args, **kwargs):
 
 def __getattr__(name):
     if name == "run":
-        return _track.run
+        active = _track.run
+        return active if active is not None and not active._finished else None
     raise AttributeError(name)
 
 
