@@ -84,9 +84,7 @@ test("outside edits are labelled", async () => {
       const result = await (
         await EditTool.init()
       ).execute({ filePath: file, oldString: "a = 100", newString: "a = 5" }, ctx(session.id))
-      expect(result.output).toContain(
-        "Note: cell 1 changed since you last saw it (changed outside OpenScience).",
-      )
+      expect(result.output).toContain("Note: cell 1 changed since you last saw it (changed outside OpenScience).")
     },
   })
 })

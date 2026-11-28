@@ -58,8 +58,7 @@ const cellName = (position: number | undefined, key: string | undefined) => posi
 /** Local HH:MM of when a run started (or was submitted). */
 const startedAt = (run: ExecutionRecord) => {
   const field = (run.timing?.started_at?.status === "available" ? run.timing.started_at : run.timing?.created_at) as
-    | { status: string; value?: string }
-    | undefined
+    { status: string; value?: string } | undefined
   const at = field?.status === "available" && field.value ? Date.parse(field.value) : Number.NaN
   if (!Number.isFinite(at)) return undefined
   const date = new Date(at)

@@ -282,7 +282,9 @@ describe("buildNote", () => {
 test("an unchanged position-keyed cell shifted down by an insert is not reported as changed", () => {
   seq = 0
   const runs = [run({ cellKey: "pos:3", cellPosition: 3, codeHash: "hashB" })]
-  const note = buildNote(input({ runs, seen: { "analysis.ipynb": { "pos:1": "hashA", "pos:2": "hashB", "pos:3": "hashC" } } }))
+  const note = buildNote(
+    input({ runs, seen: { "analysis.ipynb": { "pos:1": "hashA", "pos:2": "hashB", "pos:3": "hashC" } } }),
+  )
   expect(note.text).toContain("ran cell 3")
   expect(note.text).not.toContain("changed since you last saw it")
   expect(note.text).not.toContain("changed:")

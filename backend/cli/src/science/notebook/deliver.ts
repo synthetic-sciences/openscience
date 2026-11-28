@@ -111,7 +111,9 @@ export namespace NotebookDelivery {
         counter,
         told: upTo,
         holeSince:
-          !skipped && prior?.holeSince !== undefined && prior.told === upTo ? prior.holeSince : HarnessState.clock.now(),
+          !skipped && prior?.holeSince !== undefined && prior.told === upTo
+            ? prior.holeSince
+            : HarnessState.clock.now(),
       }
     if (upTo <= after && !announced.length)
       return skipped ? { count: 0, told: () => NotebookSeen.markTold(sessionID, after, {}) } : undefined
