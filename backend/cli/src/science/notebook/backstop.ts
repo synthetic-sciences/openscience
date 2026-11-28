@@ -18,8 +18,11 @@ export namespace NotebookBackstop {
     const name = NotebookSeen.relative(file)
     const seen = (await NotebookSeen.read(sessionID)).seen[name]
     if (!seen) return ""
+    // A cell the agent saw anywhere in the notebook is not a change: position
+    // keys shift when a cell is inserted or deleted above.
+    const saw = new Set(Object.values(seen))
     const stale = parseCodeCells(file, before).filter(
-      (cell) => seen[cell.key] !== undefined && seen[cell.key] !== cell.hash,
+      (cell) => (cell.key.startsWith("pos:") || seen[cell.key] !== undefined) && !saw.has(cell.hash),
     )
     if (!stale.length) return ""
     const events = await NotebookEvents.list(Instance.project.id, sessionID, 0).catch(() => [])

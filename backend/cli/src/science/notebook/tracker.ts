@@ -17,6 +17,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 type Saved = { file: string; actor: "person" | "agent" | "outside"; sessionID?: string }
 type Draft = Omit<NotebookEvent, "sequence" | "at" | "actor">
 type Run = { hash: string; code?: string; at: number }
+type Version = { cells: CodeCell[]; at: number }
 
 /** Unified-diff style `- old` / `+ new` lines between two sources, at most {@link MAX_CHANGED_LINES}. */
 function changedLines(before: string, after: string) {
@@ -61,7 +62,7 @@ export namespace NotebookTracker {
   const state = Instance.state(
     async () => {
       // Absolute normalised path -> the cells as last saved, by anyone.
-      const versions = new Map<string, CodeCell[]>()
+      const versions = new Map<string, Version>()
       const queues = new Map<string, Promise<void>>()
       const unsubscribe = [
         Bus.subscribe(
@@ -106,9 +107,11 @@ export namespace NotebookTracker {
   }
 
   /** The latest run of each cell of this notebook across the sessions that will be told, from the journal alone. */
-  async function latestRuns(notebook: string, ids: string[]) {
+  async function latestRuns(notebook: string, ids: string[], since: number) {
     const projectID = Instance.project.id
     const latest = new Map<string, Run>()
+    // Code hashes run in this notebook since the previous save.
+    const ranSince = new Set<string>()
     for (const id of ids) {
       const records: ExecutionRecord[] = await ExecutionHistory.lastSequence(projectID, id)
         .then((last) => ExecutionHistory.since(projectID, id, 0, last))
@@ -120,6 +123,7 @@ export namespace NotebookTracker {
         if (record.notebook !== notebook || !record.cellKey || !record.codeHash) continue
         const created = record.timing.created_at
         const at = created.status === "available" ? Date.parse(created.value) || 0 : 0
+        if (at >= since) ranSince.add(record.codeHash)
         const prior = latest.get(record.cellKey)
         if (prior && prior.at > at) continue
         latest.set(record.cellKey, {
@@ -129,7 +133,7 @@ export namespace NotebookTracker {
         })
       }
     }
-    return latest
+    return { latest, ranSince }
   }
 
   export async function handle(saved: Saved) {
@@ -145,12 +149,13 @@ export namespace NotebookTracker {
     if (current.queues.get(key) === next) current.queues.delete(key)
   }
 
-  async function apply(versions: Map<string, CodeCell[]>, key: string, saved: Saved) {
+  async function apply(versions: Map<string, Version>, key: string, saved: Saved) {
     const text = await fs.readFile(saved.file, "utf8").catch(() => undefined)
     if (text === undefined) return
     const cells = parseCodeCells(saved.file, text)
-    const prev = versions.get(key)
-    versions.set(key, cells)
+    const previous = versions.get(key)
+    const prev = previous?.cells
+    versions.set(key, { cells, at: Date.now() })
     // The agent made this save itself: it only moves the baseline.
     if (saved.actor === "agent") return
 
@@ -181,14 +186,16 @@ export namespace NotebookTracker {
       return
     }
 
-    const runs = await latestRuns(notebook, ids)
+    const { latest: runs, ranSince } = await latestRuns(notebook, ids, previous!.at)
     const drafts: Draft[] = []
     for (const pair of structure(prev, cells)) {
       if (pair.before && pair.after) {
         if (pair.before.hash === pair.after.hash) continue
-        const run = runs.get(pair.before.key)
+        // A position key moves with an insert or delete above: the run may sit
+        // under the cell's new key, so look under both, and by content.
+        const run = runs.get(pair.after.key) ?? runs.get(pair.before.key)
         // Saved with the content that last ran: nothing is stale.
-        if (run?.hash === pair.after.hash) continue
+        if (run?.hash === pair.after.hash || ranSince.has(pair.after.hash)) continue
         drafts.push(edit(pair.after, changedLines(run?.code ?? pair.before.source, pair.after.source)))
       } else if (pair.after)
         drafts.push({

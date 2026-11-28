@@ -133,3 +133,26 @@ test("write and apply_patch warn too; more than five cells are collapsed", async
     },
   })
 })
+
+test("cells only shifted by an insert above are not flagged; the inserted cell is", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.qmd")
+      const before = "# t\n\n```{python}\na = 1\n```\n\n```{python}\nb = 2\n```\n"
+      const current = "# t\n\n```{python}\nimport os\n```\n\n```{python}\na = 1\n```\n\n```{python}\nb = 2\n```\n"
+      await Bun.write(file, before)
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, before))
+      await Bun.write(file, current)
+      await FileTime.read(session.id, file)
+      const result = await (
+        await EditTool.init()
+      ).execute({ filePath: file, oldString: "b = 2", newString: "b = 3" }, ctx(session.id))
+      expect(result.output).not.toContain("cell 2")
+      expect(result.output).not.toContain("cell 3")
+      expect(result.output).toMatch(/cell 1 .*since you last saw it/)
+    },
+  })
+})

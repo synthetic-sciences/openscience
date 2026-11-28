@@ -196,7 +196,11 @@ export function buildNote(input: Input): { text?: string; lastSequence: number; 
       const cellKey = latest.cellKey
       const code = codeOf(latest)
       const times = list.length > 1 ? ` ×${list.length}` : ""
-      const baseline = cellKey !== undefined ? input.seen[n]?.[cellKey] : undefined
+      // Position keys shift when a cell is inserted or deleted above, so a run
+      // matches what the agent saw when its code is any cell it saw there.
+      const saw = input.seen[n]
+      const hasBaseline =
+        saw !== undefined && cellKey !== undefined && (cellKey.startsWith("pos:") || saw[cellKey] !== undefined)
       let result = `→ ${status(latest)}`
       const summary = latest.summaryLine ? clip(latest.summaryLine, MAX_SUMMARY) : variableText(latest)
       if (latest.status !== "failed" && summary) result += ` · ${clip(summary, MAX_SUMMARY)}`
@@ -205,7 +209,7 @@ export function buildNote(input: Input): { text?: string; lastSequence: number; 
       ]
       if (latest.status === "failed")
         for (const l of (latest.errorLines ?? []).slice(0, MAX_ERROR)) lines.push(`    ${clip(l, MAX_SUMMARY)}`)
-      if (baseline !== undefined && latest.codeHash !== undefined && baseline !== latest.codeHash) {
+      if (hasBaseline && latest.codeHash !== undefined && !Object.values(saw).includes(latest.codeHash)) {
         const edit = lastEdit(cellKey, latest.cellPosition, latest.sequence)
         if (edit?.changedLines?.length) lines.push(...changedBlock(edit.changedLines))
         else lines.push("    changed since you last saw it")

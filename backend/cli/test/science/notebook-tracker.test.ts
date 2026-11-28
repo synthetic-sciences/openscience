@@ -10,6 +10,7 @@ import { Session } from "../../src/session"
 import { codeHash, parseCodeCells } from "../../src/science/notebook/cells"
 import { NotebookSeen } from "../../src/science/notebook/seen"
 import { NotebookTracker } from "../../src/science/notebook/tracker"
+import { NotebookDelivery } from "../../src/science/notebook/deliver"
 import "../../src/tool/notebook"
 import { executionSession, tmpdir } from "../fixture/fixture"
 
@@ -398,6 +399,47 @@ test("a deleted session gets no events and leaves the index; an archived one is 
       const knowers = await NotebookSeen.knowers("a.ipynb")
       expect(knowers).not.toContain(gone.id)
       expect(knowers).toContain(archived.id)
+    },
+  })
+})
+
+test("an R Markdown chunk edited and run, then a chunk inserted above it, is reported only as the run", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.Rmd")
+      const rmd = (...chunks: string[]) => chunks.map((c) => "```{r}\n" + c + "\n```\n").join("\n")
+      await fs.writeFile(file, rmd("a <- 1", "summary(df)"))
+      await NotebookSeen.observe(session.id, file, rmd("a <- 1", "summary(df)"))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: session.id })
+      const told = await ExecutionHistory.lastSequence(Instance.project.id, session.id)
+      await NotebookSeen.markTold(session.id, told, {})
+      // The person edits chunk 2, inserts a chunk above it, and runs the edited chunk (now chunk 3) before saving.
+      const record = await ExecutionHistory.submit({
+        sessionID: session.id,
+        language: "r",
+        environmentName: "analysis",
+        kernelName: "r",
+        code: "summary(df2)",
+        actor: "person",
+        notebook: "a.Rmd",
+        cellKey: "pos:3",
+        cellPosition: 3,
+        codeHash: codeHash("summary(df2)"),
+      })
+      await ExecutionHistory.complete(record, {
+        status: "succeeded",
+        completedAt: Date.now(),
+        codeHash: codeHash("summary(df2)"),
+      })
+      await fs.writeFile(file, rmd("a <- 1", "library(dplyr)", "summary(df2)"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const note = await NotebookDelivery.pending(session.id, false)
+      expect(note?.text).toContain("ran cell 3")
+      expect(note?.text).not.toContain("saved, not run since")
+      expect(note?.text).not.toContain("edited cell")
     },
   })
 })
