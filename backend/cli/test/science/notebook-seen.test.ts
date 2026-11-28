@@ -116,3 +116,41 @@ test("writing and patching a notebook records its cells as seen", async () => {
     },
   })
 })
+
+const pretty = (...sources: string[]) => JSON.stringify(JSON.parse(nb(...sources)), null, 1)
+
+test("a partial or clipped read marks the notebook known but records no cells as seen", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const read = await ReadTool.init()
+      const file = (name: string) => path.join(tmp.path, name)
+      await Bun.write(file("lim.ipynb"), pretty("a = 1", "b = 2"))
+      await Bun.write(file("off.ipynb"), pretty("a = 1", "b = 2"))
+      await Bun.write(file("wide.ipynb"), pretty("x = '" + "y".repeat(3000) + "'"))
+      await read.execute({ filePath: file("lim.ipynb"), limit: 3 }, ctx(session.id))
+      await read.execute({ filePath: file("off.ipynb"), offset: 2 }, ctx(session.id))
+      await read.execute({ filePath: file("wide.ipynb") }, ctx(session.id))
+      const state = await NotebookSeen.read(session.id)
+      expect(state.known.sort()).toEqual(["lim.ipynb", "off.ipynb", "wide.ipynb"])
+      expect(state.seen).toEqual({})
+    },
+  })
+})
+
+test("a complete multi-line read records every cell from the returned text", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const text = pretty("a = 1", "b = 2")
+      await Bun.write(path.join(tmp.path, "full.ipynb"), text)
+      await (await ReadTool.init()).execute({ filePath: path.join(tmp.path, "full.ipynb") }, ctx(session.id))
+      const state = await NotebookSeen.read(session.id)
+      expect(state.seen["full.ipynb"]).toEqual(Object.fromEntries(parseCodeCells("full.ipynb", text).map((c) => [c.key, c.hash])))
+    },
+  })
+})

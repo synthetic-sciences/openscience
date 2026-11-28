@@ -1,5 +1,4 @@
 import path from "node:path"
-import fs from "node:fs/promises"
 import { Instance } from "@/project/instance"
 import { SessionTraceStore } from "@/session/trace-store"
 import { parseCodeCells, type CodeCell } from "./cells"
@@ -45,10 +44,9 @@ export namespace NotebookSeen {
   }
 
   /** Record a notebook the agent just read or wrote; other files are ignored. */
-  export async function observe(sessionID: string, file: string, text?: string) {
+  export async function observe(sessionID: string, file: string, text: string | null) {
     if (!NotebookSaves.tracked(file)) return
-    const content = text ?? (await fs.readFile(file, "utf8").catch(() => undefined))
-    if (content === undefined) return
-    await markKnown(sessionID, file, parseCodeCells(file, content))
+    // `null`: the agent saw only part of the file, so it knows the notebook but no cell.
+    await markKnown(sessionID, file, text === null ? undefined : parseCodeCells(file, text))
   }
 }
