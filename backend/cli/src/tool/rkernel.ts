@@ -115,9 +115,11 @@ run_code <- function(code) {
   flush(stdout())
 }
 
-# Read-only variable summary for the host. Dot-named so ls() never lists it;
-# its working names live in the function's own frame, so it creates no
-# globals. Reports class, dim() and length() only, never values.
+# Variable summary for the host. Dot-named so ls() never lists it; its working
+# names live in the function's own frame, so it creates no globals. Reports
+# class() always, and dim()/length() only for plain (non-object) values,
+# data frames and factors, whose methods are base R: a user's S3/S4 dim or
+# length method is never dispatched. Never prints values.
 .openscience_inspect <- function(id) {
   driver <- c("run_code", "con", "lines", "got_end", "l", "code")
   began <- proc.time()[["elapsed"]]
@@ -133,9 +135,11 @@ run_code <- function(code) {
       if (bindingIsActive(n, globalenv())) NULL else {
         x <- get(n, envir = globalenv(), inherits = FALSE)
         if (is.function(x)) NULL else {
-          len <- tryCatch(length(x), error = function(e) NA)
+          sized <- !is.object(x) || inherits(x, c("data.frame", "factor"))
+          len <- if (sized) tryCatch(length(x), error = function(e) NA) else NA
+          dims <- if (sized) dim(x) else NULL
           paste("VAR", n, class(x)[1L],
-            paste(format(dim(x), scientific = FALSE, trim = TRUE), collapse = ","),
+            paste(format(dims, scientific = FALSE, trim = TRUE), collapse = ","),
             if (is.na(len)) "" else format(len, scientific = FALSE, trim = TRUE),
             sep = "\\t")
         }
@@ -510,7 +514,8 @@ class RKernel implements Kernel {
     return frameToResult(raw)
   }
 
-  /** Read-only variable summary; undefined when busy, slow or incomplete. */
+  /** Variable summary; undefined when busy, slow or incomplete. Reads class,
+   * and dim/length of base types only (see `.openscience_inspect`). */
   async inspect(opts?: { timeoutMs?: number }): Promise<Record<string, string> | undefined> {
     if (!this.ready || this.busy) return undefined
     const proc = this.proc!

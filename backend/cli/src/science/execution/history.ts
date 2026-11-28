@@ -455,6 +455,18 @@ export namespace ExecutionHistory {
     )
   }
 
+  /** Add the variables a run created or changed. Called after the run's
+   * result was returned (the snapshot arrives later); complete() keeps them. */
+  export async function attachVariables(
+    record: Pick<JournalRecord, "project_id" | "session_id" | "sequence">,
+    variables: Array<{ name: string; descriptor: string; previous?: string }>,
+  ) {
+    if (!variables.length) return
+    return Storage.upsert<JournalRecord>(journalKey(record.project_id, record.session_id, record.sequence), (current) =>
+      JournalRecord.parse({ ...JournalRecord.parse(current), variables }),
+    )
+  }
+
   export async function link(
     record: Pick<JournalRecord, "project_id" | "session_id" | "sequence">,
     provenanceID: string,

@@ -1,7 +1,7 @@
 import { Instance } from "@/project/instance"
 import { codeHash } from "../notebook/cells"
 import { summarizeRun } from "../notebook/summary"
-import { diffVariables, type VariableChange, type Variables } from "../notebook/variables"
+import { diffVariables, type Variables } from "../notebook/variables"
 import { Provenance } from "@/science/provenance/store"
 import { ProvenanceEnvelope } from "@/science/provenance/envelope"
 import { ExecutionAuthority } from "@/project/execution"
@@ -714,20 +714,24 @@ async function provenance(
 
 /** Variable inspection is capped at this long and skipped while the kernel is busy. */
 const INSPECT_TIMEOUT_MS = 200
-/** Last variable snapshot per kernel incarnation (one Kernel object per
- * process). Absent means unknown: a run that was not inspected may have
- * changed variables, so it clears the snapshot rather than leave it stale. */
-const variableSnapshots = new WeakMap<Kernel, Variables>()
-/** Incarnations that have started at least one run (an untouched one has no user variables). */
-const kernelsWithRuns = new WeakSet<Kernel>()
+/** Runs started per kernel incarnation (one Kernel object per process),
+ * counted at each run's queue start. A snapshot is tagged with the count of
+ * the run it followed, so it is only ever compared with the run before it. */
+const generations = new WeakMap<Kernel, number>()
+/** Recent variable snapshots per incarnation, by run generation. In memory only. */
+const variableSnapshots = new WeakMap<Kernel, Map<number, Variables>>()
 
-const inspectKernel = async (kernel: Kernel | undefined) => {
-  if (!kernel?.ready || kernel.busy || !kernel.inspect) return undefined
-  return kernel.inspect({ timeoutMs: INSPECT_TIMEOUT_MS }).catch((error) => {
-    log.warn("variable inspection failed", { error: error instanceof Error ? error.message : String(error) })
-    return undefined
-  })
+const storeSnapshot = (kernel: Kernel, generation: number, vars: Variables) => {
+  let byGeneration = variableSnapshots.get(kernel)
+  if (!byGeneration) variableSnapshots.set(kernel, (byGeneration = new Map()))
+  byGeneration.set(generation, vars)
+  for (const older of byGeneration.keys()) if (older < generation - 8) byGeneration.delete(older)
 }
+
+/** What run `generation` started from: nothing in a fresh process, otherwise
+ * the snapshot after the run just before it, if one was taken. */
+const baselineFor = (kernel: Kernel, generation: number): Variables | undefined =>
+  generation === 1 ? {} : variableSnapshots.get(kernel)?.get(generation - 1)
 
 const summaryFields = (result: ExecuteResult) => {
   const { line, errorLines } = summarizeRun(result)
@@ -1035,8 +1039,12 @@ export namespace KernelRuntime {
       fileStart?: Promise<ExecutionFiles.Snapshot>
       sequence?: number
       journal?: Awaited<ReturnType<typeof ExecutionHistory.submit>>
-      baseline?: Variables
+      generation?: number
+      snapshot?: Promise<Variables | undefined>
     } = {}
+    // Variables are reported for the person's runs only, never in the legacy
+    // separate notebook kernels.
+    const person = options?.origin?.actor === "person" && !identity.name.startsWith("notebook:")
     // Persist the exact submitted code before interpreter startup or queue
     // entry, so a backend crash cannot leave only a skipped ordinal.
     running.journal = await ExecutionHistory.submit({
@@ -1054,17 +1062,6 @@ export namespace KernelRuntime {
       codeHash: codeHash(code),
     })
     running.sequence = running.journal.sequence
-    // Variables are inspected for the person's runs only. Without a current
-    // snapshot (another actor ran since), take one before this run joins the
-    // queue, so its changes are not mixed with someone else's.
-    const person = options?.origin?.actor === "person" && !identity.name.startsWith("notebook:")
-    if (person) {
-      const current = records().entries.get(key(identity))?.kernel
-      if (current && kernelsWithRuns.has(current) && !variableSnapshots.has(current)) {
-        const vars = await inspectKernel(current)
-        if (vars) variableSnapshots.set(current, vars)
-      }
-    }
     let value: Entry
     try {
       value = await entry(identity, start, (current, kernel) => {
@@ -1075,16 +1072,20 @@ export namespace KernelRuntime {
         running.fileRoot = current.environment?.cwd
         // KernelQueue increments synchronously, so status cannot expose an idle
         // process between the startup handoff and this request joining the queue.
+        let snapshotArrived!: (vars: Variables | undefined) => void
+        running.snapshot = new Promise((resolve) => (snapshotArrived = resolve))
         running.promise = kernel.execute(code, {
           ...options,
+          // Kernels that snapshot after every run (Python) call this once the
+          // result is already on its way; keep the baseline for every actor.
+          onVariables: (vars) => {
+            if (vars && running.generation !== undefined) storeSnapshot(kernel, running.generation, vars)
+            snapshotArrived(vars)
+          },
           onStart: async () => {
-            // At the head of the queue, before any await: runs start in order,
-            // so a run by anyone else invalidates the snapshot before the next
-            // person run reads it as its baseline.
-            if (person) {
-              running.baseline = variableSnapshots.get(kernel) ?? (kernelsWithRuns.has(kernel) ? undefined : {})
-            } else variableSnapshots.delete(kernel)
-            kernelsWithRuns.add(kernel)
+            // At the head of the queue, before any await: runs start in order.
+            running.generation = (generations.get(kernel) ?? 0) + 1
+            generations.set(kernel, running.generation)
             running.startedAt = Date.now()
             current.lastActivityAt = running.startedAt
             await ExecutionHistory.start(running.journal!, {
@@ -1137,22 +1138,38 @@ export namespace KernelRuntime {
       })
       throw new Error("Kernel startup completed without a queued execution")
     }
-    // Inspect straight after the run, before the awaits below give a queued
-    // cell the chance to start; a busy kernel is skipped, never waited on.
-    const variablesAfter = async (result: ExecuteResult): Promise<VariableChange[] | undefined> => {
-      if (!person) return undefined
-      const after = await inspectKernel(kernel)
-      if (!after) {
-        variableSnapshots.delete(kernel)
-        return undefined
+    // Attach the variables a person's run without output created or changed,
+    // after its result has been returned: never on the result's path.
+    const attachVariables = (result: ExecuteResult) => {
+      const generation = running.generation
+      if (!person || generation === undefined) return
+      const report = (after: Variables | undefined) => {
+        const baseline = baselineFor(kernel, generation)
+        if (!after || !baseline || result.outputs.length > 0) return
+        const variables = diffVariables(baseline, after)
+        if (!variables.length) return
+        void ExecutionHistory.attachVariables(running.journal!, variables).catch((error) =>
+          log.warn("attaching run variables failed", { error: error instanceof Error ? error.message : String(error) }),
+        )
       }
-      variableSnapshots.set(kernel, after)
-      if (!running.baseline || result.outputs.length > 0) return undefined
-      return diffVariables(running.baseline, after)
+      if (kernel.snapshots) {
+        void running.snapshot?.then(report)
+        return
+      }
+      // Otherwise (R) inspect now, unless another run has started or is
+      // queued: the busy check and the queue entry happen in this same tick.
+      if (generations.get(kernel) !== generation || !kernel.ready || kernel.busy || !kernel.inspect) return
+      void kernel
+        .inspect({ timeoutMs: INSPECT_TIMEOUT_MS })
+        .catch(() => undefined)
+        .then((after) => {
+          if (after) storeSnapshot(kernel, generation, after)
+          report(after)
+        })
     }
     return execution.then(
-      async (result) => {
-        const variables = await variablesAfter(result)
+      (result) => {
+        attachVariables(result)
         return withLease(value, async () => {
           // The count belongs to this cell, so capture it before the awaits below.
           // `value.executionCount` is the kernel's running total and every cell
@@ -1199,7 +1216,6 @@ export namespace KernelRuntime {
             resources,
             files,
             ...summaryFields(complete),
-            ...(variables?.length ? { variables } : {}),
           })
           const node = await saveOptionalProvenance(() =>
             provenance(
@@ -1228,7 +1244,6 @@ export namespace KernelRuntime {
       },
       (error) =>
         withLease(value, async () => {
-          variableSnapshots.delete(kernel)
           const completedAt = Date.now()
           const startedAt = running.startedAt ?? completedAt
           value.lastActivityAt = completedAt
@@ -1287,9 +1302,9 @@ export namespace KernelRuntime {
   }
 
   /**
-   * Read-only summary of the kernel's variables (name → type/shape
-   * descriptor). Undefined when the kernel is not running, busy, past the
-   * time cap, or its language has no inspector. Runs no user code.
+   * Summary of the kernel's variables (name → type/shape descriptor).
+   * Undefined when the kernel is not running, busy, past the time cap, or its
+   * language has no inspector. Reads only metadata of known types.
    */
   export async function inspect(
     identity: KernelIdentity,
