@@ -198,14 +198,23 @@ export namespace NotebookTracker {
     })
 
     if (!prev) {
-      // No baseline (first save since boot): judge each session by what its agent last saw.
+      // No baseline (first save since boot): judge each session by what its agent last saw,
+      // and by the cell's latest run: saved with the code that last ran is not stale, and the
+      // changed lines are measured from that run.
+      const { latest, ranSince } = await latestRuns(notebook, ids, 0)
       for (const id of ids) {
         const seen = (await NotebookSeen.read(id).catch(() => undefined))?.seen[notebook]
         if (!seen) continue
         for (const cell of cells) {
           const hash = seen[cell.key]
-          if (hash !== undefined && hash !== cell.hash)
-            await NotebookEvents.record({ projectID: Instance.project.id }, id, { ...edit(cell), actor: saved.actor })
+          if (hash === undefined || hash === cell.hash) continue
+          const run = latest.get(cell.key)
+          if (run?.hash === cell.hash || ranSince.has(cell.hash)) continue
+          const lines = run?.code !== undefined ? changedLines(run.code, cell.source) : undefined
+          await NotebookEvents.record({ projectID: Instance.project.id }, id, {
+            ...edit(cell, lines),
+            actor: saved.actor,
+          })
         }
       }
       return

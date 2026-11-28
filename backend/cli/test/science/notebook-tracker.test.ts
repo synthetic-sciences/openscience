@@ -291,6 +291,46 @@ test("with no baseline, edits are judged against what the session last saw", asy
   })
 })
 
+test("with no baseline, an edit of a run cell shows the lines changed since that run", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      // First save since the server started: the person ran c0, then edited it.
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, nb("data = [1]\nthreshold = 3", "b = 2")))
+      await ran(session.id, "a.ipynb", "id:c0", "data = [1]\nthreshold = 3")
+      await fs.writeFile(file, nb("data = [1]\nthreshold = 2", "b = 2"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found).toHaveLength(1)
+      expect(found[0]).toMatchObject({
+        kind: "edit",
+        cellKey: "id:c0",
+        changedLines: ["- threshold = 3", "+ threshold = 2"],
+      })
+    },
+  })
+})
+
+test("with no baseline, a cell saved with the code that last ran is not an edit", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, nb("a = 1", "b = 2")))
+      // The person changed c0 in the preview, ran it, then saved the same code.
+      await ran(session.id, "a.ipynb", "id:c0", "a = 5")
+      await fs.writeFile(file, nb("a = 5", "b = 2"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      expect(await events(session.id)).toEqual([])
+    },
+  })
+})
+
 test("after a restart, the agent's own edit is not attributed to the person", async () => {
   await using tmp = await tmpdir({ git: true })
   await Instance.provide({
