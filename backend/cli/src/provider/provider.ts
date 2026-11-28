@@ -24,7 +24,7 @@ import { isAtlasProxyURL, managedOpenRouterBaseURL } from "../openscience/synced
 import { CredentialLifecycle } from "../credentials/lifecycle"
 import { ProviderTokenCommand } from "./token-command"
 import { AsyncLocalStorage } from "node:async_hooks"
-import { MANAGED_OPENROUTER_MODEL_SET, managedModelDetails } from "./managed-catalog"
+import { MANAGED_OPENROUTER_MODEL_SET, MODEL_SUCCESSORS, managedModelDetails } from "./managed-catalog"
 import { managedModelRoute } from "./managed-routing"
 import { ManagedPricing } from "./managed-pricing"
 import { CallLink } from "./call-link"
@@ -961,6 +961,35 @@ export namespace Provider {
     },
   } satisfies ModelsDev.Model
 
+  const SONNET55 = {
+    ...FABLE51,
+    id: "claude-sonnet-5-5",
+    name: "Claude Sonnet 5.5",
+    family: "claude-sonnet",
+    release_date: "2026-09-28",
+    knowledge: "2026-06",
+    reasoning_options: FABLE51.reasoning_options.map((option) => ({ ...option, default: "high" })),
+    cost: { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+  } satisfies ModelsDev.Model
+
+  const HAIKU55 = {
+    ...SONNET55,
+    id: "claude-haiku-5-5",
+    name: "Claude Haiku 5.5",
+    family: "claude-haiku",
+    release_date: "2026-10-07",
+    reasoning_options: SONNET55.reasoning_options.map((option) => ({ ...option, default: "medium" })),
+    cost: {
+      input: 0.1,
+      output: 0.5,
+      cache_read: 0.01,
+      cache_write: 0.125,
+      tiers: [
+        { input: 0.5, output: 2.5, cache_read: 0.05, cache_write: 0.625, tier: { type: "context", size: 100_000 } },
+      ],
+    },
+  } satisfies ModelsDev.Model
+
   const KIMI31 = {
     id: "kimi-k3.1-pro",
     name: "Kimi K3.1 Pro",
@@ -993,12 +1022,22 @@ export namespace Provider {
 
   const reviewed = new Map<string, ModelsDev.Model[]>([
     ["openai", [ASTRA, SOL61, ASTRA62, SOL62]],
-    ["anthropic", [FABLE51, FABLE52]],
+    ["anthropic", [FABLE51, FABLE52, SONNET55, HAIKU55]],
     ["moonshotai", [KIMI31]],
     [
       "openrouter",
       [
         ...[ASTRA, ASTRA62, SOL62].map((model) => ({ ...model, id: `openai/${model.id}`, provider: openrouterSDK })),
+        { ...SONNET55, id: "anthropic/claude-sonnet-5.5", provider: openrouterSDK },
+        {
+          ...HAIKU55,
+          id: "anthropic/claude-haiku-5.5",
+          provider: openrouterSDK,
+          reasoning_options: HAIKU55.reasoning_options.map((option) => ({
+            ...option,
+            values: ["none", ...option.values],
+          })),
+        },
         ROUTED_KIMI31,
       ],
     ],
@@ -1319,26 +1358,28 @@ export namespace Provider {
     return body
   }
 
-  export function normalizeFableRequestBody(value: Record<string, unknown>) {
-    if (value.model !== FABLE51.id && value.model !== FABLE52.id) return value
+  const boundClaude = new Map<string, string>(
+    [FABLE51, FABLE52, SONNET55, HAIKU55].map((model) => [model.id, model.name]),
+  )
+
+  export function normalizeAnthropicThinking(value: Record<string, unknown>) {
+    const name = typeof value.model === "string" && boundClaude.get(value.model)
+    if (!name) return value
     const choice = value.tool_choice as { type?: string } | undefined
-    if (choice?.type === "any" || choice?.type === "tool") {
-      const name = value.model === FABLE51.id ? FABLE51.name : FABLE52.name
+    if (value.model !== HAIKU55.id && (choice?.type === "any" || choice?.type === "tool")) {
       throw new Error(`${name} does not support forced tool selection. Use automatic tool selection.`)
     }
-    // Both Fable versions bind thinking signatures to the preceding conversation,
-    // system prompt and tools. OpenScience may compact history or change the
-    // available tools: ask Anthropic to drop only invalidated blocks instead
-    // of rejecting the whole request. Unchanged reasoning remains preserved.
-    // https://platform.claude.com/docs/en/models/fable-5-2/migration-guide
     const body = { ...value }
     for (const key of ["temperature", "top_p", "top_k"]) delete body[key]
+    const thinking = value.thinking as { type?: string } | undefined
+    if (value.model === SONNET55.id && thinking?.type === "between_tools") return body
+    if (value.model === HAIKU55.id && thinking?.type === "disabled") return body
+    // Compaction and tool changes can invalidate signed thinking blocks. Keep
+    // valid blocks and ask Anthropic to drop only ones with a changed prefix.
     return {
       ...body,
       thinking: {
         type: "adaptive",
-        // The provider otherwise omits readable reasoning and between-tool
-        // progress. Request its supplied text; never summarize it locally.
         display: "summarized",
         block_binding: { prefix_mismatch_behavior: "drop_block" },
       },
@@ -2506,6 +2547,42 @@ export namespace Provider {
     }
   }
 
+  /** Keep historical IDs resolvable for an explicit request, while the picker,
+   * CLI and automatic model selection offer the current generation. Ace selects
+   * its own generation from the workspace's live availability. */
+  export function advertised(provider: Info): Info {
+    if (provider.source === "managed") return provider
+    const vendor = provider.id === "openai-codex" ? "openai" : provider.id
+    const curated = ["openai", "anthropic", "moonshotai", "openrouter"].includes(vendor)
+    // Connected gateways can expose the same IDs with a vendor prefix or as
+    // native IDs. Only retire a third-party route when its own catalog offers
+    // the replacement, so a limited subscription keeps a usable model.
+    const key = (id: string) => {
+      const bare = id.replace(/^~/, "")
+      const slug = bare.includes("/")
+        ? bare
+        : bare.startsWith("claude-")
+          ? `anthropic/${bare}`
+          : bare.startsWith("gpt-")
+            ? `openai/${bare}`
+            : bare.startsWith("kimi-")
+              ? `moonshotai/${bare}`
+              : `${vendor}/${bare}`
+      const stable = slug
+        .replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "")
+        .replace(/^(anthropic\/claude-(?:fable|haiku|sonnet)-\d+)-(\d+)$/, "$1.$2")
+        .replace(/^(openai\/gpt-\d+)-(\d+)(?=-|$)/, "$1.$2")
+      return stable === "openai/gpt-5.6" ? "openai/gpt-5.6-sol" : stable
+    }
+    const entries = Object.entries(provider.models)
+    const available = curated ? undefined : new Set(entries.map(([id]) => key(id)))
+    const models = entries.filter(([id]) => {
+      const successor = MODEL_SUCCESSORS.get(key(id))
+      return !successor || (available && !available.has(successor))
+    })
+    return models.length === entries.length ? provider : { ...provider, models: Object.fromEntries(models) }
+  }
+
   // Manual memoization for provider state. Stores the in-flight/resolved
   // Promise so concurrent callers share the same build.
   // `invalidate()` clears the cache so the next `state()` call rebuilds
@@ -2518,6 +2595,7 @@ export namespace Provider {
   let _stateCache: Promise<{
     models: Map<string, LanguageModelV2>
     providers: { [providerID: string]: Info }
+    advertised: Record<string, Info>
     sdk: Map<number, SDK>
     modelLoaders: { [providerID: string]: CustomModelLoader }
   }> | null = null
@@ -2986,7 +3064,9 @@ export namespace Provider {
         const catalog = await ManagedPricing.catalog()
         for (const modelID of MANAGED_OPENROUTER_MODEL_SET) {
           const reviewed = managedModelDetails(modelID)!
+          const successor = MODEL_SUCCESSORS.get(modelID)
           if (
+            (successor && catalog.availability[successor] === true) ||
             catalog.availability[modelID] === false ||
             (reviewed.requiresApproval && catalog.availability[modelID] !== true)
           ) {
@@ -3102,6 +3182,7 @@ export namespace Provider {
     return {
       models: languages,
       providers,
+      advertised: mapValues(providers, advertised),
       sdk,
       modelLoaders,
     }
@@ -3162,7 +3243,7 @@ export namespace Provider {
     // fetch. Catalog reads must revalidate pricing so Refresh can recover;
     // keep this off getModel/getLanguage and never await a network response.
     if (Object.values(s.providers).some((provider) => provider.source === "managed")) await ManagedPricing.current()
-    return s.providers
+    return s.advertised
   }
 
   // === tokenCommand: refreshing shell-command auth (#146) ===
@@ -3337,8 +3418,8 @@ export namespace Provider {
 
         if (model.api.npm === "@ai-sdk/anthropic" && typeof opts.body === "string" && opts.method === "POST") {
           const body = JSON.parse(opts.body)
-          if (body.model === FABLE51.id || body.model === FABLE52.id) {
-            opts.body = JSON.stringify(normalizeFableRequestBody(body))
+          if (boundClaude.has(body.model)) {
+            opts.body = JSON.stringify(normalizeAnthropicThinking(body))
             const headers = new Headers(opts.headers as HeadersInit | undefined)
             const beta = new Set((headers.get("anthropic-beta") ?? "").split(",").filter(Boolean))
             beta.add("thinking-binding-controls-2026-08-01")
@@ -3551,7 +3632,7 @@ export namespace Provider {
 
   export async function closest(providerID: string, query: string[]) {
     const s = await state()
-    const provider = s.providers[providerID]
+    const provider = s.advertised[providerID]
     if (!provider) return undefined
     for (const item of query) {
       for (const modelID of Object.keys(provider.models)) {
@@ -3572,9 +3653,11 @@ export namespace Provider {
       return getModel(parsed.providerID, parsed.modelID)
     }
 
-    const provider = await state().then((state) => state.providers[providerID])
+    const provider = await state().then((state) => state.advertised[providerID])
     if (provider) {
       let priority = [
+        "claude-haiku-5-5",
+        "claude-haiku-5.5",
         "claude-haiku-4-5",
         "claude-haiku-4.5",
         "3-5-haiku",
@@ -3585,7 +3668,7 @@ export namespace Provider {
       ]
       if (providerID.startsWith("github-copilot")) {
         // prioritize free models for github copilot
-        priority = ["gpt-5-mini", "claude-haiku-4.5", ...priority]
+        priority = ["gpt-5-mini", ...priority]
       }
       for (const item of priority) {
         for (const model of Object.keys(provider.models)) {
@@ -3600,7 +3683,16 @@ export namespace Provider {
   export const NO_PROVIDER_HINT =
     "No model providers are available. Sign in to Ace, add your own API key, or connect a local/subscription model in Customize → Models."
 
-  const priority = ["claude-sonnet-5", "claude-sonnet-4", "claude-opus-4", "gpt-5", "gemini-3.1-pro", "gemini-3-pro"]
+  const priority = [
+    "claude-sonnet-5",
+    "claude-sonnet-4",
+    "claude-opus-4",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-5",
+    "gemini-3.1-pro",
+    "gemini-3-pro",
+  ]
 
   // A default has to run the research loop: call tools and answer in text.
   // Image, speech, video and embedding models share their chat siblings' names
@@ -3629,6 +3721,15 @@ export namespace Provider {
       // dated snapshot of an alias) follows the model it is a variant of.
       [(model) => (models.some((other) => model.id.startsWith(`${other.id}-`)) ? 1 : 0), "asc"],
       [(model) => model.id, "desc"],
+    )
+  }
+
+  export function defaults(providers: Record<string, Info>): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(providers).flatMap(([id, provider]) => {
+        const first = sort(Object.values(provider.models))[0]
+        return first ? [[id, first.id]] : []
+      }),
     )
   }
 

@@ -771,11 +771,21 @@ export namespace ProviderTransform {
         const cap = model.limit.output
         const nativeID = model.api.id.toLowerCase().split("/").pop()!
         const usesEffort =
-          /^claude-opus-4[.-][78]\b/.test(nativeID) || /^claude-(opus|sonnet|mythos|fable)-[5-9]\b/.test(nativeID)
+          nativeID === "claude-haiku-5-5" ||
+          /^claude-opus-4[.-][78]\b/.test(nativeID) ||
+          /^claude-(opus|sonnet|mythos|fable)-[5-9]\b/.test(nativeID)
         if (exact) {
-          return Object.fromEntries(
-            exact.map((effort) => [effort, usesEffort ? { thinking: { type: "adaptive" }, effort } : { effort }]),
-          )
+          const variants: Record<string, Record<string, unknown>> = {}
+          if (nativeID === "claude-sonnet-5-5") {
+            variants["between-tools"] = { thinking: { type: "between_tools" }, effort: "low" }
+          }
+          if (nativeID === "claude-haiku-5-5") {
+            variants.none = { thinking: { type: "disabled" }, effort: "low" }
+          }
+          for (const effort of exact) {
+            variants[effort] = usesEffort ? { thinking: { type: "adaptive" }, effort } : { effort }
+          }
+          return variants
         }
         const budgets = model.reasoningOptions?.find((option) => option.type === "budget_tokens")?.values
         if (Array.isArray(budgets)) {
@@ -1091,7 +1101,13 @@ export namespace ProviderTransform {
       // and Sonnet 4.6 accept adaptive thinking but keep the classic budget
       // ladder for explicit variants, so their default request names no effort
       // and no budget. Without `thinking` these models answer without reasoning.
-      if (/^claude-(?:opus|sonnet|fable|mythos)-[5-9]\b/.test(nativeID) || /^claude-opus-4[.-][78]\b/.test(nativeID)) {
+      if (nativeID === "claude-haiku-5-5") {
+        result["thinking"] = { type: "adaptive" }
+        result["effort"] = "medium"
+      } else if (
+        /^claude-(?:opus|sonnet|fable|mythos)-[5-9]\b/.test(nativeID) ||
+        /^claude-opus-4[.-][78]\b/.test(nativeID)
+      ) {
         result["thinking"] = { type: "adaptive" }
         result["effort"] = "high"
       } else if (/^claude-(?:opus|sonnet)-4[.-]6\b/.test(nativeID)) {
@@ -1195,6 +1211,15 @@ export namespace ProviderTransform {
         : apiID.includes("claude-")
           ? { thinking: { type: "adaptive" }, effort: "low" }
           : { reasoningEffort: "low" }
+    }
+    if (apiID === "claude-haiku-5-5" && model.api.npm === "@ai-sdk/anthropic") {
+      return { thinking: { type: "disabled" }, effort: "low" }
+    }
+    if (apiID === "claude-sonnet-5-5" && model.api.npm === "@ai-sdk/anthropic") {
+      return { thinking: { type: "between_tools" }, effort: "low" }
+    }
+    if (apiID === "anthropic/claude-sonnet-5.5" && model.api.npm === "@openrouter/ai-sdk-provider") {
+      return { reasoning: { effort: "low" } }
     }
     if (/glm-5[.-]3\b|kimi-k3\b/.test(apiID)) {
       return model.api.npm === "@openrouter/ai-sdk-provider"

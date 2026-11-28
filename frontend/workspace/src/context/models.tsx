@@ -5,6 +5,7 @@ import { createSimpleContext } from "@synsci/ui/context"
 import { useProviders } from "@/hooks/use-providers"
 import { Persist, persisted } from "@/utils/persist"
 import {
+  composerModelRoster,
   isChatModel,
   isFrontier,
   logicalModelKey,
@@ -16,9 +17,9 @@ import {
 export { canonicalKey, FRONTIER_MODELS, type ModelKey } from "./model-catalog"
 
 export const RECOMMENDED_MODELS: ModelKey[] = [
-  { providerID: "openai", modelID: "gpt-6-sol" },
+  { providerID: "openai", modelID: "gpt-6.2-sol" },
   { providerID: "anthropic", modelID: "claude-opus-5.5" },
-  { providerID: "moonshotai", modelID: "kimi-k3" },
+  { providerID: "moonshotai", modelID: "kimi-k3.1-pro" },
 ]
 
 export const DEFAULT_PINNED_MODELS: ModelKey[] = []
@@ -138,9 +139,16 @@ export const { use: useModels, provider: ModelsProvider } = createSimpleContext(
     // Are any of the connected providers exposing a frontier model at all? If
     // not (e.g. a lone local model, or a BYOK key with no frontier tier), the
     // frontier-only default would empty the picker — so fall back to show-all.
-    const frontierAvailable = createMemo(() =>
-      available().some((m) => isFrontier({ providerID: m.provider.id, modelID: m.id })),
-    )
+    const frontier = createMemo(() => {
+      const managed = new Set(composerModelRoster(available(), "managed").map((slot) => slot.key))
+      return new Set(
+        available().flatMap((model) => {
+          const route = { providerID: model.provider.id, modelID: model.id }
+          const key = composerModelPreferenceKey(route)
+          return isFrontier(route) || (model.provider.source === "managed" && managed.has(key)) ? [key] : []
+        }),
+      )
+    })
 
     const visible = (model: ModelKey) => {
       const key = composerModelPreferenceKey(model)
@@ -152,8 +160,8 @@ export const { use: useModels, provider: ModelsProvider } = createSimpleContext(
       // Default: only the curated frontier set surfaces in the picker. The full
       // catalog stays one click away in Manage Models. If no frontier model is
       // connected, show everything so the picker is never empty.
-      if (!frontierAvailable()) return true
-      return isFrontier(model)
+      if (!frontier().size) return true
+      return frontier().has(key)
     }
 
     const setVisibility = (model: ModelKey, state: boolean) => {

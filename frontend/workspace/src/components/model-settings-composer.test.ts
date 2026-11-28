@@ -305,6 +305,32 @@ const openMenu = async (host: HTMLElement) => {
   await settle()
 }
 
+test("the composer offers the serving Ace generation and switches its row when the replacement arrives", async () => {
+  const previous = served({
+    id: "anthropic/claude-haiku-4.5",
+    name: "Claude Haiku 4.5",
+    provider: "openrouter",
+    label: "OpenRouter",
+    source: "managed",
+  })
+  const replacement = { ...previous, id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5" }
+  fixture.setState({ models: [funded[1], previous], index: 0, effort: {}, tier: {}, billing: "managed" })
+  const host = mount()
+  await openMenu(host)
+  const rows = () =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>("[data-model-quick]")).filter((row) =>
+      row.textContent?.includes("Haiku"),
+    )
+  expect(rows()).toHaveLength(1)
+  expect(rows()[0]!.getAttribute("data-model-choice")).toBe("anthropic/claude-haiku-4-5")
+  fixture.setState("models", [funded[1], replacement])
+  await settle()
+  expect(rows()).toHaveLength(1)
+  expect(rows()[0]!.getAttribute("data-model-choice")).toBe("anthropic/claude-haiku-5-5")
+  rows()[0]!.click()
+  expect(fixture.state.index).toBe(1)
+})
+
 test("a model served by a key and by the Wallet says which one the row selects, and selects it", async () => {
   fixture.setState({ models: funded, index: 0, effort: {}, tier: {}, billing: "byok" })
   const host = mount()

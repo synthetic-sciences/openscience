@@ -20,10 +20,10 @@ describe("curated composer models", () => {
     const choice = (key: string) => ({ key })
     const rows = curateQuickModelRows([
       choice("openai/gpt-6-2-astra"),
-      choice("openai/gpt-6-sol"),
+      choice("openai/gpt-6-2-sol"),
       choice("openai/gpt-6-luna"),
       choice("anthropic/claude-opus-5-5"),
-      choice("moonshotai/kimi-k3"),
+      choice("moonshotai/kimi-k3-1-pro"),
       choice("deepseek/deepseek-v4-1-flash"),
       choice("google/gemini-3-6-flash"),
     ])
@@ -31,15 +31,12 @@ describe("curated composer models", () => {
     expect(rows.map((row) => row.key)).toEqual([
       "openai/gpt-6-2-astra",
       "openai/gpt-6-2-sol",
-      "openai/gpt-6-1-sol",
-      "openai/gpt-6-sol",
-      "openai/gpt-6-astra",
       "openai/gpt-6-luna",
       "anthropic/claude-opus-5-5",
       "anthropic/claude-fable-5-2",
-      "anthropic/claude-fable-5-1",
+      "anthropic/claude-sonnet-5-5",
+      "anthropic/claude-haiku-5-5",
       "moonshotai/kimi-k3-1-pro",
-      "moonshotai/kimi-k3",
       "zai/glm-5-3",
       "deepseek/deepseek-v4-1-flash",
       "xai/grok-4-7",
@@ -47,10 +44,10 @@ describe("curated composer models", () => {
     ])
     expect(rows.filter((row) => row.kind === "choice").map((row) => row.key)).toEqual([
       "openai/gpt-6-2-astra",
-      "openai/gpt-6-sol",
+      "openai/gpt-6-2-sol",
       "openai/gpt-6-luna",
       "anthropic/claude-opus-5-5",
-      "moonshotai/kimi-k3",
+      "moonshotai/kimi-k3-1-pro",
       "deepseek/deepseek-v4-1-flash",
       "google/gemini-3-6-flash",
     ])
@@ -58,7 +55,7 @@ describe("curated composer models", () => {
 
   test("omits connected models hidden by the user while retaining truly unavailable placeholders", () => {
     const choice = (key: string) => ({ key })
-    const rows = curateQuickModelRows([choice("openai/gpt-6-sol"), choice("anthropic/claude-opus-5-5")], {
+    const rows = curateQuickModelRows([choice("openai/gpt-6-2-sol"), choice("anthropic/claude-opus-5-5")], {
       hidden: new Set(["openai/gpt-6-luna"]),
     })
 
@@ -70,7 +67,7 @@ describe("curated composer models", () => {
     const choice = (key: string) => ({ key })
     const rows = curateQuickModelRows(
       [
-        choice("openai/gpt-6-sol"),
+        choice("openai/gpt-6-2-sol"),
         choice("openai/gpt-6-luna"),
         choice("anthropic/claude-opus-5-5"),
         choice("google/gemini-3-6-flash"),
@@ -87,28 +84,28 @@ describe("curated composer models", () => {
   })
 
   test("shows the requested roster in order and keeps only the explicit current exception", () => {
-    const sol = model("gpt-6-sol", "openai")
-    const terra = model("gpt-6-luna", "openai")
+    const sol = model("gpt-6.2-sol", "openai")
+    const luna = model("gpt-6-luna", "openai")
     const opus = model("claude-opus-5.5", "anthropic")
     const current = model("gemini-3.6-flash", "google", { latest: true })
-    const unrelated = model("grok-4.5", "xai", { latest: true })
+    const previous = model("gpt-6.1-sol", "openai", { latest: true })
 
     expect(
       curateQuickModels({
         pinned: [],
         current,
-        available: [unrelated, opus, current, terra, sol],
+        available: [previous, opus, current, luna, sol],
       }).map((item) => item.id),
-    ).toEqual(["gpt-6-sol", "gpt-6-luna", "claude-opus-5.5", "gemini-3.6-flash"])
+    ).toEqual(["gpt-6.2-sol", "gpt-6-luna", "claude-opus-5.5", "gemini-3.6-flash"])
   })
 
   test("puts an explicit pinned exception first while excluding other catalog models", () => {
-    const sol = model("gpt-6-sol", "openai")
+    const sol = model("gpt-6.2-sol", "openai")
     const pinned = model("gemini-3.6-flash", "google")
     const unrelated = model("grok-4.5", "xai")
 
     expect(curateQuickModels({ pinned: [pinned], available: [unrelated, pinned, sol] }).map((item) => item.id)).toEqual(
-      ["gemini-3.6-flash", "gpt-6-sol"],
+      ["gemini-3.6-flash", "gpt-6.2-sol"],
     )
   })
 })

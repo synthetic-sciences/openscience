@@ -6,172 +6,14 @@ import { ProviderMark, ProviderRow, PROVIDER_NAMES } from "@/components/Provider
 import { WalletFigure } from "@/components/WalletFigure"
 import { DASHBOARD, docs } from "@/data/links"
 
-/* Mirrors backend/cli/src/provider/managed-catalog.ts. Keep in sync when the
-   roster changes. Context and output are token counts. */
-const MODELS: readonly {
-  id: string
-  name: string
-  provider: string
-  context: number
-  output: number
-  inputs: readonly string[]
-}[] = [
-  {
-    id: "openai",
-    name: "GPT-6 Astra",
-    provider: "openai",
-    context: 1_050_000,
-    output: 128_000,
-    inputs: ["text", "image", "pdf"],
-  },
-  {
-    id: "openai",
-    name: "GPT-6 Sol",
-    provider: "openai",
-    context: 1_050_000,
-    output: 128_000,
-    inputs: ["text", "image", "pdf"],
-  },
-  {
-    id: "openai",
-    name: "GPT-6 Luna",
-    provider: "openai",
-    context: 1_050_000,
-    output: 128_000,
-    inputs: ["text", "image", "pdf"],
-  },
-  {
-    id: "anthropic",
-    name: "Claude Opus 5.5",
-    provider: "anthropic",
-    context: 1_000_000,
-    output: 128_000,
-    inputs: ["text", "image", "pdf"],
-  },
-  {
-    id: "anthropic",
-    name: "Claude Fable 5.1",
-    provider: "anthropic",
-    context: 1_000_000,
-    output: 128_000,
-    inputs: ["text", "image", "pdf"],
-  },
-  {
-    id: "anthropic",
-    name: "Claude Sonnet 5",
-    provider: "anthropic",
-    context: 1_000_000,
-    output: 128_000,
-    inputs: ["text", "image", "pdf"],
-  },
-  {
-    id: "anthropic",
-    name: "Claude Haiku 4.5",
-    provider: "anthropic",
-    context: 200_000,
-    output: 64_000,
-    inputs: ["text", "image", "pdf"],
-  },
-  {
-    id: "gemini",
-    name: "Gemini 3.1 Pro Preview",
-    provider: "gemini",
-    context: 1_048_576,
-    output: 65_536,
-    inputs: ["text", "image", "video", "audio", "pdf"],
-  },
-  {
-    id: "gemini",
-    name: "Gemini 3.8 Flash",
-    provider: "gemini",
-    context: 1_048_576,
-    output: 65_536,
-    inputs: ["text", "image", "video", "audio", "pdf"],
-  },
-  { id: "xai", name: "Grok 4.7", provider: "xai", context: 500_000, output: 450_000, inputs: ["text", "image", "pdf"] },
-  { id: "zai", name: "GLM 5.3", provider: "zai", context: 1_310_720, output: 131_072, inputs: ["text"] },
-  {
-    id: "zai",
-    name: "GLM 5.3 Flash",
-    provider: "zai",
-    context: 1_310_720,
-    output: 131_072,
-    inputs: ["text", "image", "video"],
-  },
-  {
-    id: "deepseek",
-    name: "DeepSeek V4 Pro",
-    provider: "deepseek",
-    context: 1_048_576,
-    output: 384_000,
-    inputs: ["text"],
-  },
-  {
-    id: "deepseek",
-    name: "DeepSeek V4.1 Flash",
-    provider: "deepseek",
-    context: 1_048_576,
-    output: 384_000,
-    inputs: ["text", "image"],
-  },
-  {
-    id: "qwen",
-    name: "Qwen 3.8 Max",
-    provider: "qwen",
-    context: 1_000_000,
-    output: 131_072,
-    inputs: ["text", "image", "video"],
-  },
-  {
-    id: "qwen",
-    name: "Qwen 3.8 Flash Next",
-    provider: "qwen",
-    context: 1_000_000,
-    output: 131_072,
-    inputs: ["text", "image", "video"],
-  },
-  {
-    id: "moonshotai",
-    name: "Kimi K3",
-    provider: "moonshotai",
-    context: 1_048_576,
-    output: 943_718,
-    inputs: ["text", "image", "video"],
-  },
-  {
-    id: "moonshotai",
-    name: "Kimi K2.7 Code",
-    provider: "moonshotai",
-    context: 262_144,
-    output: 235_929,
-    inputs: ["text", "image"],
-  },
-  {
-    id: "minimax",
-    name: "MiniMax M3",
-    provider: "minimax",
-    context: 1_048_576,
-    output: 512_000,
-    inputs: ["text", "image", "video"],
-  },
-  {
-    id: "xiaomi",
-    name: "MiMo V2.6 Pro",
-    provider: "xiaomi",
-    context: 1_048_576,
-    output: 131_072,
-    inputs: ["text", "image", "video", "audio"],
-  },
-  {
-    id: "meta",
-    name: "Muse Spark 1.3",
-    provider: "meta",
-    context: 1_048_576,
-    output: 943_718,
-    inputs: ["text", "image", "video", "audio", "pdf"],
-  },
-  { id: "nvidia", name: "Nemotron 3 Ultra", provider: "nvidia", context: 262_144, output: 16_384, inputs: ["text"] },
-]
+import { MANAGED_MODEL_DETAILS, MANAGED_OPENROUTER_MODELS } from "../../../../backend/cli/src/provider/managed-catalog"
+
+const BRANDS: Record<string, string> = { google: "gemini", "x-ai": "xai", "z-ai": "zai" }
+const MODELS = MANAGED_OPENROUTER_MODELS.map((id) => {
+  const vendor = id.split("/")[0]
+  const model = MANAGED_MODEL_DETAILS[id]
+  return { ...model, provider: BRANDS[vendor] ?? vendor }
+})
 
 const HAS_MARK = new Set([
   "openai",
@@ -210,7 +52,7 @@ function Arrow() {
 }
 
 const INCLUDED: readonly (readonly [string, string, boolean?])[] = [
-  ["Managed models", "21 reviewed models from OpenAI, Anthropic, Google, xAI, and more, on validated routes"],
+  ["Managed models", `${MODELS.length} reviewed models from OpenAI, Anthropic, Google, xAI, and more`],
   ["Managed search", "Research search for the agent with no search key to manage"],
   ["Memory", "Persistent memory across your sessions and projects", true],
   ["Ace-first plugins", "Exclusive integrations that land on Ace first", true],
@@ -222,8 +64,8 @@ const FAQ = [
     a: (
       <p>
         Ace is the managed service inside OpenScience: reviewed models and research search behind one Wallet, with
-        memory coming soon. Sign in to Synthetic Sciences, add a balance, and every model in the roster is available
-        from the model selector with no provider accounts to set up.
+        memory coming soon. Sign in to Synthetic Sciences and add a balance. The model selector shows the routes
+        available to your workspace.
       </p>
     ),
   },
@@ -407,15 +249,15 @@ export default function Ace() {
             <div data-slot="section-title">
               <h3>Models</h3>
               <p>
-                The roster ships with the client. Rates and limits are shown in Customize → Models before you choose.
+                During a rollout, Ace switches each model family when the new version becomes available to your
+                workspace. Check Customize → Models for your current versions, rates, and limits.
               </p>
             </div>
             <div data-component="catalog">
               <div data-component="table" data-variant="paper">
                 <table>
                   <caption>
-                    <strong>Table 1.</strong> The Ace roster, verified against the Synthetic Sciences managed catalog on
-                    25 September 2026.
+                    <strong>Table 1.</strong> Current generations in the Ace client roster.
                   </caption>
                   <thead>
                     <tr>
@@ -427,7 +269,7 @@ export default function Ace() {
                       <th scope="col" data-align="right">
                         Max output
                       </th>
-                      <th scope="col">Inputs</th>
+                      <th scope="col">Ace inputs</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -446,7 +288,9 @@ export default function Ace() {
                           <td data-align="right">{tokens(model.context)}</td>
                           <td data-align="right">{tokens(model.output)}</td>
                           <td>
-                            <span data-slot="muted">{model.inputs.join(", ")}</span>
+                            <span data-slot="muted">
+                              {model.input.filter((type) => type === "text" || type === "image").join(", ")}
+                            </span>
                           </td>
                         </tr>
                       )),

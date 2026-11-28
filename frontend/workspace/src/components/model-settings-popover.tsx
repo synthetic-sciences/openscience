@@ -14,7 +14,7 @@ import { useSync } from "@/context/sync"
 import { useGlobalSync } from "@/context/global-sync"
 import {
   chosenModelRoute,
-  COMPOSER_MODEL_ROSTER,
+  composerModelRoster,
   displayProviderForModel,
   groupModelRoutes,
   inferenceSource,
@@ -552,6 +552,7 @@ export const ModelSettingsPopover: Component<{ trigger?: "label" | "icon" }> = (
     choices().find((choice) => choice.key === logicalModelKey(model.provider.id, model.id))
   const pinnedChoice = (choice: ReturnType<typeof choices>[number]) =>
     choice.routes.some((model) => local.model.pin.has({ providerID: model.provider.id, modelID: model.id }))
+  const roster = createMemo(() => composerModelRoster(local.model.list(), sync.data.config.billing?.llm))
   const quick = createMemo(() => {
     const pinned = local.model
       .pinned()
@@ -559,6 +560,7 @@ export const ModelSettingsPopover: Component<{ trigger?: "label" | "icon" }> = (
       .flatMap((model) => choiceFor(model)?.model ?? [])
     const selected = current() ? choiceFor(current()!)?.model : undefined
     const models = curateQuickModels({
+      roster: roster(),
       pinned,
       current: selected,
       available: choices().map((choice) => choice.model),
@@ -582,7 +584,7 @@ export const ModelSettingsPopover: Component<{ trigger?: "label" | "icon" }> = (
       .flatMap((model) => choiceFor(model)?.key ?? []),
   )
   const quickRows = createMemo(() =>
-    curateQuickModelRows(quick(), { pinned: pinnedChoiceKeys(), hidden: hiddenChoiceKeys() }),
+    curateQuickModelRows(quick(), { roster: roster(), pinned: pinnedChoiceKeys(), hidden: hiddenChoiceKeys() }),
   )
   const catalog = createMemo(() => {
     const value = catalogQuery().trim().toLowerCase()
@@ -618,7 +620,7 @@ export const ModelSettingsPopover: Component<{ trigger?: "label" | "icon" }> = (
   const quickTab = createMemo(() =>
     modelRadioTabKey(
       quick().map((choice) => choice.key),
-      COMPOSER_MODEL_ROSTER.some((model) => model.key === currentChoiceKey()) ? currentChoiceKey() : undefined,
+      roster().some((model) => model.key === currentChoiceKey()) ? currentChoiceKey() : undefined,
       quickFocus(),
     ),
   )

@@ -1,4 +1,4 @@
-import { COMPOSER_MODEL_ROSTER, logicalModelKey } from "@/context/model-catalog"
+import { COMPOSER_MODEL_ROSTER, logicalModelKey, type ComposerModel } from "@/context/model-catalog"
 
 type QuickModel = {
   id: string
@@ -14,17 +14,18 @@ type QuickModelInput<T extends QuickModel> = {
   pinned: readonly T[]
   current?: T
   available: readonly T[]
+  roster?: readonly ComposerModel[]
   limit?: number
 }
 
 type QuickModelRowOptions = {
   pinned?: readonly string[]
+  roster?: readonly ComposerModel[]
   hidden?: ReadonlySet<string>
 }
 
 export type QuickModelRow<T extends { key: string }> =
-  | { kind: "choice"; key: string; choice: T }
-  | { kind: "unavailable"; key: string; model: (typeof COMPOSER_MODEL_ROSTER)[number] }
+  { kind: "choice"; key: string; choice: T } | { kind: "unavailable"; key: string; model: ComposerModel }
 
 /**
  * Produces the root picker's source order. Pinned choices lead, followed by
@@ -38,7 +39,8 @@ export function curateQuickModelRows<T extends { key: string }>(
   options: QuickModelRowOptions = {},
 ): QuickModelRow<T>[] {
   const byKey = new Map(choices.map((choice) => [choice.key, choice]))
-  const rosterKeys = new Set<string>(COMPOSER_MODEL_ROSTER.map((model) => model.key))
+  const roster = options.roster ?? COMPOSER_MODEL_ROSTER
+  const rosterKeys = new Set<string>(roster.map((model) => model.key))
   const added = new Set<string>()
   const rows: QuickModelRow<T>[] = []
   const addChoice = (key: string) => {
@@ -50,7 +52,7 @@ export function curateQuickModelRows<T extends { key: string }>(
 
   for (const key of options.pinned ?? []) addChoice(key)
 
-  for (const model of COMPOSER_MODEL_ROSTER) {
+  for (const model of roster) {
     if (added.has(model.key)) continue
     const choice = byKey.get(model.key)
     if (choice) {
@@ -90,7 +92,9 @@ export function curateQuickModels<T extends QuickModel>(input: QuickModelInput<T
     return true
   }
 
-  const roster = new Map<string, number>(COMPOSER_MODEL_ROSTER.map((model, index) => [model.key, index]))
+  const roster = new Map<string, number>(
+    (input.roster ?? COMPOSER_MODEL_ROSTER).map((model, index) => [model.key, index]),
+  )
   const curated = input.available
     .filter((model) => roster.has(key(model)))
     .slice()

@@ -11,8 +11,15 @@ import { test, expect } from "bun:test"
 //      test/fixture/models-catalog.json, then gzip it to models-catalog.json.gz.
 //
 const CATALOG_PINS = {
-  anthropic: ["claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-opus-4-5"],
-  openai: ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
+  anthropic: [
+    "claude-opus-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+    "claude-fable-5-2",
+    "claude-sonnet-4-6",
+    "claude-opus-4-5",
+  ],
+  openai: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
   xai: [
     "grok-4.3",
     "grok-4.5",
@@ -21,19 +28,21 @@ const CATALOG_PINS = {
     "grok-4.20-0309-non-reasoning",
     "grok-4.20-multi-agent-0309",
   ],
-  moonshotai: ["kimi-k3"],
+  moonshotai: ["kimi-k3.1-pro"],
   meta: ["muse-spark-1.1"],
   zai: ["glm-5.3-flash"],
   zhipuai: ["glm-5.3-flash"],
   vercel: ["meta/muse-spark-1.1"],
   openrouter: [
     "anthropic/claude-opus-5",
-    "anthropic/claude-sonnet-5",
-    "openai/gpt-5.6-sol",
+    "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-haiku-5.5",
+    "openai/gpt-6.2-astra",
+    "openai/gpt-6.2-sol",
     "openai/gpt-5.6-terra",
     "openai/gpt-5.6-luna",
     "x-ai/grok-4.5",
-    "moonshotai/kimi-k3",
+    "moonshotai/kimi-k3.1-pro",
     "meta/muse-spark-1.1",
   ],
 }

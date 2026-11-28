@@ -29,15 +29,15 @@ import { ProviderTransform } from "../../src/provider/transform"
 import { Env } from "../../src/env"
 import { Auth } from "../../src/auth"
 import { ModelsDev } from "../../src/provider/models"
-import { MANAGED_OPENROUTER_MODELS, MANAGED_MODEL_DETAILS } from "../../src/provider/managed-catalog"
+import { MANAGED_MODEL_DETAILS } from "../../src/provider/managed-catalog"
 import { OpenScience } from "../../src/openscience"
 import { modelPricing, routeRates } from "../../../../frontend/workspace/src/context/model-pricing"
 
 /* Keep this list aligned with live-catalog.test.ts. The committed fixture makes
    PR CI deterministic; the scheduled live check catches upstream delistings. */
 const FRONTIER_MODELS = {
-  anthropic: ["claude-opus-5", "claude-sonnet-5"],
-  openai: ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
+  anthropic: ["claude-opus-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+  openai: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
   xai: [
     "grok-4.3",
     "grok-4.5",
@@ -46,16 +46,18 @@ const FRONTIER_MODELS = {
     "grok-4.20-0309-non-reasoning",
     "grok-4.20-multi-agent-0309",
   ],
-  moonshotai: ["kimi-k3"],
+  moonshotai: ["kimi-k3.1-pro"],
   zai: ["glm-5.3-flash"],
   zhipuai: ["glm-5.3-flash"],
   vercel: ["meta/muse-spark-1.1"],
   openrouter: [
     "anthropic/claude-opus-5",
-    "anthropic/claude-sonnet-5",
-    "openai/gpt-5.6-sol",
+    "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-haiku-5.5",
+    "openai/gpt-6.2-astra",
+    "openai/gpt-6.2-sol",
     "x-ai/grok-4.5",
-    "moonshotai/kimi-k3",
+    "moonshotai/kimi-k3.1-pro",
     "meta/muse-spark-1.1",
   ],
 }
@@ -76,8 +78,8 @@ test("Ace preserves reviewed fallback models but requires approval for new bound
       fn: async () => {
         const provider = (await Provider.list()).openrouter
         expect(provider.source).toBe("managed")
-        const available = MANAGED_OPENROUTER_MODELS.filter((id) => !MANAGED_MODEL_DETAILS[id].requiresApproval)
-        expect(Object.keys(provider.models).sort()).toEqual([...available].sort())
+        const available = Object.entries(MANAGED_MODEL_DETAILS).filter(([, model]) => !model.requiresApproval)
+        expect(Object.keys(provider.models).sort()).toEqual(available.map(([id]) => id).sort())
         expect(Object.keys(provider.models)).toHaveLength(20)
         expect(provider.models["openai/gpt-6-sol"]).toBeUndefined()
         await expect(Provider.getModel("openrouter", "openai/gpt-6-sol")).rejects.toThrow()
@@ -86,9 +88,8 @@ test("Ace preserves reviewed fallback models but requires approval for new bound
         await expect(Provider.getModel("openrouter", "google/gemini-3.7-flash")).rejects.toThrow()
         await expect(Provider.getModel("openrouter", "meta/muse-spark-1.2")).rejects.toThrow()
         await expect(Provider.getModel("openrouter", "anthropic/claude-fable-5")).rejects.toThrow()
-        for (const id of available) {
+        for (const [id, reviewed] of available) {
           const model = provider.models[id]
-          const reviewed = MANAGED_MODEL_DETAILS[id]
           expect(model.api.id).toBe(id)
           expect(model.name).toBe(reviewed.name)
           expect(model.limit.context).toBe(reviewed.context)
@@ -200,7 +201,7 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         const codex = providers["openai-codex"]
         expect(codex).toBeDefined()
 
-        const sol = codex.models["gpt-5.6-sol"]
+        const sol = await Provider.getModel("openai-codex", "gpt-5.6-sol")
         expect(sol.providerID).toBe("openai-codex")
         expect(sol.limit.context).toBe(1_050_000)
         expect(sol.cost).toEqual({ input: 0, output: 0, cache: { read: 0, write: 0 } })
@@ -208,7 +209,7 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         expect(Object.keys(sol.modes ?? {})).toEqual(["fast"])
         expect(sol.modes?.fast.provider?.body).toEqual({ service_tier: "priority" })
 
-        const sol6 = codex.models["gpt-6-sol"]
+        const sol6 = await Provider.getModel("openai-codex", "gpt-6-sol")
         expect(sol6.providerID).toBe("openai-codex")
         expect(sol6.api.id).toBe("gpt-6-sol")
         expect(sol6.api.npm).toBe("@ai-sdk/openai")
@@ -218,9 +219,9 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         expect(Object.keys(sol6.variants ?? {})).toEqual(["low", "medium", "high", "xhigh", "max"])
         expect(sol6.modes?.fast.provider?.body).toEqual({ service_tier: "priority" })
         expect(sol6.modes?.fast.cost).toBeUndefined()
-        expect(providers.openai?.models[sol6.id].cost.input).toBe(2)
+        expect((await Provider.getModel("openai", sol6.id)).cost.input).toBe(2)
 
-        const sol61 = codex.models["gpt-6.1-sol"]
+        const sol61 = await Provider.getModel("openai-codex", "gpt-6.1-sol")
         expect(sol61.providerID).toBe("openai-codex")
         expect(sol61.api.id).toBe("gpt-6.1-sol")
         expect(sol61.api.npm).toBe("@ai-sdk/openai")
@@ -230,7 +231,7 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         expect(Object.keys(sol61.modes ?? {})).toEqual(["fast"])
         expect(sol61.modes?.fast.provider?.body).toEqual({ service_tier: "priority" })
         expect(sol61.modes?.fast.cost).toBeUndefined()
-        expect(providers.openai?.models[sol61.id].cost.input).toBe(2)
+        expect((await Provider.getModel("openai", sol61.id)).cost.input).toBe(2)
 
         for (const [id, window] of [
           ["gpt-6.2-astra", 272_000],
@@ -254,12 +255,16 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         expect(providers.openai?.models["gpt-5.4-mini"]).toBeDefined()
         expect(codex.name).toBe("OpenAI (Codex subscription)")
 
-        const publicSol = providers.openai?.models["gpt-5.6-sol"]
-        const astra = codex.models["gpt-6-astra"]
+        const publicSol = await Provider.getModel("openai", "gpt-5.6-sol")
+        const astra = await Provider.getModel("openai-codex", "gpt-6-astra")
         expect(astra.limit).toEqual({ context: 872_000, output: 128_000 })
         expect(astra.contextOptions).toEqual([272_000, 872_000])
         expect(astra.modes).toBeUndefined()
         expect(Object.keys(astra.variants ?? {})).toEqual(["low", "medium", "high", "xhigh", "max"])
+        for (const retired of [sol.id, sol6.id, sol61.id, astra.id]) {
+          expect(codex.models[retired]).toBeUndefined()
+          expect(providers.openai.models[retired]).toBeUndefined()
+        }
         for (const [id, model] of Object.entries(codex.models)) {
           expect(model.limit.context).toBe(
             id === "gpt-6-astra" || id === "gpt-6-sol" || id === "gpt-6.2-astra" || id === "gpt-6.2-sol"
@@ -296,7 +301,24 @@ test("current frontier models are routable from the seeded catalog", async () =>
           )
         }
       }
-      expect(Object.keys(providers["moonshotai"].models["kimi-k3"].variants ?? {})).toEqual(["low", "high", "max"])
+      for (const [provider, id] of [
+        ["anthropic", "claude-sonnet-5"],
+        ["anthropic", "claude-haiku-4-5"],
+        ["anthropic", "claude-haiku-4-5-20251001"],
+        ["anthropic", "claude-fable-5-1"],
+        ["openrouter", "anthropic/claude-sonnet-5"],
+        ["openrouter", "anthropic/claude-haiku-4.5"],
+        ["openrouter", "moonshotai/kimi-k3"],
+        ["moonshotai", "kimi-k3"],
+      ]) {
+        expect(providers[provider].models[id]).toBeUndefined()
+        expect((await Provider.getModel(provider, id)).id).toBe(id)
+      }
+      expect(Object.keys(providers["moonshotai"].models["kimi-k3.1-pro"].variants ?? {})).toEqual([
+        "low",
+        "high",
+        "max",
+      ])
       expect(Object.keys(providers["xai"].models["grok-4.3"].variants ?? {})).toEqual(["none", "low", "medium", "high"])
       expect(Object.keys(providers["xai"].models["grok-4.5"].variants ?? {})).toEqual(["low", "medium", "high"])
       expect(providers["xai"].models["grok-4.5"].cost.cache.read).toBe(0.3)
@@ -310,17 +332,16 @@ test("current frontier models are routable from the seeded catalog", async () =>
       expect((providers["openai"].models["gpt-5.4"] as any).modes?.fast?.provider?.body).toEqual({
         service_tier: "priority",
       })
-      expect(Object.keys(providers["openai"].models["gpt-5.6-sol"].modes ?? {})).toEqual(["fast"])
-      expect(providers["openrouter"].models["openai/gpt-5.6-sol"].modes?.fast?.provider?.body).toEqual({
+      const oldSol = await Provider.getModel("openrouter", "openai/gpt-5.6-sol")
+      expect(Object.keys((await Provider.getModel("openai", "gpt-5.6-sol")).modes ?? {})).toEqual(["fast"])
+      expect(oldSol.modes?.fast?.provider?.body).toEqual({
         service_tier: "priority",
       })
-      expect(providers["openrouter"].models["openai/gpt-5.6-sol"].modes?.fast?.cost?.input).toBe(
-        providers["openrouter"].models["openai/gpt-5.6-sol"].cost.input * 2,
-      )
+      expect(oldSol.modes?.fast?.cost?.input).toBe(oldSol.cost.input * 2)
       expect(providers["openrouter"].models["x-ai/grok-4.5"].modes?.fast).toBeUndefined()
       expect(providers["openrouter"].models["anthropic/claude-opus-5"].modes?.fast).toBeUndefined()
       expect(providers["xai"].models["grok-4.5"].modes?.fast).toBeUndefined()
-      expect(providers["openrouter"].models["openai/gpt-5.6-sol"].modes?.pro).toBeUndefined()
+      expect(oldSol.modes?.pro).toBeUndefined()
       expect(providers["openrouter"].models["openai/gpt-5.6-sol-pro"]).toBeDefined()
       expect((providers["anthropic"].models["claude-opus-4-8"] as any).modes?.fast?.provider?.body).toEqual({
         speed: "fast",
@@ -334,7 +355,7 @@ test("current frontier models are routable from the seeded catalog", async () =>
   })
 })
 
-test("Codex OAuth exposes the GPT-5.6 family as subscription models", async () => {
+test("Codex OAuth exposes current GPTs as subscription models", async () => {
   await Auth.set("openai-codex", {
     type: "oauth",
     refresh: "test-refresh",
@@ -373,7 +394,7 @@ test("Codex OAuth exposes the GPT-5.6 family as subscription models", async () =
   }
 })
 
-test("seeded catalog exposes GPT-5.6, Grok 4.5, and Muse Spark 1.1 for direct BYOK", async () => {
+test("direct BYOK advertises the current Sol, retains exact older requests, and loads Grok and Muse", async () => {
   await using tmp = await tmpdir({})
   try {
     await Instance.provide({
@@ -386,8 +407,12 @@ test("seeded catalog exposes GPT-5.6, Grok 4.5, and Muse Spark 1.1 for direct BY
       },
       fn: async () => {
         const providers = await Provider.list()
-        for (const id of ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
-          expect(providers["openai"]?.models[id]).toBeDefined()
+        for (const id of ["gpt-6.2-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
+          expect(providers.openai.models[id]?.api.id).toBe(id)
+        }
+        for (const id of ["gpt-5.6", "gpt-5.6-sol"]) {
+          expect(providers.openai.models[id]).toBeUndefined()
+          expect((await Provider.getModel("openai", id)).api.id).toBe(id)
         }
         const grok = providers["xai"]?.models["grok-4.5"]
         expect(grok).toBeDefined()
@@ -619,7 +644,7 @@ test("a generic BYOK provider never sends its key to a path-prefixed Atlas proxy
     },
     fn: async () => {
       const openai = (await Provider.list())["openai"]
-      const model = openai.models["gpt-5.6"]
+      const model = openai.models["gpt-6.2-sol"]
       expect(model).toBeDefined()
       expect(Provider.effectiveKey(openai)).toBe("sk-openai-user-byok")
       const language = await Provider.getLanguage(model)
@@ -1172,14 +1197,14 @@ test.each([undefined, {}])("defaultModel finds available models with empty provi
   })
 })
 
-test("defaultModel respects config model setting", async () => {
+test("defaultModel respects an explicitly configured predecessor", async () => {
   await using tmp = await tmpdir({
     init: async (dir) => {
       await Bun.write(
         path.join(dir, "openscience.json"),
         JSON.stringify({
           $schema: "https://syntheticsciences.ai/config.json",
-          model: `anthropic/${SONNET}`,
+          model: "anthropic/claude-sonnet-5",
         }),
       )
     },
@@ -1192,7 +1217,7 @@ test("defaultModel respects config model setting", async () => {
     fn: async () => {
       const model = await Provider.defaultModel()
       expect(model.providerID).toBe("anthropic")
-      expect(model.modelID).toBe(SONNET)
+      expect(model.modelID).toBe("claude-sonnet-5")
     },
   })
 })
@@ -1720,7 +1745,7 @@ test("getSmallModel returns appropriate small model", async () => {
     fn: async () => {
       const model = await Provider.getSmallModel("anthropic")
       expect(model).toBeDefined()
-      expect(model?.id).toContain("haiku")
+      expect(model?.id).toBe("claude-haiku-5-5")
     },
   })
 })
@@ -1732,7 +1757,7 @@ test("getSmallModel respects config small_model override", async () => {
         path.join(dir, "openscience.json"),
         JSON.stringify({
           $schema: "https://syntheticsciences.ai/config.json",
-          small_model: `anthropic/${SONNET}`,
+          small_model: "anthropic/claude-sonnet-5",
         }),
       )
     },
@@ -1746,8 +1771,23 @@ test("getSmallModel respects config small_model override", async () => {
       const model = await Provider.getSmallModel("anthropic")
       expect(model).toBeDefined()
       expect(model?.providerID).toBe("anthropic")
-      expect(model?.id).toBe(SONNET)
+      expect(model?.id).toBe("claude-sonnet-5")
     },
+  })
+})
+
+test("a third-party catalog retires an older model only when its own successor is present", () => {
+  const openai = Provider.fromModelsDevProvider(
+    ModelsDev.Provider.parse({ id: "openai", name: "OpenAI", env: [], models: {} }),
+  )
+  const older = openai.models["gpt-6.1-sol"]
+  const current = openai.models["gpt-6.2-sol"]
+  const subscription = { ...openai, id: "github-copilot", models: { [older.id]: older } }
+  expect(Provider.advertised(subscription).models[older.id]).toBe(older)
+  const updated = { ...subscription, models: { [older.id]: older, [current.id]: current } }
+  expect(Object.keys(Provider.advertised(updated).models)).toEqual([current.id])
+  expect(Provider.defaults({ openai: Provider.advertised(openai), empty: { ...subscription, models: {} } })).toEqual({
+    openai: current.id,
   })
 })
 
@@ -2494,10 +2534,8 @@ test("closest checks multiple query terms in order", async () => {
       Env.set("ANTHROPIC_API_KEY", "test-api-key")
     },
     fn: async () => {
-      // First term won't match, second will
-      const result = await Provider.closest("anthropic", ["nonexistent", "haiku"])
-      expect(result).toBeDefined()
-      expect(result?.modelID).toContain("haiku")
+      const result = await Provider.closest("anthropic", ["claude-haiku-4-5", "claude-haiku-5-5", "opus"])
+      expect(result).toEqual({ providerID: "anthropic", modelID: "claude-haiku-5-5" })
     },
   })
 })

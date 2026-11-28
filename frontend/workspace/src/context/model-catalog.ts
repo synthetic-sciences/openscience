@@ -35,22 +35,58 @@ const GLM_PROVIDER_ALIASES = new Set(["zai", "opencode-go", "zai-coding-plan", "
 
 /** Ordered product roster for the composer. Missing entries are presentation-
  * only placeholders; this list never fabricates a callable provider route. */
-export const COMPOSER_MODEL_ROSTER = [
-  { key: "openai/gpt-6-2-astra", label: "6.2 Astra", provider: "openai" },
+export type ComposerModel = { key: string; label: string; provider: string; previous?: string }
+
+export const COMPOSER_MODEL_ROSTER: readonly ComposerModel[] = [
+  { key: "openai/gpt-6-2-astra", label: "6.2 Astra", provider: "openai", previous: "openai/gpt-6-astra" },
   { key: "openai/gpt-6-2-sol", label: "6.2 Sol", provider: "openai" },
-  { key: "openai/gpt-6-1-sol", label: "6.1 Sol", provider: "openai" },
-  { key: "openai/gpt-6-sol", label: "6 Sol", provider: "openai" },
-  { key: "openai/gpt-6-astra", label: "6 Astra", provider: "openai" },
   { key: "openai/gpt-6-luna", label: "6 Luna", provider: "openai" },
   { key: "anthropic/claude-opus-5-5", label: "Opus 5.5", provider: "anthropic" },
-  { key: "anthropic/claude-fable-5-2", label: "Fable 5.2", provider: "anthropic" },
-  { key: "anthropic/claude-fable-5-1", label: "Fable 5.1", provider: "anthropic" },
-  { key: "moonshotai/kimi-k3-1-pro", label: "Kimi K3.1 Pro", provider: "moonshotai" },
-  { key: "moonshotai/kimi-k3", label: "Kimi K3", provider: "moonshotai" },
+  {
+    key: "anthropic/claude-fable-5-2",
+    label: "Fable 5.2",
+    provider: "anthropic",
+    previous: "anthropic/claude-fable-5.1",
+  },
+  {
+    key: "anthropic/claude-sonnet-5-5",
+    label: "Sonnet 5.5",
+    provider: "anthropic",
+    previous: "anthropic/claude-sonnet-5",
+  },
+  {
+    key: "anthropic/claude-haiku-5-5",
+    label: "Haiku 5.5",
+    provider: "anthropic",
+    previous: "anthropic/claude-haiku-4.5",
+  },
+  { key: "moonshotai/kimi-k3-1-pro", label: "Kimi K3.1 Pro", provider: "moonshotai", previous: "moonshotai/kimi-k3" },
   { key: "zai/glm-5-3", label: "GLM 5.3", provider: "zai" },
   { key: "deepseek/deepseek-v4-1-flash", label: "DeepSeek V4.1 Flash", provider: "deepseek" },
   { key: "xai/grok-4-7", label: "Grok 4.7", provider: "xai" },
-] as const
+]
+
+/** A Wallet model takes its successor's place only while the gateway still
+ * serves the previous route. An ordinary API-key catalog cannot enable it. */
+export function composerModelRoster(
+  models: readonly { id: string; provider: { id: string; source?: string } }[],
+  billing?: "managed" | "byok" | null,
+): readonly ComposerModel[] {
+  const wallet = models.filter((model) => model.provider.id === "openrouter" && model.provider.source === "managed")
+  if (!wallet.length || billing === "byok") return COMPOSER_MODEL_ROSTER
+  const managed = new Set(wallet.map((model) => model.id))
+  const connected = new Set(
+    (billing === "managed" ? wallet : models).map((model) => logicalModelKey(model.provider.id, model.id)),
+  )
+  return COMPOSER_MODEL_ROSTER.map((slot) => {
+    if (!slot.previous || connected.has(slot.key) || !managed.has(slot.previous)) return slot
+    return {
+      key: logicalModelKey("openrouter", slot.previous),
+      label: modelDisplayName(slot.previous, "openrouter", slot.previous),
+      provider: slot.provider,
+    }
+  })
+}
 
 // Manage Models remains the one-time place for changing composer visibility.
 // Keep the release's broader frontier defaults intact; the composer roster
@@ -58,13 +94,9 @@ export const COMPOSER_MODEL_ROSTER = [
 export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "openai/gpt-6-2-astra",
   "openai/gpt-6-2-sol",
-  "openai/gpt-6-1-sol",
-  "openai/gpt-6-astra",
-  "openai/gpt-6-sol",
   "openai/gpt-6-sol-pro",
   "openai/gpt-6-luna",
   "openai/gpt-6-luna-pro",
-  "openai/gpt-5-6-sol",
   "openai/gpt-5-6-sol-pro",
   "openai/gpt-5-6-terra",
   "openai/gpt-5-6-terra-pro",
@@ -73,7 +105,6 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "openai-codex/gpt-5-4",
   "openai-codex/gpt-5-5",
   "openai-codex/gpt-5-6-luna",
-  "openai-codex/gpt-5-6-sol",
   "openai-codex/gpt-5-6-terra",
   "xai/grok-4-5",
   "xai/grok-4-6",
@@ -85,13 +116,11 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "openai/gpt-5-5",
   "openai/gpt-5-5-pro",
   "openai/gpt-5-5-mini",
-  "anthropic/claude-sonnet-5",
+  "anthropic/claude-sonnet-5-5",
   "anthropic/claude-opus-5",
   "anthropic/claude-opus-5-5",
-  "anthropic/claude-fable-5",
-  "anthropic/claude-fable-5-1",
   "anthropic/claude-fable-5-2",
-  "anthropic/claude-haiku-4-5",
+  "anthropic/claude-haiku-5-5",
   "anthropic/claude-opus-4-8",
   "google/gemini-3-6-flash",
   "google/gemini-3-7-flash",
@@ -105,7 +134,6 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "minimax/minimax-m3",
   "nvidia/nemotron-3-ultra-550b-a55b",
   "moonshotai/kimi-k2-7-code",
-  "moonshotai/kimi-k3",
   "moonshotai/kimi-k3-1-pro",
   "xiaomi/mimo-v2-6-pro",
   "deepseek/deepseek-v4-pro",
@@ -235,6 +263,13 @@ export const isFrontier = (model: ModelKey) =>
  * key can still expose these routes, and a returning user should recognise
  * them by the name they had. */
 const RETIRED_LABELS: Record<string, string> = {
+  "openai/gpt-6-1-sol": "6.1 Sol",
+  "openai/gpt-6-sol": "6 Sol",
+  "openai/gpt-6-astra": "6 Astra",
+  "anthropic/claude-fable-5-1": "Fable 5.1",
+  "anthropic/claude-sonnet-5": "Sonnet 5",
+  "anthropic/claude-haiku-4-5": "Haiku 4.5",
+  "moonshotai/kimi-k3": "Kimi K3",
   "openai/gpt-5-6-sol": "5.6 Sol",
   "openai/gpt-5-6-terra": "5.6 Terra",
   "anthropic/claude-opus-5": "Opus 5",

@@ -7,7 +7,7 @@ import { useProviders } from "@/hooks/use-providers"
 import { useModels } from "@/context/models"
 import { foldedRouteMode, routableModelKey } from "@/context/model-catalog"
 import { modelTierOptions, normalizedTier, promptTier, resolvedTier } from "@/context/model-tier"
-import { resolveModelAccessRoute, type ModelAccessRoute, type ModelRouteAccess } from "@/context/model-route-resolution"
+import { initialSolRoute } from "@/context/model-route-resolution"
 import { modelVariantDefault, modelVariantOptions, normalizedVariant, promptVariant } from "@/context/model-variant"
 import { modelContextOptions, modelDefaultContext } from "@/context/model-context"
 
@@ -145,31 +145,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           if (resolved) return resolved
         }
 
-        // Resolve one connected Sol route without treating provider identities
-        // as interchangeable. The active access contract decides which route
-        // is eligible; Automatic still prefers the user's ChatGPT connection.
-        const connected = new Map(providers.connected().map((provider) => [provider.id, provider]))
-        // GPT-6 Sol on the public API or Ace; the ChatGPT catalog still tops
-        // out at GPT-5.6 Sol.
-        const candidates = [
-          { providerID: "openai", modelID: "gpt-6-sol" },
-          { providerID: "openai-codex", modelID: "gpt-5.6-sol" },
-          { providerID: "openrouter", modelID: "openai/gpt-6-sol" },
-        ].flatMap((route): ModelAccessRoute[] => {
-          const provider = connected.get(route.providerID)
-          if (!provider?.models[route.modelID]) return []
-          const access: ModelRouteAccess =
-            provider.id === "openai-codex"
-              ? "chatgpt"
-              : provider.source === "managed" || provider.id.startsWith("synsci")
-                ? "managed"
-                : "byok"
-          return [{ ...route, access }]
-        })
-        const initial = resolveModelAccessRoute({
-          routes: candidates,
-          billing: sync.data.config.billing?.llm,
-        })
+        const initial = initialSolRoute(providers.connected(), sync.data.config.billing?.llm)
         if (initial) return initial
 
         const defaults = providers.default()

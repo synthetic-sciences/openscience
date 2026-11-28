@@ -3,7 +3,6 @@ import { describeRoute, validator, resolver } from "hono-openapi"
 import z from "zod"
 import { Config } from "../../config/config"
 import { Provider } from "../../provider/provider"
-import { mapValues } from "remeda"
 import { errors } from "../error"
 import { Log } from "../../util/log"
 import { lazy } from "@synsci/util/lazy"
@@ -86,12 +85,12 @@ export const ConfigRoutes = lazy(() =>
       }),
       async (c) => {
         using _ = log.time("providers")
-        const providers = await Provider.list().then((x) => mapValues(x, (item) => item))
+        const providers = await Provider.list()
         // Same payload as GET /provider: ids, models and variants are all the
         // browser needs, so keys and loader options stay in the process.
         return c.json({
           providers: Object.values(providers).map(Provider.redact),
-          default: mapValues(providers, (item) => Provider.sort(Object.values(item.models))[0].id),
+          default: Provider.defaults(providers),
         })
       },
     ),

@@ -57,7 +57,7 @@ const catalog = MANAGED_OPENROUTER_MODELS.map((id) => {
           },
         }
       : {}),
-    ...(id === "anthropic/claude-fable-5.1"
+    ...(id === "anthropic/claude-fable-5.2"
       ? {
           fast_mode: true,
           fast_mode_details: {
@@ -74,8 +74,8 @@ const catalog = MANAGED_OPENROUTER_MODELS.map((id) => {
           },
         }
       : {}),
-    ...(id === "anthropic/claude-haiku-4.5"
-      ? { capabilities: { reasoning_efforts: [], thinking_budgets: [0, 4096, 8192, 16384, 32768] } }
+    ...(id === "anthropic/claude-haiku-5.5"
+      ? { capabilities: { reasoning_efforts: ["low", "medium", "high"], reasoning_default: "medium" } }
       : {}),
     ...(id === "x-ai/grok-4.7"
       ? {
@@ -205,7 +205,7 @@ test("Ace keeps every explicitly approved curated model on the scoped OpenRouter
           expect(calls.at(-1)?.url).toBe("/api/llm/proxy/openrouter/v1/chat/completions")
           expect(calls.at(-1)?.body.model).toBe(id)
         }
-        expect(provider.models["anthropic/claude-fable-5.1"].modes).toEqual({})
+        expect(provider.models["anthropic/claude-fable-5.2"].modes).toEqual({})
         expect(provider.models["x-ai/grok-4.7"].modes).toEqual({})
 
         const grok = provider.models["x-ai/grok-4.7"]
@@ -228,11 +228,10 @@ test("Ace keeps every explicitly approved curated model on the scoped OpenRouter
           expect(calls.at(-1)?.url).toBe("/api/llm/proxy/openrouter/v1/chat/completions")
         }
 
-        const haiku = provider.models["anthropic/claude-haiku-4.5"]
+        const haiku = provider.models["anthropic/claude-haiku-5.5"]
         const variants = ProviderTransform.variants(haiku)
-        expect(variants.none).toEqual({ reasoning: { enabled: false } })
-        expect(variants["4096-tokens"]).toEqual({ reasoning: { max_tokens: 4096 } })
-        for (const variant of [variants.none, variants["4096-tokens"]]) {
+        expect(Object.keys(variants)).toEqual(["low", "medium", "high"])
+        for (const variant of [variants.low, variants.high]) {
           const result = await generateText({
             model: await Provider.getLanguage(haiku),
             prompt: "Hi",
@@ -241,8 +240,8 @@ test("Ace keeps every explicitly approved curated model on the scoped OpenRouter
           })
           expect(result.text).toBe("ok")
         }
-        expect(calls.at(-2)?.body.reasoning).toEqual({ enabled: false })
-        expect(calls.at(-1)?.body.reasoning).toEqual({ max_tokens: 4096 })
+        expect(calls.at(-2)?.body.reasoning).toEqual({ effort: "low" })
+        expect(calls.at(-1)?.body.reasoning).toEqual({ effort: "high" })
 
         const luna = provider.models["openai/gpt-6-luna"]
         expect(luna.pricing).toMatchObject({ hosting_provider: "azure", funding_fee_bps: 0 })
