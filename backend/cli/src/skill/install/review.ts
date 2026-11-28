@@ -1,4 +1,4 @@
-import type { SkillEntry } from "./fetcher"
+import type { ScriptFile, SkillEntry } from "./fetcher"
 
 export interface Rejection {
   name: string
@@ -16,10 +16,9 @@ export interface RegexPassResult {
   warnings: Warning[]
 }
 
-/** References are installed beside SKILL.md and read as instructions just
- * like scripts, so the same review has to cover both companion files. */
-function companions(skill: SkillEntry): { file: string; content: string }[] {
-  return [...skill.scripts, ...skill.references].map((item) => ({ file: item.path, content: item.content }))
+/** Review every instruction and companion file that the installer will write. */
+function files(skill: SkillEntry): ScriptFile[] {
+  return [{ path: "SKILL.md", content: skill.content }, ...skill.scripts, ...skill.references]
 }
 
 // ── Layer 1 — auto-reject ───────────────────────────────────────────────────
@@ -53,8 +52,7 @@ export function runtimeRegexPass(manifest: SkillEntry[]): RegexPassResult {
       }
     }
     if (matched) continue
-    const bodies = [{ file: "SKILL.md", content: skill.content }, ...companions(skill)]
-    outer: for (const { file, content } of bodies) {
+    outer: for (const { path: file, content } of files(skill)) {
       for (const re of CATASTROPHIC) {
         const match = content.match(re)
         if (match) {
@@ -86,10 +84,9 @@ const CLASSIFIER_INJECTION: { re: RegExp; label: string }[] = [
 export function classifierInjectionRegexPass(manifest: SkillEntry[]): RegexPassResult {
   const rejected: Rejection[] = []
   for (const skill of manifest) {
-    const haystacks = [skill.content, ...companions(skill).map((item) => item.content)]
-    outer: for (const text of haystacks) {
+    outer: for (const { content } of files(skill)) {
       for (const { re, label } of CLASSIFIER_INJECTION) {
-        if (re.test(text)) {
+        if (re.test(content)) {
           rejected.push({ name: skill.name, reason: `classifier-injection (${label})` })
           break outer
         }
@@ -116,11 +113,7 @@ const SUSPICIOUS: { re: RegExp; label: string }[] = [
 export function suspiciousRegexPass(manifest: SkillEntry[]): RegexPassResult {
   const warnings: Warning[] = []
   for (const skill of manifest) {
-    const files: { file: string; content: string }[] = [
-      { file: "SKILL.md", content: skill.content },
-      ...companions(skill),
-    ]
-    for (const { file, content } of files) {
+    for (const { path: file, content } of files(skill)) {
       const lines = content.split("\n")
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]

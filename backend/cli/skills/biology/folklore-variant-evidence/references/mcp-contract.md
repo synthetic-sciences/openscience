@@ -3,8 +3,7 @@
 Use this reference when constructing calls or interpreting public results. The
 current public server card supplies the advertised input/output schemas:
 <https://folklore.helena.bio/.well-known/mcp/server-card.json>.
-The 2026-11-01 update reviewed these schemas for adapter 1.7.0 and eleven tools;
-no scientific requests were executed. The current VUS prompt is `assess_vus`.
+The 2.0.0 card advertises eleven public tools and the `assess_vus` prompt.
 
 ## Connection
 
