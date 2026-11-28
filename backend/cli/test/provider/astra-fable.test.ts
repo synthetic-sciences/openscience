@@ -226,7 +226,7 @@ test.each(["claude-fable-5-1", "claude-fable-5-2"])(
     }
     for (const model of ["claude-opus-5", "claude-fable-5"]) {
       const older = { model, thinking: { type: "adaptive" }, tool_choice: { type: "any" } }
-      expect(Provider.normalizeFableRequestBody(older)).toBe(older)
+      expect(Provider.normalizeAnthropicThinking(older)).toBe(older)
     }
   },
 )

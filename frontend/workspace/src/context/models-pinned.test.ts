@@ -13,9 +13,9 @@ describe("pinned models", () => {
   test("starts unpinned while keeping the requested flagship trio as recommendations", () => {
     expect(DEFAULT_PINNED_MODELS).toEqual([])
     expect(RECOMMENDED_MODELS).toEqual([
-      model("gpt-6-sol", "openai"),
+      model("gpt-6.2-sol", "openai"),
       model("claude-opus-5.5"),
-      model("kimi-k3", "moonshotai"),
+      model("kimi-k3.1-pro", "moonshotai"),
     ])
   })
 
@@ -36,7 +36,7 @@ describe("pinned models", () => {
 
   test("unpins a recommendation through its routed provider alias", () => {
     expect(togglePinned(RECOMMENDED_MODELS, model("anthropic/claude-opus-5.5", "openrouter"))).toEqual({
-      models: [model("gpt-6-sol", "openai"), model("kimi-k3", "moonshotai")],
+      models: [model("gpt-6.2-sol", "openai"), model("kimi-k3.1-pro", "moonshotai")],
       pinned: false,
       limited: false,
     })

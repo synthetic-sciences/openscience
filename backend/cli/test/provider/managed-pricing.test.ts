@@ -540,14 +540,16 @@ test("managed availability controls selection independently of pricing and canno
   const originalFetch = globalThis.fetch
   let clock = Date.now()
   const now = spyOn(Date, "now").mockImplementation(() => clock)
-  const id = "anthropic/claude-fable-5.1"
-  const additions = [
-    "openai/gpt-6.2-astra",
-    "openai/gpt-6.2-sol",
-    "anthropic/claude-fable-5.2",
-    "moonshotai/kimi-k3.1-pro",
-  ]
-  let allowed = false
+  const families = [
+    ["openai/gpt-6-astra", "openai/gpt-6.2-astra"],
+    ["anthropic/claude-fable-5.1", "anthropic/claude-fable-5.2"],
+    ["anthropic/claude-sonnet-5", "anthropic/claude-sonnet-5.5"],
+    ["anthropic/claude-haiku-4.5", "anthropic/claude-haiku-5.5"],
+    ["moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro"],
+  ] as const
+  const fable = "anthropic/claude-fable-5.1"
+  const sol = "openai/gpt-6.2-sol"
+  const available = new Set<string>(families.map(([previous]) => previous))
   let calls = 0
   globalThis.fetch = (async (input, init) => {
     const request = new Request(input, init)
@@ -557,13 +559,12 @@ test("managed availability controls selection independently of pricing and canno
     return Response.json(
       {
         models: [
-          { ...entry, id, upstream_provider: "openrouter", hosting_provider: "anthropic", available: allowed },
-          ...additions.map((id) => ({
+          ...[...families.flat(), sol].map((id) => ({
             ...entry,
             id,
             upstream_provider: "openrouter",
-            hosting_provider: "openrouter",
-            ...(allowed ? { available: true } : {}),
+            hosting_provider: id.startsWith("anthropic/") ? "anthropic" : "openrouter",
+            available: available.has(id),
           })),
           // No prices: an explicit disabled established route must still be removed.
           { id: "openai/gpt-6-luna", available: false },
@@ -583,7 +584,7 @@ test("managed availability controls selection independently of pricing and canno
       billing: { llm: "managed" },
       provider: {
         openrouter: {
-          models: { [id]: { name: "Configured Fable" }, "openai/gpt-6-sol": { name: "Configured Sol" } },
+          models: { [fable]: { name: "Configured Fable" }, "openai/gpt-6-sol": { name: "Configured Sol" } },
         },
       },
     },
@@ -607,30 +608,44 @@ test("managed availability controls selection independently of pricing and canno
           }
           throw new Error("Managed catalog did not publish the expected availability")
         }
-        expect((await Provider.list()).openrouter.models[id]).toBeUndefined()
-        const disabled = await waitFor((models) => !models["openai/gpt-6-luna"])
-        expect(disabled[id]).toBeUndefined()
-        for (const addition of additions) expect(disabled[addition]).toBeUndefined()
-        expect(disabled["openai/gpt-6-sol"]).toBeUndefined()
-        await expect(Provider.getModel("openrouter", "openai/gpt-6-sol")).rejects.toThrow()
-        expect(disabled["openai/gpt-6-astra"]).toBeDefined()
-        await expect(Provider.getModel("openrouter", id)).rejects.toThrow()
-        allowed = true
-        clock += 61_000
-        const enabled = await waitFor((models) => !!models[id])
-        for (const addition of additions) {
-          expect(enabled[addition].api.id).toBe(addition)
-          expect(enabled[addition].pricing?.hosting_provider).toBe("openrouter")
-          expect(enabled[addition].modes).toEqual({})
+        expect((await Provider.list()).openrouter.models[fable]).toBeUndefined()
+        const previous = await waitFor((models) => !!models[fable])
+        for (const [old, next] of families) {
+          expect(previous[old].api.id).toBe(old)
+          expect(previous[next]).toBeUndefined()
         }
-        expect((await Provider.getModel("openrouter", id)).name).toBe("Configured Fable")
-        await expect(Provider.getModel("openrouter", "anthropic/claude-fable-5")).rejects.toThrow()
-        expect((await Provider.getModel("openrouter", id)).pricing?.hosting_provider).toBe("anthropic")
-        allowed = false
+        expect(previous[fable].name).toBe("Configured Fable")
+        expect(previous["openai/gpt-6-luna"]).toBeUndefined()
+        expect(previous["openai/gpt-6-sol"]).toBeUndefined()
+        await expect(Provider.getModel("openrouter", "openai/gpt-6-sol")).rejects.toThrow()
+
+        for (const [, next] of families) available.add(next)
+        available.add(sol)
         clock += 61_000
-        const revoked = await waitFor((models) => !models[id])
-        for (const addition of additions) expect(revoked[addition]).toBeUndefined()
-        await expect(Provider.getModel("openrouter", id)).rejects.toThrow()
+        const upgraded = await waitFor((models) => !!models[sol])
+        expect(await Provider.defaultModel()).toEqual({ providerID: "openrouter", modelID: sol })
+        for (const [old, next] of families) {
+          expect(upgraded[old]).toBeUndefined()
+          expect(upgraded[next].api.id).toBe(next)
+          expect(upgraded[next].modes).toEqual({})
+          await expect(Provider.getModel("openrouter", old)).rejects.toThrow()
+        }
+        expect(upgraded["openai/gpt-6-sol"]).toBeUndefined()
+        expect(upgraded["anthropic/claude-opus-5.5"]).toBeDefined()
+        expect(upgraded["moonshotai/kimi-k2.7-code"]).toBeDefined()
+
+        // Roll back just Fable, and revoke both generations of Kimi. Other
+        // approved successors stay selected independently for this workspace.
+        available.delete("anthropic/claude-fable-5.2")
+        available.delete("moonshotai/kimi-k3.1-pro")
+        available.delete("moonshotai/kimi-k3")
+        clock += 61_000
+        const revoked = await waitFor((models) => !models["anthropic/claude-fable-5.2"])
+        expect(revoked[fable].name).toBe("Configured Fable")
+        expect(revoked["moonshotai/kimi-k3.1-pro"]).toBeUndefined()
+        expect(revoked["moonshotai/kimi-k3"]).toBeUndefined()
+        expect(revoked["openai/gpt-6.2-astra"]).toBeDefined()
+        expect(revoked["openai/gpt-6-astra"]).toBeUndefined()
         expect(calls).toBe(3)
       },
     })

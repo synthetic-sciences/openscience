@@ -3,6 +3,7 @@ import {
   canonicalKey,
   chosenModelRoute,
   COMPOSER_MODEL_ROSTER,
+  composerModelRoster,
   displayProviderForModel,
   foldedRouteMode,
   FRONTIER_MODELS,
@@ -21,13 +22,14 @@ import {
   preferredModels,
   preservedModelRoute,
   routableModelKey,
+  restoreModelChoice,
 } from "./model-catalog"
 
 describe("frontier model canonicalization", () => {
-  test("Sol 6.1 is visible without replacing the earlier Sol or inventing an access route", () => {
+  test("retired Sol selections keep their original identities", () => {
     const sol = { id: "gpt-6.1-sol", provider: { id: "openai" } }
     const previous = { id: "gpt-6-sol", provider: { id: "openai" } }
-    expect(isFrontier({ providerID: "openai", modelID: sol.id })).toBe(true)
+    expect(isFrontier({ providerID: "openai", modelID: sol.id })).toBe(false)
     expect(modelDisplayName(sol.id, "openai", sol.id)).toBe("6.1 Sol")
     expect(groupModelRoutes({ models: [sol, previous] })).toHaveLength(2)
     expect(routableModelKey({ providerID: "openai", modelID: sol.id }, () => false)).toEqual({
@@ -43,7 +45,7 @@ describe("frontier model canonicalization", () => {
       const subscription = { id: api.id, provider: { id: "openai-codex" } }
       const current = { providerID: subscription.provider.id, modelID: subscription.id }
       const grouped = groupModelRoutes({ models: [api, subscription], current })
-      expect(isFrontier(current)).toBe(true)
+      expect(isFrontier(current)).toBe(false)
       expect(modelDisplayName(subscription.id, subscription.provider.id, subscription.id)).toBe(
         id === "gpt-6-sol" ? "6 Sol" : "6.1 Sol",
       )
@@ -62,7 +64,7 @@ describe("frontier model canonicalization", () => {
       { id: "openai/gpt-6-astra", provider: { id: "openrouter" } },
     ]
     for (const model of models) {
-      expect(isFrontier({ providerID: model.provider.id, modelID: model.id })).toBe(true)
+      expect(isFrontier({ providerID: model.provider.id, modelID: model.id })).toBe(false)
       expect(modelDisplayName(model.id, model.provider.id, model.id)).toBe("6 Astra")
     }
     const grouped = groupModelRoutes({ models, current: { providerID: "openai-codex", modelID: "gpt-6-astra" } })
@@ -71,20 +73,20 @@ describe("frontier model canonicalization", () => {
     expect(grouped[0]?.routes).toHaveLength(3)
   })
 
-  test("Fable 5.1 native ids resolve to the dotted OpenRouter slug only when that route exists", () => {
+  test("retired Fable representations share a label while saved selections stay on their provider", () => {
     const direct = { providerID: "anthropic", modelID: "claude-fable-5-1" }
     const managed = { providerID: "openrouter", modelID: "anthropic/claude-fable-5.1" }
     for (const model of [direct, managed]) {
-      expect(isFrontier(model)).toBe(true)
+      expect(isFrontier(model)).toBe(false)
       expect(modelDisplayName(model.modelID, model.providerID, model.modelID)).toBe("Fable 5.1")
     }
     expect(logicalModelKey(direct.providerID, direct.modelID)).toBe(
       logicalModelKey(managed.providerID, managed.modelID),
     )
-    expect(routableModelKey(direct, (model) => model.modelID === managed.modelID)).toEqual(managed)
+    expect(routableModelKey(direct, (model) => model.modelID === managed.modelID)).toEqual(direct)
     expect(routableModelKey(direct, () => true)).toEqual(direct)
     expect(routableModelKey(direct, () => false)).toEqual(direct)
-    expect(isFrontier({ providerID: "anthropic", modelID: "claude-fable-5" })).toBe(true)
+    expect(isFrontier({ providerID: "anthropic", modelID: "claude-fable-5" })).toBe(false)
   })
 
   test.each([
@@ -107,10 +109,28 @@ describe("frontier model canonicalization", () => {
     }
   })
 
+  test("Ace offers one generation per family as the account gains each replacement", () => {
+    const model = (id: string, source: string, provider = "openrouter") => ({ id, provider: { id: provider, source } })
+    const previous = model("anthropic/claude-fable-5.1", "managed")
+    const next = model("anthropic/claude-fable-5.2", "managed")
+    const native = model("claude-fable-5-2", "api", "anthropic")
+    const labels = (catalog: ReturnType<typeof model>[], billing?: "managed" | "byok") =>
+      composerModelRoster(catalog, billing)
+        .filter((slot) => slot.key.includes("fable"))
+        .map((slot) => slot.label)
+    expect(labels([previous])).toEqual(["Fable 5.1"])
+    expect(labels([previous, next])).toEqual(["Fable 5.2"])
+    expect(labels([previous, native])).toEqual(["Fable 5.2"])
+    expect(labels([previous, native], "managed")).toEqual(["Fable 5.1"])
+    expect(labels([previous], "byok")).toEqual(["Fable 5.2"])
+    expect(labels([model(previous.id, "api")])).toEqual(["Fable 5.2"])
+    expect(labels([])).toEqual(["Fable 5.2"])
+  })
+
   test("the generic GPT-5.6 API route stays exact while presentation groups it with Sol", () => {
     for (const id of ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
       expect(canonicalKey("openai", id)).toBe(canonicalKey("openrouter", `openai/${id}`))
-      expect(isFrontier({ providerID: "openai", modelID: id })).toBe(true)
+      expect(isFrontier({ providerID: "openai", modelID: id })).toBe(id.endsWith("terra") || id.endsWith("luna"))
     }
     expect(canonicalKey("openai", "gpt-5.6")).not.toBe(canonicalKey("openai", "gpt-5.6-sol"))
     expect(logicalModelKey("openai", "gpt-5.6")).toBe(logicalModelKey("openai", "gpt-5.6-sol"))
@@ -160,7 +180,7 @@ describe("frontier model canonicalization", () => {
   })
 
   test("current Anthropic frontier models are reachable through native and managed routes", () => {
-    for (const id of ["claude-opus-5", "claude-sonnet-5"]) {
+    for (const id of ["claude-opus-5", "claude-sonnet-5.5", "claude-haiku-5.5"]) {
       expect(canonicalKey("anthropic", id)).toBe(canonicalKey("openrouter", `anthropic/${id}`))
       expect(FRONTIER_MODELS.has(canonicalKey("anthropic", id))).toBe(true)
     }
@@ -206,7 +226,7 @@ describe("frontier model canonicalization", () => {
       "minimax/minimax-m3",
       "nvidia/nemotron-3-ultra-550b-a55b",
       "z-ai/glm-5.3-flash",
-      "anthropic/claude-haiku-4.5",
+      "anthropic/claude-haiku-5.5",
     ]
     for (const modelID of ids) expect(isFrontier({ providerID: "openrouter", modelID })).toBe(true)
     expect(displayProviderForModel({ id: "openrouter", name: "OpenRouter" }, ids[4]!)).toEqual({
@@ -305,15 +325,12 @@ describe("frontier model canonicalization", () => {
     expect(COMPOSER_MODEL_ROSTER.map((model) => model.label)).toEqual([
       "6.2 Astra",
       "6.2 Sol",
-      "6.1 Sol",
-      "6 Sol",
-      "6 Astra",
       "6 Luna",
       "Opus 5.5",
       "Fable 5.2",
-      "Fable 5.1",
+      "Sonnet 5.5",
+      "Haiku 5.5",
       "Kimi K3.1 Pro",
-      "Kimi K3",
       "GLM 5.3",
       "DeepSeek V4.1 Flash",
       "Grok 4.7",
@@ -397,10 +414,25 @@ describe("frontier model canonicalization", () => {
   })
 
   test("shows ChatGPT subscription models with Fast mode in the default picker", () => {
-    for (const modelID of ["gpt-5.4", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"]) {
+    for (const modelID of ["gpt-5.4", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-6.2-sol"]) {
       expect(isFrontier({ providerID: "openai-codex", modelID })).toBe(true)
     }
     expect(isFrontier({ providerID: "openai-codex", modelID: "gpt-5.4-mini" })).toBe(false)
+  })
+
+  test("restoring a retired BYOK selection cannot choose the Wallet’s older model or another default", () => {
+    const old = { providerID: "openai", modelID: "gpt-6-astra" }
+    const newer = { providerID: "openai", modelID: "gpt-6.2-astra" }
+    const wallet = { providerID: "openrouter", modelID: "openai/gpt-6-astra" }
+    const available = [newer, wallet]
+    const connected = (model: typeof old) =>
+      available.some((item) => item.providerID === model.providerID && item.modelID === model.modelID)
+    expect(restoreModelChoice([old], connected, () => wallet)).toBeUndefined()
+    expect(restoreModelChoice([undefined, old, wallet], connected, () => newer)).toBeUndefined()
+    expect(restoreModelChoice([wallet], connected, () => newer)).toEqual(wallet)
+    expect(restoreModelChoice([newer], connected, () => wallet)).toEqual(newer)
+    const catalog = available.map((item) => ({ id: item.modelID, provider: { id: item.providerID } }))
+    expect(preferredModel(catalog, old)).toBeUndefined()
   })
 
   test("stale direct model selections route to managed OpenRouter aliases when present", () => {
@@ -416,16 +448,16 @@ describe("frontier model canonicalization", () => {
       available.has(`${model.providerID}:${model.modelID}`)
 
     expect(routableModelKey({ providerID: "anthropic", modelID: "claude-sonnet-5" }, hasModel)).toEqual({
-      providerID: "openrouter",
-      modelID: "anthropic/claude-sonnet-5",
+      providerID: "anthropic",
+      modelID: "claude-sonnet-5",
     })
     expect(routableModelKey({ providerID: "anthropic", modelID: "claude-opus-4-8" }, hasModel)).toEqual({
       providerID: "openrouter",
       modelID: "anthropic/claude-opus-4.8",
     })
     expect(routableModelKey({ providerID: "openai", modelID: "gpt-5.6" }, hasModel)).toEqual({
-      providerID: "openrouter",
-      modelID: "openai/gpt-5.6-sol",
+      providerID: "openai",
+      modelID: "gpt-5.6",
     })
     expect(routableModelKey({ providerID: "gemini", modelID: "gemini-3.6-flash" }, hasModel)).toEqual({
       providerID: "openrouter",

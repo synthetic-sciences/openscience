@@ -1,5 +1,10 @@
-/** Reviewed Ace roster shipped with the client. No dashboard sync is required. */
-export const MANAGED_OPENROUTER_MODELS = Object.freeze([
+import { MODEL_SUCCESSORS } from "../../../../tooling/util/src/model-successors"
+
+export { MODEL_SUCCESSORS }
+
+// Includes reviewed predecessors for workspaces whose gateway has not rolled
+// out the successor. A replacement mapping alone never admits an Ace route.
+const reviewed = [
   "openai/gpt-6.2-astra",
   "openai/gpt-6.2-sol",
   "openai/gpt-6-astra",
@@ -7,7 +12,9 @@ export const MANAGED_OPENROUTER_MODELS = Object.freeze([
   "anthropic/claude-opus-5.5",
   "anthropic/claude-fable-5.2",
   "anthropic/claude-fable-5.1",
+  "anthropic/claude-sonnet-5.5",
   "anthropic/claude-sonnet-5",
+  "anthropic/claude-haiku-5.5",
   "anthropic/claude-haiku-4.5",
   "google/gemini-3.1-pro-preview",
   "google/gemini-3.8-flash",
@@ -26,9 +33,10 @@ export const MANAGED_OPENROUTER_MODELS = Object.freeze([
   "xiaomi/mimo-v2.6-pro",
   "meta/muse-spark-1.3",
   "nvidia/nemotron-3-ultra-550b-a55b",
-] as const)
+] as const
 
-export const MANAGED_OPENROUTER_MODEL_SET = new Set<string>(MANAGED_OPENROUTER_MODELS)
+export const MANAGED_OPENROUTER_MODELS = Object.freeze(reviewed.filter((id) => !MODEL_SUCCESSORS.has(id)))
+export const MANAGED_OPENROUTER_MODEL_SET = new Set<string>(reviewed)
 
 type ManagedModel = {
   name: string
@@ -47,7 +55,7 @@ type ManagedModel = {
 // max_prompt_tokens).
 // Runtime metadata supplies prices for the actual upstream route; this fallback
 // only keeps model identity and token budgeting usable when models.dev lags.
-export const MANAGED_MODEL_DETAILS: Record<(typeof MANAGED_OPENROUTER_MODELS)[number], ManagedModel> = {
+export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedModel> = {
   "openai/gpt-6.2-astra": {
     name: "GPT-6.2 Astra",
     context: 1_050_000,
@@ -116,12 +124,28 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof MANAGED_OPENROUTER_MODELS)[nu
     // thinking replay. Missing metadata is not approval.
     requiresApproval: true,
   },
+  "anthropic/claude-sonnet-5.5": {
+    name: "Claude Sonnet 5.5",
+    context: 1_000_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    requiresApproval: true,
+  },
   "anthropic/claude-sonnet-5": {
     name: "Claude Sonnet 5",
     context: 1_000_000,
     output: 128_000,
     input: ["text", "image", "pdf"],
     temperature: false,
+  },
+  "anthropic/claude-haiku-5.5": {
+    name: "Claude Haiku 5.5",
+    context: 1_000_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    requiresApproval: true,
   },
   "anthropic/claude-haiku-4.5": {
     name: "Claude Haiku 4.5",

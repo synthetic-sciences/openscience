@@ -7,7 +7,7 @@ index 4b0502f71fcdf5f10cb1b4f227b42d123a5ba304..22609c74670712cbdb9e7092653bf3fd
      }>>;
      thinking: z.ZodOptional<z.ZodObject<{
 -        type: z.ZodUnion<readonly [z.ZodLiteral<"enabled">, z.ZodLiteral<"disabled">]>;
-+        type: z.ZodUnion<readonly [z.ZodLiteral<"enabled">, z.ZodLiteral<"disabled">, z.ZodLiteral<"adaptive">]>;
++        type: z.ZodUnion<readonly [z.ZodLiteral<"enabled">, z.ZodLiteral<"disabled">, z.ZodLiteral<"adaptive">, z.ZodLiteral<"between_tools">]>;
          budgetTokens: z.ZodOptional<z.ZodNumber>;
      }, z.core.$strip>>;
      disableParallelToolUse: z.ZodOptional<z.ZodBoolean>;
@@ -30,7 +30,7 @@ index 4b0502f71fcdf5f10cb1b4f227b42d123a5ba304..22609c74670712cbdb9e7092653bf3fd
      }>>;
      thinking: z.ZodOptional<z.ZodObject<{
 -        type: z.ZodUnion<readonly [z.ZodLiteral<"enabled">, z.ZodLiteral<"disabled">]>;
-+        type: z.ZodUnion<readonly [z.ZodLiteral<"enabled">, z.ZodLiteral<"disabled">, z.ZodLiteral<"adaptive">]>;
++        type: z.ZodUnion<readonly [z.ZodLiteral<"enabled">, z.ZodLiteral<"disabled">, z.ZodLiteral<"adaptive">, z.ZodLiteral<"between_tools">]>;
          budgetTokens: z.ZodOptional<z.ZodNumber>;
      }, z.core.$strip>>;
      disableParallelToolUse: z.ZodOptional<z.ZodBoolean>;
@@ -56,7 +56,7 @@ index e273a3cb0a7468481bc9b66baa1c434fbfdadd88..7891a1da825791393a98e6341545f3bd
 +    type: import_v43.z.union([
 +      import_v43.z.literal("enabled"),
 +      import_v43.z.literal("disabled"),
-+      import_v43.z.literal("adaptive")
++      import_v43.z.literal("adaptive"), import_v43.z.literal("between_tools")
 +    ]),
      budgetTokens: import_v43.z.number().optional()
    }).optional(),
@@ -78,7 +78,7 @@ index e273a3cb0a7468481bc9b66baa1c434fbfdadd88..7891a1da825791393a98e6341545f3bd
 -    const isThinking = ((_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type) === "enabled";
 +    const thinkingType = (_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type;
 +    const isThinking = thinkingType === "enabled";
-+    const isAdaptive = thinkingType === "adaptive";
++    const sendThinkingType = thinkingType === "adaptive" || (thinkingType === "between_tools" && this.modelId === "claude-sonnet-5-5") || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5");
      const thinkingBudget = (_d = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _d.budgetTokens;
      const maxTokens = maxOutputTokens != null ? maxOutputTokens : maxOutputTokensForModel;
      const baseArgs = {
@@ -88,8 +88,8 @@ index e273a3cb0a7468481bc9b66baa1c434fbfdadd88..7891a1da825791393a98e6341545f3bd
        // provider specific settings:
 -      ...isThinking && {
 -        thinking: { type: "enabled", budget_tokens: thinkingBudget }
-+      ...(isThinking || isAdaptive) && {
-+        thinking: isAdaptive ? { type: "adaptive" } : { type: "enabled", budget_tokens: thinkingBudget }
++      ...(isThinking || sendThinkingType) && {
++        thinking: sendThinkingType ? { type: thinkingType } : { type: "enabled", budget_tokens: thinkingBudget }
        },
        ...(anthropicOptions == null ? void 0 : anthropicOptions.effort) && {
          output_config: { effort: anthropicOptions.effort }
@@ -109,7 +109,7 @@ index dc4157434cbf3f4afbf70b83c5d40fe85d40b883..ecd1153bbaa2b45dc1430e680ceae2b3
     */
    thinking: z3.object({
 -    type: z3.union([z3.literal("enabled"), z3.literal("disabled")]),
-+    type: z3.union([z3.literal("enabled"), z3.literal("disabled"), z3.literal("adaptive")]),
++    type: z3.union([z3.literal("enabled"), z3.literal("disabled"), z3.literal("adaptive"), z3.literal("between_tools")]),
      budgetTokens: z3.number().optional()
    }).optional(),
    /**
@@ -130,7 +130,7 @@ index dc4157434cbf3f4afbf70b83c5d40fe85d40b883..ecd1153bbaa2b45dc1430e680ceae2b3
 -    const isThinking = ((_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type) === "enabled";
 +    const thinkingType = (_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type;
 +    const isThinking = thinkingType === "enabled";
-+    const isAdaptive = thinkingType === "adaptive";
++    const sendThinkingType = thinkingType === "adaptive" || (thinkingType === "between_tools" && this.modelId === "claude-sonnet-5-5") || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5");
      const thinkingBudget = (_d = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _d.budgetTokens;
      const maxTokens = maxOutputTokens != null ? maxOutputTokens : maxOutputTokensForModel;
      const baseArgs = {
@@ -140,8 +140,8 @@ index dc4157434cbf3f4afbf70b83c5d40fe85d40b883..ecd1153bbaa2b45dc1430e680ceae2b3
        // provider specific settings:
 -      ...isThinking && {
 -        thinking: { type: "enabled", budget_tokens: thinkingBudget }
-+      ...(isThinking || isAdaptive) && {
-+        thinking: isAdaptive ? { type: "adaptive" } : { type: "enabled", budget_tokens: thinkingBudget }
++      ...(isThinking || sendThinkingType) && {
++        thinking: sendThinkingType ? { type: thinkingType } : { type: "enabled", budget_tokens: thinkingBudget }
        },
        ...(anthropicOptions == null ? void 0 : anthropicOptions.effort) && {
          output_config: { effort: anthropicOptions.effort }
@@ -164,7 +164,7 @@ index c80b1e9d5c73f3256f4f645a614339db4b734cbb..ef207ecbceae73eb440f68ce994fdf53
 +    type: import_v43.z.union([
 +      import_v43.z.literal("enabled"),
 +      import_v43.z.literal("disabled"),
-+      import_v43.z.literal("adaptive")
++      import_v43.z.literal("adaptive"), import_v43.z.literal("between_tools")
 +    ]),
      budgetTokens: import_v43.z.number().optional()
    }).optional(),
@@ -186,7 +186,7 @@ index c80b1e9d5c73f3256f4f645a614339db4b734cbb..ef207ecbceae73eb440f68ce994fdf53
 -    const isThinking = ((_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type) === "enabled";
 +    const thinkingType = (_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type;
 +    const isThinking = thinkingType === "enabled";
-+    const isAdaptive = thinkingType === "adaptive";
++    const sendThinkingType = thinkingType === "adaptive" || (thinkingType === "between_tools" && this.modelId === "claude-sonnet-5-5") || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5");
      const thinkingBudget = (_d = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _d.budgetTokens;
      const maxTokens = maxOutputTokens != null ? maxOutputTokens : maxOutputTokensForModel;
      const baseArgs = {
@@ -196,8 +196,8 @@ index c80b1e9d5c73f3256f4f645a614339db4b734cbb..ef207ecbceae73eb440f68ce994fdf53
        // provider specific settings:
 -      ...isThinking && {
 -        thinking: { type: "enabled", budget_tokens: thinkingBudget }
-+      ...(isThinking || isAdaptive) && {
-+        thinking: isAdaptive ? { type: "adaptive" } : { type: "enabled", budget_tokens: thinkingBudget }
++      ...(isThinking || sendThinkingType) && {
++        thinking: sendThinkingType ? { type: thinkingType } : { type: "enabled", budget_tokens: thinkingBudget }
        },
        ...(anthropicOptions == null ? void 0 : anthropicOptions.effort) && {
          output_config: { effort: anthropicOptions.effort }
@@ -217,7 +217,7 @@ index cd1c18d50c2f1a1d8a3d8d73cac4f34149cb1626..ed3f2284bc7a656aed8b5bc41dc4ff52
     */
    thinking: z3.object({
 -    type: z3.union([z3.literal("enabled"), z3.literal("disabled")]),
-+    type: z3.union([z3.literal("enabled"), z3.literal("disabled"), z3.literal("adaptive")]),
++    type: z3.union([z3.literal("enabled"), z3.literal("disabled"), z3.literal("adaptive"), z3.literal("between_tools")]),
      budgetTokens: z3.number().optional()
    }).optional(),
    /**
@@ -238,7 +238,7 @@ index cd1c18d50c2f1a1d8a3d8d73cac4f34149cb1626..ed3f2284bc7a656aed8b5bc41dc4ff52
 -    const isThinking = ((_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type) === "enabled";
 +    const thinkingType = (_c = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _c.type;
 +    const isThinking = thinkingType === "enabled";
-+    const isAdaptive = thinkingType === "adaptive";
++    const sendThinkingType = thinkingType === "adaptive" || (thinkingType === "between_tools" && this.modelId === "claude-sonnet-5-5") || (thinkingType === "disabled" && this.modelId === "claude-haiku-5-5");
      const thinkingBudget = (_d = anthropicOptions == null ? void 0 : anthropicOptions.thinking) == null ? void 0 : _d.budgetTokens;
      const maxTokens = maxOutputTokens != null ? maxOutputTokens : maxOutputTokensForModel;
      const baseArgs = {
@@ -248,8 +248,8 @@ index cd1c18d50c2f1a1d8a3d8d73cac4f34149cb1626..ed3f2284bc7a656aed8b5bc41dc4ff52
        // provider specific settings:
 -      ...isThinking && {
 -        thinking: { type: "enabled", budget_tokens: thinkingBudget }
-+      ...(isThinking || isAdaptive) && {
-+        thinking: isAdaptive ? { type: "adaptive" } : { type: "enabled", budget_tokens: thinkingBudget }
++      ...(isThinking || sendThinkingType) && {
++        thinking: sendThinkingType ? { type: thinkingType } : { type: "enabled", budget_tokens: thinkingBudget }
        },
        ...(anthropicOptions == null ? void 0 : anthropicOptions.effort) && {
          output_config: { effort: anthropicOptions.effort }

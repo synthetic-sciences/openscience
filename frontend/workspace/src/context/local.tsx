@@ -5,9 +5,9 @@ import { useSDK } from "./sdk"
 import { useSync } from "./sync"
 import { useProviders } from "@/hooks/use-providers"
 import { useModels } from "@/context/models"
-import { foldedRouteMode, routableModelKey } from "@/context/model-catalog"
+import { foldedRouteMode, restoreModelChoice, routableModelKey } from "@/context/model-catalog"
 import { modelTierOptions, normalizedTier, promptTier, resolvedTier } from "@/context/model-tier"
-import { resolveModelAccessRoute, type ModelAccessRoute, type ModelRouteAccess } from "@/context/model-route-resolution"
+import { initialModelRoute } from "@/context/model-route-resolution"
 import { modelVariantDefault, modelVariantOptions, normalizedVariant, promptVariant } from "@/context/model-variant"
 import { modelContextOptions, modelDefaultContext } from "@/context/model-context"
 
@@ -35,19 +35,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     function resolveModel(model: ModelKey) {
       const routed = routableModelKey(model, isExactModelValid)
       if (isExactModelValid(routed)) return routed
-    }
-
-    function isModelValid(model: ModelKey) {
-      return !!resolveModel(model)
-    }
-
-    function getFirstValidModel(...modelFns: (() => ModelKey | undefined)[]) {
-      for (const modelFn of modelFns) {
-        const model = modelFn()
-        if (!model) continue
-        const resolved = resolveModel(model)
-        if (resolved) return resolved
-      }
     }
 
     const agent = (() => {
@@ -119,75 +106,18 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         model: {},
       })
 
-      const fallbackModel = createMemo<ModelKey | undefined>(() => {
-        // The composer's last explicit choice outranks every default: it is the
-        // user's most recent intent, and it must survive leaving the project.
-        const chosen = models.selected.get()
-        if (chosen) {
-          if (isExactModelValid(chosen)) return chosen
-          const routed = resolveModel(chosen)
-          if (routed) return routed
-        }
-
-        if (sync.data.config.model) {
-          const [providerID, ...parts] = sync.data.config.model.split("/")
-          const modelID = parts.join("/")
-          const configured = { providerID, modelID }
-          // Settings owns the exact default route. Never silently replace it
-          // with another provider route for the same logical model.
-          return isExactModelValid(configured) ? configured : undefined
-        }
-
-        // Earlier picks whose exact route is gone still beat the Sol default,
-        // which is only for installs that never chose.
-        for (const item of models.recent.list()) {
-          const resolved = resolveModel(item)
-          if (resolved) return resolved
-        }
-
-        // Resolve one connected Sol route without treating provider identities
-        // as interchangeable. The active access contract decides which route
-        // is eligible; Automatic still prefers the user's ChatGPT connection.
-        const connected = new Map(providers.connected().map((provider) => [provider.id, provider]))
-        // GPT-6 Sol on the public API or Ace; the ChatGPT catalog still tops
-        // out at GPT-5.6 Sol.
-        const candidates = [
-          { providerID: "openai", modelID: "gpt-6-sol" },
-          { providerID: "openai-codex", modelID: "gpt-5.6-sol" },
-          { providerID: "openrouter", modelID: "openai/gpt-6-sol" },
-        ].flatMap((route): ModelAccessRoute[] => {
-          const provider = connected.get(route.providerID)
-          if (!provider?.models[route.modelID]) return []
-          const access: ModelRouteAccess =
-            provider.id === "openai-codex"
-              ? "chatgpt"
-              : provider.source === "managed" || provider.id.startsWith("synsci")
-                ? "managed"
-                : "byok"
-          return [{ ...route, access }]
-        })
-        const initial = resolveModelAccessRoute({
-          routes: candidates,
-          billing: sync.data.config.billing?.llm,
-        })
-        if (initial) return initial
-
-        const defaults = providers.default()
-        for (const p of providers.connected()) {
-          const configured = defaults[p.id]
-          if (configured) {
-            const key = { providerID: p.id, modelID: configured }
-            if (isModelValid(key)) return key
+      const fallbackModel = createMemo<ModelKey | undefined>(() =>
+        restoreModelChoice([models.selected.get()], isExactModelValid, () => {
+          if (sync.data.config.model) {
+            const [providerID, ...parts] = sync.data.config.model.split("/")
+            const configured = { providerID, modelID: parts.join("/") }
+            return isExactModelValid(configured) ? configured : undefined
           }
-
-          const first = Object.values(p.models)[0]
-          if (!first) continue
-          const key = { providerID: p.id, modelID: first.id }
-          if (isModelValid(key)) return key
-        }
-
-        return undefined
-      })
+          return restoreModelChoice(models.recent.list(), isExactModelValid, () =>
+            initialModelRoute(providers.connected(), sync.data.config.billing?.llm, providers.default()),
+          )
+        }),
+      )
 
       const selected = createMemo(() => {
         const a = agent.current()
@@ -196,7 +126,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         // A composer selection is an exact provider contract, even if a
         // provider refresh temporarily makes that route unavailable.
         if (explicit) return isExactModelValid(explicit) ? explicit : undefined
-        return getFirstValidModel(() => a.model, fallbackModel)
+        return restoreModelChoice([a.model], isExactModelValid, fallbackModel)
       })
 
       const current = createMemo(() => {

@@ -58,13 +58,13 @@ export const ProviderRoutes = lazy(() =>
 
         const connected = await Provider.list({ refresh: c.req.valid("query").refresh === "true" })
         const providers = Object.assign(
-          mapValues(filteredProviders, (x) => Provider.fromModelsDevProvider(x)),
+          mapValues(filteredProviders, (x) => Provider.advertised(Provider.fromModelsDevProvider(x))),
           connected,
         )
         const redacted = Object.values(providers).map(Provider.redact)
         return c.json({
           all: redacted,
-          default: mapValues(providers, (item) => Provider.sort(Object.values(item.models))[0].id),
+          default: Provider.defaults(providers),
           connected: Object.keys(connected),
         })
       },
