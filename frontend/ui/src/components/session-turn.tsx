@@ -372,9 +372,9 @@ function AssistantTrace(props: {
               }
               if (kind === "note") {
                 const value = () => current() as Extract<TraceRow, { kind: "note" }>
-                if (untrack(value).details)
+                if (untrack(value).details || untrack(value).label !== undefined)
                   return (
-                    <TraceGroupRow kind="notice" label="Tool availability">
+                    <TraceGroupRow kind="notice" label={value().label ?? "Tool availability"}>
                       <div data-slot="trace-note-text">{value().text}</div>
                     </TraceGroupRow>
                   )

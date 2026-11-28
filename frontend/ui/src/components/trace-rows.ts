@@ -17,7 +17,9 @@ export type TraceRow =
   /** A message the harness wrote into the turn (a worker's result, a
    * deliverables check, a budget reminder), shown as one grey line so the
    * reader sees why the agent went on after it had answered. */
-  | { kind: "note"; entry: ResearchTraceEntry; text: string; details?: boolean }
+  /** `details`: tool availability, kept to the expanded trace. `label`: an
+   * expandable notice under that label (notebook changes), shown whole. */
+  | { kind: "note"; entry: ResearchTraceEntry; text: string; details?: boolean; label?: string }
   | { kind: "agent"; entry: ResearchTraceEntry }
   | { kind: "tool"; entry: ResearchTraceEntry }
   | { kind: "explored"; entries: ResearchTraceEntry[]; files: number; sources: number; commands: number }
@@ -108,6 +110,11 @@ export function buildTraceRows(entries: ResearchTraceEntry[]): TraceRow[] {
   entries.forEach((entry, index) => {
     const part = entry.part
     if (part.type === "text" && part.synthetic) {
+      const notebook = part.metadata?.["openscience.notebook"] as { label?: unknown } | undefined
+      if (typeof notebook?.label === "string") {
+        rows.push({ kind: "note", entry, text: part.text.trim(), label: notebook.label })
+        return
+      }
       const text = wakeLabel(part) ?? part.text.replace(/<\/?system-reminder[^>]*>/g, "").trim()
       if (text && !COMPACTION_CONTINUATION.test(text))
         rows.push({ kind: "note", entry, text, details: /^Tools (?:added|removed):/.test(text) })
