@@ -193,6 +193,13 @@ export interface Kernel {
   execute(code: string, opts?: ExecuteOptions): Promise<ExecuteResult>
   /** Interrupt the currently-running cell without killing the kernel, if supported. */
   interrupt?(): Promise<boolean>
+  /**
+   * Read-only summary of the user's variables (name → short type/shape
+   * descriptor, never values). Undefined when busy, past the time cap, or
+   * incomplete. Must not run user code, change the execution count, or add
+   * names to the user's namespace.
+   */
+  inspect?(opts?: { timeoutMs?: number }): Promise<Record<string, string> | undefined>
   /** Terminate the process and release resources. */
   shutdown(): Promise<void>
 }

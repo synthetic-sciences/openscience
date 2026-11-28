@@ -10,6 +10,7 @@ import { OpenScience } from "@/openscience"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Sandbox } from "@/sandbox/sandbox"
 import { KernelQueue } from "@/science/kernel/queue"
+import { inspectFrame } from "@/science/kernel/inspect"
 import { KernelProcessIdentity } from "@/science/kernel/process"
 import { KernelRuntime } from "@/science/kernel/registry"
 import { KernelEnvironmentName, normalizeKernelEnvironmentName } from "@/science/kernel/interpreter"
@@ -110,17 +111,87 @@ def _handle_sigint(_signum, _frame):
 
 signal.signal(signal.SIGINT, _handle_sigint)
 
+# Read-only variable summary for the host: names -> short type/shape strings.
+# Runs between executions without touching _exec_count or adding names to ns,
+# and never calls repr() of a user object (only type names, shape and len).
+import time as _time, types as _types, operator as _operator
+
+_SKIP_KINDS = (_types.ModuleType, _types.FunctionType, _types.BuiltinFunctionType, _types.MethodType, type)
+_SIZED = (str, bytes, bytearray, list, tuple, dict, set, frozenset, range)
+
+def _describe(v):
+    if isinstance(v, _SKIP_KINDS):
+        return None
+    if v is None:
+        return "None"
+    t = type(v)
+    name = t.__name__
+    if isinstance(v, (bool, int, float, complex)):
+        return name
+    if isinstance(v, _SIZED):
+        return name + " len " + format(len(v), ",")
+    # Class-level lookup first, so an instance __getattr__ is never consulted.
+    shape = v.shape if hasattr(t, "shape") else None
+    if isinstance(shape, tuple):
+        dims = [_operator.index(d) for d in shape]
+        if (t.__module__ or "").startswith("pandas"):
+            if len(dims) == 2:
+                return "%s %s\u00d7%s" % (name, format(dims[0], ","), format(dims[1], ","))
+            if len(dims) == 1:
+                return "%s len %s" % (name, format(dims[0], ","))
+        dtype = v.dtype if hasattr(t, "dtype") else None
+        if dtype is not None:
+            return "%s %s %s" % (name, tuple(dims), str(dtype))
+        if len(dims) == 2:
+            return "%s %s\u00d7%s" % (name, format(dims[0], ","), format(dims[1], ","))
+        return "%s %s" % (name, tuple(dims))
+    return name
+
+def _inspect():
+    began = _time.perf_counter()
+    found = {}
+    for key, value in list(ns.items()):
+        if not isinstance(key, str) or key.startswith("_"):
+            continue
+        if len(found) >= 500 or _time.perf_counter() - began > 0.15:
+            return {"vars": {}, "complete": False}
+        try:
+            described = _describe(value)
+        except BaseException:
+            try:
+                described = None if isinstance(value, _SKIP_KINDS) else type(value).__name__
+            except BaseException:
+                described = None
+        if described is not None:
+            found[key] = str(described)[:80]
+    return {"vars": found, "complete": True}
+
 _real_out.write("__OPENSCIENCE_KERNEL_READY__" + json.dumps({"version": "Python " + sys.version.split()[0]}) + "\\n")
 _real_out.flush()
 
 while True:
     lines = []
     got_end = False
+    inspecting = None
     for line in sys.stdin:
-        if line.rstrip("\\n") == "__OPENSCIENCE_CODE_END__":
+        marker = line.rstrip("\\n")
+        if marker == "__OPENSCIENCE_CODE_END__":
             got_end = True
             break
+        # An inspect request is a single line, "__OPENSCIENCE_INSPECT__ <id>",
+        # only ever sent between executions.
+        if not lines and marker.startswith("__OPENSCIENCE_INSPECT__ "):
+            inspecting = marker[len("__OPENSCIENCE_INSPECT__ "):][:64]
+            break
         lines.append(line)
+    if inspecting is not None:
+        try:
+            reply = json.dumps(dict(_inspect(), id=inspecting))
+        except BaseException:
+            reply = json.dumps({"vars": {}, "complete": False, "id": inspecting})
+        _real_out.write("__OPENSCIENCE_INSPECT_START__\\n" + reply + "\\n__OPENSCIENCE_INSPECT_END__\\n")
+        _real_out.flush()
+        continue
     if not got_end:
         break  # stdin closed (parent gone) -> exit cleanly
 
@@ -218,6 +289,8 @@ const READY = "__OPENSCIENCE_KERNEL_READY__"
 const EXECUTION_READY = "__OPENSCIENCE_EXECUTION_READY__\n"
 const START = "__OPENSCIENCE_RESULT_START__\n"
 const END = "\n__OPENSCIENCE_RESULT_END__"
+const INSPECT_START = "__OPENSCIENCE_INSPECT_START__\n"
+const INSPECT_END = "\n__OPENSCIENCE_INSPECT_END__"
 interface RawPayload {
   ok: boolean
   stdout: string
@@ -572,6 +645,34 @@ class PythonKernel implements Kernel {
     })
 
     return payloadToResult(payload)
+  }
+
+  /** Read-only variable summary; undefined when busy, slow or incomplete. Never
+   * advances the execution count or adds names to the user's namespace. */
+  async inspect(opts?: { timeoutMs?: number }): Promise<Record<string, string> | undefined> {
+    if (!this.ready || this.busy) return undefined
+    const proc = this.proc!
+    const body = await this.queue.run(() =>
+      inspectFrame({
+        proc,
+        request: "__OPENSCIENCE_INSPECT__",
+        start: INSPECT_START,
+        end: INSPECT_END,
+        timeoutMs: opts?.timeoutMs ?? 200,
+      }),
+    )
+    if (body === undefined) return undefined
+    try {
+      const reply = JSON.parse(body) as { vars?: Record<string, unknown>; complete?: boolean }
+      if (!reply.complete || !reply.vars || typeof reply.vars !== "object") return undefined
+      const vars: Record<string, string> = {}
+      for (const [name, descriptor] of Object.entries(reply.vars)) {
+        if (typeof descriptor === "string") vars[name] = descriptor
+      }
+      return vars
+    } catch {
+      return undefined
+    }
   }
 
   async interrupt() {

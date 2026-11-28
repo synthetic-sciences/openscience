@@ -10,6 +10,8 @@ import { OpenScience } from "@/openscience"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Sandbox } from "@/sandbox/sandbox"
 import { KernelQueue } from "@/science/kernel/queue"
+import { inspectFrame } from "@/science/kernel/inspect"
+import { rInspectReply } from "@/science/notebook/variables"
 import { KernelProcessIdentity } from "@/science/kernel/process"
 import { KernelRuntime } from "@/science/kernel/registry"
 import { KernelEnvironmentMutation } from "@/science/kernel/environment-mutation"
@@ -113,6 +115,40 @@ run_code <- function(code) {
   flush(stdout())
 }
 
+# Read-only variable summary for the host. Dot-named so ls() never lists it;
+# its working names live in the function's own frame, so it creates no
+# globals. Reports class, dim() and length() only, never values.
+.openscience_inspect <- function(id) {
+  driver <- c("run_code", "con", "lines", "got_end", "l", "code")
+  began <- proc.time()[["elapsed"]]
+  found <- character(0)
+  complete <- TRUE
+  for (n in ls(globalenv())) {
+    if (n %in% driver || !grepl("^[A-Za-z.][A-Za-z0-9._]*$", n)) next
+    if (length(found) >= 500L || proc.time()[["elapsed"]] - began > 0.15) {
+      complete <- FALSE
+      break
+    }
+    line <- tryCatch({
+      if (bindingIsActive(n, globalenv())) NULL else {
+        x <- get(n, envir = globalenv(), inherits = FALSE)
+        if (is.function(x)) NULL else {
+          len <- tryCatch(length(x), error = function(e) NA)
+          paste("VAR", n, class(x)[1L],
+            paste(format(dim(x), scientific = FALSE, trim = TRUE), collapse = ","),
+            if (is.na(len)) "" else format(len, scientific = FALSE, trim = TRUE),
+            sep = "\\t")
+        }
+      }
+    }, error = function(e) NULL)
+    if (!is.null(line)) found <- c(found, line)
+  }
+  cat("__OPENSCIENCE_R_INSPECT_START__\\nID\\t", id, "\\nCOMPLETE\\t", if (complete) "1" else "0", "\\n", sep = "")
+  if (length(found)) cat(found, sep = "\\n")
+  cat("\\n__OPENSCIENCE_R_INSPECT_END__\\n")
+  flush(stdout())
+}
+
 con <- file("stdin")
 open(con, blocking = TRUE)
 cat("__OPENSCIENCE_KERNEL_READY__", R.version.string, "\\n", sep = "")
@@ -121,11 +157,24 @@ flush(stdout())
 repeat {
   lines <- character(0)
   got_end <- FALSE
+  .openscience_request <- NULL
   repeat {
     l <- readLines(con, n = 1L)
     if (length(l) == 0L) break
     if (identical(l, "__OPENSCIENCE_CODE_END__")) { got_end <- TRUE; break }
+    # A single-line inspect request, only ever sent between executions.
+    if (length(lines) == 0L && startsWith(l, "__OPENSCIENCE_INSPECT__ ")) {
+      .openscience_request <- substring(l, 25L, 88L)
+      break
+    }
     lines <- c(lines, l)
+  }
+  if (!is.null(.openscience_request)) {
+    tryCatch(.openscience_inspect(.openscience_request), error = function(e) {
+      cat("__OPENSCIENCE_R_INSPECT_START__\\nID\\t", .openscience_request, "\\nCOMPLETE\\t0\\n\\n__OPENSCIENCE_R_INSPECT_END__\\n", sep = "")
+      flush(stdout())
+    })
+    next
   }
   if (!isTRUE(got_end)) break
   code <- paste(lines, collapse = "\\n")
@@ -139,6 +188,8 @@ repeat {
 const READY = "__OPENSCIENCE_KERNEL_READY__"
 const START = "__OPENSCIENCE_R_RESULT_START__\n"
 const END = "\n__OPENSCIENCE_R_END__"
+const INSPECT_START = "__OPENSCIENCE_R_INSPECT_START__\n"
+const INSPECT_END = "\n__OPENSCIENCE_R_INSPECT_END__"
 async function findRscript(override?: string): Promise<{ binary: string; version?: string } | null> {
   const candidates = override ? [override] : ["Rscript"]
   for (const bin of candidates) {
@@ -457,6 +508,22 @@ class RKernel implements Kernel {
     })
 
     return frameToResult(raw)
+  }
+
+  /** Read-only variable summary; undefined when busy, slow or incomplete. */
+  async inspect(opts?: { timeoutMs?: number }): Promise<Record<string, string> | undefined> {
+    if (!this.ready || this.busy) return undefined
+    const proc = this.proc!
+    const body = await this.queue.run(() =>
+      inspectFrame({
+        proc,
+        request: "__OPENSCIENCE_INSPECT__",
+        start: INSPECT_START,
+        end: INSPECT_END,
+        timeoutMs: opts?.timeoutMs ?? 200,
+      }),
+    )
+    return body === undefined ? undefined : rInspectReply(body)
   }
 
   async interrupt() {

@@ -1,6 +1,7 @@
 import { Instance } from "@/project/instance"
 import { codeHash } from "../notebook/cells"
 import { summarizeRun } from "../notebook/summary"
+import { diffVariables, type VariableChange, type Variables } from "../notebook/variables"
 import { Provenance } from "@/science/provenance/store"
 import { ProvenanceEnvelope } from "@/science/provenance/envelope"
 import { ExecutionAuthority } from "@/project/execution"
@@ -711,6 +712,23 @@ async function provenance(
   )
 }
 
+/** Variable inspection is capped at this long and skipped while the kernel is busy. */
+const INSPECT_TIMEOUT_MS = 200
+/** Last variable snapshot per kernel incarnation (one Kernel object per
+ * process). Absent means unknown: a run that was not inspected may have
+ * changed variables, so it clears the snapshot rather than leave it stale. */
+const variableSnapshots = new WeakMap<Kernel, Variables>()
+/** Incarnations that have started at least one run (an untouched one has no user variables). */
+const kernelsWithRuns = new WeakSet<Kernel>()
+
+const inspectKernel = async (kernel: Kernel | undefined) => {
+  if (!kernel?.ready || kernel.busy || !kernel.inspect) return undefined
+  return kernel.inspect({ timeoutMs: INSPECT_TIMEOUT_MS }).catch((error) => {
+    log.warn("variable inspection failed", { error: error instanceof Error ? error.message : String(error) })
+    return undefined
+  })
+}
+
 const summaryFields = (result: ExecuteResult) => {
   const { line, errorLines } = summarizeRun(result)
   return { summaryLine: line, ...(errorLines.length ? { errorLines } : {}) }
@@ -1017,6 +1035,7 @@ export namespace KernelRuntime {
       fileStart?: Promise<ExecutionFiles.Snapshot>
       sequence?: number
       journal?: Awaited<ReturnType<typeof ExecutionHistory.submit>>
+      baseline?: Variables
     } = {}
     // Persist the exact submitted code before interpreter startup or queue
     // entry, so a backend crash cannot leave only a skipped ordinal.
@@ -1035,6 +1054,17 @@ export namespace KernelRuntime {
       codeHash: codeHash(code),
     })
     running.sequence = running.journal.sequence
+    // Variables are inspected for the person's runs only. Without a current
+    // snapshot (another actor ran since), take one before this run joins the
+    // queue, so its changes are not mixed with someone else's.
+    const person = options?.origin?.actor === "person" && !identity.name.startsWith("notebook:")
+    if (person) {
+      const current = records().entries.get(key(identity))?.kernel
+      if (current && kernelsWithRuns.has(current) && !variableSnapshots.has(current)) {
+        const vars = await inspectKernel(current)
+        if (vars) variableSnapshots.set(current, vars)
+      }
+    }
     let value: Entry
     try {
       value = await entry(identity, start, (current, kernel) => {
@@ -1048,6 +1078,13 @@ export namespace KernelRuntime {
         running.promise = kernel.execute(code, {
           ...options,
           onStart: async () => {
+            // At the head of the queue, before any await: runs start in order,
+            // so a run by anyone else invalidates the snapshot before the next
+            // person run reads it as its baseline.
+            if (person) {
+              running.baseline = variableSnapshots.get(kernel) ?? (kernelsWithRuns.has(kernel) ? undefined : {})
+            } else variableSnapshots.delete(kernel)
+            kernelsWithRuns.add(kernel)
             running.startedAt = Date.now()
             current.lastActivityAt = running.startedAt
             await ExecutionHistory.start(running.journal!, {
@@ -1100,9 +1137,23 @@ export namespace KernelRuntime {
       })
       throw new Error("Kernel startup completed without a queued execution")
     }
+    // Inspect straight after the run, before the awaits below give a queued
+    // cell the chance to start; a busy kernel is skipped, never waited on.
+    const variablesAfter = async (result: ExecuteResult): Promise<VariableChange[] | undefined> => {
+      if (!person) return undefined
+      const after = await inspectKernel(kernel)
+      if (!after) {
+        variableSnapshots.delete(kernel)
+        return undefined
+      }
+      variableSnapshots.set(kernel, after)
+      if (!running.baseline || result.outputs.length > 0) return undefined
+      return diffVariables(running.baseline, after)
+    }
     return execution.then(
-      (result) =>
-        withLease(value, async () => {
+      async (result) => {
+        const variables = await variablesAfter(result)
+        return withLease(value, async () => {
           // The count belongs to this cell, so capture it before the awaits below.
           // `value.executionCount` is the kernel's running total and every cell
           // queued behind this one advances it — reading it back after the persist
@@ -1148,6 +1199,7 @@ export namespace KernelRuntime {
             resources,
             files,
             ...summaryFields(complete),
+            ...(variables?.length ? { variables } : {}),
           })
           const node = await saveOptionalProvenance(() =>
             provenance(
@@ -1172,9 +1224,11 @@ export namespace KernelRuntime {
             ...(filePaths.length ? { files: filePaths } : {}),
             ...(node ? { provenanceID: node.id } : {}),
           }
-        }),
+        })
+      },
       (error) =>
         withLease(value, async () => {
+          variableSnapshots.delete(kernel)
           const completedAt = Date.now()
           const startedAt = running.startedAt ?? completedAt
           value.lastActivityAt = completedAt
@@ -1230,6 +1284,21 @@ export namespace KernelRuntime {
           throw new KernelExecutionError(error, node?.id)
         }),
     )
+  }
+
+  /**
+   * Read-only summary of the kernel's variables (name → type/shape
+   * descriptor). Undefined when the kernel is not running, busy, past the
+   * time cap, or its language has no inspector. Runs no user code.
+   */
+  export async function inspect(
+    identity: KernelIdentity,
+    options?: { timeoutMs?: number },
+  ): Promise<Record<string, string> | undefined> {
+    const value = records().entries.get(key(identity))
+    const kernel = value?.kernel
+    if (!kernel?.ready || kernel.busy || !kernel.inspect || value?.expiring) return undefined
+    return kernel.inspect({ timeoutMs: options?.timeoutMs ?? INSPECT_TIMEOUT_MS }).catch(() => undefined)
   }
 
   export function active(identity: KernelIdentity) {
