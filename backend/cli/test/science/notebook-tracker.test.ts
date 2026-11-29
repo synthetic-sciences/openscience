@@ -291,6 +291,51 @@ test("with no baseline, edits are judged against what the session last saw", asy
   })
 })
 
+test("the first save after the agent read a notebook shows the lines changed since that read", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      const read = nb("data = [1]\nthreshold = 3", "b = 2")
+      await fs.writeFile(file, read)
+      // The agent read the whole notebook: what it saw is the baseline for the next save.
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, read))
+      await NotebookTracker.remember(file, read)
+      await fs.writeFile(file, nb("data = [1]\nthreshold = 4", "b = 2"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found).toHaveLength(1)
+      expect(found[0]).toMatchObject({
+        kind: "edit",
+        cellKey: "id:c0",
+        changedLines: ["- threshold = 3", "+ threshold = 4"],
+      })
+    },
+  })
+})
+
+test("a read never replaces a baseline the tracker already has", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      await fs.writeFile(file, nb("a = 1"))
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, nb("a = 1")))
+      await NotebookTracker.handle({ file, actor: "agent", sessionID: session.id })
+      // A stale read (older text) must not move the baseline backwards.
+      await NotebookTracker.remember(file, nb("a = 0"))
+      await fs.writeFile(file, nb("a = 2"))
+      await NotebookTracker.handle({ file, actor: "person", sessionID: session.id })
+      const found = await events(session.id)
+      expect(found[0]?.changedLines).toEqual(["- a = 1", "+ a = 2"])
+    },
+  })
+})
+
 test("with no baseline, an edit of a run cell shows the lines changed since that run", async () => {
   await using tmp = await tmpdir({ git: true })
   await Instance.provide({

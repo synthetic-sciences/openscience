@@ -1,5 +1,6 @@
 import z from "zod"
 import { NotebookSeen } from "@/science/notebook/seen"
+import { NotebookTracker } from "@/science/notebook/tracker"
 import * as fs from "fs"
 import * as path from "path"
 import { Tool } from "./tool"
@@ -337,6 +338,8 @@ export const ReadTool = Tool.define("read", {
     // anything less leaves the cells unseen. Hash what was returned, not a re-read.
     const whole = offset === 0 && !hasMoreLines && !window.truncatedByBytes && !window.clipped
     await NotebookSeen.observe(ctx.sessionID, filepath, whole ? raw.join("\n") : null).catch(() => {})
+    // What the agent read is the baseline for the first save after a server start.
+    if (whole) await NotebookTracker.remember(filepath, raw.join("\n")).catch(() => {})
 
     if (instructions.length > 0) {
       output += `\n\n<system-reminder>\n${instructions.map((i) => i.content).join("\n\n")}\n</system-reminder>`

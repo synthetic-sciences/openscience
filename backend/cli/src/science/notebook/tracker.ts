@@ -169,6 +169,24 @@ export namespace NotebookTracker {
     if (current.queues.get(key) === next) current.queues.delete(key)
   }
 
+  /**
+   * The agent read the whole notebook: keep that text as the baseline when the
+   * tracker has none yet (the first save since the server started), so that save
+   * is diffed against what the agent saw. Never replaces an existing baseline.
+   */
+  export async function remember(file: string, text: string) {
+    if (!NotebookSaves.tracked(file)) return
+    const current = await state()
+    const key = await NotebookSaves.normalize(file)
+    const previous = current.queues.get(key) ?? Promise.resolve()
+    const next = previous.then(() => {
+      if (!current.versions.has(key)) current.versions.set(key, { cells: parseCodeCells(file, text), at: Date.now() })
+    })
+    current.queues.set(key, next)
+    await next
+    if (current.queues.get(key) === next) current.queues.delete(key)
+  }
+
   async function apply(versions: Map<string, Version>, key: string, saved: Saved) {
     const text = await fs.readFile(saved.file, "utf8").catch(() => undefined)
     if (text === undefined) return
