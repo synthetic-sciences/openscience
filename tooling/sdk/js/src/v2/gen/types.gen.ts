@@ -1001,6 +1001,7 @@ export type EventNotebookSaved = {
     file: string
     actor: "person" | "agent" | "outside"
     sessionID?: string
+    commands?: Array<string>
   }
 }
 
