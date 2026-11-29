@@ -139,7 +139,7 @@ run_code <- function(code) {
           len <- if (sized) tryCatch(length(x), error = function(e) NA) else NA
           dims <- if (sized) dim(x) else NULL
           paste("VAR", n, class(x)[1L],
-            paste(format(dims, scientific = FALSE, trim = TRUE), collapse = ","),
+            if (is.null(dims)) "" else paste(format(dims, scientific = FALSE, trim = TRUE), collapse = ","),
             if (is.na(len)) "" else format(len, scientific = FALSE, trim = TRUE),
             sep = "\\t")
         }
