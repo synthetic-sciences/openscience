@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, setSystemTime, test } from "bun:test"
 import { tmpdir } from "../fixture/fixture"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -31,9 +31,13 @@ test("scoped invitations select visible excerpts, attribute comments, enforce re
       const visible = await part("Mean flow was 4 liters per minute.")
       await part("Independent private project note.")
       const hidden = await part("Internal summary", { synthetic: true })
+      const restricted = await part("Private /Users/example/research/raw.csv")
       const input = { title: "Flow review", version: 0, parts: [visible] }
       await expect(SessionReview.update(project, session.id, { ...input, parts: [hidden] })).rejects.toThrow(
         "visible conversation text",
+      )
+      await expect(SessionReview.update(project, session.id, { ...input, parts: [restricted] })).rejects.toThrow(
+        "private paths",
       )
       const room = await SessionReview.update(project, session.id, input)
       expect(room.excerpts).toEqual([{ speaker: "user", text: "Mean flow was 4 liters per minute." }])
@@ -85,6 +89,13 @@ test("scoped invitations select visible excerpts, attribute comments, enforce re
       expect(SessionReview.revoke(project, session.id, editor.id)).toBe(true)
       expect((await Server.App().request(editor.url)).status).toBe(404)
       expect((await Server.App().request(viewer.url)).status).toBe(200)
+      try {
+        setSystemTime(new Date(viewer.expires + 100))
+        expect((await Server.App().request(viewer.url)).status).toBe(404)
+        expect((await post(viewer.url, crypto.randomUUID())).status).toBe(404)
+      } finally {
+        setSystemTime()
+      }
       await Session.remove(session.id)
       expect((await Server.App().request(viewer.url)).status).toBe(404)
     },
