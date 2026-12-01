@@ -10,6 +10,8 @@ export interface FileToolbarProps {
   description: FileDescription
   source: boolean
   sourceLabel?: string
+  paper?: boolean
+  onPaper?: () => void
   dirty: boolean
   saving: boolean
   saveDisabled?: boolean
@@ -95,9 +97,9 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
                     type="button"
                     role="tab"
                     aria-label={label()}
-                    aria-selected={control.active === true}
+                    aria-selected={!props.paper && control.active === true}
                     class="atlas-file-mode"
-                    classList={{ "is-active": control.active === true }}
+                    classList={{ "is-active": !props.paper && control.active === true }}
                     disabled={props.disabled}
                     onClick={() => action(control.id)}
                   >
@@ -106,6 +108,19 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
                 )
               }}
             </For>
+            <Show when={props.paper !== undefined}>
+              <button
+                type="button"
+                role="tab"
+                class="atlas-file-mode"
+                aria-selected={props.paper === true}
+                classList={{ "is-active": props.paper === true }}
+                disabled={props.disabled}
+                onClick={props.onPaper}
+              >
+                Paper
+              </button>
+            </Show>
           </div>
         </Show>
 

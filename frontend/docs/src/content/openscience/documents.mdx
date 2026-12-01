@@ -17,6 +17,14 @@ section location and distinguish the authors' result from your inference.
 
 Model input support and available extraction tools affect how the document is read. If the text cannot be extracted, ask for the specific pages or a readable conversion instead of accepting a summary based only on its title or abstract.
 
+## Edit and build a LaTeX paper
+
+Open the root `.tex` or `.latex` document in **Files**, choose **Paper**, then select **Build PDF**. The source and PDF appear together. Save source edits before selecting **Rebuild PDF**. The compiler resolves local chapters, figures and BibTeX references relative to the root document. Each successful build creates a PDF in the authorized project's or connected folder's `exports/` directory.
+
+If the build fails, the previous PDF stays visible and is marked out of date. Select the filename and line in a diagnostic to inspect the source. **Open in Files** lets you edit an included chapter. Choose **Preview** or **Edit** to leave paper mode.
+
+The server needs latexmk and pdfLaTeX from a local TeX distribution. The project must be trusted and the server must support process isolation through macOS Seatbelt or Linux bubblewrap. Builds run offline with shell escape disabled.
+
 ## Compare multiple papers
 
 Define the comparison before searching or reading:
