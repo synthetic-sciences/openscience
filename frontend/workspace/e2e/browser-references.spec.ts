@@ -10,7 +10,7 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   await context.route(article, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><title>Public reference fixture</title><main><h1>Reference study</h1><p>${excerpt}</p></main>`,
+      body: `<!doctype html><title>Public reference fixture</title><main><h1>Reference study</h1><p>${excerpt}</p><button onclick="this.textContent='Signed in to fixture'">Sign in to fixture</button></main>`,
     }),
   )
   await openSession()
@@ -26,8 +26,10 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   const reader = await popup
   await expect(reader.getByRole("heading", { name: "Reference study" })).toBeVisible()
   const passage = await reader.locator("p").innerText()
-  await reader.close()
   await view.getByRole("button", { name: "Pause for sign-in" }).click()
+  await reader.getByRole("button", { name: "Sign in to fixture" }).click()
+  await expect(reader.getByRole("button", { name: "Signed in to fixture" })).toBeVisible()
+  await reader.close()
   await expect(view.getByLabel("Selected passage")).toHaveCount(0)
   await page.reload()
   if (!(await view.isVisible())) await open.click()
@@ -44,4 +46,10 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   await saved.getByRole("button", { name: "Remove excerpt" }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Remove excerpt" }).click()
   await expect(saved.getByText("No excerpts saved in this conversation.")).toBeVisible()
+  await view.getByLabel("Public article URL").fill(article)
+  await view.getByRole("button", { name: "Start reference review" }).click()
+  await view.getByLabel("Selected passage").fill("An unsubmitted reading note")
+  await view.getByRole("button", { name: "Discard review" }).click()
+  await expect(view.getByLabel("Public article URL")).toBeVisible()
+  await expect(view).not.toContainText("An unsubmitted reading note")
 })
