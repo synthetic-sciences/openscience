@@ -17,7 +17,7 @@ const Setup = z
 export const ConnectorCatalogEntry = z
   .object({
     schema_version: z.literal(1),
-    id: z.enum(["github", "benchling", "box", "dropbox", "s3", "givemeanode", "parallel-search"]),
+    id: z.enum(["github", "benchling", "box", "dropbox", "s3", "givemeanode", "parallel-search", "keenable-search"]),
     name: z.string(),
     provider: z.string(),
     recommended: z.boolean().default(false),
@@ -223,6 +223,30 @@ const entries = ConnectorCatalogEntry.array().parse([
       type: "remote",
       name: "parallel-search",
       url: "https://search.parallel.ai/mcp",
+      oauth: "off",
+      one_click_disabled: true,
+    },
+  },
+
+  {
+    schema_version: 1,
+    id: "keenable-search",
+    name: "Keenable Search",
+    provider: "Keenable",
+    status: "official_setup",
+    summary: "Search the public web and retrieve page text with an anonymous Keenable connection.",
+    source_url: "https://github.com/keenableai/keenable-mcp",
+    reviewed_at: "2026-12-02",
+    read_operations: ["Search the public web", "Fetch public page content", "Inspect anonymous usage when available"],
+    upstream_write_operations: [],
+    writes_enabled_by_catalog: false,
+    safety:
+      "Saving this preset keeps it disabled. When enabled, Keenable receives the search queries and page URLs you approve.",
+    requirements: ["Internet access", "Anonymous service rate limits apply"],
+    setup: {
+      type: "remote",
+      name: "keenable-search",
+      url: "https://api.keenable.ai/mcp-public",
       oauth: "off",
       one_click_disabled: true,
     },

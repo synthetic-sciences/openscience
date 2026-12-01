@@ -13,6 +13,7 @@ export namespace ResearchSearch {
     warnings: z.array(z.string()).optional(),
     wallet_charge_microusd: z.number().int().nonnegative().optional(),
     provider_usage_pending: z.boolean().optional(),
+    provider_credits_used: z.number().nonnegative().nullish(),
     search_details: z
       .object({
         source: z.enum(["web", "research", "news", "developer"]),

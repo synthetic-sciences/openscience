@@ -478,7 +478,7 @@ export async function resolveCredentialFields(
   const fields = await validDecryptedFields(id, entry)
   if (options.required?.some((name) => !fields[name]?.trim())) {
     throw new Error(
-      `Your saved ${spec.label} credential could not be read. Reconnect it in Customize → Connectors; no other funding source was used.`,
+      `Your saved ${spec.label} credential could not be read. Reconnect it in Customize → Credentials; no other funding source was used.`,
     )
   }
   if (!Object.keys(fields).length) return
