@@ -122,6 +122,8 @@ test("date presets request both sources and invalid ranges cannot export", async
   period.dispatchEvent(new Event("change", { bubbles: true }))
   await ready(() => state.requests.filter((url) => url.searchParams.get("start") === usageRange(7).start).length === 2)
   await ready(() => !button("Refresh").disabled)
+  period.value = "custom"
+  period.dispatchEvent(new Event("change", { bubbles: true }))
   const end = host.querySelector<HTMLInputElement>('[aria-label="To date"]')!
   end.value = "2020-01-01"
   end.dispatchEvent(new Event("input", { bubbles: true }))
@@ -207,4 +209,18 @@ test("provider reports, estimates, imported charges and credits remain separate 
   expect(summary).not.toContain("$0.20")
   expect(host.querySelector("tbody")!.textContent).toContain("Provider reported: $0.00")
   expect(host.querySelector('[aria-label="Cost category"]')).not.toBeNull()
+})
+
+test("shows the managed receipt first and lets a keyboard user inspect daily spending", async () => {
+  const { host } = await mount()
+  expect(host.querySelector(".usage-headline")?.textContent).toContain("Wallet charge$2.00")
+  expect(host.querySelector(".usage-chart h3")?.textContent).toBe("Daily spend")
+  const days = [...host.querySelectorAll<HTMLButtonElement>(".usage-bars button")]
+  expect(days.filter((item) => item.tabIndex === 0)).toHaveLength(1)
+  days.at(-1)!.focus()
+  days.at(-1)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))
+  expect(document.activeElement).toBe(days[0])
+  days[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))
+  expect(document.activeElement).toBe(days[1])
+  expect(days[1]!.getAttribute("aria-pressed")).toBe("true")
 })

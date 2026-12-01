@@ -12,6 +12,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
+- Usage opens on settled Wallet spending, with keyboard-accessible daily amounts and separate personal-key cost categories.
 - Trashing an artifact that is already in the trash no longer restarts its 30-day deletion countdown.
 - Apply the same install-time security review to a skill's reference files as to its scripts and instructions, so unsafe commands or injected instructions hidden in a `references/` file are no longer installed unnoticed.
 - `openscience stats --models` now renders its table with plain text only: redirected output no longer contains a terminal cursor-control character, and a zero limit no longer leaves an empty table behind.

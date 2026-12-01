@@ -24,7 +24,7 @@
 }
 .settings-usage .usage-controls {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .settings-usage .usage-controls label {
@@ -35,9 +35,7 @@
   color: var(--color-text-muted);
   min-width: 0;
 }
-.settings-usage .usage-controls label:last-child {
-  grid-column: 1 / -1;
-}
+
 .settings-usage :where(select, input) {
   min-width: 0;
   width: 100%;
@@ -118,7 +116,7 @@
   background: var(--settings-accent);
   opacity: 0.65;
   border-radius: 2px 2px 0 0;
-  min-height: 1px;
+  min-height: 0;
 }
 .settings-usage .usage-bars button:is(:hover, :focus, [aria-pressed="true"]) span {
   opacity: 1;
@@ -242,4 +240,41 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.settings-usage .usage-headline {
+  grid-column: 1 / -1;
+}
+.settings-usage .usage-headline dd {
+  font-size: clamp(30px, 5vw, 42px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.settings-usage .usage-totals {
+  margin: 0;
+  padding-top: 4px;
+  border-top: none;
+}
+.settings-usage .usage-chart header {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.settings-usage .usage-chart h3 {
+  flex: 1 1 9rem;
+}
+.settings-usage .usage-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+.settings-usage .usage-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+.settings-usage .usage-empty button {
+  display: block;
+  margin: 12px auto 0;
 }
