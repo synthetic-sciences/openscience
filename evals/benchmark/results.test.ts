@@ -112,3 +112,24 @@ test("a captured report includes all graded attempts and omits private trace fie
   expect(capture(report, plan).attempts[0]).toMatchObject({ costSource: "unknown", costUsd: null, tokens: null })
   expect(() => capture(report, { ...plan, grades: [] })).toThrow("every recorded run")
 })
+
+test("paired skill and model reports expose swaps and hold incomplete attempts apart", () => {
+  const base = structuredClone(data)
+  const next = structuredClone(data)
+  base.attempts[0].outcome = "failed"
+  base.attempts.push({ ...base.attempts[0], attempt: 2 })
+  next.attempts[1].outcome = "cancelled"
+  next.attempts[2].outcome = "failed"
+  next.attempts.push({ ...next.attempts[2], attempt: 2 })
+  expect(compare(base, next).changes).toEqual({
+    gained: ["papers"],
+    lost: ["data"],
+    incomplete: ["claims"],
+    unchanged: ["code", "long"],
+  })
+  next.configuration.model = "new-model"
+  expect(() => compare(base, next)).toThrow("Different protocols")
+  expect(compare(base, next, "model").changes.lost).toEqual(["data"])
+  next.configuration.revision = "new-build"
+  expect(() => compare(base, next, "model")).toThrow("Different protocols")
+})
