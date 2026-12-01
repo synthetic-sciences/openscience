@@ -19,6 +19,8 @@ import { TerminalProvider } from "@/context/terminal"
 import { FileProvider } from "@/context/file"
 import { PromptProvider } from "@/context/prompt"
 
+import { readTableView } from "@synsci/util/table-view"
+import { TableViewDialog } from "@/data/TableViewDialog"
 import { DataProvider } from "@synsci/ui/context"
 import { SubagentAllowance } from "@/components/session/subagent-allowance"
 import { useDialog } from "@synsci/ui/context/dialog"
@@ -332,6 +334,12 @@ export default function Layout(props: ParentProps) {
                     onQuestionReject={rejectQuestion}
                     onNavigateToSession={navigateToSession}
                     onOpenFile={openFile}
+                    onOpenAttachment={(file) => {
+                      const view = readTableView(file)
+                      if (!view) return false
+                      dialog.show(() => <TableViewDialog view={view} session={() => params.id} sdk={sdk} />)
+                      return true
+                    }}
                     onOpenArtifact={openArtifact}
                     onLoadComputeJob={receipts.job}
                     onResolveFileReceipts={receipts.files}

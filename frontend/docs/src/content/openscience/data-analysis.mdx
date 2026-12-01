@@ -47,6 +47,12 @@ Read the generated code and inspect intermediate tables. A successful command me
 
 For biological analyses, state the organism, reference assembly, accession versions, and expected identifier types. For molecular data, include structure conventions and units.
 
+## Continue from a table preview
+
+Open a saved CSV, TSV, JSON array, or JSON Lines table in a task. Filter or sort the rows, optionally select a distribution, then choose **Attach view to task** and send your question. The attachment records the file revision, filter, sort direction, distribution column, and how many rows the preview included. Filtering searches for a case-insensitive substring in any column of the first 5,000 rows.
+
+Open the attachment from the composer or the sent message to restore the view. The workspace checks the task’s current file access and displays a revision mismatch if the file changed. The attachment contains the view settings and counts rather than a second copy of the dataset.
+
 ## Save reproducible outputs
 
 Keep the original data, analysis code, figures, and methods together. Ask for a command that reruns the analysis from those inputs.
