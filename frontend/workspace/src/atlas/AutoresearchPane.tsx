@@ -3,6 +3,8 @@ import { createEffect, createMemo, createResource, createSignal, For, onCleanup,
 import type { ExperimentRun, ExperimentSeries, LocalGpu, Study, StudyOverview } from "@synsci/sdk/v2/client"
 import { Button } from "@synsci/ui/button"
 import { TextField } from "@synsci/ui/text-field"
+import { downloadBlob } from "@/artifacts/bytes"
+import { showToast } from "@synsci/ui/toast"
 import { useSDK } from "@/context/sdk"
 import { uiStore } from "@/atlas/store/ui"
 import { IconActivity } from "@/atlas/shared/Icon"
@@ -348,13 +350,36 @@ export function AutoresearchPane(): JSX.Element {
             <Show when={run().killReason}>
               <p class="ar-run__reason">{run().killReason}</p>
             </Show>
+            <button
+              type="button"
+              onClick={async () => {
+                const id = run().id
+                try {
+                  const result = await sdk.request(`/experiments/runs/${encodeURIComponent(id)}/manifest`)
+                  if (!result.ok)
+                    throw new Error(
+                      result.status === 404
+                        ? "This run predates replay capture or was recorded externally."
+                        : `Request failed (${result.status}).`,
+                    )
+                  downloadBlob(`${id}.study-replay.json`, await result.blob())
+                } catch (error) {
+                  showToast({
+                    title: "Manifest unavailable",
+                    description: error instanceof Error ? error.message : String(error),
+                  })
+                }
+              }}
+            >
+              Export replay manifest
+            </button>
             <Show when={run().provenance} fallback={<p>Execution provenance was not captured for this run.</p>}>
               {(provenance) => (
                 <details>
                   <summary>Recorded execution provenance</summary>
                   <p>
-                    Compute-job evidence retained with this run. Unavailable fields are explicit; this is not a complete
-                    replay bundle.
+                    The compute job recorded these observations during execution. Export the replay manifest to check
+                    its inputs.
                   </p>
                   <pre style={{ "white-space": "pre-wrap", "overflow-wrap": "anywhere" }}>
                     {JSON.stringify(provenance(), null, 2)}

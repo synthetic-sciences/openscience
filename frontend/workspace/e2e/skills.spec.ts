@@ -69,6 +69,18 @@ test("skills can be authored from scratch", async ({ page, gotoSession }) => {
   await dialog.getByLabel("Name").fill(name)
   await dialog.getByLabel("Description").fill(description)
   await dialog.getByLabel("Instructions (Markdown)").fill(body)
+  for (const panel of ["General", "Network", "Models", "Skills"]) {
+    await dialog.getByRole("button", { name: panel, exact: true }).click()
+  }
+  const field = dialog.getByLabel("Name", { exact: true })
+  await expect(field).toHaveValue(name)
+  await expect(dialog.getByLabel("Description", { exact: true })).toHaveValue(description)
+  await expect(dialog.getByLabel("Instructions (Markdown)")).toHaveValue(body)
+  await field.press("Escape")
+  const confirmation = dialog.getByRole("alertdialog", { name: "Discard unsaved skill changes?" })
+  await expect(confirmation).toBeVisible()
+  await confirmation.getByRole("button", { name: "Keep editing" }).click()
+  await expect(field).toBeFocused()
   const saving = page.waitForResponse(
     (response) => response.request().method() === "PUT" && new URL(response.url()).pathname === `/skill/${name}`,
   )

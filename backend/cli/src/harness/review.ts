@@ -1,6 +1,8 @@
 import type { Hooks, Plugin } from "@synsci/plugin"
 import path from "path"
 import fs from "fs/promises"
+import { createHash } from "node:crypto"
+import { Storage } from "@/storage/storage"
 import { Agent } from "@/agent/agent"
 import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
@@ -26,7 +28,7 @@ import { HarnessState } from "./state"
  *
  * The unit fires only for a report: a deliverable the request named that is
  * a text or markdown file of some length. A task whose outputs are code, data
- * or a proof never sees it. Once per session; the deliverables and acceptance
+ * or a proof never sees it. Once per requested review of a report revision; the deliverables and acceptance
  * units have the floor first; off with `harness.review: false`.
  */
 export namespace Review {
@@ -46,6 +48,35 @@ export namespace Review {
   export const MAX_ROUNDS = 2
 
   export type Report = { name: string; text: string }
+
+  export type Outcome = {
+    turn: string
+    revision: string
+    messageID: string
+    round: number
+    gaps: string[]
+  }
+
+  export async function previous(projectID: string, sessionID: string) {
+    return Storage.read<Outcome>(["report_review", projectID, sessionID]).catch((error) => {
+      if (Storage.NotFoundError.isInstance(error)) return undefined
+      throw error
+    })
+  }
+
+  function requested(text: string) {
+    return /^(?:(?:please|can you|could you|would you)\s+)*(?:re-?review|review|re-?check|double-check)\b[^.!?\n]{0,160}\b(?:report|analysis|manuscript|write-up|[\w.-]+\.(?:md|markdown|txt|rst|tex))\b/i.test(
+      text.trim(),
+    )
+  }
+
+  export function next(previous: Outcome | undefined, turn: string, revision: string, followup: string, left?: number) {
+    if (!previous) return 1
+    if (previous.turn !== turn) return previous.revision !== revision || requested(followup) ? 1 : undefined
+    if (previous.round >= MAX_ROUNDS || previous.gaps.length < SECOND_ROUND_GAPS) return
+    if (left !== undefined && left < SECOND_ROUND_BUDGET_LEFT) return
+    return previous.round + 1
+  }
 
   /** The words a request uses when the file it names is something written
    * rather than computed: the file's own name counts (`report.md`). */
@@ -191,17 +222,21 @@ export const ReviewUnit: Plugin = async () => {
       // to say; the review reads the report once those are settled.
       if (output.message) return
       const state = HarnessState.get(input.sessionID)
-      if (state.reviewRounds >= Review.MAX_ROUNDS || state.deliverablesFailing || !state.deliverables.length) return
-      if (state.reviewRounds === 1) {
-        const gaps = state.reviewGaps ?? []
-        if (gaps.length < Review.SECOND_ROUND_GAPS) return
-        const left = Budget.remaining(state, HarnessState.clock.now())
-        if (left !== undefined && left < Review.SECOND_ROUND_BUDGET_LEFT) return
-      }
+      if (
+        state.deliverablesFailing ||
+        !state.deliverables.some((name) => Review.REPORT_EXTENSIONS.has(path.extname(name).toLowerCase()))
+      )
+        return
       const session = await Session.get(input.sessionID).catch(() => undefined)
       if (!session || session.parentID) return
       const messages = await Session.messages({ sessionID: input.sessionID }).catch(() => [])
-      const user = messages.find((message) => message.info.role === "user")
+      const users = messages.filter(
+        (message) =>
+          message.info.role === "user" &&
+          message.info.internal?.type !== "continuation" &&
+          message.parts.some((part) => part.type === "text" && !part.synthetic),
+      )
+      const user = users[0]
       if (!user || user.info.role !== "user") return
       const info = user.info
       const request = user.parts
@@ -212,6 +247,23 @@ export const ReviewUnit: Plugin = async () => {
       const roots = await Deliverables.roots(input.sessionID)
       const reports = await Review.reports(roots, state.deliverables, request)
       if (!reports.length) return
+      const revision = createHash("sha256")
+        .update(JSON.stringify([request, reports]))
+        .digest("hex")
+      const previous = await Review.previous(session.projectID, input.sessionID)
+      const latest = users.at(-1)!
+      const turn = latest.info.id
+      const followup =
+        turn === info.id
+          ? ""
+          : latest.parts.flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : [])).join("\n")
+      if (previous?.messageID === input.messageID && previous.revision === revision) {
+        // Recover a completed verdict if the process exited before enqueuing the continuation.
+        if (previous.gaps.length) output.message = Review.render(previous.gaps, previous.round)
+        return
+      }
+      const round = Review.next(previous, turn, revision, followup, Budget.remaining(state, HarnessState.clock.now()))
+      if (!round) return
       const agent = await Agent.get("reader")
       if (!agent) return
       const model = await Provider.getModel(info.model.providerID, info.model.modelID).catch(() => undefined)
@@ -226,8 +278,7 @@ export const ReviewUnit: Plugin = async () => {
               text: reports.map((r) => `# ${r.name}\n\n${r.text}`).join("\n\n"),
             }
       const others = await Review.others(roots, state.deliverables, reports)
-      const earlier = state.reviewRounds === 1 ? state.reviewGaps : undefined
-      state.reviewRounds++
+      const earlier = round === 2 ? previous?.gaps : undefined
       const verdict = await Provider.withRequestContext(
         { sessionID: input.sessionID, messageID: `review:${input.messageID}`, attempt: 0 },
         async () => {
@@ -236,7 +287,12 @@ export const ReviewUnit: Plugin = async () => {
             user: { ...info, system: undefined },
             tools: {},
             model,
-            messages: [{ role: "user" as const, content: Review.prompt(request, report, others, earlier) }],
+            messages: [
+              {
+                role: "user" as const,
+                content: Review.prompt(followup ? [request, followup].join("\n\n") : request, report, others, earlier),
+              },
+            ],
             abort: AbortSignal.timeout(Review.TIMEOUT_MS),
             sessionID: input.sessionID,
             system: [],
@@ -246,18 +302,25 @@ export const ReviewUnit: Plugin = async () => {
         },
       ).catch((error) => {
         log.warn("review call failed; the report stands", { sessionID: input.sessionID, error })
-        return Review.COMPLETE
+        return undefined
       })
+      if (!verdict?.trim()) return
       const items = Review.gaps(verdict)
-      state.reviewGaps = items
+      await Storage.write<Review.Outcome>(["report_review", session.projectID, input.sessionID], {
+        turn,
+        revision,
+        messageID: input.messageID,
+        round,
+        gaps: items,
+      })
       log.info("review", {
         sessionID: input.sessionID,
         report: report.name,
-        round: state.reviewRounds,
+        round,
         gaps: items.length,
       })
       if (!items.length) return
-      output.message = Review.render(items, state.reviewRounds)
+      output.message = Review.render(items, round)
     },
     async event({ event }) {
       if (event.type === "session.deleted") HarnessState.clear(event.properties.info.id)

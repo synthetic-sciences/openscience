@@ -8,9 +8,13 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
+- Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+
 - Histograms and numerical summaries now follow the filtered rows in the data preview.
 - Attach a filtered table or distribution to a task, then reopen its exact view against the saved file revision.
 
+- Export a study run’s replay manifest, verify its code and declared inputs in a second worktree, and rerun it with linked metrics and output hashes.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - Download individual Terminal-Bench Science outcomes, available timings and protocol metadata from the benchmark page. Evaluation reports now expose cost provenance and missing cost or token coverage.
@@ -25,6 +29,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
 - Retry transient network errors reported by native fetch when synchronizing sessions and global state.
 - Keep large project folders searchable with bounded memory. File search starts on demand and streams matches across the full folder. Linux skips recursive watching when a folder exceeds its watch budget.
+- Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
+- Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
+- Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
+- Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
 - Preserve tabs, newlines and surrounding whitespace in Git-modified, untracked and deleted file paths reported by the file explorer.
 - Preserve a backup and report an error if a credential update encounters a JSON store containing an array, null, or a scalar.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.

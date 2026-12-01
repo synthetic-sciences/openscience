@@ -236,7 +236,10 @@ export default function Ace() {
 
           <Section id="ace-account" title="Account">
             <div class="settings-card settings-preferences-card settings-account-card">
-              <div class="settings-row settings-preference-row">
+              <div
+                id={account()?.session ? undefined : "funding-workspace"}
+                class="settings-row settings-preference-row"
+              >
                 <div class="settings-row-copy">
                   <strong>{email()}</strong>
                   <span>
@@ -291,6 +294,7 @@ export default function Ace() {
                   </Button>
                 </AccountRow>
                 <AccountRow
+                  id="funding-workspace"
                   title="Funding workspace"
                   description={
                     needsBrowserWorkspaceApproval()
@@ -352,11 +356,12 @@ export default function Ace() {
 }
 
 const AccountRow: Component<{
+  id?: string
   title: string
   description: string
   children: JSX.Element
 }> = (props) => (
-  <div class="settings-row settings-preference-row">
+  <div id={props.id} class="settings-row settings-preference-row">
     <div class="settings-row-copy">
       <strong>{props.title}</strong>
       <span>{props.description}</span>

@@ -5,7 +5,6 @@ import { showToast } from "@synsci/ui/toast"
 import { CommandPalette } from "@/atlas/CommandPalette"
 import { DisconnectedPanel } from "@/atlas/DisconnectedPanel"
 import { FdaBanner } from "@/atlas/FdaBanner"
-import { FolderPicker } from "@/atlas/FolderPicker"
 import { HelpOverlay } from "@/atlas/HelpOverlay"
 import { confirmDialog } from "@/atlas/dialogs"
 import { uiStore } from "@/atlas/store/ui"
@@ -13,8 +12,8 @@ import { projectPrefs } from "@/atlas/store/projectPrefs"
 import { ToastContainer } from "@/atlas/Toast"
 import { useGlobalKeys } from "@/atlas/useGlobalKeys"
 import { DialogSelectServer } from "@/components/dialog-select-server"
-import { importFlagUrl, projectCreateBody } from "@/components/project-import"
-import { DialogCreateProject, type ProjectCreateInput } from "@/components/dialog-create-project"
+import { importFlagUrl } from "@/components/project-import"
+import { useCreateProjectDialog } from "@/components/create-project-dialog"
 import { DialogSettings } from "@/components/dialog-settings"
 import { settingsApi } from "@/components/settings/api"
 import { useGlobalSDK } from "@/context/global-sdk"
@@ -32,9 +31,7 @@ import {
   projectName,
   type ProjectRecord,
 } from "./home-projects"
-import { localPathPlatform } from "@/utils/local-path"
 import { projectHref } from "@/utils/project-route"
-import { NativeDirectoryPickerUnavailable } from "@/utils/native-picker"
 
 export default function Home(): JSX.Element {
   const sync = useGlobalSync()
@@ -46,7 +43,6 @@ export default function Home(): JSX.Element {
   const server = useServer()
   const commands = useCommand()
   const [query, setQuery] = createSignal("")
-  const [draft, setDraft] = createSignal({ name: "", sources: [] as string[] })
   const projects = createMemo(() =>
     prepareProjects(sync.data.project, projectPrefs.hidden(), projectPrefs.favorites()).map((project): HomeProject => {
       const child = sync.child(project.worktree, { bootstrap: false, projectID: project.id })[0]
@@ -124,80 +120,7 @@ export default function Home(): JSX.Element {
     }
   }
 
-  async function createProject(input: ProjectCreateInput) {
-    const project = await settingsApi<ProjectRecord>(sdk.url, platform.fetch ?? fetch, "/global/project", {
-      method: "POST",
-      body: JSON.stringify(projectCreateBody(input)),
-    })
-    setDraft({ name: "", sources: [] })
-    openProject(project, input.importConversations === true)
-  }
-
-  const mergeSources = (result: string | string[] | null) => {
-    const paths = Array.isArray(result) ? result : result ? [result] : []
-    if (paths.length === 0) return
-    setDraft((current) => ({
-      ...current,
-      sources: [...new Set([...current.sources, ...paths])].slice(0, 10),
-    }))
-  }
-
-  async function chooseProjectSources() {
-    if (platform.openDirectoryPickerDialog && server.isLocal()) {
-      const result = await platform
-        .openDirectoryPickerDialog({ title: "Add source folders", multiple: true, serverUrl: sdk.url })
-        .catch((error) => {
-          if (!(error instanceof NativeDirectoryPickerUnavailable)) {
-            showToast({
-              title: "The system folder picker could not open",
-              description: error instanceof Error ? error.message : String(error),
-            })
-          }
-          return undefined
-        })
-      if (result !== undefined) {
-        mergeSources(result)
-        return
-      }
-    }
-
-    const selection = { result: null as string | string[] | null }
-    dialog.show(
-      () => <FolderPicker multiple title="Add source folder" onSelect={(value) => (selection.result = value)} />,
-      {
-        onClose: () => {
-          mergeSources(selection.result)
-          resumeCreateProject()
-        },
-      },
-    )
-  }
-
-  function createDialog() {
-    return (
-      <DialogCreateProject
-        name={draft().name}
-        sources={draft().sources}
-        // The system folder dialog opens on the server's machine, so only a local server has one to name.
-        os={platform.openDirectoryPickerDialog && server.isLocal() ? localPathPlatform(sync.data.path.home) : undefined}
-        onDraft={(name) => setDraft((current) => ({ ...current, name }))}
-        onChooseSources={() => void chooseProjectSources()}
-        onRemoveSource={(path) =>
-          setDraft((current) => ({ ...current, sources: current.sources.filter((source) => source !== path) }))
-        }
-        onCreate={createProject}
-      />
-    )
-  }
-
-  function resumeCreateProject() {
-    dialog.show(createDialog)
-  }
-
-  function showCreateProject() {
-    setDraft({ name: "", sources: [] })
-    dialog.show(createDialog)
-  }
+  const showCreateProject = useCreateProjectDialog(openProject)
 
   commands.register(() => [
     {

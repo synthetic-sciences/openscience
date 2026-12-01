@@ -757,7 +757,7 @@ export const RunCommand = cmd({
       })
       .option("worker-model", {
         type: "string",
-        describe: "explicit worker model for this run, provider/model (default: Settings → Subagents)",
+        describe: "explicit worker model for this run, provider/model (default: Settings → General → Subagents)",
       })
       .option("autonomy", {
         type: "string",

@@ -1,4 +1,5 @@
-import { type ParentComponent } from "solid-js"
+import { Show, type ParentComponent } from "solid-js"
+import { useParams } from "@solidjs/router"
 import SkillsPage from "@/atlas/SkillsPage"
 import "./skills.css"
 
@@ -10,10 +11,15 @@ export const SkillsFrame: ParentComponent = (props) => (
   </section>
 )
 
-const Skills = () => (
-  <SkillsFrame>
-    <SkillsPage embedded />
-  </SkillsFrame>
-)
+const Skills = () => {
+  const params = useParams()
+  return (
+    <SkillsFrame>
+      <Show when={JSON.stringify([params.dir])} keyed>
+        {(scope) => <SkillsPage embedded scope={scope} />}
+      </Show>
+    </SkillsFrame>
+  )
+}
 
 export default Skills
