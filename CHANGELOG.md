@@ -14,6 +14,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
 - Reopen a literature citation at its archived passage, track editions across research tasks, and save notes to the project paper.
 
+- File search in an independently opened non-Git project honors its own ignore rules even below an unrelated checkout.
 - Histograms and numerical summaries now follow the filtered rows in the data preview.
 - Attach a filtered table or distribution to a task, then reopen its exact view against the saved file revision.
 

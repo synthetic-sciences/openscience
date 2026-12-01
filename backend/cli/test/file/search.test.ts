@@ -39,6 +39,34 @@ describe("File.search", () => {
     })
   })
 
+  test("an independent project honors its own ignore file inside another checkout", async () => {
+    await using outer = await tmpdir({ git: true })
+    const inner = path.join(outer.path, "independent")
+    await Bun.write(path.join(outer.path, ".ignore"), "measurements.csv\n")
+    await Bun.write(path.join(inner, ".ignore"), "private.csv\n")
+    await Bun.write(path.join(inner, "measurements.csv"), "time,reading\n")
+    await Bun.write(path.join(inner, "private.csv"), "time,reading\n")
+    const previous = process.env.GIT_CEILING_DIRECTORIES
+    process.env.GIT_CEILING_DIRECTORIES = inner
+    try {
+      await Instance.provide({
+        directory: inner,
+        fn: async () => {
+          try {
+            const files = await File.search({ query: ".csv", type: "file" })
+            expect(files).toContain("measurements.csv")
+            expect(files).not.toContain("private.csv")
+          } finally {
+            await Instance.dispose()
+          }
+        },
+      })
+    } finally {
+      if (previous === undefined) delete process.env.GIT_CEILING_DIRECTORIES
+      else process.env.GIT_CEILING_DIRECTORIES = previous
+    }
+  })
+
   test("browsing with nothing typed lists the top level first and keeps generated caches out unless named", async () => {
     await using tmp = await tmpdir({
       init: async (dir) => {
