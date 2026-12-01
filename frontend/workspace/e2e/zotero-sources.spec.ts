@@ -18,8 +18,12 @@ test("selects one project export record, reopens its abstract, refreshes an edit
     abstract: "The archive records a 24-hour day.",
   }
   const extra = { id: "other", type: "book", title: "An unselected reference", abstract: "Unselected content." }
-  const settings = async () => {
+  const settings = async (narrow = false) => {
     const dialog = await openSettings(page)
+    if (narrow) {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await dialog.locator(".settings-nav__mobile-trigger").click()
+    }
     await dialog.getByRole("button", { name: "Workspaces", exact: true }).click()
     return dialog
   }
@@ -36,10 +40,11 @@ test("selects one project export record, reopens its abstract, refreshes an edit
     await expect(row.getByRole("button", { name: "Open archived abstract" })).toBeVisible()
     await expect(dialog.getByRole("listitem").filter({ hasText: extra.title })).toHaveCount(0)
     await page.reload()
-    const reopened = await settings()
+    const reopened = await settings(true)
     const saved = reopened.getByRole("listitem").filter({ hasText: entry.title })
     await saved.getByText("Source and edition").click()
     await expect(saved.getByText("DOI 10.1000/calendar")).toBeVisible()
+    expect(await saved.evaluate((row) => row.scrollWidth <= row.clientWidth + 1)).toBe(true)
     await saved.getByRole("button", { name: "Open archived abstract" }).click()
     const cited = page.getByRole("dialog", { name: "Cited passage" })
     await expect(cited.getByText("Abstract only", { exact: true })).toBeVisible()
