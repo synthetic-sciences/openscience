@@ -3324,6 +3324,16 @@ export type SubtaskPartInput = {
   attachments?: Array<SubtaskAttachment>
 }
 
+export type ResearchSlackStatus = {
+  id: string
+  state: string
+  task: string | null
+  delivery: string
+  notice: string
+  created: number
+  detail: string | null
+}
+
 export type ResearchSourceGrant = {
   artifactID: string
   versionID: string
@@ -15213,6 +15223,66 @@ export type PermissionRespondResponses = {
 }
 
 export type PermissionRespondResponse = PermissionRespondResponses[keyof PermissionRespondResponses]
+
+export type ResearchSlackData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/slack"
+}
+
+export type ResearchSlackErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSlackResponses = {
+  /**
+   * Inspect project Slack research requests
+   */
+  200: Array<ResearchSlackStatus>
+}
+
+export type ResearchSlackResponse = ResearchSlackResponses[keyof ResearchSlackResponses]
+
+export type ResearchRetrySlackData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/slack/{id}/retry"
+}
+
+export type ResearchRetrySlackErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchRetrySlackResponses = {
+  /**
+   * Retry a rejected or uncertain Slack thread delivery
+   */
+  200: boolean
+}
+
+export type ResearchRetrySlackResponse = ResearchRetrySlackResponses[keyof ResearchRetrySlackResponses]
 
 export type ResearchBudgetData = {
   body?: never

@@ -3,6 +3,7 @@ import { describeRoute, resolver, validator } from "hono-openapi"
 import { z } from "zod"
 import { Instance } from "@/project/instance"
 import { ResearchLedger as Ledger } from "@/research/ledger"
+import { SlackResearch } from "@/research/slack"
 import { ResearchWorker } from "@/research/worker"
 
 const budget = z.object({ limitMicrousd: Ledger.Amount, committedMicrousd: z.number().int().nonnegative() })
@@ -24,6 +25,18 @@ export function ResearchTaskRoutes() {
       if (!ResearchWorker.enabled()) return c.json({ error: "The host has not enabled durable research tasks." }, 503)
       return next()
     })
+    .get("/slack", describe("slack", "Inspect project Slack research requests", SlackResearch.Status.array()), (c) =>
+      c.json(SlackResearch.list(Instance.project.id)),
+    )
+    .post(
+      "/slack/:id/retry",
+      describe("retrySlack", "Retry a rejected or uncertain Slack thread delivery", z.boolean()),
+      validator("param", task),
+      (c) =>
+        SlackResearch.retry(Instance.project.id, c.req.valid("param").id)
+          ? c.json(true)
+          : c.json({ error: "No retryable delivery" }, 409),
+    )
     .get("/budget", describe("budget", "Read the research project allowance", budget), (c) =>
       c.json(Ledger.budget(Instance.project.id)),
     )
