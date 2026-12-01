@@ -19,6 +19,8 @@ export namespace ModelCallTrace {
     outputBound?: number
     tier?: string
     internal?: boolean
+    /** Image tools own their separate spend control and never capture request bodies or bind the lead message. */
+    imageTool?: boolean
   }) {
     const calls = new Map<string, SessionTraceStore.ModelCall>()
     const finish = async (call: SessionTraceStore.ModelCall) => {
@@ -40,7 +42,7 @@ export namespace ModelCallTrace {
             outcome: "pending",
             attempt: timing.attempt,
           })
-          const bounded = await SubagentBudget.read(timing.sessionID)
+          const bounded = !input.imageTool && (await SubagentBudget.read(timing.sessionID))
           if (bounded)
             await SubagentDispatch.begin({
               sessionID: timing.sessionID,
@@ -62,12 +64,12 @@ export namespace ModelCallTrace {
           // reports the response, so model.request still precedes it.
           return async () => {
             const request: unknown =
-              typeof body === "string"
+              !input.imageTool && typeof body === "string"
                 ? await Promise.resolve()
                     .then(() => JSON.parse(body))
                     .catch(() => body)
                 : undefined
-            await UsageLogging.bind(binding)
+            if (!input.imageTool) await UsageLogging.bind(binding)
             await UsageLogging.event(binding, "model.request", {
               phase: "dispatch",
               http_call_id: timing.requestID,
@@ -100,6 +102,7 @@ export namespace ModelCallTrace {
           // Admission rejections did no inference. Timeouts, conflicts and server
           // failures can follow accepted work, even when their body is empty.
           if (
+            !input.imageTool &&
             response.status !== undefined &&
             [400, 401, 402, 403, 404, 405, 406, 413, 415, 422, 429].includes(response.status)
           )
@@ -138,7 +141,7 @@ export namespace ModelCallTrace {
             : undefined
         if (!current) return
         const observed = UsageLogging.reported(usage, metadata, input.provider)
-        const bounded = await SubagentBudget.read(context.sessionID)
+        const bounded = !input.imageTool && (await SubagentBudget.read(context.sessionID))
         if (bounded)
           await SubagentDispatch.complete({
             sessionID: context.sessionID,

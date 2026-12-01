@@ -3,6 +3,12 @@ import path from "node:path"
 import { OpenScience } from "../../src/openscience"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
+import { Session } from "../../src/session"
+import { TraceQueue } from "../../src/session/trace-queue"
+import { CallAudit } from "../../src/session/call-audit"
+import { TaskReceipts } from "../../src/session/task-receipts"
+import { UsageLogging } from "../../src/session/usage-logging"
+import { CallLink } from "../../src/provider/call-link"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { ImageRoute } from "../../src/tool/image-route"
 import {
@@ -39,22 +45,52 @@ function context(session: { id: string }, id: string, asks?: Parameters<Tool.Con
 
 describe("generate_image response parsing", () => {
   test("Ace renders through the managed gateway's image endpoint, one reference at a time", async () => {
+    const issued = new Set<string>()
     const requests: Array<{ url: string; authorization: string | null; body: Record<string, unknown> }> = []
     const gateway = Bun.serve({
       port: 0,
       async fetch(request) {
         const url = new URL(request.url)
         if (url.pathname.endsWith("/model-catalog")) return Response.json({ models: [] })
+        if (url.pathname.endsWith("/call-receipts")) {
+          const { call_ids } = (await request.json()) as { call_ids: string[] }
+          expect(call_ids.every((id) => issued.has(id))).toBe(true)
+          return Response.json({
+            schema_version: 1,
+            checked_at: new Date().toISOString(),
+            calls: call_ids.map((id) => ({
+              call_id: id,
+              state: "settled",
+              hold_id: "hold_fixture",
+              receipt_id: "receipt_fixture",
+            })),
+            receipts: [
+              {
+                receipt_id: "receipt_fixture",
+                hold_id: "hold_fixture",
+                charged_microusd: "125000",
+                settled_at: new Date().toISOString(),
+                provider: "openrouter",
+                model: "image",
+              },
+            ],
+          })
+        }
         if (!url.pathname.endsWith("/images")) return Response.json({})
+        const call = request.headers.get(CallLink.CALL_HEADER)
+        if (call) issued.add(call)
         requests.push({
           url: url.pathname,
           authorization: request.headers.get("authorization"),
           body: (await request.json()) as Record<string, unknown>,
         })
-        return Response.json({
-          data: [{ b64_json: PIXEL.toString("base64"), media_type: "image/png" }],
-          usage: { cost: 0.13 },
-        })
+        return Response.json(
+          {
+            data: [{ b64_json: PIXEL.toString("base64"), media_type: "image/png" }],
+            usage: { cost: 0.13 },
+          },
+          { headers: { "x-openscience-hold-id": "hold_fixture", "x-request-id": "provider-image" } },
+        )
       },
     })
     const base = process.env["OPENSCIENCE_API_BASE"]
@@ -72,7 +108,8 @@ describe("generate_image response parsing", () => {
         init: async () => Provider.invalidate(),
         fn: async () => {
           expect((await Provider.getProvider("openrouter"))?.source).toBe("managed")
-          const session = await executionSession()
+          const parent = await executionSession()
+          const session = await Session.create({ parentID: parent.id })
           const workspace = await SessionFilesystem.workspace(session.id)
           const asks: Parameters<Tool.Context["ask"]>[0][] = []
           const tool = await GenerateImageTool.init()
@@ -85,7 +122,30 @@ describe("generate_image response parsing", () => {
             image_size: "2K",
           })
           expect(input).not.toHaveProperty("model")
+          const wasEnabled = (await UsageLogging.status()).enabled
+          await UsageLogging.setEnabled(false)
           const result = await tool.execute(input, context(session, "ace", asks))
+          const audit = await CallAudit.report(parent.id)
+          expect(audit.calls).toHaveLength(1)
+          expect(audit.calls[0]).toMatchObject({
+            httpCall: [...issued][0],
+            sessionID: session.id,
+            messageID: "msg_ace",
+            outcome: "completed",
+            route: "managed",
+            hold: "hold_fixture",
+            providerRequest: "provider-image",
+            cost: { source: "provider_response", amountUSD: 0.13 },
+          })
+          expect(await TaskReceipts.check(parent.id)).toMatchObject({
+            state: "available",
+            managedCalls: 1,
+            missingCallIDs: 0,
+            chargedMicrousd: "125000",
+          })
+          expect(JSON.stringify(audit)).not.toContain(PIXEL.toString("base64"))
+          expect(JSON.stringify(audit)).not.toContain("osk_fixture_image")
+          await UsageLogging.setEnabled(wasEnabled)
 
           expect(requests).toHaveLength(1)
           // The managed envelope: OpenRouter's image API shape, `resolution`
@@ -131,6 +191,15 @@ describe("generate_image response parsing", () => {
             context(session, "ace_edit"),
           )
           expect(requests).toHaveLength(2)
+          const logging = await UsageLogging.context()
+          expect(logging).toBeDefined()
+          const events = (await TraceQueue.batch(logging!.account))
+            .map((row) => row.event)
+            .filter((event) => event.model_id === ImageRoute.MODELS.ace)
+          expect(events.map((event) => event.event_type)).toEqual(["model.request", "model.response"])
+          expect(JSON.stringify(events)).not.toContain("Preserve the source")
+          expect(JSON.stringify(events)).not.toContain(PIXEL.toString("base64"))
+          expect(JSON.stringify(events)).not.toContain("osk_fixture_image")
           expect(requests[1]?.body).toMatchObject({
             input_references: [
               { type: "image_url", image_url: { url: expect.stringContaining("data:image/png;base64,") } },
@@ -162,6 +231,8 @@ describe("generate_image response parsing", () => {
 
   test("a transient gateway failure is retried once, and an HTML error page is never echoed", async () => {
     let calls = 0
+    const pending = Promise.withResolvers<void>()
+    const cancelled = Promise.withResolvers<void>()
     const gateway = Bun.serve({
       port: 0,
       async fetch(request) {
@@ -169,6 +240,11 @@ describe("generate_image response parsing", () => {
         if (url.pathname.endsWith("/model-catalog")) return Response.json({ models: [] })
         if (!url.pathname.endsWith("/images")) return Response.json({})
         calls += 1
+        if (calls === 4) {
+          pending.resolve()
+          await cancelled.promise
+          return new Response(null, { status: 499 })
+        }
         // The proxy in front of the image model answers with Cloudflare's page while it restarts.
         if (calls <= 2) {
           return new Response(
@@ -212,7 +288,29 @@ describe("generate_image response parsing", () => {
             context(session, "ace_retry"),
           )
           expect(calls).toBe(3)
+          const audit = await CallAudit.report(session.id)
+          expect(audit.calls.filter((call) => call.messageID === "msg_ace_retry").map((call) => call.outcome)).toEqual([
+            "failed",
+            "completed",
+          ])
+          expect(new Set(audit.calls.map((call) => call.httpCall)).size).toBe(4)
           expect(result.metadata).toMatchObject({ route: "ace", size: PIXEL.byteLength })
+          const abort = new AbortController()
+          const interrupted = tool.execute(
+            { prompt: "A chart", output_path: "figures/cancelled.png" },
+            { ...context(session, "ace_cancelled"), abort: abort.signal },
+          )
+          const rejected = interrupted.then(
+            () => false,
+            () => true,
+          )
+          await pending.promise
+          abort.abort()
+          cancelled.resolve()
+          expect(await rejected).toBe(true)
+          expect(
+            (await CallAudit.report(session.id)).calls.filter((call) => call.messageID === "msg_ace_cancelled"),
+          ).toMatchObject([{ outcome: "cancelled" }])
         },
       })
     } finally {
@@ -345,6 +443,15 @@ describe("generate_image response parsing", () => {
           })
           expect(result.metadata).toMatchObject({ route: "openai", model: "gpt-image-2" })
           expect(result.output).toContain("via your OpenAI key")
+          const audit = await CallAudit.report(session.id)
+          expect(audit.calls).toHaveLength(1)
+          expect(audit.calls[0]).toMatchObject({
+            route: "byok",
+            provider: "openai",
+            outcome: "completed",
+            cost: { source: "unknown", amountUSD: null },
+          })
+          expect(JSON.stringify(audit)).not.toContain("sk-openai-local-image")
 
           await Bun.write(path.join(workspace, "draft.png"), PIXEL)
           await Bun.write(path.join(workspace, "style.png"), PIXEL)

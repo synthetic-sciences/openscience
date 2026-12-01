@@ -8,6 +8,9 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
+- Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+
 - Histograms and numerical summaries now follow the filtered rows in the data preview.
 - Attach a filtered table or distribution to a task, then reopen its exact view against the saved file revision.
 
