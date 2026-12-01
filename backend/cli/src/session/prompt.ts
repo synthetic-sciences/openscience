@@ -1,3 +1,4 @@
+import { skillLoad } from "../skill/activity"
 import { RuntimePromptInput, PromptInput as PublicPromptInput } from "./prompt-input"
 import path from "path"
 import os from "os"
@@ -642,9 +643,9 @@ export namespace SessionPrompt {
     for (const message of SessionLoopState.epochMessages(messages)) {
       if (message.info.role !== "assistant") continue
       for (const part of message.parts) {
-        if (part.type !== "tool" || part.tool !== SkillTool.id || part.state.status !== "completed") continue
-        const name = (part.state.metadata as { name?: unknown } | undefined)?.name
-        if (typeof name === "string" && name) names.add(name)
+        if (part.type !== "tool" || part.state.status !== "completed" || part.state.time.compacted) continue
+        const load = skillLoad(part)
+        if (load && !load.repeated) names.add(load.name)
       }
     }
     return names

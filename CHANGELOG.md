@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- A skill search no longer counts as loading instructions. Inspect actual loads, repeated receipts and independently graded task outcomes with `openscience debug skill-usage`.
+
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
 

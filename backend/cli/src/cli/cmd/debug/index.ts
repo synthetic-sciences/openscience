@@ -6,7 +6,7 @@ import { FileCommand } from "./file"
 import { LSPCommand } from "./lsp"
 import { RipgrepCommand } from "./ripgrep"
 import { ScrapCommand } from "./scrap"
-import { SkillCommand } from "./skill"
+import { SkillCommand, SkillUsageCommand } from "./skill"
 import { SnapshotCommand } from "./snapshot"
 import { AgentCommand } from "./agent"
 import { CapabilityCanaryCommand } from "./capability-canary"
@@ -24,6 +24,7 @@ export const DebugCommand = cmd({
       .command(FileCommand)
       .command(ScrapCommand)
       .command(SkillCommand)
+      .command(SkillUsageCommand)
       .command(SnapshotCommand)
       .command(AgentCommand)
       .command(CapabilityCanaryCommand)
