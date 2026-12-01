@@ -11212,6 +11212,135 @@ export type ProjectListResponses = {
 
 export type ProjectListResponse = ProjectListResponses[keyof ProjectListResponses]
 
+export type ProjectDriveListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive"
+}
+
+export type ProjectDriveListResponses = {
+  /**
+   * Drive source
+   */
+  200: Array<{
+    id: string
+    selection: string
+    title: string
+    mime: string
+    version: string
+    url: string
+    modified?: string
+    upstreamAccess: "edit" | "comment" | "read"
+    checked: number
+  }>
+}
+
+export type ProjectDriveListResponse = ProjectDriveListResponses[keyof ProjectDriveListResponses]
+
+export type ProjectDriveAddData = {
+  body?: {
+    ref: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive"
+}
+
+export type ProjectDriveAddResponses = {
+  /**
+   * Drive source
+   */
+  200: {
+    id: string
+    selection: string
+    title: string
+    mime: string
+    version: string
+    url: string
+    modified?: string
+    upstreamAccess: "edit" | "comment" | "read"
+    checked: number
+  }
+}
+
+export type ProjectDriveAddResponse = ProjectDriveAddResponses[keyof ProjectDriveAddResponses]
+
+export type ProjectDriveRefreshData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive/{selection}/refresh"
+}
+
+export type ProjectDriveRefreshResponses = {
+  /**
+   * Drive source
+   */
+  200: {
+    id: string
+    selection: string
+    title: string
+    mime: string
+    version: string
+    url: string
+    modified?: string
+    upstreamAccess: "edit" | "comment" | "read"
+    checked: number
+  }
+}
+
+export type ProjectDriveRefreshResponse = ProjectDriveRefreshResponses[keyof ProjectDriveRefreshResponses]
+
+export type ProjectDriveRemoveData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive/{selection}"
+}
+
+export type ProjectDriveRemoveResponses = {
+  /**
+   * Drive source
+   */
+  200: boolean
+}
+
+export type ProjectDriveRemoveResponse = ProjectDriveRemoveResponses[keyof ProjectDriveRemoveResponses]
+
+export type ProjectDriveContentData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query: {
+    directory?: string
+    version: string
+  }
+  url: "/project/current/drive/{selection}/content"
+}
+
+export type ProjectDriveContentResponses = {
+  /**
+   * Verified file bytes
+   */
+  200: Blob | File
+}
+
+export type ProjectDriveContentResponse = ProjectDriveContentResponses[keyof ProjectDriveContentResponses]
+
 export type ProjectCurrentData = {
   body?: never
   path?: never

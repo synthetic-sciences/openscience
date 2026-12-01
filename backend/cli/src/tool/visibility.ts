@@ -25,6 +25,7 @@ export namespace ToolVisibility {
     "webfetch",
     "research_search",
     "literature",
+    "drive_source",
     "recall",
     "notebook_runs",
     "todowrite",
