@@ -15,6 +15,7 @@ import {
 } from "solid-js"
 import { uiStore, type ContextTab, type WorkTab } from "@/atlas/store/ui"
 import { ComputeSurface } from "@/atlas/ComputeSurface"
+import { BrowserReferences } from "@/atlas/BrowserReferences"
 import { AutoresearchPane } from "@/atlas/AutoresearchPane"
 import { ExternalFileAccess } from "@/atlas/FileExplorer"
 import { FilesPane } from "@/atlas/FilesPane"
@@ -31,6 +32,7 @@ import { AtomLoader } from "@synsci/ui/atom-loader"
 import { PaneResizer } from "@/atlas/PaneResizer"
 import {
   IconArchive,
+  IconBookOpen,
   IconArtifact,
   IconChevronLeft,
   IconCollapse,
@@ -64,6 +66,7 @@ const labels: Record<ContextTab, string> = {
   canvas: "Synthetic Sciences",
   kernels: "Compute",
   autoresearch: "Autoresearch",
+  references: "Browser references",
   trace: "Trace",
 }
 
@@ -586,6 +589,20 @@ export function RightPane(
               <Match when={context() === "kernels"}>
                 <ComputeSurface />
               </Match>
+              <Match when={context() === "references"}>
+                <Show
+                  keyed
+                  when={session() !== "new" && session()}
+                  fallback={
+                    <div class="browser-references">
+                      <h2>Browser references</h2>
+                      <p>Start a conversation to review and save sources here.</p>
+                    </div>
+                  }
+                >
+                  {(id) => <BrowserReferences sessionID={id} />}
+                </Show>
+              </Match>
               <Match when={context() === "autoresearch"}>
                 <AutoresearchPane />
               </Match>
@@ -612,6 +629,7 @@ function workTabIcon(tab: WorkTab): JSX.Element {
   if (tab.context === "files") return <IconFolder size={16} strokeWidth={1.5} />
   if (tab.context === "terminal") return <IconTerminal size={16} strokeWidth={1.5} />
   if (tab.context === "kernels") return <IconCpu size={16} strokeWidth={1.5} />
+  if (tab.context === "references") return <IconBookOpen size={16} strokeWidth={1.5} />
   if (tab.context === "autoresearch") return <IconActivity size={16} strokeWidth={1.5} />
   return <IconArtifact size={16} strokeWidth={1.5} />
 }
