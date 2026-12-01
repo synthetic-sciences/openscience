@@ -9,11 +9,12 @@ import { Instance } from "@/project/instance"
 import { Literature } from "./literature"
 
 export namespace Papers {
+  const database = () => path.join(Global.Path.data, "papers", Instance.project.id + ".sqlite")
   const connection = Instance.state(
     async () => {
       const directory = path.join(Global.Path.data, "papers")
       await mkdir(directory, { recursive: true })
-      const db = new Database(path.join(directory, Instance.project.id + ".sqlite"), { create: true })
+      const db = new Database(database(), { create: true })
       db.exec(`PRAGMA busy_timeout=5000;
       PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS paper (id TEXT PRIMARY KEY, title TEXT NOT NULL, signature TEXT);
@@ -209,6 +210,12 @@ export namespace Papers {
 
   export async function exportRecord(selection: string) {
     return selected(await connection(), selection)
+  }
+
+  export async function hasExports() {
+    if (!(await Bun.file(database()).exists())) return false
+    const db = await connection()
+    return Boolean(db.query("SELECT 1 FROM zotero WHERE root=? LIMIT 1").get(Instance.worktree))
   }
 
   export async function exports() {

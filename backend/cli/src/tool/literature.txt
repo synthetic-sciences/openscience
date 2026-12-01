@@ -9,5 +9,3 @@ Web pages go through webfetch; database records by accession go through the scie
 Project papers: search and read report a project paper ID for a DOI or arXiv work. Use action "paper" with paper_id to recover its notes and discovery sources, or "note" with paper_id and note to save a project note.
 
 For a claim supported by the text, read with a specific query and include the returned [page](#paper-...) link in your answer. Use the returned abstract link only for claims the abstract supports. These links reopen the saved edition and exact excerpt in the project. A versioned arXiv reference fetches that edition. Set refresh=true to check the source again in the same task.
-
-selected: list only the Zotero records the user saved for this project worktree. Filter by title with query or by paper_id. These are archived bibliographic records and optional local abstract excerpts from the last explicit refresh. Cite the returned abstract link when relevant. They do not grant full-text access.

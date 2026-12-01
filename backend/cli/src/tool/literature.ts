@@ -114,398 +114,419 @@ async function download(url: string, key: string, dir: string, ctx: Tool.Context
   return { kind: "pdf" as const, path: target, contentType: info.contentType, sha256: info.sha256 }
 }
 
-export const LiteratureTool = Tool.define("literature", {
-  description: DESCRIPTION,
-  parameters: z.object({
-    action: z.enum(["search", "read", "paper", "note", "selected"]),
-    paper_id: z.string().uuid().optional().describe("Project paper ID returned by search or read."),
-    note: z.string().trim().min(1).max(4000).optional().describe("Note to retain with this paper in this project."),
-    refresh: z.boolean().optional().describe("Read the source again to check its current edition."),
-    query: z
-      .string()
-      .trim()
-      .max(500)
-      .optional()
-      .describe("search: topic or question. read: phrase to locate; returns matching passages with page numbers."),
-    ref: z.string().trim().max(2000).optional().describe("read: DOI, arXiv id, URL, local PDF path, or exact title."),
-    limit: z.number().int().min(1).max(25).optional().describe("search: candidates to return (default 10)."),
-    since: z.number().int().min(1900).max(2100).optional().describe("search: earliest year."),
-    until: z.number().int().min(1900).max(2100).optional().describe("search: latest year."),
-    sources: z
-      .array(z.string())
-      .optional()
-      .describe("search: connector ids instead of openalex + arxiv (e.g. pubmed, europepmc, biorxiv)."),
-    pages: z.string().optional().describe('read: page range, e.g. "3-5".'),
-  }),
-  async execute(params, ctx) {
-    if (params.action === "selected") {
-      const records = await Papers.exports()
-      const list = records
-        .filter(
-          (item) =>
-            (!params.paper_id || item.paper === params.paper_id) &&
-            (!params.query || item.title.toLowerCase().includes(params.query.toLowerCase())),
+const parameters = z.object({
+  action: z.enum(["search", "read", "paper", "note"]),
+  paper_id: z.string().uuid().optional().describe("Project paper ID returned by search or read."),
+  note: z.string().trim().min(1).max(4000).optional().describe("Note to retain with this paper in this project."),
+  refresh: z.boolean().optional().describe("Read the source again to check its current edition."),
+  query: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe("search: topic or question. read: phrase to locate; returns matching passages with page numbers."),
+  ref: z.string().trim().max(2000).optional().describe("read: DOI, arXiv id, URL, local PDF path, or exact title."),
+  limit: z.number().int().min(1).max(25).optional().describe("search: candidates to return (default 10)."),
+  since: z.number().int().min(1900).max(2100).optional().describe("search: earliest year."),
+  until: z.number().int().min(1900).max(2100).optional().describe("search: latest year."),
+  sources: z
+    .array(z.string())
+    .optional()
+    .describe("search: connector ids instead of openalex + arxiv (e.g. pubmed, europepmc, biorxiv)."),
+  pages: z.string().optional().describe('read: page range, e.g. "3-5".'),
+})
+
+const selected = parameters.extend({ action: z.enum(["search", "read", "paper", "note", "selected"]) })
+async function projectContract() {
+  const active = await Papers.hasExports().catch(() => false)
+  return {
+    parameters: active ? selected : parameters,
+    description: active
+      ? DESCRIPTION +
+        "\nSelected project references: use action selected to list saved Zotero records, filter by title or paper_id, and cite their archived local abstracts. Full text requires a separate read."
+      : DESCRIPTION,
+  }
+}
+
+export const LiteratureTool = Tool.define<typeof parameters | typeof selected, Record<string, unknown>>(
+  "literature",
+  async () => ({
+    ...(await projectContract()),
+    async execute(params, ctx) {
+      if (params.action === "selected") {
+        const records = await Papers.exports()
+        const list = records
+          .filter(
+            (item) =>
+              (!params.paper_id || item.paper === params.paper_id) &&
+              (!params.query || item.title.toLowerCase().includes(params.query.toLowerCase())),
+          )
+          .slice(0, params.limit ?? 10)
+        const sources = await Promise.all(
+          list.map(async (item) => {
+            const citation = item.citation && item.state === "saved" ? await Papers.citation(item.citation) : undefined
+            return {
+              title: item.title,
+              paper_id: item.paper,
+              doi: item.doi,
+              authors: item.authors,
+              source: item.path,
+              export_sha256: item.revision,
+              record_sha256: item.recordHash,
+              last_checked: item.checkedAt,
+              source_state: item.state,
+              ...(citation
+                ? {
+                    local_abstract_excerpt: citation.excerpt.slice(0, 1200),
+                    citation: "[Exported abstract](#paper-" + item.citation + ")",
+                  }
+                : {}),
+            }
+          }),
         )
-        .slice(0, params.limit ?? 10)
-      const sources = await Promise.all(
-        list.map(async (item) => {
-          const citation = item.citation && item.state === "saved" ? await Papers.citation(item.citation) : undefined
-          return {
-            title: item.title,
-            paper_id: item.paper,
-            doi: item.doi,
-            authors: item.authors,
-            source: item.path,
-            export_sha256: item.revision,
-            record_sha256: item.recordHash,
-            last_checked: item.checkedAt,
-            source_state: item.state,
-            ...(citation
-              ? {
-                  local_abstract_excerpt: citation.excerpt.slice(0, 1200),
-                  citation: "[Exported abstract](#paper-" + item.citation + ")",
-                }
-              : {}),
-          }
-        }),
-      )
-      return {
-        title: "Selected project references",
-        output: JSON.stringify(sources),
-        metadata: { resultCount: sources.length } as Record<string, unknown>,
-      }
-    }
-    if (params.action === "paper" || params.action === "note") {
-      if (!params.paper_id) throw new Error("Pass the project paper_id from a search or read.")
-      if (params.action === "note" && !params.note) throw new Error("Pass the note to save.")
-      const paper = await Papers.record(params.paper_id, params.action === "note" ? params.note : undefined)
-      if (!paper) throw new Error("This paper is unavailable in the current project.")
-      return {
-        title: paper.title,
-        output: JSON.stringify(paper, null, 2),
-        metadata: { paper, truncated: false } as Record<string, unknown>,
-      }
-    }
-    if (params.action === "search") {
-      if (!params.query) throw new Error("search needs a query")
-      const result = await Literature.search(params.query, {
-        limit: params.limit,
-        since: params.since,
-        until: params.until,
-        sources: params.sources,
-        signal: ctx.abort,
-      })
-      ctx.abort.throwIfAborted()
-      const report = result.sources
-        .map((s) => (s.error ? `${s.source}: ${s.error}` : `${s.source}: ${s.count}${s.via ? ` via ${s.via}` : ""}`))
-        .join(" · ")
-      const failed = result.sources.filter((s) => s.error)
-      const allFailed = failed.length === result.sources.length
-      if (!result.candidates.length) {
         return {
-          title: allFailed ? "Literature search unavailable" : `Literature: ${params.query}`,
-          output: [
-            allFailed
-              ? `Every source failed for "${params.query}" (${report}).`
-              : `No candidates for "${params.query}" (${report}).`,
-            allFailed
-              ? "Wait out the cooldown or pass other `sources`; webfetch on a known landing page still works."
-              : "Try different terms, drop the year filter, or name other `sources`.",
-          ].join("\n"),
+          title: "Selected project references",
+          output: JSON.stringify(sources),
+          metadata: { resultCount: sources.length } as Record<string, unknown>,
+        }
+      }
+      if (params.action === "paper" || params.action === "note") {
+        if (!params.paper_id) throw new Error("Pass the project paper_id from a search or read.")
+        if (params.action === "note" && !params.note) throw new Error("Pass the note to save.")
+        const paper = await Papers.record(params.paper_id, params.action === "note" ? params.note : undefined)
+        if (!paper) throw new Error("This paper is unavailable in the current project.")
+        return {
+          title: paper.title,
+          output: JSON.stringify(paper, null, 2),
+          metadata: { paper, truncated: false } as Record<string, unknown>,
+        }
+      }
+      if (params.action === "search") {
+        if (!params.query) throw new Error("search needs a query")
+        const result = await Literature.search(params.query, {
+          limit: params.limit,
+          since: params.since,
+          until: params.until,
+          sources: params.sources,
+          signal: ctx.abort,
+        })
+        ctx.abort.throwIfAborted()
+        const report = result.sources
+          .map((s) => (s.error ? `${s.source}: ${s.error}` : `${s.source}: ${s.count}${s.via ? ` via ${s.via}` : ""}`))
+          .join(" · ")
+        const failed = result.sources.filter((s) => s.error)
+        const allFailed = failed.length === result.sources.length
+        if (!result.candidates.length) {
+          return {
+            title: allFailed ? "Literature search unavailable" : `Literature: ${params.query}`,
+            output: [
+              allFailed
+                ? `Every source failed for "${params.query}" (${report}).`
+                : `No candidates for "${params.query}" (${report}).`,
+              allFailed
+                ? "Wait out the cooldown or pass other `sources`; webfetch on a known landing page still works."
+                : "Try different terms, drop the year filter, or name other `sources`.",
+            ].join("\n"),
+            metadata: {
+              count: 0,
+              sources: result.sources,
+              error: allFailed ? "sources_unavailable" : undefined,
+              truncated: false,
+            } as Record<string, unknown>,
+          }
+        }
+        const paperIDs = await Papers.discover(result.candidates)
+        const open = result.candidates.filter((c) => c.pdf).length
+        const lines = [
+          `**Literature** — ${result.candidates.length} candidate(s) for "${params.query}" (${report}; ${open} with open full text)`,
+          failed.length ? `_Degraded: ${failed.map((s) => `${s.source} ${s.error}`).join("; ")}._` : undefined,
+          "",
+          result.candidates
+            .map((candidate, i) =>
+              [renderCandidate(candidate, i), paperIDs[i] && "   Project paper: " + paperIDs[i]]
+                .filter(Boolean)
+                .join("\n"),
+            )
+            .join("\n\n"),
+          "",
+          'Read the closest ones with action "read" (ref = DOI or arXiv id) before citing them.',
+        ].filter((line): line is string => line !== undefined)
+        return {
+          title: `Literature: ${params.query}`,
+          output: lines.join("\n"),
           metadata: {
-            count: 0,
+            count: result.candidates.length,
             sources: result.sources,
-            error: allFailed ? "sources_unavailable" : undefined,
+            candidates: result.candidates.map((c, i) => ({
+              paperID: paperIDs[i],
+              title: c.title,
+              year: c.year,
+              doi: c.doi,
+              arxiv: c.arxiv,
+              url: c.url,
+              pdf: c.pdf,
+              sources: c.sources,
+            })),
             truncated: false,
           } as Record<string, unknown>,
         }
       }
-      const paperIDs = await Papers.discover(result.candidates)
-      const open = result.candidates.filter((c) => c.pdf).length
-      const lines = [
-        `**Literature** — ${result.candidates.length} candidate(s) for "${params.query}" (${report}; ${open} with open full text)`,
-        failed.length ? `_Degraded: ${failed.map((s) => `${s.source} ${s.error}`).join("; ")}._` : undefined,
-        "",
-        result.candidates
-          .map((candidate, i) =>
-            [renderCandidate(candidate, i), paperIDs[i] && "   Project paper: " + paperIDs[i]]
-              .filter(Boolean)
-              .join("\n"),
-          )
-          .join("\n\n"),
-        "",
-        'Read the closest ones with action "read" (ref = DOI or arXiv id) before citing them.',
-      ].filter((line): line is string => line !== undefined)
-      return {
-        title: `Literature: ${params.query}`,
-        output: lines.join("\n"),
-        metadata: {
-          count: result.candidates.length,
-          sources: result.sources,
-          candidates: result.candidates.map((c, i) => ({
-            paperID: paperIDs[i],
-            title: c.title,
-            year: c.year,
-            doi: c.doi,
-            arxiv: c.arxiv,
-            url: c.url,
-            pdf: c.pdf,
-            sources: c.sources,
-          })),
-          truncated: false,
-        } as Record<string, unknown>,
-      }
-    }
 
-    if (!params.ref) throw new Error("read needs a ref (DOI, arXiv id, URL, local PDF path, or title)")
-    const cwd = await SessionFilesystem.toolDirectory(ctx.sessionID)
-    const reference = await Literature.parseReference(params.ref, cwd)
-    if (reference.kind === "file" && ctx.sessionID.startsWith("ses_")) {
-      await SessionFilesystem.authorize({ sessionID: ctx.sessionID, path: reference.path, access: "read" })
-    }
-    const resolved = await Literature.resolve(reference, ctx.abort)
-    ctx.abort.throwIfAborted()
-    const dir = path.join(await SessionFilesystem.workspace(ctx.sessionID), "papers")
-    const maxChars = MAX_CHARS
-
-    const heading = [
-      resolved.title ? `**${clip(resolved.title, 200)}**` : `**${params.ref}**`,
-      authorLine(resolved.authors),
-      resolved.year ? `(${resolved.year})` : undefined,
-    ]
-      .filter(Boolean)
-      .join(" — ")
-    const ids = [
-      resolved.arxiv ? `arXiv:${resolved.arxiv}` : undefined,
-      resolved.doi ? `doi:${resolved.doi}` : undefined,
-      resolved.landing ? resolved.landing : undefined,
-    ]
-      .filter(Boolean)
-      .join(" · ")
-
-    // Manuscripts supplied by path or arbitrary URL stay in the original
-    // task. Only works with a recognized scholarly identifier enter the project library.
-    const paperID =
-      resolved.doi || resolved.arxiv
-        ? (
-            await Papers.discover([
-              {
-                ...resolved,
-                sources: [resolved.reference.kind === "arxiv" ? "arxiv" : "openalex"],
-              },
-            ])
-          )[0]
-        : undefined
-    const source =
-      resolved.reference.kind === "arxiv"
-        ? "https://arxiv.org/abs/" + resolved.reference.id
-        : resolved.doi
-          ? "https://doi.org/" + resolved.doi
-          : undefined
-    const cached = params.refresh ? undefined : await readCache(dir, resolved.key)
-    let refused: string[] = []
-    const loaded = await (async (): Promise<Cached | { kind: "closed" } | { kind: "downloaded"; pdf: string }> => {
-      if (cached) return cached
-      if (reference.kind === "file") {
-        const extracted = await Literature.extract(reference.path, ctx.abort)
-        if (!extracted) return { kind: "downloaded", pdf: reference.path }
-        const text = await writeCache(dir, resolved.key, { pages: extracted.pages, pdf: reference.path, kind: "local" })
-        return { kind: "local", pages: extracted.pages, pdf: reference.path, text }
+      if (!params.ref) throw new Error("read needs a ref (DOI, arXiv id, URL, local PDF path, or title)")
+      const cwd = await SessionFilesystem.toolDirectory(ctx.sessionID)
+      const reference = await Literature.parseReference(params.ref, cwd)
+      if (reference.kind === "file" && ctx.sessionID.startsWith("ses_")) {
+        await SessionFilesystem.authorize({ sessionID: ctx.sessionID, path: reference.path, access: "read" })
       }
-      if (!resolved.pdf) return { kind: "closed" }
-      // Try every open location before giving up: a publisher that answers
-      // 403 to a non-browser client behind an open-access flag is common, and
-      // the repository or arXiv copy usually is not. When all refuse, the
-      // read falls back to the abstract with the refusal spelled out, so the
-      // caller cites what it has instead of retrying reworded downloads.
-      const locations = [...new Set([...(resolved.pdfs ?? []), resolved.pdf])]
-      const refusals: string[] = []
-      const got = await (async () => {
-        for (const url of locations) {
-          try {
-            return await download(url, resolved.key, dir, ctx)
-          } catch (error) {
-            ctx.abort.throwIfAborted()
-            const host = (() => {
-              try {
-                return new URL(url).host
-              } catch {
-                return url
-              }
-            })()
-            refusals.push(`${host}: ${error instanceof Error ? error.message : String(error)}`)
-          }
-        }
-        return undefined
-      })()
-      if (!got) {
-        refused = refusals
-        return { kind: "closed" }
-      }
+      const resolved = await Literature.resolve(reference, ctx.abort)
       ctx.abort.throwIfAborted()
-      if (got.kind === "webpage") {
-        const pages = [got.text]
-        const text = await writeCache(dir, resolved.key, { pages, kind: "webpage" })
-        return { kind: "webpage", pages, text }
-      }
-      const extracted = await Literature.extract(got.path, ctx.abort)
-      if (!extracted) return { kind: "downloaded", pdf: got.path }
-      const text = await writeCache(dir, resolved.key, {
-        pages: extracted.pages,
-        pdf: got.path,
-        pdfSha256: got.sha256,
-        kind: "pdf",
-      })
-      return { kind: "pdf", pages: extracted.pages, pdf: got.path, pdfSha256: got.sha256, text }
-    })()
-    ctx.abort.throwIfAborted()
+      const dir = path.join(await SessionFilesystem.workspace(ctx.sessionID), "papers")
+      const maxChars = MAX_CHARS
 
-    if (loaded.kind === "closed") {
-      if (paperID && source) await Papers.unavailable(paperID, source)
-      const abstract =
-        resolved.abstract && paperID && source
+      const heading = [
+        resolved.title ? `**${clip(resolved.title, 200)}**` : `**${params.ref}**`,
+        authorLine(resolved.authors),
+        resolved.year ? `(${resolved.year})` : undefined,
+      ]
+        .filter(Boolean)
+        .join(" — ")
+      const ids = [
+        resolved.arxiv ? `arXiv:${resolved.arxiv}` : undefined,
+        resolved.doi ? `doi:${resolved.doi}` : undefined,
+        resolved.landing ? resolved.landing : undefined,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+
+      // Manuscripts supplied by path or arbitrary URL stay in the original
+      // task. Only works with a recognized scholarly identifier enter the project library.
+      const paperID =
+        resolved.doi || resolved.arxiv
           ? (
-              await Papers.excerpts(
+              await Papers.discover([
                 {
-                  paper: paperID,
-                  reference: source,
-                  scope: "abstract",
-                  digest: Papers.digest([resolved.abstract]),
-                  fresh: true,
+                  ...resolved,
+                  sources: [resolved.reference.kind === "arxiv" ? "arxiv" : "openalex"],
                 },
-                [{ page: null, text: clip(resolved.abstract, 1200)! }],
-              )
+              ])
             )[0]
           : undefined
-      const reason = refused.length
-        ? `the listed open full text could not be downloaded (${refused.join("; ")}); the publisher refuses non-browser clients or the copy sits behind a paywall despite its open-access flag`
-        : (resolved.closed ?? "no open full text located")
+      const source =
+        resolved.reference.kind === "arxiv"
+          ? "https://arxiv.org/abs/" + resolved.reference.id
+          : resolved.doi
+            ? "https://doi.org/" + resolved.doi
+            : undefined
+      const cached = params.refresh ? undefined : await readCache(dir, resolved.key)
+      let refused: string[] = []
+      const loaded = await (async (): Promise<Cached | { kind: "closed" } | { kind: "downloaded"; pdf: string }> => {
+        if (cached) return cached
+        if (reference.kind === "file") {
+          const extracted = await Literature.extract(reference.path, ctx.abort)
+          if (!extracted) return { kind: "downloaded", pdf: reference.path }
+          const text = await writeCache(dir, resolved.key, {
+            pages: extracted.pages,
+            pdf: reference.path,
+            kind: "local",
+          })
+          return { kind: "local", pages: extracted.pages, pdf: reference.path, text }
+        }
+        if (!resolved.pdf) return { kind: "closed" }
+        // Try every open location before giving up: a publisher that answers
+        // 403 to a non-browser client behind an open-access flag is common, and
+        // the repository or arXiv copy usually is not. When all refuse, the
+        // read falls back to the abstract with the refusal spelled out, so the
+        // caller cites what it has instead of retrying reworded downloads.
+        const locations = [...new Set([...(resolved.pdfs ?? []), resolved.pdf])]
+        const refusals: string[] = []
+        const got = await (async () => {
+          for (const url of locations) {
+            try {
+              return await download(url, resolved.key, dir, ctx)
+            } catch (error) {
+              ctx.abort.throwIfAborted()
+              const host = (() => {
+                try {
+                  return new URL(url).host
+                } catch {
+                  return url
+                }
+              })()
+              refusals.push(`${host}: ${error instanceof Error ? error.message : String(error)}`)
+            }
+          }
+          return undefined
+        })()
+        if (!got) {
+          refused = refusals
+          return { kind: "closed" }
+        }
+        ctx.abort.throwIfAborted()
+        if (got.kind === "webpage") {
+          const pages = [got.text]
+          const text = await writeCache(dir, resolved.key, { pages, kind: "webpage" })
+          return { kind: "webpage", pages, text }
+        }
+        const extracted = await Literature.extract(got.path, ctx.abort)
+        if (!extracted) return { kind: "downloaded", pdf: got.path }
+        const text = await writeCache(dir, resolved.key, {
+          pages: extracted.pages,
+          pdf: got.path,
+          pdfSha256: got.sha256,
+          kind: "pdf",
+        })
+        return { kind: "pdf", pages: extracted.pages, pdf: got.path, pdfSha256: got.sha256, text }
+      })()
+      ctx.abort.throwIfAborted()
+
+      if (loaded.kind === "closed") {
+        if (paperID && source) await Papers.unavailable(paperID, source)
+        const abstract =
+          resolved.abstract && paperID && source
+            ? (
+                await Papers.excerpts(
+                  {
+                    paper: paperID,
+                    reference: source,
+                    scope: "abstract",
+                    digest: Papers.digest([resolved.abstract]),
+                    fresh: true,
+                  },
+                  [{ page: null, text: clip(resolved.abstract, 1200)! }],
+                )
+              )[0]
+            : undefined
+        const reason = refused.length
+          ? `the listed open full text could not be downloaded (${refused.join("; ")}); the publisher refuses non-browser clients or the copy sits behind a paywall despite its open-access flag`
+          : (resolved.closed ?? "no open full text located")
+        return {
+          title: `Literature: ${resolved.title ?? params.ref} (abstract only)`,
+          output: [
+            heading,
+            ids,
+            `Status: abstract only — ${reason}.`,
+            resolved.abstract ? `\n${resolved.abstract}` : "\nNo abstract available either.",
+            abstract ? `[Cite the saved abstract](#paper-${abstract.id})` : "",
+            `\nIf you have the PDF, pass its local path as ref. Otherwise cite only what the abstract supports; do not retry this download.`,
+          ].join("\n"),
+          metadata: {
+            status: "abstract-only",
+            paperID,
+            citation: abstract?.id,
+            doi: resolved.doi,
+            arxiv: resolved.arxiv,
+            truncated: false,
+            ...(refused.length ? { refused } : {}),
+          } as Record<string, unknown>,
+        }
+      }
+
+      if (loaded.kind === "downloaded") {
+        if (paperID && source) await Papers.unavailable(paperID, source)
+        return {
+          title: `Literature: ${resolved.title ?? params.ref} (downloaded, text extraction unavailable)`,
+          output: [
+            heading,
+            ids,
+            `Status: downloaded — ${loaded.pdf}`,
+            "No text could be extracted from this PDF; it may be scanned pages with no text layer.",
+            "Open it with the read tool to see the pages, or run OCR on it before calling read again.",
+          ].join("\n"),
+          metadata: { status: "downloaded", path: loaded.pdf, truncated: false } as Record<string, unknown>,
+        }
+      }
+
+      const pages = loaded.pages
+      const chars = pages.reduce((sum, page) => sum + page.length, 0)
+      const sparse =
+        loaded.kind !== "webpage" && pages.length > 0 && chars / pages.length < ABSTRACT_ONLY_CHARS_PER_PAGE
+      const status =
+        loaded.kind === "webpage"
+          ? "web page text (the location served HTML, not a PDF)"
+          : sparse
+            ? `partial — ${chars} characters over ${pages.length} pages; likely a scanned PDF, OCR needed`
+            : `full text — ${pages.length} pages, ${chars.toLocaleString()} characters`
+      const edition =
+        paperID && source && loaded.kind !== "local"
+          ? {
+              paper: paperID,
+              reference: source,
+              scope: loaded.kind,
+              digest: Papers.digest(pages),
+              pdfSha256: loaded.pdfSha256,
+              fresh: !cached,
+            }
+          : undefined
+      const body = await (async () => {
+        if (params.query) {
+          const found = Literature.passages(pages, params.query)
+          // A query that matches nothing in a paper that did arrive should not
+          // send the reader off to fetch it again another way: the document's
+          // outline (its headings by page) says what is there to ask for.
+          if (!found.length) {
+            if (edition) await Papers.excerpts(edition, [])
+            const outline = Literature.outline(pages)
+            return {
+              text: [
+                `No passage matches "${params.query}" in the ${pages.length}-page text (${chars.toLocaleString()} characters extracted).`,
+                outline.length
+                  ? `Sections found:\n${outline.map((item) => `[p.${item.page}] ${item.heading}`).join("\n")}`
+                  : "No section headings were recognised.",
+                "Try other terms from these sections, or read by pages.",
+              ].join("\n\n"),
+              note: "outline, no passage matched",
+            }
+          }
+          const saved = edition ? await Papers.excerpts(edition, found) : undefined
+          const text = found
+            .map((f, i) => {
+              const label = loaded.kind === "webpage" ? "Web text" : "p." + f.page
+              return (saved ? `[${label}](#paper-${saved[i].id})` : `[${label}]`) + " " + f.text
+            })
+            .join("\n\n")
+          return { text, note: `${found.length} passage(s) matching "${params.query}"` }
+        }
+        if (edition) await Papers.excerpts(edition, [])
+        if (params.pages) {
+          const range = Literature.pageRange(pages, params.pages, maxChars)
+          return { text: range.text, note: range.truncated ? `pages ${range.from}-${range.to}, clipped` : undefined }
+        }
+        const opening = Literature.head(pages, maxChars)
+        return {
+          text: opening.text,
+          note: opening.truncated
+            ? `opening ${opening.to} of ${pages.length} pages; use pages or query for the rest`
+            : undefined,
+        }
+      })()
+
       return {
-        title: `Literature: ${resolved.title ?? params.ref} (abstract only)`,
+        title: `Literature: ${resolved.title ?? params.ref}`,
         output: [
           heading,
           ids,
-          `Status: abstract only — ${reason}.`,
-          resolved.abstract ? `\n${resolved.abstract}` : "\nNo abstract available either.",
-          abstract ? `[Cite the saved abstract](#paper-${abstract.id})` : "",
-          `\nIf you have the PDF, pass its local path as ref. Otherwise cite only what the abstract supports; do not retry this download.`,
-        ].join("\n"),
+          paperID ? "Project paper: " + paperID : undefined,
+          `Status: ${status}${cached ? " (cached)" : ""}`,
+          `Files: ${loaded.pdf ?? "(no PDF)"} · ${loaded.text}`,
+          body.note ? `Showing: ${body.note}` : undefined,
+          "",
+          body.text,
+        ]
+          .filter((line): line is string => line !== undefined)
+          .join("\n"),
         metadata: {
-          status: "abstract-only",
           paperID,
-          citation: abstract?.id,
+          status: loaded.kind === "webpage" ? "webpage" : sparse ? "partial" : "full",
+          pages: pages.length,
+          chars,
           doi: resolved.doi,
           arxiv: resolved.arxiv,
+          pdf: loaded.pdf,
+          text: loaded.text,
+          cached: Boolean(cached),
           truncated: false,
-          ...(refused.length ? { refused } : {}),
         } as Record<string, unknown>,
       }
-    }
-
-    if (loaded.kind === "downloaded") {
-      if (paperID && source) await Papers.unavailable(paperID, source)
-      return {
-        title: `Literature: ${resolved.title ?? params.ref} (downloaded, text extraction unavailable)`,
-        output: [
-          heading,
-          ids,
-          `Status: downloaded — ${loaded.pdf}`,
-          "No text could be extracted from this PDF; it may be scanned pages with no text layer.",
-          "Open it with the read tool to see the pages, or run OCR on it before calling read again.",
-        ].join("\n"),
-        metadata: { status: "downloaded", path: loaded.pdf, truncated: false } as Record<string, unknown>,
-      }
-    }
-
-    const pages = loaded.pages
-    const chars = pages.reduce((sum, page) => sum + page.length, 0)
-    const sparse = loaded.kind !== "webpage" && pages.length > 0 && chars / pages.length < ABSTRACT_ONLY_CHARS_PER_PAGE
-    const status =
-      loaded.kind === "webpage"
-        ? "web page text (the location served HTML, not a PDF)"
-        : sparse
-          ? `partial — ${chars} characters over ${pages.length} pages; likely a scanned PDF, OCR needed`
-          : `full text — ${pages.length} pages, ${chars.toLocaleString()} characters`
-    const edition =
-      paperID && source && loaded.kind !== "local"
-        ? {
-            paper: paperID,
-            reference: source,
-            scope: loaded.kind,
-            digest: Papers.digest(pages),
-            pdfSha256: loaded.pdfSha256,
-            fresh: !cached,
-          }
-        : undefined
-    const body = await (async () => {
-      if (params.query) {
-        const found = Literature.passages(pages, params.query)
-        // A query that matches nothing in a paper that did arrive should not
-        // send the reader off to fetch it again another way: the document's
-        // outline (its headings by page) says what is there to ask for.
-        if (!found.length) {
-          if (edition) await Papers.excerpts(edition, [])
-          const outline = Literature.outline(pages)
-          return {
-            text: [
-              `No passage matches "${params.query}" in the ${pages.length}-page text (${chars.toLocaleString()} characters extracted).`,
-              outline.length
-                ? `Sections found:\n${outline.map((item) => `[p.${item.page}] ${item.heading}`).join("\n")}`
-                : "No section headings were recognised.",
-              "Try other terms from these sections, or read by pages.",
-            ].join("\n\n"),
-            note: "outline, no passage matched",
-          }
-        }
-        const saved = edition ? await Papers.excerpts(edition, found) : undefined
-        const text = found
-          .map((f, i) => {
-            const label = loaded.kind === "webpage" ? "Web text" : "p." + f.page
-            return (saved ? `[${label}](#paper-${saved[i].id})` : `[${label}]`) + " " + f.text
-          })
-          .join("\n\n")
-        return { text, note: `${found.length} passage(s) matching "${params.query}"` }
-      }
-      if (edition) await Papers.excerpts(edition, [])
-      if (params.pages) {
-        const range = Literature.pageRange(pages, params.pages, maxChars)
-        return { text: range.text, note: range.truncated ? `pages ${range.from}-${range.to}, clipped` : undefined }
-      }
-      const opening = Literature.head(pages, maxChars)
-      return {
-        text: opening.text,
-        note: opening.truncated
-          ? `opening ${opening.to} of ${pages.length} pages; use pages or query for the rest`
-          : undefined,
-      }
-    })()
-
-    return {
-      title: `Literature: ${resolved.title ?? params.ref}`,
-      output: [
-        heading,
-        ids,
-        paperID ? "Project paper: " + paperID : undefined,
-        `Status: ${status}${cached ? " (cached)" : ""}`,
-        `Files: ${loaded.pdf ?? "(no PDF)"} · ${loaded.text}`,
-        body.note ? `Showing: ${body.note}` : undefined,
-        "",
-        body.text,
-      ]
-        .filter((line): line is string => line !== undefined)
-        .join("\n"),
-      metadata: {
-        paperID,
-        status: loaded.kind === "webpage" ? "webpage" : sparse ? "partial" : "full",
-        pages: pages.length,
-        chars,
-        doi: resolved.doi,
-        arxiv: resolved.arxiv,
-        pdf: loaded.pdf,
-        text: loaded.text,
-        cached: Boolean(cached),
-        truncated: false,
-      } as Record<string, unknown>,
-    }
-  },
-})
+    },
+  }),
+)
