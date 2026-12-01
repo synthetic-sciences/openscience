@@ -3176,6 +3176,43 @@ export type McpResource = {
   client: string
 }
 
+export type GitHubPushReceipt = {
+  projectID: string
+  sessionID: string
+  directory: string
+  grantID: string
+  repository: string
+  repositoryID: number
+  branch: string
+  before: string | null
+  commit: string
+  author: string
+  bot: string
+  appID: string
+  installationID: string
+  id: string
+  published: number
+  url: string
+}
+
+export type GitHubPushReview = {
+  projectID: string
+  sessionID: string
+  directory: string
+  grantID: string
+  repository: string
+  repositoryID: number
+  branch: string
+  before: string | null
+  commit: string
+  author: string
+  bot: string
+  appID: string
+  installationID: string
+  id: string
+  expires: number
+}
+
 export type ForeignProjectImportResult = {
   results: Array<{
     source: "claude" | "codex"
@@ -12399,6 +12436,90 @@ export type ExperimentalResourceListResponses = {
 
 export type ExperimentalResourceListResponse =
   ExperimentalResourceListResponses[keyof ExperimentalResourceListResponses]
+
+export type SessionGithubHistoryData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github"
+}
+
+export type SessionGithubHistoryErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubHistoryResponses = {
+  /**
+   * List verified GitHub commits published from this task
+   */
+  200: Array<GitHubPushReceipt>
+}
+
+export type SessionGithubHistoryResponse = SessionGithubHistoryResponses[keyof SessionGithubHistoryResponses]
+
+export type SessionGithubReviewData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github/review"
+}
+
+export type SessionGithubReviewErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubReviewResponses = {
+  /**
+   * Review the checked-out revision and destination as the configured GitHub App
+   */
+  200: GitHubPushReview
+}
+
+export type SessionGithubReviewResponse = SessionGithubReviewResponses[keyof SessionGithubReviewResponses]
+
+export type SessionGithubPublishData = {
+  body?: {
+    id: string
+    commit: string
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github/publish"
+}
+
+export type SessionGithubPublishErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubPublishResponses = {
+  /**
+   * Publish the explicitly approved revision and verify the destination
+   */
+  200: GitHubPushReceipt
+}
+
+export type SessionGithubPublishResponse = SessionGithubPublishResponses[keyof SessionGithubPublishResponses]
 
 export type SessionSubagentBudgetData = {
   body?: never

@@ -334,6 +334,12 @@ import type {
   SessionForkResponses,
   SessionGetErrors,
   SessionGetResponses,
+  SessionGithubHistoryErrors,
+  SessionGithubHistoryResponses,
+  SessionGithubPublishErrors,
+  SessionGithubPublishResponses,
+  SessionGithubReviewErrors,
+  SessionGithubReviewResponses,
   SessionImportErrors,
   SessionImportFolderErrors,
   SessionImportFolderResponses,
@@ -3988,6 +3994,111 @@ export class Experimental extends HeyApiClient {
   }
 }
 
+export class Github extends HeyApiClient {
+  /**
+   * List verified GitHub commits published from this task
+   */
+  public history<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionGithubHistoryResponses,
+      SessionGithubHistoryErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/github",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Review the checked-out revision and destination as the configured GitHub App
+   */
+  public review<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionGithubReviewResponses, SessionGithubReviewErrors, ThrowOnError>(
+      {
+        url: "/session/{sessionID}/github/review",
+        ...options,
+        ...params,
+      },
+    )
+  }
+
+  /**
+   * Publish the explicitly approved revision and verify the destination
+   */
+  public publish<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      id: string
+      commit: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "id" },
+            { in: "body", key: "commit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionGithubPublishResponses,
+      SessionGithubPublishErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/github/publish",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Filesystem2 extends HeyApiClient {
   /**
    * List filesystem grants
@@ -5416,6 +5527,11 @@ export class Session extends HeyApiClient {
       ...options,
       ...params,
     })
+  }
+
+  private _github?: Github
+  get github(): Github {
+    return (this._github ??= new Github({ client: this.client }))
   }
 
   private _filesystem?: Filesystem2

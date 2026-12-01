@@ -89,6 +89,18 @@ const CATALOG: ServiceSpec[] = [
     fields: [{ name: "token", label: "Access token", type: "password", placeholder: "ghp_… / github_pat_…" }],
   },
   {
+    id: "github-app",
+    label: "GitHub App",
+    description: "Publish an explicitly approved task commit as your GitHub App installation.",
+    category: "integration",
+    trusted: true,
+    fields: [
+      { name: "app_id", label: "App ID", type: "text" },
+      { name: "installation_id", label: "Installation ID", type: "text" },
+      { name: "private_key", label: "Private key (PEM)", type: "textarea" },
+    ],
+  },
+  {
     id: "gcp",
     label: "Google Cloud",
     description:
@@ -362,6 +374,7 @@ function mapServiceEnv(id: string, f: Record<string, string>): Record<string, st
       put("AZURE_API_KEY", f.api_key)
       put("AZURE_OPENAI_ENDPOINT", f.endpoint)
       return out
+    case "github-app":
     case "nvidia":
     case "nvidia_ngc":
     case "google-drive":

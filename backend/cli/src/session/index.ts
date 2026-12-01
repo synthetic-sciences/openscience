@@ -602,6 +602,7 @@ export namespace Session {
         }
         await SessionTraceStore.remove(sessionID)
         await SessionResearch.remove(sessionID)
+        await Storage.remove(["github_publication", project.id, sessionID])
         await Storage.remove(["browser_reference", project.id, sessionID])
         await Storage.remove(["report_review", project.id, sessionID])
         // Records kept for imported Claude Code / Codex conversations.
