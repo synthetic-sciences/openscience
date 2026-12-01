@@ -17,6 +17,7 @@ import { createProjectRequest, type ProjectRequest } from "@/utils/openscience-f
 import { NativeDirectoryPickerUnavailable } from "@/utils/native-picker"
 import { resolveProjectRoute } from "@/utils/project-route"
 import { ZoteroSources } from "./ZoteroSources"
+import { DriveSources } from "./DriveSources"
 import { PanelBody, PanelHeader, PanelScroll, Section } from "./_shared"
 import "./workspaces.css"
 
@@ -392,6 +393,7 @@ const Workspaces: Component = () => {
                     }
                   />
                 </Section>
+                <DriveSources request={request} projectID={project.id} />
               </>
             )
           }}
