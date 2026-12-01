@@ -45,6 +45,14 @@ arXiv's API answers bursts of requests with `429` for a while, often after a lon
 
 Text extraction needs `pdftotext` (macOS: `brew install poppler`; Debian and Ubuntu: `apt-get install poppler-utils`) or the `pymupdf` Python package. Without either, the PDF is still downloaded and the agent can open it with the `read` tool.
 
+## Reopen a cited passage
+
+Searches and reads with a DOI or arXiv identifier add a record to the current project. Ask OpenScience to save a note about a paper, or to open its project record in another task. The record carries its identifiers, discovery sources and saved notes. An explicit arXiv version such as `2401.00002v3` opens that edition.
+
+Ask for a passage using `literature read` with a matching phrase in `query`. OpenScience can place the returned page link in its answer. Opening that link shows the exact excerpt, its page or abstract scope, and the source text fingerprint. Web page excerpts identify their format separately from paginated PDFs. A later fresh read updates the source status while older citations keep their excerpts. To check again in the same task, ask for a read with `refresh: true`.
+
+Local manuscripts and papers opened from an arbitrary URL stay in the task's paper cache. Project paper records and saved excerpts are available locally within the project.
+
 ## Compare findings
 
 ```text

@@ -232,7 +232,14 @@ import type {
   ProjectAccessGetResponses,
   ProjectAccessUpdateErrors,
   ProjectAccessUpdateResponses,
+  ProjectCitationErrors,
+  ProjectCitationResponses,
   ProjectCurrentResponses,
+  ProjectDriveAddResponses,
+  ProjectDriveContentResponses,
+  ProjectDriveListResponses,
+  ProjectDriveRefreshResponses,
+  ProjectDriveRemoveResponses,
   ProjectExecutionErrors,
   ProjectExecutionResponses,
   ProjectFilesystemConnectErrors,
@@ -321,6 +328,8 @@ import type {
   SearchQueryResponses,
   SessionAbortErrors,
   SessionAbortResponses,
+  SessionBrowserReferencesErrors,
+  SessionBrowserReferencesResponses,
   SessionChildrenErrors,
   SessionChildrenResponses,
   SessionCommandErrors,
@@ -382,6 +391,8 @@ import type {
   SessionTraceResponses,
   SessionUnrevertErrors,
   SessionUnrevertResponses,
+  SessionUpdateBrowserReferencesErrors,
+  SessionUpdateBrowserReferencesResponses,
   SessionUpdateErrors,
   SessionUpdateResponses,
   SettingsBillingGetResponses,
@@ -468,6 +479,7 @@ import type {
   SettingsUpdatesCheckResponses,
   SettingsUpdatesDisposeErrors,
   SettingsUpdatesDisposeResponses,
+  SettingsUpdateSearchRouteResponses,
   SettingsUpdatesInstallErrors,
   SettingsUpdatesInstallResponses,
   SettingsUpdatesStageResponses,
@@ -2682,6 +2694,28 @@ export class Settings extends HeyApiClient {
   }
 
   /**
+   * Choose the research search provider
+   */
+  public updateSearchRoute<ThrowOnError extends boolean = false>(
+    parameters: {
+      preference: "auto" | "firecrawl" | "parallel" | "ace"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "preference" }] }])
+    return (options?.client ?? this.client).put<SettingsUpdateSearchRouteResponses, unknown, ThrowOnError>({
+      url: "/settings/search",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * Verify the selected research search route
    *
    * Run one explicit single-result search on the reviewed account. Provider usage can apply.
@@ -2895,6 +2929,144 @@ export class Auth extends HeyApiClient {
         ...options?.headers,
         ...params.headers,
       },
+    })
+  }
+}
+
+export class Drive extends HeyApiClient {
+  /**
+   * List files selected for this project
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ProjectDriveListResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Select one Google Drive file for this project
+   */
+  public add<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      ref: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "ref" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectDriveAddResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Check Google access and update the project source version
+   */
+  public refresh<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectDriveRefreshResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive/{selection}/refresh",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Disconnect a selected Drive source
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<ProjectDriveRemoveResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive/{selection}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read a selected version under the current project and Google permissions
+   */
+  public content<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+      version: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "version" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProjectDriveContentResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive/{selection}/content",
+      ...options,
+      ...params,
     })
   }
 }
@@ -3216,6 +3388,34 @@ export class Project2 extends HeyApiClient {
   }
 
   /**
+   * Open the saved excerpt and source edition for a project citation
+   */
+  public citation<ThrowOnError extends boolean = false>(
+    parameters: {
+      citationID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "citationID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProjectCitationResponses, ProjectCitationErrors, ThrowOnError>({
+      url: "/project/current/papers/citations/{citationID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * List the project's connected read/write folders
    *
    * The folders a new session can use as its working directory, newest first. Empty when the project has no connected folder, in which case sessions work in scratch.
@@ -3290,6 +3490,7 @@ export class Project2 extends HeyApiClient {
       projectID: string
       directory?: string
       name?: string
+      automaticMemory?: boolean
       icon?: {
         url?: string
         override?: string
@@ -3313,6 +3514,7 @@ export class Project2 extends HeyApiClient {
             { in: "path", key: "projectID" },
             { in: "query", key: "directory" },
             { in: "body", key: "name" },
+            { in: "body", key: "automaticMemory" },
             { in: "body", key: "icon" },
             { in: "body", key: "commands" },
             { in: "body", key: "archived" },
@@ -3330,6 +3532,11 @@ export class Project2 extends HeyApiClient {
         ...params.headers,
       },
     })
+  }
+
+  private _drive?: Drive
+  get drive(): Drive {
+    return (this._drive ??= new Drive({ client: this.client }))
   }
 
   private _filesystem?: Filesystem
@@ -4437,6 +4644,100 @@ export class Session extends HeyApiClient {
     )
     return (options?.client ?? this.client).patch<SessionUpdateResponses, SessionUpdateErrors, ThrowOnError>({
       url: "/session/{sessionID}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Reopen a conversation’s public reference review
+   */
+  public browserReferences<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionBrowserReferencesResponses,
+      SessionBrowserReferencesErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/browser-references",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Update a user-controlled reference review
+   */
+  public updateBrowserReferences<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      revision: number
+      change:
+        | {
+            action: "start"
+            url: string
+          }
+        | {
+            action: "pause"
+          }
+        | {
+            action: "resume"
+          }
+        | {
+            action: "discard"
+          }
+        | {
+            action: "save"
+            excerpt: string
+          }
+        | {
+            action: "remove"
+            id: string
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "revision" },
+            { in: "body", key: "change" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionUpdateBrowserReferencesResponses,
+      SessionUpdateBrowserReferencesErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/browser-references",
       ...options,
       ...params,
       headers: {

@@ -2,9 +2,9 @@ import { expect, test } from "bun:test"
 import path from "path"
 import { tmpdir } from "../fixture/fixture"
 
-test("history reaches the model only through recall results while system and tools stay identical", async () => {
+test("project recall honors opt-in and keeps provider system prompts and tools stable", async () => {
   await using tmp = await tmpdir()
-  for (const phase of ["record", "idle", "recall"]) {
+  for (const phase of ["record", "idle", "recall", "automatic", "disabled"]) {
     const child = Bun.spawn(
       [process.execPath, path.join(import.meta.dir, "../fixture/recall-project-prompt.ts"), tmp.path, phase],
       { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdout: "pipe", stderr: "pipe" },

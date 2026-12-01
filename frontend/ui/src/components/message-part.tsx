@@ -1,3 +1,4 @@
+import { ProjectMemory } from "@synsci/util/project-memory"
 import {
   Component,
   createEffect,
@@ -403,6 +404,11 @@ export function UserMessageDisplay(props: { message: UserMessage; parts: PartTyp
     () => props.parts?.find((p) => p.type === "text" && !(p as TextPart).synthetic) as TextPart | undefined,
   )
 
+  const memory = createMemo(() => {
+    const part = props.parts.find((p) => p.type === "text" && p.synthetic && p.metadata?.projectMemory)
+    if (part?.type !== "text") return []
+    return ProjectMemory.safeParse(part.metadata?.projectMemory).data ?? []
+  })
   const text = createMemo(() => textPart()?.text || "")
 
   createEffect(() => {
@@ -469,6 +475,25 @@ export function UserMessageDisplay(props: { message: UserMessage; parts: PartTyp
 
   return (
     <div data-component="user-message" data-expanded={expanded()} data-can-expand={canExpand()}>
+      <Show when={memory().length}>
+        <details data-slot="project-memory">
+          <summary>
+            Project memory · {memory().length} {memory().length === 1 ? "excerpt" : "excerpts"}
+          </summary>
+          <For each={memory()}>
+            {(row) => (
+              <div>
+                <blockquote>{row.excerpt}</blockquote>
+                <Show when={data.navigateToSession}>
+                  <button type="button" onClick={() => data.navigateToSession?.(row.sessionID)}>
+                    Open source conversation
+                  </button>
+                </Show>
+              </div>
+            )}
+          </For>
+        </details>
+      </Show>
       <Show when={attachments().length > 0}>
         <div data-slot="user-message-attachments">
           <For each={attachments()}>

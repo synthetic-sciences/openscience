@@ -25586,12 +25586,26 @@
                       "type": "string",
                       "enum": [
                         "firecrawl",
+                        "parallel",
                         "ace",
                         "none"
                       ]
                     },
+                    "preference": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "firecrawl",
+                        "parallel",
+                        "ace"
+                      ]
+                    },
                     "workspace": {
                       "type": "string"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "const": "unreadable"
                     },
                     "binding": {
                       "type": "string"
@@ -25610,6 +25624,88 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.search({\n  ...\n})"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "settings.updateSearchRoute",
+        "summary": "Choose the research search provider",
+        "responses": {
+          "200": {
+            "description": "Updated search configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "firecrawl",
+                        "parallel",
+                        "ace",
+                        "none"
+                      ]
+                    },
+                    "preference": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "firecrawl",
+                        "parallel",
+                        "ace"
+                      ]
+                    },
+                    "workspace": {
+                      "type": "string"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "const": "unreadable"
+                    },
+                    "binding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "route"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preference": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "firecrawl",
+                      "parallel",
+                      "ace"
+                    ]
+                  }
+                },
+                "required": [
+                  "preference"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.updateSearchRoute({\n  ...\n})"
           }
         ]
       }
@@ -25970,6 +26066,378 @@
         ]
       }
     },
+    "/project/current/drive": {
+      "get": {
+        "operationId": "project.drive.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "List files selected for this project",
+        "responses": {
+          "200": {
+            "description": "Drive source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{5,180}$"
+                      },
+                      "selection": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "mime": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string",
+                        "pattern": "^\\d{1,30}$"
+                      },
+                      "url": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "modified": {
+                        "type": "string"
+                      },
+                      "upstreamAccess": {
+                        "type": "string",
+                        "enum": [
+                          "edit",
+                          "comment",
+                          "read"
+                        ]
+                      },
+                      "checked": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "selection",
+                      "title",
+                      "mime",
+                      "version",
+                      "url",
+                      "upstreamAccess",
+                      "checked"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.drive.list({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "project.drive.add",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Select one Google Drive file for this project",
+        "responses": {
+          "200": {
+            "description": "Drive source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{5,180}$"
+                    },
+                    "selection": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "mime": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^\\d{1,30}$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "modified": {
+                      "type": "string"
+                    },
+                    "upstreamAccess": {
+                      "type": "string",
+                      "enum": [
+                        "edit",
+                        "comment",
+                        "read"
+                      ]
+                    },
+                    "checked": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "selection",
+                    "title",
+                    "mime",
+                    "version",
+                    "url",
+                    "upstreamAccess",
+                    "checked"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  }
+                },
+                "required": [
+                  "ref"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.drive.add({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/current/drive/{selection}/refresh": {
+      "post": {
+        "operationId": "project.drive.refresh",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "selection",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Check Google access and update the project source version",
+        "responses": {
+          "200": {
+            "description": "Drive source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{5,180}$"
+                    },
+                    "selection": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "mime": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^\\d{1,30}$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "modified": {
+                      "type": "string"
+                    },
+                    "upstreamAccess": {
+                      "type": "string",
+                      "enum": [
+                        "edit",
+                        "comment",
+                        "read"
+                      ]
+                    },
+                    "checked": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "selection",
+                    "title",
+                    "mime",
+                    "version",
+                    "url",
+                    "upstreamAccess",
+                    "checked"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.drive.refresh({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/current/drive/{selection}": {
+      "delete": {
+        "operationId": "project.drive.remove",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "selection",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Disconnect a selected Drive source",
+        "responses": {
+          "200": {
+            "description": "Drive source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.drive.remove({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/current/drive/{selection}/content": {
+      "get": {
+        "operationId": "project.drive.content",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "selection",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,30}$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Read a selected version under the current project and Google permissions",
+        "responses": {
+          "200": {
+            "description": "Verified file bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.drive.content({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/project/current": {
       "get": {
         "operationId": "project.current",
@@ -26000,6 +26468,163 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.current({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/current/papers/citations/{citationID}": {
+      "get": {
+        "operationId": "project.citation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "citationID",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Open the saved excerpt and source edition for a project citation",
+        "responses": {
+          "200": {
+            "description": "Archived citation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paper": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "identifiers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "sources",
+                        "notes",
+                        "identifiers"
+                      ]
+                    },
+                    "scope": {
+                      "type": "string",
+                      "enum": [
+                        "pdf",
+                        "webpage",
+                        "abstract"
+                      ]
+                    },
+                    "reference": {
+                      "type": "string"
+                    },
+                    "digest": {
+                      "type": "string"
+                    },
+                    "pdfSha256": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "page": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "excerpt": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "changed",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "observedAt": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "paper",
+                    "scope",
+                    "reference",
+                    "digest",
+                    "pdfSha256",
+                    "page",
+                    "excerpt",
+                    "status",
+                    "observedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.citation({\n  ...\n})"
           }
         ]
       }
@@ -27802,6 +28427,10 @@
                 "properties": {
                   "name": {
                     "type": "string"
+                  },
+                  "automaticMemory": {
+                    "description": "Include relevant prior exchanges in new tasks in this project.",
+                    "type": "boolean"
                   },
                   "icon": {
                     "type": "object",
@@ -30350,6 +30979,390 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.update({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/browser-references": {
+      "get": {
+        "operationId": "session.browserReferences",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Reopen a conversation’s public reference review",
+        "responses": {
+          "200": {
+            "description": "Reading state and user-selected excerpts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "active": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "publisher": {
+                          "type": "string",
+                          "enum": [
+                            "arXiv",
+                            "PubMed",
+                            "PMC"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "reading",
+                            "paused"
+                          ]
+                        },
+                        "started": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "publisher",
+                        "phase",
+                        "started"
+                      ]
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string",
+                            "enum": [
+                              "arXiv",
+                              "PubMed",
+                              "PMC"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "excerpt": {
+                            "type": "string"
+                          },
+                          "captured": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "publisher",
+                          "id",
+                          "excerpt",
+                          "captured"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "evidence"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.browserReferences({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "session.updateBrowserReferences",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Update a user-controlled reference review",
+        "responses": {
+          "200": {
+            "description": "Updated reading state and evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "active": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "publisher": {
+                          "type": "string",
+                          "enum": [
+                            "arXiv",
+                            "PubMed",
+                            "PMC"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "reading",
+                            "paused"
+                          ]
+                        },
+                        "started": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "publisher",
+                        "phase",
+                        "started"
+                      ]
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string",
+                            "enum": [
+                              "arXiv",
+                              "PubMed",
+                              "PMC"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "excerpt": {
+                            "type": "string"
+                          },
+                          "captured": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "publisher",
+                          "id",
+                          "excerpt",
+                          "captured"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "evidence"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state; refresh and retry"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "change": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "start"
+                          },
+                          "url": {
+                            "type": "string",
+                            "maxLength": 2048
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "url"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "pause"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "resume"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "discard"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "save"
+                          },
+                          "excerpt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "excerpt"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "remove"
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "id"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "revision",
+                  "change"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.updateBrowserReferences({\n  ...\n})"
           }
         ]
       }
@@ -59559,6 +60572,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "automaticMemory": {
+            "description": "Include relevant prior exchanges in new tasks in this project.",
+            "type": "boolean"
           },
           "icon": {
             "type": "object",

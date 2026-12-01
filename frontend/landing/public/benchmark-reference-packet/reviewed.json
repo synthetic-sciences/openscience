@@ -1,0 +1,70 @@
+{
+  "protocol": {
+    "dataset": "closed research reference packet, edition 1",
+    "revision": "b113292a4f103e42c33190f5ac215be16af70914",
+    "scorer": "case-insensitive exact answer after trimming; additional prose and timeouts fail",
+    "attemptsPerTask": 1,
+    "timeLimitMs": 120000,
+    "budgetUsd": 0.25,
+    "tasks": {
+      "paper-index": "paper-finding",
+      "claim-split": "claim-verification",
+      "weighted-repeats": "data-analysis",
+      "index-range": "code",
+      "replication-decision": "extended-research"
+    }
+  },
+  "configuration": {
+    "variant": "reviewed",
+    "revision": "v2.0.154",
+    "model": "anthropic/claude-haiku-4.5",
+    "route": "Ace"
+  },
+  "attempts": [
+    {
+      "task": "paper-index",
+      "attempt": 1,
+      "outcome": "failed",
+      "elapsedMs": 26194,
+      "tokens": 3903,
+      "costUsd": 0.007759,
+      "costSource": "reconciled"
+    },
+    {
+      "task": "claim-split",
+      "attempt": 1,
+      "outcome": "failed",
+      "elapsedMs": 24877,
+      "tokens": 3686,
+      "costUsd": 0.006834,
+      "costSource": "reconciled"
+    },
+    {
+      "task": "weighted-repeats",
+      "attempt": 1,
+      "outcome": "cancelled",
+      "elapsedMs": 120016,
+      "tokens": null,
+      "costUsd": null,
+      "costSource": "unknown"
+    },
+    {
+      "task": "index-range",
+      "attempt": 1,
+      "outcome": "failed",
+      "elapsedMs": 35861,
+      "tokens": 4822,
+      "costUsd": 0.012778,
+      "costSource": "reconciled"
+    },
+    {
+      "task": "replication-decision",
+      "attempt": 1,
+      "outcome": "failed",
+      "elapsedMs": 24676,
+      "tokens": 4227,
+      "costUsd": 0.008575,
+      "costSource": "reconciled"
+    }
+  ]
+}

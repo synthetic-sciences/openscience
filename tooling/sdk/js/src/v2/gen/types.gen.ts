@@ -9,6 +9,10 @@ export type Project = {
   worktree: string
   vcs?: "git"
   name?: string
+  /**
+   * Include relevant prior exchanges in new tasks in this project.
+   */
+  automaticMemory?: boolean
   icon?: {
     url?: string
     override?: string
@@ -11115,13 +11119,41 @@ export type SettingsSearchResponses = {
    */
   200: {
     configured: boolean
-    route: "firecrawl" | "ace" | "none"
+    route: "firecrawl" | "parallel" | "ace" | "none"
+    preference?: "auto" | "firecrawl" | "parallel" | "ace"
     workspace?: string
+    problem?: "unreadable"
     binding?: string
   }
 }
 
 export type SettingsSearchResponse = SettingsSearchResponses[keyof SettingsSearchResponses]
+
+export type SettingsUpdateSearchRouteData = {
+  body?: {
+    preference: "auto" | "firecrawl" | "parallel" | "ace"
+  }
+  path?: never
+  query?: never
+  url: "/settings/search"
+}
+
+export type SettingsUpdateSearchRouteResponses = {
+  /**
+   * Updated search configuration
+   */
+  200: {
+    configured: boolean
+    route: "firecrawl" | "parallel" | "ace" | "none"
+    preference?: "auto" | "firecrawl" | "parallel" | "ace"
+    workspace?: string
+    problem?: "unreadable"
+    binding?: string
+  }
+}
+
+export type SettingsUpdateSearchRouteResponse =
+  SettingsUpdateSearchRouteResponses[keyof SettingsUpdateSearchRouteResponses]
 
 export type SettingsVerifySearchData = {
   body?: {
@@ -11283,6 +11315,135 @@ export type ProjectListResponses = {
 
 export type ProjectListResponse = ProjectListResponses[keyof ProjectListResponses]
 
+export type ProjectDriveListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive"
+}
+
+export type ProjectDriveListResponses = {
+  /**
+   * Drive source
+   */
+  200: Array<{
+    id: string
+    selection: string
+    title: string
+    mime: string
+    version: string
+    url: string
+    modified?: string
+    upstreamAccess: "edit" | "comment" | "read"
+    checked: number
+  }>
+}
+
+export type ProjectDriveListResponse = ProjectDriveListResponses[keyof ProjectDriveListResponses]
+
+export type ProjectDriveAddData = {
+  body?: {
+    ref: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive"
+}
+
+export type ProjectDriveAddResponses = {
+  /**
+   * Drive source
+   */
+  200: {
+    id: string
+    selection: string
+    title: string
+    mime: string
+    version: string
+    url: string
+    modified?: string
+    upstreamAccess: "edit" | "comment" | "read"
+    checked: number
+  }
+}
+
+export type ProjectDriveAddResponse = ProjectDriveAddResponses[keyof ProjectDriveAddResponses]
+
+export type ProjectDriveRefreshData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive/{selection}/refresh"
+}
+
+export type ProjectDriveRefreshResponses = {
+  /**
+   * Drive source
+   */
+  200: {
+    id: string
+    selection: string
+    title: string
+    mime: string
+    version: string
+    url: string
+    modified?: string
+    upstreamAccess: "edit" | "comment" | "read"
+    checked: number
+  }
+}
+
+export type ProjectDriveRefreshResponse = ProjectDriveRefreshResponses[keyof ProjectDriveRefreshResponses]
+
+export type ProjectDriveRemoveData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/drive/{selection}"
+}
+
+export type ProjectDriveRemoveResponses = {
+  /**
+   * Drive source
+   */
+  200: boolean
+}
+
+export type ProjectDriveRemoveResponse = ProjectDriveRemoveResponses[keyof ProjectDriveRemoveResponses]
+
+export type ProjectDriveContentData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query: {
+    directory?: string
+    version: string
+  }
+  url: "/project/current/drive/{selection}/content"
+}
+
+export type ProjectDriveContentResponses = {
+  /**
+   * Verified file bytes
+   */
+  200: Blob | File
+}
+
+export type ProjectDriveContentResponse = ProjectDriveContentResponses[keyof ProjectDriveContentResponses]
+
 export type ProjectCurrentData = {
   body?: never
   path?: never
@@ -11300,6 +11461,51 @@ export type ProjectCurrentResponses = {
 }
 
 export type ProjectCurrentResponse = ProjectCurrentResponses[keyof ProjectCurrentResponses]
+
+export type ProjectCitationData = {
+  body?: never
+  path: {
+    citationID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/papers/citations/{citationID}"
+}
+
+export type ProjectCitationErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type ProjectCitationError = ProjectCitationErrors[keyof ProjectCitationErrors]
+
+export type ProjectCitationResponses = {
+  /**
+   * Archived citation
+   */
+  200: {
+    paper: {
+      id: string
+      title: string
+      sources: Array<string>
+      notes: Array<string>
+      identifiers: Array<string>
+    }
+    scope: "pdf" | "webpage" | "abstract"
+    reference: string
+    digest: string
+    pdfSha256: string | null
+    page: number | null
+    excerpt: string
+    status: "observed" | "changed" | "unavailable" | "unknown"
+    observedAt: number | null
+  }
+}
+
+export type ProjectCitationResponse = ProjectCitationResponses[keyof ProjectCitationResponses]
 
 export type ProjectFilesystemListData = {
   body?: never
@@ -11830,6 +12036,10 @@ export type ProjectExecutionResponse = ProjectExecutionResponses[keyof ProjectEx
 export type ProjectUpdateData = {
   body?: {
     name?: string
+    /**
+     * Include relevant prior exchanges in new tasks in this project.
+     */
+    automaticMemory?: boolean
     icon?: {
       url?: string
       override?: string
@@ -12923,6 +13133,129 @@ export type SessionUpdateResponses = {
 }
 
 export type SessionUpdateResponse = SessionUpdateResponses[keyof SessionUpdateResponses]
+
+export type SessionBrowserReferencesData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/browser-references"
+}
+
+export type SessionBrowserReferencesErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type SessionBrowserReferencesError = SessionBrowserReferencesErrors[keyof SessionBrowserReferencesErrors]
+
+export type SessionBrowserReferencesResponses = {
+  /**
+   * Reading state and user-selected excerpts
+   */
+  200: {
+    revision: number
+    active?: {
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      phase: "reading" | "paused"
+      started: number
+    }
+    evidence: Array<{
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      id: string
+      excerpt: string
+      captured: number
+    }>
+  }
+}
+
+export type SessionBrowserReferencesResponse =
+  SessionBrowserReferencesResponses[keyof SessionBrowserReferencesResponses]
+
+export type SessionUpdateBrowserReferencesData = {
+  body?: {
+    revision: number
+    change:
+      | {
+          action: "start"
+          url: string
+        }
+      | {
+          action: "pause"
+        }
+      | {
+          action: "resume"
+        }
+      | {
+          action: "discard"
+        }
+      | {
+          action: "save"
+          excerpt: string
+        }
+      | {
+          action: "remove"
+          id: string
+        }
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/browser-references"
+}
+
+export type SessionUpdateBrowserReferencesErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionUpdateBrowserReferencesError =
+  SessionUpdateBrowserReferencesErrors[keyof SessionUpdateBrowserReferencesErrors]
+
+export type SessionUpdateBrowserReferencesResponses = {
+  /**
+   * Updated reading state and evidence
+   */
+  200: {
+    revision: number
+    active?: {
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      phase: "reading" | "paused"
+      started: number
+    }
+    evidence: Array<{
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      id: string
+      excerpt: string
+      captured: number
+    }>
+  }
+}
+
+export type SessionUpdateBrowserReferencesResponse =
+  SessionUpdateBrowserReferencesResponses[keyof SessionUpdateBrowserReferencesResponses]
 
 export type SessionChildrenData = {
   body?: never

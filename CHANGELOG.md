@@ -8,13 +8,18 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- The benchmark page compares measured single-answer and second-read results on a pinned five-task packet, including timeouts, token coverage and settled charges.
+
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+- Reopen a literature citation at its archived passage, track editions across research tasks, and save notes to the project paper.
 
+- File search in an independently opened non-Git project honors its own ignore rules even below an unrelated checkout.
 - Histograms and numerical summaries now follow the filtered rows in the data preview.
 - Attach a filtered table or distribution to a task, then reopen its exact view against the saved file revision.
 
 - Export a study run’s replay manifest, verify its code and declared inputs in a second worktree, and rerun it with linked metrics and output hashes.
+- Connect a selected Google Drive file to a project, cite its version, and recheck access when reopening or downloading it.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
@@ -41,9 +46,11 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
 - Preserve tabs, newlines and surrounding whitespace in Git-modified, untracked and deleted file paths reported by the file explorer.
 - Preserve a backup and report an error if a credential update encounters a JSON store containing an array, null, or a scalar.
+- Choose a personal Parallel or Firecrawl search key, or the selected Ace workspace, in Customize → Models. Parallel results include ranked excerpts, source dates when reported and the observed funding route.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.
 - Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
 - Retry lazy service initialization when the initializer throws synchronously rather than caching an undefined result as successful.
+- Review public article links in your browser, pause for manual sign-in, and keep or remove selected passages in their original conversation.
 - Fix Windows ZIP-based language server installation for user and archive paths containing apostrophes or bracket characters.
 - Ignore Markdown HTML-commented figure references in manuscript previews and publication reviews so commented-out draft images do not trigger missing-figure errors.
 - Replace earlier Astra, Sol, Fable, Sonnet, Haiku, and Kimi choices in the picker and CLI with GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2, Claude Sonnet 5.5, Claude Haiku 5.5, and Kimi K3.1 Pro. Both GPT models support ChatGPT sign-in. Ace switches each family when the gateway confirms its successor for your workspace.
@@ -1335,6 +1342,7 @@ public 50 the old detector named an example's `samples.csv` and the input
 - File previews handle extensionless text files, balanced brackets in figure labels, Windows path casing, and files at filesystem roots. CSV previews skip blank lines while retaining quoted empty records, and large mzML runs compute scan ranges without overflowing the argument stack.
 
 - Add an opt-in Parallel Search MCP preset, saved disabled with authentication off, without replacing existing connections.
+- Projects can opt into relevant, source-linked excerpts from completed conversations when a new task starts.
 
 ## v2.0.115 – v2.0.119 — 2026-09-17
 

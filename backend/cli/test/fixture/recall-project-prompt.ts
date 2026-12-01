@@ -1,3 +1,4 @@
+import { Project } from "../../src/project/project"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { HarnessState } from "../../src/harness/state"
@@ -12,7 +13,7 @@ type Request = { messages: { role: string; content: unknown }[]; tools?: unknown
 async function run() {
   const directory = process.argv[2]
   const phase = process.argv[3]
-  assert(directory && ["record", "idle", "recall"].includes(phase))
+  assert(directory && ["record", "idle", "recall", "automatic", "disabled"].includes(phase))
   const requests: Request[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -90,6 +91,9 @@ async function run() {
         await Provider.invalidate()
       },
       fn: async () => {
+        if (phase === "automatic" || phase === "disabled")
+          await Project.update({ projectID: Instance.project.id, automaticMemory: true })
+        if (phase === "disabled") process.env.OPENSCIENCE_DISABLE_PROJECT_MEMORY = "1"
         const session = await Session.create({ title: phase })
         await SessionPrompt.prompt({
           sessionID: session.id,
@@ -101,7 +105,7 @@ async function run() {
               text:
                 phase === "record"
                   ? "The project codename is ORION-9 and the dataset is VisDrone."
-                  : phase === "recall"
+                  : ["recall", "automatic", "disabled"].includes(phase)
                     ? "Find the codename and dataset from our earlier conversation."
                     : "Hello.",
             },
@@ -118,7 +122,7 @@ async function run() {
           const expected = await baseline.text()
           for (const request of requests) assert.equal(JSON.stringify(prefix(request)), expected)
           const first = JSON.stringify(requests[0].messages)
-          assert(!first.includes("ORION-9") && !first.includes("VisDrone"))
+          assert.equal(first.includes("ORION-9") && first.includes("VisDrone"), phase === "automatic")
         }
         for (const request of requests) {
           const system = JSON.stringify(prefix(request).system)
@@ -126,6 +130,30 @@ async function run() {
         }
         const history = await Session.messages({ sessionID: session.id })
         const calls = history.flatMap((message) => message.parts).filter((part) => part.type === "tool")
+        const sources = history
+          .flatMap((message) => message.parts)
+          .filter((part) => part.type === "text" && part.synthetic && part.metadata?.projectMemory)
+        assert.equal(sources.length, phase === "automatic" ? 1 : 0)
+        if (phase === "automatic") {
+          const part = sources[0]
+          assert(
+            part.type === "text" &&
+              part.metadata?.projectMemory[0]?.sessionID !== session.id &&
+              part.metadata?.projectMemory[0]?.messageID,
+          )
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            model: { providerID: "memory", modelID: "recall-model" },
+            agent: "research",
+            parts: [{ type: "text", text: "Check the dataset again" }],
+          })
+          const all = await Session.messages({ sessionID: session.id })
+          assert.equal(
+            all.flatMap((message) => message.parts).filter((p) => p.type === "text" && p.metadata?.projectMemory)
+              .length,
+            1,
+          )
+        }
         if (phase === "recall") {
           const output = JSON.stringify(requests[1].messages.filter((message) => message.role === "tool"))
           assert(output.includes("ORION-9") && output.includes("VisDrone"))

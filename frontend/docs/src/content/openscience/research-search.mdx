@@ -5,7 +5,9 @@ description: "Find web and scholarly material, apply source filters, and inspect
 
 Use research search to discover material across the web. Use a known URL when you already have the source, and a scientific database when you need structured records, accession identifiers, or a supported download format.
 
-Open **Customize → Models → Research and web search** to see the active route. **Refresh status** checks configuration. **Test live access** asks before running one small search on that route. Manage a personal key through **Firecrawl credentials**, or select a funded workspace through **Manage Ace**.
+Open **Customize → Models → Research and web search** to see the active route. **Refresh status** checks configuration. **Test live access** asks before running one small search on that route. The **Search provider** selector can use a personal Parallel or Firecrawl account, or the selected Ace workspace. **Automatic** preserves the existing preference for a connected Firecrawl key, followed by Ace if no key is configured. Choosing Parallel is explicit. Connect its key under **Parallel credentials**. A failed provider request stays on that account.
+
+Parallel returns ranked source excerpts and provider-estimated publication dates when available. **Top content** requests a larger excerpt budget. When Parallel reports usage, the result lists the count for each provider SKU. The price remains **Unknown** unless a provider reports an amount.
 
 ## Choose the search surface
 
@@ -76,3 +78,11 @@ The expanded search card shows the provider, funding route, reported usage, and 
 ## Keep a search record
 
 For a review, save queries, dates, filters, sources searched, access failures, and inclusion/exclusion decisions. Keep retrieved statements separate from your synthesis. Continue with [Literature review](/openscience/literature-review) for screening and evidence tables.
+
+## Review a public reference in your browser
+
+Open **Browser references** from the conversation sidebar or the command palette. Paste an HTTPS article link from arXiv, PubMed or PubMed Central. Check the displayed article address and choose **Start reference review**. The recorded address preserves arXiv version numbers and drops query parameters and fragments.
+
+Choose **Open article in browser** to read the source yourself. If a publisher prompts for sign-in, select **Pause for sign-in**, finish in the publisher's tab, and choose **Resume reading** in OpenScience. A paused review stays paused when you reopen the conversation.
+
+Paste a short passage, review the plain text, then choose **Save excerpt**. The conversation stores the source, capture time and text you selected. **Revisit source** reopens the canonical article. **Discard review** clears the current source, **Remove excerpt** erases a saved record, and deleting the conversation removes its reference records. Unsubmitted text stays in the open panel. Site credentials, page contents and browser history stay with your browser.

@@ -85,11 +85,11 @@ const ARXIV = `<?xml version="1.0" encoding="UTF-8"?>
 
 describe("Literature.parseReference", () => {
   test("classifies arXiv ids, DOIs, URLs and titles", async () => {
-    expect(await Literature.parseReference("2401.00002v3")).toEqual({ kind: "arxiv", id: "2401.00002" })
+    expect(await Literature.parseReference("2401.00002v3")).toEqual({ kind: "arxiv", id: "2401.00002v3" })
     expect(await Literature.parseReference("arXiv:2401.00002")).toEqual({ kind: "arxiv", id: "2401.00002" })
     expect(await Literature.parseReference("https://arxiv.org/pdf/2401.00002v1")).toEqual({
       kind: "arxiv",
-      id: "2401.00002",
+      id: "2401.00002v1",
     })
     expect(await Literature.parseReference("hep-th/9901001")).toEqual({ kind: "arxiv", id: "hep-th/9901001" })
     expect(await Literature.parseReference("https://doi.org/10.1000/Journal.2024.1")).toEqual({

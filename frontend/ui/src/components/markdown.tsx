@@ -1,3 +1,5 @@
+import { paperCitationID } from "@synsci/util/paper-citation"
+import { driveCitation } from "@synsci/util/drive-source"
 import { useMarked } from "../context/marked"
 import { useI18n } from "../context/i18n"
 import DOMPurify from "dompurify"
@@ -39,6 +41,12 @@ if (typeof window !== "undefined" && DOMPurify.isSupported) {
   })
   DOMPurify.addHook("afterSanitizeAttributes", (node: Element) => {
     if (!(node instanceof HTMLAnchorElement)) return
+    const href = node.getAttribute("href") ?? ""
+    if (paperCitationID(href) || driveCitation(href)) {
+      node.removeAttribute("target")
+      node.classList.remove("external-link")
+      return
+    }
     const target = node.getAttribute("target")
     if (!target) return
     if (target !== "_blank") {

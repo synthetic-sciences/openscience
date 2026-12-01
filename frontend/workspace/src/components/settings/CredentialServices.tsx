@@ -240,8 +240,8 @@ export const CredentialServices: Component<{
               {(service) => (
                 <div
                   class="settings-list-item"
-                  id={service.id === "firecrawl" ? "firecrawl-credential" : undefined}
-                  tabIndex={service.id === "firecrawl" ? -1 : undefined}
+                  id={["parallel", "firecrawl"].includes(service.id) ? `${service.id}-credential` : undefined}
+                  tabIndex={["parallel", "firecrawl"].includes(service.id) ? -1 : undefined}
                 >
                   <div class="settings-list-row">
                     <span class="settings-row-logo" aria-hidden="true">
