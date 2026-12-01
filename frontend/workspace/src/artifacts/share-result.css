@@ -1,0 +1,73 @@
+.result-share {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: 0 1.25rem 1.25rem;
+  max-height: 70dvh;
+  overflow: auto;
+  color: var(--text-base);
+}
+.result-share p {
+  margin: 0;
+  color: var(--text-weak);
+}
+.result-share fieldset,
+.result-share section,
+.result-share label {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+}
+.result-share fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  gap: 1rem;
+}
+.result-share label,
+.result-share h3 {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.result-share h3 {
+  margin: 0;
+}
+.result-share input:not([type="checkbox"]),
+.result-share select,
+.result-share textarea {
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  border: 1px solid var(--border-base);
+  border-radius: 0.375rem;
+  background: var(--surface-base);
+  padding: 0.5rem 0.625rem;
+}
+.result-share textarea {
+  resize: vertical;
+  font-weight: 400;
+}
+.result-share :is(button, select, textarea, input):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.result-share__figure label:has(input[type="checkbox"]),
+.result-share__row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.result-share__row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.result-share__preview iframe {
+  width: 100%;
+  height: 15rem;
+  min-height: 8rem;
+  border: 1px solid var(--border-base);
+  border-radius: 0.375rem;
+}
+.result-share button {
+  justify-self: start;
+}

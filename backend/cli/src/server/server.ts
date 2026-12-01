@@ -3,6 +3,7 @@ import { ManagedH2 } from "../provider/managed-h2"
 import { Bus } from "@/bus"
 import { Log } from "../util/log"
 import { describeRoute, generateSpecs, validator, resolver, openAPIRouteHandler } from "hono-openapi"
+import { ResultShare } from "../artifact/result-share"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { streamSSE } from "hono/streaming"
@@ -132,6 +133,11 @@ export namespace Server {
     () =>
       // TODO: Break server.ts into smaller route files to fix type inference
       app
+        // These two capability URLs serve only the publisher-reviewed snapshot. The workspace keeps its usual authority rules.
+        .get("/shared/results/:token", (c) => ResultShare.view(c.req.param("token")))
+        .get("/shared/results/:token/figures/:index", (c) =>
+          ResultShare.view(c.req.param("token"), c.req.param("index")),
+        )
         .use(async (_c, next) => {
           // Reconcile a durable credential revision before any request can
           // initialize project state. Running revokers from inside that state
@@ -152,6 +158,7 @@ export namespace Server {
           c.res.headers.set("cache-control", "no-store")
         })
         .onError((err, c) => {
+          if (err instanceof ResultShare.Invalid) return c.json({ error: err.message }, 400)
           log.error("failed", {
             error: err,
           })

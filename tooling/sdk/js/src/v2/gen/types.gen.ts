@@ -16405,6 +16405,132 @@ export type FileArtifactStoreRawResponses = {
   200: unknown
 }
 
+export type FileArtifactStoreSharesData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares"
+}
+
+export type FileArtifactStoreSharesResponses = {
+  /**
+   * Owner's revocation handles
+   */
+  200: Array<{
+    id: string
+    versionID: string
+    createdAt: number
+  }>
+}
+
+export type FileArtifactStoreSharesResponse = FileArtifactStoreSharesResponses[keyof FileArtifactStoreSharesResponses]
+
+export type FileArtifactStorePublishShareData = {
+  body?: {
+    versionID: string
+    title: string
+    answer: string
+    methods?: string
+    citations?: Array<string>
+    figures?: Array<{
+      artifactID: string
+      versionID: string
+      caption: string
+    }>
+    fingerprint: string
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares"
+}
+
+export type FileArtifactStorePublishShareResponses = {
+  /**
+   * New bearer link and revocation handle
+   */
+  200: {
+    id: string
+    versionID: string
+    createdAt: number
+    url: string
+  }
+}
+
+export type FileArtifactStorePublishShareResponse =
+  FileArtifactStorePublishShareResponses[keyof FileArtifactStorePublishShareResponses]
+
+export type FileArtifactStoreSharePreviewData = {
+  body?: {
+    versionID: string
+    title: string
+    answer: string
+    methods?: string
+    citations?: Array<string>
+    figures?: Array<{
+      artifactID: string
+      versionID: string
+      caption: string
+    }>
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares/preview"
+}
+
+export type FileArtifactStoreSharePreviewResponses = {
+  /**
+   * Public HTML and publication fingerprint
+   */
+  200: {
+    fingerprint: string
+    html: string
+  }
+}
+
+export type FileArtifactStoreSharePreviewResponse =
+  FileArtifactStoreSharePreviewResponses[keyof FileArtifactStoreSharePreviewResponses]
+
+export type FileArtifactStoreRevokeShareData = {
+  body?: never
+  path: {
+    id: string
+    shareID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares/{shareID}"
+}
+
+export type FileArtifactStoreRevokeShareErrors = {
+  /**
+   * Unknown share
+   */
+  404: unknown
+}
+
+export type FileArtifactStoreRevokeShareResponses = {
+  /**
+   * Revoked
+   */
+  200: boolean
+}
+
+export type FileArtifactStoreRevokeShareResponse =
+  FileArtifactStoreRevokeShareResponses[keyof FileArtifactStoreRevokeShareResponses]
+
 export type FileProvenanceData = {
   body?: never
   path?: never

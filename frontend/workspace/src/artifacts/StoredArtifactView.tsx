@@ -13,6 +13,8 @@ import {
 import { Button } from "@synsci/ui/button"
 import { TextField } from "@synsci/ui/text-field"
 import { MarkdownImages } from "@synsci/ui/markdown"
+import { useDialog } from "@synsci/ui/context/dialog"
+import { ShareResultDialog } from "./ShareResultDialog"
 import { useSDK } from "@/context/sdk"
 import { FONT_SANS } from "@/styles/tokens"
 import { IconDownload, IconEdit, IconFile, IconMoreH, IconTrash } from "@/atlas/shared/Icon"
@@ -61,6 +63,7 @@ function label(version: StoredArtifactVersion | undefined, fallback: string) {
 
 export function StoredArtifactView(props: { artifact: StoredArtifact }): JSX.Element {
   const sdk = useSDK()
+  const dialog = useDialog()
   const previewScope = () => `${sdk.url}\n${sdk.scope}`
   const [action, setAction] = createSignal<Action>()
   const [name, setName] = createSignal(props.artifact.title)
@@ -220,6 +223,30 @@ export function StoredArtifactView(props: { artifact: StoredArtifact }): JSX.Ele
               >
                 <IconDownload size={14} strokeWidth={1.5} />
                 {downloading() ? "Downloading…" : "Download"}
+              </Button>
+            )}
+          </Show>
+          <Show when={record()}>
+            {(current) => (
+              <Button
+                type="button"
+                size="small"
+                variant="secondary"
+                onClick={() => {
+                  const detail = current(),
+                    scope = previewScope(),
+                    data = previewData()
+                  dialog.show(() => (
+                    <ShareResultDialog
+                      record={detail}
+                      request={sdk.request}
+                      current={() => previewScope() === scope && props.artifact.id === detail.id}
+                      initialAnswer={data?.kind === "text" && data.data.length <= 64000 ? data.data : ""}
+                    />
+                  ))
+                }}
+              >
+                Share
               </Button>
             )}
           </Show>
