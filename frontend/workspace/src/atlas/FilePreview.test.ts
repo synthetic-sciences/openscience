@@ -96,7 +96,8 @@ test("a TeX document opens paper mode and explains a missing local compiler", as
     )
   await settle()
   tab("Paper")!.click()
-  await settle()
+  for (let i = 0; i < 50 && !host.querySelector(".cm-content"); i++) await settle()
+  expect(host.querySelector(".cm-content")).not.toBeNull()
   expect(host.textContent).toContain("Install latexmk and pdfLaTeX on the server.")
   expect(Array.from(host.querySelectorAll("button")).find((item) => item.textContent === "Build PDF")?.disabled).toBe(
     true,
