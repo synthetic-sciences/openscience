@@ -24854,7 +24854,8 @@
                               "dropbox",
                               "s3",
                               "givemeanode",
-                              "parallel-search"
+                              "parallel-search",
+                              "keenable-search"
                             ]
                           },
                           "name": {
