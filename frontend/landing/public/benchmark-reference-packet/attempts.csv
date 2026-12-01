@@ -1,0 +1,11 @@
+variant,task,attempt,outcome,elapsedMs,tokens,costUsd,costSource,family,conversations,observed_http_attempts,settled_microusd,missing_receipts,reason
+baseline,paper-index,1,failed,14951,1826,0.003538,reconciled,paper-finding,1,1,3538,0,format_or_answer
+baseline,claim-split,1,cancelled,120024,,,unknown,claim-verification,1,2,3264,1,timeout
+baseline,weighted-repeats,1,failed,10004,1772,0.003292,reconciled,data-analysis,1,1,3292,0,format_or_answer
+baseline,index-range,1,passed,15349,2393,0.006361,reconciled,code,1,1,6361,0,exact
+baseline,replication-decision,1,failed,14415,2054,0.004502,reconciled,extended-research,1,1,4502,0,format_or_answer
+reviewed,paper-index,1,failed,26194,3903,0.007759,reconciled,paper-finding,2,2,7759,0,format_or_answer
+reviewed,claim-split,1,failed,24877,3686,0.006834,reconciled,claim-verification,2,2,6834,0,format_or_answer
+reviewed,weighted-repeats,1,cancelled,120016,,,unknown,data-analysis,1,2,3378,1,timeout
+reviewed,index-range,1,failed,35861,4822,0.012778,reconciled,code,2,2,12778,0,format_or_answer
+reviewed,replication-decision,1,failed,24676,4227,0.008575,reconciled,extended-research,2,2,8575,0,format_or_answer

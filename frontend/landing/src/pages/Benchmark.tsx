@@ -338,6 +338,53 @@ export default function Benchmark() {
               </sup>
             </p>
 
+            <h3>Does a second read improve a short research task?</h3>
+            <p>
+              On a five-task closed research packet, Claude Haiku 4.5 through Ace returned the requested exact answer on
+              one of five tasks. Asking the same model to check its draft in a fresh conversation returned zero of five.
+              Extra explanation failed the output contract even when it contained the correct answer. Each arm timed out
+              once. These are short, supplied-source tasks.
+            </p>
+            <table>
+              <caption>OpenScience v2.0.154 · December 2, 2026</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Configuration</th>
+                  <th scope="col">Exact passes</th>
+                  <th scope="col">Median wall time</th>
+                  <th scope="col">Settled spend observed</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Single answer</th>
+                  <td>1 / 5</td>
+                  <td>15.0 s</td>
+                  <td>$0.020957</td>
+                </tr>
+                <tr>
+                  <th scope="row">Answer and review</th>
+                  <td>0 / 5</td>
+                  <td>26.2 s</td>
+                  <td>$0.039324</td>
+                </tr>
+              </tbody>
+            </table>
+            <p>
+              Four tasks per arm have complete token and charge totals. One request in each timed-out task still lacks a
+              receipt. The single-answer cost per success is at least $0.020957. The reviewed arm has no successful task
+              to use as the denominator. These results do not support making a second read the default.
+            </p>
+            <p>
+              <a href="/benchmark-reference-packet/attempts.csv" download>
+                Download the ten graded attempts (CSV)
+              </a>
+              {" · "}
+              <a href="https://github.com/synthetic-sciences/openscience/tree/b113292a4f103e42c33190f5ac215be16af70914/evals/benchmark/reference-packet">
+                Read the pinned tasks and scoring protocol
+              </a>
+            </p>
+
             <h3>Terminal-Bench Science</h3>
             <p>
               Terminal-Bench Science is {N.tbs_n} long-horizon research tasks, each with its own verifier and an 8-hour
