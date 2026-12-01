@@ -17,6 +17,7 @@ import { asSchema, type Tool as AITool, tool, jsonSchema, type ToolCallOptions }
 import { SessionCompaction } from "./compaction"
 import { resolveAccessRoute } from "./access-route"
 import { TokenUsage } from "@synsci/util/token-usage"
+import { projectMemory } from "./project-memory"
 import { SessionTelemetry } from "./telemetry"
 import { Instance } from "../project/instance"
 import { Bus } from "../bus"
@@ -1655,6 +1656,28 @@ export namespace SessionPrompt {
       const resolved = (await Agent.get(lastUser.agent)) ?? (await retiredAgentFallback(lastUser.agent))
       if (!resolved) throw new Error(`agent "${lastUser.agent}" not found`)
       const agent = await SystemPrompt.render(resolved)
+      const opening = msgs.length === 1 ? msgs[0] : undefined
+      if (
+        opening?.info.role === "user" &&
+        !session.parentID &&
+        !session.time.archived &&
+        !session.revert &&
+        !bareMode &&
+        lastUser.tools?.recall !== false &&
+        PermissionNext.evaluate("recall", "project", PermissionNext.merge(agent.permission, session.permission ?? []))
+          .action === "allow" &&
+        !opening.parts.some((p) => p.type === "text" && p.metadata?.projectMemory)
+      ) {
+        const memory = await projectMemory(opening, abort).catch((error) => {
+          abort.throwIfAborted()
+          log.warn("project memory unavailable", { sessionID, error: error instanceof Error ? error.name : "unknown" })
+          return undefined
+        })
+        if (memory) {
+          await Session.updatePart(memory)
+          opening.parts.push(memory)
+        }
+      }
       const maxSteps = agent.steps ?? Infinity
       const isLastStep = nextStep >= maxSteps
       const reminders = await insertReminders({

@@ -1,0 +1,66 @@
+import { expect, test } from "bun:test"
+import { publicReference } from "@synsci/util/public-reference"
+import { Instance } from "../../src/project/instance"
+import { Session } from "../../src/session"
+import { BrowserReferences } from "../../src/session/browser-references"
+import { Storage } from "../../src/storage/storage"
+import { tmpdir } from "../fixture/fixture"
+
+test("canonicalizes publisher article addresses and preserves an explicit edition", () => {
+  expect(publicReference("https://arxiv.org/pdf/1706.03762v2.pdf?download=1#page=3")).toEqual({
+    publisher: "arXiv",
+    url: "https://arxiv.org/abs/1706.03762v2",
+  })
+  expect(publicReference("https://pubmed.ncbi.nlm.nih.gov/1234/?ref=saved")?.url).toBe(
+    "https://pubmed.ncbi.nlm.nih.gov/1234/",
+  )
+  expect(publicReference("https://pmc.ncbi.nlm.nih.gov/articles/PMC1234/")?.publisher).toBe("PMC")
+  expect(publicReference("https://example.org/a")).toBeUndefined()
+  expect(publicReference("https://pubmed.ncbi.nlm.nih.gov/accounts/login")).toBeUndefined()
+  expect(publicReference("https://reader@arxiv.org/abs/1706.03762")).toBeUndefined()
+})
+
+test("requires a current reading state, preserves evidence across reopening and erases it with its session", async () => {
+  await using folder = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: folder.path,
+    fn: async () => {
+      const session = await Session.create({})
+      const id = session.id
+      const a = await BrowserReferences.change(id, {
+        revision: 0,
+        change: { action: "start", url: "https://arxiv.org/abs/1706.03762v1?tracking=demo" },
+      })
+      const paused = await BrowserReferences.change(id, { revision: a.revision, change: { action: "pause" } })
+      expect((await BrowserReferences.read(id)).active?.phase).toBe("paused")
+      await expect(
+        BrowserReferences.change(id, { revision: paused.revision, change: { action: "save", excerpt: "A passage" } }),
+      ).rejects.toThrow("Resume reading")
+      const resumed = await BrowserReferences.change(id, { revision: paused.revision, change: { action: "resume" } })
+      const results = await Promise.allSettled(
+        [1, 2].map(() =>
+          BrowserReferences.change(id, {
+            revision: resumed.revision,
+            change: { action: "save", excerpt: "  A\u200b short\npassage. " },
+          }),
+        ),
+      )
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+      const saved = await BrowserReferences.read(id)
+      expect(saved.active).toBeUndefined()
+      expect(saved.evidence).toHaveLength(1)
+      expect(saved.evidence[0]).toMatchObject({
+        url: "https://arxiv.org/abs/1706.03762v1",
+        excerpt: "A short passage.",
+      })
+      await Session.remove(id)
+      await expect(Storage.read(["browser_reference", session.projectID, id])).rejects.toThrow()
+      await expect(
+        BrowserReferences.change(id, {
+          revision: 0,
+          change: { action: "start", url: "https://arxiv.org/abs/1706.03762" },
+        }),
+      ).rejects.toThrow()
+    },
+  })
+})

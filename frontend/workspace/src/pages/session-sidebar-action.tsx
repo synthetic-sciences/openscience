@@ -1,9 +1,10 @@
 import { Show, type JSX } from "solid-js"
-import { IconCpu, IconFolder, IconTerminal, IconActivity } from "@/atlas/shared/Icon"
+import { IconCpu, IconFolder, IconTerminal, IconActivity, IconBookOpen } from "@/atlas/shared/Icon"
 import { preloadTerminal } from "@/components/terminal"
 import "./session-sidebar.css"
 
-export type SessionContext = "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "trace" | "artifact"
+export type SessionContext =
+  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "artifact"
 
 export function CompactContextActions(props: {
   context: SessionContext
@@ -40,6 +41,14 @@ export function CompactContextActions(props: {
       >
         <IconCpu size={16} strokeWidth={1.5} />
         Compute
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        aria-pressed={props.context === "references" && props.contextOpen}
+        onClick={() => props.onContext("references")}
+      >
+        <IconBookOpen size={16} strokeWidth={1.5} /> Browser references
       </button>
       <button
         type="button"
@@ -132,6 +141,15 @@ export function SessionSidebarActions(props: {
           onClick={(_event?: Event) => props.onContext("kernels")}
         >
           <IconCpu size={16} strokeWidth={1.5} />
+        </SidebarAction>
+        <SidebarAction
+          label="Browser references"
+          detail="Read and save passages"
+          ariaLabel="Open browser references"
+          active={props.context === "references" && props.contextOpen}
+          onClick={() => props.onContext("references")}
+        >
+          <IconBookOpen size={16} strokeWidth={1.5} />
         </SidebarAction>
         <SidebarAction
           label="Autoresearch"
