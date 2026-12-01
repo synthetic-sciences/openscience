@@ -21,12 +21,10 @@ export const SkillUsageCommand = cmd({
   command: "skill-usage <sessions..>",
   describe: "summarize skill loads, repeated loads and task outcomes from selected local task trees",
   builder: (yargs) =>
-    yargs
-      .positional("sessions", { type: "string", array: true, demandOption: true })
-      .option("grades", {
-        type: "string",
-        description: "Optional JSON map from the selected root IDs to passed or failed",
-      }),
+    yargs.positional("sessions", { type: "string", array: true, demandOption: true }).option("grades", {
+      type: "string",
+      description: "Optional JSON map from the selected root IDs to passed or failed",
+    }),
   async handler(args) {
     const grades = args.grades
       ? z.record(z.string(), z.enum(["passed", "failed"])).parse(await Bun.file(args.grades).json())

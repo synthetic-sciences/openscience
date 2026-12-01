@@ -9,7 +9,11 @@ export function skillLoad(part: MessageV2.ToolPart) {
   if (!metadata || typeof metadata.name !== "string" || !metadata.name) return
   // Older completed loads carried the skill directory before content hashes
   // were introduced. Discovery results use an empty directory.
-  if (!metadata.contentHash && !(typeof metadata.dir === "string" && metadata.dir)) return
+  if (
+    !(typeof metadata.contentHash === "string" && metadata.contentHash) &&
+    !(typeof metadata.dir === "string" && metadata.dir)
+  )
+    return
   return { name: metadata.name, repeated: metadata.alreadyLoaded === true }
 }
 

@@ -65,8 +65,8 @@ test("a graded task counts first loads, repeated receipts, discoveries and worke
         together: [{ skills: ["graphs", "tables"], tasks: 1 }],
       })
       expect(JSON.stringify(report)).not.toContain("private")
-      expect(skillActivity([root.id, child.id])).rejects.toThrow("overlap")
-      expect(skillActivity([root.id], { [ungraded.id]: "failed" })).rejects.toThrow("unselected")
+      await expect(skillActivity([root.id, child.id])).rejects.toThrow("overlap")
+      await expect(skillActivity([root.id], { [ungraded.id]: "failed" })).rejects.toThrow("unselected")
     },
   })
 })
