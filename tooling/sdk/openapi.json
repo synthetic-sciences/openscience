@@ -26004,6 +26004,163 @@
         ]
       }
     },
+    "/project/current/papers/citations/{citationID}": {
+      "get": {
+        "operationId": "project.citation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "citationID",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Open the saved excerpt and source edition for a project citation",
+        "responses": {
+          "200": {
+            "description": "Archived citation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paper": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "identifiers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "sources",
+                        "notes",
+                        "identifiers"
+                      ]
+                    },
+                    "scope": {
+                      "type": "string",
+                      "enum": [
+                        "pdf",
+                        "webpage",
+                        "abstract"
+                      ]
+                    },
+                    "reference": {
+                      "type": "string"
+                    },
+                    "digest": {
+                      "type": "string"
+                    },
+                    "pdfSha256": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "page": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "excerpt": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "changed",
+                        "unavailable",
+                        "unknown"
+                      ]
+                    },
+                    "observedAt": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "paper",
+                    "scope",
+                    "reference",
+                    "digest",
+                    "pdfSha256",
+                    "page",
+                    "excerpt",
+                    "status",
+                    "observedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.citation({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/project/current/filesystem": {
       "get": {
         "operationId": "project.filesystem.list",
@@ -27802,6 +27959,10 @@
                 "properties": {
                   "name": {
                     "type": "string"
+                  },
+                  "automaticMemory": {
+                    "description": "Include relevant prior exchanges in new tasks in this project.",
+                    "type": "boolean"
                   },
                   "icon": {
                     "type": "object",
@@ -30350,6 +30511,390 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.update({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/browser-references": {
+      "get": {
+        "operationId": "session.browserReferences",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Reopen a conversation’s public reference review",
+        "responses": {
+          "200": {
+            "description": "Reading state and user-selected excerpts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "active": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "publisher": {
+                          "type": "string",
+                          "enum": [
+                            "arXiv",
+                            "PubMed",
+                            "PMC"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "reading",
+                            "paused"
+                          ]
+                        },
+                        "started": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "publisher",
+                        "phase",
+                        "started"
+                      ]
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string",
+                            "enum": [
+                              "arXiv",
+                              "PubMed",
+                              "PMC"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "excerpt": {
+                            "type": "string"
+                          },
+                          "captured": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "publisher",
+                          "id",
+                          "excerpt",
+                          "captured"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "evidence"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.browserReferences({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "session.updateBrowserReferences",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Update a user-controlled reference review",
+        "responses": {
+          "200": {
+            "description": "Updated reading state and evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "active": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "publisher": {
+                          "type": "string",
+                          "enum": [
+                            "arXiv",
+                            "PubMed",
+                            "PMC"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "reading",
+                            "paused"
+                          ]
+                        },
+                        "started": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "publisher",
+                        "phase",
+                        "started"
+                      ]
+                    },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string",
+                            "enum": [
+                              "arXiv",
+                              "PubMed",
+                              "PMC"
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "excerpt": {
+                            "type": "string"
+                          },
+                          "captured": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "publisher",
+                          "id",
+                          "excerpt",
+                          "captured"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "evidence"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state; refresh and retry"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "change": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "start"
+                          },
+                          "url": {
+                            "type": "string",
+                            "maxLength": 2048
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "url"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "pause"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "resume"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "discard"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "save"
+                          },
+                          "excerpt": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "excerpt"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "remove"
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "id"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "revision",
+                  "change"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.updateBrowserReferences({\n  ...\n})"
           }
         ]
       }
@@ -41128,6 +41673,389 @@
         ]
       }
     },
+    "/file/artifact-store/{id}/shares": {
+      "get": {
+        "operationId": "file.artifactStore.shares",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "List this Result's active share links",
+        "responses": {
+          "200": {
+            "description": "Owner's revocation handles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "versionID": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "versionID",
+                      "createdAt"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.shares({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "file.artifactStore.publishShare",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Publish the reviewed version of a Result",
+        "responses": {
+          "200": {
+            "description": "New bearer link and revocation handle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "versionID": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "versionID",
+                    "createdAt",
+                    "url"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "versionID": {
+                    "type": "string",
+                    "pattern": "^ver_.*"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "answer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64000
+                  },
+                  "methods": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 12000
+                  },
+                  "citations": {
+                    "default": [],
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "figures": {
+                    "default": [],
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "artifactID": {
+                          "type": "string",
+                          "pattern": "^art_.*"
+                        },
+                        "versionID": {
+                          "type": "string",
+                          "pattern": "^ver_.*"
+                        },
+                        "caption": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "artifactID",
+                        "versionID",
+                        "caption"
+                      ]
+                    }
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "versionID",
+                  "title",
+                  "answer",
+                  "fingerprint"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.publishShare({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/file/artifact-store/{id}/shares/preview": {
+      "post": {
+        "operationId": "file.artifactStore.sharePreview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Preview the exact selected Result snapshot",
+        "responses": {
+          "200": {
+            "description": "Public HTML and publication fingerprint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fingerprint": {
+                      "type": "string"
+                    },
+                    "html": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fingerprint",
+                    "html"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "versionID": {
+                    "type": "string",
+                    "pattern": "^ver_.*"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "answer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64000
+                  },
+                  "methods": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 12000
+                  },
+                  "citations": {
+                    "default": [],
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "figures": {
+                    "default": [],
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "artifactID": {
+                          "type": "string",
+                          "pattern": "^art_.*"
+                        },
+                        "versionID": {
+                          "type": "string",
+                          "pattern": "^ver_.*"
+                        },
+                        "caption": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "artifactID",
+                        "versionID",
+                        "caption"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "versionID",
+                  "title",
+                  "answer"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.sharePreview({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/file/artifact-store/{id}/shares/{shareID}": {
+      "delete": {
+        "operationId": "file.artifactStore.revokeShare",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "shareID",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Revoke a Result publication and its figures",
+        "responses": {
+          "200": {
+            "description": "Revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown share"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.revokeShare({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/file/provenance": {
       "get": {
         "operationId": "file.provenance",
@@ -43186,6 +44114,20 @@
                     "pandoc": {
                       "type": "boolean"
                     },
+                    "native_tex": {
+                      "type": "object",
+                      "properties": {
+                        "available": {
+                          "type": "boolean"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "available"
+                      ]
+                    },
                     "pdf_engine": {
                       "type": "string"
                     },
@@ -43243,7 +44185,7 @@
             }
           }
         ],
-        "summary": "Export a Markdown research report",
+        "summary": "Export a research report or build a TeX paper",
         "description": "Create a timestamped HTML, PDF, DOCX, LaTeX, or PowerPoint publication artifact locally.",
         "responses": {
           "200": {
@@ -43302,6 +44244,32 @@
           },
           "403": {
             "description": "The session cannot read the manuscript or write the export"
+          },
+          "422": {
+            "description": "Native TeX compilation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -58679,6 +59647,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "automaticMemory": {
+            "description": "Include relevant prior exchanges in new tasks in this project.",
+            "type": "boolean"
           },
           "icon": {
             "type": "object",

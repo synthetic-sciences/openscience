@@ -83,12 +83,17 @@ import type {
   FileArtifactStoreGetErrors,
   FileArtifactStoreGetResponses,
   FileArtifactStoreListResponses,
+  FileArtifactStorePublishShareResponses,
   FileArtifactStoreRawErrors,
   FileArtifactStoreRawResponses,
   FileArtifactStoreRenameErrors,
   FileArtifactStoreRenameResponses,
   FileArtifactStoreRestoreErrors,
   FileArtifactStoreRestoreResponses,
+  FileArtifactStoreRevokeShareErrors,
+  FileArtifactStoreRevokeShareResponses,
+  FileArtifactStoreSharePreviewResponses,
+  FileArtifactStoreSharesResponses,
   FileArtifactStoreTrashErrors,
   FileArtifactStoreTrashResponses,
   FileInspectResponses,
@@ -227,6 +232,8 @@ import type {
   ProjectAccessGetResponses,
   ProjectAccessUpdateErrors,
   ProjectAccessUpdateResponses,
+  ProjectCitationErrors,
+  ProjectCitationResponses,
   ProjectCurrentResponses,
   ProjectExecutionErrors,
   ProjectExecutionResponses,
@@ -298,6 +305,8 @@ import type {
   SearchQueryResponses,
   SessionAbortErrors,
   SessionAbortResponses,
+  SessionBrowserReferencesErrors,
+  SessionBrowserReferencesResponses,
   SessionChildrenErrors,
   SessionChildrenResponses,
   SessionCommandErrors,
@@ -359,6 +368,8 @@ import type {
   SessionTraceResponses,
   SessionUnrevertErrors,
   SessionUnrevertResponses,
+  SessionUpdateBrowserReferencesErrors,
+  SessionUpdateBrowserReferencesResponses,
   SessionUpdateErrors,
   SessionUpdateResponses,
   SettingsBillingGetResponses,
@@ -3193,6 +3204,34 @@ export class Project2 extends HeyApiClient {
   }
 
   /**
+   * Open the saved excerpt and source edition for a project citation
+   */
+  public citation<ThrowOnError extends boolean = false>(
+    parameters: {
+      citationID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "citationID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProjectCitationResponses, ProjectCitationErrors, ThrowOnError>({
+      url: "/project/current/papers/citations/{citationID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * List the project's connected read/write folders
    *
    * The folders a new session can use as its working directory, newest first. Empty when the project has no connected folder, in which case sessions work in scratch.
@@ -3267,6 +3306,7 @@ export class Project2 extends HeyApiClient {
       projectID: string
       directory?: string
       name?: string
+      automaticMemory?: boolean
       icon?: {
         url?: string
         override?: string
@@ -3290,6 +3330,7 @@ export class Project2 extends HeyApiClient {
             { in: "path", key: "projectID" },
             { in: "query", key: "directory" },
             { in: "body", key: "name" },
+            { in: "body", key: "automaticMemory" },
             { in: "body", key: "icon" },
             { in: "body", key: "commands" },
             { in: "body", key: "archived" },
@@ -4414,6 +4455,100 @@ export class Session extends HeyApiClient {
     )
     return (options?.client ?? this.client).patch<SessionUpdateResponses, SessionUpdateErrors, ThrowOnError>({
       url: "/session/{sessionID}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Reopen a conversation’s public reference review
+   */
+  public browserReferences<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionBrowserReferencesResponses,
+      SessionBrowserReferencesErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/browser-references",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Update a user-controlled reference review
+   */
+  public updateBrowserReferences<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      revision: number
+      change:
+        | {
+            action: "start"
+            url: string
+          }
+        | {
+            action: "pause"
+          }
+        | {
+            action: "resume"
+          }
+        | {
+            action: "discard"
+          }
+        | {
+            action: "save"
+            excerpt: string
+          }
+        | {
+            action: "remove"
+            id: string
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "revision" },
+            { in: "body", key: "change" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionUpdateBrowserReferencesResponses,
+      SessionUpdateBrowserReferencesErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/browser-references",
       ...options,
       ...params,
       headers: {
@@ -6973,6 +7108,168 @@ export class ArtifactStore extends HeyApiClient {
       ...params,
     })
   }
+
+  /**
+   * List this Result's active share links
+   */
+  public shares<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<FileArtifactStoreSharesResponses, unknown, ThrowOnError>({
+      url: "/file/artifact-store/{id}/shares",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Publish the reviewed version of a Result
+   */
+  public publishShare<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      versionID: string
+      title: string
+      answer: string
+      methods?: string
+      citations?: Array<string>
+      figures?: Array<{
+        artifactID: string
+        versionID: string
+        caption: string
+      }>
+      fingerprint: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "versionID" },
+            { in: "body", key: "title" },
+            { in: "body", key: "answer" },
+            { in: "body", key: "methods" },
+            { in: "body", key: "citations" },
+            { in: "body", key: "figures" },
+            { in: "body", key: "fingerprint" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<FileArtifactStorePublishShareResponses, unknown, ThrowOnError>({
+      url: "/file/artifact-store/{id}/shares",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Preview the exact selected Result snapshot
+   */
+  public sharePreview<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      versionID: string
+      title: string
+      answer: string
+      methods?: string
+      citations?: Array<string>
+      figures?: Array<{
+        artifactID: string
+        versionID: string
+        caption: string
+      }>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "versionID" },
+            { in: "body", key: "title" },
+            { in: "body", key: "answer" },
+            { in: "body", key: "methods" },
+            { in: "body", key: "citations" },
+            { in: "body", key: "figures" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<FileArtifactStoreSharePreviewResponses, unknown, ThrowOnError>({
+      url: "/file/artifact-store/{id}/shares/preview",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Revoke a Result publication and its figures
+   */
+  public revokeShare<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      shareID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "path", key: "shareID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      FileArtifactStoreRevokeShareResponses,
+      FileArtifactStoreRevokeShareErrors,
+      ThrowOnError
+    >({
+      url: "/file/artifact-store/{id}/shares/{shareID}",
+      ...options,
+      ...params,
+    })
+  }
 }
 
 export class Annotations extends HeyApiClient {
@@ -7775,7 +8072,7 @@ export class File_ extends HeyApiClient {
   }
 
   /**
-   * Export a Markdown research report
+   * Export a research report or build a TeX paper
    *
    * Create a timestamped HTML, PDF, DOCX, LaTeX, or PowerPoint publication artifact locally.
    */

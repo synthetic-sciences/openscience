@@ -1069,3 +1069,59 @@
     animation: none;
   }
 }
+
+.atlas-paper {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+.atlas-paper-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 12px;
+}
+.atlas-paper-actions span {
+  color: var(--color-text-muted);
+}
+.atlas-paper-actions button:first-of-type {
+  margin-inline-start: auto;
+}
+.atlas-paper-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 1;
+  min-height: 0;
+}
+.atlas-paper-source,
+.atlas-paper-preview {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.atlas-paper-source {
+  display: flex;
+  flex-direction: column;
+  border-inline-end: 1px solid var(--color-border);
+}
+.atlas-paper-source .atlas-code-editor {
+  flex: 1;
+  min-height: 0;
+}
+@container (max-width: 530px) {
+  .atlas-paper-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .atlas-paper-source {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+}

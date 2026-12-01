@@ -78,6 +78,35 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+test("a TeX document opens paper mode and explains a missing local compiler", async () => {
+  const { host } = mount(() =>
+    subject.FileView({
+      path: "paper.tex",
+      directory: "/project",
+      sessionID: "session-a",
+      services: services(
+        () => ({ content: "\\documentclass{article}", revision: "1", mimeType: "text/plain" }),
+        async () => json({ native_tex: { available: false, message: "Install latexmk and pdfLaTeX on the server." } }),
+      ),
+    }),
+  )
+  const tab = (label: string) =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (item) => item.textContent?.trim() === label,
+    )
+  await settle()
+  tab("Paper")!.click()
+  for (let i = 0; i < 50 && !host.querySelector(".cm-content"); i++) await settle()
+  expect(host.querySelector(".cm-content")).not.toBeNull()
+  expect(host.textContent).toContain("Install latexmk and pdfLaTeX on the server.")
+  expect(Array.from(host.querySelectorAll("button")).find((item) => item.textContent === "Build PDF")?.disabled).toBe(
+    true,
+  )
+  tab("Preview")!.click()
+  await settle()
+  expect(host.querySelector('[aria-label="Paper editor"]')).toBeNull()
+})
+
 describe("local notebook documents", () => {
   test("runs only the selected chunk with session ownership, shows failures, and ignores late results after navigation", async () => {
     const response = pending<Response>()

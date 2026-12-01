@@ -8,10 +8,11 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- One-step agents can finish on Ace Claude routes. Short output limits also work on classic Claude models that support disabling thinking.
+- The benchmark page compares measured single-answer and second-read results on a pinned five-task packet, including timeouts, token coverage and settled charges.
 
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+- Reopen a literature citation at its archived passage, track editions across research tasks, and save notes to the project paper.
 
 - Histograms and numerical summaries now follow the filtered rows in the data preview.
 - Attach a filtered table or distribution to a task, then reopen its exact view against the saved file revision.
@@ -19,6 +20,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Export a study run’s replay manifest, verify its code and declared inputs in a second worktree, and rerun it with linked metrics and output hashes.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
+- Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
 - Download individual Terminal-Bench Science outcomes, available timings and protocol metadata from the benchmark page. Evaluation reports now expose cost provenance and missing cost or token coverage.
 - Curate explicitly permitted tasks for evaluation in a private review queue with original outcomes, deduplication, versioned exports and withdrawal checks.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
@@ -31,8 +33,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Apply the same install-time security review to a skill's reference files as to its scripts and instructions, so unsafe commands or injected instructions hidden in a `references/` file are no longer installed unnoticed.
 - `openscience stats --models` now renders its table with plain text only: redirected output no longer contains a terminal cursor-control character, and a zero limit no longer leaves an empty table behind.
 - Recognize single-quoted XML attributes in arXiv Atom metadata so PDF links and primary categories are not silently lost.
+- Open a native LaTeX paper beside its PDF, compile local chapters, figures and bibliography, and jump to a source diagnostic while keeping the last successful output.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
 - Retry transient network errors reported by native fetch when synchronizing sessions and global state.
+- Keep large project folders searchable with bounded memory. File search starts on demand and streams matches across the full folder. Linux skips recursive watching when a folder exceeds its watch budget.
 - Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
 - Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
 - Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
@@ -42,6 +46,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.
 - Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
 - Retry lazy service initialization when the initializer throws synchronously rather than caching an undefined result as successful.
+- Review public article links in your browser, pause for manual sign-in, and keep or remove selected passages in their original conversation.
 - Fix Windows ZIP-based language server installation for user and archive paths containing apostrophes or bracket characters.
 - Ignore Markdown HTML-commented figure references in manuscript previews and publication reviews so commented-out draft images do not trigger missing-figure errors.
 - Replace earlier Astra, Sol, Fable, Sonnet, Haiku, and Kimi choices in the picker and CLI with GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2, Claude Sonnet 5.5, Claude Haiku 5.5, and Kimi K3.1 Pro. Both GPT models support ChatGPT sign-in. Ace switches each family when the gateway confirms its successor for your workspace.
@@ -1333,6 +1338,9 @@ public 50 the old detector named an example's `samples.csv` and the input
 - File previews handle extensionless text files, balanced brackets in figure labels, Windows path casing, and files at filesystem roots. CSV previews skip blank lines while retaining quoted empty records, and large mzML runs compute scan ranges without overflowing the argument stack.
 
 - Add an opt-in Parallel Search MCP preset, saved disabled with authentication off, without replacing existing connections.
+- Projects can opt into relevant, source-linked excerpts from completed conversations when a new task starts.
+
+- One-step agents can finish on Ace Claude routes. Short output limits also work on classic Claude models that support disabling thinking.
 
 ## v2.0.115 – v2.0.119 — 2026-09-17
 

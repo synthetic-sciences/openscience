@@ -9,6 +9,10 @@ export type Project = {
   worktree: string
   vcs?: "git"
   name?: string
+  /**
+   * Include relevant prior exchanges in new tasks in this project.
+   */
+  automaticMemory?: boolean
   icon?: {
     url?: string
     override?: string
@@ -11230,6 +11234,51 @@ export type ProjectCurrentResponses = {
 
 export type ProjectCurrentResponse = ProjectCurrentResponses[keyof ProjectCurrentResponses]
 
+export type ProjectCitationData = {
+  body?: never
+  path: {
+    citationID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/papers/citations/{citationID}"
+}
+
+export type ProjectCitationErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type ProjectCitationError = ProjectCitationErrors[keyof ProjectCitationErrors]
+
+export type ProjectCitationResponses = {
+  /**
+   * Archived citation
+   */
+  200: {
+    paper: {
+      id: string
+      title: string
+      sources: Array<string>
+      notes: Array<string>
+      identifiers: Array<string>
+    }
+    scope: "pdf" | "webpage" | "abstract"
+    reference: string
+    digest: string
+    pdfSha256: string | null
+    page: number | null
+    excerpt: string
+    status: "observed" | "changed" | "unavailable" | "unknown"
+    observedAt: number | null
+  }
+}
+
+export type ProjectCitationResponse = ProjectCitationResponses[keyof ProjectCitationResponses]
+
 export type ProjectFilesystemListData = {
   body?: never
   path?: never
@@ -11759,6 +11808,10 @@ export type ProjectExecutionResponse = ProjectExecutionResponses[keyof ProjectEx
 export type ProjectUpdateData = {
   body?: {
     name?: string
+    /**
+     * Include relevant prior exchanges in new tasks in this project.
+     */
+    automaticMemory?: boolean
     icon?: {
       url?: string
       override?: string
@@ -12852,6 +12905,129 @@ export type SessionUpdateResponses = {
 }
 
 export type SessionUpdateResponse = SessionUpdateResponses[keyof SessionUpdateResponses]
+
+export type SessionBrowserReferencesData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/browser-references"
+}
+
+export type SessionBrowserReferencesErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type SessionBrowserReferencesError = SessionBrowserReferencesErrors[keyof SessionBrowserReferencesErrors]
+
+export type SessionBrowserReferencesResponses = {
+  /**
+   * Reading state and user-selected excerpts
+   */
+  200: {
+    revision: number
+    active?: {
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      phase: "reading" | "paused"
+      started: number
+    }
+    evidence: Array<{
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      id: string
+      excerpt: string
+      captured: number
+    }>
+  }
+}
+
+export type SessionBrowserReferencesResponse =
+  SessionBrowserReferencesResponses[keyof SessionBrowserReferencesResponses]
+
+export type SessionUpdateBrowserReferencesData = {
+  body?: {
+    revision: number
+    change:
+      | {
+          action: "start"
+          url: string
+        }
+      | {
+          action: "pause"
+        }
+      | {
+          action: "resume"
+        }
+      | {
+          action: "discard"
+        }
+      | {
+          action: "save"
+          excerpt: string
+        }
+      | {
+          action: "remove"
+          id: string
+        }
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/browser-references"
+}
+
+export type SessionUpdateBrowserReferencesErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionUpdateBrowserReferencesError =
+  SessionUpdateBrowserReferencesErrors[keyof SessionUpdateBrowserReferencesErrors]
+
+export type SessionUpdateBrowserReferencesResponses = {
+  /**
+   * Updated reading state and evidence
+   */
+  200: {
+    revision: number
+    active?: {
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      phase: "reading" | "paused"
+      started: number
+    }
+    evidence: Array<{
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      id: string
+      excerpt: string
+      captured: number
+    }>
+  }
+}
+
+export type SessionUpdateBrowserReferencesResponse =
+  SessionUpdateBrowserReferencesResponses[keyof SessionUpdateBrowserReferencesResponses]
 
 export type SessionChildrenData = {
   body?: never
@@ -16459,6 +16635,132 @@ export type FileArtifactStoreRawResponses = {
   200: unknown
 }
 
+export type FileArtifactStoreSharesData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares"
+}
+
+export type FileArtifactStoreSharesResponses = {
+  /**
+   * Owner's revocation handles
+   */
+  200: Array<{
+    id: string
+    versionID: string
+    createdAt: number
+  }>
+}
+
+export type FileArtifactStoreSharesResponse = FileArtifactStoreSharesResponses[keyof FileArtifactStoreSharesResponses]
+
+export type FileArtifactStorePublishShareData = {
+  body?: {
+    versionID: string
+    title: string
+    answer: string
+    methods?: string
+    citations?: Array<string>
+    figures?: Array<{
+      artifactID: string
+      versionID: string
+      caption: string
+    }>
+    fingerprint: string
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares"
+}
+
+export type FileArtifactStorePublishShareResponses = {
+  /**
+   * New bearer link and revocation handle
+   */
+  200: {
+    id: string
+    versionID: string
+    createdAt: number
+    url: string
+  }
+}
+
+export type FileArtifactStorePublishShareResponse =
+  FileArtifactStorePublishShareResponses[keyof FileArtifactStorePublishShareResponses]
+
+export type FileArtifactStoreSharePreviewData = {
+  body?: {
+    versionID: string
+    title: string
+    answer: string
+    methods?: string
+    citations?: Array<string>
+    figures?: Array<{
+      artifactID: string
+      versionID: string
+      caption: string
+    }>
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares/preview"
+}
+
+export type FileArtifactStoreSharePreviewResponses = {
+  /**
+   * Public HTML and publication fingerprint
+   */
+  200: {
+    fingerprint: string
+    html: string
+  }
+}
+
+export type FileArtifactStoreSharePreviewResponse =
+  FileArtifactStoreSharePreviewResponses[keyof FileArtifactStoreSharePreviewResponses]
+
+export type FileArtifactStoreRevokeShareData = {
+  body?: never
+  path: {
+    id: string
+    shareID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares/{shareID}"
+}
+
+export type FileArtifactStoreRevokeShareErrors = {
+  /**
+   * Unknown share
+   */
+  404: unknown
+}
+
+export type FileArtifactStoreRevokeShareResponses = {
+  /**
+   * Revoked
+   */
+  200: boolean
+}
+
+export type FileArtifactStoreRevokeShareResponse =
+  FileArtifactStoreRevokeShareResponses[keyof FileArtifactStoreRevokeShareResponses]
+
 export type FileProvenanceData = {
   body?: never
   path?: never
@@ -17002,6 +17304,10 @@ export type FilePublicationCapabilitiesResponses = {
    */
   200: {
     pandoc: boolean
+    native_tex?: {
+      available: boolean
+      message?: string
+    }
     pdf_engine?: string
     formats: {
       [key: string]: boolean
@@ -17032,7 +17338,17 @@ export type FilePublicationErrors = {
    * The session cannot read the manuscript or write the export
    */
   403: unknown
+  /**
+   * Native TeX compilation failed
+   */
+  422: {
+    message: string
+    path?: string
+    line?: number
+  }
 }
+
+export type FilePublicationError = FilePublicationErrors[keyof FilePublicationErrors]
 
 export type FilePublicationResponses = {
   /**

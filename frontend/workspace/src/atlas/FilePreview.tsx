@@ -28,6 +28,7 @@ import { usePrompt } from "@/context/prompt"
 import { tableViewAttachment } from "@synsci/util/table-view"
 import { DataTableView } from "@/data/DataTableView"
 import type { TableFormat } from "@/data/table"
+import { PaperWorkbench } from "@/manuscript/PaperWorkbench"
 import { ManuscriptWorkbench } from "@/manuscript/ManuscriptWorkbench"
 import { parseManuscript } from "@/manuscript/model"
 import { artifactContext, createArtifactContext, resolveArtifactPath } from "@/artifacts/context"
@@ -155,6 +156,7 @@ export function FileView(props: {
   const [resolvedPath, setResolvedPath] = createSignal(props.path)
   const [resolvedWritable, setResolvedWritable] = createSignal<boolean>()
   const [projectPreview, setProjectPreview] = createSignal(false)
+  const [paper, setPaper] = createSignal(false)
   let scopeIdentity = ""
   createEffect(() => {
     const next = [
@@ -168,6 +170,7 @@ export function FileView(props: {
     if (next === scopeIdentity) return
     scopeIdentity = next
     batch(() => {
+      setPaper(false)
       setResolvedScope(initialScope())
       setResolvedPath(props.path)
       setResolvedWritable(undefined)
@@ -872,6 +875,11 @@ export function FileView(props: {
           location={location()}
           description={description()}
           source={view.source}
+          paper={["tex", "latex"].includes(e()) && !truncated() ? paper() : undefined}
+          onPaper={() => {
+            setPaper(!paper())
+            setView("source", paper())
+          }}
           sourceLabel={description().source && writable() !== false ? "Edit" : undefined}
           dirty={dirty()}
           saving={view.saving}
@@ -880,8 +888,14 @@ export function FileView(props: {
           disabled={view.status !== "ready"}
           artifact={Boolean(activeSessionID()) && !projectPreview()}
           archiving={archiving()}
-          onPreview={() => setView("source", false)}
-          onSource={() => setView("source", true)}
+          onPreview={() => {
+            setPaper(false)
+            setView("source", false)
+          }}
+          onSource={() => {
+            setPaper(false)
+            setView("source", true)
+          }}
           onDiscard={() => {
             discardFileDraft(directory(), props.path, props.scope, activeSessionID(), sdk.url)
             if (view.conflict) {
@@ -990,6 +1004,22 @@ export function FileView(props: {
                 }}
               >
                 <Switch>
+                  <Match when={paper() && ["tex", "latex"].includes(e()) && !truncated()}>
+                    <PaperWorkbench
+                      request={sdk.request}
+                      directory={directory()}
+                      path={requestPath()}
+                      sessionID={activeSessionID()}
+                      text={view.draft}
+                      revision={view.revision}
+                      dirty={dirty()}
+                      saving={view.saving}
+                      writable={writable() !== false}
+                      onChange={(draft) => setView({ draft, saveError: view.conflict ? view.saveError : undefined })}
+                      onSave={() => void save()}
+                      openFile={openFile}
+                    />
+                  </Match>
                   <Match when={truncated() && kind() !== "pdf"}>
                     <div class="atlas-file-source atlas-file-truncated">
                       <div class="atlas-file-notice" role="status">
