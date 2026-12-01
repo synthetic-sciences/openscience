@@ -31,7 +31,7 @@ The first-run setup offers Ace as its second step: **Turn on Ace** opens your
 billing page, and OpenScience switches to Ace once the activation is on. To set it
 up later:
 
-1. Open **Customize → Models** and select **Ace**.
+1. Open **Customize → Ace → Model access** and select **Ace**.
 2. Sign in in your browser when prompted.
 3. Confirm the workspace you want to use.
 4. Confirm available purchased or promotional credits. Add funds if needed; automatic reload is optional.
@@ -54,13 +54,13 @@ On a machine without a browser, `openscience login --no-browser` prints the sign
 An Ace API key works the way a provider key does: the key alone selects the workspace it is billed to, with no browser round trip and no account signed in on the device.
 
 1. In the dashboard, choose the workspace the key should bill, open **API Keys**, and select **New key** (`osk_…`).
-2. In OpenScience, open **Customize → Models → Ace** and choose **Use an API key**, or run `openscience login --key osk_…`.
+2. In OpenScience, open **Customize → Ace** and choose **Use an API key**, or run `openscience login --key osk_…`.
 
 The key may belong to any workspace you are a member of, including one outside the account signed in here; the Ace card labels it (`API key · Lab`), and **Manage Ace** opens that workspace's billing page. A key pasted into **Provider API keys** is redirected here, since it funds a Wallet rather than a provider. Signing out later forgets the key on this device without revoking it: revoke keys in the dashboard.
 
 ## Choose a funding workspace
 
-Open **Customize → General → Funding workspace**. If you belong to more than one workspace, use **Switch workspace** and complete the browser approval.
+Open **Customize → Ace → Funding workspace**. If you belong to more than one workspace, use **Switch workspace** and complete the browser approval.
 
 Each workspace has its own Wallet. If the selected workspace is unavailable or lacks funds, the request does not silently switch to another workspace. Changing workspaces on the website alone does not change the funding selection in the app.
 
@@ -68,7 +68,7 @@ Requests already in progress keep their original funding workspace. Confirm the 
 
 ## Manage funds and automatic reloads
 
-Open **Wallet** in the Models panel, or visit [billing](https://app.syntheticsciences.ai/billing).
+Open **Wallet** in the Ace panel, or visit [billing](https://app.syntheticsciences.ai/billing).
 
 Usage is calculated for the route that serves each request. Direct provider routes add no funding or service fee. OpenRouter routes include its funding fee (5.5% by default) once, already included in displayed Wallet rates; the card processing fee is shown separately at checkout. Auto reload is a separate opt-in that requires a saved card. It adds a fixed $20 when purchased funds fall below $5, plus the disclosed processing fee. The reload amount and threshold are fixed; Billing lets you set the monthly automatic-charge limit and turn off future reloads. A managed-usage spending limit is a separate control. Valid purchased or promotional credits can fund requests without auto reload or a saved card.
 
@@ -84,7 +84,7 @@ Your selected account workspace may provide shared provider or service connectio
 
 Your saved local provider key, explicit environment key, or provider sign-in takes precedence over a shared connection. Connecting your own key does not automatically publish it to the team.
 
-Use **Customize → General → Sync now**, or run:
+Use **Customize → Ace → Sync now**, or run:
 
 ```bash
 openscience sync
@@ -99,7 +99,7 @@ using your own keys, subscriptions, and local models. Traces include prompts and
 model context, provider-visible reasoning and responses, tool inputs and outputs,
 and provider-reported usage. Previously saved opt-outs remain in effect.
 
-Open **Customize → General → Data & privacy → Share session traces** to stop
+Open **Customize → Permissions → Data & privacy → Share session traces** to stop
 uploads from this device and discard its queued and rejected records. Account
 preferences can disable sharing across devices or exclude user-owned routes.
 The device switch does not override an account opt-out. Signing out stops uploads.

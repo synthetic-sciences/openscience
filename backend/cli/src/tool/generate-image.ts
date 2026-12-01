@@ -394,13 +394,12 @@ function requestError(route: ImageRoute.Route, status: number, body: OpenRouterI
   if (status === 402) {
     if (route.kind === "ace")
       return new Error(
-        "Your Ace Wallet does not have enough balance for this image. Add funds in Customize → Billing and retry.",
+        "Your Ace Wallet does not have enough balance for this image. Add funds in Customize → Ace and retry.",
       )
     return new Error(`The account behind ${route.label} has no credit left for this image request.`)
   }
   if (status === 401 || status === 403) {
-    if (route.kind === "ace")
-      return new Error("Ace rejected the request. Sign in again in Customize → Billing and retry.")
+    if (route.kind === "ace") return new Error("Ace rejected the request. Sign in again in Customize → Ace and retry.")
     return new Error(`The provider rejected ${route.label}. Reconnect it in Customize → Models and retry.`)
   }
   return new Error(`Image generation with ${route.model} failed (${status})${detail ? `: ${detail}` : "."}`)

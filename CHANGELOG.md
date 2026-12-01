@@ -28,6 +28,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Recognize single-quoted XML attributes in arXiv Atom metadata so PDF links and primary categories are not silently lost.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
 - Retry transient network errors reported by native fetch when synchronizing sessions and global state.
+- Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
+- Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
+- Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
+- Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
 - Preserve tabs, newlines and surrounding whitespace in Git-modified, untracked and deleted file paths reported by the file explorer.
 - Preserve a backup and report an error if a credential update encounters a JSON store containing an array, null, or a scalar.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.

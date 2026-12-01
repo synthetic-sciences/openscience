@@ -50,6 +50,7 @@ function fixture(
   projectDisabled = false,
   hold?: Promise<void>,
   catalog: typeof fixtures = fixtures,
+  scope?: string,
 ) {
   const [config, setConfig] = stores.createStore({ disabled })
   const calls: Array<{ names: string[]; enabled: boolean }> = []
@@ -107,8 +108,9 @@ function fixture(
   }
   const host = document.createElement("div")
   document.body.append(host)
-  cleanups.push(web.render(() => subject.default({ embedded: true, services: service }), host))
-  return { host, calls, writes, removed, added, service, config }
+  const unmount = web.render(() => subject.default({ embedded: true, scope, services: service }), host)
+  cleanups.push(unmount)
+  return { host, calls, writes, removed, added, service, config, unmount }
 }
 const button = (host: HTMLElement, prefix: string) =>
   Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((element) =>
@@ -273,4 +275,40 @@ test("skill labels keep acronym casing instead of sentence-casing it", async () 
       .map((row) => row.querySelector(".skills-workspace__identity strong")?.textContent)
       .sort()
   expect(labels()).toEqual(["API", "LLM judge", "MCP"])
+})
+
+test("a dirty personal skill survives remount and stays with its server and project", async () => {
+  const open = (server: string, project: string) => fixture(server, [], false, undefined, fixtures, project)
+  const original = open("http://editor-a", "study")
+  await settle()
+  original.host.querySelector<HTMLButtonElement>('[aria-label="Edit my-notes"]')!.click()
+  await settle()
+  const textarea = original.host.querySelector("textarea")!
+  textarea.value = "Unpublished draft"
+  textarea.dispatchEvent(new Event("input", { bubbles: true }))
+  original.unmount()
+  const otherProject = open("http://editor-a", "another-study")
+  const otherServer = open("http://editor-b", "study")
+  const restored = open("http://editor-a", "study")
+  await settle()
+  expect(otherProject.host.querySelector("textarea")).toBeNull()
+  expect(otherServer.host.querySelector("textarea")).toBeNull()
+  const editor = restored.host.querySelector("textarea")!
+  expect(editor.value).toBe("Unpublished draft")
+  editor.focus()
+  editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+  await settle()
+  expect(document.activeElement).toBe(button(restored.host, "Keep editing"))
+  button(restored.host, "Keep editing").click()
+  await settle()
+  expect(document.activeElement).toBe(editor)
+  button(restored.host, "Cancel").click()
+  button(restored.host, "Discard changes").click()
+  await settle()
+  expect(restored.host.querySelector("textarea")).toBeNull()
+  expect(document.activeElement).toBe(restored.host.querySelector('[aria-label="Edit my-notes"]'))
+  expect(restored.writes).toHaveLength(0)
+  const reopened = open("http://editor-a", "study")
+  await settle()
+  expect(reopened.host.querySelector("textarea")).toBeNull()
 })
