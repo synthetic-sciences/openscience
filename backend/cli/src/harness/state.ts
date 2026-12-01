@@ -56,10 +56,6 @@ export namespace HarnessState {
     acceptanceFailing: boolean
     /** Times the unattended-run continuation has answered a final question. */
     unattendedRounds: number
-    /** Times the review of a written report has sent the lead back with gaps. */
-    reviewRounds: number
-    /** The last review's list, for the second read to check against. */
-    reviewGaps?: string[]
     budgetNudged: boolean
     guardTrips: number
     budgetReminders: Set<50 | 85>
@@ -97,7 +93,6 @@ export namespace HarnessState {
       acceptanceRounds: 0,
       acceptanceFailing: false,
       unattendedRounds: 0,
-      reviewRounds: 0,
       budgetNudged: false,
       guardTrips: 0,
       budgetReminders: new Set(),

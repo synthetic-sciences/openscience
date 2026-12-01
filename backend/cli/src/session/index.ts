@@ -595,6 +595,7 @@ export namespace Session {
         }
         await SessionTraceStore.remove(sessionID)
         await SessionResearch.remove(sessionID)
+        await Storage.remove(["report_review", project.id, sessionID])
         // Records kept for imported Claude Code / Codex conversations.
         await Storage.remove(["foreign_import", project.id, sessionID]).catch(() => undefined)
         for (const key of await Storage.list(["foreign_compaction", project.id, sessionID]).catch(
