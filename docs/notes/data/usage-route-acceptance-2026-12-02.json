@@ -328,6 +328,80 @@
         "knownMicrousd": "0",
         "missingCallIDs": 0
       }
+    },
+    {
+      "case": "released-subscription-optout",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 543,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 552,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1173,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": null,
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {},
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "released-isolated-optout-confirmation",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "pending",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "pending",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1174,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": null,
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {},
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      }
     }
   ],
   "logging": {
@@ -383,6 +457,184 @@
         "token_mismatch": 0,
         "charge_amount_mismatch": 0,
         "unknown_charge_amount": 0
+      }
+    },
+    "optOut": {
+      "before": {
+        "enabled": true,
+        "queued": 3,
+        "delivered": 116,
+        "quarantined": 0,
+        "stalled": false
+      },
+      "afterDisabling": {
+        "enabled": false,
+        "queued": 0,
+        "delivered": 116,
+        "quarantined": 0,
+        "stalled": false
+      },
+      "afterSubscriptionCall": {
+        "enabled": false,
+        "queued": 0,
+        "delivered": 116,
+        "quarantined": 0,
+        "stalled": false
+      },
+      "healthBefore": "unavailable",
+      "healthAfter": "available",
+      "afterRemote": {
+        "receipts": {
+          "deliveries": 37,
+          "receipt_only": 8,
+          "replayed_only": 8,
+          "anomalous": 0,
+          "orphaned_events": 0
+        },
+        "usage": {
+          "responses": 24,
+          "projected": 24,
+          "missing_projection": 0,
+          "unknown_input": 0,
+          "unknown_output": 0,
+          "unknown_reasoning": 0,
+          "unknown_cache_read": 0,
+          "unknown_cache_write": 0
+        },
+        "attempts": {
+          "calls": 38,
+          "dispatched": 38,
+          "completed": 24,
+          "failed": 8,
+          "cancelled": 1,
+          "timed_out": 0,
+          "pending": 5,
+          "unclassified_requests": 0
+        },
+        "managed": {
+          "attempts_without_response": 13,
+          "unknown_attempt_charge": 7,
+          "responses": 18,
+          "pending": 0,
+          "settled": 23,
+          "not_charged": 1,
+          "missing_call_id": 0,
+          "missing_link": 0,
+          "ambiguous_link": 0,
+          "missing_hold": 0,
+          "hold_mismatch": 0,
+          "settled_missing_charge": 0,
+          "duplicate_charge": 0,
+          "token_mismatch": 0,
+          "charge_amount_mismatch": 0,
+          "unknown_charge_amount": 0
+        }
+      },
+      "isolatedConfirmation": {
+        "before": {
+          "enabled": false,
+          "queued": 0,
+          "delivered": 116
+        },
+        "after": {
+          "enabled": false,
+          "queued": 0,
+          "delivered": 116
+        },
+        "beforeRemote": {
+          "receipts": {
+            "deliveries": 37,
+            "receipt_only": 8,
+            "replayed_only": 8,
+            "anomalous": 0,
+            "orphaned_events": 0
+          },
+          "usage": {
+            "responses": 24,
+            "projected": 24,
+            "missing_projection": 0,
+            "unknown_input": 0,
+            "unknown_output": 0,
+            "unknown_reasoning": 0,
+            "unknown_cache_read": 0,
+            "unknown_cache_write": 0
+          },
+          "attempts": {
+            "calls": 38,
+            "dispatched": 38,
+            "completed": 24,
+            "failed": 8,
+            "cancelled": 1,
+            "timed_out": 0,
+            "pending": 5,
+            "unclassified_requests": 0
+          },
+          "managed": {
+            "attempts_without_response": 13,
+            "unknown_attempt_charge": 7,
+            "responses": 18,
+            "pending": 0,
+            "settled": 23,
+            "not_charged": 1,
+            "missing_call_id": 0,
+            "missing_link": 0,
+            "ambiguous_link": 0,
+            "missing_hold": 0,
+            "hold_mismatch": 0,
+            "settled_missing_charge": 0,
+            "duplicate_charge": 0,
+            "token_mismatch": 0,
+            "charge_amount_mismatch": 0,
+            "unknown_charge_amount": 0
+          }
+        },
+        "afterRemote": {
+          "receipts": {
+            "deliveries": 37,
+            "receipt_only": 8,
+            "replayed_only": 8,
+            "anomalous": 0,
+            "orphaned_events": 0
+          },
+          "usage": {
+            "responses": 24,
+            "projected": 24,
+            "missing_projection": 0,
+            "unknown_input": 0,
+            "unknown_output": 0,
+            "unknown_reasoning": 0,
+            "unknown_cache_read": 0,
+            "unknown_cache_write": 0
+          },
+          "attempts": {
+            "calls": 38,
+            "dispatched": 38,
+            "completed": 24,
+            "failed": 8,
+            "cancelled": 1,
+            "timed_out": 0,
+            "pending": 5,
+            "unclassified_requests": 0
+          },
+          "managed": {
+            "attempts_without_response": 13,
+            "unknown_attempt_charge": 7,
+            "responses": 18,
+            "pending": 0,
+            "settled": 23,
+            "not_charged": 1,
+            "missing_call_id": 0,
+            "missing_link": 0,
+            "ambiguous_link": 0,
+            "missing_hold": 0,
+            "hold_mismatch": 0,
+            "settled_missing_charge": 0,
+            "duplicate_charge": 0,
+            "token_mismatch": 0,
+            "charge_amount_mismatch": 0,
+            "unknown_charge_amount": 0
+          }
+        }
       }
     }
   }
