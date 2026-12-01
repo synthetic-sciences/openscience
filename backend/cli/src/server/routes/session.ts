@@ -33,7 +33,6 @@ const log = Log.create({ service: "server" })
 export const SessionRoutes = lazy(() =>
   new Hono()
     .route("/:sessionID/subagents", SubagentRoutes())
-    .route("/:sessionID/review", SessionReviewRoutes())
     .post(
       "/import/project",
       describeRoute({
@@ -1224,5 +1223,6 @@ export const SessionRoutes = lazy(() =>
         })
         return c.json(true)
       },
-    ),
+    )
+    .route("/:sessionID/review", SessionReviewRoutes()),
 )

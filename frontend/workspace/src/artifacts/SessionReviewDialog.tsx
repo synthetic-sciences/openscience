@@ -1,5 +1,7 @@
 import { createResource, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
+import { DropdownMenu } from "@synsci/ui/dropdown-menu"
+import { useDialog } from "@synsci/ui/context/dialog"
 import { Dialog } from "@synsci/ui/dialog"
 import { Button } from "@synsci/ui/button"
 import { useSDK } from "@/context/sdk"
@@ -13,7 +15,22 @@ type Review = {
   people: { id: string; name: string; role: "view" | "comment"; expires: number }[]
   comments: { id: string; author: string; text: string; version: number }[]
 }
-export function SessionReviewDialog(props: { id: string; title: string }) {
+export function SessionReviewAction(props: { id: string; title: string }) {
+  const dialog = useDialog()
+  return (
+    <DropdownMenu.Item
+      onSelect={() => {
+        const id = props.id,
+          title = props.title
+        dialog.show(() => <SessionReviewDialog id={id} title={title} />)
+      }}
+    >
+      <DropdownMenu.ItemLabel>Review with others</DropdownMenu.ItemLabel>
+    </DropdownMenu.Item>
+  )
+}
+
+function SessionReviewDialog(props: { id: string; title: string }) {
   const sdk = useSDK()
   const scope = sdk.scope,
     origin = sdk.url,
