@@ -6,6 +6,11 @@ import fs from "fs/promises"
 import fsSync from "fs"
 import { afterAll } from "bun:test"
 
+// A repository-local TMPDIR must not make disposable projects adopt the developer's checkout.
+const temporary = await fs.realpath(os.tmpdir())
+process.env.GIT_CEILING_DIRECTORIES = [process.env.GIT_CEILING_DIRECTORIES, temporary]
+  .filter(Boolean)
+  .join(path.delimiter)
 const dir = path.join(os.tmpdir(), "openscience-test-data-" + process.pid)
 await fs.mkdir(dir, { recursive: true })
 afterAll(async () => {

@@ -95,6 +95,9 @@ const e2eServerPassword = "openscience-e2e-local-password"
 
 const serverEnv = {
   ...process.env,
+  GIT_CEILING_DIRECTORIES: [process.env.GIT_CEILING_DIRECTORIES, await fs.realpath(os.tmpdir())]
+    .filter(Boolean)
+    .join(path.delimiter),
   OPENSCIENCE_DISABLE_SHARE: "true",
   OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "true",
   OPENSCIENCE_DISABLE_DEFAULT_PLUGINS: "true",
