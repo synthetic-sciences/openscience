@@ -30,6 +30,7 @@ import { ApplyPatchTool } from "./apply_patch"
 import { BiologyTools } from "./biology"
 import { ArtifactTool } from "./artifact"
 import { ScienceTools } from "./science"
+import { Drive } from "@/research/drive"
 import { DriveSourceTool } from "./drive-source"
 import { LiteratureTool } from "./literature"
 import { NotebookTool, PythonTool } from "./notebook"
@@ -281,11 +282,14 @@ export namespace ToolRegistry {
      * makes its query tools callable without switching agents. */
     unlocked: ReadonlySet<string> = new Set(),
   ) {
-    const [tools, extensions, searchable, imageRoute] = await Promise.all([
+    const [tools, extensions, searchable, imageRoute, hasDriveFiles] = await Promise.all([
       all(),
       customIDs(),
       researchSearchConfigured(),
       ImageRoute.resolve().catch(() => undefined),
+      Drive.list()
+        .then((files) => files.length > 0)
+        .catch(() => false),
     ])
     const usePatch = usesPatch(model.modelID)
     const result = await Promise.all(
@@ -300,6 +304,7 @@ export namespace ToolRegistry {
           // Without a search provider the tool can only report that it is
           // unavailable; a description the model cannot follow is noise.
           if (t.id === "research_search") return searchable
+          if (t.id === "drive_source") return hasDriveFiles
           // Likewise without an image account: the environment already says
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.
