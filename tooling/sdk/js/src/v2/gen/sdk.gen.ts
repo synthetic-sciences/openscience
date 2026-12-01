@@ -450,6 +450,7 @@ import type {
   SettingsUpdatesCheckResponses,
   SettingsUpdatesDisposeErrors,
   SettingsUpdatesDisposeResponses,
+  SettingsUpdateSearchRouteResponses,
   SettingsUpdatesInstallErrors,
   SettingsUpdatesInstallResponses,
   SettingsUpdatesStageResponses,
@@ -2660,6 +2661,28 @@ export class Settings extends HeyApiClient {
     return (options?.client ?? this.client).get<SettingsSearchResponses, unknown, ThrowOnError>({
       url: "/settings/search",
       ...options,
+    })
+  }
+
+  /**
+   * Choose the research search provider
+   */
+  public updateSearchRoute<ThrowOnError extends boolean = false>(
+    parameters: {
+      preference: "auto" | "firecrawl" | "parallel" | "ace"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "preference" }] }])
+    return (options?.client ?? this.client).put<SettingsUpdateSearchRouteResponses, unknown, ThrowOnError>({
+      url: "/settings/search",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 

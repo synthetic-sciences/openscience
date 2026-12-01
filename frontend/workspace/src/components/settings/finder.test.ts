@@ -6,6 +6,7 @@ const locate = (query: string) => findSettings(query, (id: SettingsPanelId) => f
 test("intent searches resolve to the control and its owner", () => {
   expect(locate("worker model")[0]).toMatchObject({ id: "general", anchor: "subagent-defaults" })
   expect(locate("wallet")[0]).toMatchObject({ id: "ace", anchor: "funding-workspace" })
+  expect(locate("Parallel key")[0]).toMatchObject({ id: "credentials", anchor: "parallel-credential" })
   expect(locate("Firecrawl key")[0]).toMatchObject({ id: "credentials", anchor: "firecrawl-credential" })
   expect(locate("web search")[0]).toMatchObject({ id: "models", anchor: "research-search" })
   expect(locate("TRACE   sharing")[0]).toMatchObject({ id: "permissions", anchor: "trace-sharing" })
