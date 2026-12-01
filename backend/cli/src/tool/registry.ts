@@ -30,6 +30,7 @@ import { ApplyPatchTool } from "./apply_patch"
 import { BiologyTools } from "./biology"
 import { ArtifactTool } from "./artifact"
 import { ScienceTools } from "./science"
+import { DriveSourceTool } from "./drive-source"
 import { LiteratureTool } from "./literature"
 import { NotebookTool, PythonTool } from "./notebook"
 import { RKernelTool, RTool } from "./rkernel"
@@ -209,6 +210,7 @@ export namespace ToolRegistry {
       ...BiologyTools,
       ...ScienceTools,
       LiteratureTool,
+      DriveSourceTool,
       PythonTool,
       RTool,
       GenerateImageTool,

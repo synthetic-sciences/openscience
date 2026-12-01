@@ -11,6 +11,7 @@ import { lazy } from "@synsci/util/lazy"
 import { ProjectTrust } from "../../project/trust"
 import { ExecutionAuthority } from "../../project/execution"
 import { Papers } from "../../research/papers"
+import { DriveRoutes } from "./drive"
 import { ProjectAccess } from "../../project/access"
 
 async function current(projectID: string) {
@@ -52,6 +53,7 @@ export const ProjectListRoutes = lazy(() =>
 
 export const ProjectRoutes = lazy(() =>
   new Hono()
+    .route("/current/drive", DriveRoutes())
     .get(
       "/current",
       describeRoute({
