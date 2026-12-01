@@ -6,6 +6,7 @@ import { ProjectRoutes } from "../../src/server/routes/project"
 import { DriveRoutes } from "../../src/server/routes/drive"
 import { CredentialsRoutes, saveCredential } from "../../src/server/routes/settings/credentials"
 import { tmpdir } from "../fixture/fixture"
+import { ToolRegistry } from "../../src/tool/registry"
 import { DriveSourceTool } from "../../src/tool/drive-source"
 import { Session } from "../../src/session"
 
@@ -64,6 +65,13 @@ test("a Drive grant pins the file, revision and bytes and rechecks both project 
         expect(first.headers.get("X-Drive-SHA256")).toBe(
           new Bun.CryptoHasher("sha256").update("File version 1").digest("hex"),
         )
+        const offered = () =>
+          ToolRegistry.tools(
+            { providerID: "fixture", modelID: "fixture" },
+            undefined,
+            (id) => id === "drive_source",
+          ).then((tools) => tools.map((t) => t.id))
+        expect(await offered()).toContain("drive_source")
         const tool = await DriveSourceTool.init()
         const session = await Session.create({})
         const read = await tool.execute(
@@ -93,6 +101,7 @@ test("a Drive grant pins the file, revision and bytes and rechecks both project 
         downloadable = true
         revokeOnDownload = () => Drive.remove(selected.selection)
         expect((await open("2")).status).toBe(404)
+        expect(await offered()).not.toContain("drive_source")
         const reconnected = await (await post()).json()
         expect(reconnected.selection).not.toBe(selected.selection)
         expect((await open("2")).status).toBe(404)
