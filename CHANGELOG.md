@@ -13,6 +13,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
+- Download individual Terminal-Bench Science outcomes, available timings and protocol metadata from the benchmark page. Evaluation reports now expose cost provenance and missing cost or token coverage.
+- Curate explicitly permitted tasks for evaluation in a private review queue with original outcomes, deduplication, versioned exports and withdrawal checks.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
 - Usage opens on settled Wallet spending, with keyboard-accessible daily amounts and separate personal-key cost categories.
