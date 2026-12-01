@@ -11,6 +11,7 @@ import ignore from "ignore"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
 import { Ripgrep } from "./ripgrep"
+import { searchStream } from "./search-stream"
 import fuzzysort from "fuzzysort"
 import { Global } from "../global"
 import { FileWatcher } from "./watcher"
@@ -179,10 +180,17 @@ export namespace File {
 
   const state = Instance.state(
     async () => {
-      type Entry = { files: string[]; dirs: string[] }
+      type Entry = { files: string[]; dirs: string[]; streaming?: boolean }
+      const lifetime = new AbortController()
+      const directory = Instance.directory
+      const globs = [...SEARCH_NOISE].map((name) => `!${name}`)
+      const cutoff = 32_768
+      const streaming = new Set<boolean>()
       const isGlobalHome = Instance.directory === Global.Path.home && Instance.project.id === "global"
 
-      const scan = async () => {
+      const scan = async (includeNoise: boolean, request: AbortSignal) => {
+        const signal = AbortSignal.any([lifetime.signal, request])
+        if (streaming.has(includeNoise)) return { files: [], dirs: [], streaming: true }
         const result: Entry = { files: [], dirs: [] }
 
         // Disable scanning if in root of file system.
@@ -222,7 +230,17 @@ export namespace File {
         }
 
         const set = new Set<string>()
-        for await (const file of Ripgrep.files({ cwd: Instance.directory })) {
+        for await (const file of Ripgrep.files({
+          cwd: directory,
+          glob: includeNoise ? undefined : globs,
+          signal,
+        })) {
+          if (result.files.length + result.dirs.length >= cutoff) {
+            streaming.add(includeNoise)
+            log.info("file search switched to bounded streaming", { directory, cutoff })
+            return { files: [], dirs: [], streaming: true }
+          }
+          if (result.files.length % 1024 === 0) await Bun.sleep(0)
           result.files.push(file)
           let current = file
           while (true) {
@@ -230,7 +248,7 @@ export namespace File {
             if (dir === ".") break
             if (dir === current) break
             current = dir
-            if (set.has(dir)) continue
+            if (set.has(dir)) break
             set.add(dir)
             result.dirs.push(dir + "/")
           }
@@ -238,26 +256,31 @@ export namespace File {
         return result
       }
 
-      const cache = createSearchCache({
-        scan,
-        empty: () => ({ files: [], dirs: [] }),
-        maxAgeMs: 5_000,
-      })
-      cache.prime()
-
+      const cache = (includeNoise: boolean) =>
+        createSearchCache<Entry>({
+          scan: (signal) => scan(includeNoise, signal),
+          onError: (error) => log.warn("file search index refresh failed", { directory, error }),
+          maxAgeMs: 5_000,
+        })
+      const ordinary = cache(false)
+      const complete = cache(true)
       const unsubscribe = Bus.subscribe(FileWatcher.Event.Updated, (event) => {
         if (event.properties.event === "change") return
-        cache.invalidate()
+        ordinary.invalidate()
+        complete.invalidate()
       })
-
       return {
-        files: cache.read,
-        unsubscribe,
+        files: (includeNoise: boolean, signal: AbortSignal) => (includeNoise ? complete : ordinary).read(signal),
+        paths: (includeNoise: boolean, signal: AbortSignal) =>
+          Ripgrep.files({ cwd: directory, glob: includeNoise ? undefined : globs, signal }),
+        signal: lifetime.signal,
+        dispose() {
+          lifetime.abort()
+          unsubscribe()
+        },
       }
     },
-    async (entry) => {
-      entry.unsubscribe()
-    },
+    async (entry) => entry.dispose(),
   )
 
   export function init() {
@@ -1110,13 +1133,17 @@ export namespace File {
     ".openscience",
   ])
 
-  export async function search(input: { query: string; limit?: number; dirs?: boolean; type?: "file" | "directory" }) {
+  export async function search(input: {
+    query: string
+    limit?: number
+    dirs?: boolean
+    type?: "file" | "directory"
+    signal?: AbortSignal
+  }) {
     const query = input.query.trim()
     const limit = input.limit ?? 100
     const kind = input.type ?? (input.dirs === false ? "file" : "all")
     log.info("search", { query, kind })
-
-    const result = await state().then((x) => x.files())
 
     const segments = (item: string) => item.replaceAll("\\", "/").split("/").filter(Boolean)
     const hidden = (item: string) => segments(item).some((p) => p.startsWith(".") && p.length > 1)
@@ -1136,6 +1163,14 @@ export namespace File {
     const wanted =
       lower.length >= 3 &&
       [...SEARCH_NOISE].some((name) => lower.includes(name.toLowerCase()) || name.toLowerCase().includes(lower))
+    const index = await state()
+    const signal = input.signal ? AbortSignal.any([index.signal, input.signal]) : index.signal
+    signal.throwIfAborted()
+    const result = await index.files(wanted, signal)
+    signal.throwIfAborted()
+    if (result.streaming) {
+      return searchStream(index.paths(wanted, signal), { query, kind, limit, signal })
+    }
     const quiet = (items: string[]) =>
       wanted ? items : items.filter((item) => !segments(item).some((p) => SEARCH_NOISE.has(p)))
     if (!query) {

@@ -31,6 +31,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Recognize single-quoted XML attributes in arXiv Atom metadata so PDF links and primary categories are not silently lost.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
 - Retry transient network errors reported by native fetch when synchronizing sessions and global state.
+- Keep large project folders searchable with bounded memory. File search starts on demand and streams matches across the full folder. Linux skips recursive watching when a folder exceeds its watch budget.
 - Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
 - Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
 - Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
