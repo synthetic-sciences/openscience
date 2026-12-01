@@ -9,6 +9,7 @@ import { MessageV2 } from "../../session/message-v2"
 import { SessionPrompt } from "../../session/prompt"
 import { SessionCompaction } from "../../session/compaction"
 import { SessionRevert } from "../../session/revert"
+import { BrowserReferences } from "../../session/browser-references"
 import { SessionStatus } from "@/session/status"
 import { SessionSummary } from "@/session/summary"
 import { Todo } from "../../session/todo"
@@ -217,6 +218,39 @@ export const SessionRoutes = lazy(() =>
         const session = await Session.get(sessionID)
         return c.json(session)
       },
+    )
+    .get(
+      "/:sessionID/browser-references",
+      describeRoute({
+        summary: "Reopen a conversation’s public reference review",
+        operationId: "session.browserReferences",
+        responses: {
+          200: {
+            description: "Reading state and user-selected excerpts",
+            content: { "application/json": { schema: resolver(BrowserReferences.State) } },
+          },
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ sessionID: Session.get.schema })),
+      async (c) => c.json(await BrowserReferences.read(c.req.valid("param").sessionID)),
+    )
+    .post(
+      "/:sessionID/browser-references",
+      describeRoute({
+        summary: "Update a user-controlled reference review",
+        operationId: "session.updateBrowserReferences",
+        responses: {
+          200: {
+            description: "Updated reading state and evidence",
+            content: { "application/json": { schema: resolver(BrowserReferences.State) } },
+          },
+          ...errors(400, 404, 409),
+        },
+      }),
+      validator("param", z.object({ sessionID: Session.get.schema })),
+      validator("json", BrowserReferences.Change),
+      async (c) => c.json(await BrowserReferences.change(c.req.valid("param").sessionID, c.req.valid("json"))),
     )
     .get(
       "/:sessionID/children",

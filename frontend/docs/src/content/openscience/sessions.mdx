@@ -77,6 +77,12 @@ Set `OPENSCIENCE_DISABLE_PROJECT_MEMORY=1` before starting the server to disable
 project recall without deleting history. `OPENSCIENCE_DISABLE_PROJECT_CONFIG=1`
 also disables it. Current-session recall continues to work.
 
+### Automatic project memory
+
+In **Customize → Workspaces**, select a project and enable **Use project memory in new tasks**. The default is off for each project. On the first request of a new lead task, OpenScience can attach up to three short excerpts matching words in your request. The excerpts are sent to the selected model as historical conversation data. Expand **Project memory** beside the opening message to read them or reopen a source conversation.
+
+The lookup uses completed, visible exchanges from this project and directory. It skips subagents, archived and reverted tasks, tool outputs, reasoning and synthetic text. It has a 250 ms search budget and adds no model call. Turning the setting off stops automatic lookup for new tasks. Excerpts already attached to an existing task remain part of that task’s saved history. Either project-memory disable flag also suppresses automatic lookup.
+
 ## Check settled Ace charges
 
 Open the session's context panel from the header and choose **Check settled charges**.

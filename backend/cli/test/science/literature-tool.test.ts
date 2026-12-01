@@ -5,9 +5,10 @@ import path from "path"
 import { LiteratureTool } from "../../src/tool/literature"
 import { Literature } from "../../src/research/literature"
 import { Instance } from "../../src/project/instance"
+import { ProjectRoutes } from "../../src/server/routes/project"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { clearCache, resetRateLimits } from "../../src/science/connectors/http"
-import { executionSession } from "../fixture/fixture"
+import { executionSession, tmpdir } from "../fixture/fixture"
 import { tinyPDF } from "./fixtures/tiny-pdf"
 
 const ctx = (sessionID: string) => ({
@@ -197,6 +198,83 @@ describe("literature read", () => {
     expect(result.output).toContain("example.com: Request failed with status code: 403")
     expect(result.output).toContain("Open in principle")
     expect(result.output).toContain("do not retry this download")
+  })
+
+  test("reopens a cited edition after a project restart and explains source changes and loss", async () => {
+    let version = "initial"
+    route((url) => {
+      if (url.includes("openalex.org")) return new Response(GATED)
+      if (!version) return new Response("refused", { status: 403 })
+      return new Response(new Blob([tinyPDF(["Preface", "A result from the " + version + " edition"]) as BlobPart]), {
+        headers: { "content-type": "application/pdf" },
+      })
+    })
+    const read = () => run({ action: "read", ref: "10.1000/gated.1", query: "A result" })
+    const original = await read()
+    const id = original.result.output.match(/\[p\.2\]\(#paper-([a-f0-9]{64})\)/)?.[1]
+    expect(id).toBeDefined()
+    const paper = String(original.result.metadata.paperID)
+    await run({ action: "note", paper_id: paper, note: "Compare the subgroup estimates." }, original.sessionID)
+    await Instance.provide({ directory: dir, fn: () => Instance.dispose() })
+    const endpoint = "/current/papers/citations/" + id
+    const inspect = (directory = dir, route = endpoint) =>
+      Instance.provide({ directory, fn: () => ProjectRoutes().request(route) })
+    expect(await (await inspect()).json()).toMatchObject({
+      paper: { id: paper, notes: ["Compare the subgroup estimates."] },
+      page: 2,
+      scope: "pdf",
+      pdfSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      status: "observed",
+      excerpt: "A result from the initial edition",
+    })
+    version = "revised"
+    const second = await read()
+    expect(second.result.metadata.paperID).toBe(paper)
+    expect(second.result.output).not.toContain(id!)
+    expect(await (await inspect()).json()).toMatchObject({
+      status: "changed",
+      excerpt: "A result from the initial edition",
+    })
+    const cached = await run({ action: "read", ref: "10.1000/gated.1", query: "A result" }, original.sessionID)
+    expect(cached.result.output).toContain(id!)
+    expect(await (await inspect()).json()).toMatchObject({ status: "changed" })
+    version = ""
+    const fallback = await read()
+    expect(fallback.result.metadata.status).toBe("abstract-only")
+    const abstract = fallback.result.metadata.citation
+    expect(await (await inspect(dir, "/current/papers/citations/" + abstract)).json()).toMatchObject({
+      scope: "abstract",
+      page: null,
+      excerpt: "Open in principle",
+    })
+    expect(await (await inspect()).json()).toMatchObject({
+      status: "unavailable",
+      excerpt: "A result from the initial edition",
+    })
+    await using other = await tmpdir({ git: true })
+    expect((await inspect(other.path)).status).toBe(404)
+  })
+
+  test("joins DOI and arXiv discoveries across sessions and retains the project's paper note", async () => {
+    route((url) => (url.includes("export.arxiv.org") ? new Response(EMPTY_FEED) : new Response(OPENALEX)))
+    const first = await run({ action: "search", query: "10.1000/journal.2024.1", sources: ["openalex"] })
+    const id = (first.result.metadata.candidates as { paperID: string }[])[0].paperID
+    await run({ action: "note", paper_id: id, note: "Use the preregistered outcome." }, first.sessionID)
+    route(
+      () =>
+        new Response(`<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2401.00002v3</id>
+      <title>Sparse Attention for Long Documents</title><author><name>Ada Lovelace</name></author>
+      <published>2024-01-01T00:00:00Z</published><summary>Summary.</summary></entry></feed>`),
+    )
+    const other = await run({ action: "search", query: "2401.00002", sources: ["arxiv"] })
+    expect(other.sessionID).not.toBe(first.sessionID)
+    expect((other.result.metadata.candidates as { paperID: string }[])[0].paperID).toBe(id)
+    const details = await run({ action: "paper", paper_id: id }, other.sessionID)
+    expect(details.result.metadata.paper).toMatchObject({
+      identifiers: ["arxiv:2401.00002", "doi:10.1000/journal.2024.1"],
+      sources: ["arxiv", "openalex"],
+      notes: ["Use the preregistered outcome."],
+    })
   })
 
   test("an unrecognized reference explains the accepted forms", async () => {

@@ -463,6 +463,13 @@ export namespace Session {
     return bind(await load(id))
   })
 
+  /** Keep a session-scoped write ordered with durable session removal. */
+  export async function whilePresent<T>(id: string, operation: () => Promise<T>) {
+    await using lease = await FileLease.acquire(deletionLock(Instance.project.id, id), 60_000)
+    await get(id)
+    return await operation()
+  }
+
   export async function update(id: string, editor: (session: Info) => void, options?: { touch?: boolean }) {
     const project = Instance.project
     const session = await get(id)
@@ -597,6 +604,7 @@ export namespace Session {
         }
         await SessionTraceStore.remove(sessionID)
         await SessionResearch.remove(sessionID)
+        await Storage.remove(["browser_reference", project.id, sessionID])
         await Storage.remove(["report_review", project.id, sessionID])
         // Records kept for imported Claude Code / Codex conversations.
         await Storage.remove(["foreign_import", project.id, sessionID]).catch(() => undefined)

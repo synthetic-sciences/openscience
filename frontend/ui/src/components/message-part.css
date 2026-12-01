@@ -7,6 +7,27 @@
   gap: 8px;
 }
 
+[data-slot="project-memory"] {
+  align-self: flex-end;
+  max-width: 100%;
+  padding: 4px 0;
+  font-size: var(--font-size-small);
+  color: var(--text-weak);
+
+  summary,
+  button {
+    cursor: pointer;
+  }
+  blockquote {
+    margin: 8px 0 4px;
+    overflow-wrap: anywhere;
+    color: var(--text-base);
+  }
+  button {
+    text-decoration: underline;
+  }
+}
+
 [data-component="user-message"] {
   width: 100%;
   min-width: 0;

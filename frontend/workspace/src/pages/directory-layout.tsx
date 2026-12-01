@@ -5,6 +5,8 @@ import {
   createEffect,
   createMemo,
   createResource,
+  createSignal,
+  on,
   lazy,
   onCleanup,
   Show,
@@ -20,6 +22,8 @@ import { FileProvider } from "@/context/file"
 import { PromptProvider } from "@/context/prompt"
 
 import { readTableView } from "@synsci/util/table-view"
+import { paperCitationID } from "@synsci/util/paper-citation"
+import { DialogPaperCitation } from "@/components/dialog-paper-citation"
 import { TableViewDialog } from "@/data/TableViewDialog"
 import { DataProvider } from "@synsci/ui/context"
 import { SubagentAllowance } from "@/components/session/subagent-allowance"
@@ -194,6 +198,31 @@ export default function Layout(props: ParentProps) {
                 const sdk = useSDK()
                 const dialog = useDialog()
                 const receipts = sessionReceipts(sdk.request)
+                // The browser handles a same-document fragment without going
+                // through the router, including Back and Forward within a chat.
+                const [fragment, setFragment] = createSignal(window.location.hash)
+                const changed = () => setFragment(window.location.hash)
+                window.addEventListener("hashchange", changed)
+                onCleanup(() => window.removeEventListener("hashchange", changed))
+                createEffect(() => setFragment(location.hash))
+                createEffect(
+                  on(
+                    () => paperCitationID(fragment()),
+                    (id, previous) => {
+                      if (!id) {
+                        if (previous) dialog.close()
+                        return
+                      }
+                      dialog.show(() => <DialogPaperCitation id={id} sdk={sdk} />, {
+                        onClose: () => {
+                          if (paperCitationID(window.location.hash) !== id) return
+                          navigate(window.location.pathname + window.location.search, { replace: true, scroll: false })
+                          setFragment("")
+                        },
+                      })
+                    },
+                  ),
+                )
 
                 const respond = (input: {
                   sessionID: string

@@ -9,6 +9,10 @@ export type Project = {
   worktree: string
   vcs?: "git"
   name?: string
+  /**
+   * Include relevant prior exchanges in new tasks in this project.
+   */
+  automaticMemory?: boolean
   icon?: {
     url?: string
     override?: string
@@ -11253,6 +11257,51 @@ export type ProjectCurrentResponses = {
 
 export type ProjectCurrentResponse = ProjectCurrentResponses[keyof ProjectCurrentResponses]
 
+export type ProjectCitationData = {
+  body?: never
+  path: {
+    citationID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/papers/citations/{citationID}"
+}
+
+export type ProjectCitationErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type ProjectCitationError = ProjectCitationErrors[keyof ProjectCitationErrors]
+
+export type ProjectCitationResponses = {
+  /**
+   * Archived citation
+   */
+  200: {
+    paper: {
+      id: string
+      title: string
+      sources: Array<string>
+      notes: Array<string>
+      identifiers: Array<string>
+    }
+    scope: "pdf" | "webpage" | "abstract"
+    reference: string
+    digest: string
+    pdfSha256: string | null
+    page: number | null
+    excerpt: string
+    status: "observed" | "changed" | "unavailable" | "unknown"
+    observedAt: number | null
+  }
+}
+
+export type ProjectCitationResponse = ProjectCitationResponses[keyof ProjectCitationResponses]
+
 export type ProjectFilesystemListData = {
   body?: never
   path?: never
@@ -11782,6 +11831,10 @@ export type ProjectExecutionResponse = ProjectExecutionResponses[keyof ProjectEx
 export type ProjectUpdateData = {
   body?: {
     name?: string
+    /**
+     * Include relevant prior exchanges in new tasks in this project.
+     */
+    automaticMemory?: boolean
     icon?: {
       url?: string
       override?: string
@@ -13015,6 +13068,129 @@ export type SessionUpdateResponses = {
 }
 
 export type SessionUpdateResponse = SessionUpdateResponses[keyof SessionUpdateResponses]
+
+export type SessionBrowserReferencesData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/browser-references"
+}
+
+export type SessionBrowserReferencesErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type SessionBrowserReferencesError = SessionBrowserReferencesErrors[keyof SessionBrowserReferencesErrors]
+
+export type SessionBrowserReferencesResponses = {
+  /**
+   * Reading state and user-selected excerpts
+   */
+  200: {
+    revision: number
+    active?: {
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      phase: "reading" | "paused"
+      started: number
+    }
+    evidence: Array<{
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      id: string
+      excerpt: string
+      captured: number
+    }>
+  }
+}
+
+export type SessionBrowserReferencesResponse =
+  SessionBrowserReferencesResponses[keyof SessionBrowserReferencesResponses]
+
+export type SessionUpdateBrowserReferencesData = {
+  body?: {
+    revision: number
+    change:
+      | {
+          action: "start"
+          url: string
+        }
+      | {
+          action: "pause"
+        }
+      | {
+          action: "resume"
+        }
+      | {
+          action: "discard"
+        }
+      | {
+          action: "save"
+          excerpt: string
+        }
+      | {
+          action: "remove"
+          id: string
+        }
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/browser-references"
+}
+
+export type SessionUpdateBrowserReferencesErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionUpdateBrowserReferencesError =
+  SessionUpdateBrowserReferencesErrors[keyof SessionUpdateBrowserReferencesErrors]
+
+export type SessionUpdateBrowserReferencesResponses = {
+  /**
+   * Updated reading state and evidence
+   */
+  200: {
+    revision: number
+    active?: {
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      phase: "reading" | "paused"
+      started: number
+    }
+    evidence: Array<{
+      url: string
+      publisher: "arXiv" | "PubMed" | "PMC"
+      id: string
+      excerpt: string
+      captured: number
+    }>
+  }
+}
+
+export type SessionUpdateBrowserReferencesResponse =
+  SessionUpdateBrowserReferencesResponses[keyof SessionUpdateBrowserReferencesResponses]
 
 export type SessionChildrenData = {
   body?: never

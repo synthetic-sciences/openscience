@@ -1,6 +1,7 @@
 import path from "path"
 import fs from "node:fs/promises"
 import z from "zod"
+import { Papers } from "@/research/papers"
 import { Literature } from "@/research/literature"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Tool } from "./tool"
@@ -55,6 +56,7 @@ function renderCandidate(candidate: Literature.Candidate, index: number) {
 interface Cached {
   pages: string[]
   pdf?: string
+  pdfSha256?: string
   text: string
   kind: "pdf" | "webpage" | "local"
 }
@@ -68,17 +70,23 @@ async function readCache(dir: string, key: string): Promise<Cached | undefined> 
   if (body === undefined) return undefined
   const info = (await Bun.file(meta)
     .json()
-    .catch(() => ({}))) as { pdf?: string; kind?: Cached["kind"] }
-  return { pages: body.split(PAGE_SEPARATOR), pdf: info.pdf, text, kind: info.kind ?? "pdf" }
+    .catch(() => ({}))) as Partial<Cached>
+  return { pages: body.split(PAGE_SEPARATOR), pdf: info.pdf, pdfSha256: info.pdfSha256, text, kind: info.kind ?? "pdf" }
 }
 
-async function writeCache(dir: string, key: string, value: { pages: string[]; pdf?: string; kind: Cached["kind"] }) {
+async function writeCache(dir: string, key: string, value: Omit<Cached, "text">) {
   await fs.mkdir(dir, { recursive: true })
   const text = path.join(dir, `${key}.txt`)
   await Bun.write(text, value.pages.join(PAGE_SEPARATOR))
   await Bun.write(
     path.join(dir, `${key}.json`),
-    JSON.stringify({ pdf: value.pdf, kind: value.kind, pages: value.pages.length, at: new Date().toISOString() }),
+    JSON.stringify({
+      pdf: value.pdf,
+      pdfSha256: value.pdfSha256,
+      kind: value.kind,
+      pages: value.pages.length,
+      at: new Date().toISOString(),
+    }),
   )
   return text
 }
@@ -93,7 +101,7 @@ async function writeCache(dir: string, key: string, value: { pages: string[]; pd
 async function download(url: string, key: string, dir: string, ctx: Tool.Context) {
   const web = await WebFetchTool.init()
   const result = await web.execute({ url, format: "markdown", timeout: 120 }, ctx)
-  const info = (result.metadata as { download?: { path?: string; contentType?: string } }).download
+  const info = (result.metadata as { download?: { path?: string; contentType?: string; sha256?: string } }).download
   if (!info?.path) return { kind: "webpage" as const, text: result.output }
   // The broker reports the file relative to the session workspace root.
   const staged = path.isAbsolute(info.path) ? info.path : path.join(path.dirname(dir), info.path)
@@ -103,13 +111,16 @@ async function download(url: string, key: string, dir: string, ctx: Tool.Context
     await fs.copyFile(staged, target)
     await fs.unlink(staged).catch(() => {})
   })
-  return { kind: "pdf" as const, path: target, contentType: info.contentType }
+  return { kind: "pdf" as const, path: target, contentType: info.contentType, sha256: info.sha256 }
 }
 
 export const LiteratureTool = Tool.define("literature", {
   description: DESCRIPTION,
   parameters: z.object({
-    action: z.enum(["search", "read"]),
+    action: z.enum(["search", "read", "paper", "note"]),
+    paper_id: z.string().uuid().optional().describe("Project paper ID returned by search or read."),
+    note: z.string().trim().min(1).max(4000).optional().describe("Note to retain with this paper in this project."),
+    refresh: z.boolean().optional().describe("Read the source again to check its current edition."),
     query: z
       .string()
       .trim()
@@ -127,6 +138,17 @@ export const LiteratureTool = Tool.define("literature", {
     pages: z.string().optional().describe('read: page range, e.g. "3-5".'),
   }),
   async execute(params, ctx) {
+    if (params.action === "paper" || params.action === "note") {
+      if (!params.paper_id) throw new Error("Pass the project paper_id from a search or read.")
+      if (params.action === "note" && !params.note) throw new Error("Pass the note to save.")
+      const paper = await Papers.record(params.paper_id, params.action === "note" ? params.note : undefined)
+      if (!paper) throw new Error("This paper is unavailable in the current project.")
+      return {
+        title: paper.title,
+        output: JSON.stringify(paper, null, 2),
+        metadata: { paper, truncated: false } as Record<string, unknown>,
+      }
+    }
     if (params.action === "search") {
       if (!params.query) throw new Error("search needs a query")
       const result = await Literature.search(params.query, {
@@ -161,12 +183,19 @@ export const LiteratureTool = Tool.define("literature", {
           } as Record<string, unknown>,
         }
       }
+      const paperIDs = await Papers.discover(result.candidates)
       const open = result.candidates.filter((c) => c.pdf).length
       const lines = [
         `**Literature** — ${result.candidates.length} candidate(s) for "${params.query}" (${report}; ${open} with open full text)`,
         failed.length ? `_Degraded: ${failed.map((s) => `${s.source} ${s.error}`).join("; ")}._` : undefined,
         "",
-        result.candidates.map(renderCandidate).join("\n\n"),
+        result.candidates
+          .map((candidate, i) =>
+            [renderCandidate(candidate, i), paperIDs[i] && "   Project paper: " + paperIDs[i]]
+              .filter(Boolean)
+              .join("\n"),
+          )
+          .join("\n\n"),
         "",
         'Read the closest ones with action "read" (ref = DOI or arXiv id) before citing them.',
       ].filter((line): line is string => line !== undefined)
@@ -176,7 +205,8 @@ export const LiteratureTool = Tool.define("literature", {
         metadata: {
           count: result.candidates.length,
           sources: result.sources,
-          candidates: result.candidates.map((c) => ({
+          candidates: result.candidates.map((c, i) => ({
+            paperID: paperIDs[i],
             title: c.title,
             year: c.year,
             doi: c.doi,
@@ -216,7 +246,26 @@ export const LiteratureTool = Tool.define("literature", {
       .filter(Boolean)
       .join(" · ")
 
-    const cached = await readCache(dir, resolved.key)
+    // Manuscripts supplied by path or arbitrary URL stay in the original
+    // task. Only works with a recognized scholarly identifier enter the project library.
+    const paperID =
+      resolved.doi || resolved.arxiv
+        ? (
+            await Papers.discover([
+              {
+                ...resolved,
+                sources: [resolved.reference.kind === "arxiv" ? "arxiv" : "openalex"],
+              },
+            ])
+          )[0]
+        : undefined
+    const source =
+      resolved.reference.kind === "arxiv"
+        ? "https://arxiv.org/abs/" + resolved.reference.id
+        : resolved.doi
+          ? "https://doi.org/" + resolved.doi
+          : undefined
+    const cached = params.refresh ? undefined : await readCache(dir, resolved.key)
     let refused: string[] = []
     const loaded = await (async (): Promise<Cached | { kind: "closed" } | { kind: "downloaded"; pdf: string }> => {
       if (cached) return cached
@@ -264,12 +313,33 @@ export const LiteratureTool = Tool.define("literature", {
       }
       const extracted = await Literature.extract(got.path, ctx.abort)
       if (!extracted) return { kind: "downloaded", pdf: got.path }
-      const text = await writeCache(dir, resolved.key, { pages: extracted.pages, pdf: got.path, kind: "pdf" })
-      return { kind: "pdf", pages: extracted.pages, pdf: got.path, text }
+      const text = await writeCache(dir, resolved.key, {
+        pages: extracted.pages,
+        pdf: got.path,
+        pdfSha256: got.sha256,
+        kind: "pdf",
+      })
+      return { kind: "pdf", pages: extracted.pages, pdf: got.path, pdfSha256: got.sha256, text }
     })()
     ctx.abort.throwIfAborted()
 
     if (loaded.kind === "closed") {
+      if (paperID && source) await Papers.unavailable(paperID, source)
+      const abstract =
+        resolved.abstract && paperID && source
+          ? (
+              await Papers.excerpts(
+                {
+                  paper: paperID,
+                  reference: source,
+                  scope: "abstract",
+                  digest: Papers.digest([resolved.abstract]),
+                  fresh: true,
+                },
+                [{ page: null, text: clip(resolved.abstract, 1200)! }],
+              )
+            )[0]
+          : undefined
       const reason = refused.length
         ? `the listed open full text could not be downloaded (${refused.join("; ")}); the publisher refuses non-browser clients or the copy sits behind a paywall despite its open-access flag`
         : (resolved.closed ?? "no open full text located")
@@ -280,10 +350,13 @@ export const LiteratureTool = Tool.define("literature", {
           ids,
           `Status: abstract only — ${reason}.`,
           resolved.abstract ? `\n${resolved.abstract}` : "\nNo abstract available either.",
+          abstract ? `[Cite the saved abstract](#paper-${abstract.id})` : "",
           `\nIf you have the PDF, pass its local path as ref. Otherwise cite only what the abstract supports; do not retry this download.`,
         ].join("\n"),
         metadata: {
           status: "abstract-only",
+          paperID,
+          citation: abstract?.id,
           doi: resolved.doi,
           arxiv: resolved.arxiv,
           truncated: false,
@@ -293,6 +366,7 @@ export const LiteratureTool = Tool.define("literature", {
     }
 
     if (loaded.kind === "downloaded") {
+      if (paperID && source) await Papers.unavailable(paperID, source)
       return {
         title: `Literature: ${resolved.title ?? params.ref} (downloaded, text extraction unavailable)`,
         output: [
@@ -315,13 +389,25 @@ export const LiteratureTool = Tool.define("literature", {
         : sparse
           ? `partial — ${chars} characters over ${pages.length} pages; likely a scanned PDF, OCR needed`
           : `full text — ${pages.length} pages, ${chars.toLocaleString()} characters`
-    const body = (() => {
+    const edition =
+      paperID && source && loaded.kind !== "local"
+        ? {
+            paper: paperID,
+            reference: source,
+            scope: loaded.kind,
+            digest: Papers.digest(pages),
+            pdfSha256: loaded.pdfSha256,
+            fresh: !cached,
+          }
+        : undefined
+    const body = await (async () => {
       if (params.query) {
         const found = Literature.passages(pages, params.query)
         // A query that matches nothing in a paper that did arrive should not
         // send the reader off to fetch it again another way: the document's
         // outline (its headings by page) says what is there to ask for.
         if (!found.length) {
+          if (edition) await Papers.excerpts(edition, [])
           const outline = Literature.outline(pages)
           return {
             text: [
@@ -334,9 +420,16 @@ export const LiteratureTool = Tool.define("literature", {
             note: "outline, no passage matched",
           }
         }
-        const text = found.map((f) => `[p.${f.page}] ${f.text}`).join("\n\n")
+        const saved = edition ? await Papers.excerpts(edition, found) : undefined
+        const text = found
+          .map((f, i) => {
+            const label = loaded.kind === "webpage" ? "Web text" : "p." + f.page
+            return (saved ? `[${label}](#paper-${saved[i].id})` : `[${label}]`) + " " + f.text
+          })
+          .join("\n\n")
         return { text, note: `${found.length} passage(s) matching "${params.query}"` }
       }
+      if (edition) await Papers.excerpts(edition, [])
       if (params.pages) {
         const range = Literature.pageRange(pages, params.pages, maxChars)
         return { text: range.text, note: range.truncated ? `pages ${range.from}-${range.to}, clipped` : undefined }
@@ -355,6 +448,7 @@ export const LiteratureTool = Tool.define("literature", {
       output: [
         heading,
         ids,
+        paperID ? "Project paper: " + paperID : undefined,
         `Status: ${status}${cached ? " (cached)" : ""}`,
         `Files: ${loaded.pdf ?? "(no PDF)"} · ${loaded.text}`,
         body.note ? `Showing: ${body.note}` : undefined,
@@ -364,6 +458,7 @@ export const LiteratureTool = Tool.define("literature", {
         .filter((line): line is string => line !== undefined)
         .join("\n"),
       metadata: {
+        paperID,
         status: loaded.kind === "webpage" ? "webpage" : sparse ? "partial" : "full",
         pages: pages.length,
         chars,
