@@ -26,13 +26,13 @@ An existing installation can continue to use configured direct provider or local
 | Funding workspace | The Personal or team Wallet, shared connections, and permissions used for managed requests. |
 | Dashboard workspace | The account workspace currently selected on the Synthetic Sciences website. |
 
-Open **Customize → General → Funding workspace** to check the app's selection. **Switch workspace** requires browser approval. Changing the dashboard selection alone does not move an existing app connection. A request in progress keeps its original funding workspace; later requests use the newly approved selection.
+Open **Customize → Ace → Funding workspace** to check the app's selection. **Switch workspace** requires browser approval. Changing the dashboard selection alone does not move an existing app connection. A request in progress keeps its original funding workspace; later requests use the newly approved selection.
 
 A shared funding workspace does not automatically share local project files, conversations, or Results. Use [Share and hand off research](/openscience/team-workflows) to prepare a research handoff.
 
 ## Connect with a workspace API key
 
-In the [dashboard](https://app.syntheticsciences.ai/workspaces), choose the intended workspace, open **API Keys**, and select **New key**. Give it a device-specific name and copy the secret while it is displayed. In OpenScience, use **Customize → Models → Ace → Use an API key**.
+In the [dashboard](https://app.syntheticsciences.ai/workspaces), choose the intended workspace, open **API Keys**, and select **New key**. Give it a device-specific name and copy the secret while it is displayed. In OpenScience, use **Customize → Ace → Use an API key**.
 
 The key selects its own funding workspace. It does not inherit a different workspace from a browser login. Current keys use the `osk_` prefix; an existing legacy key may be displayed separately. Treat either as a secret. A key shown in **Provider API keys** belongs in the Ace connection if it was issued by Synthetic Sciences.
 
@@ -40,7 +40,7 @@ For automated setup, `openscience login --key <workspace-key>` is available. Pre
 
 ## Refresh shared access
 
-Use **Customize → General → Sync now** or:
+Use **Customize → Ace → Sync now** or:
 
 ```bash
 openscience sync

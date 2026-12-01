@@ -256,7 +256,7 @@ export default function Models() {
               <div class="settings-row models-preference-row">
                 <RowCopy
                   title={language.t("settings.models.worker")}
-                  description="Choose the model in Settings → Subagents. The selection applies to new assignments."
+                  description="Choose the model in Settings → General → Subagents. The selection applies to new assignments."
                 />
               </div>
               <div class="settings-row models-preference-row">

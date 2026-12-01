@@ -206,6 +206,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const globalSync = useGlobalSync()
   const platform = usePlatform()
   const local = useLocal()
+  let openModelCatalog: (() => void) | undefined
   const files = useFile()
   const prompt = usePrompt()
   const commentCount = createMemo(() => prompt.context.items().filter((item) => !!item.comment?.trim()).length)
@@ -2874,10 +2875,26 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         <div class="workspace-composer__setup" role="status">
           <span>
             <strong>Choose a model to start</strong>
-            <small>Connect a provider in Settings to choose a model.</small>
+            <small>
+              {local.model.list().length
+                ? "Select a connected model for this conversation."
+                : "Connect a provider in Settings to choose a model."}
+            </small>
           </span>
-          <button type="button" onClick={() => dialog.show(() => <DialogSettings />)}>
-            Set up model
+          <button
+            type="button"
+            onClick={(event) => {
+              if (local.model.list().length && openModelCatalog) return openModelCatalog()
+              const trigger = event.currentTarget
+              dialog.show(
+                () => <DialogSettings initial="models" />,
+                () => {
+                  if (trigger.isConnected) trigger.focus()
+                },
+              )
+            }}
+          >
+            {local.model.list().length ? "Choose model" : "Set up model"}
           </button>
         </div>
       </Show>
@@ -3267,7 +3284,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 </Button>
               </Tooltip>
             </Show>
-            <ModelSettingsPopover />
+            <ModelSettingsPopover onReady={(open) => (openModelCatalog = open)} />
             <Tooltip
               placement="top"
               inactive={!prompt.dirty() && !working()}

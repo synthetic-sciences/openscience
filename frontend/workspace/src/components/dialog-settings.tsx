@@ -1,4 +1,14 @@
-import { Component, For, batch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import {
+  Component,
+  For,
+  batch,
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js"
 import { Dialog } from "@synsci/ui/dialog"
 import { Icon } from "@synsci/ui/icon"
 import { IconButton } from "@synsci/ui/icon-button"
@@ -1613,25 +1623,37 @@ type FooterAccount = { session: boolean; user?: { email?: string } }
 const SettingsAccountFooter: Component<{ version?: string; onOpen: () => void }> = (props) => {
   const sdk = useGlobalSDK()
   const platform = usePlatform()
-  const [account, setAccount] = createSignal<FooterAccount>()
-  const load = () =>
-    settingsApi<FooterAccount>(sdk.url, platform.fetch ?? fetch, "/account")
-      .then(setAccount)
-      .catch(() => undefined)
-  onMount(() => {
-    void load()
-    window.addEventListener("openscience:account-changed", load)
-  })
+  const [account, { refetch }] = createResource(
+    () => sdk.url,
+    (url) => settingsApi<FooterAccount>(url, platform.fetch ?? fetch, "/account"),
+  )
+  const load = () => void refetch()
+  onMount(() => window.addEventListener("openscience:account-changed", load))
   onCleanup(() => window.removeEventListener("openscience:account-changed", load))
-  const email = () => (account()?.session ? account()?.user?.email || "Signed in" : undefined)
-  const initial = () => (email() ?? "O").trim().charAt(0).toUpperCase()
+  const identity = () => {
+    if (account.loading) return "Checking account…"
+    if (account.error) return "Account unavailable"
+    const current = account()
+    if (!current) return "Checking account…"
+    return current.session ? current.user?.email || "Signed in" : "Not signed in"
+  }
+  const initial = () =>
+    account.state === "ready" && account()?.session ? identity().trim().charAt(0).toUpperCase() : "O"
   return (
-    <button type="button" class="settings-nav__footer" onClick={() => props.onOpen()} aria-label="Open Ace account">
+    <button
+      type="button"
+      class="settings-nav__footer"
+      onClick={() => {
+        if (account.error) load()
+        props.onOpen()
+      }}
+      aria-label="Open Ace account"
+    >
       <span class="settings-nav__avatar" aria-hidden="true">
         {initial()}
       </span>
       <span class="settings-nav__identity">
-        <span class="settings-nav__identity-name">{email() ?? "Not signed in"}</span>
+        <span class="settings-nav__identity-name">{identity()}</span>
         <span class="settings-nav__identity-meta">OpenScience{props.version ? ` v${props.version}` : ""}</span>
       </span>
     </button>

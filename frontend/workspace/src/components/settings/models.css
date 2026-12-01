@@ -520,6 +520,12 @@
     flex-direction: column;
   }
 
+  .models-connection-identity,
+  .models-provider-identity,
+  .models-model-identity {
+    flex: 0 1 auto;
+  }
+
   .models-connection-actions,
   .models-row-action,
   .models-provider-note,

@@ -54,3 +54,44 @@ test("narrow settings menu owns its first Escape press", async ({ page, gotoSess
   await menu.press("Escape")
   await expect(dialog).toHaveCount(0)
 })
+
+test("account status distinguishes a pending request, failure, and successful retry", async ({ page, gotoSession }) => {
+  await gotoSession()
+  let release: () => void = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let failed = false
+  await page.route(
+    (url) => url.pathname === "/account",
+    async (route) => {
+      if (!failed) {
+        await waiting
+        return route.fulfill({ status: 503, body: "Unavailable" })
+      }
+      return route.fulfill({ json: { session: false } })
+    },
+  )
+  const dialog = await openSettings(page)
+  const footer = dialog.getByRole("button", { name: "Open Ace account" })
+  await expect(footer).toContainText("Checking account")
+  release()
+  await expect(footer).toContainText("Account unavailable")
+  failed = true
+  await page.evaluate(() => window.dispatchEvent(new Event("openscience:account-changed")))
+  await expect(footer).toContainText("Not signed in")
+})
+
+test("model connection rows fit their contents at phone width", async ({ page, gotoSession }) => {
+  await gotoSession()
+  const dialog = await openSettings(page)
+  await dialog.getByRole("button", { name: "Models", exact: true }).click()
+  const rows = dialog.locator(".models-connection-row, .models-provider-key-heading")
+  await expect(rows.first()).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const row of await rows.all()) {
+    const bounds = await row.boundingBox()
+    expect(bounds?.width).toBeLessThanOrEqual(390)
+    expect(bounds?.height).toBeLessThan(200)
+  }
+})
