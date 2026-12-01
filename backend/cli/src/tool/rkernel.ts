@@ -269,6 +269,7 @@ class RKernel implements Kernel {
   private stderrTail = ""
   private queue = new KernelQueue()
   private intentional = false
+  private unexpectedExit = false
   environment?: KernelEnvironment
   process?: KernelProcess
 
@@ -281,7 +282,7 @@ class RKernel implements Kernel {
   }
 
   get crashed() {
-    return !!this.proc && !this.ready && !this.intentional
+    return this.unexpectedExit || (!!this.proc && !this.ready && !this.intentional)
   }
 
   get busy() {
@@ -297,6 +298,7 @@ class RKernel implements Kernel {
     const policy = opts?.sandboxPolicy
     if (!policy) throw new Error("R kernel start is missing its authorized sandbox policy")
     this.intentional = false
+    this.unexpectedExit = false
     this.stderrTail = ""
     const interpreter = await findRscript(opts?.binary)
     if (!interpreter) {
@@ -399,7 +401,10 @@ class RKernel implements Kernel {
       throw error
     }
     proc.once("exit", () => {
-      if (!this.intentional) this.cleanupScript()
+      if (!this.intentional) {
+        this.unexpectedExit = true
+        this.cleanupScript()
+      }
     })
 
     proc.stderr?.on("data", (d: Buffer) => {
@@ -537,6 +542,8 @@ class RKernel implements Kernel {
   }
 
   async shutdown(): Promise<void> {
+    // A queued cell can replace a dead kernel before its failed run reaches the journal.
+    this.unexpectedExit = this.crashed
     this.intentional = true
     const proc = this.proc
     if (proc) await this.terminate(proc)
