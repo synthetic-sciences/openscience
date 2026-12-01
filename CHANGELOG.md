@@ -8,20 +8,24 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
-- Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
-- Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
-- Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
+- Histograms and numerical summaries now follow the filtered rows in the data preview.
+- Attach a filtered table or distribution to a task, then reopen its exact view against the saved file revision.
+
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
+- Usage opens on settled Wallet spending, with keyboard-accessible daily amounts and separate personal-key cost categories.
 - Trashing an artifact that is already in the trash no longer restarts its 30-day deletion countdown.
 - Apply the same install-time security review to a skill's reference files as to its scripts and instructions, so unsafe commands or injected instructions hidden in a `references/` file are no longer installed unnoticed.
 - `openscience stats --models` now renders its table with plain text only: redirected output no longer contains a terminal cursor-control character, and a zero limit no longer leaves an empty table behind.
 - Recognize single-quoted XML attributes in arXiv Atom metadata so PDF links and primary categories are not silently lost.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
 - Retry transient network errors reported by native fetch when synchronizing sessions and global state.
+- Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
+- Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
+- Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
+- Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
 - Preserve tabs, newlines and surrounding whitespace in Git-modified, untracked and deleted file paths reported by the file explorer.
 - Preserve a backup and report an error if a credential update encounters a JSON store containing an array, null, or a scalar.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.

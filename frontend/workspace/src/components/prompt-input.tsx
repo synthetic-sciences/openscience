@@ -1,3 +1,4 @@
+import { useData } from "@synsci/ui/context"
 import { useFilteredList } from "@synsci/ui/hooks"
 import {
   createEffect,
@@ -209,6 +210,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   let openModelCatalog: (() => void) | undefined
   const files = useFile()
   const prompt = usePrompt()
+  const dataContext = useData()
   const commentCount = createMemo(() => prompt.context.items().filter((item) => !!item.comment?.trim()).length)
   const layout = useLayout()
   const comments = useComments()
@@ -2996,6 +2998,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                     class="workspace-composer__attachment-open"
                     aria-label={`${attachment.mime.startsWith("image/") ? "Preview" : "Open"} ${attachment.filename}`}
                     onClick={(event) => {
+                      if (
+                        dataContext.openAttachment?.({
+                          filename: attachment.filename,
+                          mime: attachment.mime,
+                          url: attachment.dataUrl,
+                        })
+                      ) {
+                        event.preventDefault()
+                        return
+                      }
                       if (!attachment.mime.startsWith("image/")) return
                       event.preventDefault()
                       dialog.show(() => <ImagePreview src={attachment.dataUrl} alt={attachment.filename} />)
