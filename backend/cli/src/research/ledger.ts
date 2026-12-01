@@ -286,22 +286,26 @@ export namespace ResearchLedger {
     )
     if (status === "succeeded" && result !== null) {
       const occurrence = db
-        .query<{ schedule: string; local_time: string }, [string]>(
-          "SELECT schedule,local_time FROM research_occurrences WHERE task=?",
+        .query<{ schedule: string; local_time: string; revision: number }, [string]>(
+          "SELECT schedule,local_time,revision FROM research_occurrences WHERE task=?",
         )
         .get(row.id)
       if (occurrence) {
         const digest = createHash("sha256").update(result).digest("hex")
         const previous = db
-          .query<{ digest: string }, [string, string]>(
-            "SELECT digest FROM research_occurrences WHERE schedule=? AND local_time<? AND digest IS NOT NULL ORDER BY local_time DESC LIMIT 1",
+          .query<{ digest: string }, [string, number, string]>(
+            "SELECT digest FROM research_occurrences WHERE schedule=? AND revision=? AND local_time<? AND digest IS NOT NULL ORDER BY local_time DESC LIMIT 1",
           )
-          .get(occurrence.schedule, occurrence.local_time)
+          .get(occurrence.schedule, occurrence.revision, occurrence.local_time)
         db.query("UPDATE research_occurrences SET digest=?,changed=? WHERE task=?").run(
           digest,
           previous ? Number(digest !== previous.digest) : null,
           row.id,
         )
+        // Separate workers may complete two days out of order. The following recorded day must compare to its true predecessor.
+        db.query(
+          "UPDATE research_occurrences SET changed=(digest<>?) WHERE rowid=(SELECT rowid FROM research_occurrences WHERE schedule=? AND revision=? AND local_time>? AND digest IS NOT NULL ORDER BY local_time LIMIT 1)",
+        ).run(digest, occurrence.schedule, occurrence.revision, occurrence.local_time)
       }
     }
   }

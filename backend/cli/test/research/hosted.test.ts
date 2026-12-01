@@ -203,6 +203,19 @@ test("a timezone schedule survives restarts, deduplicates a repeated clock hour 
   )
   Ledger.due(time("2026-11-04T06:30:00Z"))
   expect(Ledger.list(project)).toHaveLength(3)
+  Ledger.saveSchedule(project, "fixture", id, 2, config, "local/measurements-v1", time("2026-11-04T08:00:00Z"))
+  Ledger.due(time("2026-11-05T06:30:00Z"))
+  const earlier = Ledger.claim()!
+  Ledger.due(time("2026-11-06T06:30:00Z"))
+  const later = Ledger.claim()!
+  Ledger.settle(later, "succeeded", Ledger.gap(plan, false), "new baseline", null)
+  expect(Ledger.schedules(project)[0].occurrences[0].changed).toBeNull()
+  Ledger.settle(earlier, "succeeded", Ledger.gap(plan, false), "new baseline", null)
+  expect(
+    Ledger.schedules(project)[0]
+      .occurrences.slice(0, 2)
+      .map((o) => o.changed),
+  ).toEqual([false, null])
 })
 
 test("one explicitly allowed provider call sees only the approved input and returns an attempt receipt", async () => {
