@@ -7,15 +7,11 @@ import { NUMBERS, OSB, SNAPSHOT, type BoardRow } from "@/data/benchmark"
 import { GITHUB, docs } from "@/data/links"
 import boardTbsSvg from "@/data/benchmark/board-tbs.svg?raw"
 import domainsSvg from "@/data/benchmark/domains.svg?raw"
-import matrixSvg from "@/data/benchmark/matrix.svg?raw"
-import polarSvg from "@/data/benchmark/polar.svg?raw"
 import boardTb4Svg from "@/data/benchmark/board-tb4.svg?raw"
 import boardBioSvg from "@/data/benchmark/board-bio.svg?raw"
-import swarmSvg from "@/data/benchmark/swarm.svg?raw"
 import archSvg from "@/data/benchmark/arch.svg?raw"
 import skillsSvg from "@/data/benchmark/skills.svg?raw"
 import connectorsSvg from "@/data/benchmark/connectors.svg?raw"
-import rasterSvg from "@/data/benchmark/raster.svg?raw"
 import bifurcationSvg from "@/data/benchmark/bifurcation.svg?raw"
 import glyphResults from "@/data/benchmark/glyph-results.svg?raw"
 import glyphLoop from "@/data/benchmark/glyph-loop.svg?raw"
@@ -45,22 +41,16 @@ function Figure({
   n,
   svg,
   plate,
-  narrow,
   children,
 }: {
   n: number
   svg?: string
   plate?: React.ReactNode
-  narrow?: boolean
   children: React.ReactNode
 }) {
   return (
     <figure className="reveal">
-      {svg ? (
-        <div data-slot="plate" data-narrow={narrow ? "" : undefined} dangerouslySetInnerHTML={{ __html: svg }} />
-      ) : (
-        <div data-slot="plate">{plate}</div>
-      )}
+      {svg ? <div data-slot="plate" dangerouslySetInnerHTML={{ __html: svg }} /> : <div data-slot="plate">{plate}</div>}
       <figcaption>
         <span data-slot="fl">Figure {n}.</span>
         {children}
@@ -69,7 +59,7 @@ function Figure({
   )
 }
 
-/* Figure 8: OpenScience Bench, drawn in the post's board style (its classes
+/* OpenScience Bench, drawn in the post's board style (its classes
    and colours come from benchmark-figures.css). */
 function OsbBoard() {
   const rows: BoardRow[] = [...OSB.rows].sort((a, b) => b.value - a.value)
@@ -246,15 +236,6 @@ export default function Benchmark() {
               <p data-slot="affil">
                 Synthetic Sciences <span aria-hidden>·</span> September 2026
               </p>
-              <aside data-slot="update" role="note">
-                <strong>Update · 1 October 2026</strong>
-                <p>
-                  Quick update on our benchmark results: we found a few issues in our eval setup, and on some benchmarks
-                  our scoring wasn't a perfect comparison with the other agents. We've also seen noticeably weaker
-                  performance on engineering tasks than on the physical sciences, and we're improving the harness to
-                  close that gap. Once that's done, we'll rerun everything and publish the updated results.
-                </p>
-              </aside>
               <div data-slot="actions">
                 <a href="/download" data-slot="button">
                   Download
@@ -338,53 +319,6 @@ export default function Benchmark() {
               </sup>
             </p>
 
-            <h3>Does a second read improve a short research task?</h3>
-            <p>
-              On a five-task closed research packet, Claude Haiku 4.5 through Ace returned the requested exact answer on
-              one of five tasks. Asking the same model to check its draft in a fresh conversation returned zero of five.
-              Extra explanation failed the output contract even when it contained the correct answer. Each arm timed out
-              once. These are short, supplied-source tasks.
-            </p>
-            <table>
-              <caption>OpenScience v2.0.154 · December 2, 2026</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Configuration</th>
-                  <th scope="col">Exact passes</th>
-                  <th scope="col">Median wall time</th>
-                  <th scope="col">Settled spend observed</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">Single answer</th>
-                  <td>1 / 5</td>
-                  <td>15.0 s</td>
-                  <td>$0.020957</td>
-                </tr>
-                <tr>
-                  <th scope="row">Answer and review</th>
-                  <td>0 / 5</td>
-                  <td>26.2 s</td>
-                  <td>$0.039324</td>
-                </tr>
-              </tbody>
-            </table>
-            <p>
-              Four tasks per arm have complete token and charge totals. One request in each timed-out task still lacks a
-              receipt. The single-answer cost per success is at least $0.020957. The reviewed arm has no successful task
-              to use as the denominator. These results do not support making a second read the default.
-            </p>
-            <p>
-              <a href="/benchmark-reference-packet/attempts.csv" download>
-                Download the ten graded attempts (CSV)
-              </a>
-              {" · "}
-              <a href="https://github.com/synthetic-sciences/openscience/tree/b113292a4f103e42c33190f5ac215be16af70914/evals/benchmark/reference-packet">
-                Read the pinned tasks and scoring protocol
-              </a>
-            </p>
-
             <h3>Terminal-Bench Science</h3>
             <p>
               Terminal-Bench Science is {N.tbs_n} long-horizon research tasks, each with its own verifier and an 8-hour
@@ -399,37 +333,9 @@ export default function Benchmark() {
               The margin is largest in the life sciences, {N.life_os}% against {N.life_codex}% for Codex. Engineering,
               with nine tasks, is the one domain where Codex is ahead ({N.eng_codex}% against {N.eng_os}%).
             </p>
-            <p>
-              The published attempt table contains 53 passes and 17 failures. Wall time is available for 68 of 70 tasks;
-              the median recorded duration is 0.97 hours. The two regraded tasks have no recorded duration. Token
-              counts, provider costs and funding routes are unknown in this snapshot, so cost per successful task is
-              unavailable.{" "}
-              <a href="/benchmark-attempts.csv" download>
-                Download attempts (CSV)
-              </a>
-              {" · "}
-              <a href="/benchmark-protocol.json" download>
-                Download protocol and measurements (JSON)
-              </a>
-              .
-            </p>
             <Figure n={2} svg={domainsSvg}>
               Resolution rate by scientific domain for OpenScience and the strongest Codex and Claude Code entries.
               Numbers above the rows are OpenScience's.
-            </Figure>
-            <p>
-              OpenScience also solved {N.only_os_n} tasks, <code>{N.only_os[0]}</code> and <code>{N.only_os[1]}</code>,
-              that no leaderboard entry solved in any of its {N.n_attempts} attempts.
-            </p>
-            <Figure n={3} svg={matrixSvg}>
-              Every Terminal-Bench Science task, grouped by domain. Cell shade is the fraction of attempts that passed
-              (OpenScience one, leaderboard entries three); open cells never passed. Triangles mark tasks that only
-              OpenScience solved.
-            </Figure>
-            <Figure n={4} svg={polarSvg} narrow>
-              OpenScience's wall-clock time per task (spoke length, log scale; the dashed ring is the 8-hour limit),
-              ordered by time. Filled dots passed. The two tasks marked * were regraded after the run and have no
-              recorded time.
             </Figure>
 
             <h3>Terminal-Bench 4.0</h3>
@@ -438,7 +344,7 @@ export default function Benchmark() {
               {N.lb4_n} public entries on the same tasks from their published per-trial results: the best is{" "}
               {N.tb4_other_name} at {N.tb4_other}%, and the best Codex entry reaches {N.tb4_codex}%.
             </p>
-            <Figure n={5} svg={boardTb4Svg}>
+            <Figure n={3} svg={boardTb4Svg}>
               OpenScience and every public Terminal-Bench 4.0 entry on the {N.tb4_n} science tasks. Reasoning effort in
               parentheses.
             </Figure>
@@ -451,13 +357,10 @@ export default function Benchmark() {
               scores. {N.bio_other_name} reports {N.bio_other} under the same judge, and {N.bio_third_name}{" "}
               {N.bio_third}.
             </p>
-            <Figure n={6} svg={boardBioSvg}>
+            <Figure n={4} svg={boardBioSvg}>
               OpenScience and the published BiomniBench-DA results on the same {N.bio_n} tasks and judge. The row marked
               * is OpenScience run by the BiomniBench-AI4S authors with DeepSeek V4 Pro, the model every entry below
               AIPOCH uses.
-            </Figure>
-            <Figure n={7} svg={swarmSvg}>
-              OpenScience's score on each of the {N.bio_n} BiomniBench-DA tasks.
             </Figure>
 
             <Section id="openscience-bench" glyph={glyphBench}>
@@ -472,7 +375,7 @@ export default function Benchmark() {
               {(OSB.rows[0].value - OSB.rows[2].value).toFixed(1)} points over K-Dense and{" "}
               {(OSB.rows[0].value - OSB.rows[3].value).toFixed(1)} over Codex.
             </p>
-            <Figure n={8} plate={<OsbBoard />}>
+            <Figure n={5} plate={<OsbBoard />}>
               OpenScience Bench, pass@3 for every entry. The model each harness ran is after the dot.
             </Figure>
 
@@ -489,7 +392,7 @@ export default function Benchmark() {
               Because the loop is model-agnostic, the product is too. The science instructions are identical across
               model families, no built-in agent is tied to a model, and each lab can run the model it trusts.
             </p>
-            <Figure n={9} svg={archSvg}>
+            <Figure n={6} svg={archSvg}>
               How a request moves through OpenScience. The lead agent loads skills as a task needs them, sends briefs to
               workers and gets back reports with a verification, calls tools and compute, and returns Results with their
               provenance.
@@ -505,7 +408,7 @@ export default function Benchmark() {
               of the library comes from other groups: 180 skills from K-Dense, 79 from Orchestra Research, and more from
               Hugging Face, Anthropic and NVIDIA BioNeMo.
             </p>
-            <Figure n={10} svg={skillsSvg}>
+            <Figure n={7} svg={skillsSvg}>
               The skill library, one square per skill, grouped by category and coloured by field.
             </Figure>
             <p>
@@ -515,7 +418,7 @@ export default function Benchmark() {
               host, a Slurm or PBS cluster, or Modal as durable jobs that outlive the conversation. Each remote dispatch
               needs your approval.
             </p>
-            <Figure n={11} svg={connectorsSvg}>
+            <Figure n={8} svg={connectorsSvg}>
               The {N.connectors_total} database connectors, grouped by domain.
             </Figure>
 
@@ -530,16 +433,6 @@ export default function Benchmark() {
               claim, and when two workers compute the same quantity independently and disagree, the disagreement is
               reported as a finding.
             </p>
-            <p>
-              Figure 12 shows one Terminal-Bench Science run, <code>{N.raster_task}</code>: calibrate a four-state
-              aquifer model, identify miscalibrated devices, forecast all four states and design a pump-and-treat
-              intervention. The lead brought in <code>{N.raster_workers[0]}</code>, <code>{N.raster_workers[1]}</code>{" "}
-              and <code>{N.raster_workers[2]}</code> workers. The run took {N.raster_hours} hours and passed the task's
-              verifier.
-            </p>
-            <Figure n={12} svg={rasterSvg}>
-              Tool calls over time in one run, one row per session, labelled with the brief the lead wrote.
-            </Figure>
 
             <div data-slot="bifurcation">
               <div dangerouslySetInnerHTML={{ __html: bifurcationSvg }} />

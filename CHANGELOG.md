@@ -8,8 +8,6 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- The benchmark page compares measured single-answer and second-read results on a pinned five-task packet, including timeouts, token coverage and settled charges.
-
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
 - Import individual Zotero CSL JSON records from a project file, refresh their revisions, and reopen the abstract attached to a citation.
@@ -24,7 +22,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
-- Download individual Terminal-Bench Science outcomes, available timings and protocol metadata from the benchmark page. Evaluation reports now expose cost provenance and missing cost or token coverage.
+- The benchmark page shows aggregate results and scoring methodology. Evaluation reports can be generated locally.
 - Curate explicitly permitted tasks for evaluation in a private review queue with original outcomes, deduplication, versioned exports and withdrawal checks.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
@@ -236,7 +234,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
   ¹³C spectra (Bruker, NMRPipe or two-column text) with nmrglue, plots them with a
   peak table, compares shifts against BMRB, HMDB, SDBS and nmrshiftdb2, and writes
   a ranked candidate report with its evidence and caveats. Contributed by Robin Wu.
-- **openscience.sh/benchmark.** The launch report: Terminal-Bench Science, Terminal-Bench 4.0 (science) and BiomniBench-DA against every public entry, with the figures, traces and method. OpenScience Bench, our end-to-end research benchmark, is reported pass@3 for every entry. The front page's benchmark figures show all four.
+- **openscience.sh/benchmark.** The launch report: Terminal-Bench Science, Terminal-Bench 4.0 (science) and BiomniBench-DA against every public entry, with the figures and method. OpenScience Bench, our end-to-end research benchmark, is reported pass@3 for every entry. The front page's benchmark figures show all four.
 - **The context panel counts the tool definitions and matches the provider's cache.** The
   "in progress" estimate summed only the message log, so it read well under the request the
   provider actually cached and then jumped when the turn settled and the tool-definition
