@@ -3,7 +3,7 @@ import { Experiments } from "@/experiments"
 import { Tool } from "./tool"
 import DESCRIPTION from "./experiments.txt"
 
-const Action = z.enum(["runs", "keys", "series", "compare"])
+const Action = z.enum(["runs", "keys", "series", "compare", "manifest"])
 type Metadata = { experiments: { action: string; count: number } }
 
 function duration(run: Experiments.Run) {
@@ -46,6 +46,15 @@ export const ExperimentsTool = Tool.define("experiments", {
       ? await Experiments.getStudy(params.study_id)
       : await Experiments.studyForSession(ctx.sessionID)
 
+    if (params.action === "manifest") {
+      if (params.run_ids?.length !== 1) throw new Error("manifest needs one run ID")
+      const value = await Experiments.manifest(params.run_ids[0]!)
+      return {
+        title: "Replay manifest",
+        metadata: { experiments: { action: "manifest", count: Number(!!value) } },
+        output: value ? JSON.stringify(value, null, 2) : "This run has no capture-time replay recipe.",
+      }
+    }
     if (params.action === "runs") {
       const runs = await Experiments.listRuns({ studyID: study?.id, limit: params.limit ?? 20 })
       return {

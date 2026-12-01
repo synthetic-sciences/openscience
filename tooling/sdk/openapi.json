@@ -36728,6 +36728,58 @@
         ]
       }
     },
+    "/experiments/runs/{runID}/manifest": {
+      "get": {
+        "operationId": "experiments.manifest",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Download a portable study replay manifest",
+        "responses": {
+          "200": {
+            "description": "JSON manifest file",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.experiments.manifest({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/experiments/series": {
       "get": {
         "operationId": "experiments.series",

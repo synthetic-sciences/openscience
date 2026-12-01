@@ -12,3 +12,5 @@ Actions (one per call):
 - reopen: budget (the additional maxHours/maxRuns/maxCostUSD the user just agreed to). Continues a concluded, halted or paused study with its runs, ideas, lessons and best run intact, instead of creating a second study.
 
 Rules: exactly one run per idea; record every ended run; keep up to concurrency runs live; read metrics with the experiments tool; never ask whether to continue while budget remains.
+
+For portable replay, provide replay_inputs at start: relative paths and roles code/data/environment for the source, datasets and environment locks. Record experiment_model for a model the script uses and seed in idea config where applicable. To repeat an exported run, use preflight with manifest_path in the new study. Review the command, missing evidence and input differences with the user. With inputs matching, replay takes the queued idea_id, manifest_path and exact reviewed command, and submits through the normal study budget and compute permissions.
