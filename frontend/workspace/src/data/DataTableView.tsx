@@ -1,7 +1,15 @@
 import { For, Show, createMemo, type JSX } from "solid-js"
+import type { TableView } from "@synsci/util/table-view"
 import { ViewerControls } from "@/atlas/file-chrome"
 import { createStore } from "solid-js/store"
-import { exportDelimited, numericColumn, parseTable, summarizeColumn, type DataTable, type TableFormat } from "./table"
+import {
+  TABLE_PREVIEW_LIMIT,
+  exportDelimited,
+  numericColumn,
+  parseTable,
+  summarizeColumn,
+  type TableFormat,
+} from "./table"
 import "./DataTableView.css"
 
 const PAGE_SIZE = 100
@@ -15,13 +23,22 @@ interface TableViewState {
   column: number
 }
 
-export function DataTableView(props: { text: string; format: TableFormat; name: string }): JSX.Element {
+export function DataTableView(props: {
+  text: string
+  format: TableFormat
+  name: string
+  initial?: TableView
+  source?: Pick<TableView, "file" | "project" | "revision" | "access">
+  onAttach?: (snapshot: TableView) => void
+}): JSX.Element {
+  const initial = props.initial
   const [view, setView] = createStore<TableViewState>({
-    query: "",
-    page: 0,
-    schema: false,
-    plot: false,
-    column: 0,
+    query: initial?.filter.containsAcrossAnyColumnIgnoringCase ?? "",
+    sort: initial?.sort ?? undefined,
+    page: initial?.page ?? 0,
+    schema: initial?.showSchema ?? false,
+    plot: initial?.chart === "histogram",
+    column: initial?.selectedColumn?.index ?? 0,
   })
 
   const parsed = createMemo(() => {
@@ -77,6 +94,27 @@ export function DataTableView(props: { text: string; format: TableFormat; name: 
     const active = view.sort
     if (!active || active.index !== index) return "none" as const
     return active.direction === "asc" ? ("ascending" as const) : ("descending" as const)
+  }
+
+  const attach = () => {
+    const data = table()
+    if (!props.source || !data) return
+    const index = plottedColumn()
+    props.onAttach?.({
+      kind: "openscience.table-view",
+      version: 1,
+      ...props.source,
+      format: props.format,
+      filter: { containsAcrossAnyColumnIgnoringCase: view.query },
+      sort: view.sort ? { ...view.sort, name: data.columns[view.sort.index] ?? "" } : null,
+      selectedColumn: numeric().length ? { index, name: data.columns[index] ?? "" } : null,
+      chart: view.plot ? "histogram" : "table",
+      showSchema: view.schema,
+      page: view.page,
+      matchedRows: filtered().length,
+      totalRows: data.totalRows,
+      previewLimit: TABLE_PREVIEW_LIMIT,
+    })
   }
 
   const download = () => {
@@ -165,6 +203,11 @@ export function DataTableView(props: { text: string; format: TableFormat; name: 
                 >
                   Distribution
                 </button>
+                <Show when={props.onAttach}>
+                  <button type="button" disabled={!props.source} onClick={attach}>
+                    Attach view to task
+                  </button>
+                </Show>
                 <button type="button" data-action="table-export" onClick={download}>
                   Export filtered
                 </button>
@@ -197,7 +240,12 @@ export function DataTableView(props: { text: string; format: TableFormat; name: 
             </Show>
 
             <Show when={view.plot && numeric().length}>
-              <Histogram table={data()} index={plottedColumn()} onClose={() => setView("plot", false)} />
+              <Histogram
+                rows={filtered()}
+                column={data().columns[plottedColumn()]}
+                index={plottedColumn()}
+                onClose={() => setView("plot", false)}
+              />
             </Show>
 
             <div class="atlas-scroll data-table-scroll" tabindex={0} aria-label={`${props.name} table preview`}>
@@ -257,7 +305,7 @@ export function DataTableView(props: { text: string; format: TableFormat; name: 
               </button>
               <span>
                 Page {view.page + 1} of {pages()}
-                {data().truncated ? " · Preview capped at 5,000 rows" : ""}
+                {data().truncated ? ` · Preview capped at ${TABLE_PREVIEW_LIMIT.toLocaleString()} rows` : ""}
               </span>
               <button
                 type="button"
@@ -274,9 +322,14 @@ export function DataTableView(props: { text: string; format: TableFormat; name: 
   )
 }
 
-function Histogram(props: { table: DataTable; index: number; onClose: () => void }): JSX.Element {
-  const values = () => numericColumn(props.table, props.index)
-  const stats = () => summarizeColumn(props.table, props.index)
+function Histogram(props: {
+  rows: string[][]
+  column: string | undefined
+  index: number
+  onClose: () => void
+}): JSX.Element {
+  const values = () => numericColumn(props, props.index)
+  const stats = () => summarizeColumn(props, props.index)
   const bars = createMemo(() => {
     const items = values()
     if (!items.length) return []
@@ -297,7 +350,7 @@ function Histogram(props: { table: DataTable; index: number; onClose: () => void
   return (
     <section class="data-table-plot" data-slot="table-plot">
       <header>
-        <strong>{props.table.columns[props.index]} distribution</strong>
+        <strong>{props.column} distribution</strong>
         <div class="data-table-metrics" aria-label="Distribution summary">
           <span>N {stats().count.toLocaleString()}</span>
           <span>Min {number(stats().min)}</span>
@@ -308,7 +361,7 @@ function Histogram(props: { table: DataTable; index: number; onClose: () => void
           Close
         </button>
       </header>
-      <svg viewBox="0 0 720 150" role="img" aria-label={`${props.table.columns[props.index]} histogram`}>
+      <svg viewBox="0 0 720 150" role="img" aria-label={`${props.column} histogram`}>
         <line x1="24" y1="132" x2="710" y2="132" />
         <For each={bars()}>
           {(bar, index) => {
