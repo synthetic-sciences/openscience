@@ -107,6 +107,14 @@ const CATALOG: ServiceSpec[] = [
     fields: [{ name: "api_key", label: "API key", type: "password" }],
   },
   {
+    id: "parallel",
+    label: "Parallel",
+    description: "Personal Parallel API key for research search.",
+    category: "integration",
+    fields: [{ name: "api_key", label: "API key", type: "password" }],
+    trusted: true,
+  },
+  {
     id: "google-drive",
     label: "Google Drive",
     description:
@@ -364,6 +372,7 @@ function mapServiceEnv(id: string, f: Record<string, string>): Record<string, st
       return out
     case "nvidia":
     case "nvidia_ngc":
+    case "parallel":
     case "google-drive":
     case "firecrawl":
       // These credentials cross a paid/provider boundary. Their trusted

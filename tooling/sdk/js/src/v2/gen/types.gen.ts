@@ -11048,13 +11048,41 @@ export type SettingsSearchResponses = {
    */
   200: {
     configured: boolean
-    route: "firecrawl" | "ace" | "none"
+    route: "firecrawl" | "parallel" | "ace" | "none"
+    preference?: "auto" | "firecrawl" | "parallel" | "ace"
     workspace?: string
+    problem?: "unreadable"
     binding?: string
   }
 }
 
 export type SettingsSearchResponse = SettingsSearchResponses[keyof SettingsSearchResponses]
+
+export type SettingsUpdateSearchRouteData = {
+  body?: {
+    preference: "auto" | "firecrawl" | "parallel" | "ace"
+  }
+  path?: never
+  query?: never
+  url: "/settings/search"
+}
+
+export type SettingsUpdateSearchRouteResponses = {
+  /**
+   * Updated search configuration
+   */
+  200: {
+    configured: boolean
+    route: "firecrawl" | "parallel" | "ace" | "none"
+    preference?: "auto" | "firecrawl" | "parallel" | "ace"
+    workspace?: string
+    problem?: "unreadable"
+    binding?: string
+  }
+}
+
+export type SettingsUpdateSearchRouteResponse =
+  SettingsUpdateSearchRouteResponses[keyof SettingsUpdateSearchRouteResponses]
 
 export type SettingsVerifySearchData = {
   body?: {

@@ -45,6 +45,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
 - Preserve tabs, newlines and surrounding whitespace in Git-modified, untracked and deleted file paths reported by the file explorer.
 - Preserve a backup and report an error if a credential update encounters a JSON store containing an array, null, or a scalar.
+- Choose a personal Parallel or Firecrawl search key, or the selected Ace workspace, in Customize → Models. Parallel results include ranked excerpts, source dates when reported and the observed funding route.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.
 - Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
 - Retry lazy service initialization when the initializer throws synchronously rather than caching an undefined result as successful.

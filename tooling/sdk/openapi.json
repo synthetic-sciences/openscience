@@ -25586,12 +25586,26 @@
                       "type": "string",
                       "enum": [
                         "firecrawl",
+                        "parallel",
                         "ace",
                         "none"
                       ]
                     },
+                    "preference": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "firecrawl",
+                        "parallel",
+                        "ace"
+                      ]
+                    },
                     "workspace": {
                       "type": "string"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "const": "unreadable"
                     },
                     "binding": {
                       "type": "string"
@@ -25610,6 +25624,88 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.search({\n  ...\n})"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "settings.updateSearchRoute",
+        "summary": "Choose the research search provider",
+        "responses": {
+          "200": {
+            "description": "Updated search configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "firecrawl",
+                        "parallel",
+                        "ace",
+                        "none"
+                      ]
+                    },
+                    "preference": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "firecrawl",
+                        "parallel",
+                        "ace"
+                      ]
+                    },
+                    "workspace": {
+                      "type": "string"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "const": "unreadable"
+                    },
+                    "binding": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "configured",
+                    "route"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preference": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "firecrawl",
+                      "parallel",
+                      "ace"
+                    ]
+                  }
+                },
+                "required": [
+                  "preference"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.updateSearchRoute({\n  ...\n})"
           }
         ]
       }
