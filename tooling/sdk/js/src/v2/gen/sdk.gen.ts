@@ -277,7 +277,25 @@ import type {
   QuestionRejectResponses,
   QuestionReplyErrors,
   QuestionReplyResponses,
+  ResearchBudgetErrors,
+  ResearchBudgetResponses,
+  ResearchControlErrors,
+  ResearchControlResponses,
   ResearchEffort,
+  ResearchGetErrors,
+  ResearchGetResponses,
+  ResearchListErrors,
+  ResearchListResponses,
+  ResearchScheduleErrors,
+  ResearchScheduleInput,
+  ResearchScheduleResponses,
+  ResearchSchedulesErrors,
+  ResearchSchedulesResponses,
+  ResearchSetBudgetErrors,
+  ResearchSetBudgetResponses,
+  ResearchSubmitErrors,
+  ResearchSubmitResponses,
+  ResearchTaskPlan,
   RuntimeCancelErrors,
   RuntimeCancelResponses,
   RuntimeCapabilitiesResponses,
@@ -5346,6 +5364,227 @@ export class Permission extends HeyApiClient {
   }
 }
 
+export class Research extends HeyApiClient {
+  /**
+   * Read the research project allowance
+   */
+  public budget<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchBudgetResponses, ResearchBudgetErrors, ThrowOnError>({
+      url: "/research/budget",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Set the research project allowance
+   */
+  public setBudget<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      limitMicrousd: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "limitMicrousd" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<ResearchSetBudgetResponses, ResearchSetBudgetErrors, ThrowOnError>({
+      url: "/research/budget",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List schedules and their recent occurrences
+   */
+  public schedules<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchSchedulesResponses, ResearchSchedulesErrors, ThrowOnError>({
+      url: "/research/schedules",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Save or pause a timezone-aware schedule
+   */
+  public schedule<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      revision: number
+      schedule: ResearchScheduleInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "revision" },
+            { in: "body", key: "schedule" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<ResearchScheduleResponses, ResearchScheduleErrors, ThrowOnError>({
+      url: "/research/schedules/{id}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List the most recent research tasks
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchListResponses, ResearchListErrors, ThrowOnError>({
+      url: "/research/tasks",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Queue a research task with explicitly reviewed immutable inputs
+   */
+  public submit<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      researchTaskPlan?: ResearchTaskPlan
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "researchTaskPlan", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ResearchSubmitResponses, ResearchSubmitErrors, ThrowOnError>({
+      url: "/research/tasks",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Reattach to a research task and its attempt receipts
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ResearchGetResponses, ResearchGetErrors, ThrowOnError>({
+      url: "/research/tasks/{id}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Cancel or resume a specific task attempt
+   */
+  public control<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      action: "cancel" | "resume"
+      attempt: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "action" },
+            { in: "body", key: "attempt" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ResearchControlResponses, ResearchControlErrors, ThrowOnError>({
+      url: "/research/tasks/{id}/control",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Runtime extends HeyApiClient {
   /**
    * Start a research run
@@ -9991,6 +10230,11 @@ export class OpenScienceClient extends HeyApiClient {
   private _permission?: Permission
   get permission(): Permission {
     return (this._permission ??= new Permission({ client: this.client }))
+  }
+
+  private _research?: Research
+  get research(): Research {
+    return (this._research ??= new Research({ client: this.client }))
   }
 
   private _runtime?: Runtime

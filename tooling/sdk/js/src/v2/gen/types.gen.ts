@@ -3262,6 +3262,77 @@ export type SubtaskPartInput = {
   attachments?: Array<SubtaskAttachment>
 }
 
+export type ResearchSourceGrant = {
+  artifactID: string
+  versionID: string
+  sha256: string
+}
+
+export type ResearchRoute =
+  | {
+      kind: "measurements"
+    }
+  | {
+      kind: "model"
+      provider: string
+      model: string
+      credential: "managed" | "byok"
+      outputTokens: number
+    }
+
+export type ResearchTaskPlan = {
+  requestID: string
+  instruction: string
+  sources: Array<ResearchSourceGrant>
+  route: ResearchRoute
+  runtimeSeconds: number
+  allowanceMicrousd: number
+}
+
+export type ResearchScheduleInput = {
+  plan: ResearchTaskPlan
+  time: string
+  timezone: string
+  weekdays: Array<number>
+  enabled: boolean
+}
+
+export type ResearchSchedule = {
+  id: string
+  revision: number
+  config: ResearchScheduleInput
+  occurrences: Array<{
+    localTime: string
+    taskID: string | null
+    reason: string | null
+    changed: boolean | null
+  }>
+}
+
+export type ResearchAttemptReceipt = {
+  attempt: number
+  status: "succeeded" | "failed" | "cancelled" | "interrupted"
+  funding: "local" | "managed" | "byok"
+  evidence: "measured-zero" | "provider-reported" | "estimated" | "unknown"
+  observedMicrousd: number | null
+  heldMicrousd: number
+  inputTokens: number | null
+  outputTokens: number | null
+  callID?: string
+}
+
+export type ResearchTask = {
+  id: string
+  plan: ResearchTaskPlan
+  state: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted"
+  attempt: number
+  createdAt: number
+  updatedAt: number
+  result: string | null
+  reason: string | null
+  receipts: Array<ResearchAttemptReceipt>
+}
+
 export type RuntimePromptAccepted = {
   runID: string
   acceptedAt: number
@@ -14404,6 +14475,258 @@ export type PermissionRespondResponses = {
 }
 
 export type PermissionRespondResponse = PermissionRespondResponses[keyof PermissionRespondResponses]
+
+export type ResearchBudgetData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/budget"
+}
+
+export type ResearchBudgetErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchBudgetResponses = {
+  /**
+   * Read the research project allowance
+   */
+  200: {
+    limitMicrousd: number
+    committedMicrousd: number
+  }
+}
+
+export type ResearchBudgetResponse = ResearchBudgetResponses[keyof ResearchBudgetResponses]
+
+export type ResearchSetBudgetData = {
+  body?: {
+    limitMicrousd: number
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/budget"
+}
+
+export type ResearchSetBudgetErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSetBudgetResponses = {
+  /**
+   * Set the research project allowance
+   */
+  200: {
+    limitMicrousd: number
+    committedMicrousd: number
+  }
+}
+
+export type ResearchSetBudgetResponse = ResearchSetBudgetResponses[keyof ResearchSetBudgetResponses]
+
+export type ResearchSchedulesData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/schedules"
+}
+
+export type ResearchSchedulesErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSchedulesResponses = {
+  /**
+   * List schedules and their recent occurrences
+   */
+  200: Array<ResearchSchedule>
+}
+
+export type ResearchSchedulesResponse = ResearchSchedulesResponses[keyof ResearchSchedulesResponses]
+
+export type ResearchScheduleData = {
+  body?: {
+    revision: number
+    schedule: ResearchScheduleInput
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/schedules/{id}"
+}
+
+export type ResearchScheduleErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchScheduleResponses = {
+  /**
+   * Save or pause a timezone-aware schedule
+   */
+  200: ResearchSchedule
+}
+
+export type ResearchScheduleResponse = ResearchScheduleResponses[keyof ResearchScheduleResponses]
+
+export type ResearchListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks"
+}
+
+export type ResearchListErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchListResponses = {
+  /**
+   * List the most recent research tasks
+   */
+  200: Array<ResearchTask>
+}
+
+export type ResearchListResponse = ResearchListResponses[keyof ResearchListResponses]
+
+export type ResearchSubmitData = {
+  body?: ResearchTaskPlan
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks"
+}
+
+export type ResearchSubmitErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSubmitResponses = {
+  /**
+   * Queue a research task with explicitly reviewed immutable inputs
+   */
+  200: ResearchTask
+}
+
+export type ResearchSubmitResponse = ResearchSubmitResponses[keyof ResearchSubmitResponses]
+
+export type ResearchGetData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks/{id}"
+}
+
+export type ResearchGetErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchGetResponses = {
+  /**
+   * Reattach to a research task and its attempt receipts
+   */
+  200: ResearchTask
+}
+
+export type ResearchGetResponse = ResearchGetResponses[keyof ResearchGetResponses]
+
+export type ResearchControlData = {
+  body?: {
+    action: "cancel" | "resume"
+    attempt: number
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks/{id}/control"
+}
+
+export type ResearchControlErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchControlResponses = {
+  /**
+   * Cancel or resume a specific task attempt
+   */
+  200: ResearchTask
+}
+
+export type ResearchControlResponse = ResearchControlResponses[keyof ResearchControlResponses]
 
 export type RuntimePromptData = {
   body?: {
