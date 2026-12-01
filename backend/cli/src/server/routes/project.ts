@@ -10,6 +10,7 @@ import { errors } from "../error"
 import { lazy } from "@synsci/util/lazy"
 import { ProjectTrust } from "../../project/trust"
 import { ExecutionAuthority } from "../../project/execution"
+import { Papers } from "../../research/papers"
 import { ProjectAccess } from "../../project/access"
 
 async function current(projectID: string) {
@@ -70,6 +71,25 @@ export const ProjectRoutes = lazy(() =>
       }),
       async (c) => {
         return c.json(await Project.get(Instance.project.id))
+      },
+    )
+    .get(
+      "/current/papers/citations/:citationID",
+      describeRoute({
+        summary: "Open the saved excerpt and source edition for a project citation",
+        operationId: "project.citation",
+        responses: {
+          200: {
+            description: "Archived citation",
+            content: { "application/json": { schema: resolver(Papers.Citation) } },
+          },
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ citationID: z.string().regex(/^[a-f0-9]{64}$/) })),
+      async (c) => {
+        const citation = await Papers.citation(c.req.valid("param").citationID)
+        return citation ? c.json(citation) : c.json({ message: "This citation is unavailable in this project." }, 404)
       },
     )
     .get(

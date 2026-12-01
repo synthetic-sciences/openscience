@@ -331,11 +331,14 @@ export namespace Literature {
   export async function parseReference(raw: string, cwd?: string): Promise<Reference> {
     const value = raw.trim()
     const arxivId = normalizeArxiv(value)
-    if (arxivId && (ARXIV_ID.test(value) || /arxiv\.org\//i.test(value))) return { kind: "arxiv", id: arxivId }
+    if (arxivId && (ARXIV_ID.test(value) || /arxiv\.org\//i.test(value))) {
+      // A versioned read must fetch that edition. Search still folds versions into one paper.
+      return { kind: "arxiv", id: value.match(ARXIV_ID)?.[1] ?? value.match(ARXIV_URL)?.[1] ?? arxivId }
+    }
     const doi = normalizeDOI(value)
     if (doi) {
       const arxivFromDoi = doi.match(ARXIV_DOI)?.[1]
-      return arxivFromDoi ? { kind: "arxiv", id: arxivFromDoi.replace(/v\d+$/i, "") } : { kind: "doi", doi }
+      return arxivFromDoi ? { kind: "arxiv", id: arxivFromDoi } : { kind: "doi", doi }
     }
     if (/^https?:\/\//i.test(value)) return { kind: "url", url: value }
     const candidate = path.isAbsolute(value) ? value : cwd ? path.resolve(cwd, value) : undefined
