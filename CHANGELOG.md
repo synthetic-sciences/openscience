@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
 - Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
 - Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
 - Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.

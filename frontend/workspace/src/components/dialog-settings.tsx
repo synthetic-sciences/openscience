@@ -23,6 +23,7 @@ import {
   type SettingsPanelId,
 } from "./settings/registry"
 import { SettingsNavContext } from "./settings/nav"
+import { SettingsFinder, type SettingsDestination } from "./settings/finder"
 import { SettingsPanelStack } from "./settings/panel-stack"
 import { settingsApi } from "./settings/api"
 import { useLanguage } from "@/context/language"
@@ -274,6 +275,27 @@ export const SETTINGS_STYLES = `
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
+.settings-nav__finder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-space-3);
+  min-width: 0;
+}
+.settings-nav__search {
+  display: flex;
+  align-items: center;
+  gap: var(--settings-space-2);
+  padding: 4px var(--settings-space-2);
+  min-width: 0;
+  border: 1px solid var(--settings-border);
+  border-radius: var(--settings-radius-control);
+  color: var(--color-text-muted);
+  background: var(--settings-surface);
+}
+.settings-nav__search:focus-within { outline: 2px solid var(--settings-accent); outline-offset: -2px; }
+.settings-nav__search input { width: 100%; min-width: 0; color: var(--color-text); background: transparent; border: 0; outline: 0; font: inherit; }
+.settings-nav .settings-nav__result { display: flex; flex-direction: column; align-items: flex-start; gap: 0; text-align: left; }
+.settings-nav__result small { color: var(--color-text-muted); font-size: var(--font-size-x-small); }
 .settings-nav__sections::-webkit-scrollbar {
   display: none;
 }
@@ -1667,7 +1689,7 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
   const initial = findPanel(props.initial ?? DEFAULT_PANEL)
 
   // Browser-style history so back/forward chevrons are real navigation.
-  const [history, setHistory] = createSignal<SettingsPanelId[]>([initial.id])
+  const [history, setHistory] = createSignal<SettingsDestination[]>([{ id: initial.id }])
   const [cursor, setCursor] = createSignal(0)
   // Keep the active panel plus the two most recent destinations. Retaining
   // every panel forever leaves large catalogs, subscriptions, and resources
@@ -1678,18 +1700,25 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
   const [pending, setPending] = createSignal<SettingsPanelId>()
   const [expanded, setExpanded] = createSignal(false)
   const [navOpen, setNavOpen] = createSignal(false)
+  const [focusTarget, setFocusTarget] = createSignal<SettingsDestination>()
+  let viewport: HTMLDivElement | undefined
   let nav: HTMLElement | undefined
   let navSections: HTMLDivElement | undefined
   let navTrigger: HTMLButtonElement | undefined
   let navigationRequest = 0
 
-  const current = createMemo(() => findPanel(history()[cursor()]))
+  const current = createMemo(() => findPanel(history()[cursor()]!.id))
   const canBack = createMemo(() => cursor() > 0)
   const canForward = createMemo(() => cursor() < history().length - 1)
 
   onMount(() => {
     const closeMobileNavigation = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !navOpen()) return
+      if (
+        event.target instanceof Element &&
+        event.target.closest('.settings-nav__finder[data-dialog-escape-scope="true"]')
+      )
+        return
       event.preventDefault()
       event.stopImmediatePropagation()
       setNavOpen(false)
@@ -1727,12 +1756,38 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
     )
   })
 
-  const navigate = (id: SettingsPanelId) => {
-    if (history()[cursor()] === id) return
+  createEffect(() => {
+    const target = focusTarget()
+    if (!target || !viewport) return
+    const focus = () => {
+      const slot = viewport?.querySelector<HTMLElement>(`[data-settings-panel="${target.id}"]:not([hidden])`)
+      const node = target.anchor ? slot?.querySelector<HTMLElement>(`[id="${CSS.escape(target.anchor)}"]`) : slot
+      if (!node) return false
+      if (node.tabIndex < 0) node.tabIndex = -1
+      node.focus({ preventScroll: true })
+      node.scrollIntoView({ block: "nearest" })
+      return true
+    }
+    // Lazy panels and credential rows can arrive after the history changes.
+    const observer = new MutationObserver(() => {
+      if (focus()) observer.disconnect()
+    })
+    observer.observe(viewport, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "id"] })
+    if (focus()) observer.disconnect()
+    onCleanup(() => observer.disconnect())
+  })
+
+  const navigate = (id: SettingsPanelId, anchor?: string, focus = Boolean(anchor)) => {
+    const destination = { id, anchor }
+    setFocusTarget(focus ? destination : undefined)
+    if (history()[cursor()]?.id === id && history()[cursor()]?.anchor === anchor) {
+      setNavOpen(false)
+      return
+    }
     const restoreNavFocus = navOpen()
     const request = ++navigationRequest
     const next = history().slice(0, cursor() + 1)
-    next.push(id)
+    next.push(destination)
 
     // Navigation acknowledges synchronously. The destination owns its loading
     // skeleton through Suspense, so a click never looks ignored while a lazy
@@ -1745,7 +1800,7 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
       setPending(id)
       setNavOpen(false)
     })
-    if (restoreNavFocus) queueMicrotask(() => navTrigger?.focus())
+    if (restoreNavFocus && !focus) queueMicrotask(() => navTrigger?.focus())
 
     void preloadPanel(id)
       .catch(() => undefined)
@@ -1756,7 +1811,9 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
   const moveHistory = (next: number) => {
     navigationRequest += 1
     batch(() => {
-      const panel = findPanel(history()[next])
+      const destination = history()[next]!
+      const panel = findPanel(destination.id)
+      setFocusTarget(destination.anchor ? destination : undefined)
       setMounted((panels) => [...panels.filter((item) => item.id !== panel.id), panel].slice(-3))
       setPending(undefined)
       setCursor(next)
@@ -1798,37 +1855,39 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
               <Icon name="chevron-down" size="small" classList={{ "rotate-180": navOpen() }} />
             </button>
             <div id="settings-section-menu" class="settings-nav__sections" ref={navSections}>
-              <For each={SETTINGS_SECTIONS}>
-                {(section) => (
-                  <div
-                    class="settings-nav__section"
-                    role="group"
-                    aria-label={language.t(`settings.shell.group.${section.id}`)}
-                  >
-                    <div class="settings-nav__label" aria-hidden="true">
-                      {language.t(`settings.shell.group.${section.id}`)}
+              <SettingsFinder open={(item) => navigate(item.id, item.anchor, true)}>
+                <For each={SETTINGS_SECTIONS}>
+                  {(section) => (
+                    <div
+                      class="settings-nav__section"
+                      role="group"
+                      aria-label={language.t(`settings.shell.group.${section.id}`)}
+                    >
+                      <div class="settings-nav__label" aria-hidden="true">
+                        {language.t(`settings.shell.group.${section.id}`)}
+                      </div>
+                      <For each={SETTINGS_PANELS.filter((p) => p.section === section.id)}>
+                        {(panel) => (
+                          <button
+                            type="button"
+                            class="settings-nav__item"
+                            data-active={current().id === panel.id ? "true" : "false"}
+                            data-pending={pending() === panel.id ? "true" : undefined}
+                            onPointerEnter={() => void preloadPanel(panel.id).catch(() => undefined)}
+                            onFocus={() => void preloadPanel(panel.id).catch(() => undefined)}
+                            onClick={() => void navigate(panel.id)}
+                            aria-busy={pending() === panel.id ? "true" : undefined}
+                            aria-current={current().id === panel.id ? "page" : undefined}
+                          >
+                            <Icon name={panel.icon} size="normal" class="flex-shrink-0" />
+                            <span class="truncate">{language.t(`settings.shell.panel.${panel.id}`)}</span>
+                          </button>
+                        )}
+                      </For>
                     </div>
-                    <For each={SETTINGS_PANELS.filter((p) => p.section === section.id)}>
-                      {(panel) => (
-                        <button
-                          type="button"
-                          class="settings-nav__item"
-                          data-active={current().id === panel.id ? "true" : "false"}
-                          data-pending={pending() === panel.id ? "true" : undefined}
-                          onPointerEnter={() => void preloadPanel(panel.id).catch(() => undefined)}
-                          onFocus={() => void preloadPanel(panel.id).catch(() => undefined)}
-                          onClick={() => void navigate(panel.id)}
-                          aria-busy={pending() === panel.id ? "true" : undefined}
-                          aria-current={current().id === panel.id ? "page" : undefined}
-                        >
-                          <Icon name={panel.icon} size="normal" class="flex-shrink-0" />
-                          <span class="truncate">{language.t(`settings.shell.panel.${panel.id}`)}</span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                )}
-              </For>
+                  )}
+                </For>
+              </SettingsFinder>
             </div>
             <SettingsAccountFooter version={platform.version} onOpen={() => void navigate("ace")} />
           </nav>
@@ -1873,8 +1932,8 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
             </header>
 
             {/* Body */}
-            <div class="settings-main__viewport" data-panel={current().id}>
-              <SettingsNavContext.Provider value={(id) => void navigate(id)}>
+            <div ref={viewport} class="settings-main__viewport" data-panel={current().id}>
+              <SettingsNavContext.Provider value={(id, anchor) => void navigate(id, anchor)}>
                 <SettingsPanelStack active={() => current().id} panels={mounted} />
               </SettingsNavContext.Provider>
             </div>

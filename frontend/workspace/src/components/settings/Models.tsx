@@ -18,6 +18,7 @@ import {
   modelSummary,
 } from "@/context/model-catalog"
 import { type ModelRouteAccess } from "@/context/model-route-resolution"
+import { useSettingsNav } from "./nav"
 import { ModelRateDetails } from "./ModelRateDetails"
 import { CodexConnection } from "./CodexConnection"
 import { SearchConnections } from "./SearchConnections"
@@ -85,6 +86,7 @@ const scopes: Array<{
 ]
 
 export default function Models() {
+  const navigate = useSettingsNav()
   const language = useLanguage()
   const sync = useGlobalSync()
   const sdk = useGlobalSDK()
@@ -258,6 +260,14 @@ export default function Models() {
                   title={language.t("settings.models.worker")}
                   description="Choose the model in Settings → General → Subagents. The selection applies to new assignments."
                 />
+                <Button
+                  class="settings-panel-action models-secondary-action"
+                  size="small"
+                  variant="secondary"
+                  onClick={() => navigate("general", "subagent-defaults")}
+                >
+                  Configure subagents
+                </Button>
               </div>
               <div class="settings-row models-preference-row">
                 <RowCopy

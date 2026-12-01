@@ -95,3 +95,28 @@ test("model connection rows fit their contents at phone width", async ({ page, g
     expect(bounds?.height).toBeLessThan(200)
   }
 })
+
+test("keyboard search opens a nested setting and restores its destination through history", async ({
+  page,
+  gotoSession,
+}) => {
+  await gotoSession()
+  const dialog = await openSettings(page)
+  const finder = dialog.getByRole("searchbox", { name: "Find a setting" })
+  await finder.fill("worker model")
+  await finder.press("ArrowDown")
+  await expect(dialog.getByRole("button", { name: /Subagent defaults/ })).toBeFocused()
+  await page.keyboard.press("Enter")
+  const subagents = dialog.getByRole("heading", { name: "Subagents", exact: true })
+  await expect(subagents).toBeFocused()
+  await finder.fill("trace sharing")
+  await finder.press("Enter")
+  await expect(dialog.getByRole("heading", { name: "Data & privacy" })).toBeFocused()
+  await dialog.getByRole("button", { name: "Back", exact: true }).click()
+  await expect(subagents).toBeFocused()
+  await finder.focus()
+  await finder.press("Escape")
+  await expect(finder).toHaveValue("")
+  await expect(dialog.getByRole("button", { name: "Models", exact: true })).toBeVisible()
+  await expect(dialog).toBeVisible()
+})

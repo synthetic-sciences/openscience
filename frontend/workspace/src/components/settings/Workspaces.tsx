@@ -299,7 +299,7 @@ const Workspaces: Component = () => {
           fallback={
             <div class="settings-card settings-card-empty">
               <p>Create a project to connect its folders.</p>
-              <Button onClick={createProject} variant="secondary" size="small">
+              <Button id="project-folders" onClick={createProject} variant="secondary" size="small">
                 Create project
               </Button>
             </div>
@@ -318,6 +318,7 @@ const Workspaces: Component = () => {
                 <label class="workspace-project">
                   <span>Project</span>
                   <select
+                    id="project-folders"
                     aria-label="Project workspace"
                     value={project.id}
                     onChange={(event) => set("project", event.currentTarget.value)}
