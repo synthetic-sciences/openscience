@@ -157,7 +157,7 @@ test("concurrent reservations, an expired worker and a stale client cannot doubl
     inputTokens: 10,
     outputTokens: 2,
   }
-  expect(Ledger.settle({ ...first, worker: "different" }, "succeeded", evidence, "wrong", null)).toBe(false)
+  expect(Ledger.settle({ ...first, worker: crypto.randomUUID() }, "succeeded", evidence, "wrong", null)).toBe(false)
   expect(Ledger.budget(project).committedMicrousd).toBe(400)
   expect(Ledger.settle(first, "succeeded", evidence, "late result", null)).toBe(false)
   const final = Ledger.get(project, first.id)!
