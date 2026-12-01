@@ -875,6 +875,31 @@ describe("research search receipts", () => {
     expect(details.textContent).toContain("recorded-operation-id")
   })
 
+  test.each([
+    [{ provider: "firecrawl_byok", funding: "byok", provider_credits_used: 0 }, false, "0 provider credits"],
+    [{ provider: "gateway", funding: "wallet", wallet_charge_microusd: 825 }, true, "$0.000825"],
+    [{ provider: "gateway", funding: "wallet", provider_usage_pending: true }, false, "Usage pending"],
+    [{ provider: "gateway", funding: "wallet" }, false, "Unknown"],
+  ] as const)("surfaces reported search accounting and cache provenance %#", async (amount, cached, label) => {
+    const part = search(
+      "prt_usage",
+      {
+        ...amount,
+        results: [{ title: "Paper", published_at: "2026-03-01" }, { title: "Undated" }],
+      },
+      { dedupeHit: cached },
+    )
+    const host = mount(() => parts.Part({ part, message: assistant(2_000) }), empty())
+    host.querySelector<HTMLButtonElement>("button")!.click()
+    await ready(() => host.querySelector('[data-slot="search-provenance"]') !== null)
+    const summary = host.querySelector('[data-slot="search-provenance"]')!.textContent!
+    expect(summary).toContain(amount.funding === "wallet" ? "Ace Wallet" : "Personal API key")
+    expect(summary).toContain(label)
+    expect(summary.includes("No new charge")).toBe(cached)
+    expect(host.querySelectorAll('[data-slot="search-date"]')[0]?.textContent).toBe("Published 2026-03-01")
+    expect(host.querySelectorAll('[data-slot="search-date"]')[1]?.textContent).toBe("Publication date unknown")
+  })
+
   test("keeps a closed unavailable search visible as a failure, distinct from an empty successful search", async () => {
     const message = assistant(2_000)
     const failed = search(
