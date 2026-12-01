@@ -1,0 +1,360 @@
+{
+  "checked": "2026-12-02 +05:30",
+  "client": "2.0.154",
+  "serviceRevision": null,
+  "calls": [
+    {
+      "case": "released-haiku-96",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "failed",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "pending",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "missing": 1,
+          "settled": 1
+        },
+        "knownMicrousd": "611",
+        "missingCallIDs": 0
+      },
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "missing": 1,
+          "settled": 1
+        },
+        "knownMicrousd": "611",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "released-haiku-final-step",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "failed",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "pending",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "missing": 2
+        },
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      },
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "missing": 1,
+          "settled": 1
+        },
+        "knownMicrousd": "611",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "released-deepseek-managed",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "managed",
+          "model": "deepseek/deepseek-v4.1-flash",
+          "outcome": "failed",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 594,
+          "reportedCostUsd": 0.00061
+        }
+      ],
+      "initialReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "not_charged": 1,
+          "pending": 1
+        },
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      },
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "not_charged": 1,
+          "settled": 1
+        },
+        "knownMicrousd": "610",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "released-haiku-two-steps",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "pending",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1122,
+          "reportedCostUsd": 0.001334
+        }
+      ],
+      "initialReceipt": {
+        "lookup": "unavailable",
+        "callStates": {},
+        "knownMicrousd": null,
+        "missingCallIDs": 0
+      },
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "settled": 2
+        },
+        "knownMicrousd": "1944",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "released-subscription",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 552,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 948,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": {
+        "lookup": "available",
+        "callStates": {},
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      },
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {},
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "released-mixed-delegation",
+      "sessions": 2,
+      "calls": [
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 593,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 640,
+          "reportedCostUsd": 0.00068
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 13255,
+          "reportedCostUsd": 0.017069
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1843,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1956,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "pending": 2
+        },
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      },
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "settled": 2
+        },
+        "knownMicrousd": "17749",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "candidate-haiku-final-step",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 2085,
+          "reportedCostUsd": 0.004489
+        }
+      ],
+      "initialReceipt": null,
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "settled": 1
+        },
+        "knownMicrousd": "4489",
+        "missingCallIDs": 0
+      }
+    },
+    {
+      "case": "candidate-haiku-96",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1538,
+          "reportedCostUsd": 0.001922
+        }
+      ],
+      "initialReceipt": null,
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "settled": 1
+        },
+        "knownMicrousd": "1922",
+        "missingCallIDs": 0
+      }
+    }
+  ],
+  "logging": {
+    "enabledSnapshot": {
+      "enabled": true,
+      "queued": 0,
+      "delivered": 47,
+      "quarantined": 0,
+      "stalled": false
+    },
+    "health": {
+      "receipts": {
+        "deliveries": 15,
+        "receipt_only": 4,
+        "replayed_only": 4,
+        "anomalous": 0,
+        "orphaned_events": 0
+      },
+      "usage": {
+        "responses": 10,
+        "projected": 10,
+        "missing_projection": 0,
+        "unknown_input": 0,
+        "unknown_output": 0,
+        "unknown_reasoning": 0,
+        "unknown_cache_read": 0,
+        "unknown_cache_write": 0
+      },
+      "attempts": {
+        "calls": 17,
+        "dispatched": 17,
+        "completed": 10,
+        "failed": 3,
+        "cancelled": 0,
+        "timed_out": 0,
+        "pending": 4,
+        "unclassified_requests": 0
+      },
+      "managed": {
+        "attempts_without_response": 7,
+        "unknown_attempt_charge": 2,
+        "responses": 5,
+        "pending": 1,
+        "settled": 8,
+        "not_charged": 1,
+        "missing_call_id": 0,
+        "missing_link": 0,
+        "ambiguous_link": 0,
+        "missing_hold": 0,
+        "hold_mismatch": 0,
+        "settled_missing_charge": 0,
+        "duplicate_charge": 0,
+        "token_mismatch": 0,
+        "charge_amount_mismatch": 0,
+        "unknown_charge_amount": 0
+      }
+    }
+  }
+}

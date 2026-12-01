@@ -55,43 +55,60 @@ test("preflight accounts for system, tool schemas and extra text exactly once", 
   })
 })
 
-test("a completed local provider call retains numeric context counts in message storage", async () => {
-  const provider = startStressProvider([scenario])
-  try {
-    await using tmp = await tmpdir({
-      git: true,
-      config: stressProviderConfig(`http://127.0.0.1:${provider.server.port}/v1`),
-    })
-    await Instance.provide({
-      directory: tmp.path,
-      init: async () => {
-        await trustProject()
-        await Provider.invalidate()
-      },
-      fn: async () => {
-        const session = await Session.create({ title: "Saved composition" })
-        const response = await SessionPrompt.prompt({
-          sessionID: session.id,
-          model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
-          agent: "research",
-          system: `${STRESS_SCENARIO_MARKER}${scenario.id}`,
-          parts: [{ type: "text", text: scenario.prompt }],
-        })
-        await provider.quiet()
-        const saved = await Storage.read<Record<string, unknown>>(["message", session.id, response.info.id])
-        expect(saved.contextComposition).toBeDefined()
-        const context = MessageV2.ContextComposition.parse(saved.contextComposition)
-        expect(context.source).toBe("estimate")
-        const tokens = context.tokens
-        expect(tokens.system).toBeGreaterThan(0)
-        expect(tokens.definitions).toBeGreaterThan(0)
-        expect(Object.values(tokens).reduce((sum, value) => sum + (value ?? 0), 0)).toBe(context.total)
-        expect(JSON.stringify(context)).not.toContain(scenario.prompt)
-        expect(JSON.stringify(context)).not.toContain(STRESS_SCENARIO_MARKER)
-        expect(provider.main(scenario.id)).toHaveLength(1)
-      },
-    })
-  } finally {
-    provider.stop()
-  }
-}, 30000)
+test.each([1, 2])(
+  "a %i-step agent records context and ends its request with the user message",
+  async (steps) => {
+    const provider = startStressProvider([scenario])
+    try {
+      await using tmp = await tmpdir({
+        git: true,
+        config: {
+          ...stressProviderConfig(`http://127.0.0.1:${provider.server.port}/v1`),
+          agent: { research: { steps } },
+        },
+      })
+      await Instance.provide({
+        directory: tmp.path,
+        init: async () => {
+          await trustProject()
+          await Provider.invalidate()
+        },
+        fn: async () => {
+          const session = await Session.create({ title: "Saved composition" })
+          const response = await SessionPrompt.prompt({
+            sessionID: session.id,
+            model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+            agent: "research",
+            system: `${STRESS_SCENARIO_MARKER}${scenario.id}`,
+            parts: [{ type: "text", text: scenario.prompt }],
+          })
+          await provider.quiet()
+          const saved = await Storage.read<Record<string, unknown>>(["message", session.id, response.info.id])
+          expect(saved.contextComposition).toBeDefined()
+          const context = MessageV2.ContextComposition.parse(saved.contextComposition)
+          expect(context.source).toBe("estimate")
+          const tokens = context.tokens
+          expect(tokens.system).toBeGreaterThan(0)
+          expect(tokens.definitions).toBeGreaterThan(0)
+          expect(Object.values(tokens).reduce((sum, value) => sum + (value ?? 0), 0)).toBe(context.total)
+          expect(JSON.stringify(context)).not.toContain(scenario.prompt)
+          expect(JSON.stringify(context)).not.toContain(STRESS_SCENARIO_MARKER)
+          const requests = provider.main(scenario.id)
+          expect(requests).toHaveLength(1)
+          const messages = requests[0].body.messages
+          if (!Array.isArray(messages)) throw new Error("Expected a chat request")
+          expect(messages.at(-1)?.role).toBe("user")
+          expect(
+            messages.some(
+              (message) =>
+                message.role === "system" && JSON.stringify(message.content).includes("MAXIMUM STEPS REACHED"),
+            ),
+          ).toBe(steps === 1)
+        },
+      })
+    } finally {
+      provider.stop()
+    }
+  },
+  30000,
+)

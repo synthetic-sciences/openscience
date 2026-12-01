@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- One-step agents can finish on Ace Claude routes. Short output limits also work on classic Claude models that support disabling thinking.
+
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
 

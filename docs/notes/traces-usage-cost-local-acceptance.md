@@ -1350,3 +1350,20 @@ pass for the tested route/model. Wider provider combinations remain limited
 to the saved route matrix. Production deployment and release remain
 prohibited. All seven roadmap items stay Partial until separately authorized
 shipped-version checks pass. A staging success does not remove that gate.
+
+## Released client and production receipts, December 2, 2026
+
+The stock macOS ARM64 executable from v2.0.154 ran in an empty Git project with a separate signed-in device profile. All prompts were synthetic. Ace and ChatGPT were explicitly connected using their normal sign-in flows. The service supplied timestamps and receipt IDs, but no deployment revision. The [sanitized matrix](data/usage-route-acceptance-2026-12-02.json) includes failed attempts, unknown fields, auxiliary requests and the first and last wallet snapshots.
+
+| Case | Observation |
+| --- | --- |
+| Ace, Claude Haiku 4.5 | The two-step configuration finished. The response reported 1,122 tokens and $0.001334. Reconciliation initially failed, then returned two settled calls totaling $0.001944 including the auxiliary call. |
+| ChatGPT subscription, GPT-6.2 Sol | The task and auxiliary response both recorded provider request identifiers and token counts. No managed call was present. Subscription dollar cost remained unknown. |
+| ChatGPT parent with an Ace Haiku worker | The saved task tree includes three subscription calls and two managed calls. Both managed calls moved from pending to settled. Their combined wallet charge was $0.017749. |
+| Ace provider errors | The released Haiku request with a one-step limit ended in an assistant prefill rejected by the gateway. A 96-token output cap independently failed thinking validation. A DeepSeek route returned “User not found”; its rejected call later showed no charge. An unlinked error remains unknown even when the auxiliary call settles. |
+| Changes in this PR | The same one-step Haiku route completed through Ace. The 96-token case also completed using the catalog's optional thinking mode. Each recorded a provider request and settled wallet receipt. |
+| Independent commercial BYOK | The isolated device had no personal third-party provider credential. This matrix does not establish delivery to a commercial BYOK provider or agreement with its imported invoice. |
+
+To repeat, select a model explicitly with `openscience run --format json --agent <agent> --model <provider/model>` and a short fixed prompt. Give the one-step and two-step agents identical instructions and permissions. Set `OPENSCIENCE_EXPERIMENTAL_OUTPUT_TOKEN_MAX` only for the cap cases. For the mixed task, select the subscription model, an explicit managed worker model and a bounded delegation allowance. Use `openscience debug audit <session>` for the whole tree and POST to the local server's `/session/<id>/receipts` for settlement. Repeat the lookup on the same identifiers after pending or unavailable results. Sum only posted charges and retain missing evidence.
+
+The device's consented queue drained and the production health report counted ten responses with ten usage projections at one snapshot. The report showed no token, amount or duplicate-charge mismatches. It exposes aggregate device counts. A match between an individual local event and a remote row requires a per-event delivery receipt or equivalent evidence.

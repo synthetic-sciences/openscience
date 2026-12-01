@@ -425,6 +425,7 @@ export namespace LLM {
       providerOptions: ProviderTransform.providerOptions(
         input.model,
         ProviderTransform.fitThinking(input.model.api.npm, params.options, allowance?.thinkingTokens),
+        maxOutputTokens,
       ),
       activeTools,
       tools,
