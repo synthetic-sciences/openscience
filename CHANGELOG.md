@@ -1345,6 +1345,8 @@ public 50 the old detector named an example's `samples.csv` and the input
 - Add an opt-in Parallel Search MCP preset, saved disabled with authentication off, without replacing existing connections.
 - Projects can opt into relevant, source-linked excerpts from completed conversations when a new task starts.
 
+- One-step agents can finish on Ace Claude routes. Short output limits also work on classic Claude models that support disabling thinking.
+
 ## v2.0.115 – v2.0.119 — 2026-09-17
 
 ### Changed

@@ -1350,3 +1350,37 @@ pass for the tested route/model. Wider provider combinations remain limited
 to the saved route matrix. Production deployment and release remain
 prohibited. All seven roadmap items stay Partial until separately authorized
 shipped-version checks pass. A staging success does not remove that gate.
+
+## Released client and production receipts, December 2, 2026
+
+The stock macOS ARM64 executable from v2.0.154 ran in an empty Git project with a separate signed-in device profile. All prompts were synthetic. Ace and ChatGPT were explicitly connected using their normal sign-in flows. The service supplied timestamps and receipt IDs, but no deployment revision. The [sanitized matrix](data/usage-route-acceptance-2026-12-02.json) includes failed attempts, unknown fields, auxiliary requests and the first and last wallet snapshots.
+
+| Case                                    | Observation                                                                                                                                                                                                                                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ace, Claude Haiku 4.5                   | The two-step configuration finished. The response reported 1,122 tokens and $0.001334. Reconciliation initially failed, then returned two settled calls totaling $0.001944 including the auxiliary call.                                                                                                                              |
+| ChatGPT subscription, GPT-6.2 Sol       | The task and auxiliary response both recorded provider request identifiers and token counts. No managed call was present. Subscription dollar cost remained unknown.                                                                                                                                                                  |
+| ChatGPT parent with an Ace Haiku worker | The saved task tree includes three subscription calls and two managed calls. Both managed calls moved from pending to settled. Their combined wallet charge was $0.017749.                                                                                                                                                            |
+| Ace provider errors                     | The released Haiku request with a one-step limit ended in an assistant prefill rejected by the gateway. A 96-token output cap independently failed thinking validation. A DeepSeek route returned “User not found”; its rejected call later showed no charge. An unlinked error remains unknown even when the auxiliary call settles. |
+| Changes in this PR                      | The same one-step Haiku route completed through Ace. The 96-token case also completed using the catalog's optional thinking mode. Each recorded a provider request and settled wallet receipt.                                                                                                                                        |
+| Independent commercial BYOK             | An intentionally invalid test key sent the released client through the direct OpenRouter route. OpenRouter returned HTTP 401, the local audit recorded a failed BYOK attempt, and Ace recorded zero managed calls. A successful vendor-owned key and corresponding provider billing record remain unverified.                         |
+
+To repeat, select a model explicitly with `openscience run --format json --agent <agent> --model <provider/model>` and a short fixed prompt. Give the one-step and two-step agents identical instructions and permissions. Set `OPENSCIENCE_EXPERIMENTAL_OUTPUT_TOKEN_MAX` only for the cap cases. For the mixed task, select the subscription model, an explicit managed worker model and a bounded delegation allowance. Use `openscience debug audit <session>` for the whole tree and POST to the local server's `/session/<id>/receipts` for settlement. Repeat the lookup on the same identifiers after pending or unavailable results. Sum only posted charges and retain missing evidence.
+
+The device's consented queue drained and the production health report counted ten responses with ten usage projections at one snapshot. The report showed no token, amount or duplicate-charge mismatches. It exposes aggregate device counts. A match between an individual local event and a remote row requires a per-event delivery receipt or equivalent evidence.
+
+A live subscription cancellation produced a locally cancelled HTTP attempt and a separate completed auxiliary call. For privacy verification, only this test device opted out. The queued count fell from three to zero. A fresh subscription call retained local token evidence while delivered events remained at 116. A second isolated call bracketed by successful server-health reads left the remote receipt, projection, attempt and managed counters unchanged. These are observations across the measured interval. No private session identifiers are published.
+
+A second mixed-route task ran after sharing was re-enabled on the isolated device. Its four ChatGPT responses and two Ace responses each matched exactly one local `model.response` on the HTTP call ID. All six matched the stored provider request ID and token count. The service acknowledged all six events. The first snapshot had two acknowledgements and four pending events. After the queue drained, the client reported 137 delivered and zero queued.
+
+To repeat the delivery comparison, bind an HTTP call ID from the local audit to the following read-only query in the same profile's research database. Compare the returned provider ID and token total locally with the audit. Count an acknowledgement only when both the event and its delivery batch record it. Keep identifiers out of the published report.
+
+```sql
+SELECT e.state AS event_state, d.state AS delivery_state,
+       json_extract(e.data, '$.payload.provider_request_id') AS provider_request,
+       json_extract(e.data, '$.payload.usage.total_tokens') AS reported_tokens
+FROM trace_event AS e
+LEFT JOIN trace_delivery_event AS m ON m.event_id = e.id
+LEFT JOIN trace_delivery AS d ON d.id = m.delivery_id
+WHERE json_extract(e.data, '$.event_type') = 'model.response'
+  AND json_extract(e.data, '$.payload.http_call_id') = ?;
+```
