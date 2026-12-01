@@ -16,6 +16,7 @@ import { fileSourceName, parseFilesystemSnapshot, type FilesystemGrant } from "@
 import { createProjectRequest, type ProjectRequest } from "@/utils/openscience-fetch"
 import { NativeDirectoryPickerUnavailable } from "@/utils/native-picker"
 import { resolveProjectRoute } from "@/utils/project-route"
+import { ZoteroSources } from "./ZoteroSources"
 import { PanelBody, PanelHeader, PanelScroll, Section } from "./_shared"
 import "./workspaces.css"
 
@@ -364,6 +365,7 @@ const Workspaces: Component = () => {
                     </For>
                   </select>
                 </label>
+                <ZoteroSources request={request} projectID={project.id} />
                 <WorkspaceMemory request={request} projectID={project.id} enabled={project.automaticMemory === true} />
                 <Section
                   title="Folders"

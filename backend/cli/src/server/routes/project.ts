@@ -10,6 +10,7 @@ import { errors } from "../error"
 import { lazy } from "@synsci/util/lazy"
 import { ProjectTrust } from "../../project/trust"
 import { ExecutionAuthority } from "../../project/execution"
+import { ZoteroRoutes } from "./zotero"
 import { Papers } from "../../research/papers"
 import { ProjectAccess } from "../../project/access"
 
@@ -52,6 +53,7 @@ export const ProjectListRoutes = lazy(() =>
 
 export const ProjectRoutes = lazy(() =>
   new Hono()
+    .route("/current/zotero", ZoteroRoutes())
     .get(
       "/current",
       describeRoute({

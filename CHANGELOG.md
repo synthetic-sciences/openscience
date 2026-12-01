@@ -12,6 +12,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+- Import individual Zotero CSL JSON records from a project file, refresh their revisions, and reopen the abstract attached to a citation.
 - Reopen a literature citation at its archived passage, track editions across research tasks, and save notes to the project paper.
 
 - Histograms and numerical summaries now follow the filtered rows in the data preview.

@@ -252,6 +252,16 @@ import type {
   ProjectUpdateErrors,
   ProjectUpdateResponses,
   ProjectWorkingRootsResponses,
+  ProjectZoteroListErrors,
+  ProjectZoteroListResponses,
+  ProjectZoteroPreviewErrors,
+  ProjectZoteroPreviewResponses,
+  ProjectZoteroRefreshErrors,
+  ProjectZoteroRefreshResponses,
+  ProjectZoteroRemoveErrors,
+  ProjectZoteroRemoveResponses,
+  ProjectZoteroSelectErrors,
+  ProjectZoteroSelectResponses,
   ProvenanceExecutionsResponses,
   ProvenanceExportResponses,
   ProvenanceListResponses,
@@ -2887,6 +2897,165 @@ export class Auth extends HeyApiClient {
   }
 }
 
+export class Zotero extends HeyApiClient {
+  /**
+   * List selected Zotero records in this worktree
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ProjectZoteroListResponses, ProjectZoteroListErrors, ThrowOnError>({
+      url: "/project/current/zotero",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Save one record from the reviewed export revision
+   */
+  public select<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      path: string
+      key: string
+      revision: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "path" },
+            { in: "body", key: "key" },
+            { in: "body", key: "revision" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectZoteroSelectResponses, ProjectZoteroSelectErrors, ThrowOnError>(
+      {
+        url: "/project/current/zotero",
+        ...options,
+        ...params,
+        headers: {
+          "Content-Type": "application/json",
+          ...options?.headers,
+          ...params.headers,
+        },
+      },
+    )
+  }
+
+  /**
+   * Preview bibliographic metadata in one project CSL JSON export
+   */
+  public preview<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      path: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "path" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProjectZoteroPreviewResponses,
+      ProjectZoteroPreviewErrors,
+      ThrowOnError
+    >({
+      url: "/project/current/zotero/preview",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Reread a selected record from the same project export
+   */
+  public refresh<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProjectZoteroRefreshResponses,
+      ProjectZoteroRefreshErrors,
+      ThrowOnError
+    >({
+      url: "/project/current/zotero/{selection}/refresh",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Disconnect an imported record while retaining cited editions
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      ProjectZoteroRemoveResponses,
+      ProjectZoteroRemoveErrors,
+      ThrowOnError
+    >({
+      url: "/project/current/zotero/{selection}",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Filesystem extends HeyApiClient {
   /**
    * Inspect project folders before or during a conversation
@@ -3348,6 +3517,11 @@ export class Project2 extends HeyApiClient {
         ...params.headers,
       },
     })
+  }
+
+  private _zotero?: Zotero
+  get zotero(): Zotero {
+    return (this._zotero ??= new Zotero({ client: this.client }))
   }
 
   private _filesystem?: Filesystem

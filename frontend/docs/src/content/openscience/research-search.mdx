@@ -84,3 +84,12 @@ Open **Browser references** from the conversation sidebar or the command palette
 Choose **Open article in browser** to read the source yourself. If a publisher prompts for sign-in, select **Pause for sign-in**, finish in the publisher's tab, and choose **Resume reading** in OpenScience. A paused review stays paused when you reopen the conversation.
 
 Paste a short passage, review the plain text, then choose **Save excerpt**. The conversation stores the source, capture time and text you selected. **Revisit source** reopens the canonical article. **Discard review** clears the current source, **Remove excerpt** erases a saved record, and deleting the conversation removes its reference records. Unsubmitted text stays in the open panel. Site credentials, page contents and browser history stay with your browser.
+
+
+## Use a Zotero export in a project
+
+In Zotero, export the records you want to share as **CSL JSON**. Put the file inside the selected OpenScience project’s folder. In **Customize → Workspaces → Zotero references**, enter the project-relative filename, choose **Preview export**, select one reference and save it. Repeat for additional records. OpenScience reads that file only when you preview, save or refresh it. It never needs a Zotero login or a browser profile.
+
+The saved record carries the export SHA-256, the selected record’s SHA-256, its authors, title and DOI when available. **Open archived abstract** displays the exact saved passage. The model can retrieve these selected records with the literature tool. An exported abstract is local evidence for what the abstract says. Reading a full paper requires a separate source.
+
+**Refresh record** checks the selected record ID in the same file and records its current edition. A missing file or record is marked unavailable. **Disconnect** removes the record from the project’s selected references. Prior citation links still open their archived passages.
