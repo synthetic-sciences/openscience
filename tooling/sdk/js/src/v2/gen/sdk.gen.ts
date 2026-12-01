@@ -249,6 +249,11 @@ import type {
   ProjectFilesystemRevokeResponses,
   ProjectFilesystemWorkingRootErrors,
   ProjectFilesystemWorkingRootResponses,
+  ProjectGithubFilesAddResponses,
+  ProjectGithubFilesContentResponses,
+  ProjectGithubFilesListResponses,
+  ProjectGithubFilesRefreshResponses,
+  ProjectGithubFilesRemoveResponses,
   ProjectListResponses,
   ProjectTrustGetErrors,
   ProjectTrustGetResponses,
@@ -3112,6 +3117,150 @@ export class Zotero extends HeyApiClient {
   }
 }
 
+export class GithubFiles extends HeyApiClient {
+  /**
+   * List selected GitHub project files
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ProjectGithubFilesListResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Select one GitHub source file and its access mode
+   */
+  public add<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      repository: string
+      ref: string
+      path: string
+      access: "public" | "installation"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "repository" },
+            { in: "body", key: "ref" },
+            { in: "body", key: "path" },
+            { in: "body", key: "access" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectGithubFilesAddResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Refresh a selected GitHub file and Git blob revision
+   */
+  public refresh<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectGithubFilesRefreshResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files/{selection}/refresh",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Revoke this project's GitHub source selection
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<ProjectGithubFilesRemoveResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files/{selection}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read a verified GitHub file at a saved project revision
+   */
+  public content<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+      commit: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "commit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProjectGithubFilesContentResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files/{selection}/content",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Drive extends HeyApiClient {
   /**
    * List files selected for this project
@@ -3716,6 +3865,11 @@ export class Project2 extends HeyApiClient {
   private _zotero?: Zotero
   get zotero(): Zotero {
     return (this._zotero ??= new Zotero({ client: this.client }))
+  }
+
+  private _githubFiles?: GithubFiles
+  get githubFiles(): GithubFiles {
+    return (this._githubFiles ??= new GithubFiles({ client: this.client }))
   }
 
   private _drive?: Drive

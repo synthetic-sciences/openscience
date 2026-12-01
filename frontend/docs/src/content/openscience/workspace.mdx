@@ -128,6 +128,12 @@ part of device usage, and inherited fork history is not counted twice.
 
 See [Usage reports and CSV exports](/openscience/usage) for reconciliation and report scope.
 
+## Connect a GitHub source file
+
+In **Customize → Workspaces → GitHub code files**, choose **Add a GitHub file** and enter the repository as `owner/repository`, the branch or commit, and the exact path of one UTF-8 file up to 1 MiB. Select **Public access** to read without credentials. For a private repository, select your configured GitHub App installation. It must have **Contents** read access to that repository.
+
+**Connect GitHub file** records the repository ID, path, commit, Git blob, visibility, and access mode. **Refresh file** checks the tracked branch and records its current revision. Research tasks can list these project files with `github_source`, read a specific observed revision and cite its project link. Opening the link rechecks current upstream access and verifies the blob hash. **Disconnect file** revokes the project selection and its citation links.
+
 ## Connect a shared Google Drive file
 
 In **Customize → Credentials**, add a Google Drive OAuth credential. Use an access token for a temporary connection, or authorized-user OAuth JSON with `client_id`, `client_secret` and `refresh_token` for a renewable connection. Enable the Drive API for that Google client and grant read access to the selected files. A token with `drive.file` can read files previously authorized for that app. The credential stays in the device’s encrypted service store.

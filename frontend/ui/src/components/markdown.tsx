@@ -1,4 +1,5 @@
 import { paperCitationID } from "@synsci/util/paper-citation"
+import { githubFileCitation } from "@synsci/util/github-source"
 import { driveCitation } from "@synsci/util/drive-source"
 import { useMarked } from "../context/marked"
 import { useI18n } from "../context/i18n"
@@ -42,7 +43,7 @@ if (typeof window !== "undefined" && DOMPurify.isSupported) {
   DOMPurify.addHook("afterSanitizeAttributes", (node: Element) => {
     if (!(node instanceof HTMLAnchorElement)) return
     const href = node.getAttribute("href") ?? ""
-    if (paperCitationID(href) || driveCitation(href)) {
+    if (paperCitationID(href) || driveCitation(href) || githubFileCitation(href)) {
       node.removeAttribute("target")
       node.classList.remove("external-link")
       return
