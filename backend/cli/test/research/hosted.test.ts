@@ -216,6 +216,7 @@ test("a timezone schedule survives restarts, deduplicates a repeated clock hour 
       .occurrences.slice(0, 2)
       .map((o) => o.changed),
   ).toEqual([false, null])
+  Ledger.saveSchedule(project, "fixture", id, 3, { ...config, enabled: false }, "disabled")
 })
 
 test("one explicitly allowed provider call sees only the approved input and returns an attempt receipt", async () => {
