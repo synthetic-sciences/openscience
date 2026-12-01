@@ -157,6 +157,7 @@ export namespace ResearchLedger {
       CREATE TABLE IF NOT EXISTS research_tasks(id TEXT PRIMARY KEY, project TEXT NOT NULL, directory TEXT NOT NULL, binding TEXT NOT NULL, request TEXT NOT NULL, plan TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, deadline INTEGER NOT NULL, worker TEXT, result TEXT, reason TEXT, UNIQUE(project,request));
       CREATE INDEX IF NOT EXISTS research_ready ON research_tasks(state,created);
       CREATE TABLE IF NOT EXISTS research_attempts(task TEXT NOT NULL REFERENCES research_tasks(id), attempt INTEGER NOT NULL, reserved INTEGER NOT NULL, receipt TEXT, PRIMARY KEY(task,attempt));
+      CREATE TABLE IF NOT EXISTS research_claims(task TEXT NOT NULL,attempt INTEGER NOT NULL,worker TEXT NOT NULL,PRIMARY KEY(task,attempt),FOREIGN KEY(task,attempt) REFERENCES research_attempts(task,attempt));
       CREATE TABLE IF NOT EXISTS research_schedules(id TEXT PRIMARY KEY,project TEXT NOT NULL,directory TEXT NOT NULL,binding TEXT NOT NULL,revision INTEGER NOT NULL,config TEXT NOT NULL,cursor INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS research_occurrences(schedule TEXT NOT NULL REFERENCES research_schedules(id), local_time TEXT NOT NULL, revision INTEGER NOT NULL,task TEXT REFERENCES research_tasks(id), reason TEXT, digest TEXT, changed INTEGER,PRIMARY KEY(schedule,local_time));`)
       return fn(db)
@@ -489,6 +490,7 @@ export namespace ResearchLedger {
             now,
             row.id,
           )
+          db.query("INSERT INTO research_claims VALUES (?,?,?)").run(row.id, row.attempt, worker)
           return {
             id: row.id,
             project: row.project,
@@ -523,8 +525,37 @@ export namespace ResearchLedger {
       db
         .transaction(() => {
           const row = lookup(db, work.project, work.id)
-          if (!row || row.worker !== work.worker || row.state !== "running") return false
-          finish(db, row, status, receipt, result, reason)
+          if (!row || row.worker !== work.worker || row.state !== "running") {
+            // A cancelled request can still return provider evidence. It may update its own attempt's receipt but cannot publish a result or take ownership again.
+            if (status === "succeeded" && receipt.funding !== "local" && receipt.evidence !== "measured-zero") {
+              const old = db
+                .query<{ receipt: string; reserved: number }, [string, number, string]>(
+                  "SELECT a.receipt,a.reserved FROM research_attempts a JOIN research_claims c ON c.task=a.task AND c.attempt=a.attempt WHERE a.task=? AND a.attempt=? AND c.worker=? AND a.receipt IS NOT NULL",
+                )
+                .get(work.id, work.attempt, work.worker)
+              if (old) {
+                const original = Receipt.parse(JSON.parse(old.receipt))
+                if (original.evidence === "unknown" && ["cancelled", "interrupted"].includes(original.status)) {
+                  const amount = Math.max(old.reserved, receipt.heldMicrousd)
+                  db.query("UPDATE research_attempts SET reserved=?,receipt=? WHERE task=? AND attempt=?").run(
+                    amount,
+                    JSON.stringify({
+                      ...receipt,
+                      status: original.status,
+                      attempt: original.attempt,
+                      heldMicrousd: amount,
+                    }),
+                    work.id,
+                    work.attempt,
+                  )
+                }
+              }
+            }
+            return false
+          }
+          if (Date.now() >= row.deadline)
+            finish(db, row, "interrupted", receipt, null, "The task exceeded its execution deadline.")
+          else finish(db, row, status, receipt, result, reason)
           return true
         })
         .immediate(),

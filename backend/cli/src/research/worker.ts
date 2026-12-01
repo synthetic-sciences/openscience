@@ -179,7 +179,6 @@ export namespace ResearchWorker {
         outputTokens: usage.outputTokens ?? null,
         callID: call?.id,
       }
-      abort.signal.throwIfAborted()
       Ledger.settle(work, "succeeded", receipt, result, null)
     } catch (error) {
       if (!abort.signal.aborted) abort.abort()

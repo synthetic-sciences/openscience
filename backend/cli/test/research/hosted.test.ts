@@ -30,6 +30,7 @@ async function fixture(project: string) {
 
 test("two project clients can submit once, disconnect, reattach and see exact local results and receipts", async () => {
   await using dir = await tmpdir({ git: true })
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch })
   const previous = process.env.OPENSCIENCE_RESEARCH_WORKER
   process.env.OPENSCIENCE_RESEARCH_WORKER = "1"
   try {
@@ -39,7 +40,7 @@ test("two project clients can submit once, disconnect, reattach and see exact lo
         const project = Instance.project.id,
           plan = await fixture(project)
         const request = (method: string, route: string, body?: unknown) =>
-          Server.App().request("http://localhost/research/" + route + "?directory=" + encodeURIComponent(dir.path), {
+          fetch(server.url.origin + "/research/" + route + "?directory=" + encodeURIComponent(dir.path), {
             method,
             headers: { "Content-Type": "application/json" },
             body: body ? JSON.stringify(body) : undefined,
@@ -51,8 +52,20 @@ test("two project clients can submit once, disconnect, reattach and see exact lo
         expect((await request("POST", "tasks", { ...plan, instruction: "Changed" })).status).toBe(409)
         expect(Ledger.get("unrelated-project", task.id)).toBeUndefined()
         await ResearchWorker.tick()
-        const read = await request("GET", "tasks/" + task.id)
-        const end = Ledger.Task.parse(await read.json())
+        // A fresh client process has no server-side object or prior connection to reuse.
+        const target = server.url.origin + "/research/tasks/" + task.id + "?directory=" + encodeURIComponent(dir.path)
+        const reader = Bun.spawn(
+          [
+            process.execPath,
+            "--eval",
+            "const r=await fetch(process.argv[1]);if(!r.ok)process.exit(2);console.log(await r.text())",
+            target,
+          ],
+          { stdout: "pipe", stderr: "pipe" },
+        )
+        const [readCode, readBody] = await Promise.all([reader.exited, new Response(reader.stdout).text()])
+        expect(readCode).toBe(0)
+        const end = Ledger.Task.parse(JSON.parse(readBody))
         expect(end.state).toBe("succeeded")
         expect(JSON.parse(end.result!)).toEqual({ count: 3, minimum: 2, maximum: 6, mean: 4 })
         expect(end.receipts).toEqual([
@@ -75,6 +88,7 @@ test("two project clients can submit once, disconnect, reattach and see exact lo
       },
     })
   } finally {
+    server.stop(true)
     if (previous === undefined) delete process.env.OPENSCIENCE_RESEARCH_WORKER
     else process.env.OPENSCIENCE_RESEARCH_WORKER = previous
   }
@@ -135,6 +149,26 @@ test("concurrent reservations, an expired worker and a stale client cannot doubl
   expect(() => Ledger.control(project, first.id, "cancel", 1)).toThrow("attempt changed")
   expect(Ledger.control(project, first.id, "cancel", 2)?.state).toBe("cancelled")
   expect(Ledger.budget(project).committedMicrousd).toBe(400)
+  const evidence = {
+    ...Ledger.gap(plan, true),
+    evidence: "provider-reported" as const,
+    observedMicrousd: 630,
+    heldMicrousd: 630,
+    inputTokens: 10,
+    outputTokens: 2,
+  }
+  expect(Ledger.settle({ ...first, worker: "different" }, "succeeded", evidence, "wrong", null)).toBe(false)
+  expect(Ledger.budget(project).committedMicrousd).toBe(400)
+  expect(Ledger.settle(first, "succeeded", evidence, "late result", null)).toBe(false)
+  const final = Ledger.get(project, first.id)!
+  expect(final.state).toBe("cancelled")
+  expect(final.result).toBeNull()
+  expect(final.receipts[0]).toMatchObject({
+    status: "interrupted",
+    observedMicrousd: 630,
+    evidence: "provider-reported",
+  })
+  expect(Ledger.budget(project).committedMicrousd).toBe(630)
 })
 
 test("a timezone schedule survives restarts, deduplicates a repeated clock hour and records result changes", async () => {
@@ -147,7 +181,7 @@ test("a timezone schedule survives restarts, deduplicates a repeated clock hour 
   Ledger.saveSchedule(project, "fixture", id, 0, config, "local/measurements-v1", start)
   const execute = (at: string, result: string) => {
     Ledger.due(time(at))
-    const claim = Ledger.claim(time(at))!
+    const claim = Ledger.claim()!
     expect(claim.project).toBe(project)
     Ledger.settle(claim, "succeeded", Ledger.gap(plan, false), result, null)
   }
