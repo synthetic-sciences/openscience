@@ -7873,7 +7873,7 @@ export class File_ extends HeyApiClient {
   }
 
   /**
-   * Export a Markdown research report
+   * Export a research report or build a TeX paper
    *
    * Create a timestamped HTML, PDF, DOCX, LaTeX, or PowerPoint publication artifact locally.
    */

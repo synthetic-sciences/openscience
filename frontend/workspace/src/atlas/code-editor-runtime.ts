@@ -1,6 +1,6 @@
 import { basicSetup } from "codemirror"
 import { EditorState, Compartment } from "@codemirror/state"
-import { EditorView, keymap } from "@codemirror/view"
+import { Decoration, EditorView, keymap } from "@codemirror/view"
 import { python } from "@codemirror/lang-python"
 import { javascript } from "@codemirror/lang-javascript"
 import { json } from "@codemirror/lang-json"
@@ -34,6 +34,7 @@ const theme = EditorView.theme({
     backgroundColor: "color-mix(in srgb, var(--color-accent) 20%, transparent) !important",
   },
   ".cm-cursor": { borderLeftColor: "var(--color-text)" },
+  ".cm-diagnostic-line": { backgroundColor: "var(--color-bg-subtle)", boxShadow: "inset 3px 0 var(--color-accent)" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--color-bg-subtle)", borderColor: "var(--color-border)" },
   "&.cm-focused": { outline: "none" },
 })
@@ -50,6 +51,9 @@ export function mountCodeEditor(input: {
 }) {
   const editable = new Compartment()
   const wrapping = new Compartment()
+  const accessibility = new Compartment()
+  const highlight = new Compartment()
+  const attributes = (label: string) => EditorView.contentAttributes.of({ "aria-label": label, tabindex: "0" })
   const lang = language(input.language)
   const view = new EditorView({
     parent: input.parent,
@@ -58,7 +62,8 @@ export function mountCodeEditor(input: {
       extensions: [
         basicSetup,
         theme,
-        EditorView.contentAttributes.of({ "aria-label": input.label }),
+        accessibility.of(attributes(input.label)),
+        highlight.of([]),
         ...(lang ? [lang] : []),
         editable.of(EditorView.editable.of(!input.readOnly)),
         wrapping.of(input.wrap ? EditorView.lineWrapping : []),
@@ -83,6 +88,29 @@ export function mountCodeEditor(input: {
     setValue(value: string) {
       if (value === view.state.doc.toString()) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
+    },
+    revealLine(number?: number) {
+      if (!number) {
+        view.dispatch({ effects: highlight.reconfigure([]) })
+        return
+      }
+      const line = view.state.doc.line(Math.min(Math.max(1, number), view.state.doc.lines))
+      view.dispatch({
+        selection: { anchor: line.from },
+        effects: [
+          EditorView.scrollIntoView(line.from, { y: "center" }),
+          highlight.reconfigure(
+            EditorView.decorations.compute(["doc"], (state) => {
+              const current = state.doc.line(Math.min(number, state.doc.lines))
+              return Decoration.set([Decoration.line({ class: "cm-diagnostic-line" }).range(current.from)])
+            }),
+          ),
+        ],
+      })
+      view.focus()
+    },
+    setLabel(label: string) {
+      view.dispatch({ effects: accessibility.reconfigure(attributes(label)) })
     },
     setReadOnly(value: boolean) {
       view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(!value)) })

@@ -17125,6 +17125,10 @@ export type FilePublicationCapabilitiesResponses = {
    */
   200: {
     pandoc: boolean
+    native_tex?: {
+      available: boolean
+      message?: string
+    }
     pdf_engine?: string
     formats: {
       [key: string]: boolean
@@ -17155,7 +17159,17 @@ export type FilePublicationErrors = {
    * The session cannot read the manuscript or write the export
    */
   403: unknown
+  /**
+   * Native TeX compilation failed
+   */
+  422: {
+    message: string
+    path?: string
+    line?: number
+  }
 }
+
+export type FilePublicationError = FilePublicationErrors[keyof FilePublicationErrors]
 
 export type FilePublicationResponses = {
   /**
