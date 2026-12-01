@@ -13,6 +13,8 @@ Use the released OpenScience CLI in an empty project, pin one model and route, a
 
 The released v2.0.154 client used Claude Haiku 4.5 through Ace. Each reviewed task had at most two model conversations. The verifier made no provider calls. A process timeout terminated its client after 120 seconds and counted the attempt. Two HTTP attempts were recorded for each timed-out task. The direct wallet lookup subsequently linked one settled call per timed-out task and still lacked a receipt for the other. The published total for those tasks is unknown. A subtotal of known settled charges appears separately in the CSV.
 
+The $0.25 per-task figure was the experiment allowance. The released lead client enforced the output limit, and the test runner enforced its time limit and conversation count. Dollar totals were checked against receipts afterward. The allowance was not a server-enforced spending cap.
+
 The extra reading did not improve exact-format completion on this packet. Its four completed tasks all returned additional text. Treat it as a small test of one configuration, with no basis for a general model or skill promotion.
 
 Reproduce the paired report from the repository root:
