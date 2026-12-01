@@ -282,7 +282,6 @@ export const SessionRoutes = lazy(() =>
         return c.json(session)
       },
     )
-    .route("/:sessionID/review", SessionReviewRoutes())
     .post(
       "/:sessionID/receipts",
       describeRoute({
@@ -793,6 +792,7 @@ export const SessionRoutes = lazy(() =>
         return c.json(true)
       },
     )
+    .route("/:sessionID/review", SessionReviewRoutes())
     .get(
       "/:sessionID/message",
       describeRoute({
