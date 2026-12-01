@@ -11230,6 +11230,51 @@ export type ProjectCurrentResponses = {
 
 export type ProjectCurrentResponse = ProjectCurrentResponses[keyof ProjectCurrentResponses]
 
+export type ProjectCitationData = {
+  body?: never
+  path: {
+    citationID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/papers/citations/{citationID}"
+}
+
+export type ProjectCitationErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type ProjectCitationError = ProjectCitationErrors[keyof ProjectCitationErrors]
+
+export type ProjectCitationResponses = {
+  /**
+   * Archived citation
+   */
+  200: {
+    paper: {
+      id: string
+      title: string
+      sources: Array<string>
+      notes: Array<string>
+      identifiers: Array<string>
+    }
+    scope: "pdf" | "webpage" | "abstract"
+    reference: string
+    digest: string
+    pdfSha256: string | null
+    page: number | null
+    excerpt: string
+    status: "observed" | "changed" | "unavailable" | "unknown"
+    observedAt: number | null
+  }
+}
+
+export type ProjectCitationResponse = ProjectCitationResponses[keyof ProjectCitationResponses]
+
 export type ProjectFilesystemListData = {
   body?: never
   path?: never

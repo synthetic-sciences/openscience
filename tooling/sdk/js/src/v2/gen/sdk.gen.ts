@@ -232,6 +232,8 @@ import type {
   ProjectAccessGetResponses,
   ProjectAccessUpdateErrors,
   ProjectAccessUpdateResponses,
+  ProjectCitationErrors,
+  ProjectCitationResponses,
   ProjectCurrentResponses,
   ProjectExecutionErrors,
   ProjectExecutionResponses,
@@ -3192,6 +3194,34 @@ export class Project2 extends HeyApiClient {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
     return (options?.client ?? this.client).get<ProjectCurrentResponses, unknown, ThrowOnError>({
       url: "/project/current",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Open the saved excerpt and source edition for a project citation
+   */
+  public citation<ThrowOnError extends boolean = false>(
+    parameters: {
+      citationID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "citationID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProjectCitationResponses, ProjectCitationErrors, ThrowOnError>({
+      url: "/project/current/papers/citations/{citationID}",
       ...options,
       ...params,
     })
