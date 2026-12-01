@@ -29875,6 +29875,166 @@
         ]
       }
     },
+    "/session/{sessionID}/github": {
+      "get": {
+        "operationId": "session.github.history",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "List verified task commits and accepted pushes awaiting verification",
+        "responses": {
+          "200": {
+            "description": "List verified task commits and accepted pushes awaiting verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubPushHistory"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state; refresh and retry"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.github.history({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/github/review": {
+      "post": {
+        "operationId": "session.github.review",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Review the checked-out revision and destination as the configured GitHub App",
+        "responses": {
+          "200": {
+            "description": "Review the checked-out revision and destination as the configured GitHub App",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubPushReview"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state; refresh and retry"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.github.review({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/github/publish": {
+      "post": {
+        "operationId": "session.github.publish",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Publish the explicitly approved revision and verify the destination",
+        "responses": {
+          "200": {
+            "description": "Publish the explicitly approved revision and verify the destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubPushReceipt"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with the current state; refresh and retry"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "commit": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{40}$"
+                  }
+                },
+                "required": [
+                  "id",
+                  "commit"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.github.publish({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/session/{sessionID}/subagents/budget": {
       "get": {
         "operationId": "session.subagentBudget",
@@ -70287,6 +70447,269 @@
           "name",
           "uri",
           "client"
+        ]
+      },
+      "GitHubPushReceipt": {
+        "type": "object",
+        "properties": {
+          "projectID": {
+            "type": "string"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "directory": {
+            "type": "string"
+          },
+          "grantID": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "repositoryID": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "branch": {
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{40}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "author": {
+            "type": "string"
+          },
+          "bot": {
+            "type": "string"
+          },
+          "appID": {
+            "type": "string"
+          },
+          "installationID": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "published": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "projectID",
+          "sessionID",
+          "directory",
+          "grantID",
+          "repository",
+          "repositoryID",
+          "branch",
+          "before",
+          "commit",
+          "author",
+          "bot",
+          "appID",
+          "installationID",
+          "id",
+          "published",
+          "url"
+        ]
+      },
+      "GitHubPushHistory": {
+        "type": "object",
+        "properties": {
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubPushReceipt"
+            }
+          },
+          "awaiting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projectID": {
+                  "type": "string"
+                },
+                "sessionID": {
+                  "type": "string"
+                },
+                "directory": {
+                  "type": "string"
+                },
+                "grantID": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string"
+                },
+                "repositoryID": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "before": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{40}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
+                },
+                "author": {
+                  "type": "string"
+                },
+                "bot": {
+                  "type": "string"
+                },
+                "appID": {
+                  "type": "string"
+                },
+                "installationID": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "accepted": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "projectID",
+                "sessionID",
+                "directory",
+                "grantID",
+                "repository",
+                "repositoryID",
+                "branch",
+                "before",
+                "commit",
+                "author",
+                "bot",
+                "appID",
+                "installationID",
+                "id",
+                "accepted"
+              ]
+            }
+          }
+        },
+        "required": [
+          "receipts",
+          "awaiting"
+        ]
+      },
+      "GitHubPushReview": {
+        "type": "object",
+        "properties": {
+          "projectID": {
+            "type": "string"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "directory": {
+            "type": "string"
+          },
+          "grantID": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "repositoryID": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "branch": {
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{40}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "author": {
+            "type": "string"
+          },
+          "bot": {
+            "type": "string"
+          },
+          "appID": {
+            "type": "string"
+          },
+          "installationID": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "expires": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "projectID",
+          "sessionID",
+          "directory",
+          "grantID",
+          "repository",
+          "repositoryID",
+          "branch",
+          "before",
+          "commit",
+          "author",
+          "bot",
+          "appID",
+          "installationID",
+          "id",
+          "expires"
         ]
       },
       "ForeignProjectImportResult": {

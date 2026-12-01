@@ -38,6 +38,7 @@ import { useCommand, type CommandOption } from "@/context/command"
 import { useLanguage } from "@/context/language"
 import { useSettings } from "@/context/settings"
 import { confirmDialog } from "@/atlas/dialogs"
+import { DialogGitHubPublication } from "@/components/dialog-github-publication"
 import { DialogSettings } from "@/components/dialog-settings"
 import { DialogImportSession, type ImportResult } from "@/components/dialog-import-session"
 import { describeCounts, takeImportFlag } from "@/components/project-import"
@@ -1984,6 +1985,8 @@ function SessionRow(props: {
   onRename: (title: string) => void
   onPin: (pinned: boolean) => void
 }): JSX.Element {
+  const sdk = useSDK()
+  const dialog = useDialog()
   const [hover, setHover] = createSignal(false)
   const [menu, setMenu] = createSignal(false)
   const [editing, setEditing] = createSignal(false)
@@ -2106,6 +2109,19 @@ function SessionRow(props: {
                   <IconPinFilled size={12} strokeWidth={1.5} />
                 </Show>
                 <DropdownMenu.ItemLabel>{props.session.time?.pinned ? "Unpin" : "Pin"}</DropdownMenu.ItemLabel>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() =>
+                  dialog.show(() => (
+                    <DialogGitHubPublication
+                      sessionID={props.session.id}
+                      title={props.session.title || "Session"}
+                      sdk={sdk}
+                    />
+                  ))
+                }
+              >
+                <DropdownMenu.ItemLabel>Publish task commit…</DropdownMenu.ItemLabel>
               </DropdownMenu.Item>
               <DropdownMenu.Item onSelect={startEdit}>
                 <DropdownMenu.ItemLabel>Rename</DropdownMenu.ItemLabel>
