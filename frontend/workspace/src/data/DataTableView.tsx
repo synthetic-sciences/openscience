@@ -1,7 +1,7 @@
 import { For, Show, createMemo, type JSX } from "solid-js"
 import { ViewerControls } from "@/atlas/file-chrome"
 import { createStore } from "solid-js/store"
-import { exportDelimited, numericColumn, parseTable, summarizeColumn, type DataTable, type TableFormat } from "./table"
+import { exportDelimited, numericColumn, parseTable, summarizeColumn, type TableFormat } from "./table"
 import "./DataTableView.css"
 
 const PAGE_SIZE = 100
@@ -197,7 +197,12 @@ export function DataTableView(props: { text: string; format: TableFormat; name: 
             </Show>
 
             <Show when={view.plot && numeric().length}>
-              <Histogram table={data()} index={plottedColumn()} onClose={() => setView("plot", false)} />
+              <Histogram
+                rows={filtered()}
+                column={data().columns[plottedColumn()]}
+                index={plottedColumn()}
+                onClose={() => setView("plot", false)}
+              />
             </Show>
 
             <div class="atlas-scroll data-table-scroll" tabindex={0} aria-label={`${props.name} table preview`}>
@@ -274,9 +279,14 @@ export function DataTableView(props: { text: string; format: TableFormat; name: 
   )
 }
 
-function Histogram(props: { table: DataTable; index: number; onClose: () => void }): JSX.Element {
-  const values = () => numericColumn(props.table, props.index)
-  const stats = () => summarizeColumn(props.table, props.index)
+function Histogram(props: {
+  rows: string[][]
+  column: string | undefined
+  index: number
+  onClose: () => void
+}): JSX.Element {
+  const values = () => numericColumn(props, props.index)
+  const stats = () => summarizeColumn(props, props.index)
   const bars = createMemo(() => {
     const items = values()
     if (!items.length) return []
@@ -297,7 +307,7 @@ function Histogram(props: { table: DataTable; index: number; onClose: () => void
   return (
     <section class="data-table-plot" data-slot="table-plot">
       <header>
-        <strong>{props.table.columns[props.index]} distribution</strong>
+        <strong>{props.column} distribution</strong>
         <div class="data-table-metrics" aria-label="Distribution summary">
           <span>N {stats().count.toLocaleString()}</span>
           <span>Min {number(stats().min)}</span>
@@ -308,7 +318,7 @@ function Histogram(props: { table: DataTable; index: number; onClose: () => void
           Close
         </button>
       </header>
-      <svg viewBox="0 0 720 150" role="img" aria-label={`${props.table.columns[props.index]} histogram`}>
+      <svg viewBox="0 0 720 150" role="img" aria-label={`${props.column} histogram`}>
         <line x1="24" y1="132" x2="710" y2="132" />
         <For each={bars()}>
           {(bar, index) => {

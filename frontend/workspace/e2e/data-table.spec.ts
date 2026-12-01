@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test, expect } from "./fixtures"
@@ -29,25 +29,37 @@ test("explores, filters, plots, sorts, and exports a scientific CSV", async ({ p
     await expect(table.getByText("treated, high", { exact: true })).toBeVisible()
 
     const filter = table.getByLabel("Filter rows")
-    await filter.fill("EGFR")
-    await expect(table.getByText("1 matches", { exact: true })).toBeVisible()
-    await expect(table.getByText("EGFR", { exact: true })).toBeVisible()
+    await filter.fill("treated")
+    await expect(table.getByText("2 matches", { exact: true })).toBeVisible()
     await expect(table.getByText("TP53", { exact: true })).toHaveCount(0)
+    await table.locator('[data-action="table-plot"]').click()
+    const stats = table.getByLabel("Distribution summary")
+    const bars = table.getByRole("img", { name: "count histogram" }).locator("rect title")
+    await expect(stats).toHaveText("N 2Min 4Mean 12Max 20")
+    await expect(bars).toHaveText(["1 rows", "0 rows", "0 rows", "0 rows", "0 rows", "1 rows"])
 
+    const download = page.waitForEvent("download")
+    await table.locator('[data-action="table-export"]').click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe("expression.filtered.csv")
+    expect(readFileSync((await file.path())!, "utf8")).toBe(
+      'gene,count,passed,condition\nEGFR,4,false,treated\nMYC,20,true,"treated, high"\n',
+    )
+
+    await filter.fill("control")
+    await expect(stats).toHaveText("N 1Min 12Mean 12Max 12")
+    await filter.fill("absent")
+    await expect(stats).toHaveText("N 0Min —Mean —Max —")
+    await expect(bars).toHaveCount(0)
     await filter.fill("")
+    await expect(stats).toHaveText("N 3Min 4Mean 12Max 20")
     await table.locator('[data-action="table-schema"]').click()
     const schema = table.getByRole("region", { name: "Column schema", exact: true })
     await expect(schema.getByText("1 missing", { exact: true })).toBeVisible()
     await expect(schema.getByText("number", { exact: true })).toBeVisible()
 
     await table.getByTitle("Sort by count").click()
-    await table.locator('[data-action="table-plot"]').click()
-    await expect(table.getByRole("img", { name: "count histogram" })).toBeVisible()
-    await expect(table.getByLabel("Distribution summary").getByText("Mean 12", { exact: true })).toBeVisible()
-
-    const download = page.waitForEvent("download")
-    await table.locator('[data-action="table-export"]').click()
-    expect((await download).suggestedFilename()).toBe("expression.filtered.csv")
+    await expect(table.locator("tbody tr").first()).toContainText("EGFR")
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
