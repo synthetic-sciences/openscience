@@ -510,7 +510,10 @@ export const ModelEffortPopover: Component<ModelEffortPopoverProps> = (props) =>
   )
 }
 
-export const ModelSettingsPopover: Component<{ trigger?: "label" | "icon" }> = (props) => {
+export const ModelSettingsPopover: Component<{
+  trigger?: "label" | "icon"
+  onReady?: (openCatalog: () => void) => void
+}> = (props) => {
   const local = useLocal()
   const sync = useSync()
   const globalSync = useGlobalSync()
@@ -813,6 +816,12 @@ export const ModelSettingsPopover: Component<{ trigger?: "label" | "icon" }> = (
     setView("models")
     focus("[data-model-catalog-search]", true)
   }
+
+  props.onReady?.(() => {
+    setOpen(true)
+    composerOverlays.open("model")
+    choose()
+  })
 
   const manage = () => {
     close()

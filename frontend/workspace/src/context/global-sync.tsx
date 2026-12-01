@@ -1594,6 +1594,7 @@ function createGlobalSync() {
       },
     },
     project: {
+      remember: rememberProject,
       loadSessions,
       resolve: resolveProject,
       resolveID: resolveProjectID,

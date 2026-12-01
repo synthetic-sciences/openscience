@@ -57,6 +57,8 @@ import type {
   ExperimentsIngestSummaryErrors,
   ExperimentsIngestSummaryResponses,
   ExperimentsKeysResponses,
+  ExperimentsManifestErrors,
+  ExperimentsManifestResponses,
   ExperimentsRetireDirectiveErrors,
   ExperimentsRetireDirectiveResponses,
   ExperimentsRunErrors,
@@ -5813,6 +5815,34 @@ export class Experiments extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<ExperimentsRunResponses, ExperimentsRunErrors, ThrowOnError>({
       url: "/experiments/runs/{runID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Download a portable study replay manifest
+   */
+  public manifest<ThrowOnError extends boolean = false>(
+    parameters: {
+      runID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "runID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ExperimentsManifestResponses, ExperimentsManifestErrors, ThrowOnError>({
+      url: "/experiments/runs/{runID}/manifest",
       ...options,
       ...params,
     })

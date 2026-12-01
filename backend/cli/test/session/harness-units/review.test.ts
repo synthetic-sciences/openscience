@@ -70,7 +70,7 @@ describe("Review", () => {
 })
 
 /** A model that writes a report, is reviewed, and addresses the review. */
-function server(root: string, options: { second?: boolean } = {}) {
+function server(root: string, options: { second?: boolean; interrupt?: boolean } = {}) {
   const requests: Array<{ messages: Array<{ role: string; content: unknown }> }> = []
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({
@@ -93,6 +93,10 @@ function server(root: string, options: { second?: boolean } = {}) {
       requests.push(body)
       const conversation = JSON.stringify(body.messages)
       if (conversation.includes("You are a reviewer reading one finished report")) {
+        if (options.interrupt) {
+          options.interrupt = false
+          return new Response("Interrupted reviewer", { status: 503 })
+        }
         if (conversation.includes("<earlier-review>")) return reply("1. No limitations statement.")
         return reply(
           options.second
@@ -152,7 +156,7 @@ describe("ReviewUnit in the loop", () => {
             .filter((part) => part.type === "text")
             .map((part) => (part.type === "text" ? part.text : ""))
           expect(texts.at(-1)).toContain("Added the control comparison")
-          expect(HarnessState.get(session.id).reviewRounds).toBe(1)
+          expect((await Review.previous(session.projectID, session.id))?.round).toBe(1)
           // The reviewer saw the request and the report, and nothing of the conversation.
           const reviewRequest = fixture.requests.find((request) =>
             JSON.stringify(request.messages).includes("You are a reviewer"),
@@ -162,6 +166,25 @@ describe("ReviewUnit in the loop", () => {
           expect(seen).toContain("report.md")
           expect(seen).toContain("token499")
           expect(seen).not.toContain("Wrote the analysis")
+          const followup = (text: string) =>
+            SessionPrompt.prompt({
+              sessionID: session.id,
+              model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+              agent: "research",
+              delegationSettings: { level: "standard", autonomy: "autonomous" },
+              parts: [{ type: "text", text }],
+            })
+          const reviews = () =>
+            fixture.requests.filter((request) => JSON.stringify(request.messages).includes("You are a reviewer")).length
+          HarnessState.clear(session.id)
+          await followup("Please acknowledge.")
+          expect(reviews()).toBe(1)
+          await fs.appendFile(path.join(cfg.path, "report.md"), "\nThe revised limitations cover both measurements.")
+          HarnessState.clear(session.id)
+          await followup("Please acknowledge.")
+          expect(reviews()).toBe(2)
+          await followup("Please review the report again.")
+          expect(reviews()).toBe(3)
         },
       })
     } finally {
@@ -197,12 +220,48 @@ describe("ReviewUnit in the loop", () => {
           expect(texts.filter((text) => text.includes("[Review]"))).toHaveLength(2)
           expect(texts.some((text) => text.includes("still finds these gaps"))).toBe(true)
           expect(texts.at(-1)).toContain("report.md is final")
-          expect(HarnessState.get(session.id).reviewRounds).toBe(2)
+          expect((await Review.previous(session.projectID, session.id))?.round).toBe(2)
           const readerCalls = fixture.requests.filter((request) =>
             JSON.stringify(request.messages).includes("You are a reviewer"),
           )
           expect(readerCalls).toHaveLength(2)
           expect(JSON.stringify(readerCalls[1].messages)).toContain("<earlier-review>")
+        },
+      })
+    } finally {
+      fixture.instance.stop(true)
+    }
+  })
+
+  test("an interrupted reviewer remains eligible on recovery", async () => {
+    await using tmp = await tmpdir({ git: true, config: {} })
+    const fixture = server(tmp.path, { interrupt: true })
+    try {
+      await using cfg = await tmpdir({ git: true, config: stressProviderConfig(fixture.instance.url.origin + "/v1") })
+      await fs.writeFile(
+        path.join(cfg.path, "report.md"),
+        "The table shows clear differences between the two groups across every measurement. ".repeat(60),
+      )
+      await Instance.provide({
+        directory: cfg.path,
+        init: trustProject,
+        fn: async () => {
+          const session = await Session.create({ workspace: "project" })
+          const prompt = (text: string) =>
+            SessionPrompt.prompt({
+              sessionID: session.id,
+              model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+              agent: "research",
+              parts: [{ type: "text", text }],
+            })
+          await prompt(INSTRUCTION)
+          expect(await Review.previous(session.projectID, session.id)).toBeUndefined()
+          HarnessState.clear(session.id)
+          await prompt("Resume.")
+          expect((await Review.previous(session.projectID, session.id))?.round).toBe(1)
+          expect(
+            fixture.requests.filter((request) => JSON.stringify(request.messages).includes("You are a reviewer")),
+          ).toHaveLength(2)
         },
       })
     } finally {
@@ -228,7 +287,7 @@ describe("ReviewUnit in the loop", () => {
             delegationSettings: { level: "standard", autonomy: "autonomous" },
             parts: [{ type: "text", text: "Compute the answer and write it to `result.json`." }],
           })
-          expect(HarnessState.get(session.id).reviewRounds).toBe(0)
+          expect(await Review.previous(session.projectID, session.id)).toBeUndefined()
           expect(
             fixture.requests.some((request) => JSON.stringify(request.messages).includes("You are a reviewer")),
           ).toBe(false)

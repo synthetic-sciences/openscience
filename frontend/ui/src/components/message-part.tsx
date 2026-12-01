@@ -377,6 +377,7 @@ export function AssistantMessageDisplay(props: { message: AssistantMessage; part
 }
 
 export function UserMessageDisplay(props: { message: UserMessage; parts: PartType[] }) {
+  const data = useData()
   const dialog = useDialog()
   const i18n = useI18n()
   const [copied, setCopied] = createSignal(false)
@@ -480,6 +481,10 @@ export function UserMessageDisplay(props: { message: UserMessage; parts: PartTyp
                 rel="noreferrer"
                 aria-label={`${file.mime.startsWith("image/") ? "Preview" : "Open"} ${file.filename ?? i18n.t("ui.message.attachment.alt")}`}
                 onClick={(event) => {
+                  if (data.openAttachment?.(file)) {
+                    event.preventDefault()
+                    return
+                  }
                   if (file.mime.startsWith("image/") && file.url) {
                     event.preventDefault()
                     openImagePreview(file.url, file.filename)

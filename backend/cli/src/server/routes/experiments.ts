@@ -76,6 +76,32 @@ export const ExperimentsRoutes = lazy(() =>
       },
     )
     .get(
+      "/runs/:runID/manifest",
+      describeRoute({
+        summary: "Download a portable study replay manifest",
+        operationId: "experiments.manifest",
+        responses: {
+          200: {
+            description: "JSON manifest file",
+            content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+          },
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ runID: z.string() })),
+      async (c) => {
+        const manifest = await Experiments.manifest(c.req.valid("param").runID)
+        if (!manifest) return c.json({ error: "This run has no capture-time replay recipe." }, 404)
+        return new Response(JSON.stringify(manifest, null, 2), {
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "Content-Disposition": "attachment; filename=study-replay.json",
+            "Cache-Control": "no-store",
+          },
+        })
+      },
+    )
+    .get(
       "/series",
       describeRoute({
         summary: "Downsampled metric series for runs",

@@ -677,6 +677,7 @@ const Compute: Component = () => {
         <PanelHeader title="Compute" description="Choose where agent-managed Python, R, shell, and batch work runs." />
         <PanelBody>
           <Section
+            id="compute-runtimes"
             title="Local runtimes"
             description="OpenScience owns shared, reproducible starter environments and keeps your system Python, R, and shell untouched."
           >
@@ -870,6 +871,7 @@ const Compute: Component = () => {
           </Section>
 
           <Section
+            id="compute-gpu"
             title="GPU provider credentials"
             description="Encrypted credentials for reviewed read-only agent operations. They never enter agent shells, and paid or mutating actions stay unavailable."
           >

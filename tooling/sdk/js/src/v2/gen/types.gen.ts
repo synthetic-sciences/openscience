@@ -14919,6 +14919,35 @@ export type ExperimentsRunResponses = {
 
 export type ExperimentsRunResponse = ExperimentsRunResponses[keyof ExperimentsRunResponses]
 
+export type ExperimentsManifestData = {
+  body?: never
+  path: {
+    runID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/experiments/runs/{runID}/manifest"
+}
+
+export type ExperimentsManifestErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+}
+
+export type ExperimentsManifestError = ExperimentsManifestErrors[keyof ExperimentsManifestErrors]
+
+export type ExperimentsManifestResponses = {
+  /**
+   * JSON manifest file
+   */
+  200: Blob | File
+}
+
+export type ExperimentsManifestResponse = ExperimentsManifestResponses[keyof ExperimentsManifestResponses]
+
 export type ExperimentsSeriesData = {
   body?: never
   path?: never

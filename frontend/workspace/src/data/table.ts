@@ -145,7 +145,9 @@ const schema = (columns: string[], rows: string[][]): TableSchema[] =>
     }
   })
 
-export function parseTable(format: TableFormat, text: string, limit = 5_000): DataTable {
+export const TABLE_PREVIEW_LIMIT = 5_000
+
+export function parseTable(format: TableFormat, text: string, limit = TABLE_PREVIEW_LIMIT): DataTable {
   const parsed = (() => {
     if (format === "json" || format === "jsonl") return jsonRows(text, format)
     const rows = delimited(text, format === "tsv" ? "\t" : ",")

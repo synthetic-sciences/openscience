@@ -7,3 +7,5 @@ Actions:
 - compare: {"action":"compare","run_ids":["exp_a","exp_b"]} Final values of every metric side by side; defaults to the study baseline, best and latest runs.
 
 Prefer compare and runs over series; ask for series only when the curve itself matters (divergence, plateau, instability).
+
+- manifest: one run_id in run_ids. Returns portable inputs and the original outcome. A replay also reports metric deltas and output hash comparisons.
