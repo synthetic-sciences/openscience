@@ -8,10 +8,12 @@ export function CodeEditor(props: {
   onChange?: (value: string) => void
   onSave?: () => void
   label?: string
+  location?: { line: number }
 }): JSX.Element {
   let host!: HTMLDivElement
   let editor:
     | {
+        revealLine(line: number): void
         setValue(value: string): void
         setReadOnly(value: boolean): void
         setWrap(value: boolean): void
@@ -33,6 +35,7 @@ export function CodeEditor(props: {
         onChange: (value) => props.onChange?.(value),
         onSave: props.onSave,
       })
+      if (props.location) editor.revealLine(props.location.line)
     })
     onCleanup(() => {
       live = false
@@ -43,6 +46,9 @@ export function CodeEditor(props: {
   createEffect(() => {
     const value = props.value
     editor?.setValue(value)
+  })
+  createEffect(() => {
+    if (props.location) editor?.revealLine(props.location.line)
   })
   createEffect(() => {
     const readOnly = props.readOnly === true

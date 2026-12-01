@@ -84,6 +84,14 @@ export function mountCodeEditor(input: {
       if (value === view.state.doc.toString()) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
     },
+    revealLine(number: number) {
+      const line = view.state.doc.line(Math.min(Math.max(1, number), view.state.doc.lines))
+      view.dispatch({
+        selection: { anchor: line.from },
+        effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      })
+      view.focus()
+    },
     setReadOnly(value: boolean) {
       view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(!value)) })
     },

@@ -22,6 +22,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Apply the same install-time security review to a skill's reference files as to its scripts and instructions, so unsafe commands or injected instructions hidden in a `references/` file are no longer installed unnoticed.
 - `openscience stats --models` now renders its table with plain text only: redirected output no longer contains a terminal cursor-control character, and a zero limit no longer leaves an empty table behind.
 - Recognize single-quoted XML attributes in arXiv Atom metadata so PDF links and primary categories are not silently lost.
+- Open a native LaTeX paper beside its PDF, compile local chapters, figures and bibliography, and jump to a source diagnostic while keeping the last successful output.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
 - Retry transient network errors reported by native fetch when synchronizing sessions and global state.
 - Preserve tabs, newlines and surrounding whitespace in Git-modified, untracked and deleted file paths reported by the file explorer.
