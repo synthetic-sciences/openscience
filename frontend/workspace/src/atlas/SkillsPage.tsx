@@ -118,8 +118,43 @@ function loadSkillCatalog(key: string, load: () => Promise<Skill[]>) {
   return request
 }
 
+type Scratch = { kind: "scratch"; name: string; description: string; body: string }
 type Form =
-  { kind: "list" } | { kind: "scratch" } | { kind: "github" } | { kind: "folder" } | { kind: "edit"; name: string }
+  | { kind: "list" }
+  | Scratch
+  | { kind: "github" }
+  | { kind: "folder" }
+  | { kind: "edit"; name: string; content?: string }
+
+function dirty(form: Form) {
+  if (form.kind === "scratch") return !!(form.name || form.description || form.body)
+  return form.kind === "edit" && form.content !== undefined
+}
+
+// Keep only pending edits when a heavy Skills panel is evicted. Drafts belong
+// to this tab and the original server and project.
+const drafts = new Map<string, ReturnType<typeof createEditor>>()
+function createEditor(scope: string) {
+  const [form, update] = createSignal<Form>({ kind: "list" })
+  const [saving, setSaving] = createSignal(false)
+  const editor = {
+    form,
+    saving,
+    setSaving,
+    setForm(next: Form) {
+      if (dirty(next)) drafts.set(scope, editor)
+      else if (drafts.get(scope) === editor) drafts.delete(scope)
+      update(next)
+      if (drafts.size) window.addEventListener("beforeunload", protectDrafts)
+      else window.removeEventListener("beforeunload", protectDrafts)
+    },
+  }
+  return editor
+}
+function protectDrafts(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = ""
+}
 
 export function displayLabel(value: string) {
   const words = value.replace(/[-_]+/g, " ").trim()
@@ -167,7 +202,11 @@ export type SkillsPageServices = {
   watch?: (refresh: () => void) => () => void
 }
 
-export default function SkillsPage(props: { embedded?: boolean; services?: SkillsPageServices }): JSX.Element {
+export default function SkillsPage(props: {
+  embedded?: boolean
+  scope?: string
+  services?: SkillsPageServices
+}): JSX.Element {
   const service =
     props.services ??
     (() => {
@@ -239,7 +278,44 @@ export default function SkillsPage(props: { embedded?: boolean; services?: Skill
   if (service.watch) onCleanup(service.watch(refresh))
 
   const [search, setSearch] = createSignal("")
-  const [form, setForm] = createSignal<Form>({ kind: "list" })
+  const scope = JSON.stringify([service.server, props.scope])
+  const { form, setForm, saving, setSaving } = drafts.get(scope) ?? createEditor(scope)
+  const [discard, setDiscard] = createSignal(false)
+  let container: HTMLDivElement | undefined
+  let priorFocus: HTMLElement | undefined
+  function leave() {
+    const current = form()
+    setDiscard(false)
+    setForm({ kind: "list" })
+    const label = current.kind === "edit" ? `Edit ${current.name}` : "Add skill"
+    queueMicrotask(() =>
+      Array.from(container?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])
+        .find((button) => button.getAttribute("aria-label") === label)
+        ?.focus(),
+    )
+  }
+  function cancel() {
+    if (saving()) return
+    if (!dirty(form())) return leave()
+    priorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+    setDiscard(true)
+    queueMicrotask(() => container?.querySelector<HTMLButtonElement>("[data-keep-editing]")?.focus())
+  }
+  function keep() {
+    setDiscard(false)
+    queueMicrotask(() => priorFocus?.isConnected && priorFocus.focus())
+  }
+  onMount(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || form().kind === "list") return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (discard()) keep()
+      else cancel()
+    }
+    container?.addEventListener("keydown", escape, true)
+    onCleanup(() => container?.removeEventListener("keydown", escape, true))
+  })
   const [busy, setBusy] = createSignal(false)
   const [flatRows, setFlatRows] = createSignal(FLAT_ROWS)
   const [openShelves, setOpenShelves] = createSignal<ReadonlySet<string>>(new Set())
@@ -435,7 +511,12 @@ export default function SkillsPage(props: { embedded?: boolean; services?: Skill
   const deactivatable = (items: Skill[]) => items.filter((skill) => enabled(skill.name)).map((skill) => skill.name)
 
   return (
-    <div class="skills-workspace" data-layout={props.embedded ? "settings" : "workspace"}>
+    <div
+      ref={container}
+      class="skills-workspace"
+      data-dialog-escape-scope={form().kind !== "list" ? "true" : undefined}
+      data-layout={props.embedded ? "settings" : "workspace"}
+    >
       <div class="skills-workspace__header">
         <div class="skills-workspace__heading">
           <div class="skills-workspace__heading-copy">
@@ -490,7 +571,7 @@ export default function SkillsPage(props: { embedded?: boolean; services?: Skill
                     icon: "pencil-line",
                     label: "Write from scratch",
                     description: "Author a new SKILL.md in the editor",
-                    onSelect: () => setForm({ kind: "scratch" }),
+                    onSelect: () => setForm({ kind: "scratch", name: "", description: "", body: "" }),
                   },
                   {
                     icon: "cloud-upload",
@@ -536,11 +617,25 @@ export default function SkillsPage(props: { embedded?: boolean; services?: Skill
 
       <div class="atlas-scroll skills-workspace__body">
         <div class="skills-workspace__content">
+          <Show when={discard()}>
+            <div class="settings-card" role="alertdialog" aria-label="Discard unsaved skill changes?">
+              <strong>Discard unsaved skill changes?</strong>
+              <div class="skills-workspace__form-actions">
+                <button type="button" class="settings-control" data-keep-editing onClick={keep}>
+                  Keep editing
+                </button>
+                <FormButton label="Discard changes" variant="ghost" onClick={leave} />
+              </div>
+            </div>
+          </Show>
           <Branch>
             <Match when={form().kind === "scratch"}>
               <ScratchForm
-                busy={busy()}
-                onCancel={() => setForm({ kind: "list" })}
+                inactive={discard()}
+                draft={form() as Scratch}
+                onInput={setForm}
+                busy={saving()}
+                onCancel={cancel}
                 onCreate={async (name, description, body) => {
                   await save(name, `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`, "created")
                 }}
@@ -550,9 +645,12 @@ export default function SkillsPage(props: { embedded?: boolean; services?: Skill
               {(name) => (
                 <EditForm
                   name={name()}
-                  busy={busy()}
+                  busy={saving()}
+                  inactive={discard()}
                   load={() => service.read(name())}
-                  onCancel={() => setForm({ kind: "list" })}
+                  draft={(form() as Extract<Form, { kind: "edit" }>).content}
+                  onInput={(content) => setForm({ kind: "edit", name: name(), content })}
+                  onCancel={cancel}
                   onSave={(content) => save(name(), content, "saved")}
                 />
               )}
@@ -847,16 +945,18 @@ export default function SkillsPage(props: { embedded?: boolean; services?: Skill
   )
 
   async function save(name: string, content: string, verb: "created" | "saved") {
-    setBusy(true)
+    if (saving()) return
+    const submitted = form()
+    setSaving(true)
     try {
       await service.create(name, content)
       refresh()
       showToast({ variant: "success", title: `Skill "${name}" ${verb}` })
-      setForm({ kind: "list" })
+      if (form() === submitted) leave()
     } catch (err) {
       showToast({ variant: "error", title: `Could not save skill`, description: message(err) })
     } finally {
-      setBusy(false)
+      setSaving(false)
     }
   }
 
@@ -1005,13 +1105,14 @@ function SkillRow(props: {
 }
 
 function FormShell(props: {
+  inactive?: boolean
   icon: "pencil-line" | "github" | "folder"
   title: string
   hint: string
   children: JSX.Element
 }) {
   return (
-    <div class="skills-workspace__form">
+    <div class="skills-workspace__form" inert={props.inactive}>
       <div class="skills-workspace__form-heading">
         <div class="skills-workspace__form-icon" aria-hidden="true">
           <Icon name={props.icon} size="small" />
@@ -1027,31 +1128,38 @@ function FormShell(props: {
 }
 
 function ScratchForm(props: {
+  inactive: boolean
+  draft: Scratch
+  onInput: (draft: Scratch) => void
   busy: boolean
   onCancel: () => void
   onCreate: (name: string, description: string, body: string) => void
 }): JSX.Element {
-  const [name, setName] = createSignal("")
-  const [description, setDescription] = createSignal("")
-  const [body, setBody] = createSignal("")
-  const valid = () => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name().trim()) && description().trim().length > 0
+  const valid = () =>
+    /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(props.draft.name.trim()) && props.draft.description.trim().length > 0
   return (
     <FormShell
       icon="pencil-line"
+      inactive={props.inactive}
       title="Write a new skill"
       hint="A focused playbook the agent loads when it is relevant."
     >
-      <FormField label="Name" value={name()} onInput={setName} placeholder="my-skill (letters, digits, - and _)" />
+      <FormField
+        label="Name"
+        value={props.draft.name}
+        onInput={(name) => props.onInput({ ...props.draft, name })}
+        placeholder="my-skill (letters, digits, - and _)"
+      />
       <FormField
         label="Description"
-        value={description()}
-        onInput={setDescription}
+        value={props.draft.description}
+        onInput={(description) => props.onInput({ ...props.draft, description })}
         placeholder="When should the agent load this skill?"
       />
       <FormField
         label="Instructions (Markdown)"
-        value={body()}
-        onInput={setBody}
+        value={props.draft.body}
+        onInput={(body) => props.onInput({ ...props.draft, body })}
         multiline
         mono
         placeholder="Step-by-step guidance, code examples, pitfalls…"
@@ -1060,7 +1168,7 @@ function ScratchForm(props: {
         <FormButton
           label={props.busy ? "Creating…" : "Create skill"}
           disabled={props.busy || !valid()}
-          onClick={() => props.onCreate(name().trim(), description().trim(), body())}
+          onClick={() => props.onCreate(props.draft.name.trim(), props.draft.description.trim(), props.draft.body)}
         />
         <FormButton label="Cancel" variant="ghost" onClick={props.onCancel} disabled={props.busy} />
       </div>
@@ -1069,20 +1177,33 @@ function ScratchForm(props: {
 }
 
 function EditForm(props: {
+  inactive: boolean
   name: string
   busy: boolean
   load: () => Promise<string>
+  draft?: string
+  onInput: (text: string | undefined) => void
   onCancel: () => void
   onSave: (content: string) => void
 }): JSX.Element {
   const [content] = createResource(() => props.load())
-  const [draft, setDraft] = createSignal<string>()
-  const text = () => draft() ?? content() ?? ""
+  const text = () => props.draft ?? content() ?? ""
   return (
-    <FormShell icon="pencil-line" title={`Edit /${props.name}`} hint="The whole SKILL.md, frontmatter included.">
+    <FormShell
+      inactive={props.inactive}
+      icon="pencil-line"
+      title={`Edit /${props.name}`}
+      hint="The whole SKILL.md, frontmatter included."
+    >
       <Show when={!content.loading} fallback={<p class="skills-workspace__form-note">Loading…</p>}>
         <Show when={!content.error} fallback={<p class="skills-workspace__form-note">{message(content.error)}</p>}>
-          <FormField label="SKILL.md" value={text()} onInput={setDraft} multiline mono />
+          <FormField
+            label="SKILL.md"
+            value={text()}
+            onInput={(text) => props.onInput(text === content() ? undefined : text)}
+            multiline
+            mono
+          />
         </Show>
       </Show>
       <div class="skills-workspace__form-actions">

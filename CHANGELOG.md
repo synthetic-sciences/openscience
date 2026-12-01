@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
