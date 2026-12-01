@@ -36,9 +36,6 @@ export const NUMBERS = {
   tb4_margin: 11.4,
   lb_n: 17,
   lb4_n: 27,
-  only_os_n: 2,
-  only_os: ["cmb-cross-inference", "variable-star-vetting"],
-  n_attempts: 51,
   life_os: 73.7,
   life_codex: 59.6,
   eng_os: 55.6,
@@ -51,10 +48,6 @@ export const NUMBERS = {
   bio_third: 76.6,
   bio_third_name: "OmicOS",
   bio_os2: 62.2,
-  raster_task: "hysteretic-aquifer-control",
-  raster_hours: 3.1,
-  raster_workers: ["ml", "data", "physics"],
-  t_split: 24.5,
 } as const
 
 /** A ranked row on one of the landing's board figures. */
@@ -152,12 +145,6 @@ export const TB4_ALL: readonly { v: number; h: Harness }[] = [
   { v: 14.3, h: "oth" },
   { v: 11.4, h: "cc" },
   { v: 10.0, h: "oth" },
-]
-
-/** OpenScience's rubric score on each of the 50 BiomniBench-DA tasks. */
-export const BIO_TASKS: readonly number[] = [
-  23, 35, 43, 45, 46, 48, 56, 57, 59, 60, 65, 67, 72, 73, 76, 76, 80, 80, 80, 84, 84, 85, 85, 86, 87, 88, 90, 91, 92,
-  95, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100,
 ]
 
 /** Mean BiomniBench-DA scores under the same judge, harness names only. */

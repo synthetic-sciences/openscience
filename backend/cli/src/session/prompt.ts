@@ -1944,9 +1944,10 @@ export namespace SessionPrompt {
       // a large current prompt, or a tool/schema change.
       const codex = LLM.isCodexSubscriptionModel(model, await Auth.get(model.providerID))
       const header = LLM.prompts({ agent, model }, codex)
+      const turnSystem = isLastStep ? [...system, MAX_STEPS] : system
       const providerSystem = [
         ...header.system,
-        ...system,
+        ...turnSystem,
         // Counted with the system text: it is sent with every request too.
         sessionContext,
         ...(lastUser.system ? [lastUser.system] : []),
@@ -1972,7 +1973,6 @@ export namespace SessionPrompt {
         system: providerSystem,
         tools,
         model: window,
-        extra: isLastStep ? MAX_STEPS : undefined,
       })
       const config = await Config.get()
       if (preflight.newest > preflight.hard) {
@@ -2111,27 +2111,16 @@ export namespace SessionPrompt {
           agent,
           abort,
           sessionID,
-          system,
-          messages: [
-            // Keep only the most-recent images in full; older figures/screenshots become
-            // text placeholders so re-shipping media every turn can't bloat the window.
-            ...SystemPrompt.withSessionContext(
-              MessageV2.toModelMessages(sessionMessages, model, {
-                keepRecentImages: SessionCompaction.recentImages(config),
-                imageBytes: SessionCompaction.imageBytes(await resolveAccessRoute(model.providerID, model.id)),
-                reduceInputs: config.compaction?.pruneInputs === true,
-              }),
-              sessionContext,
-            ),
-            ...(isLastStep
-              ? [
-                  {
-                    role: "assistant" as const,
-                    content: MAX_STEPS,
-                  },
-                ]
-              : []),
-          ],
+          system: turnSystem,
+          // Older media becomes text placeholders to bound the input window.
+          messages: SystemPrompt.withSessionContext(
+            MessageV2.toModelMessages(sessionMessages, model, {
+              keepRecentImages: SessionCompaction.recentImages(config),
+              imageBytes: SessionCompaction.imageBytes(await resolveAccessRoute(model.providerID, model.id)),
+              reduceInputs: config.compaction?.pruneInputs === true,
+            }),
+            sessionContext,
+          ),
           tools,
           model,
         })

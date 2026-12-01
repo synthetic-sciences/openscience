@@ -15,7 +15,7 @@ export type Benchmark = {
   lead: string
   /** The benchmark's own page; our internal benchmark links to its section. */
   href: string
-  chart: "domains" | "ranked" | "distribution" | "openscience-bench"
+  chart: "domains" | "ranked" | "means" | "openscience-bench"
 }
 
 export const BENCHMARKS: readonly Benchmark[] = [
@@ -44,7 +44,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
     unit: "",
     lead: `+${NUMBERS.bio_margin} over ${NUMBERS.bio_other_short}`,
     href: "https://github.com/omicverse/BiomniBench-AI4S",
-    chart: "distribution",
+    chart: "means",
   },
   {
     id: "openscience-bench",

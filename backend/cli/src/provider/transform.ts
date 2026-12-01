@@ -1269,9 +1269,20 @@ export namespace ProviderTransform {
     return {}
   }
 
-  export function providerOptions(model: Provider.Model, options: { [x: string]: any }) {
+  export function providerOptions(model: Provider.Model, options: { [x: string]: any }, outputLimit?: number) {
     const key = sdkKey(model.api.npm) ?? model.providerID
-    return { [key]: options }
+    // Classic Claude needs at least 1,024 thinking tokens and room for text.
+    // Some managed catalogs omit the budget ladder for classic 4.5 models.
+    const disable =
+      outputLimit !== undefined &&
+      outputLimit <= 1024 &&
+      key === "openrouter" &&
+      model.api.id.startsWith("anthropic/") &&
+      (model.reasoningOptions?.some(
+        (option) => option.type === "budget_tokens" && Array.isArray(option.values) && option.values.includes(0),
+      ) ||
+        (!model.reasoningOptions?.length && /^anthropic\/claude-(?:haiku|sonnet|opus)-4\.5$/.test(model.api.id)))
+    return { [key]: disable ? { ...options, reasoning: { enabled: false } } : options }
   }
 
   /** Output tokens the SDK adds to the wire max_tokens beyond maxOutputTokens (Anthropic thinking). */

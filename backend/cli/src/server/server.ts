@@ -34,6 +34,10 @@ import { SessionRoutes } from "./routes/session"
 import { RuntimeRoutes } from "./routes/runtime"
 import { PtyRoutes } from "./routes/pty"
 import { McpRoutes } from "./routes/mcp"
+import { ResearchTaskRoutes } from "./routes/research-tasks"
+import { SlackResearch } from "@/research/slack"
+import { ResearchWorker } from "@/research/worker"
+import { ResearchLedger } from "@/research/ledger"
 import { FileRoutes } from "./routes/file"
 import { KernelRoutes, NotebookRoutes } from "./routes/notebook"
 import { ProvenanceRoutes } from "./routes/provenance"
@@ -138,6 +142,7 @@ export namespace Server {
         .get("/shared/results/:token/figures/:index", (c) =>
           ResultShare.view(c.req.param("token"), c.req.param("index")),
         )
+        .post("/integrations/slack/research", (c) => SlackResearch.receive(c.req.raw))
         .use(async (_c, next) => {
           // Reconcile a durable credential revision before any request can
           // initialize project state. Running revokers from inside that state
@@ -158,6 +163,7 @@ export namespace Server {
           c.res.headers.set("cache-control", "no-store")
         })
         .onError((err, c) => {
+          if (err instanceof ResearchLedger.Conflict) return c.json({ error: err.message }, 409)
           if (err instanceof ResultShare.Invalid) return c.json({ error: err.message }, 400)
           log.error("failed", {
             error: err,
@@ -443,6 +449,7 @@ export namespace Server {
         .route("/config", ConfigRoutes())
         .route("/experimental", ExperimentalRoutes())
         .route("/session", SessionRoutes())
+        .route("/research", ResearchTaskRoutes())
         .route("/runtime", RuntimeRoutes())
         .route("/search", SearchRoutes())
         .route("/permission", PermissionRoutes())
@@ -976,6 +983,8 @@ export namespace Server {
     _url = server.url
     _server = server
     Startup.listening()
+    ResearchWorker.start()
+    SlackResearch.start()
 
     return server
   }

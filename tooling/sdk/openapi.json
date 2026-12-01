@@ -37397,6 +37397,554 @@
         ]
       }
     },
+    "/research/slack": {
+      "get": {
+        "operationId": "research.slack",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Inspect project Slack research requests",
+        "responses": {
+          "200": {
+            "description": "Inspect project Slack research requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ResearchSlackStatus"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.slack({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/slack/{id}/retry": {
+      "post": {
+        "operationId": "research.retrySlack",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Retry a rejected or uncertain Slack thread delivery",
+        "responses": {
+          "200": {
+            "description": "Retry a rejected or uncertain Slack thread delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.retrySlack({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/budget": {
+      "get": {
+        "operationId": "research.budget",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Read the research project allowance",
+        "responses": {
+          "200": {
+            "description": "Read the research project allowance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limitMicrousd": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    "committedMicrousd": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "limitMicrousd",
+                    "committedMicrousd"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.budget({\n  ...\n})"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "research.setBudget",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Set the research project allowance",
+        "responses": {
+          "200": {
+            "description": "Set the research project allowance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limitMicrousd": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100000000
+                    },
+                    "committedMicrousd": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "limitMicrousd",
+                    "committedMicrousd"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "limitMicrousd": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000000
+                  }
+                },
+                "required": [
+                  "limitMicrousd"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.setBudget({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/schedules": {
+      "get": {
+        "operationId": "research.schedules",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "List schedules and their recent occurrences",
+        "responses": {
+          "200": {
+            "description": "List schedules and their recent occurrences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ResearchSchedule"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.schedules({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/schedules/{id}": {
+      "put": {
+        "operationId": "research.schedule",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Save or pause a timezone-aware schedule",
+        "responses": {
+          "200": {
+            "description": "Save or pause a timezone-aware schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchSchedule"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "schedule": {
+                    "$ref": "#/components/schemas/ResearchScheduleInput"
+                  }
+                },
+                "required": [
+                  "revision",
+                  "schedule"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.schedule({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/tasks": {
+      "get": {
+        "operationId": "research.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "List the most recent research tasks",
+        "responses": {
+          "200": {
+            "description": "List the most recent research tasks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ResearchTask"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.list({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "research.submit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Queue a research task with explicitly reviewed immutable inputs",
+        "responses": {
+          "200": {
+            "description": "Queue a research task with explicitly reviewed immutable inputs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchTask"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchTaskPlan"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.submit({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/tasks/{id}": {
+      "get": {
+        "operationId": "research.get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Reattach to a research task and its attempt receipts",
+        "responses": {
+          "200": {
+            "description": "Reattach to a research task and its attempt receipts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchTask"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.get({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/tasks/{id}/control": {
+      "post": {
+        "operationId": "research.control",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Cancel or resume a specific task attempt",
+        "responses": {
+          "200": {
+            "description": "Cancel or resume a specific task attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchTask"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "cancel",
+                      "resume"
+                    ]
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "action",
+                  "attempt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.control({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/runtime/prompt": {
       "post": {
         "operationId": "runtime.prompt",
@@ -71061,6 +71609,443 @@
           "prompt",
           "description",
           "agent"
+        ]
+      },
+      "ResearchSlackStatus": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "string"
+          },
+          "created": {
+            "type": "number"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "task",
+          "delivery",
+          "notice",
+          "created",
+          "detail"
+        ]
+      },
+      "ResearchSourceGrant": {
+        "type": "object",
+        "properties": {
+          "artifactID": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^art_.*"
+          },
+          "versionID": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^ver_.*"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "artifactID",
+          "versionID",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchRoute": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "measurements"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "model"
+              },
+              "provider": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "credential": {
+                "type": "string",
+                "enum": [
+                  "managed",
+                  "byok"
+                ]
+              },
+              "outputTokens": {
+                "type": "integer",
+                "minimum": 16,
+                "maximum": 4096
+              }
+            },
+            "required": [
+              "kind",
+              "provider",
+              "model",
+              "credential",
+              "outputTokens"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ResearchTaskPlan": {
+        "type": "object",
+        "properties": {
+          "requestID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "sources": {
+            "minItems": 1,
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchSourceGrant"
+            }
+          },
+          "route": {
+            "$ref": "#/components/schemas/ResearchRoute"
+          },
+          "runtimeSeconds": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 900
+          },
+          "allowanceMicrousd": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000
+          }
+        },
+        "required": [
+          "requestID",
+          "instruction",
+          "sources",
+          "route",
+          "runtimeSeconds",
+          "allowanceMicrousd"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchScheduleInput": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/ResearchTaskPlan"
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "weekdays": {
+            "minItems": 1,
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan",
+          "time",
+          "timezone",
+          "weekdays",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchSchedule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ResearchScheduleInput"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "localTime": {
+                  "type": "string"
+                },
+                "taskID": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "changed": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "localTime",
+                "taskID",
+                "reason",
+                "changed"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "config",
+          "occurrences"
+        ]
+      },
+      "ResearchAttemptReceipt": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ]
+          },
+          "funding": {
+            "type": "string",
+            "enum": [
+              "local",
+              "managed",
+              "byok"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "measured-zero",
+              "provider-reported",
+              "estimated",
+              "unknown"
+            ]
+          },
+          "observedMicrousd": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heldMicrousd": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "inputTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outputTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "callID": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "status",
+          "funding",
+          "evidence",
+          "observedMicrousd",
+          "heldMicrousd",
+          "inputTokens",
+          "outputTokens"
+        ]
+      },
+      "ResearchTask": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ResearchTaskPlan"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ]
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "number"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchAttemptReceipt"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "plan",
+          "state",
+          "attempt",
+          "createdAt",
+          "updatedAt",
+          "result",
+          "reason",
+          "receipts"
         ]
       },
       "RuntimePromptAccepted": {
