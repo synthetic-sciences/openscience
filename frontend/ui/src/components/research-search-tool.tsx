@@ -55,7 +55,12 @@ function searchUsage(data: Record<string, unknown>, cached: boolean) {
           : funding === "free_fallback"
             ? "Free fallback"
             : undefined
-  const provider = data.provider === "firecrawl_byok" ? "Firecrawl" : text(data.provider)
+  const provider =
+    data.provider === "firecrawl_byok"
+      ? "Firecrawl"
+      : data.provider === "parallel_byok"
+        ? "Parallel"
+        : text(data.provider)
   if (!provider && !funding && !cached) return
   const credits = data.provider_credits_used
   const charge = data.wallet_charge_microusd
@@ -65,7 +70,18 @@ function searchUsage(data: Record<string, unknown>, cached: boolean) {
   if (typeof credits === "number" && Number.isFinite(credits) && credits >= 0)
     amounts.push(`${credits} provider ${credits === 1 ? "credit" : "credits"}`)
   if (data.provider_usage_pending === true) amounts.push("Usage pending")
-  return { provider, route: route ?? funding, amounts: amounts.join(" · ") || "Unknown", cached }
+  const units = Array.isArray(data.provider_usage)
+    ? data.provider_usage.slice(0, 20).flatMap((entry: unknown) => {
+        const item = record(entry)
+        return typeof item?.name === "string" &&
+          typeof item.count === "number" &&
+          Number.isSafeInteger(item.count) &&
+          item.count >= 0
+          ? [`${item.count} × ${item.name.slice(0, 128)}`]
+          : []
+      })
+    : []
+  return { provider, route: route ?? funding, units, amounts: amounts.join(" · ") || "Unknown", cached }
 }
 
 export function researchSearchResult(output: string | undefined, metadata: Record<string, unknown>) {
@@ -148,9 +164,17 @@ export function ResearchSearchTool(props: ToolProps) {
                   </div>
                 </Show>
                 <div>
-                  <dt>{usage().cached ? "Original usage" : "Reported usage"}</dt>
+                  <dt>
+                    {usage().units.length ? "Reported cost" : usage().cached ? "Original usage" : "Reported usage"}
+                  </dt>
                   <dd>{usage().amounts}</dd>
                 </div>
+                <Show when={usage().units.length}>
+                  <div>
+                    <dt>Provider units</dt>
+                    <dd>{usage().units.join(" · ")}</dd>
+                  </div>
+                </Show>
               </dl>
               <Show when={usage().cached}>
                 <p>Cached result · No new charge</p>
