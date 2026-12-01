@@ -1,9 +1,28 @@
 import z from "zod"
+import path from "node:path"
+import { Global } from "@/global"
+import { JsonStore } from "@/util/jsonstore"
+import { ParallelSearch } from "./parallel"
 import { managedApiBase } from "@/endpoints"
 import { OpenScience, type FundingSnapshot, type ResearchSearchInput } from "@/openscience"
 import { FirecrawlSearch } from "./firecrawl"
 
 export namespace ResearchSearch {
+  export const Preference = z.enum(["auto", "firecrawl", "parallel", "ace"])
+  const settings = () => path.join(Global.Path.config, "search-provider.json")
+  export type Access = {
+    preference?: z.infer<typeof Preference>
+    key?: string
+    parallelKey?: string
+    snapshot?: FundingSnapshot | null
+  }
+  export async function preference() {
+    const value = await JsonStore.read(settings(), { strict: true })
+    return Preference.default("auto").parse(value.provider)
+  }
+  export async function choose(provider: z.infer<typeof Preference>) {
+    await JsonStore.update(settings(), (data) => ({ ...data, provider: Preference.parse(provider) }))
+  }
   const Response = z.object({
     operation_id: z.string(),
     status: z.literal("completed"),
@@ -32,9 +51,7 @@ export namespace ResearchSearch {
 
   export async function search(
     input: ResearchSearchInput,
-    options: {
-      key?: string
-      snapshot?: FundingSnapshot | null
+    options: Access & {
       operationID: string
       signal: AbortSignal
       fetch?: typeof globalThis.fetch
@@ -44,8 +61,11 @@ export namespace ResearchSearch {
   ) {
     // An explicitly connected personal key always stays on that account.
     // Never retry a failed BYOK request against the managed Wallet.
-    if (options.key) return FirecrawlSearch.search(input, { ...options, key: options.key })
-    if (!options.snapshot) return undefined
+    if (options.preference === "parallel")
+      return options.parallelKey ? ParallelSearch.search(input, { ...options, key: options.parallelKey }) : undefined
+    if (options.preference !== "ace" && options.key)
+      return FirecrawlSearch.search(input, { ...options, key: options.key })
+    if (options.preference === "firecrawl" || !options.snapshot) return undefined
     const snapshot = options.snapshot
     const response = await (options.fetch ?? globalThis.fetch)(
       `${(options.baseURL ?? managedApiBase()).replace(/\/+$/, "")}/api/v1/research/search`,

@@ -1,5 +1,6 @@
 import z from "zod"
 import type { ResearchSearchInput } from "@/openscience"
+import { readSearchResponse } from "./search-response"
 import { SearchFilters } from "./search-filters"
 
 export namespace FirecrawlSearch {
@@ -34,42 +35,6 @@ export namespace FirecrawlSearch {
   export type Fetch = (...args: Parameters<typeof globalThis.fetch>) => ReturnType<typeof globalThis.fetch>
 
   const LIMIT = 50_000
-  const BODY_LIMIT = 2 * 1024 * 1024
-
-  async function read(response: globalThis.Response, signal: AbortSignal) {
-    if (Number(response.headers.get("content-length")) > BODY_LIMIT) {
-      await response.body?.cancel()
-      throw new Error("Firecrawl search response exceeded the 2 MB safety limit")
-    }
-    const reader = response.body?.getReader()
-    if (!reader) throw new Error("Firecrawl returned an empty search response")
-    const abort = () => {
-      void reader.cancel().catch(() => undefined)
-    }
-    signal.addEventListener("abort", abort, { once: true })
-    const chunks: Uint8Array[] = []
-    const state = { bytes: 0 }
-    try {
-      while (true) {
-        signal.throwIfAborted()
-        const chunk = await reader.read()
-        signal.throwIfAborted()
-        if (chunk.done) break
-        state.bytes += chunk.value.byteLength
-        if (state.bytes > BODY_LIMIT) throw new Error("Firecrawl search response exceeded the 2 MB safety limit")
-        chunks.push(chunk.value)
-      }
-      const raw = await new globalThis.Response(Buffer.concat(chunks)).json().catch(() => undefined)
-      const parsed = Response.safeParse(raw)
-      if (!parsed.success) throw new Error("Firecrawl returned an invalid search response")
-      return parsed.data
-    } finally {
-      signal.removeEventListener("abort", abort)
-      await reader.cancel().catch(() => undefined)
-      reader.releaseLock()
-    }
-  }
-
   function normalize(result: Result) {
     const metadata = result.metadata ?? {}
     const published_at = [
@@ -197,7 +162,7 @@ export namespace FirecrawlSearch {
             await response.body?.cancel()
             throw new Error(`Firecrawl search failed with HTTP ${response.status}`)
           }
-          return read(response, signal)
+          return readSearchResponse(response, signal, "Firecrawl", Response)
         })(),
         cancellation.promise,
       ])

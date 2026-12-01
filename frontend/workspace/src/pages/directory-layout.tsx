@@ -24,6 +24,8 @@ import { PromptProvider } from "@/context/prompt"
 import { readTableView } from "@synsci/util/table-view"
 import { paperCitationID } from "@synsci/util/paper-citation"
 import { DialogPaperCitation } from "@/components/dialog-paper-citation"
+import { DialogDriveSource } from "@/components/dialog-drive-source"
+import { driveCitation } from "@synsci/util/drive-source"
 import { TableViewDialog } from "@/data/TableViewDialog"
 import { DataProvider } from "@synsci/ui/context"
 import { SubagentAllowance } from "@/components/session/subagent-allowance"
@@ -206,22 +208,29 @@ export default function Layout(props: ParentProps) {
                 onCleanup(() => window.removeEventListener("hashchange", changed))
                 createEffect(() => setFragment(location.hash))
                 createEffect(
-                  on(
-                    () => paperCitationID(fragment()),
-                    (id, previous) => {
-                      if (!id) {
-                        if (previous) dialog.close()
-                        return
-                      }
-                      dialog.show(() => <DialogPaperCitation id={id} sdk={sdk} />, {
+                  on(fragment, (value, previous) => {
+                    const paper = paperCitationID(value)
+                    const drive = driveCitation(value)
+                    if (!paper && !drive) {
+                      if (previous && (paperCitationID(previous) || driveCitation(previous))) dialog.close()
+                      return
+                    }
+                    dialog.show(
+                      () =>
+                        paper ? (
+                          <DialogPaperCitation id={paper} sdk={sdk} />
+                        ) : (
+                          <DialogDriveSource {...drive!} request={sdk.request} />
+                        ),
+                      {
                         onClose: () => {
-                          if (paperCitationID(window.location.hash) !== id) return
+                          if (window.location.hash !== value) return
                           navigate(window.location.pathname + window.location.search, { replace: true, scroll: false })
                           setFragment("")
                         },
-                      })
-                    },
-                  ),
+                      },
+                    )
+                  }),
                 )
 
                 const respond = (input: {

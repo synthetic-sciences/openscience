@@ -127,3 +127,15 @@ calls and is kept separate from confirmed charges. Deleted conversations are not
 part of device usage, and inherited fork history is not counted twice.
 
 See [Usage reports and CSV exports](/openscience/usage) for reconciliation and report scope.
+
+## Connect a shared Google Drive file
+
+In **Customize → Credentials**, add a Google Drive OAuth credential. Use an access token for a temporary connection, or authorized-user OAuth JSON with `client_id`, `client_secret` and `refresh_token` for a renewable connection. Enable the Drive API for that Google client and grant read access to the selected files. A token with `drive.file` can read files previously authorized for that app. The credential stays in the device’s encrypted service store.
+
+In **Customize → Workspaces**, choose the project, paste a Google Drive file URL or file ID, and select **Connect file**. OpenScience accesses only the files selected for that project. The Google account must have permission to download each file. Network policies must allow `www.googleapis.com` and, for renewable credentials, `oauth2.googleapis.com`.
+
+Ask the agent to read a connected Drive source and cite its version, or select **Open** to inspect it yourself. Google Docs export as text, Sheets export their first sheet as CSV, Slides export as PDF, and Drawings export as PNG. Other uploaded files retain their media type. The download limit is 16 MiB. A source receipt records the upstream file ID, Google URL, version, access, and content hash.
+
+**Refresh** checks upstream access and accepts the current file version for future reads. A citation to an older version explains that it changed. **Disconnect** removes the project grant and disables fresh access through its citation links. OpenScience checks the project grant, Drive permissions and file version before returning content. Text already shown in a conversation or downloaded by a user remains in that destination.
+
+Google documents the access scopes and available export formats in its [Drive authorization guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) and [download and export guide](https://developers.google.com/workspace/drive/api/guides/manage-downloads).

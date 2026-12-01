@@ -184,6 +184,9 @@ export namespace File {
       const lifetime = new AbortController()
       const directory = Instance.directory
       const globs = [...SEARCH_NOISE].map((name) => `!${name}`)
+      const isolated = !Instance.project.vcs && directory === Instance.worktree
+      const paths = (includeNoise: boolean, signal: AbortSignal) =>
+        Ripgrep.files({ cwd: directory, glob: includeNoise ? undefined : globs, noIgnoreParent: isolated, signal })
       const cutoff = 32_768
       const streaming = new Set<boolean>()
       const isGlobalHome = Instance.directory === Global.Path.home && Instance.project.id === "global"
@@ -230,11 +233,7 @@ export namespace File {
         }
 
         const set = new Set<string>()
-        for await (const file of Ripgrep.files({
-          cwd: directory,
-          glob: includeNoise ? undefined : globs,
-          signal,
-        })) {
+        for await (const file of paths(includeNoise, signal)) {
           if (result.files.length + result.dirs.length >= cutoff) {
             streaming.add(includeNoise)
             log.info("file search switched to bounded streaming", { directory, cutoff })
@@ -271,8 +270,7 @@ export namespace File {
       })
       return {
         files: (includeNoise: boolean, signal: AbortSignal) => (includeNoise ? complete : ordinary).read(signal),
-        paths: (includeNoise: boolean, signal: AbortSignal) =>
-          Ripgrep.files({ cwd: directory, glob: includeNoise ? undefined : globs, signal }),
+        paths,
         signal: lifetime.signal,
         dispose() {
           lifetime.abort()

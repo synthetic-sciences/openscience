@@ -9,8 +9,10 @@ import { researchSearchAccess } from "../../../tool/research-search"
 
 const Status = z.object({
   configured: z.boolean(),
-  route: z.enum(["firecrawl", "ace", "none"]),
+  route: z.enum(["firecrawl", "parallel", "ace", "none"]),
+  preference: ResearchSearch.Preference.optional(),
   workspace: z.string().optional(),
+  problem: z.literal("unreadable").optional(),
   binding: z.string().optional(),
 })
 const Verification = z.object({
@@ -24,9 +26,20 @@ export function SearchSettingsRoutes(
   options: { access?: typeof researchSearchAccess; search?: typeof ResearchSearch.search } = {},
 ) {
   async function inspect() {
-    const access = await (options.access ?? researchSearchAccess)()
+    const resolved = await (options.access ?? researchSearchAccess)().catch(() => undefined)
+    const access: ResearchSearch.Access = resolved ?? {
+      preference: await ResearchSearch.preference().catch(() => "auto" as const),
+    }
     const snapshot = access.snapshot
-    const route = access.key ? "firecrawl" : snapshot ? "ace" : "none"
+    const route =
+      access.preference && access.preference !== "auto"
+        ? access.preference
+        : access.key
+          ? "firecrawl"
+          : snapshot
+            ? "ace"
+            : "none"
+    const credential = access.parallelKey ?? access.key ?? snapshot?.api_key
     const account = snapshot && (await OpenScience.readAccountSnapshot(snapshot))
     const workspace = snapshot?.organization_id
       ? (account?.context.organizations.find((org) => org.organization_id === snapshot.organization_id)?.name ??
@@ -35,13 +48,22 @@ export function SearchSettingsRoutes(
         ? "Personal workspace"
         : undefined
     // Bind a deliberate paid check to the credentials and funding selection the user actually reviewed.
-    const binding =
-      route === "none"
-        ? undefined
-        : createHmac("sha256", secret)
-            .update(JSON.stringify([route, access.key ?? snapshot?.api_key, snapshot?.organization_id]))
-            .digest("hex")
-    return { access, status: Status.parse({ configured: route !== "none", route, workspace, binding }) }
+    const binding = !credential
+      ? undefined
+      : createHmac("sha256", secret)
+          .update(JSON.stringify([route, credential, snapshot?.organization_id]))
+          .digest("hex")
+    return {
+      access,
+      status: Status.parse({
+        configured: Boolean(credential),
+        route,
+        preference: access.preference,
+        problem: resolved ? undefined : "unreadable",
+        workspace,
+        binding,
+      }),
+    }
   }
   return new Hono()
     .get(
@@ -55,6 +77,24 @@ export function SearchSettingsRoutes(
         },
       }),
       async (c) => c.json((await inspect()).status),
+    )
+    .put(
+      "/",
+      describeRoute({
+        summary: "Choose the research search provider",
+        operationId: "settings.updateSearchRoute",
+        responses: {
+          200: {
+            description: "Updated search configuration",
+            content: { "application/json": { schema: resolver(Status) } },
+          },
+        },
+      }),
+      validator("json", z.object({ preference: ResearchSearch.Preference })),
+      async (c) => {
+        await ResearchSearch.choose(c.req.valid("json").preference)
+        return c.json((await inspect()).status)
+      },
     )
     .post(
       "/verify",

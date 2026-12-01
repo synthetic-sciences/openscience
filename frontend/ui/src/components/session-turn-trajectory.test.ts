@@ -876,6 +876,12 @@ describe("research search receipts", () => {
   })
 
   test.each([
+    [{ provider: "parallel_byok", funding: "byok" }, false, "Unknown"],
+    [
+      { provider: "parallel_byok", funding: "byok", provider_usage: [{ name: "sku_search", count: 2 }] },
+      false,
+      "2 × sku_search",
+    ],
     [{ provider: "firecrawl_byok", funding: "byok", provider_credits_used: 0 }, false, "0 provider credits"],
     [{ provider: "gateway", funding: "wallet", wallet_charge_microusd: 825 }, true, "$0.000825"],
     [{ provider: "gateway", funding: "wallet", provider_usage_pending: true }, false, "Usage pending"],

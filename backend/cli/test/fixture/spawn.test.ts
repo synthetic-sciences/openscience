@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import os from "os"
+import path from "path"
 import { spawn } from "./spawn"
 
 // Bun.spawn defaults to the environment the process was started with, so the XDG
@@ -14,7 +15,7 @@ test("gives a spawned child the sandboxed data directory", async () => {
   await proc.exited
 
   expect(output).toBe(process.env["XDG_DATA_HOME"]!)
-  expect(output).not.toStartWith(os.homedir())
+  expect(output).toBe(path.join(os.tmpdir(), "openscience-test-data-" + process.pid, "share"))
 })
 
 test("keeps caller overrides on top of the sandboxed environment", async () => {

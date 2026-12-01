@@ -207,6 +207,7 @@ export namespace Ripgrep {
     glob?: string[]
     hidden?: boolean
     noIgnore?: boolean
+    noIgnoreParent?: boolean
     follow?: boolean
     maxDepth?: number
     signal?: AbortSignal
@@ -217,6 +218,7 @@ export namespace Ripgrep {
     if (input.follow === true) args.push("--follow")
     if (input.hidden !== false) args.push("--hidden")
     if (input.noIgnore) args.push("--no-ignore")
+    if (input.noIgnoreParent) args.push("--no-ignore-parent")
     if (input.maxDepth !== undefined) args.push(`--max-depth=${input.maxDepth}`)
     if (input.glob) {
       for (const g of input.glob) {
