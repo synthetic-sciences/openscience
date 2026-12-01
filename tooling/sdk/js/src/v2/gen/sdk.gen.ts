@@ -235,6 +235,11 @@ import type {
   ProjectCitationErrors,
   ProjectCitationResponses,
   ProjectCurrentResponses,
+  ProjectDriveAddResponses,
+  ProjectDriveContentResponses,
+  ProjectDriveListResponses,
+  ProjectDriveRefreshResponses,
+  ProjectDriveRemoveResponses,
   ProjectExecutionErrors,
   ProjectExecutionResponses,
   ProjectFilesystemConnectErrors,
@@ -2887,6 +2892,144 @@ export class Auth extends HeyApiClient {
   }
 }
 
+export class Drive extends HeyApiClient {
+  /**
+   * List files selected for this project
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ProjectDriveListResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Select one Google Drive file for this project
+   */
+  public add<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      ref: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "ref" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectDriveAddResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Check Google access and update the project source version
+   */
+  public refresh<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectDriveRefreshResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive/{selection}/refresh",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Disconnect a selected Drive source
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<ProjectDriveRemoveResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive/{selection}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read a selected version under the current project and Google permissions
+   */
+  public content<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+      version: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "version" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProjectDriveContentResponses, unknown, ThrowOnError>({
+      url: "/project/current/drive/{selection}/content",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Filesystem extends HeyApiClient {
   /**
    * Inspect project folders before or during a conversation
@@ -3348,6 +3491,11 @@ export class Project2 extends HeyApiClient {
         ...params.headers,
       },
     })
+  }
+
+  private _drive?: Drive
+  get drive(): Drive {
+    return (this._drive ??= new Drive({ client: this.client }))
   }
 
   private _filesystem?: Filesystem
