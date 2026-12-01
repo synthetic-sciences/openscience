@@ -458,6 +458,11 @@ function validField(id: string, name: string, value: string): boolean {
   }
 }
 
+function secretValues(id: string, fields: Record<string, string>) {
+  // App and installation IDs are public attribution. Treating them as secrets would redact unrelated numbers in logs.
+  return id === "github-app" ? [fields.private_key].filter(Boolean) : Object.values(fields)
+}
+
 async function validDecryptedFields(id: string, entry: StoreEntry): Promise<Record<string, string>> {
   const fields = await decryptFields(entry)
   return Object.fromEntries(Object.entries(fields).filter(([name, value]) => validField(id, name, value)))
@@ -505,7 +510,7 @@ export async function resolveCredentialFields(
     )
   }
   if (!Object.keys(fields).length) return
-  OpenScience.registerSecretValues(Object.values(fields))
+  OpenScience.registerSecretValues(secretValues(id, fields))
   return fields
 }
 
@@ -544,7 +549,7 @@ async function readDecryptedEnv(): Promise<CredentialEnv> {
   for (const [id, entry] of Object.entries(store)) {
     if (entry.removal) continue
     const fields = await validDecryptedFields(id, entry)
-    if (specFor(id)?.trusted) secrets.push(...Object.values(fields))
+    if (specFor(id)?.trusted) secrets.push(...secretValues(id, fields))
     if (id === "gcp") gcp = fields.service_account_json
     const mapped = mapServiceEnv(id, fields)
     const organization = entry.source === "account" ? entry.organization_id : undefined

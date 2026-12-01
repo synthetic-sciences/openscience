@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { $ } from "bun"
 import { generateKeyPairSync, verify } from "node:crypto"
 import { Hono } from "hono"
+import { OpenScience } from "../../src/openscience"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { GitHubPublication } from "../../src/session/github-publication"
@@ -28,8 +29,8 @@ async function fixture(
   await $`git checkout -B study/analysis`.cwd(repo.path).quiet()
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
   const app = {
-    app_id: "51",
-    installation_id: "72",
+    app_id: "510712",
+    installation_id: "720913",
     private_key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
   }
   await saveCredential("github-app", app)
@@ -49,13 +50,13 @@ async function fixture(
         expect(verify("RSA-SHA256", Buffer.from(head + "." + data), publicKey, Buffer.from(sig, "base64url"))).toBe(
           true,
         )
-        expect(JSON.parse(Buffer.from(data, "base64url").toString()).iss).toBe("51")
+        expect(JSON.parse(Buffer.from(data, "base64url").toString()).iss).toBe("510712")
       }
       if (url.pathname === "/app")
-        return Response.json({ id: 51, slug: fault.value === "identity" ? "other-lab" : "science-publisher" })
-      if (url.pathname === "/app/installations/72")
-        return Response.json({ app_id: 51, suspended_at: null, account: { login: "fixture-lab" } })
-      if (url.pathname === "/app/installations/72/access_tokens") {
+        return Response.json({ id: 510712, slug: fault.value === "identity" ? "other-lab" : "science-publisher" })
+      if (url.pathname === "/app/installations/720913")
+        return Response.json({ app_id: 510712, suspended_at: null, account: { login: "fixture-lab" } })
+      if (url.pathname === "/app/installations/720913/access_tokens") {
         const body = JSON.parse(String(init.body))
         expect(body.repositories).toEqual(["experiment"])
         expect(Object.keys(body.permissions)).toEqual(["contents"])
@@ -140,6 +141,7 @@ test("publishes an authorized commit to a real local Git receiver once and persi
       sessionID,
     })
     expect(requests).toEqual(["read"])
+    expect(OpenScience.redactSecrets("App 510712, installation 720913")).toBe("App 510712, installation 720913")
     const approval = { id: review.id, commit: review.commit }
     expect((await route(other, "/publish", approval)).status).toBe(409)
     expect((await route(sessionID, "/publish", { ...approval, commit: "1".repeat(40) })).status).toBe(409)
@@ -155,20 +157,20 @@ test("publishes an authorized commit to a real local Git receiver once and persi
       id: review.id,
       commit: review.commit,
       author: review.author,
-      installationID: "72",
+      installationID: "720913",
       repositoryID: 900,
       bot: review.bot,
       url: "https://github.com/fixture-lab/experiment/commit/" + review.commit,
     })
     expect((await $`git --git-dir=${bare} rev-parse refs/heads/study/analysis`.text()).trim()).toBe(review.commit)
-    expect(await (await route(sessionID)).json()).toEqual([first])
-    expect(await (await route(other)).json()).toEqual([])
+    expect((await (await route(sessionID)).json()).receipts).toEqual([first])
+    expect((await (await route(other)).json()).receipts).toEqual([])
     expect((await route(sessionID, "/review")).status).toBe(409)
     await $`git commit --allow-empty -m "Next revision"`.cwd(directory).quiet()
     const next = GitHubPublication.Review.parse(await (await route(sessionID, "/review")).json())
     expect(next.before).toBe(review.commit)
     expect((await route(sessionID, "/publish", { id: next.id, commit: next.commit })).status).toBe(200)
-    expect((await (await route(sessionID)).json()).length).toBe(2)
+    expect((await (await route(sessionID)).json()).receipts.length).toBe(2)
   })
 })
 test("a changed local revision, changed bot or declined push cannot create attribution", async () => {
@@ -185,7 +187,7 @@ test("a changed local revision, changed bot or declined push cannot create attri
     expect(requests).not.toContain("transfer")
     fault.value = "denied"
     expect((await send(await review())).status).toBe(409)
-    expect(await (await route(sessionID)).json()).toEqual([])
+    expect((await (await route(sessionID)).json()).receipts).toEqual([])
   })
 })
 test("an accepted pack requires independent GitHub branch verification before a publication receipt exists", async () => {
@@ -194,8 +196,13 @@ test("an accepted pack requires independent GitHub branch verification before a 
     fault.value = "verify"
     const response = await route(sessionID, "/publish", { id: r.id, commit: r.commit })
     expect(response.status).toBe(409)
-    expect(requests).toContain("transfer")
-    expect(await (await route(sessionID)).json()).toEqual([])
+    const history = await (await route(sessionID)).json()
+    expect(history.receipts).toEqual([])
+    expect(history.awaiting).toMatchObject([{ id: r.id, commit: r.commit }])
+    fault.value = ""
+    expect((await route(sessionID, "/publish", { id: r.id, commit: r.commit })).status).toBe(200)
+    expect((await (await route(sessionID)).json()).awaiting).toEqual([])
+    expect(requests.filter((v) => v === "transfer")).toHaveLength(1)
   })
 })
 
@@ -215,6 +222,6 @@ test("remote movement and a revoked publishing credential both invalidate a prev
     expect((await CredentialsRoutes().request("/github-app", { method: "DELETE" })).ok).toBe(true)
     expect((await send(third)).status).toBe(409)
     expect(requests.filter((v) => v === "transfer")).toHaveLength(1)
-    expect(await (await route(sessionID)).json()).toHaveLength(1)
+    expect((await (await route(sessionID)).json()).receipts).toHaveLength(1)
   })
 })

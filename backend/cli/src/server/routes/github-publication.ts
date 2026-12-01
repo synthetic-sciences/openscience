@@ -29,8 +29,8 @@ export const GitHubPublicationRoutes = () =>
       "/",
       detail(
         "session.github.history",
-        "List verified GitHub commits published from this task",
-        GitHubPublication.Receipt.array(),
+        "List verified task commits and accepted pushes awaiting verification",
+        GitHubPublication.History,
       ),
       param,
       async (c) => c.json(await checked(GitHubPublication.history(c.req.valid("param").sessionID))),

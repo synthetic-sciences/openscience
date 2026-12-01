@@ -3996,7 +3996,7 @@ export class Experimental extends HeyApiClient {
 
 export class Github extends HeyApiClient {
   /**
-   * List verified GitHub commits published from this task
+   * List verified task commits and accepted pushes awaiting verification
    */
   public history<ThrowOnError extends boolean = false>(
     parameters: {

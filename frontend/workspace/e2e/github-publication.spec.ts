@@ -30,7 +30,7 @@ test("reviews the exact revision, cancels without a push and reopens a verified 
       published++
       return route.fulfill({ json: receipt })
     }
-    return route.fulfill({ json: published ? [receipt] : [] })
+    return route.fulfill({ json: { receipts: published ? [receipt] : [], awaiting: [] } })
   })
   const open = async () => {
     await page.locator(".session-sidebar__session").filter({ hasText: title }).hover()

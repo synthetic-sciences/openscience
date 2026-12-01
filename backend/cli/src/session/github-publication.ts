@@ -29,10 +29,20 @@ export namespace GitHubPublication {
   export const Receipt = Target.extend({ id: z.string().uuid(), published: z.number(), url: z.string().url() }).meta({
     ref: "GitHubPushReceipt",
   })
+  const Awaiting = Target.extend({ id: z.string().uuid(), accepted: z.number() })
+  export const History = z
+    .object({ receipts: Receipt.array(), awaiting: Awaiting.array() })
+    .meta({ ref: "GitHubPushHistory" })
   export const Confirm = z.object({ id: z.string().uuid(), commit: sha }).strict()
   type Review = z.infer<typeof Review>
   type Receipt = z.infer<typeof Receipt>
-  type Record = { revision?: string; pending?: Review; busy?: string; receipts: Receipt[] }
+  type Record = {
+    awaiting?: z.infer<typeof Awaiting>[]
+    revision?: string
+    pending?: Review
+    busy?: string
+    receipts: Receipt[]
+  }
   const key = (id: string) => ["github_publication", Instance.project.id, id]
   const read = (id: string) =>
     Storage.read<Record>(key(id)).catch((e: unknown) => {
@@ -59,7 +69,8 @@ export namespace GitHubPublication {
 
   export async function history(sessionID: string) {
     await Session.get(sessionID)
-    return (await read(sessionID)).receipts
+    const record = await read(sessionID)
+    return { receipts: record.receipts, awaiting: record.awaiting ?? [] }
   }
   export async function review(sessionID: string, abort?: AbortSignal) {
     return Session.whilePresent(sessionID, async () => {
@@ -68,16 +79,50 @@ export namespace GitHubPublication {
       await Storage.upsert<Record>(key(sessionID), (prior) => {
         if (prior?.busy && (prior.pending?.expires ?? 0) > Date.now())
           throw new Error("A publish request is already in progress.")
-        return { receipts: prior?.receipts ?? [], pending: next, revision }
+        return { receipts: prior?.receipts ?? [], awaiting: prior?.awaiting, pending: next, revision }
       })
       return next
     })
+  }
+  async function verify(accepted: z.infer<typeof Awaiting>, signal: AbortSignal, token?: string) {
+    const access =
+      token ??
+      (await GitHubPublish.installation(accepted.repository, "read", signal).then((app) => {
+        if (
+          app.identity.appID !== accepted.appID ||
+          app.identity.installationID !== accepted.installationID ||
+          app.identity.repositoryID !== accepted.repositoryID
+        )
+          throw new Error(
+            "Reconnect the GitHub App installation that published this revision to verify the destination.",
+          )
+        return app.token
+      }))
+    if (!access) throw new Error("GitHub did not grant access to verify the destination.")
+    const tip = await GitHubPublish.remote(accepted.repository, accepted.branch, access, signal)
+    if (tip !== accepted.commit)
+      throw new Error(
+        "GitHub accepted the push. Verify the destination again when the branch points to the reviewed revision.",
+      )
+    const receipt = Receipt.parse({
+      ...accepted,
+      published: accepted.accepted,
+      url: "https://github.com/" + accepted.repository + "/commit/" + accepted.commit,
+    })
+    await Storage.update<Record>(key(accepted.sessionID), (draft) => {
+      draft.receipts.push(receipt)
+      draft.awaiting = draft.awaiting?.filter((item) => item.id !== accepted.id)
+    })
+    return receipt
   }
   export async function publish(sessionID: string, input: z.infer<typeof Confirm>, abort?: AbortSignal) {
     return Session.whilePresent(sessionID, async () => {
       const record = await read(sessionID)
       const done = record.receipts.find((receipt) => receipt.id === input.id && receipt.commit === input.commit)
       if (done) return done
+      const signal = deadline(abort)
+      const accepted = record.awaiting?.find((item) => item.id === input.id && item.commit === input.commit)
+      if (accepted) return verify(accepted, signal)
       const review = record.pending
       if (
         !review ||
@@ -87,7 +132,6 @@ export namespace GitHubPublication {
         record.busy
       )
         throw new Error("This approval is unavailable. Review the exact revision again.")
-      const signal = deadline(abort)
       const expected = Target.parse(review)
       await Storage.update<Record>(key(sessionID), (draft) => {
         if (draft.pending?.id !== review.id || draft.busy)
@@ -118,23 +162,15 @@ export namespace GitHubPublication {
             }),
           ),
         )
-        const result = await GitHubPublish.remote(expected.repository, expected.branch, current.token, signal)
-        if (result !== expected.commit)
-          throw new Error(
-            "GitHub accepted the request but the branch tip could not be verified. Inspect the remote before retrying.",
-          )
-        const receipt = Receipt.parse({
-          ...expected,
-          id: review.id,
-          published: Date.now(),
-          url: "https://github.com/" + expected.repository + "/commit/" + expected.commit,
-        })
+        // Persist the positive Git protocol acknowledgement before the independent ref lookup.
+        // A lost HTTP response on that lookup can be retried without issuing another push.
+        const accepted = Awaiting.parse({ ...expected, id: review.id, accepted: Date.now() })
         await Storage.update<Record>(key(sessionID), (draft) => {
-          draft.receipts.push(receipt)
+          ;(draft.awaiting ??= []).push(accepted)
           delete draft.pending
           delete draft.busy
         })
-        return receipt
+        return await verify(accepted, signal, current.token)
       } catch (error) {
         await Storage.update<Record>(key(sessionID), (draft) => {
           if (draft.busy === review.id) {

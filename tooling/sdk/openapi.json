@@ -29209,17 +29209,14 @@
             "required": true
           }
         ],
-        "summary": "List verified GitHub commits published from this task",
+        "summary": "List verified task commits and accepted pushes awaiting verification",
         "responses": {
           "200": {
-            "description": "List verified GitHub commits published from this task",
+            "description": "List verified task commits and accepted pushes awaiting verification",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/GitHubPushReceipt"
-                  }
+                  "$ref": "#/components/schemas/GitHubPushHistory"
                 }
               }
             }
@@ -69848,6 +69845,104 @@
           "id",
           "published",
           "url"
+        ]
+      },
+      "GitHubPushHistory": {
+        "type": "object",
+        "properties": {
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubPushReceipt"
+            }
+          },
+          "awaiting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "projectID": {
+                  "type": "string"
+                },
+                "sessionID": {
+                  "type": "string"
+                },
+                "directory": {
+                  "type": "string"
+                },
+                "grantID": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string"
+                },
+                "repositoryID": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "before": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{40}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
+                },
+                "author": {
+                  "type": "string"
+                },
+                "bot": {
+                  "type": "string"
+                },
+                "appID": {
+                  "type": "string"
+                },
+                "installationID": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "accepted": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "projectID",
+                "sessionID",
+                "directory",
+                "grantID",
+                "repository",
+                "repositoryID",
+                "branch",
+                "before",
+                "commit",
+                "author",
+                "bot",
+                "appID",
+                "installationID",
+                "id",
+                "accepted"
+              ]
+            }
+          }
+        },
+        "required": [
+          "receipts",
+          "awaiting"
         ]
       },
       "GitHubPushReview": {

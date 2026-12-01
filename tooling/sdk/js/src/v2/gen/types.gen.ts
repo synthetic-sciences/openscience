@@ -3195,6 +3195,27 @@ export type GitHubPushReceipt = {
   url: string
 }
 
+export type GitHubPushHistory = {
+  receipts: Array<GitHubPushReceipt>
+  awaiting: Array<{
+    projectID: string
+    sessionID: string
+    directory: string
+    grantID: string
+    repository: string
+    repositoryID: number
+    branch: string
+    before: string | null
+    commit: string
+    author: string
+    bot: string
+    appID: string
+    installationID: string
+    id: string
+    accepted: number
+  }>
+}
+
 export type GitHubPushReview = {
   projectID: string
   sessionID: string
@@ -12457,9 +12478,9 @@ export type SessionGithubHistoryErrors = {
 
 export type SessionGithubHistoryResponses = {
   /**
-   * List verified GitHub commits published from this task
+   * List verified task commits and accepted pushes awaiting verification
    */
-  200: Array<GitHubPushReceipt>
+  200: GitHubPushHistory
 }
 
 export type SessionGithubHistoryResponse = SessionGithubHistoryResponses[keyof SessionGithubHistoryResponses]

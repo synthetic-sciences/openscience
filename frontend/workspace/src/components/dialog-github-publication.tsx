@@ -18,15 +18,15 @@ export function DialogGitHubPublication(props: { sessionID: string; title: strin
   const api = props.sdk.client.session.github
   const [history, { refetch }] = createResource(
     () => props.sessionID,
-    async (sessionID) => (await api.history({ sessionID })).data ?? [],
+    async (sessionID) => (await api.history({ sessionID })).data,
   )
-  const action = async (publish: boolean) => {
+  const action = async (publish: boolean, accepted?: { id: string; commit: string }) => {
     if (busy()) return
     setBusy(true)
     setError("")
     try {
       const sessionID = props.sessionID
-      const r = review()
+      const r = accepted ?? review()
       setReview(undefined)
       if (!publish) {
         const result = await api.review({ sessionID })
@@ -39,6 +39,7 @@ export function DialogGitHubPublication(props: { sessionID: string; title: strin
       }
     } catch (e) {
       setError(reason(e))
+      await Promise.resolve(refetch()).catch(() => undefined)
     } finally {
       setBusy(false)
     }
@@ -100,6 +101,21 @@ export function DialogGitHubPublication(props: { sessionID: string; title: strin
           <p role="alert">{error()}</p>
         </Show>
         <section aria-label="Published commits">
+          <Show when={!history.error && history.latest?.awaiting.length}>
+            <h3 class="text-14-medium text-text-strong">Awaiting verification</h3>
+            <ul>
+              <For each={history()?.awaiting}>
+                {(item) => (
+                  <li>
+                    {item.repository} · {item.branch} · <code>{item.commit.slice(0, 12)}</code>{" "}
+                    <Button size="small" disabled={busy()} onClick={() => void action(true, item)}>
+                      Verify destination
+                    </Button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
           <h3 class="text-14-medium text-text-strong">Published commits</h3>
           <Show
             when={!history.error}
@@ -111,7 +127,10 @@ export function DialogGitHubPublication(props: { sessionID: string; title: strin
           >
             <Show when={!history.loading} fallback={<p role="status">Loading published commits…</p>}>
               <ul>
-                <For each={history()?.slice().reverse()} fallback={<li>No published commits for this task.</li>}>
+                <For
+                  each={history()?.receipts.slice().reverse()}
+                  fallback={<li>No published commits for this task.</li>}
+                >
                   {(item) => (
                     <li class="py-1">
                       <a class="underline" href={item.url} target="_blank" rel="noopener noreferrer">
