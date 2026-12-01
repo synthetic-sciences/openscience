@@ -115,6 +115,15 @@ const CATALOG: ServiceSpec[] = [
     trusted: true,
   },
   {
+    id: "google-drive",
+    label: "Google Drive",
+    description:
+      "Read explicitly selected project files with a Google Drive OAuth access token or authorized-user JSON containing a refresh token.",
+    category: "integration",
+    fields: [{ name: "credential", label: "Drive OAuth credential", type: "password" }],
+    trusted: true,
+  },
+  {
     id: "firecrawl",
     label: "Firecrawl",
     description: "Your Firecrawl API key for web and research search.",
@@ -364,6 +373,7 @@ function mapServiceEnv(id: string, f: Record<string, string>): Record<string, st
     case "nvidia":
     case "nvidia_ngc":
     case "parallel":
+    case "google-drive":
     case "firecrawl":
       // These credentials cross a paid/provider boundary. Their trusted
       // adapters resolve the encrypted fields just in time; keeping them out

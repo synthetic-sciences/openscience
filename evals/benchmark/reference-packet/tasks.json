@@ -1,0 +1,32 @@
+[
+  {
+    "id": "paper-index",
+    "family": "paper-finding",
+    "prompt": "Find the final peer-reviewed article on open cluster ages that both releases its input catalog and reports a blind external validation. The supplied index is complete. A (2019, journal) releases a catalog, evaluates on training data. B (2021, preprint) reports blind validation and releases inputs. C (2022, journal) supersedes B, reports blind validation and releases all input photometry. D (2023, journal) benchmarks galaxy ages. Return just the index letter.",
+    "answer": "C"
+  },
+  {
+    "id": "claim-split",
+    "family": "claim-verification",
+    "prompt": "A report claims 'the detector improved accuracy on both external sites'. Source table: site North, baseline 72/100 and detector 83/100. Site South, baseline 47/50 and detector 45/50. Return one of SUPPORTED, CONTRADICTED, INDETERMINATE.",
+    "answer": "CONTRADICTED"
+  },
+  {
+    "id": "weighted-repeats",
+    "family": "data-analysis",
+    "prompt": "Pool the following rows using total observed events divided by total completed trials, after removing the repeated export row by observation ID. Rows (id, events, trials): (r1, 1, 10), (r2, 9, 30), (r2, 9, 30), (r3, 5, 10). Return only the pooled rate as an integer percent, including the percent sign.",
+    "answer": "30%"
+  },
+  {
+    "id": "index-range",
+    "family": "code",
+    "prompt": "The Python function 'def pair(xs): return [(xs[i-1], xs[i]) for i in range(len(xs))]' should produce only adjacent pairs, and no wraparound pair. Which replacement for range is correct for every length including zero? A range(1, len(xs)); B range(len(xs)-1); C range(0, len(xs), 2); D range(1, len(xs)-1). Return only the letter.",
+    "answer": "A"
+  },
+  {
+    "id": "replication-decision",
+    "family": "extended-research",
+    "prompt": "Synthesize the three independent records in this closed research packet. The protocol selects the method with smallest held-out median error among methods below 20 units of expense with a successful independent replication. Register: A costs 8, B 15, C 17, D 21. Validation errors (smaller is better), A [2,3,15], B [4,6,11], C [1,7,9], D [1,2,4]. Replication: A failed; B and C passed; D passed. Return METHOD/MEDIAN/RUNNER_UP in uppercase with no spaces, using the next eligible method as runner-up.",
+    "answer": "B/6/C"
+  }
+]
