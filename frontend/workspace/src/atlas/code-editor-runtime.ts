@@ -50,6 +50,8 @@ export function mountCodeEditor(input: {
 }) {
   const editable = new Compartment()
   const wrapping = new Compartment()
+  const accessibility = new Compartment()
+  const attributes = (label: string) => EditorView.contentAttributes.of({ "aria-label": label, tabindex: "0" })
   const lang = language(input.language)
   const view = new EditorView({
     parent: input.parent,
@@ -58,7 +60,7 @@ export function mountCodeEditor(input: {
       extensions: [
         basicSetup,
         theme,
-        EditorView.contentAttributes.of({ "aria-label": input.label }),
+        accessibility.of(attributes(input.label)),
         ...(lang ? [lang] : []),
         editable.of(EditorView.editable.of(!input.readOnly)),
         wrapping.of(input.wrap ? EditorView.lineWrapping : []),
@@ -91,6 +93,9 @@ export function mountCodeEditor(input: {
         effects: EditorView.scrollIntoView(line.from, { y: "center" }),
       })
       view.focus()
+    },
+    setLabel(label: string) {
+      view.dispatch({ effects: accessibility.reconfigure(attributes(label)) })
     },
     setReadOnly(value: boolean) {
       view.dispatch({ effects: editable.reconfigure(EditorView.editable.of(!value)) })

@@ -15,6 +15,7 @@ export function CodeEditor(props: {
     | {
         revealLine(line: number): void
         setValue(value: string): void
+        setLabel(label: string): void
         setReadOnly(value: boolean): void
         setWrap(value: boolean): void
         destroy(): void
@@ -48,15 +49,20 @@ export function CodeEditor(props: {
     editor?.setValue(value)
   })
   createEffect(() => {
-    if (props.location) editor?.revealLine(props.location.line)
-  })
-  createEffect(() => {
     const readOnly = props.readOnly === true
     editor?.setReadOnly(readOnly)
   })
   createEffect(() => {
     const wrap = props.wrap === true
     editor?.setWrap(wrap)
+  })
+
+  createEffect(() => {
+    const label = props.label ?? "Code editor"
+    editor?.setLabel(label)
+  })
+  createEffect(() => {
+    if (props.location) editor?.revealLine(props.location.line)
   })
 
   return (
