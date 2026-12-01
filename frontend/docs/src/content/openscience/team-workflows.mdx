@@ -37,7 +37,11 @@ Review the export before sharing because the conversation can contain project ma
 
 Download a reviewed Result or share the corresponding project files through your normal collaboration tools. Include captions, definitions, units, and source references so the output is meaningful outside the original conversation.
 
-A saved Result is not automatically a public share link or a collaborative document editor.
+Open a saved Result and choose **Share**. Select the immutable version, edit the public answer and add any methods or source references you want the recipient to see. You can select saved PNG figures and edit their captions. **Preview shared Result** shows the exact content of the publication. Choose **Create share link** to publish that preview. Anyone with the link can read the snapshot while the service is running. Saving a new version keeps the published snapshot pinned.
+
+Open **Share → Active links → Revoke** to stop future requests for the page and its figures. Trashing the source Result also revokes its links. A recipient who downloaded a copy can retain it.
+
+A loopback link opens on the publishing device. For recipients on other devices, the operator of a reachable runtime can configure `OPENSCIENCE_RESULT_SHARE_ORIGIN` to its HTTPS publication origin and route only `/shared/results/` from that origin to the runtime. Keep the normal workspace API private. Disable access logging of these bearer URLs at the proxy. Local-only use needs no deployment.
 
 ## Continue in a fresh conversation
 

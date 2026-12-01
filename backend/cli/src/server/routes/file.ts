@@ -16,6 +16,7 @@ import { PublicationFile } from "../../file/publication"
 import { ArtifactAnnotation } from "../../file/annotations"
 import { PublicationReview } from "../../file/review"
 import { Identifier } from "../../id/id"
+import { ResultShareRoutes } from "./result-shares"
 import { ArtifactStore } from "../../artifact/store"
 import { FileTrash } from "../../file/trash"
 import { SessionFilesystem } from "../../session/filesystem"
@@ -839,6 +840,7 @@ export const FileRoutes = lazy(() =>
         })
       },
     )
+    .route("/file/artifact-store", ResultShareRoutes())
     .get(
       "/file/provenance",
       describeRoute({
