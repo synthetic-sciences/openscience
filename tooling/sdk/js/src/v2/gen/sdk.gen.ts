@@ -305,6 +305,8 @@ import type {
   SearchQueryResponses,
   SessionAbortErrors,
   SessionAbortResponses,
+  SessionBrowserReferencesErrors,
+  SessionBrowserReferencesResponses,
   SessionChildrenErrors,
   SessionChildrenResponses,
   SessionCommandErrors,
@@ -366,6 +368,8 @@ import type {
   SessionTraceResponses,
   SessionUnrevertErrors,
   SessionUnrevertResponses,
+  SessionUpdateBrowserReferencesErrors,
+  SessionUpdateBrowserReferencesResponses,
   SessionUpdateErrors,
   SessionUpdateResponses,
   SettingsBillingGetResponses,
@@ -4449,6 +4453,100 @@ export class Session extends HeyApiClient {
     )
     return (options?.client ?? this.client).patch<SessionUpdateResponses, SessionUpdateErrors, ThrowOnError>({
       url: "/session/{sessionID}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Reopen a conversation’s public reference review
+   */
+  public browserReferences<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionBrowserReferencesResponses,
+      SessionBrowserReferencesErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/browser-references",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Update a user-controlled reference review
+   */
+  public updateBrowserReferences<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      revision: number
+      change:
+        | {
+            action: "start"
+            url: string
+          }
+        | {
+            action: "pause"
+          }
+        | {
+            action: "resume"
+          }
+        | {
+            action: "discard"
+          }
+        | {
+            action: "save"
+            excerpt: string
+          }
+        | {
+            action: "remove"
+            id: string
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "revision" },
+            { in: "body", key: "change" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionUpdateBrowserReferencesResponses,
+      SessionUpdateBrowserReferencesErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/browser-references",
       ...options,
       ...params,
       headers: {

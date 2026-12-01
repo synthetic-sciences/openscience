@@ -595,7 +595,10 @@ export default function Page(): JSX.Element {
   onMount(() => {
     const onOpenContext = (event: Event) => {
       const context = (event as CustomEvent).detail?.context
-      if (!(["files", "terminal", "kernels", "autoresearch", "trace"] as SessionContext[]).includes(context)) return
+      if (
+        !(["files", "terminal", "kernels", "autoresearch", "references", "trace"] as SessionContext[]).includes(context)
+      )
+        return
       openContext(context)
     }
     document.addEventListener("openscience:open-context", onOpenContext)
@@ -802,6 +805,13 @@ export default function Page(): JSX.Element {
         description: "View local executions, live runtimes, and remote jobs",
         category: "Project",
         onSelect: () => openContext("kernels"),
+      },
+      {
+        id: "session.browser-references",
+        title: "Open browser references",
+        description: "Review a public article and save a passage to this conversation",
+        category: "Session",
+        onSelect: () => openContext("references"),
       },
       {
         id: "project.autoresearch",

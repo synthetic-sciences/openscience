@@ -44,6 +44,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Handle null and other non-error rejection values safely when classifying named storage, provider and CLI errors.
 - Preserve false, zero and empty strings in request and task contexts rather than treating them as missing.
 - Retry lazy service initialization when the initializer throws synchronously rather than caching an undefined result as successful.
+- Review public article links in your browser, pause for manual sign-in, and keep or remove selected passages in their original conversation.
 - Fix Windows ZIP-based language server installation for user and archive paths containing apostrophes or bracket characters.
 - Ignore Markdown HTML-commented figure references in manuscript previews and publication reviews so commented-out draft images do not trigger missing-figure errors.
 - Replace earlier Astra, Sol, Fable, Sonnet, Haiku, and Kimi choices in the picker and CLI with GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2, Claude Sonnet 5.5, Claude Haiku 5.5, and Kimi K3.1 Pro. Both GPT models support ChatGPT sign-in. Ace switches each family when the gateway confirms its successor for your workspace.

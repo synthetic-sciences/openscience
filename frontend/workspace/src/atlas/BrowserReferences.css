@@ -1,0 +1,100 @@
+.browser-references {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+}
+.browser-references h2,
+.browser-references h3,
+.browser-references p,
+.browser-references blockquote {
+  margin: 0;
+}
+.browser-references h2 {
+  font-size: var(--font-size-medium);
+}
+.browser-references h3 {
+  font-size: var(--font-size-small);
+}
+.browser-references header,
+.browser-references section,
+.browser-references form,
+.browser-references label,
+.browser-references li {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+.browser-references section,
+.browser-references form {
+  min-width: 0;
+}
+.browser-references p,
+.browser-references time,
+.browser-reference-heading span {
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+.browser-references form > button {
+  justify-self: start;
+}
+.browser-references ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.browser-references li {
+  padding-block: 12px;
+  border-block-end: 1px solid var(--color-border-weak);
+}
+.browser-reference-actions,
+.browser-reference-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.browser-reference-heading {
+  justify-content: space-between;
+}
+.browser-references a {
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.browser-reference-url,
+.browser-references blockquote {
+  overflow-wrap: anywhere;
+}
+.browser-reference-url {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-x-small);
+}
+.browser-references textarea {
+  font: inherit;
+  line-height: 1.5;
+  color: inherit;
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 8px;
+  resize: vertical;
+  min-height: 4lh;
+}
+.browser-references blockquote {
+  white-space: pre-wrap;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--color-border);
+  line-height: 1.55;
+}
+.browser-references details p {
+  margin-top: 8px;
+}
