@@ -11,6 +11,7 @@
     "dev:ui": "bun run --cwd frontend/workspace dev",
     "typecheck": "turbo typecheck",
     "test": "bun run --cwd backend/cli test",
+    "eval:benchmark:report": "bun evals/benchmark/report.ts",
     "eval:curate": "bun evals/curation/cli.ts",
     "eval:launch:validate": "bun evals/launch/validate.ts",
     "eval:launch:capture": "bun evals/launch/capture.ts capture",

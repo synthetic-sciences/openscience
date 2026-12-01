@@ -352,6 +352,20 @@ export default function Benchmark() {
               The margin is largest in the life sciences, {N.life_os}% against {N.life_codex}% for Codex. Engineering,
               with nine tasks, is the one domain where Codex is ahead ({N.eng_codex}% against {N.eng_os}%).
             </p>
+            <p>
+              The published attempt table contains 53 passes and 17 failures. Wall time is available for 68 of 70 tasks;
+              the median recorded duration is 0.97 hours. The two regraded tasks have no recorded duration. Token
+              counts, provider costs and funding routes are unknown in this snapshot, so cost per successful task is
+              unavailable.{" "}
+              <a href="/benchmark-attempts.csv" download>
+                Download attempts (CSV)
+              </a>
+              {" · "}
+              <a href="/benchmark-protocol.json" download>
+                Download protocol and measurements (JSON)
+              </a>
+              .
+            </p>
             <Figure n={2} svg={domainsSvg}>
               Resolution rate by scientific domain for OpenScience and the strongest Codex and Claude Code entries.
               Numbers above the rows are OpenScience's.
