@@ -4,6 +4,69 @@
   "serviceRevision": null,
   "calls": [
     {
+      "case": "released-mixed-delivery",
+      "sessions": 2,
+      "calls": [
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 572,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 582,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 632,
+          "reportedCostUsd": 0.000664
+        },
+        {
+          "route": "managed",
+          "model": "anthropic/claude-haiku-4.5",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 13305,
+          "reportedCostUsd": 0.017345
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1806,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 1913,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": null,
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {
+          "settled": 2
+        },
+        "knownMicrousd": "18009",
+        "missingCallIDs": 0
+      }
+    },
+    {
       "case": "released-haiku-96",
       "sessions": 1,
       "calls": [
@@ -658,5 +721,55 @@
         }
       }
     }
-  }
+  },
+  "deliveryComparison": [
+    {
+      "route": "chatgpt",
+      "localReportedTokens": 572,
+      "matchingResponseEvents": 1,
+      "tokensMatch": true,
+      "providerRequestMatches": true,
+      "serverAcknowledged": true
+    },
+    {
+      "route": "chatgpt",
+      "localReportedTokens": 582,
+      "matchingResponseEvents": 1,
+      "tokensMatch": true,
+      "providerRequestMatches": true,
+      "serverAcknowledged": true
+    },
+    {
+      "route": "managed",
+      "localReportedTokens": 632,
+      "matchingResponseEvents": 1,
+      "tokensMatch": true,
+      "providerRequestMatches": true,
+      "serverAcknowledged": true
+    },
+    {
+      "route": "managed",
+      "localReportedTokens": 13305,
+      "matchingResponseEvents": 1,
+      "tokensMatch": true,
+      "providerRequestMatches": true,
+      "serverAcknowledged": true
+    },
+    {
+      "route": "chatgpt",
+      "localReportedTokens": 1806,
+      "matchingResponseEvents": 1,
+      "tokensMatch": true,
+      "providerRequestMatches": true,
+      "serverAcknowledged": true
+    },
+    {
+      "route": "chatgpt",
+      "localReportedTokens": 1913,
+      "matchingResponseEvents": 1,
+      "tokensMatch": true,
+      "providerRequestMatches": true,
+      "serverAcknowledged": true
+    }
+  ]
 }
