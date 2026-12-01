@@ -23,6 +23,7 @@ import { TaskReceipts } from "@/session/task-receipts"
 import { SessionTrace } from "../../session/trace"
 import { RuntimeEvents } from "../../runtime/events"
 import { SessionLoopState } from "../../session/loop-state"
+import { SessionReviewRoutes } from "./session-review"
 import { SubagentRoutes } from "./subagents"
 import { ForeignImport } from "../../session/foreign/import"
 
@@ -31,6 +32,7 @@ const log = Log.create({ service: "server" })
 export const SessionRoutes = lazy(() =>
   new Hono()
     .route("/:sessionID/subagents", SubagentRoutes())
+    .route("/:sessionID/review", SessionReviewRoutes())
     .post(
       "/import/project",
       describeRoute({

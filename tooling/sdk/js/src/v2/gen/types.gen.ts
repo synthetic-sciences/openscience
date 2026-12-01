@@ -3172,6 +3172,29 @@ export type McpResource = {
   client: string
 }
 
+export type SessionReviewRoom = {
+  title: string
+  version: number
+  excerpts: Array<{
+    speaker: "user" | "assistant"
+    text: string
+  }>
+  people: Array<{
+    id: string
+    name: string
+    role: "view" | "comment"
+    expires: number
+  }>
+  comments: Array<{
+    id: string
+    author: string
+    participantID: string
+    text: string
+    version: number
+    created: number
+  }>
+}
+
 export type ForeignProjectImportResult = {
   results: Array<{
     source: "claude" | "codex"
@@ -12512,6 +12535,146 @@ export type SessionIncreaseSubagentBudgetResponses = {
 
 export type SessionIncreaseSubagentBudgetResponse =
   SessionIncreaseSubagentBudgetResponses[keyof SessionIncreaseSubagentBudgetResponses]
+
+export type SessionReviewGetData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/review"
+}
+
+export type SessionReviewGetErrors = {
+  /**
+   * Invalid review input
+   */
+  400: unknown
+  /**
+   * Session or invitation unavailable
+   */
+  404: unknown
+}
+
+export type SessionReviewGetResponses = {
+  /**
+   * Read the session owner’s review and participants
+   */
+  200: SessionReviewRoom | null
+}
+
+export type SessionReviewGetResponse = SessionReviewGetResponses[keyof SessionReviewGetResponses]
+
+export type SessionReviewUpdateData = {
+  body?: {
+    title: string
+    version: number
+    parts: Array<{
+      messageID: string
+      partID: string
+    }>
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/review"
+}
+
+export type SessionReviewUpdateErrors = {
+  /**
+   * Invalid review input
+   */
+  400: unknown
+  /**
+   * Session or invitation unavailable
+   */
+  404: unknown
+}
+
+export type SessionReviewUpdateResponses = {
+  /**
+   * Share specifically selected visible excerpts
+   */
+  200: SessionReviewRoom
+}
+
+export type SessionReviewUpdateResponse = SessionReviewUpdateResponses[keyof SessionReviewUpdateResponses]
+
+export type SessionReviewInviteData = {
+  body?: {
+    name: string
+    role: "view" | "comment"
+    days: number
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/review/people"
+}
+
+export type SessionReviewInviteErrors = {
+  /**
+   * Invalid review input
+   */
+  400: unknown
+  /**
+   * Session or invitation unavailable
+   */
+  404: unknown
+}
+
+export type SessionReviewInviteResponses = {
+  /**
+   * Issue a named, expiring session review link
+   */
+  200: {
+    id: string
+    url: string
+    expires: number
+  }
+}
+
+export type SessionReviewInviteResponse = SessionReviewInviteResponses[keyof SessionReviewInviteResponses]
+
+export type SessionReviewRevokeData = {
+  body?: never
+  path: {
+    sessionID: string
+    person: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/review/people/{person}"
+}
+
+export type SessionReviewRevokeErrors = {
+  /**
+   * Invalid review input
+   */
+  400: unknown
+  /**
+   * Session or invitation unavailable
+   */
+  404: unknown
+}
+
+export type SessionReviewRevokeResponses = {
+  /**
+   * Revoke one session review participant
+   */
+  200: boolean
+}
+
+export type SessionReviewRevokeResponse = SessionReviewRevokeResponses[keyof SessionReviewRevokeResponses]
 
 export type SessionImportProjectData = {
   body?: {

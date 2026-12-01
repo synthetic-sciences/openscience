@@ -1,3 +1,4 @@
+import { SessionReviewDialog } from "@/artifacts/SessionReviewDialog"
 import { delegatedAssignment } from "./session-delegation"
 import {
   createEffect,
@@ -1974,6 +1975,7 @@ function SessionRow(props: {
   onRename: (title: string) => void
   onPin: (pinned: boolean) => void
 }): JSX.Element {
+  const dialog = useDialog()
   const [hover, setHover] = createSignal(false)
   const [menu, setMenu] = createSignal(false)
   const [editing, setEditing] = createSignal(false)
@@ -2096,6 +2098,15 @@ function SessionRow(props: {
                   <IconPinFilled size={12} strokeWidth={1.5} />
                 </Show>
                 <DropdownMenu.ItemLabel>{props.session.time?.pinned ? "Unpin" : "Pin"}</DropdownMenu.ItemLabel>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => {
+                  const id = props.session.id,
+                    title = props.session.title
+                  dialog.show(() => <SessionReviewDialog id={id} title={title || "Session review"} />)
+                }}
+              >
+                <DropdownMenu.ItemLabel>Review with others</DropdownMenu.ItemLabel>
               </DropdownMenu.Item>
               <DropdownMenu.Item onSelect={startEdit}>
                 <DropdownMenu.ItemLabel>Rename</DropdownMenu.ItemLabel>
