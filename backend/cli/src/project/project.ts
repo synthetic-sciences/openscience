@@ -69,6 +69,10 @@ export namespace Project {
       worktree: z.string(),
       vcs: z.literal("git").optional(),
       name: z.string().optional(),
+      automaticMemory: z
+        .boolean()
+        .optional()
+        .describe("Include relevant prior exchanges in new tasks in this project."),
       icon: z
         .object({
           url: z.string().optional(),
@@ -750,6 +754,7 @@ export namespace Project {
     z.object({
       projectID: z.string(),
       name: z.string().optional(),
+      automaticMemory: Info.shape.automaticMemory,
       icon: Info.shape.icon.optional(),
       commands: Info.shape.commands.optional(),
       archived: z.boolean().optional(),
@@ -757,6 +762,7 @@ export namespace Project {
     async (input) => {
       const result = await Storage.update<Info>(["project", input.projectID], (draft) => {
         if (input.name !== undefined) draft.name = input.name
+        if (input.automaticMemory !== undefined) draft.automaticMemory = input.automaticMemory
         if (input.icon !== undefined) {
           draft.icon = {
             ...draft.icon,

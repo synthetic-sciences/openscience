@@ -352,6 +352,7 @@ export const ProjectRoutes = lazy(() =>
       async (c) => {
         const projectID = c.req.valid("param").projectID
         const body = c.req.valid("json")
+        if (body.automaticMemory !== undefined) await current(projectID)
         const project = await Project.update({ ...body, projectID })
         return c.json(project)
       },

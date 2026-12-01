@@ -3306,6 +3306,7 @@ export class Project2 extends HeyApiClient {
       projectID: string
       directory?: string
       name?: string
+      automaticMemory?: boolean
       icon?: {
         url?: string
         override?: string
@@ -3329,6 +3330,7 @@ export class Project2 extends HeyApiClient {
             { in: "path", key: "projectID" },
             { in: "query", key: "directory" },
             { in: "body", key: "name" },
+            { in: "body", key: "automaticMemory" },
             { in: "body", key: "icon" },
             { in: "body", key: "commands" },
             { in: "body", key: "archived" },

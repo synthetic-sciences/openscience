@@ -27960,6 +27960,10 @@
                   "name": {
                     "type": "string"
                   },
+                  "automaticMemory": {
+                    "description": "Include relevant prior exchanges in new tasks in this project.",
+                    "type": "boolean"
+                  },
                   "icon": {
                     "type": "object",
                     "properties": {
@@ -59643,6 +59647,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "automaticMemory": {
+            "description": "Include relevant prior exchanges in new tasks in this project.",
+            "type": "boolean"
           },
           "icon": {
             "type": "object",
