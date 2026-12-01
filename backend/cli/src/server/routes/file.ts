@@ -342,6 +342,7 @@ export const FileRoutes = lazy(() =>
         const content = await File.write(body.path, body.content, {
           sessionID: body.sessionID,
           expectedRevision: body.expectedRevision,
+          actor: "person",
         })
         return c.json(content)
       },

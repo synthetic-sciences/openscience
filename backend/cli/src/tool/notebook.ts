@@ -10,6 +10,7 @@ import { OpenScience } from "@/openscience"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Sandbox } from "@/sandbox/sandbox"
 import { KernelQueue } from "@/science/kernel/queue"
+import { inspectFrame, readFrame } from "@/science/kernel/inspect"
 import { KernelProcessIdentity } from "@/science/kernel/process"
 import { KernelRuntime } from "@/science/kernel/registry"
 import { KernelEnvironmentName, normalizeKernelEnvironmentName } from "@/science/kernel/interpreter"
@@ -110,17 +111,145 @@ def _handle_sigint(_signum, _frame):
 
 signal.signal(signal.SIGINT, _handle_sigint)
 
+# Variable summary for the host: names -> short type/shape strings. Runs
+# between executions without touching _exec_count or adding names to ns, and
+# never calls repr() of a user object. User code is avoided: builtin len only
+# for exact builtin types, and shape/dtype only for types from known array
+# libraries (whose shape is cheap metadata); everything else is its type name.
+import os as _os, select as _select, time as _time, types as _types, operator as _operator
+
+_SKIP_KINDS = (_types.ModuleType, _types.FunctionType, _types.BuiltinFunctionType, _types.MethodType, type)
+_SIZED = (str, bytes, bytearray, list, tuple, dict, set, frozenset, range)
+_SCALARS = (bool, int, float, complex)
+_ARRAY_LIBS = ("numpy", "pandas", "polars", "torch", "xarray", "jax", "jaxlib", "cupy")
+
+def _array_lib(t):
+    module = type.__getattribute__(t, "__module__")
+    root = module.split(".", 1)[0] if isinstance(module, str) else ""
+    if root not in _ARRAY_LIBS:
+        return None
+    # polars: eager frames only; a LazyFrame's shape would run the query.
+    if root == "polars" and t.__name__ not in ("DataFrame", "Series"):
+        return None
+    return root
+
+def _dims(dims):
+    if len(dims) == 2:
+        return "%s×%s" % (format(dims[0], ","), format(dims[1], ","))
+    return str(tuple(dims))
+
+def _describe(v):
+    t = type(v)
+    if issubclass(t, _SKIP_KINDS):
+        return None
+    if v is None:
+        return "None"
+    name = t.__name__
+    if t in _SCALARS:
+        return name
+    if t in _SIZED:
+        return name + " len " + format(len(v), ",")
+    lib = _array_lib(t)
+    if lib is None:
+        return name
+    shape = getattr(v, "shape", None)
+    if not isinstance(shape, tuple):
+        return name
+    dims = [_operator.index(d) for d in shape]
+    if lib == "pandas" and len(dims) == 1:
+        return "%s len %s" % (name, format(dims[0], ","))
+    if lib in ("pandas", "polars") and len(dims) == 2:
+        return "%s %s" % (name, _dims(dims))
+    dtype = getattr(v, "dtype", None)
+    if dtype is not None:
+        return "%s %s %s" % (name, tuple(dims), str(dtype))
+    return "%s %s" % (name, _dims(dims))
+
+def _inspect():
+    began = _time.perf_counter()
+    found = {}
+    for key, value in list(ns.items()):
+        if not isinstance(key, str) or key.startswith("_"):
+            continue
+        if len(found) >= 500 or _time.perf_counter() - began > 0.15:
+            return {"vars": {}, "complete": False}
+        try:
+            described = _describe(value)
+        except BaseException:
+            try:
+                described = None if issubclass(type(value), _SKIP_KINDS) else type(value).__name__
+            except BaseException:
+                described = None
+        if described is not None:
+            found[key] = str(described)[:80]
+    return {"vars": found, "complete": True}
+
+# Requests are read from fd 0 through our own buffer (not sys.stdin's), so we
+# know exactly whether another request is already waiting.
+_stdin_fd = sys.stdin.fileno()
+_stdin_buf = b""
+
+def _readline():
+    global _stdin_buf
+    while b"\\n" not in _stdin_buf:
+        chunk = _os.read(_stdin_fd, 65536)
+        if not chunk:
+            rest, _stdin_buf = _stdin_buf, b""
+            return rest.decode("utf-8", "replace") if rest else None
+        _stdin_buf += chunk
+    line, _, _stdin_buf = _stdin_buf.partition(b"\\n")
+    return line.decode("utf-8", "replace").replace("\\r", "") + "\\n"
+
+def _input_pending():
+    if _stdin_buf:
+        return True
+    try:
+        return bool(_select.select([_stdin_fd], [], [], 0)[0])
+    except Exception:
+        # select() cannot poll pipes on Windows; the host queue sends the next
+        # request only after this run's result, so nothing can be waiting.
+        return False
+
+def _snapshot_frame():
+    if _input_pending():
+        snap = {"vars": {}, "complete": False, "skipped": True}
+    else:
+        try:
+            snap = _inspect()
+        except BaseException:
+            snap = {"vars": {}, "complete": False}
+    _real_out.write("__OPENSCIENCE_SNAPSHOT_START__\\n" + json.dumps(snap) + "\\n__OPENSCIENCE_SNAPSHOT_END__\\n")
+    _real_out.flush()
+
 _real_out.write("__OPENSCIENCE_KERNEL_READY__" + json.dumps({"version": "Python " + sys.version.split()[0]}) + "\\n")
 _real_out.flush()
 
 while True:
     lines = []
     got_end = False
-    for line in sys.stdin:
-        if line.rstrip("\\n") == "__OPENSCIENCE_CODE_END__":
+    inspecting = None
+    while True:
+        line = _readline()
+        if line is None:
+            break
+        marker = line.rstrip("\\n")
+        if marker == "__OPENSCIENCE_CODE_END__":
             got_end = True
             break
+        # An inspect request is a single line, "__OPENSCIENCE_INSPECT__ <id>",
+        # only ever sent between executions.
+        if not lines and marker.startswith("__OPENSCIENCE_INSPECT__ "):
+            inspecting = marker[len("__OPENSCIENCE_INSPECT__ "):][:64]
+            break
         lines.append(line)
+    if inspecting is not None:
+        try:
+            reply = json.dumps(dict(_inspect(), id=inspecting))
+        except BaseException:
+            reply = json.dumps({"vars": {}, "complete": False, "id": inspecting})
+        _real_out.write("__OPENSCIENCE_INSPECT_START__\\n" + reply + "\\n__OPENSCIENCE_INSPECT_END__\\n")
+        _real_out.flush()
+        continue
     if not got_end:
         break  # stdin closed (parent gone) -> exit cleanly
 
@@ -212,12 +341,40 @@ while True:
     _real_out.flush()
     _executing = False
     _interrupting = False
+    # The variable snapshot for this run, after its result: the host has the
+    # result already and does not wait for this frame.
+    _snapshot_frame()
 `.trim()
+
+/** The worker source, exported for protocol tests that drive it directly. */
+export const PYTHON_KERNEL_SCRIPT = KERNEL_SCRIPT
 
 const READY = "__OPENSCIENCE_KERNEL_READY__"
 const EXECUTION_READY = "__OPENSCIENCE_EXECUTION_READY__\n"
 const START = "__OPENSCIENCE_RESULT_START__\n"
 const END = "\n__OPENSCIENCE_RESULT_END__"
+const INSPECT_START = "__OPENSCIENCE_INSPECT_START__\n"
+const INSPECT_END = "\n__OPENSCIENCE_INSPECT_END__"
+const SNAPSHOT_START = "__OPENSCIENCE_SNAPSHOT_START__\n"
+const SNAPSHOT_END = "\n__OPENSCIENCE_SNAPSHOT_END__"
+/** The worker caps itself at ~150 ms; this only bounds a wedged reply. */
+const SNAPSHOT_WAIT_MS = 5_000
+
+/** Parse a worker's `{vars, complete}` reply; undefined unless complete. */
+function variablesReply(body: string | undefined): Record<string, string> | undefined {
+  if (body === undefined) return undefined
+  try {
+    const reply = JSON.parse(body) as { vars?: Record<string, unknown>; complete?: boolean }
+    if (!reply.complete || !reply.vars || typeof reply.vars !== "object") return undefined
+    const vars: Record<string, string> = {}
+    for (const [name, descriptor] of Object.entries(reply.vars)) {
+      if (typeof descriptor === "string") vars[name] = descriptor
+    }
+    return vars
+  } catch {
+    return undefined
+  }
+}
 interface RawPayload {
   ok: boolean
   stdout: string
@@ -274,6 +431,7 @@ function payloadToResult(p: RawPayload): ExecuteResult {
 class PythonKernel implements Kernel {
   readonly id: string
   readonly language: KernelLanguage = "python"
+  readonly snapshots = true
   proc?: ChildProcess
   scriptPath?: string
   configPath?: string
@@ -535,6 +693,18 @@ class PythonKernel implements Kernel {
         if (s !== -1 && e !== -1 && e > s) {
           cleanup()
           const json = buffer.slice(s + START.length, e)
+          // The worker follows every result with this run's variable snapshot.
+          // Hand it over when it arrives; the result does not wait for it.
+          const onVariables = opts?.onVariables
+          if (onVariables) {
+            void readFrame({
+              proc,
+              start: SNAPSHOT_START,
+              end: SNAPSHOT_END,
+              timeoutMs: SNAPSHOT_WAIT_MS,
+              initial: buffer.slice(e + END.length),
+            }).then((body) => onVariables(variablesReply(body)))
+          }
           try {
             resolve(JSON.parse(json) as RawPayload)
           } catch {
@@ -572,6 +742,24 @@ class PythonKernel implements Kernel {
     })
 
     return payloadToResult(payload)
+  }
+
+  /** Variable summary; undefined when busy, slow or incomplete. Never advances
+   * the execution count or adds names to the user's namespace; reads shape and
+   * dtype only from known array libraries (see `_describe` in the worker). */
+  async inspect(opts?: { timeoutMs?: number }): Promise<Record<string, string> | undefined> {
+    if (!this.ready || this.busy) return undefined
+    const proc = this.proc!
+    const body = await this.queue.run(() =>
+      inspectFrame({
+        proc,
+        request: "__OPENSCIENCE_INSPECT__",
+        start: INSPECT_START,
+        end: INSPECT_END,
+        timeoutMs: opts?.timeoutMs ?? 200,
+      }),
+    )
+    return variablesReply(body)
   }
 
   async interrupt() {
@@ -788,7 +976,7 @@ async function executePython(params: PythonInput, ctx: Tool.Context, compatibili
       title: compatibilityNamed ? `Stopped Python · ${name}` : "Stopped Python",
       metadata: { kernel: name, environment, language: "python", stopped: true },
     })
-    await KernelRuntime.release(identity)
+    await KernelRuntime.release(identity, "agent")
     return {
       title: compatibilityNamed ? `Stopped Python · ${name}` : "Stopped Python",
       output: `Managed Python runtime for ${environment} stopped. Its in-memory state was cleared.`,
@@ -860,7 +1048,7 @@ async function executePython(params: PythonInput, ctx: Tool.Context, compatibili
       {
         timeout: params.timeout,
         signal: ctx.abort,
-        origin: { messageID: ctx.messageID, callID: ctx.callID, title, source: params.source },
+        origin: { messageID: ctx.messageID, callID: ctx.callID, title, source: params.source, actor: "agent" },
       },
       runtime,
     )
@@ -872,10 +1060,14 @@ async function executePython(params: PythonInput, ctx: Tool.Context, compatibili
   let restarted = false
   if (mutation) {
     if (result.ok) {
-      await KernelRuntime.restart(identity, await KernelEnvironmentMutation.pythonRuntime(environment))
+      await KernelRuntime.restart(
+        identity,
+        await KernelEnvironmentMutation.pythonRuntime(environment),
+        "package-install",
+      )
       restarted = true
     } else {
-      await KernelRuntime.release(identity)
+      await KernelRuntime.release(identity, "package-install")
     }
   }
 

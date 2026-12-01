@@ -1,4 +1,7 @@
 import z from "zod"
+import { NotebookSeen } from "@/science/notebook/seen"
+import { NotebookBackstop } from "@/science/notebook/backstop"
+import { NotebookSaves } from "@/science/notebook/saves"
 import { PayloadIntegrity } from "./payload-integrity"
 import * as path from "path"
 import * as fs from "fs/promises"
@@ -684,6 +687,15 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       if (change.type === "move" && change.movePath) await assertAbsent(change.movePath)
     }
 
+    let backstop = ""
+    for (const change of fileChanges) {
+      if (change.type === "update" || change.type === "move")
+        backstop += await NotebookBackstop.warn(ctx.sessionID, change.filePath, change.oldContent).catch(() => "")
+    }
+    for (const change of fileChanges) {
+      if (change.type === "delete") continue
+      await NotebookSaves.expect(change.movePath ?? change.filePath, change.newContent)
+    }
     const trash = await applyTransaction(fileChanges, ctx)
     const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
     for (const change of fileChanges) {
@@ -712,6 +724,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       if (edited) {
         await Bus.publish(File.Event.Edited, {
           file: edited,
+          actor: "agent",
+          sessionID: ctx.sessionID,
         })
       }
     }
@@ -745,6 +759,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         const snapshot = await SafeFileIO.read(change.movePath ?? change.filePath)
         return { ...snapshot, content: snapshot.bytes.toString("utf8") }
       })
+      await NotebookSeen.observe(ctx.sessionID, change.movePath ?? change.filePath, saved.content).catch(() => {})
       const changes = diffLines(change.oldContent, saved.content)
       savedFiles.push({
         ...files[index],
@@ -772,7 +787,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       const target = change.movePath ?? change.filePath
       return `M ${path.relative(Instance.worktree, target)}`
     })
-    let output = `Success. Updated the following files:\n${summaryLines.join("\n")}`
+    let output = `Success. Updated the following files:\n${summaryLines.join("\n")}${backstop}`
     const formatting: Record<string, string> = {}
     for (const [index, file] of savedFiles.entries()) {
       if (!file.formatted) continue

@@ -5,6 +5,8 @@ export type NotebookOutput =
 
 export type NotebookCell = {
   type: "markdown" | "code" | "raw"
+  /** nbformat cell id, when the notebook has one. */
+  id?: string
   source: string
   language: string
   count?: number
@@ -84,6 +86,11 @@ export function notebookLanguage(value: string) {
   return language
 }
 
+/** 1-based position of the cell at `index` among code cells; prose and raw cells are not numbered. */
+export function codeCellPosition(cells: NotebookCell[], index: number) {
+  return cells.slice(0, index + 1).filter((cell) => cell.type === "code").length
+}
+
 export function parseNotebook(text: string): { cells: NotebookCell[]; error?: string } {
   const parsed = (() => {
     try {
@@ -106,6 +113,7 @@ export function parseNotebook(text: string): { cells: NotebookCell[]; error?: st
     if (!cell || source === undefined || !["markdown", "code", "raw"].includes(String(cell.cell_type))) return invalid
     cells.push({
       type: cell.cell_type as NotebookCell["type"],
+      ...(typeof cell.id === "string" && cell.id ? { id: cell.id } : {}),
       source,
       language,
       count: typeof cell.execution_count === "number" ? cell.execution_count : undefined,

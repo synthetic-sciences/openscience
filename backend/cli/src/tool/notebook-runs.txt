@@ -1,0 +1,3 @@
+Look up what the person ran in a notebook: for each cell the latest run in full (its output, capped), the last five runs as one-line summaries, and the order the cells were run in. Notes about the person's notebook activity show only short summaries; use this tool when you need the full output of a run or the run history.
+
+Only the person's runs are listed. Images are described, not attached. An output cut at the cap names how to get the rest. Calling this marks the notebook as one you know.

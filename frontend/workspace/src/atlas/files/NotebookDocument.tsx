@@ -4,6 +4,7 @@ import { Markdown } from "@synsci/ui/markdown"
 import {
   notebookHtml,
   notebookImage,
+  codeCellPosition,
   notebookMarkdown,
   notebookOutputs,
   parseComputationalMarkdown,
@@ -20,7 +21,7 @@ export function NotebookDocument(
     text: string
     format: string
     sessionID?: string
-    run?: (cell: NotebookCell, index: number) => Promise<NotebookExecution>
+    run?: (cell: NotebookCell, index: number, position: number) => Promise<NotebookExecution>
   },
 ) {
   const document = createMemo(() => ({
@@ -45,7 +46,7 @@ export function NotebookDocument(
     if (!props.run || state.running !== undefined || !runnable(cell) || !cell.source.trim()) return
     const current = document()
     setState("running", index)
-    const result = await props.run(cell, index).then(
+    const result = await props.run(cell, index, codeCellPosition(current.cells, index)).then(
       (value): Execution => ({
         outputs: notebookOutputs(value.outputs),
         count: value.execution_count ?? undefined,

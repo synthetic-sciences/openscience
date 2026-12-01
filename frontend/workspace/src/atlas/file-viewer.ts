@@ -66,6 +66,25 @@ export function initialFileScope(
   return "session"
 }
 
+/**
+ * The chat whose kernel runs a notebook's cells. A tab opened from a chat link keeps that
+ * chat for reading the file (its folder access), but a project notebook runs in the chat
+ * being viewed, so the agent you are talking to shares the variables and is told about the
+ * runs. A scratch notebook exists only in its chat's scratch folder and stays with it.
+ */
+export function notebookKernelSession(input: {
+  resolved: ResolvedFileScope
+  /** The chat in the route, undefined while a new chat has not started. */
+  current?: string
+  /** The chat the tab was opened from, if any. */
+  origin?: string
+  /** False for views embedded outside a chat route. */
+  routed: boolean
+}) {
+  if (input.resolved === "project" && input.routed) return input.current
+  return input.origin ?? input.current
+}
+
 export function fileReadSession(input: {
   scope?: FileOpenScope
   resolved: ResolvedFileScope

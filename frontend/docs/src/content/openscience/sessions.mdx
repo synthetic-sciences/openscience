@@ -160,6 +160,12 @@ and respects a later **Jump to latest** or send, even if the history request is 
 Background output checks and compute status updates stay
 inside the conversation without resetting its scroll position.
 
+## Notebook changes the agent is told about
+
+When you run a cell in any notebook, or save an edit to a cell of a notebook the agent has already read, the agent is told: in full detail for notebooks it has read, and as one line (how many cells you ran and edited) for the others. Before your next message is answered it sees a short note that starts "Since your last turn, the person changed `<notebook>`". If you change the notebook while the agent is working, it gets the note ("While you were working") before its next model call, and the chat shows a small "Notebook changes" notice.
+
+The note lists, per cell, what you ran (with the result), the lines you edited and saved but have not run since, and the variables a run without output created or changed. Cells you edited outside OpenScience are marked as such. A cell that is still running gets one "still running" line with the time it started, and its result follows in a later note once it finishes. If a cell times out and the kernel is stopped, the note says so, since every variable is gone. Outputs are summarised, not sent in full: each line is about 120 characters, failed runs show up to five key error lines, and the whole note stays under 40 lines with a count of what was left out. The agent can call the `notebook_runs` tool to look up the full runs and outputs. Each change is told once. Runs the agent made itself are not reported back to it, and your notebook file is never rewritten by this feature.
+
 ## Choose model and research settings
 
 | Flag | Purpose |

@@ -31,6 +31,36 @@ const ArtifactRecord = z.object({
   version_id: z.string().optional(),
 })
 
+const VariableRecord = z.object({
+  name: z.string(),
+  descriptor: z.string(),
+  previous: z.string().optional(),
+})
+
+/** Optional attribution, cell and summary fields shared by the journal and the
+ * public record. All optional so version-1 journal entries keep parsing. */
+const journalAttribution = {
+  actor: z.enum(["person", "agent", "unattributed"]).optional(),
+  notebook: z.string().optional(),
+  cell_key: z.string().optional(),
+  cell_position: z.number().int().nonnegative().optional(),
+  code_hash: z.string().optional(),
+  summary_line: z.string().max(400).optional(),
+  error_lines: z.string().max(400).array().max(5).optional(),
+  variables: VariableRecord.array().optional(),
+}
+const attribution = {
+  actor: journalAttribution.actor,
+  notebook: journalAttribution.notebook,
+  cellKey: z.string().optional(),
+  cellPosition: journalAttribution.cell_position,
+  codeHash: journalAttribution.code_hash,
+  summaryLine: journalAttribution.summary_line,
+  errorLines: journalAttribution.error_lines,
+  kernelName: z.string().optional(),
+  variables: journalAttribution.variables,
+}
+
 const ExecutionRecord = z.object({
   id: z.string(),
   session_id: z.string(),
@@ -77,6 +107,7 @@ const ExecutionRecord = z.object({
   provenance_id: z.string().nullable(),
   message_id: z.string().optional(),
   call_id: z.string().optional(),
+  ...attribution,
 })
 export type ExecutionRecord = z.infer<typeof ExecutionRecord>
 
@@ -172,6 +203,7 @@ const JournalRecord = z.object({
   provenance_id: z.string().optional(),
   message_id: z.string().optional(),
   call_id: z.string().optional(),
+  ...journalAttribution,
   owner: z.object({ pid: z.number().int().positive(), boot: z.string(), token: z.string().optional() }),
 })
 type JournalRecord = z.infer<typeof JournalRecord>
@@ -230,6 +262,20 @@ function fileRecords(files: ProvenanceEnvelope.Output[]) {
   )
 }
 
+function journalAttributes(record: JournalRecord) {
+  return {
+    ...(record.actor ? { actor: record.actor } : {}),
+    ...(record.notebook ? { notebook: record.notebook } : {}),
+    ...(record.cell_key ? { cellKey: record.cell_key } : {}),
+    ...(record.cell_position !== undefined ? { cellPosition: record.cell_position } : {}),
+    ...(record.code_hash ? { codeHash: record.code_hash } : {}),
+    ...(record.summary_line ? { summaryLine: record.summary_line } : {}),
+    ...(record.error_lines?.length ? { errorLines: record.error_lines } : {}),
+    kernelName: record.kernel_name,
+    ...(record.variables ? { variables: record.variables } : {}),
+  }
+}
+
 function fromJournal(record: JournalRecord): ExecutionRecord {
   const started = record.started_at ? Date.parse(record.started_at) : undefined
   const completed = record.completed_at ? Date.parse(record.completed_at) : undefined
@@ -270,11 +316,65 @@ function fromJournal(record: JournalRecord): ExecutionRecord {
     provenance_id: record.provenance_id ?? null,
     ...(record.message_id ? { message_id: record.message_id } : {}),
     ...(record.call_id ? { call_id: record.call_id } : {}),
+    ...journalAttributes(record),
   })
 }
 
 export namespace ExecutionHistory {
   const Sequence = z.number().int().positive()
+
+  /** One counter per session orders runs and notebook events together. */
+  export async function nextSequence(projectID: string, sessionID: string) {
+    return Storage.upsert<{ next: number }>(["execution_sequence", projectID, sessionID], (current) => ({
+      next: (current?.next ?? 0) + 1,
+    })).then((current) => Sequence.parse(current.next))
+  }
+
+  /** The latest sequence handed out in this session (runs and notebook events), 0 when none. */
+  export async function lastSequence(projectID: string, sessionID: string) {
+    const current = await Storage.read<{ next: number }>(["execution_sequence", projectID, sessionID]).catch(
+      () => undefined,
+    )
+    return current?.next ?? 0
+  }
+
+  /** Whether this one run is still queued or running (and its backend alive): a cheap single-record read. */
+  export async function inProgress(projectID: string, sessionID: string, sequence: number) {
+    const parsed = JournalRecord.safeParse(
+      await Storage.read<unknown>(journalKey(projectID, sessionID, sequence)).catch(() => undefined),
+    )
+    if (!parsed.success) return false
+    return (parsed.data.status === "queued" || parsed.data.status === "running") && !orphaned(parsed.data)
+  }
+
+  /** Whether this sequence's journal record exists and parses: a cheap single-record read. */
+  export async function recorded(projectID: string, sessionID: string, sequence: number) {
+    const raw = await Storage.read<unknown>(journalKey(projectID, sessionID, sequence)).catch(() => undefined)
+    return JournalRecord.safeParse(raw).success
+  }
+
+  /**
+   * The journal records with sequences in (after, upTo], read one key each: no
+   * listing, no provenance graph, no recovery writes. A run whose backend died
+   * reads as interrupted, as recover() would make it. Records not written yet
+   * (or not runs: notebook events share the sequence) are simply absent.
+   */
+  export async function since(projectID: string, sessionID: string, after: number, upTo: number) {
+    const sequences = Array.from({ length: Math.max(0, upTo - after) }, (_, i) => after + 1 + i)
+    const records = await Promise.all(
+      sequences.map(async (sequence) => {
+        const parsed = JournalRecord.safeParse(
+          await Storage.read<unknown>(journalKey(projectID, sessionID, sequence)).catch(() => undefined),
+        )
+        if (!parsed.success) return undefined
+        const record = parsed.data
+        if ((record.status === "queued" || record.status === "running") && orphaned(record))
+          return fromJournal({ ...record, status: "interrupted" })
+        return fromJournal(record)
+      }),
+    )
+    return records.filter((record): record is ExecutionRecord => Boolean(record))
+  }
 
   /** Persist the exact submission before interpreter startup or queue entry.
    * Separate Python/R queues can share timestamps, so time cannot be the
@@ -288,11 +388,13 @@ export namespace ExecutionHistory {
     code: string
     messageID?: string
     callID?: string
+    actor?: "person" | "agent" | "unattributed"
+    notebook?: string
+    cellKey?: string
+    cellPosition?: number
+    codeHash?: string
   }) {
-    const sequence = await Storage.upsert<{ next: number }>(
-      ["execution_sequence", Instance.project.id, input.sessionID],
-      (current) => ({ next: (current?.next ?? 0) + 1 }),
-    ).then((current) => Sequence.parse(current.next))
+    const sequence = await nextSequence(Instance.project.id, input.sessionID)
     const record = JournalRecord.parse({
       version: 1,
       id: `execution-${crypto.randomUUID()}`,
@@ -308,6 +410,11 @@ export namespace ExecutionHistory {
       files: [],
       ...(input.messageID ? { message_id: input.messageID } : {}),
       ...(input.callID ? { call_id: input.callID } : {}),
+      ...(input.actor ? { actor: input.actor } : {}),
+      ...(input.notebook ? { notebook: input.notebook } : {}),
+      ...(input.cellKey ? { cell_key: input.cellKey } : {}),
+      ...(input.cellPosition !== undefined ? { cell_position: input.cellPosition } : {}),
+      ...(input.codeHash ? { code_hash: input.codeHash } : {}),
       owner,
     })
     await Storage.write(journalKey(record.project_id, record.session_id, record.sequence), record)
@@ -357,6 +464,10 @@ export namespace ExecutionHistory {
       outputCount?: number
       resources?: KernelMetrics.Sample
       files?: ProvenanceEnvelope.Output[]
+      summaryLine?: string
+      errorLines?: string[]
+      variables?: Array<{ name: string; descriptor: string; previous?: string }>
+      codeHash?: string
     },
   ) {
     return Storage.upsert<JournalRecord>(
@@ -376,9 +487,29 @@ export namespace ExecutionHistory {
           },
           ...(input.resources && Object.keys(input.resources).length ? { resources: input.resources } : {}),
           files: fileRecords(input.files ?? []),
+          ...(input.summaryLine ? { summary_line: OpenScience.redactSecrets(input.summaryLine).slice(0, 400) } : {}),
+          ...(input.errorLines?.length
+            ? {
+                error_lines: input.errorLines.slice(0, 5).map((line) => OpenScience.redactSecrets(line).slice(0, 400)),
+              }
+            : {}),
+          ...(input.variables?.length ? { variables: input.variables } : {}),
+          ...(input.codeHash ? { code_hash: input.codeHash } : {}),
           owner,
         })
       },
+    )
+  }
+
+  /** Add the variables a run created or changed. Called after the run's
+   * result was returned (the snapshot arrives later); complete() keeps them. */
+  export async function attachVariables(
+    record: Pick<JournalRecord, "project_id" | "session_id" | "sequence">,
+    variables: Array<{ name: string; descriptor: string; previous?: string }>,
+  ) {
+    if (!variables.length) return
+    return Storage.upsert<JournalRecord>(journalKey(record.project_id, record.session_id, record.sequence), (current) =>
+      JournalRecord.parse({ ...JournalRecord.parse(current), variables }),
     )
   }
 
@@ -524,7 +655,8 @@ export namespace ExecutionHistory {
 
     // A terminal provenance node supersedes its journal snapshot. Nonterminal
     // and provenance-failure records stay visible from the durable journal.
-    const merged = new Map(durable.map((record) => [`${record.session_id}\0${record.sequence}`, fromJournal(record)]))
+    const byKey = new Map(durable.map((record) => [`${record.session_id}\0${record.sequence}`, record]))
+    const merged = new Map([...byKey].map(([key, record]) => [key, fromJournal(record)]))
     const legacy: ExecutionRecord[] = []
     for (const [index, record] of completed.entries()) {
       const run = runs[index]!
@@ -533,7 +665,9 @@ export namespace ExecutionHistory {
         legacy.push(record)
         continue
       }
-      merged.set(`${record.session_id}\0${sequence.data}`, record)
+      const key = `${record.session_id}\0${sequence.data}`
+      const journaled = byKey.get(key)
+      merged.set(key, journaled ? { ...record, ...journalAttributes(journaled) } : record)
     }
 
     const ordered = [...legacy, ...merged.values()].sort((left, right) => {

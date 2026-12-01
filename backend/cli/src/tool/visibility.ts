@@ -26,6 +26,7 @@ export namespace ToolVisibility {
     "research_search",
     "literature",
     "recall",
+    "notebook_runs",
     "todowrite",
     "task",
     "skill",

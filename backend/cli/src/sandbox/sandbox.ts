@@ -674,6 +674,9 @@ export namespace Sandbox {
       "/etc/pki/ca-trust",
       "/etc/ca-certificates",
       "/etc/fonts",
+      // R's site configuration (Renviron, ldpaths, Rprofile.site): Arch, Debian and
+      // Ubuntu link /usr/lib/R/etc here, and R cannot start without it.
+      "/etc/R",
       ...runtimeMimeTypeFiles(),
     ].filter((value) => fs.existsSync(value))
   }

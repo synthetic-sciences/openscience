@@ -8,6 +8,7 @@ import {
   fileErrorMessage,
   initialFileScope,
   fileReadSession,
+  notebookKernelSession,
   linkedFileTarget,
   isMissingFileError,
   missingFileFallback,
@@ -248,5 +249,34 @@ describe("PDF preview limits", () => {
   test("falls back to an explicit download when the PDF cannot be safely buffered", () => {
     expect(pdfPreviewMode({ truncated: true })).toBe("download")
     expect(pdfPreviewMode({ truncated: true, size: PDF_PREVIEW_LIMIT + 1 })).toBe("download")
+  })
+})
+
+describe("notebook kernel session", () => {
+  test("a project notebook runs in the chat being viewed, not the chat its tab was opened from", () => {
+    expect(notebookKernelSession({ resolved: "project", current: "ses_b", origin: "ses_a", routed: true })).toBe(
+      "ses_b",
+    )
+  })
+
+  test("a project notebook in a chat that has not started yet does not run in an older chat", () => {
+    expect(
+      notebookKernelSession({ resolved: "project", current: undefined, origin: "ses_a", routed: true }),
+    ).toBeUndefined()
+  })
+
+  test("a scratch notebook stays with the chat whose scratch folder holds it", () => {
+    expect(notebookKernelSession({ resolved: "session", current: "ses_b", origin: "ses_a", routed: true })).toBe(
+      "ses_a",
+    )
+    expect(notebookKernelSession({ resolved: "session", current: "ses_b", origin: undefined, routed: true })).toBe(
+      "ses_b",
+    )
+  })
+
+  test("without a chat route (embedded views), the given session is used", () => {
+    expect(notebookKernelSession({ resolved: "project", current: undefined, origin: "ses_a", routed: false })).toBe(
+      "ses_a",
+    )
   })
 })

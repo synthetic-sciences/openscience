@@ -64,12 +64,25 @@ export namespace SessionTraceStore {
    * SystemPrompt.withSessionContext. */
   export const SessionContext = z.object({ sent: z.string(), latest: z.string(), head: z.string().optional() })
 
+  /** What the agent has been told about notebooks (see NotebookSeen). */
+  export const Notebook = z.object({
+    toldSequence: z.number().int().nonnegative(),
+    known: z.array(z.string()),
+    seen: z.record(z.string(), z.record(z.string(), z.string())),
+    /** When each notebook's `seen` baseline was last set (ms). */
+    seenAt: z.record(z.string(), z.number()).optional(),
+    /** In-progress runs (by sequence, past toldSequence) already told as still running, so a resume does not repeat them. */
+    running: z.array(z.number().int().positive()).optional(),
+  })
+  export type Notebook = z.infer<typeof Notebook>
+
   const State = z.object({
     approvals: z.record(z.string(), Approval).default({}),
     retries: z.array(Retry).default([]),
     harness: z.array(Harness).default([]),
     modelCalls: z.array(ModelCall).default([]),
     sessionContext: SessionContext.optional(),
+    notebook: Notebook.optional(),
   })
   export type State = z.infer<typeof State>
 
@@ -187,6 +200,13 @@ export namespace SessionTraceStore {
 
   export function recordSessionContext(sessionID: string, value: z.infer<typeof SessionContext>) {
     return update(sessionID, (state) => ({ ...state, sessionContext: SessionContext.parse(value) }))
+  }
+
+  export function updateNotebook(sessionID: string, fn: (value: Notebook) => Notebook) {
+    return update(sessionID, (state) => ({
+      ...state,
+      notebook: Notebook.parse(fn(state.notebook ?? { toldSequence: 0, known: [], seen: {} })),
+    }))
   }
 
   /** Durable, content-free identity for every completed provider call,

@@ -1,4 +1,7 @@
 import { Instance } from "@/project/instance"
+import { codeHash } from "../notebook/cells"
+import { summarizeRun } from "../notebook/summary"
+import { diffVariables, type Variables } from "../notebook/variables"
 import { Provenance } from "@/science/provenance/store"
 import { ProvenanceEnvelope } from "@/science/provenance/envelope"
 import { ExecutionAuthority } from "@/project/execution"
@@ -14,6 +17,7 @@ import { KernelMetrics } from "./metrics"
 import { ProcessIdentity } from "@/process/process-identity"
 import * as ExecutionFiles from "@/science/execution/files"
 import { ExecutionHistory } from "@/science/execution/history"
+import { NotebookEvents, type NotebookEvent } from "@/science/execution/events"
 import { Log } from "@/util/log"
 import { UpdateQuiescence } from "@/process/update-quiescence"
 import type {
@@ -507,6 +511,34 @@ async function reclaimEntry(value: Entry) {
   if (failures.length) throw new AggregateError(failures, "Kernel manager cleanup failed after durable teardown")
 }
 
+/** Why a kernel lost its state or was interrupted; the event's actor follows from it. */
+export type KernelCause = NonNullable<NotebookEvent["cause"]>
+
+/** Kernels whose crash is already in the journal: queued cells fail one by one on the same crash. */
+const crashRecorded = new WeakSet<object>()
+
+/** Records a restart or interrupt for the session's journal. The agent's own
+ * actions (its stop, its package-install restart) are written as `agent` so
+ * they are never reported back to it. Scratch notebook kernels are not recorded.
+ * Never throws: the journal must not break a kernel operation. */
+async function noteKernelEvent(identity: KernelIdentity, kind: "restart" | "interrupt", cause?: KernelCause) {
+  if (!cause || identity.name.startsWith("notebook:")) return
+  const actor = cause === "person" ? "person" : cause === "agent" || cause === "package-install" ? "agent" : "system"
+  await NotebookEvents.record({ projectID: identity.projectID }, identity.sessionID, {
+    actor,
+    kind,
+    cause,
+    language: identity.language,
+  }).catch((error) =>
+    log.warn("kernel event not recorded", {
+      kind,
+      cause,
+      sessionID: identity.sessionID,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
+}
+
 function releaseEntry(value: Entry) {
   if (value.expiring) return value.expiring
   const pending = reclaimEntry(value)
@@ -540,6 +572,7 @@ function scheduleIdle(value: Entry) {
       scheduleIdle(value)
       return
     }
+    void noteKernelEvent(value.identity, "restart", "idle")
     void releaseEntry(value).catch(() => undefined)
   }, delay)
   timer.unref?.()
@@ -655,6 +688,9 @@ async function provenance(
         projectID: identity.projectID,
         ...(origin?.messageID !== undefined ? { messageID: origin.messageID } : {}),
         ...(origin?.callID !== undefined ? { callID: origin.callID } : {}),
+        ...(origin?.actor !== undefined ? { actor: origin.actor } : {}),
+        ...(origin?.notebook !== undefined ? { notebook: origin.notebook } : {}),
+        ...(origin?.cellKey !== undefined ? { cellKey: origin.cellKey } : {}),
         kernelID: value.key,
         kernelName: identity.name,
         kernelEnvironment: identity.environmentName ?? value.environment?.interpreter.name ?? identity.language,
@@ -675,6 +711,50 @@ async function provenance(
     } as Parameters<typeof Provenance.record>[0],
   )
 }
+
+/** Variable inspection is capped at this long and skipped while the kernel is busy. */
+const INSPECT_TIMEOUT_MS = 200
+/** Runs started per kernel incarnation (one Kernel object per process),
+ * counted at each run's queue start. A snapshot is tagged with the count of
+ * the run it followed, so it is only ever compared with the run before it. */
+const generations = new WeakMap<Kernel, number>()
+/** Recent variable snapshots per incarnation, by run generation. In memory only. */
+const variableSnapshots = new WeakMap<Kernel, Map<number, Variables>>()
+
+const storeSnapshot = (kernel: Kernel, generation: number, vars: Variables) => {
+  let byGeneration = variableSnapshots.get(kernel)
+  if (!byGeneration) variableSnapshots.set(kernel, (byGeneration = new Map()))
+  byGeneration.set(generation, vars)
+  for (const older of byGeneration.keys()) if (older < generation - 8) byGeneration.delete(older)
+}
+
+/** What run `generation` started from: nothing in a fresh process, otherwise
+ * the snapshot after the run just before it, if one was taken. */
+const baselineFor = (kernel: Kernel, generation: number): Variables | undefined =>
+  generation === 1 ? {} : variableSnapshots.get(kernel)?.get(generation - 1)
+
+const summaryFields = (result: ExecuteResult) => {
+  const { line, errorLines } = summarizeRun(result)
+  return { summaryLine: line, ...(errorLines.length ? { errorLines } : {}) }
+}
+
+/** A run that ended without an ExecuteResult still gets the same summary shape. */
+const thrownSummary = (error: unknown) =>
+  summaryFields({
+    ok: false,
+    stdout: "",
+    stderr: "",
+    outputs: [
+      {
+        type: "error",
+        error: {
+          name: error instanceof Error ? error.name : "Error",
+          message: error instanceof Error ? error.message : String(error),
+          traceback: [],
+        },
+      },
+    ],
+  } as unknown as ExecuteResult)
 
 type Handoff = (value: Entry, kernel: Kernel) => void
 
@@ -959,7 +1039,12 @@ export namespace KernelRuntime {
       fileStart?: Promise<ExecutionFiles.Snapshot>
       sequence?: number
       journal?: Awaited<ReturnType<typeof ExecutionHistory.submit>>
+      generation?: number
+      snapshot?: Promise<Variables | undefined>
     } = {}
+    // Variables are reported for the person's runs only, never in the legacy
+    // separate notebook kernels.
+    const person = options?.origin?.actor === "person" && !identity.name.startsWith("notebook:")
     // Persist the exact submitted code before interpreter startup or queue
     // entry, so a backend crash cannot leave only a skipped ordinal.
     running.journal = await ExecutionHistory.submit({
@@ -970,6 +1055,11 @@ export namespace KernelRuntime {
       code,
       messageID: options?.origin?.messageID,
       callID: options?.origin?.callID,
+      actor: options?.origin?.actor,
+      notebook: options?.origin?.notebook,
+      cellKey: options?.origin?.cellKey,
+      cellPosition: options?.origin?.cellPosition,
+      codeHash: codeHash(code),
     })
     running.sequence = running.journal.sequence
     let value: Entry
@@ -982,9 +1072,20 @@ export namespace KernelRuntime {
         running.fileRoot = current.environment?.cwd
         // KernelQueue increments synchronously, so status cannot expose an idle
         // process between the startup handoff and this request joining the queue.
+        let snapshotArrived!: (vars: Variables | undefined) => void
+        running.snapshot = new Promise((resolve) => (snapshotArrived = resolve))
         running.promise = kernel.execute(code, {
           ...options,
+          // Kernels that snapshot after every run (Python) call this once the
+          // result is already on its way; keep the baseline for every actor.
+          onVariables: (vars) => {
+            if (vars && running.generation !== undefined) storeSnapshot(kernel, running.generation, vars)
+            snapshotArrived(vars)
+          },
           onStart: async () => {
+            // At the head of the queue, before any await: runs start in order.
+            running.generation = (generations.get(kernel) ?? 0) + 1
+            generations.set(kernel, running.generation)
             running.startedAt = Date.now()
             current.lastActivityAt = running.startedAt
             await ExecutionHistory.start(running.journal!, {
@@ -1022,6 +1123,7 @@ export namespace KernelRuntime {
         status: options?.signal?.aborted || error instanceof KernelStartupCancelled ? "cancelled" : "failed",
         completedAt: Date.now(),
         error: error instanceof Error ? error.message : String(error),
+        ...thrownSummary(error),
       })
       throw error
     }
@@ -1032,12 +1134,43 @@ export namespace KernelRuntime {
         status: "failed",
         completedAt: Date.now(),
         error: "Kernel startup completed without a queued execution",
+        ...thrownSummary(new Error("Kernel startup completed without a queued execution")),
       })
       throw new Error("Kernel startup completed without a queued execution")
     }
+    // Attach the variables a person's run without output created or changed,
+    // after its result has been returned: never on the result's path.
+    const attachVariables = (result: ExecuteResult) => {
+      const generation = running.generation
+      if (!person || generation === undefined) return
+      const report = (after: Variables | undefined) => {
+        const baseline = baselineFor(kernel, generation)
+        if (!after || !baseline || result.outputs.length > 0) return
+        const variables = diffVariables(baseline, after)
+        if (!variables.length) return
+        void ExecutionHistory.attachVariables(running.journal!, variables).catch((error) =>
+          log.warn("attaching run variables failed", { error: error instanceof Error ? error.message : String(error) }),
+        )
+      }
+      if (kernel.snapshots) {
+        void running.snapshot?.then(report)
+        return
+      }
+      // Otherwise (R) inspect now, unless another run has started or is
+      // queued: the busy check and the queue entry happen in this same tick.
+      if (generations.get(kernel) !== generation || !kernel.ready || kernel.busy || !kernel.inspect) return
+      void kernel
+        .inspect({ timeoutMs: INSPECT_TIMEOUT_MS })
+        .catch(() => undefined)
+        .then((after) => {
+          if (after) storeSnapshot(kernel, generation, after)
+          report(after)
+        })
+    }
     return execution.then(
-      (result) =>
-        withLease(value, async () => {
+      (result) => {
+        attachVariables(result)
+        return withLease(value, async () => {
           // The count belongs to this cell, so capture it before the awaits below.
           // `value.executionCount` is the kernel's running total and every cell
           // queued behind this one advances it — reading it back after the persist
@@ -1082,6 +1215,7 @@ export namespace KernelRuntime {
             outputCount: complete.outputs.length,
             resources,
             files,
+            ...summaryFields(complete),
           })
           const node = await saveOptionalProvenance(() =>
             provenance(
@@ -1106,7 +1240,8 @@ export namespace KernelRuntime {
             ...(filePaths.length ? { files: filePaths } : {}),
             ...(node ? { provenanceID: node.id } : {}),
           }
-        }),
+        })
+      },
       (error) =>
         withLease(value, async () => {
           const completedAt = Date.now()
@@ -1131,12 +1266,32 @@ export namespace KernelRuntime {
                   .catch(() => [])
               : []
           const status = options?.signal?.aborted ? "cancelled" : kernel.crashed ? "interrupted" : "failed"
+          if (status === "interrupted" && !crashRecorded.has(kernel)) {
+            crashRecorded.add(kernel)
+            await noteKernelEvent(identity, "restart", "crash")
+          }
+          // A cell that timed out (or was aborted) stops its kernel to free the
+          // queue: every variable is gone. The agent sees its own run's error,
+          // so only a run it did not make is recorded, once per kernel.
+          const timedOut =
+            options?.signal?.aborted || (error instanceof Error && error.message.startsWith("Cell execution timed out"))
+          if (
+            timedOut &&
+            !kernel.ready &&
+            !kernel.crashed &&
+            options?.origin?.actor !== "agent" &&
+            !crashRecorded.has(kernel)
+          ) {
+            crashRecorded.add(kernel)
+            await noteKernelEvent(identity, "restart", "timeout")
+          }
           await ExecutionHistory.complete(running.journal!, {
             status,
             completedAt,
             error: error instanceof Error ? error.message : String(error),
             resources,
             files,
+            ...thrownSummary(error),
           })
           const node = await saveOptionalProvenance(() =>
             provenance(
@@ -1159,6 +1314,21 @@ export namespace KernelRuntime {
           throw new KernelExecutionError(error, node?.id)
         }),
     )
+  }
+
+  /**
+   * Summary of the kernel's variables (name → type/shape descriptor).
+   * Undefined when the kernel is not running, busy, past the time cap, or its
+   * language has no inspector. Reads only metadata of known types.
+   */
+  export async function inspect(
+    identity: KernelIdentity,
+    options?: { timeoutMs?: number },
+  ): Promise<Record<string, string> | undefined> {
+    const value = records().entries.get(key(identity))
+    const kernel = value?.kernel
+    if (!kernel?.ready || kernel.busy || !kernel.inspect || value?.expiring) return undefined
+    return kernel.inspect({ timeoutMs: options?.timeoutMs ?? INSPECT_TIMEOUT_MS }).catch(() => undefined)
   }
 
   export function active(identity: KernelIdentity) {
@@ -1232,15 +1402,19 @@ export namespace KernelRuntime {
     return identity
   }
 
-  export async function release(identity: KernelIdentity) {
+  /** Stops the kernel. A `cause` records that its state was lost (as a restart event) when it was running. */
+  export async function release(identity: KernelIdentity, cause?: KernelCause) {
     const value = records().entries.get(key(identity))
     if (!value) return
+    const running = value.kernel?.ready === true
     await releaseEntry(value)
+    if (running) await noteKernelEvent(identity, "restart", cause)
   }
 
-  export async function restart(identity: KernelIdentity, options?: KernelStartOptions) {
+  export async function restart(identity: KernelIdentity, options?: KernelStartOptions, cause?: KernelCause) {
     await release(identity)
     await entry(identity, options)
+    await noteKernelEvent(identity, "restart", cause)
     return status(identity)
   }
 
@@ -1254,10 +1428,11 @@ export namespace KernelRuntime {
     return removed
   }
 
-  export async function interrupt(identity: KernelIdentity) {
+  export async function interrupt(identity: KernelIdentity, cause?: KernelCause) {
     const value = records().entries.get(key(identity))
     if (!value?.kernel?.ready) return { ...status(identity), state_preserved: false }
     if (!value.kernel.busy) return { ...status(identity), state_preserved: true }
+    await noteKernelEvent(identity, "interrupt", cause)
 
     const signaled = (await value.kernel.interrupt?.()) ?? false
     const wait = async (attempt = 0): Promise<boolean> => {
@@ -1269,7 +1444,7 @@ export namespace KernelRuntime {
     }
     const preserved = signaled && (await wait())
     if (preserved) return { ...status(identity), state_preserved: true }
-    await release(identity)
+    await release(identity, cause)
     return { ...status(identity), state_preserved: false }
   }
 

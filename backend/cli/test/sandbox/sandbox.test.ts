@@ -335,6 +335,23 @@ describe("Sandbox.bubblewrapArgs", () => {
     expect(Sandbox.bubblewrapArgs({ writable: ["/w"], network: true })).toContain("--unshare-pid")
   })
 
+  test.skipIf(process.platform !== "linux" || !fs.existsSync("/etc/R"))(
+    "mounts R's configuration read-only so R can start, without exposing the rest of /etc",
+    () => {
+      // Arch, Debian and Ubuntu link /usr/lib/R/etc to /etc/R (Renviron, ldpaths).
+      const args = Sandbox.bubblewrapArgs({ writable: ["/work/project"], network: false })
+      const readOnly = args.flatMap((value, index) =>
+        value === "--ro-bind" || value === "--ro-bind-try" ? [args[index + 1]!] : [],
+      )
+      const writable = args.flatMap((value, index) =>
+        value === "--bind" || value === "--bind-try" ? [args[index + 1]!] : [],
+      )
+      expect(readOnly).toContain("/etc/R")
+      expect(writable).not.toContain("/etc/R")
+      expect(readOnly).not.toContain("/etc")
+    },
+  )
+
   test("does not implicitly expose Linux user-data roots", () => {
     const args = Sandbox.bubblewrapArgs({ writable: ["/work/project"], network: false })
     const sources = args.flatMap((value, index) =>

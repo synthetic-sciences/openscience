@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { notebookHtml, notebookImage, notebookOutputs, parseComputationalMarkdown, parseNotebook } from "./notebook"
+import {
+  codeCellPosition,
+  notebookHtml,
+  notebookImage,
+  notebookOutputs,
+  parseComputationalMarkdown,
+  parseNotebook,
+} from "./notebook"
 
 describe("notebook documents", () => {
   test("preserves multiline cells, raw content, kernel language, and actual execution counts", () => {
@@ -41,6 +48,24 @@ describe("notebook documents", () => {
   ])("reports unsupported or malformed notebooks instead of silently losing cells: %s", (text) => {
     expect(parseNotebook(text).error).toContain("could not be previewed")
     expect(parseNotebook(text).cells).toEqual([])
+  })
+
+  test("reads the nbformat cell id and numbers code cells only", () => {
+    const result = parseNotebook(
+      JSON.stringify({
+        nbformat: 4,
+        metadata: {},
+        cells: [
+          { cell_type: "markdown", id: "md1", source: "# Title" },
+          { cell_type: "code", id: "c1", source: "a = 1", outputs: [] },
+          { cell_type: "raw", source: "raw" },
+          { cell_type: "code", source: "b = 2", outputs: [] },
+        ],
+      }),
+    )
+    expect(result.cells.map((cell) => cell.id)).toEqual(["md1", "c1", undefined, undefined])
+    expect(codeCellPosition(result.cells, 1)).toBe(1)
+    expect(codeCellPosition(result.cells, 3)).toBe(2)
   })
 
   test("renders MIME alternatives once, preserves stderr and tracebacks, and strips terminal control codes", () => {

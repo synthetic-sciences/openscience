@@ -354,3 +354,105 @@ test("a queued kernel execution keeps its number from a finished shell run", asy
     },
   })
 }, 30_000)
+
+test("journal records written before the attribution fields still list", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const { Storage } = await import("../../src/storage/storage")
+      const sessionID = "ses_legacy_journal"
+      await Storage.write(["execution_history", Instance.project.id, sessionID, "000000000001"], {
+        version: 1,
+        id: "execution-legacy",
+        project_id: Instance.project.id,
+        session_id: sessionID,
+        sequence: 1,
+        status: "queued",
+        language: "python",
+        code: "x = 1",
+        environment_name: "analysis",
+        kernel_name: "python",
+        created_at: new Date().toISOString(),
+        files: [],
+        owner: { pid: process.pid, boot: "legacy-boot" },
+      })
+      const listed = await ExecutionHistory.list(
+        { projectID: Instance.project.id, directory: Instance.directory },
+        sessionID,
+      )
+      expect(listed).toHaveLength(1)
+      expect(listed[0]!.id).toBe("execution-legacy")
+      expect(listed[0]!.actor).toBeUndefined()
+      expect(listed[0]!.notebook).toBeUndefined()
+    },
+  })
+})
+
+test("attribution, cell and summary fields round-trip through list", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const sessionID = "ses_attribution"
+      const queued = await ExecutionHistory.submit({
+        sessionID,
+        language: "python",
+        environmentName: "analysis",
+        kernelName: "python",
+        code: "x = 1",
+        actor: "person",
+        notebook: "a.ipynb",
+        cellKey: "id:abc",
+        cellPosition: 3,
+      })
+      const scope = { projectID: Instance.project.id, directory: Instance.directory }
+      let [record] = await ExecutionHistory.list(scope, sessionID)
+      expect(record).toMatchObject({ actor: "person", notebook: "a.ipynb", cellKey: "id:abc", cellPosition: 3 })
+      await ExecutionHistory.complete(queued, {
+        status: "succeeded",
+        completedAt: Date.now(),
+        summaryLine: "ok",
+        variables: [{ name: "x", descriptor: "int 1", previous: "int 0" }],
+        codeHash: "h1",
+      })
+      ;[record] = await ExecutionHistory.list(scope, sessionID)
+      expect(record).toMatchObject({
+        actor: "person",
+        cellKey: "id:abc",
+        summaryLine: "ok",
+        codeHash: "h1",
+        variables: [{ name: "x", descriptor: "int 1", previous: "int 0" }],
+      })
+    },
+  })
+})
+
+test("summaryLine is stored secret-redacted", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const sessionID = "ses_summary_redact"
+      const value = ["sk", "live", "abcdef1234567890"].join("-")
+      const queued = await ExecutionHistory.submit({
+        sessionID,
+        language: "python",
+        environmentName: "analysis",
+        kernelName: "python",
+        code: "x = 1",
+      })
+      await ExecutionHistory.complete(queued, {
+        status: "succeeded",
+        completedAt: Date.now(),
+        summaryLine: `printed api_key = "${value}"`,
+      })
+      const [record] = await ExecutionHistory.list(
+        { projectID: Instance.project.id, directory: Instance.directory },
+        sessionID,
+      )
+      expect(record!.summaryLine).not.toContain(value)
+      expect(record!.summaryLine).toContain("[REDACTED]")
+    },
+  })
+})

@@ -228,6 +228,7 @@ test("research is offered exactly the default set by permission, with no keyword
         "grep",
         "invalid",
         "literature",
+        "notebook_runs",
         "python",
         "read",
         "recall",

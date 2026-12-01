@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import type { MessageV2 } from "./message-v2"
 
 export namespace SessionLoopState {
-  export type Continuation = "output" | "contract" | "compaction" | "task" | "context" | "harness"
+  export type Continuation = "output" | "contract" | "compaction" | "task" | "context" | "harness" | "notebook"
 
   export type ContractMarker = {
     progress: string
@@ -101,7 +101,8 @@ export namespace SessionLoopState {
       value === "compaction" ||
       value === "task" ||
       value === "context" ||
-      value === "harness"
+      value === "harness" ||
+      value === "notebook"
     )
       return value
     if (value === "review" || value === "review-summary") return "task"

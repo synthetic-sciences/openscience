@@ -87,6 +87,8 @@ import { Auth } from "@/auth"
 import { SafeFileIO } from "@/file/safe-io"
 import { UpdateQuiescence } from "@/process/update-quiescence"
 import { SubtaskAttachments } from "./subtask-attachments"
+import { NotebookDelivery } from "@/science/notebook/deliver"
+import { NotebookSaves } from "@/science/notebook/saves"
 
 // @ts-ignore
 globalThis.AI_SDK_LOG_WARNINGS = false
@@ -589,6 +591,8 @@ export namespace SessionPrompt {
     routing?: string
     progress?: string
     repair?: boolean
+    /** Extra part metadata, for a notice the UI labels (e.g. notebook changes). */
+    metadata?: Record<string, unknown>
   }) {
     const id = await MessageV2.nextMessageID(input.user.sessionID)
     const message: MessageV2.User = {
@@ -617,12 +621,15 @@ export namespace SessionPrompt {
       sessionID: message.sessionID,
       type: "text",
       synthetic: true,
-      metadata: SessionLoopState.continuation(
-        input.kind,
-        input.kind === "contract" && input.progress
-          ? { progress: input.progress, repair: input.repair === true }
-          : undefined,
-      ),
+      metadata: {
+        ...input.metadata,
+        ...SessionLoopState.continuation(
+          input.kind,
+          input.kind === "contract" && input.progress
+            ? { progress: input.progress, repair: input.repair === true }
+            : undefined,
+        ),
+      },
       text: input.text,
     } satisfies MessageV2.TextPart)
     return message
@@ -984,6 +991,9 @@ export namespace SessionPrompt {
     // Harness units may continue a finished turn or redirect a tripped guard;
     // both are bounded here so a unit cannot keep a loop alive forever.
     let harnessInjections = 0
+    // The turn whose model request this process last sent: the notebook note
+    // says "while you were working" only after the turn's first model request.
+    let requestedTurn: string | undefined
     const guardTrips = { output_stall: 0, text_loop: 0, tool_errors: 0, repeated_call: 0 }
     const guard = async (input: { sessionID: string; kind: keyof typeof guardTrips; tool?: string; trips: number }) => {
       const output = { message: undefined as string | undefined }
@@ -1658,7 +1668,10 @@ export namespace SessionPrompt {
       let dispatched!: () => void
       const sent = new Promise<void>((resolve) => (dispatched = resolve))
       const processor = SessionProcessor.create({
-        onDispatch: () => dispatched(),
+        onDispatch: () => {
+          requestedTurn = turn
+          dispatched()
+        },
         assistantMessage: {
           id: await MessageV2.nextMessageID(sessionID),
           parentID: lastUser.id,
@@ -1760,6 +1773,37 @@ export namespace SessionPrompt {
       // message differs every step re-reads the whole conversation each time
       // (measured: cache reads stuck at the system prompt with the tail, and
       // growing step by step without it).
+      // What the person did in a notebook since the agent was last told: one
+      // appended note, after the person's message at the start of a turn and
+      // after the step's tool results mid-turn. The told marker advances even
+      // when nothing was reportable (only the agent's own runs, say).
+      // `step` also counts a /skill preload, a compaction and a subtask, which
+      // are not model requests; a finished model step leaves token usage.
+      const midTurn =
+        requestedTurn === turn ||
+        SessionLoopState.epochMessages(msgs).some(
+          (message) =>
+            message.info.role === "assistant" &&
+            !message.info.summary &&
+            message.info.tokens.input + message.info.tokens.output > 0,
+        )
+      const notebook = await NotebookDelivery.pending(sessionID, midTurn).catch((error) => {
+        log.warn("notebook changes unavailable", { sessionID, error: String(error) })
+        return undefined
+      })
+      if (notebook) {
+        if (notebook.text)
+          await enqueue({
+            user: lastUser,
+            kind: "notebook",
+            epoch: turn,
+            text: notebook.text,
+            metadata: { "openscience.notebook": { label: NotebookDelivery.LABEL, count: notebook.count } },
+          })
+        // Not caught: a marker that failed to move would re-enqueue this note every step.
+        await notebook.told()
+        if (notebook.text) continue
+      }
       const envLines: string[] = []
       const envRules: string[] = []
       const status: string[] = []
@@ -2426,7 +2470,8 @@ export namespace SessionPrompt {
               args,
             },
           )
-          const result = await item.execute(args, ctx)
+          // A command can rewrite a notebook without an edit tool; saves it makes are not told back as outside.
+          const result = await NotebookSaves.during(ctx.sessionID, item.id, () => item.execute(args, ctx))
           await Plugin.trigger(
             "tool.execute.after",
             {

@@ -844,6 +844,15 @@
     white-space: nowrap;
   }
 
+  /* An expanded notice (notebook changes, tool availability) shows its text
+     whole, line by line. */
+  [data-kind="notice"] [data-slot="trace-note-text"] {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text-weak);
+    font-size: var(--font-size-small);
+  }
+
   /* Prose is the answer wherever it falls, so it is the bright text; the grey
      rows around it are what the model did. Narration keeps a tighter rhythm. */
   [data-slot="trace-entry"][data-narration="true"] [data-slot="text-part-body"] {

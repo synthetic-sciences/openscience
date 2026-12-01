@@ -45,6 +45,7 @@ import {
   fileReadRetryDelay,
   initialFileScope,
   fileReadSession,
+  notebookKernelSession,
   fileErrorMessage,
   linkedFileTarget,
   isMissingFileError,
@@ -179,6 +180,13 @@ export function FileView(props: {
       directory: directory(),
       path: requestPath(),
       sessionID: activeSessionID(),
+    })
+  const kernelSessionID = () =>
+    notebookKernelSession({
+      resolved: resolvedScope(),
+      current: params?.id && params.id !== "new" ? params.id : undefined,
+      origin: props.sessionID,
+      routed: params !== undefined,
     })
   const name = () => resolvedPath().split("/").pop() || resolvedPath()
   const e = () => ext(name())
@@ -1022,21 +1030,25 @@ export function FileView(props: {
                       name={name()}
                       text={view.draft}
                       format={e()}
-                      sessionID={activeSessionID()}
+                      sessionID={kernelSessionID()}
                       resolveImage={image}
                       resolveFile={file}
                       onOpenFile={openFile}
                       run={
-                        activeSessionID() && writable() !== false
-                          ? async (cell, index) => {
+                        kernelSessionID() && writable() !== false
+                          ? async (cell, index, position) => {
                               const response = await sdk.request("/kernels/execute", {
                                 method: "POST",
                                 headers: { "Content-Type": "application/json" },
                                 body: JSON.stringify({
-                                  sessionID: activeSessionID(),
+                                  sessionID: kernelSessionID(),
                                   language: cell.language,
                                   code: cell.source,
                                   source: `${requestPath()}#cell-${index + 1}`,
+                                  actor: "person",
+                                  file: requestPath(),
+                                  ...(cell.id ? { unitID: cell.id } : {}),
+                                  unitPosition: position,
                                   timeout: 60000,
                                 }),
                                 signal: AbortSignal.timeout(65000),

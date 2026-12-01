@@ -92,9 +92,28 @@ export interface ExecuteOptions {
   /** Whether to capture rich (MIME) display outputs. Default true. */
   rich?: boolean
   /** Message, tool call, and human-facing cell identity used for lineage/UI. */
-  origin?: { messageID?: string; callID?: string; title?: string; source?: string }
+  origin?: {
+    messageID?: string
+    callID?: string
+    title?: string
+    source?: string
+    /** Who asked for the run. Never inferred from a missing message id. */
+    actor?: "person" | "agent" | "unattributed"
+    /** Notebook path the run belongs to, when it was run from a notebook. */
+    notebook?: string
+    /** `id:<nbformat id>` or `pos:<code-cell ordinal>`. */
+    cellKey?: string
+    cellPosition?: number
+  }
   /** Internal lifecycle hook fired when a queued cell actually starts. */
   onStart?: () => void | Promise<void>
+  /**
+   * Internal hook for kernels that report a variable snapshot after every run
+   * (`Kernel.snapshots`): called once, after the result has been returned,
+   * with the snapshot taken right after this run, or undefined when it was
+   * skipped (more input waiting, time cap, kernel gone).
+   */
+  onVariables?: (vars: Record<string, string> | undefined) => void
 }
 
 /** Sandbox policy captured by ExecutionAuthority at the final spawn boundary.
@@ -181,6 +200,16 @@ export interface Kernel {
   execute(code: string, opts?: ExecuteOptions): Promise<ExecuteResult>
   /** Interrupt the currently-running cell without killing the kernel, if supported. */
   interrupt?(): Promise<boolean>
+  /** True when every run reports its variable snapshot through `ExecuteOptions.onVariables`. */
+  readonly snapshots?: boolean
+  /**
+   * Summary of the user's variables (name → short type/shape descriptor,
+   * never values). Undefined when busy, past the time cap, or incomplete. Must
+   * not change the execution count or add names to the user's namespace, and
+   * avoids user code: only metadata of known types is read (see each
+   * language's inspector for what that covers).
+   */
+  inspect?(opts?: { timeoutMs?: number }): Promise<Record<string, string> | undefined>
   /** Terminate the process and release resources. */
   shutdown(): Promise<void>
 }

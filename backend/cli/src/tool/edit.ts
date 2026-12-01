@@ -3,6 +3,9 @@
 // https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/utils/editCorrector.ts
 // https://github.com/cline/cline/blob/main/evals/diff-edits/diff-apply/diff-06-26-25.ts
 
+import { NotebookSeen } from "@/science/notebook/seen"
+import { NotebookBackstop } from "@/science/notebook/backstop"
+import { NotebookSaves } from "@/science/notebook/saves"
 import z from "zod"
 import * as path from "path"
 import { Tool } from "./tool"
@@ -52,11 +55,13 @@ export const EditTool = Tool.define("edit", {
       AuthoritySignal.exclusive(async () => {
         const current = (await access?.revalidate()) ?? filePath
         if (current !== filePath) throw new Error("File authority changed before the edit")
+        await NotebookSaves.expect(current, content)
         return SafeFileIO.write(current, content, approved)
       })
 
     let diff = ""
     let contentOld = ""
+    let backstop = ""
     let contentNew = ""
     await FileTime.withLock(filePath, async () => {
       if (params.oldString === "") {
@@ -79,12 +84,15 @@ export const EditTool = Tool.define("edit", {
         await write(params.newString, approved)
         await Bus.publish(File.Event.Edited, {
           file: filePath,
+          actor: "agent",
+          sessionID: ctx.sessionID,
         })
         await Bus.publish(FileWatcher.Event.Updated, {
           file: filePath,
           event: existed ? "change" : "add",
         })
         FileTime.read(ctx.sessionID, filePath)
+        await NotebookSeen.observe(ctx.sessionID, filePath, contentNew).catch(() => {})
         return
       }
 
@@ -110,9 +118,12 @@ export const EditTool = Tool.define("edit", {
         },
       })
 
+      backstop = await NotebookBackstop.warn(ctx.sessionID, filePath, contentOld).catch(() => "")
       await write(contentNew, approved)
       await Bus.publish(File.Event.Edited, {
         file: filePath,
+        actor: "agent",
+        sessionID: ctx.sessionID,
       })
       await Bus.publish(FileWatcher.Event.Updated, {
         file: filePath,
@@ -122,6 +133,7 @@ export const EditTool = Tool.define("edit", {
         createTwoFilesPatch(filePath, filePath, normalizeLineEndings(contentOld), normalizeLineEndings(contentNew)),
       )
       FileTime.read(ctx.sessionID, filePath)
+      await NotebookSeen.observe(ctx.sessionID, filePath, contentNew).catch(() => {})
     })
 
     const filediff: Snapshot.FileDiff = {
@@ -145,6 +157,7 @@ export const EditTool = Tool.define("edit", {
     })
 
     let output = "Edit applied successfully."
+    output += backstop
     await LSP.touchFile(filePath, true)
     const diagnostics = await LSP.diagnostics()
     const normalizedFilePath = Filesystem.normalizePath(filePath)

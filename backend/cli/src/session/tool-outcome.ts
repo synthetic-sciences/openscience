@@ -36,6 +36,7 @@ const OBSERVERS = new Set([
   "research_search",
   "literature",
   "recall",
+  "notebook_runs",
   "science_search",
   "science_fetch",
   "science_list_dbs",

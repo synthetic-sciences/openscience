@@ -1,4 +1,7 @@
 import z from "zod"
+import { NotebookSeen } from "@/science/notebook/seen"
+import { NotebookBackstop } from "@/science/notebook/backstop"
+import { NotebookSaves } from "@/science/notebook/saves"
 import * as path from "path"
 import { Tool } from "./tool"
 import { LSP } from "../lsp"
@@ -53,21 +56,27 @@ export const WriteTool = Tool.define("write", {
       },
     })
 
+    const backstop = exists ? await NotebookBackstop.warn(ctx.sessionID, filepath, contentOld).catch(() => "") : ""
     await AuthoritySignal.exclusive(async () => {
       const current = (await access?.revalidate()) ?? filepath
       if (current !== filepath) throw new Error("File authority changed before the write")
+      await NotebookSaves.expect(current, params.content)
       await SafeFileIO.write(current, params.content, approved)
     })
     await Bus.publish(File.Event.Edited, {
       file: filepath,
+      actor: "agent",
+      sessionID: ctx.sessionID,
     })
     await Bus.publish(FileWatcher.Event.Updated, {
       file: filepath,
       event: exists ? "change" : "add",
     })
     FileTime.read(ctx.sessionID, filepath)
+    await NotebookSeen.observe(ctx.sessionID, filepath, params.content).catch(() => {})
 
     let output = "Wrote file successfully."
+    output += backstop
     await LSP.touchFile(filepath, true)
     const diagnostics = await LSP.diagnostics()
     const normalizedFilepath = Filesystem.normalizePath(filepath)
