@@ -299,6 +299,35 @@
         "knownMicrousd": "1922",
         "missingCallIDs": 0
       }
+    },
+    {
+      "case": "released-subscription-cancel",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "cancelled",
+          "hasProviderRequest": true,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        },
+        {
+          "route": "chatgpt",
+          "model": "gpt-6.2-sol",
+          "outcome": "completed",
+          "hasProviderRequest": true,
+          "reportedTokens": 584,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": null,
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {},
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      }
     }
   ],
   "logging": {
