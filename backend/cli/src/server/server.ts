@@ -161,8 +161,8 @@ export namespace Server {
           c.res.headers.set("cache-control", "no-store")
         })
         .onError((err, c) => {
-          if (err instanceof ResultShare.Invalid || err instanceof SessionReview.Invalid)
-            return c.json({ error: err.message }, 400)
+          if (err instanceof ResultShare.Invalid) return c.json({ error: err.message }, 400)
+          if (err instanceof SessionReview.Invalid) return c.json({ error: err.message }, 400)
           log.error("failed", {
             error: err,
           })
