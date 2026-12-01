@@ -89,6 +89,18 @@ const CATALOG: ServiceSpec[] = [
     fields: [{ name: "token", label: "Access token", type: "password", placeholder: "ghp_… / github_pat_…" }],
   },
   {
+    id: "github-app",
+    label: "GitHub App",
+    description: "Publish an explicitly approved task commit as your GitHub App installation.",
+    category: "integration",
+    trusted: true,
+    fields: [
+      { name: "app_id", label: "App ID", type: "text" },
+      { name: "installation_id", label: "Installation ID", type: "text" },
+      { name: "private_key", label: "Private key (PEM)", type: "textarea" },
+    ],
+  },
+  {
     id: "gcp",
     label: "Google Cloud",
     description:
@@ -370,6 +382,7 @@ function mapServiceEnv(id: string, f: Record<string, string>): Record<string, st
       put("AZURE_API_KEY", f.api_key)
       put("AZURE_OPENAI_ENDPOINT", f.endpoint)
       return out
+    case "github-app":
     case "nvidia":
     case "nvidia_ngc":
     case "parallel":
@@ -454,6 +467,11 @@ function validField(id: string, name: string, value: string): boolean {
   }
 }
 
+function secretValues(id: string, fields: Record<string, string>) {
+  // App and installation IDs are public attribution. Treating them as secrets would redact unrelated numbers in logs.
+  return id === "github-app" ? [fields.private_key].filter(Boolean) : Object.values(fields)
+}
+
 async function validDecryptedFields(id: string, entry: StoreEntry): Promise<Record<string, string>> {
   const fields = await decryptFields(entry)
   return Object.fromEntries(Object.entries(fields).filter(([name, value]) => validField(id, name, value)))
@@ -501,7 +519,7 @@ export async function resolveCredentialFields(
     )
   }
   if (!Object.keys(fields).length) return
-  OpenScience.registerSecretValues(Object.values(fields))
+  OpenScience.registerSecretValues(secretValues(id, fields))
   return fields
 }
 
@@ -540,7 +558,7 @@ async function readDecryptedEnv(): Promise<CredentialEnv> {
   for (const [id, entry] of Object.entries(store)) {
     if (entry.removal) continue
     const fields = await validDecryptedFields(id, entry)
-    if (specFor(id)?.trusted) secrets.push(...Object.values(fields))
+    if (specFor(id)?.trusted) secrets.push(...secretValues(id, fields))
     if (id === "gcp") gcp = fields.service_account_json
     const mapped = mapServiceEnv(id, fields)
     const organization = entry.source === "account" ? entry.organization_id : undefined

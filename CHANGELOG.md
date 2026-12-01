@@ -12,6 +12,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+- Import individual Zotero CSL JSON records from a project file, refresh their revisions, and reopen the abstract attached to a citation.
 - Reopen a literature citation at its archived passage, track editions across research tasks, and save notes to the project paper.
 
 - File search in an independently opened non-Git project honors its own ignore rules even below an unrelated checkout.
@@ -191,6 +192,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Windows desktop releases now sign the installer, app, bundled CLI, and native libraries with Inkvell Inc., and verify trusted, timestamped signatures before publication.
 
+- Review and publish an exact task revision through a repository-scoped GitHub App installation. The task records the verified destination commit and publishing identity.
 - Keep legacy home configuration below canonical user and project settings, preserve inline overrides, and push the selected repository branch to its own tracked destination.
 - Scientific helpers correct GC content within the requested codon window and target band, report unusable CFSE channels clearly, and match BRENDA transformation keywords consistently across letter case. GPU inventory gives unnamed devices a readable fallback label.
 
@@ -1342,6 +1344,8 @@ public 50 the old detector named an example's `samples.csv` and the input
 
 - Add an opt-in Parallel Search MCP preset, saved disabled with authentication off, without replacing existing connections.
 - Projects can opt into relevant, source-linked excerpts from completed conversations when a new task starts.
+
+- One-step agents can finish on Ace Claude routes. Short output limits also work on classic Claude models that support disabling thinking.
 
 - A skill search no longer counts as loading instructions. Inspect actual loads, repeated receipts and independently graded task outcomes with `openscience debug skill-usage`.
 

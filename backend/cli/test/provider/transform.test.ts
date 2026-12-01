@@ -223,6 +223,23 @@ describe("ProviderTransform.variants - exact catalog efforts", () => {
     headers: {},
   } as any
 
+  test("a tiny output budget can disable optional classic Claude reasoning on OpenRouter", () => {
+    const classic = {
+      ...model,
+      api: { ...model.api, id: "anthropic/claude-haiku-4.5", npm: "@openrouter/ai-sdk-provider" },
+      reasoningOptions: [{ type: "budget_tokens", values: [0, 4096] }],
+    }
+    const options = { usage: { include: true }, reasoning: { enabled: true } }
+    expect(ProviderTransform.providerOptions(classic, options, 96)).toEqual({
+      openrouter: { usage: { include: true }, reasoning: { enabled: false } },
+    })
+    expect(ProviderTransform.providerOptions(classic, options, 2048).openrouter).toBe(options)
+    expect(
+      ProviderTransform.providerOptions({ ...classic, reasoningOptions: [] }, options, 96).openrouter.reasoning,
+    ).toEqual({ enabled: false })
+    expect(ProviderTransform.providerOptions(model, options, 96).openrouter).toBe(options)
+  })
+
   test("uses the model's exact effort ladder instead of a family-wide guess", () => {
     expect(ProviderTransform.variants(model)).toEqual({
       high: { reasoning: { effort: "high" } },

@@ -3176,6 +3176,64 @@ export type McpResource = {
   client: string
 }
 
+export type GitHubPushReceipt = {
+  projectID: string
+  sessionID: string
+  directory: string
+  grantID: string
+  repository: string
+  repositoryID: number
+  branch: string
+  before: string | null
+  commit: string
+  author: string
+  bot: string
+  appID: string
+  installationID: string
+  id: string
+  published: number
+  url: string
+}
+
+export type GitHubPushHistory = {
+  receipts: Array<GitHubPushReceipt>
+  awaiting: Array<{
+    projectID: string
+    sessionID: string
+    directory: string
+    grantID: string
+    repository: string
+    repositoryID: number
+    branch: string
+    before: string | null
+    commit: string
+    author: string
+    bot: string
+    appID: string
+    installationID: string
+    id: string
+    accepted: number
+  }>
+}
+
+export type GitHubPushReview = {
+  projectID: string
+  sessionID: string
+  directory: string
+  grantID: string
+  repository: string
+  repositoryID: number
+  branch: string
+  before: string | null
+  commit: string
+  author: string
+  bot: string
+  appID: string
+  installationID: string
+  id: string
+  expires: number
+}
+
 export type ForeignProjectImportResult = {
   results: Array<{
     source: "claude" | "codex"
@@ -11244,6 +11302,244 @@ export type ProjectListResponses = {
 
 export type ProjectListResponse = ProjectListResponses[keyof ProjectListResponses]
 
+export type ProjectZoteroListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero"
+}
+
+export type ProjectZoteroListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroListError = ProjectZoteroListErrors[keyof ProjectZoteroListErrors]
+
+export type ProjectZoteroListResponses = {
+  /**
+   * Project reference export
+   */
+  200: Array<{
+    key: string
+    title: string
+    doi?: string
+    authors: Array<string>
+    year?: number
+    selection: string
+    path: string
+    revision: string
+    recordHash: string
+    checkedAt: number
+    paper: string
+    citation?: string
+    state: "saved" | "unavailable"
+  }>
+}
+
+export type ProjectZoteroListResponse = ProjectZoteroListResponses[keyof ProjectZoteroListResponses]
+
+export type ProjectZoteroSelectData = {
+  body?: {
+    path: string
+    key: string
+    revision: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero"
+}
+
+export type ProjectZoteroSelectErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroSelectError = ProjectZoteroSelectErrors[keyof ProjectZoteroSelectErrors]
+
+export type ProjectZoteroSelectResponses = {
+  /**
+   * Project reference export
+   */
+  200: {
+    key: string
+    title: string
+    doi?: string
+    authors: Array<string>
+    year?: number
+    selection: string
+    path: string
+    revision: string
+    recordHash: string
+    checkedAt: number
+    paper: string
+    citation?: string
+    state: "saved" | "unavailable"
+  }
+}
+
+export type ProjectZoteroSelectResponse = ProjectZoteroSelectResponses[keyof ProjectZoteroSelectResponses]
+
+export type ProjectZoteroPreviewData = {
+  body?: {
+    path: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero/preview"
+}
+
+export type ProjectZoteroPreviewErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroPreviewError = ProjectZoteroPreviewErrors[keyof ProjectZoteroPreviewErrors]
+
+export type ProjectZoteroPreviewResponses = {
+  /**
+   * Project reference export
+   */
+  200: {
+    path: string
+    revision: string
+    skipped: number
+    items: Array<{
+      key: string
+      title: string
+      doi?: string
+      authors: Array<string>
+      year?: number
+    }>
+  }
+}
+
+export type ProjectZoteroPreviewResponse = ProjectZoteroPreviewResponses[keyof ProjectZoteroPreviewResponses]
+
+export type ProjectZoteroRefreshData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero/{selection}/refresh"
+}
+
+export type ProjectZoteroRefreshErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroRefreshError = ProjectZoteroRefreshErrors[keyof ProjectZoteroRefreshErrors]
+
+export type ProjectZoteroRefreshResponses = {
+  /**
+   * Project reference export
+   */
+  200: {
+    key: string
+    title: string
+    doi?: string
+    authors: Array<string>
+    year?: number
+    selection: string
+    path: string
+    revision: string
+    recordHash: string
+    checkedAt: number
+    paper: string
+    citation?: string
+    state: "saved" | "unavailable"
+  }
+}
+
+export type ProjectZoteroRefreshResponse = ProjectZoteroRefreshResponses[keyof ProjectZoteroRefreshResponses]
+
+export type ProjectZoteroRemoveData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero/{selection}"
+}
+
+export type ProjectZoteroRemoveErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroRemoveError = ProjectZoteroRemoveErrors[keyof ProjectZoteroRemoveErrors]
+
+export type ProjectZoteroRemoveResponses = {
+  /**
+   * Project reference export
+   */
+  200: boolean
+}
+
+export type ProjectZoteroRemoveResponse = ProjectZoteroRemoveResponses[keyof ProjectZoteroRemoveResponses]
+
 export type ProjectDriveListData = {
   body?: never
   path?: never
@@ -12427,6 +12723,90 @@ export type ExperimentalResourceListResponses = {
 
 export type ExperimentalResourceListResponse =
   ExperimentalResourceListResponses[keyof ExperimentalResourceListResponses]
+
+export type SessionGithubHistoryData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github"
+}
+
+export type SessionGithubHistoryErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubHistoryResponses = {
+  /**
+   * List verified task commits and accepted pushes awaiting verification
+   */
+  200: GitHubPushHistory
+}
+
+export type SessionGithubHistoryResponse = SessionGithubHistoryResponses[keyof SessionGithubHistoryResponses]
+
+export type SessionGithubReviewData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github/review"
+}
+
+export type SessionGithubReviewErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubReviewResponses = {
+  /**
+   * Review the checked-out revision and destination as the configured GitHub App
+   */
+  200: GitHubPushReview
+}
+
+export type SessionGithubReviewResponse = SessionGithubReviewResponses[keyof SessionGithubReviewResponses]
+
+export type SessionGithubPublishData = {
+  body?: {
+    id: string
+    commit: string
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github/publish"
+}
+
+export type SessionGithubPublishErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubPublishResponses = {
+  /**
+   * Publish the explicitly approved revision and verify the destination
+   */
+  200: GitHubPushReceipt
+}
+
+export type SessionGithubPublishResponse = SessionGithubPublishResponses[keyof SessionGithubPublishResponses]
 
 export type SessionSubagentBudgetData = {
   body?: never
