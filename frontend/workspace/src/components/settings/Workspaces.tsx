@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createResource, onCleanup, type Component } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useParams } from "@solidjs/router"
+import { Switch } from "@synsci/ui/switch"
 import { Button } from "@synsci/ui/button"
 import { Icon } from "@synsci/ui/icon"
 import { useDialog } from "@synsci/ui/context/dialog"
@@ -17,6 +18,41 @@ import { NativeDirectoryPickerUnavailable } from "@/utils/native-picker"
 import { resolveProjectRoute } from "@/utils/project-route"
 import { PanelBody, PanelHeader, PanelScroll, Section } from "./_shared"
 import "./workspaces.css"
+
+export function WorkspaceMemory(props: { request: ProjectRequest; projectID: string; enabled: boolean }) {
+  const [state, set] = createStore({ value: undefined as boolean | undefined, busy: false, error: "" })
+  const update = async (value: boolean) => {
+    if (state.busy) return
+    set({ busy: true, error: "" })
+    try {
+      const response = await props.request("/project/" + encodeURIComponent(props.projectID), {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ automaticMemory: value }),
+      })
+      if (!response.ok) throw new Error("Could not save project memory settings.")
+      const saved = await response.json()
+      set("value", saved.automaticMemory === true)
+    } catch (error) {
+      set("error", error instanceof Error ? error.message : "Could not save project memory settings.")
+    } finally {
+      set("busy", false)
+    }
+  }
+  return (
+    <Section
+      title="Project memory"
+      description="Include matching excerpts from completed conversations in the first message sent to the model for a new task. You can inspect the excerpts and their sources in the task."
+    >
+      <Switch checked={state.value ?? props.enabled} disabled={state.busy} onChange={update}>
+        Use project memory in new tasks
+      </Switch>
+      <Show when={state.error}>
+        <p role="alert">{state.error}</p>
+      </Show>
+    </Section>
+  )
+}
 
 export function WorkspaceFolders(props: {
   request: ProjectRequest
@@ -328,6 +364,7 @@ const Workspaces: Component = () => {
                     </For>
                   </select>
                 </label>
+                <WorkspaceMemory request={request} projectID={project.id} enabled={project.automaticMemory === true} />
                 <Section
                   title="Folders"
                   description="Work with your existing files from the first message. Choose a default folder here, or override it for a conversation from the composer."

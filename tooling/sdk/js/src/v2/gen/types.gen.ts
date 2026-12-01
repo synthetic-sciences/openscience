@@ -9,6 +9,10 @@ export type Project = {
   worktree: string
   vcs?: "git"
   name?: string
+  /**
+   * Include relevant prior exchanges in new tasks in this project.
+   */
+  automaticMemory?: boolean
   icon?: {
     url?: string
     override?: string
@@ -11759,6 +11763,10 @@ export type ProjectExecutionResponse = ProjectExecutionResponses[keyof ProjectEx
 export type ProjectUpdateData = {
   body?: {
     name?: string
+    /**
+     * Include relevant prior exchanges in new tasks in this project.
+     */
+    automaticMemory?: boolean
     icon?: {
       url?: string
       override?: string
