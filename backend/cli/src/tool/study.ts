@@ -6,6 +6,7 @@ import { StudyDriver } from "@/experiments/driver"
 import { GpuInventory } from "@/experiments/gpu"
 import { KillCriteria } from "@/experiments/kill"
 import { StudyLedger } from "@/experiments/ledger"
+import { StudyReplay } from "@/experiments/replay"
 import { TrackingSDK } from "@/experiments/sdk"
 import { SessionFilesystem } from "@/session/filesystem"
 import { ComputeJobTool } from "./compute-job"
@@ -78,7 +79,19 @@ async function studyApproval(ctx: Tool.Context, study: Experiments.Study) {
   return `Remote runs approved for this study on ${study.target.kind}; each dispatch is recorded with its plan digest.`
 }
 
-const Action = z.enum(["create", "status", "propose", "start", "record", "drop", "conclude", "reopen", "update"])
+const Action = z.enum([
+  "create",
+  "status",
+  "propose",
+  "start",
+  "record",
+  "drop",
+  "conclude",
+  "reopen",
+  "update",
+  "preflight",
+  "replay",
+])
 type Metadata = {
   study?: Experiments.Study
   ideas?: Experiments.Idea[]
@@ -128,7 +141,21 @@ export const StudyTool = Tool.define("study", {
       .describe("Relative folder for the study's files; defaults to the working folder."),
     // propose
     ideas: z.array(IdeaInput).max(50).optional(),
-    // start
+    // start and replay
+    replay_inputs: StudyReplay.Input.array()
+      .max(100)
+      .optional()
+      .describe("Files to fingerprint before dispatch, relative to cwd."),
+    experiment_model: z
+      .string()
+      .max(500)
+      .optional()
+      .describe("Exact model version used by the experiment, when applicable."),
+    manifest_path: z
+      .string()
+      .max(2000)
+      .optional()
+      .describe("Path to an exported run manifest for preflight or replay."),
     idea_id: z.string().optional(),
     command: z
       .string()
@@ -392,7 +419,33 @@ export const StudyTool = Tool.define("study", {
       }
     }
 
-    if (params.action === "start") {
+    if (params.action === "preflight" || params.action === "replay" || params.action === "start") {
+      const cwd = params.cwd ? path.resolve(current.root, params.cwd) : current.root
+      const relative = path.relative(current.root, cwd)
+      if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
+        throw new Error("cwd must stay inside the study root")
+      const original = await (async () => {
+        if (params.action === "start") return
+        if (!params.manifest_path) throw new Error("Pass the exported manifest_path.")
+        const { File } = await import("@/file")
+        const data = await File.raw(path.resolve(current.root, params.manifest_path), {
+          sessionID: ctx.sessionID,
+          maxBytes: 4 * 1024 * 1024,
+        })
+        return StudyReplay.Manifest.parse(JSON.parse(await data.text()))
+      })()
+      if (original) {
+        const preflight = await StudyReplay.preflight(original, cwd, ctx.sessionID, ctx.abort)
+        if (params.action === "preflight")
+          return {
+            title: preflight.ready ? "Replay inputs verified" : "Replay inputs differ",
+            metadata: { study: current },
+            output: json({ command: original.recipe.settings.command, ...preflight }),
+          }
+        if (!preflight.ready) throw new Error(preflight.issues.join("\n"))
+        if (params.command !== original.recipe.settings.command)
+          throw new Error("Review the manifest and supply its exact command to replay.")
+      }
       if (!params.idea_id || !params.command) throw new Error("start needs idea_id and command")
       if (current.status !== "running") throw new Error(`The study is ${current.status}; it accepts no new runs.`)
       const idea = await Experiments.getIdea(params.idea_id)
@@ -419,12 +472,30 @@ export const StudyTool = Tool.define("study", {
       // The run executes in the study root unless the code sits in one of its
       // subdirectories; the compute tool resolves the absolute path against
       // Session scratch or Project files and snapshots it as needed.
-      const cwd = params.cwd ? path.resolve(current.root, params.cwd) : current.root
-      if (path.relative(current.root, cwd).startsWith("..")) {
-        throw new Error(`cwd must stay inside the study root ${current.root}`)
+      const settings = original?.recipe.settings ?? {
+        command: params.command,
+        target: params.target ?? current.target,
+        gpu: params.gpu,
+        image: params.image,
+        packages: params.packages,
+        artifacts: params.artifacts,
+        uploads: params.uploads,
+        model: params.experiment_model,
       }
+      const target = settings.target
+      if (original && JSON.stringify(target) !== JSON.stringify(current.target))
+        throw new Error("The replay requires a study with the original compute target.")
+      const recipe =
+        original?.recipe ??
+        (await StudyReplay.capture({
+          cwd,
+          sessionID: ctx.sessionID,
+          signal: ctx.abort,
+          config: idea.config,
+          settings,
+          inputs: params.replay_inputs ?? [],
+        }))
       const entries = await TrackingSDK.materialize(cwd, { shim: true })
-      const target = params.target ?? current.target
       const gpus = target.kind === "local" ? await GpuInventory.list() : []
       const slot =
         target.kind === "local"
@@ -443,20 +514,23 @@ export const StudyTool = Tool.define("study", {
         studyID: current.id,
         ideaID: idea.id,
         sessionID: ctx.sessionID,
-        config: idea.config,
+        config: recipe.config,
+        replay: { recipe, ...(original ? { original: { runID: original.runID, outcome: original.outcome } } : {}) },
         slot: slot ?? undefined,
       })
-      const command = TrackingSDK.wrap(params.command, {
+      const command = TrackingSDK.wrap(settings.command, {
         runID: run.id,
         name: idea.title,
         entries,
         slot: gpus.length ? slot : undefined,
       })
+      const workingRoot = await SessionFilesystem.toolDirectory(ctx.sessionID)
+      const inWorkingRoot = path.relative(workingRoot, cwd) === ""
       const compute = await ComputeJobTool.init({ agent: undefined })
       // The SDK the command imports rides with an explicit upload list, and
       // the ledger this tool rewrites while a job waits for approval stays
       // out of the manifest, or the approved digest drifts before dispatch.
-      const uploads = params.uploads ? [...params.uploads, `${TrackingSDK.DIRECTORY}/**/*`] : undefined
+      const uploads = settings.uploads ? [...settings.uploads, `${TrackingSDK.DIRECTORY}/**/*`] : undefined
       const result = await compute
         .execute(
           {
@@ -464,12 +538,12 @@ export const StudyTool = Tool.define("study", {
             name: `${current.name}: ${idea.title}`.slice(0, 120),
             purpose: `Study ${current.id} run for idea ${idea.id}: ${idea.description}`.slice(0, 500),
             command,
-            cwd,
+            cwd: inWorkingRoot ? undefined : cwd,
             target: target.kind === "modal" ? { kind: "modal" } : target,
-            artifacts: params.artifacts,
-            packages: params.packages,
-            image: params.image,
-            gpu: params.gpu ?? (target.kind === "modal" ? target.gpu : undefined),
+            artifacts: settings.artifacts,
+            packages: settings.packages,
+            image: settings.image,
+            gpu: settings.gpu ?? (target.kind === "modal" ? target.gpu : undefined),
             uploads,
             exclude_uploads: [...StudyLedger.FILES],
           },

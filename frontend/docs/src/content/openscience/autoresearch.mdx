@@ -27,6 +27,14 @@ New study runs retain their bound compute job’s provenance envelope. Expand **
 
 Runs appear under their study as they log. Click a run for its configuration, summary values and one chart per metric; toggle runs on the comparison chart with the coloured squares, pick the metric, smooth or switch to a log scale.
 
+## Replay a run
+
+Before starting a study run, ask OpenScience to record each input script, dataset and dependency lockfile in `replay_inputs`. Specify paths relative to the command’s working directory and give each file the role `code`, `data` or `environment`. Include the seed in the idea configuration and the experiment’s model version in `experiment_model` when applicable.
+
+In Autoresearch, expand the run and select **Export replay manifest**. The JSON contains the original command, parameters, declared file hashes, Git commit and tracked-change digest when available, compute settings, recorded metrics and output hashes. It names any missing inputs. It contains references to the input files. A colleague needs access to those files and any required dependencies. Earlier runs without a capture-time recipe still have their recorded execution provenance.
+
+In a second worktree, place the manifest in the study directory. Ask OpenScience to run `study preflight` with its `manifest_path`. Preflight reads the declared files under the current task's filesystem grants and reports missing files, changed content and Git differences before using compute. For a matching worktree, queue a replay idea and use `study replay` with that idea, the manifest path and the command you reviewed. Normal study budgets and compute permissions apply. The new run’s exported manifest includes the original run ID, metric differences and per-output hashes. The environment must supply the dependencies and service versions the experiment used.
+
 ## Start a study
 
 Ask for one in plain words:
