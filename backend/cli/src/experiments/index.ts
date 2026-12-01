@@ -4,6 +4,7 @@ import path from "node:path"
 import z from "zod"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
+import { StudyReplay } from "./replay"
 import { Global } from "@/global"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -237,6 +238,7 @@ export namespace Experiments {
       source TEXT NOT NULL,
       config TEXT NOT NULL,
       provenance TEXT,
+      replay TEXT,
       summary TEXT NOT NULL,
       headline REAL,
       baseline_delta REAL,
@@ -294,6 +296,7 @@ export namespace Experiments {
     const runColumns = database.query("PRAGMA table_info(run)").all() as Array<{ name: string }>
     if (!runColumns.some((column) => column.name === "provenance"))
       database.exec("ALTER TABLE run ADD COLUMN provenance TEXT")
+    if (!runColumns.some((column) => column.name === "replay")) database.exec("ALTER TABLE run ADD COLUMN replay TEXT")
     databases.set(projectID, database)
     return database
   }
@@ -498,7 +501,38 @@ export namespace Experiments {
 
   // ── Runs ─────────────────────────────────────────────────────────────────
 
+  export async function manifest(id: string) {
+    const project = Instance.project.id
+    const current = await getRun(id, { projectID: project })
+    if (!current) return
+    const database = await db(project)
+    const row = database.query<{ replay: string | null }, [string]>("SELECT replay FROM run WHERE id = ?").get(id)
+    if (!row?.replay) return
+    const { recipe, original } = JSON.parse(row.replay) as {
+      recipe: StudyReplay.Recipe
+      original?: Pick<StudyReplay.Manifest, "runID" | "outcome">
+    }
+    const outcome = StudyReplay.outcomeOf(current)
+    const final = database
+      .query<{ key: string; value: number }, [string]>(
+        "SELECT key, value FROM (SELECT key, value, ROW_NUMBER() OVER (PARTITION BY key ORDER BY step DESC) AS rank FROM point WHERE run_id = ?) WHERE rank = 1",
+      )
+      .all(id)
+    for (const point of final) {
+      if (!Object.hasOwn(outcome.metrics, point.key)) outcome.metrics[point.key] = point.value
+    }
+    return {
+      format: "openscience.study-replay.v1" as const,
+      runID: id,
+      recipe,
+      outcome,
+      observedEnvironment: current.provenance?.environment ?? { status: "unavailable", reason: "not_captured" },
+      ...(original ? { replayOf: original.runID, comparison: StudyReplay.compare(original.outcome, outcome) } : {}),
+    }
+  }
+
   export async function createRun(input: {
+    replay?: { recipe: StudyReplay.Recipe; original?: Pick<StudyReplay.Manifest, "runID" | "outcome"> }
     projectID?: string
     name: string
     source: Run["source"]
@@ -516,8 +550,8 @@ export namespace Experiments {
     const id = input.id ?? Identifier.ascending("experiment")
     database
       .query(
-        `INSERT INTO run (id, project_id, study_id, idea_id, job_id, session_id, name, status, source, config, summary, points, slot, created_at, started_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, '{}', 0, ?, ?, ?)`,
+        `INSERT INTO run (id, project_id, study_id, idea_id, job_id, session_id, name, status, source, config, replay, summary, points, slot, created_at, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, '{}', 0, ?, ?, ?)`,
       )
       .run(
         id,
@@ -529,6 +563,7 @@ export namespace Experiments {
         input.name,
         input.source,
         json(input.config),
+        input.replay ? JSON.stringify(input.replay) : null,
         input.slot ?? null,
         now,
         now,

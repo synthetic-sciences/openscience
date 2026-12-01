@@ -13,6 +13,7 @@ export interface DialogProps extends ParentProps {
   fit?: boolean
   transition?: boolean
   role?: "dialog" | "alertdialog"
+  returnFocus?: HTMLElement
 }
 
 export function Dialog(props: DialogProps) {
@@ -63,6 +64,11 @@ export function Dialog(props: DialogProps) {
           classList={{
             ...(props.classList ?? {}),
             [props.class ?? ""]: !!props.class,
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!props.returnFocus?.isConnected) return
+            event.preventDefault()
+            props.returnFocus.focus({ preventScroll: true })
           }}
           onOpenAutoFocus={(e) => {
             const target = e.currentTarget as HTMLElement | null

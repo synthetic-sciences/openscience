@@ -180,6 +180,7 @@ export function Subagents(props: { services?: Services } = {}) {
 
   return (
     <Section
+      id="subagent-defaults"
       title="Subagents"
       description="Global defaults for delegated work across your projects. The main agent has no spending limit here."
     >

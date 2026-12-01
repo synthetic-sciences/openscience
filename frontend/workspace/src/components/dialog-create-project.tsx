@@ -14,6 +14,7 @@ export interface ProjectCreateInput {
 }
 
 export function DialogCreateProject(props: {
+  allowConversationImport?: boolean
   name?: string
   sources?: string[]
   /** The platform whose native folder dialog will open; leave unset when the in-app picker is used. */
@@ -158,7 +159,7 @@ export function DialogCreateProject(props: {
               </div>
             </Show>
 
-            <Show when={(props.sources ?? []).length > 0}>
+            <Show when={props.allowConversationImport !== false && (props.sources ?? []).length > 0}>
               <label class="project-create__import">
                 <input
                   type="checkbox"

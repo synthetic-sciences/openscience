@@ -24854,7 +24854,8 @@
                               "dropbox",
                               "s3",
                               "givemeanode",
-                              "parallel-search"
+                              "parallel-search",
+                              "keenable-search"
                             ]
                           },
                           "name": {
@@ -25569,10 +25570,10 @@
       "get": {
         "operationId": "settings.search",
         "summary": "Research search configuration",
-        "description": "Whether research_search has a configured Firecrawl or Ace credential. Does not verify quota, network permissions, or provider availability.",
+        "description": "Read the active credential and funding route without running a search.",
         "responses": {
           "200": {
-            "description": "Search setup",
+            "description": "Search configuration",
             "content": {
               "application/json": {
                 "schema": {
@@ -25580,10 +25581,25 @@
                   "properties": {
                     "configured": {
                       "type": "boolean"
+                    },
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "firecrawl",
+                        "ace",
+                        "none"
+                      ]
+                    },
+                    "workspace": {
+                      "type": "string"
+                    },
+                    "binding": {
+                      "type": "string"
                     }
                   },
                   "required": [
-                    "configured"
+                    "configured",
+                    "route"
                   ]
                 }
               }
@@ -25594,6 +25610,71 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.search({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/settings/search/verify": {
+      "post": {
+        "operationId": "settings.verifySearch",
+        "summary": "Verify the selected research search route",
+        "description": "Run one explicit single-result search on the reviewed account. Provider usage can apply.",
+        "responses": {
+          "200": {
+            "description": "Verification outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checkedAt": {
+                      "type": "number"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "verified",
+                        "unavailable",
+                        "changed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "checkedAt",
+                    "outcome",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "binding": {
+                    "type": "string",
+                    "minLength": 64,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "binding"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.verifySearch({\n  ...\n})"
           }
         ]
       }
@@ -36724,6 +36805,58 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.experiments.run({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/experiments/runs/{runID}/manifest": {
+      "get": {
+        "operationId": "experiments.manifest",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Download a portable study replay manifest",
+        "responses": {
+          "200": {
+            "description": "JSON manifest file",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.experiments.manifest({\n  ...\n})"
           }
         ]
       }

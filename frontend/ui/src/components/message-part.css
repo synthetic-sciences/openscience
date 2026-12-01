@@ -427,6 +427,32 @@
   overflow-wrap: anywhere;
   font-size: var(--font-size-small);
 
+  [data-slot="search-provenance"] {
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-weak-base);
+
+    dl {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      margin: 0;
+    }
+
+    dt {
+      color: var(--text-weak);
+    }
+
+    dd {
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  [data-slot="search-date"] {
+    color: var(--text-weak);
+  }
+
   [data-slot="search-result"] + [data-slot="search-result"] {
     margin-top: 14px;
   }

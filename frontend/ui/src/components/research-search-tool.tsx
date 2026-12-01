@@ -36,6 +36,38 @@ function warning(value: string) {
   return known[value] ?? value.replaceAll("_", " ")
 }
 
+const walletUSD = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+})
+
+function searchUsage(data: Record<string, unknown>, cached: boolean) {
+  const funding = text(data.funding)
+  const route =
+    funding === "wallet"
+      ? "Ace Wallet"
+      : funding === "byok"
+        ? "Personal API key"
+        : funding === "legacy_allowance"
+          ? "Included allowance"
+          : funding === "free_fallback"
+            ? "Free fallback"
+            : undefined
+  const provider = data.provider === "firecrawl_byok" ? "Firecrawl" : text(data.provider)
+  if (!provider && !funding && !cached) return
+  const credits = data.provider_credits_used
+  const charge = data.wallet_charge_microusd
+  const reportedCharge = typeof charge === "number" && Number.isSafeInteger(charge) && charge >= 0
+  const amounts: string[] = []
+  if (reportedCharge) amounts.push(walletUSD.format(charge / 1_000_000))
+  if (typeof credits === "number" && Number.isFinite(credits) && credits >= 0)
+    amounts.push(`${credits} provider ${credits === 1 ? "credit" : "credits"}`)
+  if (data.provider_usage_pending === true) amounts.push("Usage pending")
+  return { provider, route: route ?? funding, amounts: amounts.join(" · ") || "Unknown", cached }
+}
+
 export function researchSearchResult(output: string | undefined, metadata: Record<string, unknown>) {
   const data = (() => {
     try {
@@ -59,6 +91,7 @@ export function researchSearchResult(output: string | undefined, metadata: Recor
           {
             title,
             url,
+            published: text(result.published_at),
             snippet: text(result.snippet) ?? text(result.description),
             content: text(result.markdown) ?? text(result.content),
           },
@@ -68,6 +101,7 @@ export function researchSearchResult(output: string | undefined, metadata: Recor
   return {
     unavailable,
     message: text(data?.message),
+    usage: data ? searchUsage(data, metadata.dedupeHit === true) : undefined,
     results,
     warnings: Array.isArray(data?.warnings) ? data.warnings.flatMap((value: unknown) => text(value) ?? []) : [],
   }
@@ -97,6 +131,33 @@ export function ResearchSearchTool(props: ToolProps) {
       trigger={{ title: title(), subtitle: text(props.input.query) }}
     >
       <div data-component="research-search-results">
+        <Show when={result().usage}>
+          {(usage) => (
+            <div data-slot="search-provenance">
+              <dl>
+                <Show when={usage().provider}>
+                  <div>
+                    <dt>Provider</dt>
+                    <dd>{usage().provider}</dd>
+                  </div>
+                </Show>
+                <Show when={usage().route}>
+                  <div>
+                    <dt>Funding</dt>
+                    <dd>{usage().route}</dd>
+                  </div>
+                </Show>
+                <div>
+                  <dt>{usage().cached ? "Original usage" : "Reported usage"}</dt>
+                  <dd>{usage().amounts}</dd>
+                </div>
+              </dl>
+              <Show when={usage().cached}>
+                <p>Cached result · No new charge</p>
+              </Show>
+            </div>
+          )}
+        </Show>
         <For each={result().results}>
           {(source) => (
             <div data-slot="search-result">
@@ -107,6 +168,9 @@ export function ResearchSearchTool(props: ToolProps) {
                   </a>
                 )}
               </Show>
+              <div data-slot="search-date">
+                {source.published ? `Published ${source.published}` : "Publication date unknown"}
+              </div>
               <Show when={source.snippet}>
                 {(snippet) => (
                   <Show when={snippet().length > 400} fallback={<Markdown text={snippet()} />}>

@@ -57,6 +57,8 @@ import type {
   ExperimentsIngestSummaryErrors,
   ExperimentsIngestSummaryResponses,
   ExperimentsKeysResponses,
+  ExperimentsManifestErrors,
+  ExperimentsManifestResponses,
   ExperimentsRetireDirectiveErrors,
   ExperimentsRetireDirectiveResponses,
   ExperimentsRunErrors,
@@ -458,6 +460,7 @@ import type {
   SettingsUsageManagedErrors,
   SettingsUsageManagedResponses,
   SettingsUsageRemoveImportResponses,
+  SettingsVerifySearchResponses,
   SettingsWalletGetResponses,
   SubtaskPartInput,
   TextPartInput,
@@ -2646,12 +2649,36 @@ export class Settings extends HeyApiClient {
   /**
    * Research search configuration
    *
-   * Whether research_search has a configured Firecrawl or Ace credential. Does not verify quota, network permissions, or provider availability.
+   * Read the active credential and funding route without running a search.
    */
   public search<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
     return (options?.client ?? this.client).get<SettingsSearchResponses, unknown, ThrowOnError>({
       url: "/settings/search",
       ...options,
+    })
+  }
+
+  /**
+   * Verify the selected research search route
+   *
+   * Run one explicit single-result search on the reviewed account. Provider usage can apply.
+   */
+  public verifySearch<ThrowOnError extends boolean = false>(
+    parameters: {
+      binding: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "binding" }] }])
+    return (options?.client ?? this.client).post<SettingsVerifySearchResponses, unknown, ThrowOnError>({
+      url: "/settings/search/verify",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -5808,6 +5835,34 @@ export class Experiments extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<ExperimentsRunResponses, ExperimentsRunErrors, ThrowOnError>({
       url: "/experiments/runs/{runID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Download a portable study replay manifest
+   */
+  public manifest<ThrowOnError extends boolean = false>(
+    parameters: {
+      runID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "runID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ExperimentsManifestResponses, ExperimentsManifestErrors, ThrowOnError>({
+      url: "/experiments/runs/{runID}/manifest",
       ...options,
       ...params,
     })

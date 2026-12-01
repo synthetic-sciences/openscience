@@ -53,7 +53,7 @@ export function UsageLogging(props: { services?: Services } = {}) {
   onCleanup(() => window.removeEventListener("openscience:account-changed", accountChanged))
 
   return (
-    <Section title="Data & privacy" description="Control session trace sharing from this device.">
+    <Section id="trace-sharing" title="Data & privacy" description="Control session trace sharing from this device.">
       <Card>
         <Row>
           <RowCopy

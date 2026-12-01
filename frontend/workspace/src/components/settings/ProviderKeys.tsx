@@ -176,7 +176,7 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
   }
 
   return (
-    <div class="models-provider-keys">
+    <div id="provider-api-keys" class="models-provider-keys">
       <div class="settings-row models-compact-row models-provider-key-heading">
         <div class="models-provider-identity">
           <span class="settings-row-logo" aria-hidden="true">
