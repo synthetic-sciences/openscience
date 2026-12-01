@@ -15,6 +15,8 @@ export namespace ResearchWorker {
   export const enabled = () => process.env.OPENSCIENCE_RESEARCH_WORKER === "1"
   const hash = (v: string) => createHash("sha256").update(v).digest("hex")
   async function inputs(project: string, plan: Ledger.Plan) {
+    if (OpenScience.redactSecrets(plan.instruction) !== plan.instruction)
+      throw new Ledger.Conflict("Remove credentials from the research instruction.")
     const files: string[] = []
     let size = 0
     for (const source of plan.sources) {
@@ -30,6 +32,10 @@ export namespace ResearchWorker {
       if (content.includes("\0")) throw new Ledger.Conflict("The worker accepts plain UTF-8 text.")
       if (createHash("sha256").update(new Uint8Array(bytes)).digest("hex") !== source.sha256)
         throw new Ledger.Conflict("The granted bytes do not match the selected version.")
+      if (plan.route.kind === "model" && OpenScience.redactSecrets(content) !== content)
+        throw new Ledger.Conflict(
+          "A selected input contains a credential. Save a sanitized version before sending it to a model.",
+        )
       files.push(content)
     }
     return files
@@ -57,7 +63,16 @@ export namespace ResearchWorker {
     return {
       model,
       funding: funding ?? undefined,
-      binding: hash(JSON.stringify([key, model.api.url, model.options?.baseURL, model.api.id, identity])),
+      binding: hash(
+        JSON.stringify([
+          key,
+          model.api.url,
+          model.options?.baseURL,
+          provider?.options?.baseURL,
+          model.api.id,
+          identity,
+        ]),
+      ),
     }
   }
   function allowance(plan: Ledger.Plan, bytes: number, model: Provider.Model) {

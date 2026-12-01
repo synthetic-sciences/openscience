@@ -271,6 +271,33 @@ test("one explicitly allowed provider call sees only the approved input and retu
           route: { kind: "model", provider: "researchfixture", model: "reader", credential: "byok", outputTokens: 32 },
         }
         Ledger.budget(project, 5000)
+        const secret = "Authorization: Bearer local-test-fixture-1234567890"
+        const privateSource = await ArtifactStore.save({
+          projectID: project,
+          sessionID: "local",
+          sourcePath: "private.txt",
+          filename: "private.txt",
+          kind: "data",
+          content: new Blob([secret]),
+          mimeType: "text/plain",
+          captureQuality: "exact",
+        })
+        await expect(ResearchWorker.review(project, { ...plan, instruction: secret })).rejects.toThrow(
+          "Remove credentials",
+        )
+        await expect(
+          ResearchWorker.review(project, {
+            ...plan,
+            sources: [
+              {
+                artifactID: privateSource.id,
+                versionID: privateSource.current.id,
+                sha256: privateSource.current.sha256,
+              },
+            ],
+          }),
+        ).rejects.toThrow("sanitized version")
+        expect(requests).toHaveLength(0)
         const binding = await ResearchWorker.review(project, plan)
         const task = Ledger.submit(project, dir.path, plan, binding)
         await ResearchWorker.tick()
