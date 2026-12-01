@@ -402,6 +402,27 @@
         "knownMicrousd": "0",
         "missingCallIDs": 0
       }
+    },
+    {
+      "case": "released-direct-key-rejection",
+      "sessions": 1,
+      "calls": [
+        {
+          "route": "byok",
+          "model": "baidu/ernie-5.5-flash-preview:free",
+          "outcome": "failed",
+          "hasProviderRequest": false,
+          "reportedTokens": null,
+          "reportedCostUsd": null
+        }
+      ],
+      "initialReceipt": null,
+      "lastReceipt": {
+        "lookup": "available",
+        "callStates": {},
+        "knownMicrousd": "0",
+        "missingCallIDs": 0
+      }
     }
   ],
   "logging": {
