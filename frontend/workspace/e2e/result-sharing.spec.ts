@@ -8,8 +8,10 @@ test("a researcher previews a Result, shares the reviewed answer, and revokes re
   openSession,
 }) => {
   const sessionID = await openSession()
+  const path = "share-fixture.md"
+  await sdk.file.write({ path, content: "Private measurements and lab notes.", sessionID })
   const saved = await sdk.file.artifact.save({
-    path: "frontend/workspace/e2e/science/manuscript.md",
+    path,
     sessionID,
     summary: "Result sharing fixture",
   })
