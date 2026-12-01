@@ -6,8 +6,11 @@ test("selects a personal search account, opens its credential and cancels the pa
   gotoSession,
   sdk,
 }) => {
+  test.skip(
+    process.env.OPENSCIENCE_E2E_MODE !== "isolated",
+    "This test saves a disposable credential on an isolated server.",
+  )
   const original = (await sdk.settings.search()).data
-  // This spec intentionally uses an isolated local E2E server with a disposable credential.
   const key = "local-qa-only-not-a-provider-key"
   let checks = 0
   await page.route("**/settings/search/verify*", async (route) => {
