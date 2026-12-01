@@ -44,7 +44,7 @@ export namespace Zotero {
     })
     const raw: unknown = await new Response(result.bytes.toString("utf8")).json().catch(() => undefined)
     if (!Array.isArray(raw) || raw.length > 5000) throw fail("Choose a Zotero CSL JSON array with up to 5,000 records.")
-    const records = new Map<string, { item: z.infer<typeof ZoteroItem>; abstract?: string; recordHash: string }>()
+    const records = new Map<string, { item: ZoteroItem; abstract?: string; recordHash: string }>()
     for (const entry of raw) {
       const parsed = csl.safeParse(entry)
       if (!parsed.success) continue
@@ -71,7 +71,7 @@ export namespace Zotero {
     return { path: relative, revision: hash(result.bytes), records, skipped: raw.length - records.size }
   }
 
-  export async function preview(relative: string): Promise<z.infer<typeof ZoteroPreview>> {
+  export async function preview(relative: string): Promise<ZoteroPreview> {
     const result = await read(relative)
     return {
       path: result.path,

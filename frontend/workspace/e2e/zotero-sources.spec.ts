@@ -25,6 +25,7 @@ test("selects one project export record, reopens its abstract, refreshes an edit
       await dialog.locator(".settings-nav__mobile-trigger").click()
     }
     await dialog.getByRole("button", { name: "Workspaces", exact: true }).click()
+    await dialog.getByLabel("Project workspace").selectOption(project.id)
     return dialog
   }
   try {
@@ -34,6 +35,7 @@ test("selects one project export record, reopens its abstract, refreshes an edit
     const dialog = await settings()
     await dialog.getByLabel("Project export path").fill("references.json")
     await dialog.getByRole("button", { name: "Preview export" }).click()
+    await expect(dialog.getByLabel("Reference to save")).toBeVisible()
     await dialog.getByLabel("Reference to save").selectOption("archive")
     await dialog.getByRole("button", { name: "Save selected reference" }).click()
     const row = dialog.getByRole("listitem").filter({ hasText: entry.title })

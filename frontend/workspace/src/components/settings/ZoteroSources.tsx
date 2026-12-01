@@ -2,7 +2,6 @@ import { createResource, createSignal, For, Show } from "solid-js"
 import { Button } from "@synsci/ui/button"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { ZoteroPreview, ZoteroSource } from "@synsci/util/zotero"
-import type { z } from "zod"
 import type { ProjectRequest } from "@/utils/openscience-fetch"
 import { confirmDialog } from "@/atlas/dialogs"
 import { DialogPaperCitation } from "../dialog-paper-citation"
@@ -11,7 +10,7 @@ import { Section } from "./_shared"
 export function ZoteroSources(props: { request: ProjectRequest; projectID: string }) {
   const dialog = useDialog()
   const [path, setPath] = createSignal("")
-  const [preview, setPreview] = createSignal<z.infer<typeof ZoteroPreview>>()
+  const [preview, setPreview] = createSignal<ZoteroPreview>()
   const [key, setKey] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal("")

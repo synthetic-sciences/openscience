@@ -24,4 +24,6 @@ export const ZoteroSource = ZoteroItem.extend({
   citation: ZoteroDigest.optional(),
   state: z.enum(["saved", "unavailable"]),
 })
+export type ZoteroPreview = z.infer<typeof ZoteroPreview>
+export type ZoteroItem = z.infer<typeof ZoteroItem>
 export type ZoteroSource = z.infer<typeof ZoteroSource>
