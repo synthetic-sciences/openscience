@@ -18,6 +18,7 @@ import { usePlatform } from "@/context/platform"
 import { PanelBody, PanelHeader, PanelScroll } from "./_shared"
 import { BillingImports } from "./BillingImports"
 import { settingsApi } from "./api"
+import { useSettingsNav } from "./nav"
 import "./preference-panels.css"
 import "./usage.css"
 
@@ -45,6 +46,7 @@ const dateName = (value: string) =>
   new Date(`${value}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })
 
 export default function Usage(props: { services?: Services } = {}) {
+  const navigate = useSettingsNav()
   const sdk = props.services?.sdk ?? useGlobalSDK()
   const platform = props.services?.platform ?? usePlatform()
   const [state, setState] = createStore({
@@ -52,8 +54,8 @@ export default function Usage(props: { services?: Services } = {}) {
     source: "managed" as Source,
     model: "all",
     period: "30",
-    basis: "catalog_estimate" as UsageCost["source"],
-    metric: "tokens" as "tokens" | "cost" | "calls",
+    basis: undefined as UsageCost["source"] | undefined,
+    metric: "cost" as "tokens" | "cost" | "calls",
     active: "",
     refresh: 0,
     local: undefined as Result | undefined,
@@ -117,7 +119,13 @@ export default function Usage(props: { services?: Services } = {}) {
   const options = createMemo(() => [...new Set(filtered().map((row) => row.model))].sort())
   const rows = createMemo(() => filtered().filter((row) => state.model === "all" || row.model === state.model))
   const costs = createMemo(() => usageCostTotals(rows()))
-  const costBasis = () => (state.source === "managed" ? "wallet_receipt" : state.basis)
+  const costBasis = createMemo(() => {
+    if (state.source === "managed") return "wallet_receipt"
+    if (state.basis && costs().some((cost) => cost.source === state.basis)) return state.basis
+    const order: UsageCost["source"][] = ["provider_response", "imported_billing", "catalog_estimate"]
+    return order.find((source) => costs().some((cost) => cost.source === source)) ?? costs()[0]?.source ?? "unknown"
+  })
+  const primaryCost = () => costs().find((cost) => cost.source === costBasis())
   const exact = (value: string | null) => {
     if (value === null) return "Unknown"
     const [whole, fraction = ""] = value.split(".")
@@ -142,7 +150,21 @@ export default function Usage(props: { services?: Services } = {}) {
     })
   })
   const max = () => Math.max(Number.EPSILON, ...days().map((day) => day[state.metric]))
-  const active = () => days().find((day) => day.date === state.active)
+  const active = () => days().find((day) => day.date === state.active) ?? days().at(-1)
+  const axisLabel = (value: number) => (state.metric === "cost" ? money(value) : number(value))
+  const inspectDay = (event: KeyboardEvent, index: number) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
+    event.preventDefault()
+    const last = days().length - 1
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? last
+          : Math.max(0, Math.min(last, index + (event.key === "ArrowLeft" ? -1 : 1)))
+    const group = (event.currentTarget as HTMLButtonElement).parentElement
+    group?.querySelectorAll("button")[next]?.focus()
+  }
   const exportCsv = () => {
     if (loading() || !valid() || !rows().length) return
     downloadBlob(
@@ -155,7 +177,7 @@ export default function Usage(props: { services?: Services } = {}) {
       <div class="settings-preferences-panel settings-usage">
         <PanelHeader
           title="Usage"
-          description="Track model activity, costs, and tokens."
+          description="Review spend and model activity by funding source."
           toolbar={
             <Button
               size="small"
@@ -174,7 +196,15 @@ export default function Usage(props: { services?: Services } = {}) {
                 <button
                   type="button"
                   aria-pressed={state.source === source.id}
-                  onClick={() => setState({ source: source.id, model: "all", active: "" })}
+                  onClick={() =>
+                    setState({
+                      source: source.id,
+                      model: "all",
+                      active: "",
+                      basis: undefined,
+                      metric: source.id === "managed" || source.id === "byok" ? "cost" : "tokens",
+                    })
+                  }
                 >
                   {source.label}
                 </button>
@@ -198,26 +228,28 @@ export default function Usage(props: { services?: Services } = {}) {
                 <option value="custom">Custom dates</option>
               </select>
             </label>
-            <label>
-              From
-              <input
-                type="date"
-                aria-label="From date"
-                value={state.start}
-                max={state.end}
-                onInput={(event) => setState({ start: event.currentTarget.value, period: "custom" })}
-              />
-            </label>
-            <label>
-              To
-              <input
-                type="date"
-                aria-label="To date"
-                value={state.end}
-                min={state.start}
-                onInput={(event) => setState({ end: event.currentTarget.value, period: "custom" })}
-              />
-            </label>
+            <Show when={state.period === "custom"}>
+              <label>
+                From
+                <input
+                  type="date"
+                  aria-label="From date"
+                  value={state.start}
+                  max={state.end}
+                  onInput={(event) => setState({ start: event.currentTarget.value, period: "custom" })}
+                />
+              </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  aria-label="To date"
+                  value={state.end}
+                  min={state.start}
+                  onInput={(event) => setState({ end: event.currentTarget.value, period: "custom" })}
+                />
+              </label>
+            </Show>
             <label>
               Model
               <select value={state.model} onChange={(event) => setState("model", event.currentTarget.value)}>
@@ -231,19 +263,6 @@ export default function Usage(props: { services?: Services } = {}) {
               Choose valid dates in order, spanning no more than 366 days.
             </p>
           </Show>
-          <p class="usage-scope">
-            {state.source === "managed"
-              ? "Your confirmed Wallet charges in the selected funding workspace, across devices."
-              : state.source === "unknown"
-                ? "Older activity on this device without a recorded access route. It may include managed calls and is kept separate to avoid double-counting."
-                : state.source === "local"
-                  ? "Saved conversation activity on this device, across projects. Local inference has no provider charge."
-                  : state.source === "subscription"
-                    ? "ChatGPT and subscription activity on this device. Subscription fees are not included."
-                    : "API-key activity recorded on this device, including internal calls, across projects. Your provider bills you directly; provider-reported amounts, catalog estimates and imported billing are separate."}{" "}
-            Dates use UTC. Imported billing includes unmatched records and may cover activity outside OpenScience.
-            Subscriptions are not allocated per call. Cost categories are never added together.
-          </p>
           <Show when={state.error[dataset()]}>
             <div class="settings-alert" data-tone="critical" role="alert">
               {state.error[dataset()]}{" "}
@@ -267,11 +286,29 @@ export default function Usage(props: { services?: Services } = {}) {
                   <div class="usage-empty">
                     Connect your Synthetic Sciences account in Ace to see managed usage. API-key and local activity are
                     available without signing in.
+                    <Button size="small" variant="secondary" onClick={() => navigate("ace")}>
+                      Open Ace
+                    </Button>
                   </div>
                 }
               >
                 <dl class="usage-totals">
-                  <For each={costs()}>
+                  <div class="usage-headline">
+                    <dt>{usageCostLabels[costBasis()]}</dt>
+                    <dd>
+                      {costBasis() === "subscription"
+                        ? "Not allocated"
+                        : primaryCost()
+                          ? exact(primaryCost()!.amountUSD)
+                          : rows().length
+                            ? "Unknown"
+                            : "No activity"}
+                    </dd>
+                    <Show when={(primaryCost()?.unknown ?? 0) > 0}>
+                      <small>{primaryCost()!.unknown} unknown cost observations</small>
+                    </Show>
+                  </div>
+                  <For each={costs().filter((cost) => cost.source !== costBasis())}>
                     {(cost) => (
                       <div>
                         <dt>{usageCostLabels[cost.source]}</dt>
@@ -300,17 +337,23 @@ export default function Usage(props: { services?: Services } = {}) {
                 </dl>
                 <section class="usage-chart" aria-label="Daily usage">
                   <header>
-                    <h3>Daily activity</h3>
-                    <Show when={state.source !== "managed"}>
+                    <h3>
+                      {state.metric === "cost"
+                        ? "Daily spend"
+                        : state.metric === "calls"
+                          ? "Daily requests"
+                          : "Daily tokens"}
+                    </h3>
+                    <Show when={state.metric === "cost" && state.source !== "managed" && costs().length > 1}>
                       <label>
                         Cost category{" "}
                         <select
                           aria-label="Cost category"
-                          value={state.basis}
+                          value={costBasis()}
                           onChange={(event) => setState("basis", event.currentTarget.value as UsageCost["source"])}
                         >
-                          <For each={Object.entries(usageCostLabels)}>
-                            {([source, label]) => <option value={source}>{label}</option>}
+                          <For each={costs()}>
+                            {(cost) => <option value={cost.source}>{usageCostLabels[cost.source]}</option>}
                           </For>
                         </select>
                       </label>
@@ -325,32 +368,40 @@ export default function Usage(props: { services?: Services } = {}) {
                       <option value="calls">Requests</option>
                     </select>
                   </header>
-                  <div class="usage-chart-scroll">
-                    <div
-                      class="usage-bars"
-                      style={{
-                        "grid-template-columns": `repeat(${days().length}, minmax(5px, 1fr))`,
-                        "min-width": `${days().length * 7}px`,
-                      }}
-                    >
-                      <For each={days()}>
-                        {(day) => (
-                          <button
-                            type="button"
-                            aria-label={`${day.date}: ${day.tokens.toLocaleString()} recorded tokens, ${day.calls} requests, ${usageCostLabels[costBasis()]} ${day.costKnown ? money(day.cost) : "Unknown"}${day.costUnknown > 0 ? " (partial or unknown)" : ""}`}
-                            aria-pressed={state.active === day.date}
-                            onFocus={() => setState("active", day.date)}
-                            onClick={() => setState("active", day.date)}
-                            onMouseEnter={() => setState("active", day.date)}
-                          >
-                            <span
-                              style={{
-                                height: `${Math.max(day[state.metric] > 0 ? 2 : 0.5, (day[state.metric] / max()) * 100)}%`,
-                              }}
-                            />
-                          </button>
-                        )}
-                      </For>
+                  <div class="usage-plot">
+                    <div aria-hidden="true" class="usage-scale">
+                      <span>{axisLabel(max() === Number.EPSILON ? 0 : max())}</span>
+                      <span>{axisLabel(0)}</span>
+                    </div>
+                    <div class="usage-chart-scroll">
+                      <div
+                        class="usage-bars"
+                        style={{
+                          "grid-template-columns": `repeat(${days().length}, minmax(5px, 1fr))`,
+                          "min-width": `${days().length * 7}px`,
+                        }}
+                      >
+                        <For each={days()}>
+                          {(day, index) => (
+                            <button
+                              type="button"
+                              aria-label={`${day.date}: ${day.tokens.toLocaleString()} recorded tokens, ${day.calls} requests, ${usageCostLabels[costBasis()]} ${day.costKnown ? money(day.cost) : "Unknown"}${day.costUnknown > 0 ? " (partial or unknown)" : ""}`}
+                              aria-pressed={active()?.date === day.date}
+                              tabIndex={active()?.date === day.date ? 0 : -1}
+                              onKeyDown={(event) => inspectDay(event, index())}
+                              onFocus={() => setState("active", day.date)}
+                              onClick={() => setState("active", day.date)}
+                              onMouseEnter={() => setState("active", day.date)}
+                            >
+                              <span
+                                style={{
+                                  height: `${day[state.metric] > 0 ? Math.max(2, (day[state.metric] / max()) * 100) : 0}%`,
+                                }}
+                              />
+                            </button>
+                          )}
+                        </For>
+                      </div>
                     </div>
                   </div>
                   <div class="usage-axis">
@@ -363,6 +414,18 @@ export default function Usage(props: { services?: Services } = {}) {
                       : "Select a day to see its activity."}
                   </p>
                 </section>
+                <p class="usage-scope">
+                  {state.source === "managed"
+                    ? "Settled Wallet charges for this funding workspace across devices."
+                    : state.source === "byok"
+                      ? "Personal-key activity on this device. Provider charges, estimates and imported bills are shown separately."
+                      : state.source === "subscription"
+                        ? "Subscription fees are billed by the provider and have no per-call allocation."
+                        : state.source === "local"
+                          ? "Local inference on this device has no provider charge."
+                          : "Historical records on this device have an unknown funding route."}{" "}
+                  Dates are in UTC.
+                </p>
                 <section class="usage-models">
                   <h3>
                     By model <span>{models().length}</span>

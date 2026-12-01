@@ -85,6 +85,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
     onQuestionReject?: QuestionRejectFn
     onNavigateToSession?: NavigateToSessionFn
     onOpenFile?: (path: string) => void
+    onOpenAttachment?: (file: { filename?: string; mime: string; url: string }) => boolean
     onOpenArtifact?: OpenArtifactFn
     onSaveArtifact?: SaveArtifactFn
     onLoadComputeJob?: (id: string) => Promise<ComputeJobDetails | undefined>
@@ -108,6 +109,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
       rejectQuestion: props.onQuestionReject,
       navigateToSession: props.onNavigateToSession,
       openFile: props.onOpenFile,
+      openAttachment: props.onOpenAttachment,
       openArtifact: props.onOpenArtifact,
       saveArtifact: props.onSaveArtifact,
       loadComputeJob: props.onLoadComputeJob,

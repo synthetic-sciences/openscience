@@ -24,6 +24,8 @@ import { ScientificDataView } from "@/science/formats/ScientificDataView"
 import { detectBiologicalFormat } from "@/science/formats/biological"
 import { BinaryScienceView } from "@/science/formats/BinaryScienceView"
 import { detectBinaryScienceFormat } from "@/science/formats/binary"
+import { usePrompt } from "@/context/prompt"
+import { tableViewAttachment } from "@synsci/util/table-view"
 import { DataTableView } from "@/data/DataTableView"
 import type { TableFormat } from "@/data/table"
 import { ManuscriptWorkbench } from "@/manuscript/ManuscriptWorkbench"
@@ -140,6 +142,7 @@ export function FileView(props: {
   services?: Pick<ReturnType<typeof useSDK>, "request" | "client" | "projectID" | "url">
 }): JSX.Element {
   const production = props.services ? undefined : useSDK()
+  const prompt = props.services ? undefined : usePrompt()
   const sdk = props.services ?? production!
   const sync = props.services ? undefined : useSync()
   const params = props.services ? undefined : useParams()
@@ -1078,7 +1081,40 @@ export function FileView(props: {
                   {/* tabular data */}
                   <Match when={kind() === "table" && !view.source}>
                     <Show when={tabular()}>
-                      {(format) => <DataTableView text={view.draft} format={format()} name={name()} />}
+                      {(format) => (
+                        <DataTableView
+                          text={view.draft}
+                          format={format()}
+                          name={name()}
+                          source={
+                            production && view.revision && !dirty() && !truncated()
+                              ? {
+                                  file: requestPath(),
+                                  project: production.scope,
+                                  revision: view.revision,
+                                  access: projectPreview() ? "projectPreview" : fileSessionID() ? "session" : "project",
+                                }
+                              : undefined
+                          }
+                          onAttach={
+                            prompt &&
+                            params?.id &&
+                            params.id !== "new" &&
+                            (!fileSessionID() || fileSessionID() === params.id)
+                              ? (view) => {
+                                  prompt.set(
+                                    [
+                                      ...prompt.current(),
+                                      { type: "image", id: crypto.randomUUID(), ...tableViewAttachment(view) },
+                                    ],
+                                    prompt.cursor(),
+                                  )
+                                  showToast({ title: "Table view attached to this task" })
+                                }
+                              : undefined
+                          }
+                        />
+                      )}
                     </Show>
                   </Match>
 
