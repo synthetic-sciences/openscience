@@ -36259,6 +36259,312 @@
         ]
       }
     },
+    "/session/{sessionID}/review": {
+      "get": {
+        "operationId": "session.review.get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Read the session owner’s review and participants",
+        "responses": {
+          "200": {
+            "description": "Read the session owner’s review and participants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionReviewRoom"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review input"
+          },
+          "404": {
+            "description": "Session or invitation unavailable"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.review.get({\n  ...\n})"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "session.review.update",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Share specifically selected visible excerpts",
+        "responses": {
+          "200": {
+            "description": "Share specifically selected visible excerpts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionReviewRoom"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review input"
+          },
+          "404": {
+            "description": "Session or invitation unavailable"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "parts": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "messageID": {
+                          "type": "string",
+                          "pattern": "^msg.*"
+                        },
+                        "partID": {
+                          "type": "string",
+                          "pattern": "^prt.*"
+                        }
+                      },
+                      "required": [
+                        "messageID",
+                        "partID"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "title",
+                  "version",
+                  "parts"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.review.update({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/review/people": {
+      "post": {
+        "operationId": "session.review.invite",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Issue a named, expiring session review link",
+        "responses": {
+          "200": {
+            "description": "Issue a named, expiring session review link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "expires": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "url",
+                    "expires"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review input"
+          },
+          "404": {
+            "description": "Session or invitation unavailable"
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "view",
+                      "comment"
+                    ]
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  }
+                },
+                "required": [
+                  "name",
+                  "role",
+                  "days"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.review.invite({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/review/people/{person}": {
+      "delete": {
+        "operationId": "session.review.revoke",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses.*"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "person",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Revoke one session review participant",
+        "responses": {
+          "200": {
+            "description": "Revoke one session review participant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review input"
+          },
+          "404": {
+            "description": "Session or invitation unavailable"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.session.review.revoke({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/session/{sessionID}/message": {
       "get": {
         "operationId": "session.messages",
@@ -71795,6 +72101,110 @@
         "required": [
           "sessionID",
           "outcome"
+        ]
+      },
+      "SessionReviewRoom": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "excerpts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "speaker": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "speaker",
+                "text"
+              ]
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "view",
+                    "comment"
+                  ]
+                },
+                "expires": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "role",
+                "expires"
+              ]
+            }
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string"
+                },
+                "participantID": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "number"
+                },
+                "created": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "author",
+                "participantID",
+                "text",
+                "version",
+                "created"
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "version",
+          "excerpts",
+          "people",
+          "comments"
         ]
       },
       "TextPartInput": {

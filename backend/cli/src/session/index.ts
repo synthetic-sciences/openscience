@@ -582,6 +582,8 @@ export namespace Session {
         // revoked; one that runs after filesystem removal cannot lazily recreate
         // grants from a still-visible session record. The durable tombstone,
         // unlike the old ordering, still makes cleanup retryable.
+        const { SessionReview } = await import("@/collaboration/session-review")
+        await SessionReview.remove(project.id, sessionID)
         await Storage.remove(["session", project.id, sessionID])
         validated().delete(sessionID)
         const signal = await SessionFilesystem.remove(sessionID)

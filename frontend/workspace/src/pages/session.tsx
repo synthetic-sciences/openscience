@@ -1,3 +1,4 @@
+import { SessionReviewAction } from "@/artifacts/SessionReviewDialog"
 import { delegatedAssignment } from "./session-delegation"
 import {
   createEffect,
@@ -2126,6 +2127,7 @@ function SessionRow(props: {
               <DropdownMenu.Item onSelect={startEdit}>
                 <DropdownMenu.ItemLabel>Rename</DropdownMenu.ItemLabel>
               </DropdownMenu.Item>
+              <SessionReviewAction id={props.session.id} title={props.session.title || "Session review"} />
               <DropdownMenu.Item onSelect={props.onArchive}>
                 <IconArchive size={12} strokeWidth={1.5} />
                 <DropdownMenu.ItemLabel>Archive</DropdownMenu.ItemLabel>

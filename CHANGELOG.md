@@ -24,6 +24,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
 - The benchmark page shows aggregate results and scoring methodology. Evaluation reports can be generated locally.
+- Invite named reviewers to view selected session excerpts or leave attributed comments on a specific review revision. Invitations expire and can be revoked individually.
 - Curate explicitly permitted tasks for evaluation in a private review queue with original outcomes, deduplication, versioned exports and withdrawal checks.
 - Start bounded research tasks from a signed Slack message shortcut, approve or decline them in the original thread, and receive the outcome with receipt evidence.
 - Self-hosted research workers can run bounded tasks against reviewed Result versions, share a project allowance, recover interrupted attempts, and persist timezone-aware schedules.

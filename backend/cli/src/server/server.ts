@@ -3,6 +3,7 @@ import { ManagedH2 } from "../provider/managed-h2"
 import { Bus } from "@/bus"
 import { Log } from "../util/log"
 import { describeRoute, generateSpecs, validator, resolver, openAPIRouteHandler } from "hono-openapi"
+import { SessionReview } from "@/collaboration/session-review"
 import { ResultShare } from "../artifact/result-share"
 import { Hono } from "hono"
 import { cors } from "hono/cors"
@@ -138,6 +139,8 @@ export namespace Server {
       // TODO: Break server.ts into smaller route files to fix type inference
       app
         // These two capability URLs serve only the publisher-reviewed snapshot. The workspace keeps its usual authority rules.
+        .get("/shared/reviews/:token", (c) => SessionReview.page(c.req.param("token")))
+        .post("/shared/reviews/:token/comments", (c) => SessionReview.comment(c.req.param("token"), c.req.raw))
         .get("/shared/results/:token", (c) => ResultShare.view(c.req.param("token")))
         .get("/shared/results/:token/figures/:index", (c) =>
           ResultShare.view(c.req.param("token"), c.req.param("index")),
@@ -165,6 +168,7 @@ export namespace Server {
         .onError((err, c) => {
           if (err instanceof ResearchLedger.Conflict) return c.json({ error: err.message }, 409)
           if (err instanceof ResultShare.Invalid) return c.json({ error: err.message }, 400)
+          if (err instanceof SessionReview.Invalid) return c.json({ error: err.message }, 400)
           log.error("failed", {
             error: err,
           })

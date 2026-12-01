@@ -25,6 +25,7 @@ import { TaskReceipts } from "@/session/task-receipts"
 import { SessionTrace } from "../../session/trace"
 import { RuntimeEvents } from "../../runtime/events"
 import { SessionLoopState } from "../../session/loop-state"
+import { SessionReviewRoutes } from "./session-review"
 import { SubagentRoutes } from "./subagents"
 import { ForeignImport } from "../../session/foreign/import"
 
@@ -793,6 +794,7 @@ export const SessionRoutes = lazy(() =>
         return c.json(true)
       },
     )
+    .route("/:sessionID/review", SessionReviewRoutes())
     .get(
       "/:sessionID/message",
       describeRoute({

@@ -402,6 +402,14 @@ import type {
   SessionReceiptsResponses,
   SessionRevertErrors,
   SessionRevertResponses,
+  SessionReviewGetErrors,
+  SessionReviewGetResponses,
+  SessionReviewInviteErrors,
+  SessionReviewInviteResponses,
+  SessionReviewRevokeErrors,
+  SessionReviewRevokeResponses,
+  SessionReviewUpdateErrors,
+  SessionReviewUpdateResponses,
   SessionShellErrors,
   SessionShellResponses,
   SessionStatusErrors,
@@ -4630,6 +4638,153 @@ export class Filesystem2 extends HeyApiClient {
   }
 }
 
+export class Review extends HeyApiClient {
+  /**
+   * Read the session owner’s review and participants
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionReviewGetResponses, SessionReviewGetErrors, ThrowOnError>({
+      url: "/session/{sessionID}/review",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Share specifically selected visible excerpts
+   */
+  public update<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      title: string
+      version: number
+      parts: Array<{
+        messageID: string
+        partID: string
+      }>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "title" },
+            { in: "body", key: "version" },
+            { in: "body", key: "parts" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<SessionReviewUpdateResponses, SessionReviewUpdateErrors, ThrowOnError>({
+      url: "/session/{sessionID}/review",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Issue a named, expiring session review link
+   */
+  public invite<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      name: string
+      role: "view" | "comment"
+      days: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "name" },
+            { in: "body", key: "role" },
+            { in: "body", key: "days" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionReviewInviteResponses, SessionReviewInviteErrors, ThrowOnError>(
+      {
+        url: "/session/{sessionID}/review/people",
+        ...options,
+        ...params,
+        headers: {
+          "Content-Type": "application/json",
+          ...options?.headers,
+          ...params.headers,
+        },
+      },
+    )
+  }
+
+  /**
+   * Revoke one session review participant
+   */
+  public revoke<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      person: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "person" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      SessionReviewRevokeResponses,
+      SessionReviewRevokeErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/review/people/{person}",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Session extends HeyApiClient {
   /**
    * Read scoped subagent allowances
@@ -5910,6 +6065,11 @@ export class Session extends HeyApiClient {
   private _filesystem?: Filesystem2
   get filesystem(): Filesystem2 {
     return (this._filesystem ??= new Filesystem2({ client: this.client }))
+  }
+
+  private _review?: Review
+  get review(): Review {
+    return (this._review ??= new Review({ client: this.client }))
   }
 }
 

@@ -53,3 +53,11 @@ and small reproduction test pass.
 ```
 
 For long work in the same project, use [Context and handoffs](/openscience/context). For team-paid model access, see [Ace and your account](/openscience/ace).
+
+## Review a conversation together
+
+Open the session’s actions menu and choose **Review with others**. Select the visible research or assistant messages that a participant should see, give the review a title and save the selection. Each save creates a numbered revision. Current participants see the new selection when they reload. Tool logs, reasoning, files and unselected conversations stay private.
+
+Create an invitation for a named participant with **View** or **View and comment** permission and an expiry of one to thirty days. Send the generated link privately. It authorizes its holder to act as the named participant. Comments record that invitation and the reviewed revision. The owner can refresh comments and revoke a single invitation. Deleting the session withdraws its review and invitations.
+
+For external recipients, route only `/shared/reviews/` through the configured HTTPS publication origin described above. Comments use an ordinary browser form. The external recipient does not need a workspace credential.

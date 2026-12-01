@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { z } from "zod"
 import { ArtifactStore } from "./store"
-import { OpenScience } from "@/openscience"
+import { privateText, escapeHTML as escape } from "@/collaboration/public-text"
 
 export namespace ResultShare {
   const Ref = z.object({ artifactID: z.string().startsWith("art_"), versionID: z.string().startsWith("ver_") })
@@ -61,8 +61,7 @@ export namespace ResultShare {
   }
 
   function safe(text: string) {
-    if (OpenScience.redactSecrets(text) !== text || /(?:^|[\s("'=])(?:~?\/(?:[^/\s]+\/)+|[a-z]:[\\/])/i.test(text))
-      throw new Invalid("Remove private paths or credentials from the public text.")
+    if (privateText(text)) throw new Invalid("Remove private paths or credentials from the public text.")
   }
 
   export async function prepare(projectID: string, artifactID: string, input: Input) {
@@ -101,9 +100,6 @@ export namespace ResultShare {
     return { fields, figures, fingerprint }
   }
 
-  function escape(s: string) {
-    return s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!)
-  }
   function page(fields: Fields, urls: string[]) {
     const citations = fields.citations
       .map((cite) => {

@@ -71,3 +71,17 @@
 .result-share button {
   justify-self: start;
 }
+.result-share .session-review__excerpt {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+.session-review__excerpt > span {
+  display: grid;
+  min-width: 0;
+}
+.session-review__excerpt span span,
+.session-review__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
