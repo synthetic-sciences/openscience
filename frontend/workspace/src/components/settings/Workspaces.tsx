@@ -17,6 +17,7 @@ import { createProjectRequest, type ProjectRequest } from "@/utils/openscience-f
 import { NativeDirectoryPickerUnavailable } from "@/utils/native-picker"
 import { resolveProjectRoute } from "@/utils/project-route"
 import { ZoteroSources } from "./ZoteroSources"
+import { GitHubFiles } from "./GitHubFiles"
 import { DriveSources } from "./DriveSources"
 import { PanelBody, PanelHeader, PanelScroll, Section } from "./_shared"
 import "./workspaces.css"
@@ -330,7 +331,10 @@ const Workspaces: Component = () => {
   }
   return (
     <PanelScroll>
-      <PanelHeader title="Workspaces" description="Choose where each project works and which folders it can access." />
+      <PanelHeader
+        title="Workspaces"
+        description="Set a working folder, connect research sources, and manage project memory."
+      />
       <PanelBody>
         <Show
           when={selected()}
@@ -366,8 +370,6 @@ const Workspaces: Component = () => {
                     </For>
                   </select>
                 </label>
-                <ZoteroSources request={request} projectID={project.id} />
-                <WorkspaceMemory request={request} projectID={project.id} enabled={project.automaticMemory === true} />
                 <Section
                   title="Folders"
                   description="Work with your existing files from the first message. Choose a default folder here, or override it for a conversation from the composer."
@@ -393,7 +395,13 @@ const Workspaces: Component = () => {
                     }
                   />
                 </Section>
-                <DriveSources request={request} projectID={project.id} />
+                <div role="group" aria-label="Project sources" class="grid min-w-0 gap-6">
+                  <div class="text-14-medium text-text-strong">Project sources</div>
+                  <GitHubFiles request={request} projectID={project.id} />
+                  <DriveSources request={request} projectID={project.id} />
+                  <ZoteroSources request={request} projectID={project.id} />
+                </div>
+                <WorkspaceMemory request={request} projectID={project.id} enabled={project.automaticMemory === true} />
               </>
             )
           }}

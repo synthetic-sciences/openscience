@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import z from "zod"
 import { Instance } from "@/project/instance"
 import { ProjectTrust } from "@/project/trust"
+import { GitHubApp } from "@/project/github-app"
 import { GitHubPublish } from "@/project/github-publish"
 import { CredentialLifecycle } from "@/credentials/lifecycle"
 import { AuthoritySignal } from "@/project/authority-signal"
@@ -57,7 +58,7 @@ export namespace GitHubPublication {
       throw new Error("Open an active task in this project before publishing a commit.")
     await ProjectTrust.require(Instance.project, "repository")
     const local = await GitHubPublish.local(sessionID, signal)
-    const installation = await GitHubPublish.installation(local.repository, permission, signal)
+    const installation = await GitHubApp.installation(local.repository, permission, signal)
     const before = await GitHubPublish.remote(local.repository, local.branch, installation.token, signal)
     await GitHubPublish.fastForward(sessionID, local.directory, before, local.commit, signal)
     return {
@@ -87,7 +88,7 @@ export namespace GitHubPublication {
   async function verify(accepted: z.infer<typeof Awaiting>, signal: AbortSignal, token?: string) {
     const access =
       token ??
-      (await GitHubPublish.installation(accepted.repository, "read", signal).then((app) => {
+      (await GitHubApp.installation(accepted.repository, "read", signal).then((app) => {
         if (
           app.identity.appID !== accepted.appID ||
           app.identity.installationID !== accepted.installationID ||
@@ -145,7 +146,7 @@ export namespace GitHubPublication {
         await GitHubPublish.send(expected, current.token, signal, async (dispatch) =>
           CredentialLifecycle.serialized(() =>
             AuthoritySignal.exclusive(async () => {
-              if ((await GitHubPublish.credentialRevision()) !== current.revision)
+              if ((await GitHubApp.credentialRevision()) !== current.revision)
                 throw new Error("The GitHub App connection changed. Review the push again.")
               await ProjectTrust.require(Instance.project, "repository")
               const local = await GitHubPublish.local(sessionID, signal)

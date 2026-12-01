@@ -2990,6 +2990,31 @@ export type WellKnownAuth = {
 
 export type Auth = OAuth | ApiAuth | WellKnownAuth
 
+export type ProjectGitHubFile = {
+  repository: string
+  ref: string
+  path: string
+  access: "public" | "installation"
+  selection: string
+  repositoryID: number
+  commit: string
+  blob: string
+  size: number
+  url: string
+  visibility: "public" | "private" | "internal"
+  checked: number
+  identity?: {
+    appID: string
+    installationID: string
+    bot: string
+  }
+}
+
+export type ProjectGitHubFileContent = {
+  source: ProjectGitHubFile
+  text: string
+}
+
 export type Model = {
   id: string
   providerID: string
@@ -11539,6 +11564,111 @@ export type ProjectZoteroRemoveResponses = {
 }
 
 export type ProjectZoteroRemoveResponse = ProjectZoteroRemoveResponses[keyof ProjectZoteroRemoveResponses]
+
+export type ProjectGithubFilesListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files"
+}
+
+export type ProjectGithubFilesListResponses = {
+  /**
+   * List selected GitHub project files
+   */
+  200: Array<ProjectGitHubFile>
+}
+
+export type ProjectGithubFilesListResponse = ProjectGithubFilesListResponses[keyof ProjectGithubFilesListResponses]
+
+export type ProjectGithubFilesAddData = {
+  body?: {
+    repository: string
+    ref: string
+    path: string
+    access: "public" | "installation"
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files"
+}
+
+export type ProjectGithubFilesAddResponses = {
+  /**
+   * Select one GitHub source file and its access mode
+   */
+  200: ProjectGitHubFile
+}
+
+export type ProjectGithubFilesAddResponse = ProjectGithubFilesAddResponses[keyof ProjectGithubFilesAddResponses]
+
+export type ProjectGithubFilesRefreshData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files/{selection}/refresh"
+}
+
+export type ProjectGithubFilesRefreshResponses = {
+  /**
+   * Refresh a selected GitHub file and Git blob revision
+   */
+  200: ProjectGitHubFile
+}
+
+export type ProjectGithubFilesRefreshResponse =
+  ProjectGithubFilesRefreshResponses[keyof ProjectGithubFilesRefreshResponses]
+
+export type ProjectGithubFilesRemoveData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files/{selection}"
+}
+
+export type ProjectGithubFilesRemoveResponses = {
+  /**
+   * Revoke this project's GitHub source selection
+   */
+  200: boolean
+}
+
+export type ProjectGithubFilesRemoveResponse =
+  ProjectGithubFilesRemoveResponses[keyof ProjectGithubFilesRemoveResponses]
+
+export type ProjectGithubFilesContentData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query: {
+    directory?: string
+    commit: string
+  }
+  url: "/project/current/github-files/{selection}/content"
+}
+
+export type ProjectGithubFilesContentResponses = {
+  /**
+   * Read a verified GitHub file at a saved project revision
+   */
+  200: ProjectGitHubFileContent
+}
+
+export type ProjectGithubFilesContentResponse =
+  ProjectGithubFilesContentResponses[keyof ProjectGithubFilesContentResponses]
 
 export type ProjectDriveListData = {
   body?: never

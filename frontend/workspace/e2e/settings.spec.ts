@@ -157,4 +157,24 @@ test("create or cancel from empty Workspaces without losing Settings", async ({ 
   await form.getByRole("button", { name: "Create project", exact: true }).click()
   await expect(settings.getByLabel("Project workspace").locator("option:checked")).toHaveText(name)
   await expect(settings.getByRole("heading", { name: "Folders", exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const headings = settings.getByRole("heading", { level: 3 })
+  await expect(headings).toHaveText([
+    "Folders",
+    "GitHub code files",
+    "Google Drive",
+    "Zotero references",
+    "Project memory",
+  ])
+  const sources = settings.getByRole("group", { name: "Project sources", exact: true })
+  await sources.getByText("Add a GitHub file", { exact: true }).click()
+  const github = sources.getByRole("textbox", { name: "Repository", exact: true })
+  await github.fill("fixture/repo")
+  await expect(github).toBeInViewport()
+  const drive = sources.getByRole("textbox", { name: "Drive file URL or ID", exact: true })
+  await drive.fill("https://drive.google.com/open?id=fixture")
+  await expect(drive).toBeInViewport()
+  const zotero = sources.getByRole("textbox", { name: "Project export path", exact: true })
+  await zotero.fill("library.json")
+  await expect(zotero).toBeInViewport()
 })

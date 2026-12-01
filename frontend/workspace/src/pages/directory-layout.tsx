@@ -25,6 +25,8 @@ import { readTableView } from "@synsci/util/table-view"
 import { paperCitationID } from "@synsci/util/paper-citation"
 import { DialogPaperCitation } from "@/components/dialog-paper-citation"
 import { DialogDriveSource } from "@/components/dialog-drive-source"
+import { githubFileCitation } from "@synsci/util/github-source"
+import { DialogGitHubFile } from "@/components/dialog-github-file"
 import { driveCitation } from "@synsci/util/drive-source"
 import { TableViewDialog } from "@/data/TableViewDialog"
 import { DataProvider } from "@synsci/ui/context"
@@ -211,14 +213,21 @@ export default function Layout(props: ParentProps) {
                   on(fragment, (value, previous) => {
                     const paper = paperCitationID(value)
                     const drive = driveCitation(value)
-                    if (!paper && !drive) {
-                      if (previous && (paperCitationID(previous) || driveCitation(previous))) dialog.close()
+                    const github = githubFileCitation(value)
+                    if (!paper && !drive && !github) {
+                      if (
+                        previous &&
+                        (paperCitationID(previous) || driveCitation(previous) || githubFileCitation(previous))
+                      )
+                        dialog.close()
                       return
                     }
                     dialog.show(
                       () =>
                         paper ? (
                           <DialogPaperCitation id={paper} sdk={sdk} />
+                        ) : github ? (
+                          <DialogGitHubFile {...github} request={sdk.request} />
                         ) : (
                           <DialogDriveSource {...drive!} request={sdk.request} />
                         ),

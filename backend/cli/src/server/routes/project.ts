@@ -12,6 +12,7 @@ import { ProjectTrust } from "../../project/trust"
 import { ExecutionAuthority } from "../../project/execution"
 import { ZoteroRoutes } from "./zotero"
 import { Papers } from "../../research/papers"
+import { GitHubFileRoutes } from "./github-files"
 import { DriveRoutes } from "./drive"
 import { ProjectAccess } from "../../project/access"
 
@@ -55,6 +56,7 @@ export const ProjectListRoutes = lazy(() =>
 export const ProjectRoutes = lazy(() =>
   new Hono()
     .route("/current/zotero", ZoteroRoutes())
+    .route("/current/github-files", GitHubFileRoutes())
     .route("/current/drive", DriveRoutes())
     .get(
       "/current",

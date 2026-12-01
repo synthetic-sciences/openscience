@@ -26657,6 +26657,251 @@
         ]
       }
     },
+    "/project/current/github-files": {
+      "get": {
+        "operationId": "project.githubFiles.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "List selected GitHub project files",
+        "responses": {
+          "200": {
+            "description": "List selected GitHub project files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectGitHubFile"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.githubFiles.list({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "project.githubFiles.add",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Select one GitHub source file and its access mode",
+        "responses": {
+          "200": {
+            "description": "Select one GitHub source file and its access mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectGitHubFile"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "repository": {
+                    "type": "string",
+                    "maxLength": 145,
+                    "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9_.-]+$"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "installation"
+                    ]
+                  }
+                },
+                "required": [
+                  "repository",
+                  "ref",
+                  "path",
+                  "access"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.githubFiles.add({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/current/github-files/{selection}/refresh": {
+      "post": {
+        "operationId": "project.githubFiles.refresh",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "selection",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Refresh a selected GitHub file and Git blob revision",
+        "responses": {
+          "200": {
+            "description": "Refresh a selected GitHub file and Git blob revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectGitHubFile"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.githubFiles.refresh({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/current/github-files/{selection}": {
+      "delete": {
+        "operationId": "project.githubFiles.remove",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "selection",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Revoke this project's GitHub source selection",
+        "responses": {
+          "200": {
+            "description": "Revoke this project's GitHub source selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.githubFiles.remove({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/project/current/github-files/{selection}/content": {
+      "get": {
+        "operationId": "project.githubFiles.content",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "selection",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "commit",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Read a verified GitHub file at a saved project revision",
+        "responses": {
+          "200": {
+            "description": "Read a verified GitHub file at a saved project revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectGitHubFileContent"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.project.githubFiles.content({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/project/current/drive": {
       "get": {
         "operationId": "project.drive.list",
@@ -69759,6 +70004,120 @@
           {
             "$ref": "#/components/schemas/WellKnownAuth"
           }
+        ]
+      },
+      "ProjectGitHubFile": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "maxLength": 145,
+            "pattern": "^[A-Za-z0-9-]+\\/[A-Za-z0-9_.-]+$"
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "public",
+              "installation"
+            ]
+          },
+          "selection": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "repositoryID": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "blob": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private",
+              "internal"
+            ]
+          },
+          "checked": {
+            "type": "number"
+          },
+          "identity": {
+            "type": "object",
+            "properties": {
+              "appID": {
+                "type": "string"
+              },
+              "installationID": {
+                "type": "string"
+              },
+              "bot": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "appID",
+              "installationID",
+              "bot"
+            ]
+          }
+        },
+        "required": [
+          "repository",
+          "ref",
+          "path",
+          "access",
+          "selection",
+          "repositoryID",
+          "commit",
+          "blob",
+          "size",
+          "url",
+          "visibility",
+          "checked"
+        ],
+        "additionalProperties": false
+      },
+      "ProjectGitHubFileContent": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/ProjectGitHubFile"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "text"
         ]
       },
       "Model": {
