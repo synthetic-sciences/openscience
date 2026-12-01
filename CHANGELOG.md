@@ -10,6 +10,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+- Preserve an unexpected notebook kernel exit in the task journal when a queued cell starts a replacement.
 - Import individual Zotero CSL JSON records from a project file, refresh their revisions, and reopen the abstract attached to a citation.
 - Connect a selected GitHub code file to a project and cite a verified file revision with current upstream read access.
 - Reopen a literature citation at its archived passage, track editions across research tasks, and save notes to the project paper.

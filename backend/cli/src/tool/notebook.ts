@@ -439,6 +439,7 @@ class PythonKernel implements Kernel {
   private stderrTail = ""
   private queue = new KernelQueue()
   private intentional = false
+  private unexpectedExit = false
   private executionArmed = false
   private interruptPending = false
   private interruptSent = false
@@ -454,7 +455,7 @@ class PythonKernel implements Kernel {
   }
 
   get crashed() {
-    return !!this.proc && !this.ready && !this.intentional
+    return this.unexpectedExit || (!!this.proc && !this.ready && !this.intentional)
   }
 
   get busy() {
@@ -470,6 +471,7 @@ class PythonKernel implements Kernel {
     const policy = opts?.sandboxPolicy
     if (!policy) throw new Error("Python kernel start is missing its authorized sandbox policy")
     this.intentional = false
+    this.unexpectedExit = false
     this.stderrTail = ""
     const scriptPath = path.join(os.tmpdir(), `openscience-pykernel-${this.id.slice(0, 8)}-${Date.now()}.py`)
     const configPath = `${scriptPath}.atlas.json`
@@ -578,7 +580,10 @@ class PythonKernel implements Kernel {
       throw error
     }
     proc.once("exit", () => {
-      if (!this.intentional) this.cleanupScript()
+      if (!this.intentional) {
+        this.unexpectedExit = true
+        this.cleanupScript()
+      }
     })
 
     proc.stderr?.on("data", (d: Buffer) => {
@@ -785,6 +790,8 @@ class PythonKernel implements Kernel {
   }
 
   async shutdown(): Promise<void> {
+    // A queued cell can replace a dead kernel before its failed run reaches the journal.
+    this.unexpectedExit = this.crashed
     this.intentional = true
     const proc = this.proc
     if (proc) await this.terminate(proc)

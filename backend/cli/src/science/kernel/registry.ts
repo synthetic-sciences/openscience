@@ -1249,7 +1249,7 @@ export namespace KernelRuntime {
           value.lastActivityAt = completedAt
           const failedCell: KernelCell = { ...(running.cell ?? cell(value)), status: "failed" }
           if (!value.lastCell || value.lastCell === running.cell) value.lastCell = failedCell
-          if (kernel.crashed) value.state = "crashed"
+          if (kernel.crashed && value.kernel === kernel) value.state = "crashed"
           await persist(value)
           scheduleIdle(value)
           await running.metricStart
