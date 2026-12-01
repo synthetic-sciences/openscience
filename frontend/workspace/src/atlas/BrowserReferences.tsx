@@ -122,8 +122,8 @@ export function BrowserReferences(props: { sessionID: string }) {
                     placeholder="https://arxiv.org/abs/…"
                   />
                   <p>
-                    Choose an article from arXiv, PubMed, or PubMed Central. Only the article address and the excerpt
-                    you approve are kept.
+                    Choose an article from arXiv, PubMed, or PubMed Central. Saving an excerpt records the passage,
+                    article address and capture time.
                   </p>
                   <Show when={address().trim()}>
                     <p class="browser-reference-url" role="status">

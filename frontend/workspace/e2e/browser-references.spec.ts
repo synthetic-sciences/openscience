@@ -44,7 +44,7 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   await expect(saved.getByRole("link", { name: "Revisit source" })).toHaveAttribute("href", article)
   await expect(saved.locator("time")).toHaveAttribute("datetime", /^\d{4}-/)
   await saved.getByRole("button", { name: "Remove excerpt" }).click()
-  await page.getByRole("dialog").getByRole("button", { name: "Remove excerpt" }).click()
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove excerpt" }).click()
   await expect(saved.getByText("No excerpts saved in this conversation.")).toBeVisible()
   await view.getByLabel("Public article URL").fill(article)
   await view.getByRole("button", { name: "Start reference review" }).click()
