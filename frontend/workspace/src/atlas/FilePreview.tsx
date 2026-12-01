@@ -1009,7 +1009,7 @@ export function FileView(props: {
                       request={sdk.request}
                       directory={directory()}
                       path={requestPath()}
-                      sessionID={fileSessionID()}
+                      sessionID={activeSessionID()}
                       text={view.draft}
                       revision={view.revision}
                       dirty={dirty()}
