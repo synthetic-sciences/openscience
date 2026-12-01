@@ -308,6 +308,8 @@ import type {
   ResearchGetResponses,
   ResearchListErrors,
   ResearchListResponses,
+  ResearchRetrySlackErrors,
+  ResearchRetrySlackResponses,
   ResearchScheduleErrors,
   ResearchScheduleInput,
   ResearchScheduleResponses,
@@ -315,6 +317,8 @@ import type {
   ResearchSchedulesResponses,
   ResearchSetBudgetErrors,
   ResearchSetBudgetResponses,
+  ResearchSlackErrors,
+  ResearchSlackResponses,
   ResearchSubmitErrors,
   ResearchSubmitResponses,
   ResearchTaskPlan,
@@ -5986,6 +5990,51 @@ export class Permission extends HeyApiClient {
 }
 
 export class Research extends HeyApiClient {
+  /**
+   * Inspect project Slack research requests
+   */
+  public slack<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchSlackResponses, ResearchSlackErrors, ThrowOnError>({
+      url: "/research/slack",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Retry a rejected or uncertain Slack thread delivery
+   */
+  public retrySlack<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ResearchRetrySlackResponses, ResearchRetrySlackErrors, ThrowOnError>({
+      url: "/research/slack/{id}/retry",
+      ...options,
+      ...params,
+    })
+  }
+
   /**
    * Read the research project allowance
    */

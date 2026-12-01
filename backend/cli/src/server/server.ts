@@ -35,6 +35,7 @@ import { RuntimeRoutes } from "./routes/runtime"
 import { PtyRoutes } from "./routes/pty"
 import { McpRoutes } from "./routes/mcp"
 import { ResearchTaskRoutes } from "./routes/research-tasks"
+import { SlackResearch } from "@/research/slack"
 import { ResearchWorker } from "@/research/worker"
 import { ResearchLedger } from "@/research/ledger"
 import { FileRoutes } from "./routes/file"
@@ -141,6 +142,7 @@ export namespace Server {
         .get("/shared/results/:token/figures/:index", (c) =>
           ResultShare.view(c.req.param("token"), c.req.param("index")),
         )
+        .post("/integrations/slack/research", (c) => SlackResearch.receive(c.req.raw))
         .use(async (_c, next) => {
           // Reconcile a durable credential revision before any request can
           // initialize project state. Running revokers from inside that state
@@ -982,6 +984,7 @@ export namespace Server {
     _server = server
     Startup.listening()
     ResearchWorker.start()
+    SlackResearch.start()
 
     return server
   }

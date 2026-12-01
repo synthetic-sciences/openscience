@@ -37397,6 +37397,97 @@
         ]
       }
     },
+    "/research/slack": {
+      "get": {
+        "operationId": "research.slack",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Inspect project Slack research requests",
+        "responses": {
+          "200": {
+            "description": "Inspect project Slack research requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ResearchSlackStatus"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.slack({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/research/slack/{id}/retry": {
+      "post": {
+        "operationId": "research.retrySlack",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Retry a rejected or uncertain Slack thread delivery",
+        "responses": {
+          "200": {
+            "description": "Retry a rejected or uncertain Slack thread delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reviewed grant, route, budget or attempt changed"
+          },
+          "503": {
+            "description": "Hosted research is disabled"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.research.retrySlack({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/research/budget": {
       "get": {
         "operationId": "research.budget",
@@ -71518,6 +71609,55 @@
           "prompt",
           "description",
           "agent"
+        ]
+      },
+      "ResearchSlackStatus": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "string"
+          },
+          "created": {
+            "type": "number"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "task",
+          "delivery",
+          "notice",
+          "created",
+          "detail"
         ]
       },
       "ResearchSourceGrant": {
