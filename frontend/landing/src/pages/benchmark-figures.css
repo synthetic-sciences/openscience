@@ -189,18 +189,6 @@
   stroke: var(--plate);
   stroke-width: 1.2;
 }
-[data-page="benchmark"] svg.matrix .cell0 {
-  fill: none;
-  stroke: var(--rule);
-  stroke-width: 0.8;
-}
-[data-page="benchmark"] svg.matrix text.dom {
-  fill: var(--ink-2);
-  font-size: 10.5px;
-}
-[data-page="benchmark"] svg.matrix .star {
-  fill: var(--accent);
-}
 [data-page="benchmark"] svg.arch .box {
   fill: var(--plate);
   stroke: var(--rule-2);
@@ -305,28 +293,6 @@
 [data-page="benchmark"] svg.connectors .dlab .num {
   fill: var(--muted);
 }
-[data-page="benchmark"] svg.raster .span {
-  stroke: var(--rule-2);
-  stroke-width: 1;
-}
-[data-page="benchmark"] svg.raster .tick {
-  stroke-width: 1;
-  fill: none;
-  opacity: 0.85;
-}
-[data-page="benchmark"] svg.raster .dispatch {
-  stroke: #c44e52;
-  stroke-width: 1;
-  stroke-dasharray: 2 3;
-  opacity: 0.75;
-}
-[data-page="benchmark"] svg.raster text.role {
-  fill: var(--muted);
-}
-[data-page="benchmark"] svg.raster text.desc {
-  font-size: 9.5px;
-  fill: var(--muted);
-}
 [data-page="benchmark"] .g-shell {
   stroke: var(--ink);
 }
@@ -353,72 +319,6 @@
 }
 [data-page="benchmark"] .g-other {
   stroke: #cfc9bf;
-}
-[data-page="benchmark"] svg.polar .ring {
-  fill: none;
-  stroke: var(--rule);
-}
-[data-page="benchmark"] svg.polar .ring.budget {
-  stroke: var(--accent);
-  stroke-dasharray: 3 4;
-  opacity: 0.7;
-}
-[data-page="benchmark"] svg.polar .rlab {
-  font-size: 9.5px;
-  fill: var(--muted);
-}
-[data-page="benchmark"] svg.polar .rlab.halo {
-  paint-order: stroke;
-  stroke: var(--plate);
-  stroke-width: 4px;
-}
-[data-page="benchmark"] svg.polar .spoke {
-  stroke-width: 1.4;
-}
-[data-page="benchmark"] svg.polar .spoke.ours {
-  stroke: var(--accent);
-  opacity: 0.6;
-}
-[data-page="benchmark"] svg.polar .spoke.other {
-  stroke: var(--other);
-  opacity: 0.5;
-}
-[data-page="benchmark"] svg.polar .dot.ours {
-  fill: var(--accent);
-}
-[data-page="benchmark"] svg.polar .dot.other {
-  fill: var(--plate);
-  stroke: var(--other);
-  stroke-width: 1.3;
-}
-[data-page="benchmark"] svg.polar text.tl {
-  font-size: 9px;
-  fill: var(--muted);
-}
-[data-page="benchmark"] svg.polar text.tl.solved {
-  fill: var(--ink-2);
-}
-[data-page="benchmark"] svg.polar text.big {
-  font-size: 26px;
-  fill: var(--ink);
-}
-[data-page="benchmark"] svg.swarm .dot {
-  fill: var(--accent);
-  fill-opacity: 0.85;
-  stroke: var(--plate);
-  stroke-width: 0.8;
-}
-[data-page="benchmark"] svg.swarm .meanline.h-os {
-  stroke: var(--accent);
-  stroke-width: 1.3;
-}
-[data-page="benchmark"] svg.swarm .meanline.h-oth {
-  stroke: var(--other);
-  stroke-width: 1.1;
-  stroke-dasharray: 4 3;
-}
-[data-page="benchmark"] svg.swarm text.val.h-oth {
-  fill: var(--other);
 }
 [data-page="benchmark"] svg.bifurcation {
   width: 100%;
@@ -486,18 +386,12 @@
 }
 @media (max-width: 700px) {
   [data-page="benchmark"] svg.skills,
-  [data-page="benchmark"] svg.raster,
   [data-page="benchmark"] svg.board,
   [data-page="benchmark"] svg.arch,
-  [data-page="benchmark"] svg.domains,
-  [data-page="benchmark"] svg.matrix {
+  [data-page="benchmark"] svg.domains {
     min-width: 600px;
   }
-  [data-page="benchmark"] svg.polar,
   [data-page="benchmark"] svg.connectors {
-    min-width: 560px;
-  }
-  [data-page="benchmark"] svg.swarm {
     min-width: 560px;
   }
 }
@@ -521,15 +415,6 @@
   .js [data-page="benchmark"] .in svg.board .bar,
   .js [data-page="benchmark"] .pending.in .bar {
     transform: scaleX(1);
-  }
-  .js [data-page="benchmark"] svg.polar .spoke {
-    stroke-dasharray: 300;
-    stroke-dashoffset: 300;
-    transition: stroke-dashoffset 1.2s ease;
-    transition-delay: calc(var(--i) * 14ms);
-  }
-  .js [data-page="benchmark"] .in svg.polar .spoke {
-    stroke-dashoffset: 0;
   }
   .js [data-page="benchmark"] svg.connectors .lk {
     stroke-dasharray: 260;
