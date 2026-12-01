@@ -150,6 +150,7 @@ export const FileRoutes = lazy(() =>
         const type = c.req.valid("query").type
         const limit = c.req.valid("query").limit
         const results = await File.search({
+          signal: c.req.raw.signal,
           query,
           limit: limit ?? 10,
           dirs: dirs !== "false",

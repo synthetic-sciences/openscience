@@ -12,7 +12,6 @@ describe("createSearchCache", () => {
           finish = resolve
         })
       },
-      empty: () => [],
       maxAgeMs: 5_000,
     })
 
@@ -31,7 +30,6 @@ describe("createSearchCache", () => {
     let now = 1
     const cache = createSearchCache({
       scan: async () => [`scan-${++scans}`],
-      empty: () => [],
       maxAgeMs: 5_000,
       now: () => now,
     })
@@ -51,7 +49,6 @@ describe("createSearchCache", () => {
     let scans = 0
     const cache = createSearchCache({
       scan: async () => [`scan-${++scans}`],
-      empty: () => [],
       maxAgeMs: 5_000,
     })
 
@@ -64,4 +61,40 @@ describe("createSearchCache", () => {
     expect(await concurrent).toEqual(["scan-1"])
     expect(scans).toBe(2)
   })
+})
+
+test("an abandoned initial scan stops only after its last reader leaves", async () => {
+  const started: AbortSignal[] = []
+  const result = Promise.withResolvers<string[]>()
+  const cache = createSearchCache({
+    scan: (signal) => {
+      started.push(signal)
+      return result.promise
+    },
+    maxAgeMs: 5000,
+  })
+  const a = new AbortController()
+  const b = new AbortController()
+  const first = cache.read(a.signal)
+  const second = cache.read(b.signal)
+  a.abort()
+  await expect(first).rejects.toThrow()
+  expect(started[0]!.aborted).toBe(false)
+  b.abort()
+  await expect(second).rejects.toThrow()
+  expect(started[0]!.aborted).toBe(true)
+  const third = cache.read()
+  expect(started).toHaveLength(2)
+  result.resolve(["paper.md"])
+  expect(await third).toEqual(["paper.md"])
+})
+
+test("a failed first listing propagates instead of advertising an empty index", async () => {
+  const cache = createSearchCache({
+    scan: async () => {
+      throw Error("listing incomplete")
+    },
+    maxAgeMs: 5000,
+  })
+  await expect(cache.read()).rejects.toThrow("listing incomplete")
 })
