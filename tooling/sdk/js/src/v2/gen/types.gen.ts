@@ -10910,7 +10910,7 @@ export type SettingsScientificToolsResponses = {
     }
     connectors: Array<{
       schema_version: 1
-      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode" | "parallel-search"
+      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode" | "parallel-search" | "keenable-search"
       name: string
       provider: string
       recommended?: boolean
@@ -11111,14 +11111,39 @@ export type SettingsSearchData = {
 
 export type SettingsSearchResponses = {
   /**
-   * Search setup
+   * Search configuration
    */
   200: {
     configured: boolean
+    route: "firecrawl" | "ace" | "none"
+    workspace?: string
+    binding?: string
   }
 }
 
 export type SettingsSearchResponse = SettingsSearchResponses[keyof SettingsSearchResponses]
+
+export type SettingsVerifySearchData = {
+  body?: {
+    binding: string
+  }
+  path?: never
+  query?: never
+  url: "/settings/search/verify"
+}
+
+export type SettingsVerifySearchResponses = {
+  /**
+   * Verification outcome
+   */
+  200: {
+    checkedAt: number
+    outcome: "verified" | "unavailable" | "changed"
+    message: string
+  }
+}
+
+export type SettingsVerifySearchResponse = SettingsVerifySearchResponses[keyof SettingsVerifySearchResponses]
 
 export type AuthConnectionData = {
   body?: {
@@ -16757,6 +16782,132 @@ export type FileArtifactStoreRawResponses = {
   200: unknown
 }
 
+export type FileArtifactStoreSharesData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares"
+}
+
+export type FileArtifactStoreSharesResponses = {
+  /**
+   * Owner's revocation handles
+   */
+  200: Array<{
+    id: string
+    versionID: string
+    createdAt: number
+  }>
+}
+
+export type FileArtifactStoreSharesResponse = FileArtifactStoreSharesResponses[keyof FileArtifactStoreSharesResponses]
+
+export type FileArtifactStorePublishShareData = {
+  body?: {
+    versionID: string
+    title: string
+    answer: string
+    methods?: string
+    citations?: Array<string>
+    figures?: Array<{
+      artifactID: string
+      versionID: string
+      caption: string
+    }>
+    fingerprint: string
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares"
+}
+
+export type FileArtifactStorePublishShareResponses = {
+  /**
+   * New bearer link and revocation handle
+   */
+  200: {
+    id: string
+    versionID: string
+    createdAt: number
+    url: string
+  }
+}
+
+export type FileArtifactStorePublishShareResponse =
+  FileArtifactStorePublishShareResponses[keyof FileArtifactStorePublishShareResponses]
+
+export type FileArtifactStoreSharePreviewData = {
+  body?: {
+    versionID: string
+    title: string
+    answer: string
+    methods?: string
+    citations?: Array<string>
+    figures?: Array<{
+      artifactID: string
+      versionID: string
+      caption: string
+    }>
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares/preview"
+}
+
+export type FileArtifactStoreSharePreviewResponses = {
+  /**
+   * Public HTML and publication fingerprint
+   */
+  200: {
+    fingerprint: string
+    html: string
+  }
+}
+
+export type FileArtifactStoreSharePreviewResponse =
+  FileArtifactStoreSharePreviewResponses[keyof FileArtifactStoreSharePreviewResponses]
+
+export type FileArtifactStoreRevokeShareData = {
+  body?: never
+  path: {
+    id: string
+    shareID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/file/artifact-store/{id}/shares/{shareID}"
+}
+
+export type FileArtifactStoreRevokeShareErrors = {
+  /**
+   * Unknown share
+   */
+  404: unknown
+}
+
+export type FileArtifactStoreRevokeShareResponses = {
+  /**
+   * Revoked
+   */
+  200: boolean
+}
+
+export type FileArtifactStoreRevokeShareResponse =
+  FileArtifactStoreRevokeShareResponses[keyof FileArtifactStoreRevokeShareResponses]
+
 export type FileProvenanceData = {
   body?: never
   path?: never
@@ -17300,6 +17451,10 @@ export type FilePublicationCapabilitiesResponses = {
    */
   200: {
     pandoc: boolean
+    native_tex?: {
+      available: boolean
+      message?: string
+    }
     pdf_engine?: string
     formats: {
       [key: string]: boolean
@@ -17330,7 +17485,17 @@ export type FilePublicationErrors = {
    * The session cannot read the manuscript or write the export
    */
   403: unknown
+  /**
+   * Native TeX compilation failed
+   */
+  422: {
+    message: string
+    path?: string
+    line?: number
+  }
 }
+
+export type FilePublicationError = FilePublicationErrors[keyof FilePublicationErrors]
 
 export type FilePublicationResponses = {
   /**

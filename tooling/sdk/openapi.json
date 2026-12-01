@@ -24854,7 +24854,8 @@
                               "dropbox",
                               "s3",
                               "givemeanode",
-                              "parallel-search"
+                              "parallel-search",
+                              "keenable-search"
                             ]
                           },
                           "name": {
@@ -25569,10 +25570,10 @@
       "get": {
         "operationId": "settings.search",
         "summary": "Research search configuration",
-        "description": "Whether research_search has a configured Firecrawl or Ace credential. Does not verify quota, network permissions, or provider availability.",
+        "description": "Read the active credential and funding route without running a search.",
         "responses": {
           "200": {
-            "description": "Search setup",
+            "description": "Search configuration",
             "content": {
               "application/json": {
                 "schema": {
@@ -25580,10 +25581,25 @@
                   "properties": {
                     "configured": {
                       "type": "boolean"
+                    },
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "firecrawl",
+                        "ace",
+                        "none"
+                      ]
+                    },
+                    "workspace": {
+                      "type": "string"
+                    },
+                    "binding": {
+                      "type": "string"
                     }
                   },
                   "required": [
-                    "configured"
+                    "configured",
+                    "route"
                   ]
                 }
               }
@@ -25594,6 +25610,71 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.search({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/settings/search/verify": {
+      "post": {
+        "operationId": "settings.verifySearch",
+        "summary": "Verify the selected research search route",
+        "description": "Run one explicit single-result search on the reviewed account. Provider usage can apply.",
+        "responses": {
+          "200": {
+            "description": "Verification outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checkedAt": {
+                      "type": "number"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "verified",
+                        "unavailable",
+                        "changed"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "checkedAt",
+                    "outcome",
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "binding": {
+                    "type": "string",
+                    "minLength": 64,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "binding"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.verifySearch({\n  ...\n})"
           }
         ]
       }
@@ -41504,6 +41585,389 @@
         ]
       }
     },
+    "/file/artifact-store/{id}/shares": {
+      "get": {
+        "operationId": "file.artifactStore.shares",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "List this Result's active share links",
+        "responses": {
+          "200": {
+            "description": "Owner's revocation handles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "versionID": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "versionID",
+                      "createdAt"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.shares({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "file.artifactStore.publishShare",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Publish the reviewed version of a Result",
+        "responses": {
+          "200": {
+            "description": "New bearer link and revocation handle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "versionID": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "versionID",
+                    "createdAt",
+                    "url"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "versionID": {
+                    "type": "string",
+                    "pattern": "^ver_.*"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "answer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64000
+                  },
+                  "methods": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 12000
+                  },
+                  "citations": {
+                    "default": [],
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "figures": {
+                    "default": [],
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "artifactID": {
+                          "type": "string",
+                          "pattern": "^art_.*"
+                        },
+                        "versionID": {
+                          "type": "string",
+                          "pattern": "^ver_.*"
+                        },
+                        "caption": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "artifactID",
+                        "versionID",
+                        "caption"
+                      ]
+                    }
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "versionID",
+                  "title",
+                  "answer",
+                  "fingerprint"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.publishShare({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/file/artifact-store/{id}/shares/preview": {
+      "post": {
+        "operationId": "file.artifactStore.sharePreview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Preview the exact selected Result snapshot",
+        "responses": {
+          "200": {
+            "description": "Public HTML and publication fingerprint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fingerprint": {
+                      "type": "string"
+                    },
+                    "html": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fingerprint",
+                    "html"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "versionID": {
+                    "type": "string",
+                    "pattern": "^ver_.*"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "answer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64000
+                  },
+                  "methods": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 12000
+                  },
+                  "citations": {
+                    "default": [],
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  "figures": {
+                    "default": [],
+                    "maxItems": 5,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "artifactID": {
+                          "type": "string",
+                          "pattern": "^art_.*"
+                        },
+                        "versionID": {
+                          "type": "string",
+                          "pattern": "^ver_.*"
+                        },
+                        "caption": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "artifactID",
+                        "versionID",
+                        "caption"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "versionID",
+                  "title",
+                  "answer"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.sharePreview({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/file/artifact-store/{id}/shares/{shareID}": {
+      "delete": {
+        "operationId": "file.artifactStore.revokeShare",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "pattern": "^art_.*"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "shareID",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Revoke a Result publication and its figures",
+        "responses": {
+          "200": {
+            "description": "Revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown share"
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.file.artifactStore.revokeShare({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/file/provenance": {
       "get": {
         "operationId": "file.provenance",
@@ -43562,6 +44026,20 @@
                     "pandoc": {
                       "type": "boolean"
                     },
+                    "native_tex": {
+                      "type": "object",
+                      "properties": {
+                        "available": {
+                          "type": "boolean"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "available"
+                      ]
+                    },
                     "pdf_engine": {
                       "type": "string"
                     },
@@ -43619,7 +44097,7 @@
             }
           }
         ],
-        "summary": "Export a Markdown research report",
+        "summary": "Export a research report or build a TeX paper",
         "description": "Create a timestamped HTML, PDF, DOCX, LaTeX, or PowerPoint publication artifact locally.",
         "responses": {
           "200": {
@@ -43678,6 +44156,32 @@
           },
           "403": {
             "description": "The session cannot read the manuscript or write the export"
+          },
+          "422": {
+            "description": "Native TeX compilation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
           }
         },
         "requestBody": {

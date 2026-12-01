@@ -15,6 +15,7 @@ import { CommandRuntime } from "../science/command/registry"
 import { Shell } from "../shell/shell"
 import { Filesystem } from "../util/filesystem"
 import { escapeHtml } from "../util/html"
+import { NativeTex } from "./native-tex"
 import { PublicationReview } from "./review"
 import { SafeFileIO } from "./safe-io"
 import { Log } from "../util/log"
@@ -68,6 +69,7 @@ export namespace PublicationFile {
 
   export const Capabilities = z.object({
     pandoc: z.boolean(),
+    native_tex: z.object({ available: z.boolean(), message: z.string().optional() }).optional(),
     pdf_engine: z.string().optional(),
     formats: z.record(Format, z.boolean()),
   })
@@ -102,7 +104,9 @@ export namespace PublicationFile {
     const pandoc = Boolean(Bun.which("pandoc", options))
     const pdf =
       Bun.which("xelatex", options) ?? Bun.which("pdflatex", options) ?? Bun.which("typst", options) ?? undefined
+    const reason = NativeTex.unavailable()
     return Capabilities.parse({
+      native_tex: { available: !reason, message: reason },
       pandoc,
       pdf_engine: pdf ? path.basename(pdf) : undefined,
       formats: {
@@ -119,7 +123,12 @@ export namespace PublicationFile {
     const parsed = Input.parse(input)
     const requested = resolve(root, parsed.path)
     const source = authority ? await authority.read(requested) : requested
-    if (![".md", ".markdown"].includes(path.extname(source).toLowerCase())) {
+    const extension = path.extname(source).toLowerCase()
+    const native = extension === ".tex" || extension === ".latex"
+    if (native && (parsed.format !== "pdf" || parsed.readiness !== "draft")) {
+      throw new Error("Native TeX documents support draft PDF builds")
+    }
+    if (!native && ![".md", ".markdown"].includes(extension)) {
       throw new Error("Publication export currently requires a Markdown report")
     }
     if (!(await Filesystem.containsCanonical(root, source))) {
@@ -134,7 +143,9 @@ export namespace PublicationFile {
         ? await PublicationReview.assertReady(source, parsed.review_id!, artifactHash, authority)
         : undefined
     const support = await capabilities()
-    if (!support.formats[parsed.format]) {
+    if (native && !support.native_tex?.available)
+      throw new NativeTex.BuildError({ message: support.native_tex?.message ?? "Native TeX builds are unavailable" })
+    if (!native && !support.formats[parsed.format]) {
       throw new Error(
         parsed.format === "pdf"
           ? "PDF export requires Pandoc and a local TeX or Typst engine"
@@ -282,7 +293,7 @@ ${body}
 
     try {
       await fs.chmod(job, 0o700)
-      await fs.writeFile(snapshotFile, snapshot.bytes, { flag: "wx", mode: 0o600 })
+      if (!native) await fs.writeFile(snapshotFile, snapshot.bytes, { flag: "wx", mode: 0o600 })
       const prepared = authority?.sessionID
         ? await ExecutionAuthority.require({
             projectID: Instance.project.id,
@@ -307,37 +318,58 @@ ${body}
           throw new Error("Publication execution authority changed while the converter was being prepared; retry it")
         }
         const toolPath = process.env.PATH
-        const pandoc = Bun.which("pandoc", { PATH: toolPath })
+        const converter = native ? NativeTex.compiler() : Bun.which("pandoc", { PATH: toolPath })
         const pdfEngine =
-          parsed.format === "pdf"
+          !native && parsed.format === "pdf"
             ? (Bun.which("xelatex", { PATH: toolPath }) ??
               Bun.which("pdflatex", { PATH: toolPath }) ??
               Bun.which("typst", { PATH: toolPath }))
             : undefined
-        if (!pandoc) throw new Error(`${parsed.format.toUpperCase()} export requires Pandoc`)
-        if (parsed.format === "pdf" && !pdfEngine) {
+        if (!converter)
+          throw new Error(
+            native
+              ? "Install latexmk and pdfLaTeX to build a paper"
+              : `${parsed.format.toUpperCase()} export requires Pandoc`,
+          )
+        if (!native && parsed.format === "pdf" && !pdfEngine) {
           throw new Error("PDF export requires Pandoc and a local TeX or Typst engine")
         }
 
-        const args = [
-          snapshotFile,
-          "--standalone",
-          `--resource-path=${path.dirname(source)}${path.delimiter}${root}`,
-          "--output",
-          generatedFile,
-          ...(pdfEngine ? [`--pdf-engine=${pdfEngine}`] : []),
-        ]
+        const args = native
+          ? [
+              "-norc",
+              "-pdf",
+              "-no-shell-escape",
+              "-interaction=nonstopmode",
+              "-halt-on-error",
+              "-file-line-error",
+              "-jobname=result",
+              `-outdir=${job}`,
+              "./" + path.basename(source),
+            ]
+          : [
+              snapshotFile,
+              "--standalone",
+              `--resource-path=${path.dirname(source)}${path.delimiter}${root}`,
+              "--output",
+              generatedFile,
+              ...(pdfEngine ? [`--pdf-engine=${pdfEngine}`] : []),
+            ]
         const options = await Config.trustedSandbox()
         const sandbox = Sandbox.wrapArgv({
-          file: pandoc,
+          file: converter,
           args,
           // Publication converters only need to read the manuscript and its
           // resources. They never receive write authority to the project.
           workspace: [],
-          readable: authority?.scan === false ? [source] : [root],
+          readable: [
+            ...(authority?.scan === false ? [source] : [root]),
+            ...(native && process.platform === "darwin" ? ["/usr/local/texlive", "/Library/TeX"] : []),
+            ...(native && process.platform === "linux" ? ["/etc/texmf", "/var/lib/texmf", "/usr/local/texlive"] : []),
+          ],
           extraWritable: [job],
           unreadable: OpenScience.kernelSensitivePaths(),
-          options,
+          options: native ? { enabled: true, onUnavailable: "error", network: "deny" } : options,
         })
         const wrapped = await CommandRuntime.wrap({
           file: sandbox.file,
@@ -347,9 +379,17 @@ ${body}
         let child: ChildProcess
         try {
           child = spawn(wrapped.file, wrapped.args, {
-            cwd: root,
+            cwd: native ? path.dirname(source) : root,
             env: {
               ...OpenScience.kernelEnv(process.env),
+              ...(native
+                ? {
+                    openin_any: "p",
+                    openout_any: "p",
+                    TEXMFVAR: path.join(job, "texmf-var"),
+                    TEXMFCONFIG: path.join(job, "texmf-config"),
+                  }
+                : {}),
               HOME: job,
               XDG_CACHE_HOME: path.join(job, "cache"),
               XDG_CONFIG_HOME: path.join(job, "config"),
@@ -363,7 +403,7 @@ ${body}
           throw error
         }
 
-        const output = completion(child)
+        const output = completion(child, native)
         const stop = async () => {
           await Shell.killTree(child, { exited: () => stopped(child), detached })
           await hooks.value?.afterForcedTermination?.()
@@ -374,7 +414,7 @@ ${body}
             sessionID: authority?.sessionID ?? "publication",
             messageID: "publication",
             description: `Export ${path.basename(source)} as ${parsed.format.toUpperCase()}`,
-            command: `pandoc ${parsed.format} export`,
+            command: native ? "latexmk PDF build" : `pandoc ${parsed.format} export`,
           },
           child,
           stop,
@@ -432,7 +472,12 @@ ${body}
         await launched.stop()
         await reap()
       }
-      const timeout = timeoutAfter(launched.child, stop, hooks.value?.timeoutMs ?? exportTimeoutMs)
+      const timeout = timeoutAfter(
+        launched.child,
+        stop,
+        hooks.value?.timeoutMs ?? exportTimeoutMs,
+        native ? "LaTeX" : "Pandoc",
+      )
       const outcome = await Promise.race([launched.output, timeout.promise])
         .then(
           (result) => ({ result }),
@@ -445,6 +490,8 @@ ${body}
       if ("error" in outcome) throw outcome.error
       const result = outcome.result
       if (result.code !== 0) {
+        if (native)
+          throw new NativeTex.BuildError(NativeTex.diagnostic(result.stdout + "\n" + result.stderr, source, root))
         throw new Error(result.stderr.trim() || result.stdout.trim() || `Pandoc exited with code ${result.code}`)
       }
 
@@ -464,6 +511,11 @@ ${body}
             throw new Error("Publication execution authority changed before the converted artifact was accepted")
           }
         }
+        if (native && hash((await SafeFileIO.read(source, { maxBytes: sourceLimit })).bytes) !== artifactHash) {
+          throw new NativeTex.BuildError({
+            message: "The root document changed during compilation. Rebuild to use the latest source.",
+          })
+        }
         const generated = await SafeFileIO.read(generatedFile, { maxBytes: outputLimit })
         await SafeFileIO.write(target, generated.bytes)
         return generated.bytes.length
@@ -473,7 +525,11 @@ ${body}
         format: parsed.format,
         size,
         created_at: new Date().toISOString(),
-        engine: parsed.format === "pdf" ? `pandoc + ${path.basename(launched.pdfEngine!)}` : "pandoc",
+        engine: native
+          ? "latexmk + pdfLaTeX"
+          : parsed.format === "pdf"
+            ? `pandoc + ${path.basename(launched.pdfEngine!)}`
+            : "pandoc",
         readiness: parsed.readiness,
         ...(review ? { review_id: review.id } : {}),
       })
@@ -490,14 +546,16 @@ ${body}
     return child.exitCode !== null || child.signalCode !== null
   }
 
-  function completion(child: ChildProcess) {
+  function completion(child: ChildProcess, tail: boolean) {
     let stdout = ""
     let stderr = ""
     child.stdout?.on("data", (chunk) => {
-      if (stdout.length < diagnosticLimit) stdout += String(chunk).slice(0, diagnosticLimit - stdout.length)
+      if (tail) stdout = (stdout + String(chunk)).slice(-diagnosticLimit)
+      else if (stdout.length < diagnosticLimit) stdout += String(chunk).slice(0, diagnosticLimit - stdout.length)
     })
     child.stderr?.on("data", (chunk) => {
-      if (stderr.length < diagnosticLimit) stderr += String(chunk).slice(0, diagnosticLimit - stderr.length)
+      if (tail) stderr = (stderr + String(chunk)).slice(-diagnosticLimit)
+      else if (stderr.length < diagnosticLimit) stderr += String(chunk).slice(0, diagnosticLimit - stderr.length)
     })
     return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
       child.once("error", reject)
@@ -505,15 +563,15 @@ ${body}
     })
   }
 
-  function timeoutAfter(child: ChildProcess, stop: () => Promise<void>, timeoutMs: number) {
+  function timeoutAfter(child: ChildProcess, stop: () => Promise<void>, timeoutMs: number, engine: string) {
     let timer: ReturnType<typeof setTimeout> | undefined
     const promise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         void stop()
           .then(() => waitForStop(child))
           .then(
-            () => reject(new Error(`Pandoc timed out after ${Math.round(timeoutMs / 1_000)} seconds`)),
-            (error) => reject(new AggregateError([error], "Pandoc timed out and could not be stopped")),
+            () => reject(new Error(`${engine} timed out after ${Math.round(timeoutMs / 1_000)} seconds`)),
+            (error) => reject(new AggregateError([error], `${engine} timed out and could not be stopped`)),
           )
       }, timeoutMs)
       timer.unref()

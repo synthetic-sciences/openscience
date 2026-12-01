@@ -83,12 +83,17 @@ import type {
   FileArtifactStoreGetErrors,
   FileArtifactStoreGetResponses,
   FileArtifactStoreListResponses,
+  FileArtifactStorePublishShareResponses,
   FileArtifactStoreRawErrors,
   FileArtifactStoreRawResponses,
   FileArtifactStoreRenameErrors,
   FileArtifactStoreRenameResponses,
   FileArtifactStoreRestoreErrors,
   FileArtifactStoreRestoreResponses,
+  FileArtifactStoreRevokeShareErrors,
+  FileArtifactStoreRevokeShareResponses,
+  FileArtifactStoreSharePreviewResponses,
+  FileArtifactStoreSharesResponses,
   FileArtifactStoreTrashErrors,
   FileArtifactStoreTrashResponses,
   FileInspectResponses,
@@ -478,6 +483,7 @@ import type {
   SettingsUsageManagedErrors,
   SettingsUsageManagedResponses,
   SettingsUsageRemoveImportResponses,
+  SettingsVerifySearchResponses,
   SettingsWalletGetResponses,
   SubtaskPartInput,
   TextPartInput,
@@ -2666,12 +2672,36 @@ export class Settings extends HeyApiClient {
   /**
    * Research search configuration
    *
-   * Whether research_search has a configured Firecrawl or Ace credential. Does not verify quota, network permissions, or provider availability.
+   * Read the active credential and funding route without running a search.
    */
   public search<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
     return (options?.client ?? this.client).get<SettingsSearchResponses, unknown, ThrowOnError>({
       url: "/settings/search",
       ...options,
+    })
+  }
+
+  /**
+   * Verify the selected research search route
+   *
+   * Run one explicit single-result search on the reviewed account. Provider usage can apply.
+   */
+  public verifySearch<ThrowOnError extends boolean = false>(
+    parameters: {
+      binding: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "binding" }] }])
+    return (options?.client ?? this.client).post<SettingsVerifySearchResponses, unknown, ThrowOnError>({
+      url: "/settings/search/verify",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -7187,6 +7217,168 @@ export class ArtifactStore extends HeyApiClient {
       ...params,
     })
   }
+
+  /**
+   * List this Result's active share links
+   */
+  public shares<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<FileArtifactStoreSharesResponses, unknown, ThrowOnError>({
+      url: "/file/artifact-store/{id}/shares",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Publish the reviewed version of a Result
+   */
+  public publishShare<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      versionID: string
+      title: string
+      answer: string
+      methods?: string
+      citations?: Array<string>
+      figures?: Array<{
+        artifactID: string
+        versionID: string
+        caption: string
+      }>
+      fingerprint: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "versionID" },
+            { in: "body", key: "title" },
+            { in: "body", key: "answer" },
+            { in: "body", key: "methods" },
+            { in: "body", key: "citations" },
+            { in: "body", key: "figures" },
+            { in: "body", key: "fingerprint" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<FileArtifactStorePublishShareResponses, unknown, ThrowOnError>({
+      url: "/file/artifact-store/{id}/shares",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Preview the exact selected Result snapshot
+   */
+  public sharePreview<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      versionID: string
+      title: string
+      answer: string
+      methods?: string
+      citations?: Array<string>
+      figures?: Array<{
+        artifactID: string
+        versionID: string
+        caption: string
+      }>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "versionID" },
+            { in: "body", key: "title" },
+            { in: "body", key: "answer" },
+            { in: "body", key: "methods" },
+            { in: "body", key: "citations" },
+            { in: "body", key: "figures" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<FileArtifactStoreSharePreviewResponses, unknown, ThrowOnError>({
+      url: "/file/artifact-store/{id}/shares/preview",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Revoke a Result publication and its figures
+   */
+  public revokeShare<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      shareID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "path", key: "shareID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      FileArtifactStoreRevokeShareResponses,
+      FileArtifactStoreRevokeShareErrors,
+      ThrowOnError
+    >({
+      url: "/file/artifact-store/{id}/shares/{shareID}",
+      ...options,
+      ...params,
+    })
+  }
 }
 
 export class Annotations extends HeyApiClient {
@@ -7989,7 +8181,7 @@ export class File_ extends HeyApiClient {
   }
 
   /**
-   * Export a Markdown research report
+   * Export a research report or build a TeX paper
    *
    * Create a timestamped HTML, PDF, DOCX, LaTeX, or PowerPoint publication artifact locally.
    */

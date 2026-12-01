@@ -6,7 +6,7 @@ export namespace SearchOutput {
   const warning =
     "Search output was reduced to fit the tool limit. Some result text or trailing results were omitted; use retained source URLs for complete pages."
   const unavailable =
-    "The best-effort free search fallback returned no usable content. This is a degraded search-provider outcome, not evidence that the query has no matches or that outbound network access is blocked. Connect Firecrawl in Customize → Connectors or use a funded Ace Wallet; science_search, science_fetch, and WebFetch remain available alternatives."
+    "The best-effort free search fallback returned no usable content. This is a degraded search-provider outcome, not evidence that the query has no matches or that outbound network access is blocked. Connect Firecrawl in Customize → Credentials or use a funded Ace Wallet; science_search, science_fetch, and WebFetch remain available alternatives."
   const fields = ["markdown", "content", "snippet", "description", "title"] as const
 
   function record(value: unknown): value is Record<string, unknown> {

@@ -231,6 +231,19 @@ export namespace ArtifactStore {
       environment TEXT,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS result_shares (
+      id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
+      artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+      version_id TEXT NOT NULL REFERENCES versions(id) ON DELETE CASCADE,
+      public_fields TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS result_shares_artifact ON result_shares(artifact_id);
+    CREATE TABLE IF NOT EXISTS result_share_figures (
+      share_id TEXT NOT NULL REFERENCES result_shares(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL, png BLOB NOT NULL, PRIMARY KEY(share_id,position)
+    );
+    CREATE TRIGGER IF NOT EXISTS revoke_trashed_result AFTER UPDATE OF state ON artifacts
+      WHEN NEW.state='trash' BEGIN DELETE FROM result_shares WHERE artifact_id=NEW.id; END;
     CREATE INDEX IF NOT EXISTS artifacts_project_updated ON artifacts(project_id, state, updated_at DESC);
     CREATE INDEX IF NOT EXISTS versions_artifact_version ON versions(artifact_id, version DESC);
     CREATE INDEX IF NOT EXISTS versions_session_created ON versions(session_id, created_at, id);
@@ -249,6 +262,18 @@ export namespace ArtifactStore {
     }
     db.query("UPDATE store_meta SET value = '2' WHERE key = 'schema_version'").run()
     return db
+  }
+
+  /** Public reads only open an existing store. They never migrate a project or initialize the workbench. */
+  export async function shares<T>(operation: (db: Database) => T, readonly = false) {
+    if (readonly && !(await Bun.file(database).exists())) return
+    const db = readonly ? new Database(database, { readonly: true }) : await prepare()
+    try {
+      if (readonly && !db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='result_shares'").get()) return
+      return operation(db)
+    } finally {
+      db.close()
+    }
   }
 
   function version(row: VersionRow): Version {

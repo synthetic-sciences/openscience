@@ -11,10 +11,12 @@ import { Instance } from "../../project/instance"
 import { lazy } from "@synsci/util/lazy"
 import { ScienceFile } from "../../file/science"
 import { ArtifactFile } from "../../file/artifacts"
+import { NativeTex } from "../../file/native-tex"
 import { PublicationFile } from "../../file/publication"
 import { ArtifactAnnotation } from "../../file/annotations"
 import { PublicationReview } from "../../file/review"
 import { Identifier } from "../../id/id"
+import { ResultShareRoutes } from "./result-shares"
 import { ArtifactStore } from "../../artifact/store"
 import { FileTrash } from "../../file/trash"
 import { SessionFilesystem } from "../../session/filesystem"
@@ -150,6 +152,7 @@ export const FileRoutes = lazy(() =>
         const type = c.req.valid("query").type
         const limit = c.req.valid("query").limit
         const results = await File.search({
+          signal: c.req.raw.signal,
           query,
           limit: limit ?? 10,
           dirs: dirs !== "false",
@@ -837,6 +840,7 @@ export const FileRoutes = lazy(() =>
         })
       },
     )
+    .route("/file/artifact-store", ResultShareRoutes())
     .get(
       "/file/provenance",
       describeRoute({
@@ -1108,7 +1112,7 @@ export const FileRoutes = lazy(() =>
     .post(
       "/file/publication",
       describeRoute({
-        summary: "Export a Markdown research report",
+        summary: "Export a research report or build a TeX paper",
         description: "Create a timestamped HTML, PDF, DOCX, LaTeX, or PowerPoint publication artifact locally.",
         operationId: "file.publication",
         responses: {
@@ -1117,13 +1121,22 @@ export const FileRoutes = lazy(() =>
             content: { "application/json": { schema: resolver(PublicationFile.Result) } },
           },
           403: { description: "The session cannot read the manuscript or write the export" },
+          422: {
+            description: "Native TeX compilation failed",
+            content: { "application/json": { schema: resolver(NativeTex.Diagnostic) } },
+          },
         },
       }),
       validator("query", z.object({ sessionID: Identifier.schema("session").optional() })),
       validator("json", PublicationFile.Input),
       async (c) => {
         const query = c.req.valid("query")
-        return c.json(await authorized(File.publication(c.req.valid("json"), { sessionID: query.sessionID })))
+        try {
+          return c.json(await authorized(File.publication(c.req.valid("json"), { sessionID: query.sessionID })))
+        } catch (error) {
+          if (error instanceof NativeTex.BuildError) return c.json(error.diagnostic, 422)
+          throw error
+        }
       },
     )
     .get(
