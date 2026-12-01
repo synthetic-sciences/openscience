@@ -17,11 +17,14 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Export a study run’s replay manifest, verify its code and declared inputs in a second worktree, and rerun it with linked metrics and output hashes.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
+- Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
 - Download individual Terminal-Bench Science outcomes, available timings and protocol metadata from the benchmark page. Evaluation reports now expose cost provenance and missing cost or token coverage.
 - Curate explicitly permitted tasks for evaluation in a private review queue with original outcomes, deduplication, versioned exports and withdrawal checks.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
-- Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
+- Customize → Connectors offers a disabled-by-default Keenable Search preset for anonymous public web queries and page reads.
+- Search settings show the active funding route and offer a single live verification after confirmation. Firecrawl recovery opens Credentials.
+- Research search cards show source dates, funding, provider-reported usage and the original cost of cached results.
 - Usage opens on settled Wallet spending, with keyboard-accessible daily amounts and separate personal-key cost categories.
 - Trashing an artifact that is already in the trash no longer restarts its 30-day deletion countdown.
 - Apply the same install-time security review to a skill's reference files as to its scripts and instructions, so unsafe commands or injected instructions hidden in a `references/` file are no longer installed unnoticed.
@@ -29,6 +32,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Recognize single-quoted XML attributes in arXiv Atom metadata so PDF links and primary categories are not silently lost.
 - Reject malformed PNG/GIF headers and invalid PNG dimension records instead of misclassifying arbitrary byte prefixes as images.
 - Retry transient network errors reported by native fetch when synchronizing sessions and global state.
+- Keep large project folders searchable with bounded memory. File search starts on demand and streams matches across the full folder. Linux skips recursive watching when a folder exceeds its watch budget.
 - Find settings by task and open the corresponding control using the keyboard, including funding, privacy, working folders and worker models.
 - Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
 - Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.

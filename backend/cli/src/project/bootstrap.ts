@@ -252,7 +252,7 @@ export function applyRuntimeCancellationRequest(request: {
 /**
  * Runtimes the first request does not need. Each is an Instance.state that
  * would otherwise be primed on the connect path: the language-server table,
- * the filesystem watcher and its root scan, the ripgrep file index, and the
+ * the filesystem watcher, file search invalidation, and the
  * git branch probe. They start shortly after the instance is live, or on
  * first use, whichever comes first; disposal cancels a warmup still waiting.
  */
@@ -276,8 +276,8 @@ const warmup = Instance.state(
 
 /**
  * Each runtime primes on its own: a language-server table that cannot be
- * read (an execution config failure) must not keep the watcher, the file
- * index or the git probe from starting, nor the scratch sweep from running.
+ * read (an execution config failure) must not keep the watcher, file search
+ * or the git probe from starting, nor the scratch sweep from running.
  * The `cancelled` checks keep a disposal that lands mid-warmup from
  * registering runtimes for a project the server already released.
  */

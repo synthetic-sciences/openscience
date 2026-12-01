@@ -4,6 +4,7 @@ import z from "zod"
 import { Instance } from "../project/instance"
 import { Log } from "../util/log"
 import { FileIgnore } from "./ignore"
+import { inspectWatchRoot } from "./watch-budget"
 import { Config } from "../config/config"
 import path from "path"
 // @ts-ignore
@@ -19,6 +20,16 @@ import { Global } from "@/global"
 const SUBSCRIBE_TIMEOUT_MS = 10_000
 const EVENT_FLUSH_MS = 100
 const MAX_PRECISE_EVENTS = 64
+const watchBackoff = new Map<string, number>()
+const pendingChecks = new Map<string, Promise<boolean>>()
+const watchLimit = lazy(async () => {
+  const limit = Number(
+    await Bun.file("/proc/sys/fs/inotify/max_user_watches")
+      .text()
+      .catch(() => ""),
+  )
+  return Math.max(1, Math.min(4096, limit > 0 ? Math.floor(limit / 8) : 4096))
+})
 
 declare const OPENSCIENCE_LIBC: string | undefined
 
@@ -150,6 +161,35 @@ export namespace FileWatcher {
     }
   }
 
+  function deferRoot(key: string) {
+    watchBackoff.delete(key)
+    watchBackoff.set(key, Date.now() + 5 * 60_000)
+    if (watchBackoff.size > 512) watchBackoff.delete(watchBackoff.keys().next().value!)
+  }
+
+  async function affordable(root: string, ignores: string[], key: string) {
+    const active = pendingChecks.get(key)
+    if (active) return active
+    const run = (async () => {
+      const signal = AbortSignal.timeout(1_500)
+      const literal = new Set([...FileIgnore.PATTERNS, ...ignores].filter((pattern) => /^[\w./ -]+$/.test(pattern)))
+      const outcome = await inspectWatchRoot(root, {
+        directories: await watchLimit(),
+        entries: 48_000,
+        signal,
+        // The binding interprets plain ignore names relative to the root.
+        // Only skip what the native scan will also skip.
+        ignore: (relative) => literal.has(relative),
+      })
+      if (outcome === "ready") return true
+      deferRoot(key)
+      log.warn("recursive watcher skipped for large or slow file root", { root, reason: outcome })
+      return false
+    })().finally(() => pendingChecks.delete(key))
+    pendingChecks.set(key, run)
+    return run
+  }
+
   async function addRoot(state: WatcherState, root: string, owner: string, ignores = state.ignores) {
     const existing = state.roots.get(root)
     if (existing) {
@@ -163,13 +203,25 @@ export namespace FileWatcher {
       owners: new Set([owner]),
       ready: Promise.resolve(undefined),
     }
-    const pending = state.watcher.subscribe(root, callback(state, root), {
-      ignore: [...FileIgnore.PATTERNS, ...ignores],
-      backend: state.backend,
-    })
-    entry.ready = withTimeout(pending, SUBSCRIBE_TIMEOUT_MS).catch((error) => {
-      log.error("failed to subscribe to file root", { root, owner, error })
-      pending.then((subscription) => subscription.unsubscribe()).catch(() => {})
+    const binding = state.watcher
+    const options = { ignore: [...FileIgnore.PATTERNS, ...ignores], backend: state.backend }
+    const key = JSON.stringify([root, options.ignore])
+    if ((watchBackoff.get(key) ?? 0) > Date.now()) return
+    const notify = callback(state, root)
+    entry.ready = (async () => {
+      if (options.backend === "inotify" && !(await affordable(root, ignores, key))) return
+      if (!entry.owners.size) return
+      const pending = binding.subscribe(root, notify, options)
+      return withTimeout(pending, SUBSCRIBE_TIMEOUT_MS).catch((error) => {
+        deferRoot(key)
+        // The public unsubscribe API accepts the original callback before the
+        // subscription promise settles. Also release a late resolved handle.
+        void binding.unsubscribe(root, notify, options).catch(() => {})
+        void pending.then((subscription) => subscription.unsubscribe()).catch(() => {})
+        throw error
+      })
+    })().catch((error) => {
+      log.warn("failed to subscribe to file root", { root, owner, error })
       return undefined
     })
     state.roots.set(root, entry)

@@ -119,10 +119,14 @@ const unavailable = (
 
 /** A search provider exists: a connected Firecrawl key or a signed-in Ace
  * account. Without one the tool is not offered at all. */
+export async function researchSearchAccess() {
+  const key = (await resolveCredentialFields("firecrawl", { required: ["api_key"] }))?.api_key
+  return key ? { key } : { snapshot: await OpenScience.getRequestSnapshot() }
+}
+
 export async function researchSearchConfigured() {
-  const credential = await resolveCredentialFields("firecrawl", { required: ["api_key"] }).catch(() => undefined)
-  if (credential?.api_key) return true
-  return (await OpenScience.getRequestSnapshot().catch(() => null)) !== null
+  const access = await researchSearchAccess().catch(() => undefined)
+  return Boolean(access?.key || access?.snapshot)
 }
 
 export const ResearchSearchTool = Tool.define<typeof ResearchSearchParameters, ResearchSearchMetadata>(
@@ -148,22 +152,19 @@ export const ResearchSearchTool = Tool.define<typeof ResearchSearchParameters, R
       })
 
       try {
-        const credential = await resolveCredentialFields("firecrawl", { required: ["api_key"] })
-        const key = credential?.api_key
-        const snapshot = key ? undefined : ((await OpenScience.getRequestSnapshot()) ?? undefined)
+        const access = await researchSearchAccess()
         const operationID = createHash("sha256")
           .update(JSON.stringify([ctx.sessionID, ctx.messageID, ctx.callID, input]))
           .digest("hex")
         const result = await ResearchSearch.search(input as ResearchSearchInput, {
-          key,
-          snapshot,
+          ...access,
           operationID,
           signal: ctx.abort,
         })
         if (!result)
           return unavailable(
             input,
-            "Sign in to use your Ace Wallet, or connect your Firecrawl key in Customize → Connectors.",
+            "Sign in to use your Ace Wallet, or connect your Firecrawl key in Customize → Credentials.",
           )
         const formatted = SearchOutput.provider(result)
         return {

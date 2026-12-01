@@ -238,7 +238,11 @@ export const CredentialServices: Component<{
           <div class="settings-list settings-card">
             <For each={items()}>
               {(service) => (
-                <div class="settings-list-item">
+                <div
+                  class="settings-list-item"
+                  id={service.id === "firecrawl" ? "firecrawl-credential" : undefined}
+                  tabIndex={service.id === "firecrawl" ? -1 : undefined}
+                >
                   <div class="settings-list-row">
                     <span class="settings-row-logo" aria-hidden="true">
                       <ProviderLogo id={service.id} label={service.label} size="small" />

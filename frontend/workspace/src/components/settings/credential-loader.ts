@@ -56,4 +56,5 @@ export function loadCredentials(url: string, fetcher: typeof fetch, refresh = fa
 /** Any credential write invalidates both saved and in-flight snapshots. */
 export function invalidateCredentials(url: string) {
   cache.delete(url)
+  window.dispatchEvent(new Event("openscience:credentials-changed"))
 }

@@ -10839,7 +10839,7 @@ export type SettingsScientificToolsResponses = {
     }
     connectors: Array<{
       schema_version: 1
-      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode" | "parallel-search"
+      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode" | "parallel-search" | "keenable-search"
       name: string
       provider: string
       recommended?: boolean
@@ -11040,14 +11040,39 @@ export type SettingsSearchData = {
 
 export type SettingsSearchResponses = {
   /**
-   * Search setup
+   * Search configuration
    */
   200: {
     configured: boolean
+    route: "firecrawl" | "ace" | "none"
+    workspace?: string
+    binding?: string
   }
 }
 
 export type SettingsSearchResponse = SettingsSearchResponses[keyof SettingsSearchResponses]
+
+export type SettingsVerifySearchData = {
+  body?: {
+    binding: string
+  }
+  path?: never
+  query?: never
+  url: "/settings/search/verify"
+}
+
+export type SettingsVerifySearchResponses = {
+  /**
+   * Verification outcome
+   */
+  200: {
+    checkedAt: number
+    outcome: "verified" | "unavailable" | "changed"
+    message: string
+  }
+}
+
+export type SettingsVerifySearchResponse = SettingsVerifySearchResponses[keyof SettingsVerifySearchResponses]
 
 export type AuthConnectionData = {
   body?: {
