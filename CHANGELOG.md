@@ -26,6 +26,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
 - Download individual Terminal-Bench Science outcomes, available timings and protocol metadata from the benchmark page. Evaluation reports now expose cost provenance and missing cost or token coverage.
 - Curate explicitly permitted tasks for evaluation in a private review queue with original outcomes, deduplication, versioned exports and withdrawal checks.
+- Self-hosted research workers can run bounded tasks against reviewed Result versions, share a project allowance, recover interrupted attempts, and persist timezone-aware schedules.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
 - Customize → Connectors offers a disabled-by-default Keenable Search preset for anonymous public web queries and page reads.
