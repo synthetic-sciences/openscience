@@ -21,13 +21,14 @@ export function TableViewDialog(props: {
       if (props.view.previewLimit !== TABLE_PREVIEW_LIMIT)
         return { error: "This client uses a different table preview limit." }
       if (!session || session === "new") return { error: "Open this attachment from its task." }
+      if (props.view.access !== "session" && !projectContains(props.sdk.directory, props.view.file)) {
+        return { error: "The source file is outside this project." }
+      }
       const result = await readFile(async () => {
         const response = await props.sdk.client.file.read({
           path: props.view.file,
-          sessionID: session,
-          ...(props.view.projectPreview && projectContains(props.sdk.directory, props.view.file)
-            ? { projectPreview: "true" as const }
-            : {}),
+          sessionID: props.view.access === "project" ? undefined : session,
+          ...(props.view.access === "projectPreview" ? { projectPreview: "true" as const } : {}),
         })
         return response.data ?? {}
       })

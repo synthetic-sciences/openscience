@@ -28,7 +28,7 @@ export function DataTableView(props: {
   format: TableFormat
   name: string
   initial?: TableView
-  source?: Pick<TableView, "file" | "project" | "revision" | "projectPreview">
+  source?: Pick<TableView, "file" | "project" | "revision" | "access">
   onAttach?: (snapshot: TableView) => void
 }): JSX.Element {
   const initial = props.initial

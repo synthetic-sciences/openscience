@@ -1092,7 +1092,7 @@ export function FileView(props: {
                                   file: requestPath(),
                                   project: production.scope,
                                   revision: view.revision,
-                                  projectPreview: projectPreview() || !fileSessionID(),
+                                  access: projectPreview() ? "projectPreview" : fileSessionID() ? "session" : "project",
                                 }
                               : undefined
                           }

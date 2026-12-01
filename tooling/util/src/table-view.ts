@@ -19,7 +19,7 @@ export const TableView = z.object({
   matchedRows: index,
   totalRows: index,
   previewLimit: z.number().int().positive(),
-  projectPreview: z.boolean(),
+  access: z.enum(["project", "session", "projectPreview"]),
 })
 export type TableView = z.infer<typeof TableView>
 
