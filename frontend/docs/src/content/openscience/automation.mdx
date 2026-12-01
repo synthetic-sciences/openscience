@@ -107,3 +107,47 @@ Collect `run.jsonl` and the files the task produced. Review what they contain be
 Use your existing scheduler to launch the same tested command. Decide how overlapping runs, timeouts, credentials, and result retention should work.
 
 See [Sessions](/openscience/sessions) for continuing a particular session and [SDK](/openscience/extensions) for programmatic integration.
+
+## Run a persistent research worker
+
+A self-hosted OpenScience server can run bounded tasks after the submitting client disconnects. Enable the worker on the host with `OPENSCIENCE_RESEARCH_WORKER=1`. Use the [authenticated server API](/openscience/api) and the same project selector on each client. The server needs persistent storage and must be running to execute work. The owner API uses the existing trusted server channel.
+
+The local **measurements** route reads one finite numeric value per nonempty line of each granted UTF-8 Result version. It returns count, mean, minimum and maximum and records zero provider cost. The **model** route sends only the instruction and explicitly selected text versions to one configured model, with an output limit and a deadline. It has no tool, shell or wider project-file access. The worker rejects recognized credential strings in an instruction or a version selected for model input. Grant up to six versions totaling 64 KiB. Choose the exact artifact ID, version ID and SHA-256 from the saved Result record.
+
+Send the following body to `POST /research/tasks`, replacing the three example grant fields with a saved version. Generate a fresh UUID per distinct submission. Retrying the identical request ID returns the original task.
+
+```json
+{
+  "requestID": "c47ae31a-b967-4c9c-b725-0c58cb1e30eb",
+  "instruction": "Summarize the selected measurements.",
+  "sources": [{"artifactID": "art_example", "versionID": "ver_example", "sha256": "6adc7a1fc328fced8d637e17fd8d413b364bb8fd17f5b642422c5a92148985eb"}],
+  "route": {"kind": "measurements"},
+  "runtimeSeconds": 30,
+  "allowanceMicrousd": 0
+}
+```
+
+Read `GET /research/tasks/{id}` from a second authorized client for status, output and receipts. Send `{"action":"cancel","attempt":1}` or `{"action":"resume","attempt":1}` to `POST /research/tasks/{id}/control`. Each attempt gets a separate receipt. Queued tasks survive restarts. If an executing worker disappears, its deadline expires and the task becomes interrupted. Review the prior attempt before explicitly resuming. The service keeps the allowance for an uncertain provider call.
+
+### Model routes and project allowances
+
+The host must opt in to each credential source and model with `OPENSCIENCE_RESEARCH_ROUTES`, a comma-separated list of `byok:provider/model` or `managed:provider/model` entries. A job references the matching `provider`, `model` and `credential` with `kind: "model"` and `outputTokens`. Configure credentials through the server's ordinary provider connection. The worker checks the connection again at dispatch. Connection changes require a new submission. The task record contains references and a private comparison digest.
+
+Use `PUT /research/budget` with `{"limitMicrousd":1000000}` to set a cumulative one-dollar project admission allowance. Concurrent tasks and schedule occurrences share it. `GET /research/budget` shows committed funds. Every model attempt needs a positive allowance covering its input and output quote. The ledger retains at least the reserved amount after a provider call, including calls with missing receipts. The receipt labels observed costs as estimated or provider-reported. Provider billing terms and any hard Wallet controls remain authoritative. The local admission limit does not set a spending limit on a personal provider account.
+
+### Schedule recurring work
+
+Use `PUT /research/schedules/{uuid}` with `revision: 0` and a `schedule` containing the reviewed `plan`, an IANA `timezone`, local `time` in 24-hour `HH:mm` format, ISO `weekdays` (Monday is 1), and `enabled: true`. Use the returned revision when editing. Set `enabled: false` to pause future occurrences.
+
+`GET /research/schedules` shows the latest occurrences, associated task IDs, and blocked budget admissions. Each local date/time runs at most once, including when a clock repeats an hour. A nonexistent local time is skipped. After downtime the worker admits only the latest eligible occurrence in the last 24 hours. Each successful occurrence compares its output with the preceding completed occurrence under the same schedule revision. The first observation has no change comparison.
+
+### Start a bounded task from a Slack thread
+
+A self-hosted research worker can accept a Slack **message shortcut** for one reviewed project plan. The signed request records the requesting user and the original thread. The bot posts the exact instruction, route, number of granted versions, time limit and spending allowance there. The requester has 15 minutes to approve or decline. Approving runs the configured plan once. The same thread receives the result and last attempt’s receipt summary. Choose a public-safe instruction. Results containing recognized credentials or private paths are withheld from Slack. Text from other Slack messages is excluded from the worker inputs.
+
+1. Create a Slack app with a message shortcut whose callback ID is `openscience_research`. Set the app’s interactivity request URL to the host’s HTTPS `/integrations/slack/research` endpoint. Give the bot permission to send messages, install it and invite it to the intended channel.
+2. Configure the host with `OPENSCIENCE_SLACK_SIGNING_SECRET` and `OPENSCIENCE_SLACK_BOT_TOKEN`. Keep them in the service secret configuration.
+3. Set `OPENSCIENCE_SLACK_RESEARCH_CONFIG` to a JSON object containing the Slack `app`, `team` and `channel` IDs, an allowlist of Slack user IDs in `users`, the OpenScience `project` ID and absolute `directory`, and the fully reviewed `plan` from the task example above. A configuration change invalidates pending approvals from the old configuration. Enable the research worker and its selected route.
+4. Use the message’s shortcut menu. Only the initiating allowed Slack user can approve it, in its original channel and thread.
+
+The authenticated host endpoint `GET /research/slack` reports task and delivery states. Slack rate limits defer delivery. If a network interruption leaves a message delivery uncertain, check the thread before explicitly retrying `POST /research/slack/{id}/retry`. A delivery retry does not rerun the research task. Configure the callback proxy to expose just the Slack path. [Slack’s request signing guide](https://docs.slack.dev/authentication/verifying-requests-from-slack/) and [message publishing reference](https://docs.slack.dev/reference/methods/chat.postMessage) describe the app setup.

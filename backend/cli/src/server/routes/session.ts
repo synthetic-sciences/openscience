@@ -9,6 +9,7 @@ import { MessageV2 } from "../../session/message-v2"
 import { SessionPrompt } from "../../session/prompt"
 import { SessionCompaction } from "../../session/compaction"
 import { SessionRevert } from "../../session/revert"
+import { GitHubPublicationRoutes } from "./github-publication"
 import { BrowserReferences } from "../../session/browser-references"
 import { SessionStatus } from "@/session/status"
 import { SessionSummary } from "@/session/summary"
@@ -32,6 +33,7 @@ const log = Log.create({ service: "server" })
 
 export const SessionRoutes = lazy(() =>
   new Hono()
+    .route("/:sessionID/github", GitHubPublicationRoutes())
     .route("/:sessionID/subagents", SubagentRoutes())
     .post(
       "/import/project",

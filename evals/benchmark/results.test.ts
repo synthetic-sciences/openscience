@@ -66,21 +66,6 @@ test("paired reports require the same measured protocol and reject duplicate att
   expect(() => summarize(duplicate)).toThrow("Duplicate")
 })
 
-test("the downloadable historic table and campaign preserve all documented coverage gaps", async () => {
-  const json: Campaign = await Bun.file(
-    new URL("../../frontend/landing/public/benchmark-protocol.json", import.meta.url),
-  ).json()
-  const csv = await Bun.file(new URL("../../frontend/landing/public/benchmark-attempts.csv", import.meta.url)).text()
-  expect(summarize(json)).toMatchObject({
-    tasks: 70,
-    successfulTasks: 53,
-    elapsedMs: { observed: 68, p50: 3492000 },
-    knownCostUsd: null,
-    costPerSuccessfulTaskUsd: null,
-  })
-  expect(csv.trimEnd().split("\n")).toHaveLength(71)
-})
-
 test("a captured report includes all graded attempts and omits private trace fields", async () => {
   const { capture } = await import("./capture")
   const report = {

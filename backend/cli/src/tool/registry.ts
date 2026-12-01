@@ -31,6 +31,8 @@ import { BiologyTools } from "./biology"
 import { ArtifactTool } from "./artifact"
 import { ScienceTools } from "./science"
 import { Drive } from "@/research/drive"
+import { GitHubFiles } from "@/research/github-files"
+import { GitHubSourceTool } from "./github-source"
 import { DriveSourceTool } from "./drive-source"
 import { LiteratureTool } from "./literature"
 import { NotebookTool, PythonTool } from "./notebook"
@@ -212,6 +214,7 @@ export namespace ToolRegistry {
       ...ScienceTools,
       LiteratureTool,
       DriveSourceTool,
+      GitHubSourceTool,
       PythonTool,
       RTool,
       GenerateImageTool,
@@ -282,12 +285,15 @@ export namespace ToolRegistry {
      * makes its query tools callable without switching agents. */
     unlocked: ReadonlySet<string> = new Set(),
   ) {
-    const [tools, extensions, searchable, imageRoute, hasDriveFiles] = await Promise.all([
+    const [tools, extensions, searchable, imageRoute, hasDriveFiles, hasGitHubFiles] = await Promise.all([
       all(),
       customIDs(),
       researchSearchConfigured(),
       ImageRoute.resolve().catch(() => undefined),
       Drive.list()
+        .then((files) => files.length > 0)
+        .catch(() => false),
+      GitHubFiles.list()
         .then((files) => files.length > 0)
         .catch(() => false),
     ])
@@ -305,6 +311,7 @@ export namespace ToolRegistry {
           // unavailable; a description the model cannot follow is noise.
           if (t.id === "research_search") return searchable
           if (t.id === "drive_source") return hasDriveFiles
+          if (t.id === "github_source") return hasGitHubFiles
           // Likewise without an image account: the environment already says
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.

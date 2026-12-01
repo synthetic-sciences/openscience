@@ -38,6 +38,7 @@ export const weights: Record<string, number> = {
   installation: 24,
   mcp: 11,
   experiments: 2,
+  research: 2,
   file: 10,
   process: 9,
   openscience: 9,

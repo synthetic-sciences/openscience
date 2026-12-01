@@ -1,6 +1,7 @@
 import path from "node:path"
 import { BillingImport } from "../../../backend/cli/src/session/billing-import"
 import { Config } from "../../../backend/cli/src/config/config"
+import { ResearchLedger } from "../../../backend/cli/src/research/ledger"
 import { RunEvents } from "../../../backend/cli/src/cli/run-events"
 import { aliases, headings, parseRoute, resolveLink, slug } from "../src/navigation"
 import config from "../src/content/openscience/docs.json"
@@ -26,7 +27,11 @@ for (const file of files) {
   for (const match of body.matchAll(/```json\n([\s\S]*?)\n```/g)) {
     const value: unknown = JSON.parse(match[1])
     const schema =
-      file === "automation.mdx" ? RunEvents.Event : file === "usage.mdx" ? BillingImport.Document : Config.Info
+      file === "automation.mdx"
+        ? RunEvents.Event.or(ResearchLedger.Plan)
+        : file === "usage.mdx"
+          ? BillingImport.Document
+          : Config.Info
     const result = schema.safeParse(value)
     if (!result.success) report(file, "Invalid JSON example: " + result.error.message)
     counts.examples++

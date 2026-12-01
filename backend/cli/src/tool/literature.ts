@@ -114,30 +114,81 @@ async function download(url: string, key: string, dir: string, ctx: Tool.Context
   return { kind: "pdf" as const, path: target, contentType: info.contentType, sha256: info.sha256 }
 }
 
-export const LiteratureTool = Tool.define("literature", {
-  description: DESCRIPTION,
-  parameters: z.object({
-    action: z.enum(["search", "read", "paper", "note"]),
-    paper_id: z.string().uuid().optional().describe("Project paper ID returned by search or read."),
-    note: z.string().trim().min(1).max(4000).optional().describe("Note to retain with this paper in this project."),
-    refresh: z.boolean().optional().describe("Read the source again to check its current edition."),
-    query: z
-      .string()
-      .trim()
-      .max(500)
-      .optional()
-      .describe("search: topic or question. read: phrase to locate; returns matching passages with page numbers."),
-    ref: z.string().trim().max(2000).optional().describe("read: DOI, arXiv id, URL, local PDF path, or exact title."),
-    limit: z.number().int().min(1).max(25).optional().describe("search: candidates to return (default 10)."),
-    since: z.number().int().min(1900).max(2100).optional().describe("search: earliest year."),
-    until: z.number().int().min(1900).max(2100).optional().describe("search: latest year."),
-    sources: z
-      .array(z.string())
-      .optional()
-      .describe("search: connector ids instead of openalex + arxiv (e.g. pubmed, europepmc, biorxiv)."),
-    pages: z.string().optional().describe('read: page range, e.g. "3-5".'),
-  }),
+const parameters = z.object({
+  action: z.enum(["search", "read", "paper", "note"]),
+  paper_id: z.string().uuid().optional().describe("Project paper ID returned by search or read."),
+  note: z.string().trim().min(1).max(4000).optional().describe("Note to retain with this paper in this project."),
+  refresh: z.boolean().optional().describe("Read the source again to check its current edition."),
+  query: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe("search: topic or question. read: phrase to locate; returns matching passages with page numbers."),
+  ref: z.string().trim().max(2000).optional().describe("read: DOI, arXiv id, URL, local PDF path, or exact title."),
+  limit: z.number().int().min(1).max(25).optional().describe("search: candidates to return (default 10)."),
+  since: z.number().int().min(1900).max(2100).optional().describe("search: earliest year."),
+  until: z.number().int().min(1900).max(2100).optional().describe("search: latest year."),
+  sources: z
+    .array(z.string())
+    .optional()
+    .describe("search: connector ids instead of openalex + arxiv (e.g. pubmed, europepmc, biorxiv)."),
+  pages: z.string().optional().describe('read: page range, e.g. "3-5".'),
+})
+
+const selected = parameters.extend({ action: z.enum(["search", "read", "paper", "note", "selected"]) })
+type Contract = typeof parameters | typeof selected
+async function projectContract() {
+  const active = await Papers.hasExports().catch(() => false)
+  return {
+    parameters: active ? selected : parameters,
+    description: active
+      ? DESCRIPTION +
+        "\nSelected project references: use action selected to list saved Zotero records, filter by title or paper_id, and cite their archived local abstracts. Full text requires a separate read."
+      : DESCRIPTION,
+  }
+}
+
+export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("literature", async () => ({
+  ...(await projectContract()),
   async execute(params, ctx) {
+    if (params.action === "selected") {
+      const records = await Papers.exports()
+      const list = records
+        .filter(
+          (item) =>
+            (!params.paper_id || item.paper === params.paper_id) &&
+            (!params.query || item.title.toLowerCase().includes(params.query.toLowerCase())),
+        )
+        .slice(0, params.limit ?? 10)
+      const sources = await Promise.all(
+        list.map(async (item) => {
+          const citation = item.citation && item.state === "saved" ? await Papers.citation(item.citation) : undefined
+          return {
+            title: item.title,
+            paper_id: item.paper,
+            doi: item.doi,
+            authors: item.authors,
+            source: item.path,
+            export_sha256: item.revision,
+            record_sha256: item.recordHash,
+            last_checked: item.checkedAt,
+            source_state: item.state,
+            ...(citation
+              ? {
+                  local_abstract_excerpt: citation.excerpt.slice(0, 1200),
+                  citation: "[Exported abstract](#paper-" + item.citation + ")",
+                }
+              : {}),
+          }
+        }),
+      )
+      return {
+        title: "Selected project references",
+        output: JSON.stringify(sources),
+        metadata: { resultCount: sources.length } as Record<string, unknown>,
+      }
+    }
     if (params.action === "paper" || params.action === "note") {
       if (!params.paper_id) throw new Error("Pass the project paper_id from a search or read.")
       if (params.action === "note" && !params.note) throw new Error("Pass the note to save.")
@@ -272,7 +323,11 @@ export const LiteratureTool = Tool.define("literature", {
       if (reference.kind === "file") {
         const extracted = await Literature.extract(reference.path, ctx.abort)
         if (!extracted) return { kind: "downloaded", pdf: reference.path }
-        const text = await writeCache(dir, resolved.key, { pages: extracted.pages, pdf: reference.path, kind: "local" })
+        const text = await writeCache(dir, resolved.key, {
+          pages: extracted.pages,
+          pdf: reference.path,
+          kind: "local",
+        })
         return { kind: "local", pages: extracted.pages, pdf: reference.path, text }
       }
       if (!resolved.pdf) return { kind: "closed" }
@@ -471,4 +526,4 @@ export const LiteratureTool = Tool.define("literature", {
       } as Record<string, unknown>,
     }
   },
-})
+}))

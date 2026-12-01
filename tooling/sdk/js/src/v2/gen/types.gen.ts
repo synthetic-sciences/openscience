@@ -2990,6 +2990,31 @@ export type WellKnownAuth = {
 
 export type Auth = OAuth | ApiAuth | WellKnownAuth
 
+export type ProjectGitHubFile = {
+  repository: string
+  ref: string
+  path: string
+  access: "public" | "installation"
+  selection: string
+  repositoryID: number
+  commit: string
+  blob: string
+  size: number
+  url: string
+  visibility: "public" | "private" | "internal"
+  checked: number
+  identity?: {
+    appID: string
+    installationID: string
+    bot: string
+  }
+}
+
+export type ProjectGitHubFileContent = {
+  source: ProjectGitHubFile
+  text: string
+}
+
 export type Model = {
   id: string
   providerID: string
@@ -3176,6 +3201,64 @@ export type McpResource = {
   client: string
 }
 
+export type GitHubPushReceipt = {
+  projectID: string
+  sessionID: string
+  directory: string
+  grantID: string
+  repository: string
+  repositoryID: number
+  branch: string
+  before: string | null
+  commit: string
+  author: string
+  bot: string
+  appID: string
+  installationID: string
+  id: string
+  published: number
+  url: string
+}
+
+export type GitHubPushHistory = {
+  receipts: Array<GitHubPushReceipt>
+  awaiting: Array<{
+    projectID: string
+    sessionID: string
+    directory: string
+    grantID: string
+    repository: string
+    repositoryID: number
+    branch: string
+    before: string | null
+    commit: string
+    author: string
+    bot: string
+    appID: string
+    installationID: string
+    id: string
+    accepted: number
+  }>
+}
+
+export type GitHubPushReview = {
+  projectID: string
+  sessionID: string
+  directory: string
+  grantID: string
+  repository: string
+  repositoryID: number
+  branch: string
+  before: string | null
+  commit: string
+  author: string
+  bot: string
+  appID: string
+  installationID: string
+  id: string
+  expires: number
+}
+
 export type ForeignProjectImportResult = {
   results: Array<{
     source: "claude" | "codex"
@@ -3287,6 +3370,87 @@ export type SubtaskPartInput = {
   }
   command?: string
   attachments?: Array<SubtaskAttachment>
+}
+
+export type ResearchSlackStatus = {
+  id: string
+  state: string
+  task: string | null
+  delivery: string
+  notice: string
+  created: number
+  detail: string | null
+}
+
+export type ResearchSourceGrant = {
+  artifactID: string
+  versionID: string
+  sha256: string
+}
+
+export type ResearchRoute =
+  | {
+      kind: "measurements"
+    }
+  | {
+      kind: "model"
+      provider: string
+      model: string
+      credential: "managed" | "byok"
+      outputTokens: number
+    }
+
+export type ResearchTaskPlan = {
+  requestID: string
+  instruction: string
+  sources: Array<ResearchSourceGrant>
+  route: ResearchRoute
+  runtimeSeconds: number
+  allowanceMicrousd: number
+}
+
+export type ResearchScheduleInput = {
+  plan: ResearchTaskPlan
+  time: string
+  timezone: string
+  weekdays: Array<number>
+  enabled: boolean
+}
+
+export type ResearchSchedule = {
+  id: string
+  revision: number
+  config: ResearchScheduleInput
+  occurrences: Array<{
+    localTime: string
+    taskID: string | null
+    reason: string | null
+    changed: boolean | null
+  }>
+}
+
+export type ResearchAttemptReceipt = {
+  attempt: number
+  status: "succeeded" | "failed" | "cancelled" | "interrupted"
+  funding: "local" | "managed" | "byok"
+  evidence: "measured-zero" | "provider-reported" | "estimated" | "unknown"
+  observedMicrousd: number | null
+  heldMicrousd: number
+  inputTokens: number | null
+  outputTokens: number | null
+  callID?: string
+}
+
+export type ResearchTask = {
+  id: string
+  plan: ResearchTaskPlan
+  state: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted"
+  attempt: number
+  createdAt: number
+  updatedAt: number
+  result: string | null
+  reason: string | null
+  receipts: Array<ResearchAttemptReceipt>
 }
 
 export type RuntimePromptAccepted = {
@@ -11267,6 +11431,349 @@ export type ProjectListResponses = {
 
 export type ProjectListResponse = ProjectListResponses[keyof ProjectListResponses]
 
+export type ProjectZoteroListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero"
+}
+
+export type ProjectZoteroListErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroListError = ProjectZoteroListErrors[keyof ProjectZoteroListErrors]
+
+export type ProjectZoteroListResponses = {
+  /**
+   * Project reference export
+   */
+  200: Array<{
+    key: string
+    title: string
+    doi?: string
+    authors: Array<string>
+    year?: number
+    selection: string
+    path: string
+    revision: string
+    recordHash: string
+    checkedAt: number
+    paper: string
+    citation?: string
+    state: "saved" | "unavailable"
+  }>
+}
+
+export type ProjectZoteroListResponse = ProjectZoteroListResponses[keyof ProjectZoteroListResponses]
+
+export type ProjectZoteroSelectData = {
+  body?: {
+    path: string
+    key: string
+    revision: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero"
+}
+
+export type ProjectZoteroSelectErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroSelectError = ProjectZoteroSelectErrors[keyof ProjectZoteroSelectErrors]
+
+export type ProjectZoteroSelectResponses = {
+  /**
+   * Project reference export
+   */
+  200: {
+    key: string
+    title: string
+    doi?: string
+    authors: Array<string>
+    year?: number
+    selection: string
+    path: string
+    revision: string
+    recordHash: string
+    checkedAt: number
+    paper: string
+    citation?: string
+    state: "saved" | "unavailable"
+  }
+}
+
+export type ProjectZoteroSelectResponse = ProjectZoteroSelectResponses[keyof ProjectZoteroSelectResponses]
+
+export type ProjectZoteroPreviewData = {
+  body?: {
+    path: string
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero/preview"
+}
+
+export type ProjectZoteroPreviewErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroPreviewError = ProjectZoteroPreviewErrors[keyof ProjectZoteroPreviewErrors]
+
+export type ProjectZoteroPreviewResponses = {
+  /**
+   * Project reference export
+   */
+  200: {
+    path: string
+    revision: string
+    skipped: number
+    items: Array<{
+      key: string
+      title: string
+      doi?: string
+      authors: Array<string>
+      year?: number
+    }>
+  }
+}
+
+export type ProjectZoteroPreviewResponse = ProjectZoteroPreviewResponses[keyof ProjectZoteroPreviewResponses]
+
+export type ProjectZoteroRefreshData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero/{selection}/refresh"
+}
+
+export type ProjectZoteroRefreshErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroRefreshError = ProjectZoteroRefreshErrors[keyof ProjectZoteroRefreshErrors]
+
+export type ProjectZoteroRefreshResponses = {
+  /**
+   * Project reference export
+   */
+  200: {
+    key: string
+    title: string
+    doi?: string
+    authors: Array<string>
+    year?: number
+    selection: string
+    path: string
+    revision: string
+    recordHash: string
+    checkedAt: number
+    paper: string
+    citation?: string
+    state: "saved" | "unavailable"
+  }
+}
+
+export type ProjectZoteroRefreshResponse = ProjectZoteroRefreshResponses[keyof ProjectZoteroRefreshResponses]
+
+export type ProjectZoteroRemoveData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/zotero/{selection}"
+}
+
+export type ProjectZoteroRemoveErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type ProjectZoteroRemoveError = ProjectZoteroRemoveErrors[keyof ProjectZoteroRemoveErrors]
+
+export type ProjectZoteroRemoveResponses = {
+  /**
+   * Project reference export
+   */
+  200: boolean
+}
+
+export type ProjectZoteroRemoveResponse = ProjectZoteroRemoveResponses[keyof ProjectZoteroRemoveResponses]
+
+export type ProjectGithubFilesListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files"
+}
+
+export type ProjectGithubFilesListResponses = {
+  /**
+   * List selected GitHub project files
+   */
+  200: Array<ProjectGitHubFile>
+}
+
+export type ProjectGithubFilesListResponse = ProjectGithubFilesListResponses[keyof ProjectGithubFilesListResponses]
+
+export type ProjectGithubFilesAddData = {
+  body?: {
+    repository: string
+    ref: string
+    path: string
+    access: "public" | "installation"
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files"
+}
+
+export type ProjectGithubFilesAddResponses = {
+  /**
+   * Select one GitHub source file and its access mode
+   */
+  200: ProjectGitHubFile
+}
+
+export type ProjectGithubFilesAddResponse = ProjectGithubFilesAddResponses[keyof ProjectGithubFilesAddResponses]
+
+export type ProjectGithubFilesRefreshData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files/{selection}/refresh"
+}
+
+export type ProjectGithubFilesRefreshResponses = {
+  /**
+   * Refresh a selected GitHub file and Git blob revision
+   */
+  200: ProjectGitHubFile
+}
+
+export type ProjectGithubFilesRefreshResponse =
+  ProjectGithubFilesRefreshResponses[keyof ProjectGithubFilesRefreshResponses]
+
+export type ProjectGithubFilesRemoveData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/project/current/github-files/{selection}"
+}
+
+export type ProjectGithubFilesRemoveResponses = {
+  /**
+   * Revoke this project's GitHub source selection
+   */
+  200: boolean
+}
+
+export type ProjectGithubFilesRemoveResponse =
+  ProjectGithubFilesRemoveResponses[keyof ProjectGithubFilesRemoveResponses]
+
+export type ProjectGithubFilesContentData = {
+  body?: never
+  path: {
+    selection: string
+  }
+  query: {
+    directory?: string
+    commit: string
+  }
+  url: "/project/current/github-files/{selection}/content"
+}
+
+export type ProjectGithubFilesContentResponses = {
+  /**
+   * Read a verified GitHub file at a saved project revision
+   */
+  200: ProjectGitHubFileContent
+}
+
+export type ProjectGithubFilesContentResponse =
+  ProjectGithubFilesContentResponses[keyof ProjectGithubFilesContentResponses]
+
 export type ProjectDriveListData = {
   body?: never
   path?: never
@@ -12450,6 +12957,90 @@ export type ExperimentalResourceListResponses = {
 
 export type ExperimentalResourceListResponse =
   ExperimentalResourceListResponses[keyof ExperimentalResourceListResponses]
+
+export type SessionGithubHistoryData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github"
+}
+
+export type SessionGithubHistoryErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubHistoryResponses = {
+  /**
+   * List verified task commits and accepted pushes awaiting verification
+   */
+  200: GitHubPushHistory
+}
+
+export type SessionGithubHistoryResponse = SessionGithubHistoryResponses[keyof SessionGithubHistoryResponses]
+
+export type SessionGithubReviewData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github/review"
+}
+
+export type SessionGithubReviewErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubReviewResponses = {
+  /**
+   * Review the checked-out revision and destination as the configured GitHub App
+   */
+  200: GitHubPushReview
+}
+
+export type SessionGithubReviewResponse = SessionGithubReviewResponses[keyof SessionGithubReviewResponses]
+
+export type SessionGithubPublishData = {
+  body?: {
+    id: string
+    commit: string
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/session/{sessionID}/github/publish"
+}
+
+export type SessionGithubPublishErrors = {
+  /**
+   * Conflict with the current state; refresh and retry
+   */
+  409: unknown
+}
+
+export type SessionGithubPublishResponses = {
+  /**
+   * Publish the explicitly approved revision and verify the destination
+   */
+  200: GitHubPushReceipt
+}
+
+export type SessionGithubPublishResponse = SessionGithubPublishResponses[keyof SessionGithubPublishResponses]
 
 export type SessionSubagentBudgetData = {
   body?: never
@@ -14925,6 +15516,318 @@ export type PermissionRespondResponses = {
 }
 
 export type PermissionRespondResponse = PermissionRespondResponses[keyof PermissionRespondResponses]
+
+export type ResearchSlackData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/slack"
+}
+
+export type ResearchSlackErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSlackResponses = {
+  /**
+   * Inspect project Slack research requests
+   */
+  200: Array<ResearchSlackStatus>
+}
+
+export type ResearchSlackResponse = ResearchSlackResponses[keyof ResearchSlackResponses]
+
+export type ResearchRetrySlackData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/slack/{id}/retry"
+}
+
+export type ResearchRetrySlackErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchRetrySlackResponses = {
+  /**
+   * Retry a rejected or uncertain Slack thread delivery
+   */
+  200: boolean
+}
+
+export type ResearchRetrySlackResponse = ResearchRetrySlackResponses[keyof ResearchRetrySlackResponses]
+
+export type ResearchBudgetData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/budget"
+}
+
+export type ResearchBudgetErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchBudgetResponses = {
+  /**
+   * Read the research project allowance
+   */
+  200: {
+    limitMicrousd: number
+    committedMicrousd: number
+  }
+}
+
+export type ResearchBudgetResponse = ResearchBudgetResponses[keyof ResearchBudgetResponses]
+
+export type ResearchSetBudgetData = {
+  body?: {
+    limitMicrousd: number
+  }
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/budget"
+}
+
+export type ResearchSetBudgetErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSetBudgetResponses = {
+  /**
+   * Set the research project allowance
+   */
+  200: {
+    limitMicrousd: number
+    committedMicrousd: number
+  }
+}
+
+export type ResearchSetBudgetResponse = ResearchSetBudgetResponses[keyof ResearchSetBudgetResponses]
+
+export type ResearchSchedulesData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/schedules"
+}
+
+export type ResearchSchedulesErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSchedulesResponses = {
+  /**
+   * List schedules and their recent occurrences
+   */
+  200: Array<ResearchSchedule>
+}
+
+export type ResearchSchedulesResponse = ResearchSchedulesResponses[keyof ResearchSchedulesResponses]
+
+export type ResearchScheduleData = {
+  body?: {
+    revision: number
+    schedule: ResearchScheduleInput
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/schedules/{id}"
+}
+
+export type ResearchScheduleErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchScheduleResponses = {
+  /**
+   * Save or pause a timezone-aware schedule
+   */
+  200: ResearchSchedule
+}
+
+export type ResearchScheduleResponse = ResearchScheduleResponses[keyof ResearchScheduleResponses]
+
+export type ResearchListData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks"
+}
+
+export type ResearchListErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchListResponses = {
+  /**
+   * List the most recent research tasks
+   */
+  200: Array<ResearchTask>
+}
+
+export type ResearchListResponse = ResearchListResponses[keyof ResearchListResponses]
+
+export type ResearchSubmitData = {
+  body?: ResearchTaskPlan
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks"
+}
+
+export type ResearchSubmitErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchSubmitResponses = {
+  /**
+   * Queue a research task with explicitly reviewed immutable inputs
+   */
+  200: ResearchTask
+}
+
+export type ResearchSubmitResponse = ResearchSubmitResponses[keyof ResearchSubmitResponses]
+
+export type ResearchGetData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks/{id}"
+}
+
+export type ResearchGetErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchGetResponses = {
+  /**
+   * Reattach to a research task and its attempt receipts
+   */
+  200: ResearchTask
+}
+
+export type ResearchGetResponse = ResearchGetResponses[keyof ResearchGetResponses]
+
+export type ResearchControlData = {
+  body?: {
+    action: "cancel" | "resume"
+    attempt: number
+  }
+  path: {
+    id: string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/research/tasks/{id}/control"
+}
+
+export type ResearchControlErrors = {
+  /**
+   * Reviewed grant, route, budget or attempt changed
+   */
+  409: unknown
+  /**
+   * Hosted research is disabled
+   */
+  503: unknown
+}
+
+export type ResearchControlResponses = {
+  /**
+   * Cancel or resume a specific task attempt
+   */
+  200: ResearchTask
+}
+
+export type ResearchControlResponse = ResearchControlResponses[keyof ResearchControlResponses]
 
 export type RuntimePromptData = {
   body?: {

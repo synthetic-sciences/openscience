@@ -1,11 +1,20 @@
 import { createResource, For, Show } from "solid-js"
 import { Dialog } from "@synsci/ui/dialog"
+import type { ProjectCitationResponse } from "@synsci/sdk/v2"
+import type { ProjectRequest } from "@/utils/openscience-fetch"
 import type { useSDK } from "@/context/sdk"
 
-export function DialogPaperCitation(props: { id: string; sdk: ReturnType<typeof useSDK> }) {
+export function DialogPaperCitation(
+  props: { id: string } & ({ sdk: ReturnType<typeof useSDK> } | { request: ProjectRequest }),
+) {
   const [result] = createResource(
     () => props.id,
     async (id) => {
+      if ("request" in props) {
+        const result = await props.request("/project/current/papers/citations/" + encodeURIComponent(id))
+        if (!result.ok) throw new Error("The citation is unavailable in this project.")
+        return (await result.json()) as ProjectCitationResponse
+      }
       const response = await props.sdk.client.project.citation({ citationID: id })
       if (!response.data) throw new Error("The citation is unavailable in this project.")
       return response.data
@@ -43,9 +52,11 @@ export function DialogPaperCitation(props: { id: string; sdk: ReturnType<typeof 
                   <details>
                     <summary>Source and edition</summary>
                     <p>
-                      <a class="underline" href={c().reference} target="_blank" rel="noopener noreferrer">
-                        Open source record
-                      </a>
+                      <Show when={/^https?:\/\//i.test(c().reference)} fallback={<span>{c().reference}</span>}>
+                        <a class="underline" href={c().reference} target="_blank" rel="noopener noreferrer">
+                          Open source record
+                        </a>
+                      </Show>
                     </p>
                     <p>{c().paper.identifiers.join(" · ")}</p>
                     <p>

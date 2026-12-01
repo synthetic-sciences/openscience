@@ -26,6 +26,7 @@ export namespace ToolVisibility {
     "research_search",
     "literature",
     "drive_source",
+    "github_source",
     "recall",
     "notebook_runs",
     "todowrite",

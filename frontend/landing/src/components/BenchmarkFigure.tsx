@@ -1,5 +1,5 @@
 import type { Benchmark } from "@/data/benchmarks"
-import { BIO_TASKS, NUMBERS, OSB, TB4_BEST, TBS_DOMAINS, type Harness } from "@/data/benchmark"
+import { BIO_MEANS, OSB, TB4_BEST, TBS_DOMAINS, type Harness } from "@/data/benchmark"
 
 /* Four figures in one chart language, after the terminal-bench-science.ai
    view: a light grid, quiet ticks, ochre for other agents, and turquoise for
@@ -109,9 +109,11 @@ function Comparison({
   rows,
   max,
   label,
+  unit = "%",
 }: {
   rows: readonly { name: string; value: number; harness: Harness }[]
   max: number
+  unit?: string
   label: string
 }) {
   const x0 = 76
@@ -143,43 +145,12 @@ function Comparison({
               opacity={mine ? 1 : 0.55}
             />
             <text x={sx(row.value) + 5} y={y + bar / 2 + 3.5} fontSize="10" fill={fill}>
-              {row.value}%
+              {row.value}
+              {unit}
             </text>
           </g>
         )
       })}
-    </>
-  )
-}
-
-/* BiomniBench-DA: one dot per task, highest first; OpenScience's mean is
-   the solid line and AIPOCH's the dashed one. */
-function Dots() {
-  const scores = [...BIO_TASKS].sort((a, b) => b - a)
-  const n = scores.length
-  const sx = (i: number) => L + 6 + (i / (n - 1)) * (R - L - 12)
-  const sy = (v: number) => B - (v / 100) * (B - T)
-  const ours = NUMBERS.bio_mean
-  const theirs = NUMBERS.bio_other
-  return (
-    <>
-      <Frame
-        xs={[0, 24, 49].map((i) => [sx(i), `${i + 1}`])}
-        ys={[25, 50, 75, 100].map((v) => [sy(v), String(v)])}
-        xLabel="50 tasks, by score"
-        yLabel="score"
-      />
-      <line x1={L} x2={R} y1={sy(theirs)} y2={sy(theirs)} stroke={other} strokeDasharray="3 3" opacity="0.9" />
-      <line x1={L} x2={R} y1={sy(ours)} y2={sy(ours)} stroke={accent} strokeWidth="1.25" />
-      {scores.map((v, i) => (
-        <circle key={i} cx={sx(i)} cy={sy(v)} r="1.8" fill={accent} opacity={0.9} />
-      ))}
-      <text x={L + 6} y={sy(theirs) + 13} fontSize="10.5" fill={ink}>
-        OpenScience {ours}
-      </text>
-      <text x={L + 6} y={sy(theirs) + 26} {...tick}>
-        AIPOCH {theirs}
-      </text>
     </>
   )
 }
@@ -202,7 +173,9 @@ export function BenchmarkFigure({ benchmark, index }: { benchmark: Benchmark; in
               label="solved, pass@3"
             />
           ) : null}
-          {benchmark.chart === "distribution" ? <Dots /> : null}
+          {benchmark.chart === "means" ? (
+            <Comparison rows={BIO_MEANS} max={100} unit="" label="mean rubric score" />
+          ) : null}
         </svg>
       </div>
       <span>

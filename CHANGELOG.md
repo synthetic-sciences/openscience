@@ -8,10 +8,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- The benchmark page compares measured single-answer and second-read results on a pinned five-task packet, including timeouts, token coverage and settled charges.
-
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
+- Import individual Zotero CSL JSON records from a project file, refresh their revisions, and reopen the abstract attached to a citation.
+- Connect a selected GitHub code file to a project and cite a verified file revision with current upstream read access.
 - Reopen a literature citation at its archived passage, track editions across research tasks, and save notes to the project paper.
 
 - File search in an independently opened non-Git project honors its own ignore rules even below an unrelated checkout.
@@ -23,9 +23,11 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.
 - Scripts that use the `wandb` shim in a study can now read `wandb.run` (its `id`, `name`, and other attributes) after `wandb.init()`, and see it update on re-init. It used to stay `None` and raise `AttributeError`, so wandb-style scripts that name or tag their run crashed at startup.
 - Preview a selected Result version and share a revocable snapshot of the answer, sources, methods and chosen figures.
+- The benchmark page shows aggregate results and scoring methodology. Evaluation reports can be generated locally.
 - Invite named reviewers to view selected session excerpts or leave attributed comments on a specific review revision. Invitations expire and can be revoked individually.
-- Download individual Terminal-Bench Science outcomes, available timings and protocol metadata from the benchmark page. Evaluation reports now expose cost provenance and missing cost or token coverage.
 - Curate explicitly permitted tasks for evaluation in a private review queue with original outcomes, deduplication, versioned exports and withdrawal checks.
+- Start bounded research tasks from a signed Slack message shortcut, approve or decline them in the original thread, and receive the outcome with receipt evidence.
+- Self-hosted research workers can run bounded tasks against reviewed Result versions, share a project allowance, recover interrupted attempts, and persist timezone-aware schedules.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
 - Customize → Connectors offers a disabled-by-default Keenable Search preset for anonymous public web queries and page reads.
@@ -192,6 +194,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Windows desktop releases now sign the installer, app, bundled CLI, and native libraries with Inkvell Inc., and verify trusted, timestamped signatures before publication.
 
+- Review and publish an exact task revision through a repository-scoped GitHub App installation. The task records the verified destination commit and publishing identity.
 - Keep legacy home configuration below canonical user and project settings, preserve inline overrides, and push the selected repository branch to its own tracked destination.
 - Scientific helpers correct GC content within the requested codon window and target band, report unusable CFSE channels clearly, and match BRENDA transformation keywords consistently across letter case. GPU inventory gives unnamed devices a readable fallback label.
 
@@ -235,7 +238,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
   ¹³C spectra (Bruker, NMRPipe or two-column text) with nmrglue, plots them with a
   peak table, compares shifts against BMRB, HMDB, SDBS and nmrshiftdb2, and writes
   a ranked candidate report with its evidence and caveats. Contributed by Robin Wu.
-- **openscience.sh/benchmark.** The launch report: Terminal-Bench Science, Terminal-Bench 4.0 (science) and BiomniBench-DA against every public entry, with the figures, traces and method. OpenScience Bench, our end-to-end research benchmark, is reported pass@3 for every entry. The front page's benchmark figures show all four.
+- **openscience.sh/benchmark.** The launch report: Terminal-Bench Science, Terminal-Bench 4.0 (science) and BiomniBench-DA against every public entry, with the figures and method. OpenScience Bench, our end-to-end research benchmark, is reported pass@3 for every entry. The front page's benchmark figures show all four.
 - **The context panel counts the tool definitions and matches the provider's cache.** The
   "in progress" estimate summed only the message log, so it read well under the request the
   provider actually cached and then jumped when the turn settled and the tool-definition
@@ -1343,6 +1346,8 @@ public 50 the old detector named an example's `samples.csv` and the input
 
 - Add an opt-in Parallel Search MCP preset, saved disabled with authentication off, without replacing existing connections.
 - Projects can opt into relevant, source-linked excerpts from completed conversations when a new task starts.
+
+- One-step agents can finish on Ace Claude routes. Short output limits also work on classic Claude models that support disabling thinking.
 
 ## v2.0.115 – v2.0.119 — 2026-09-17
 

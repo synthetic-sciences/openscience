@@ -249,6 +249,11 @@ import type {
   ProjectFilesystemRevokeResponses,
   ProjectFilesystemWorkingRootErrors,
   ProjectFilesystemWorkingRootResponses,
+  ProjectGithubFilesAddResponses,
+  ProjectGithubFilesContentResponses,
+  ProjectGithubFilesListResponses,
+  ProjectGithubFilesRefreshResponses,
+  ProjectGithubFilesRemoveResponses,
   ProjectListResponses,
   ProjectTrustGetErrors,
   ProjectTrustGetResponses,
@@ -257,6 +262,16 @@ import type {
   ProjectUpdateErrors,
   ProjectUpdateResponses,
   ProjectWorkingRootsResponses,
+  ProjectZoteroListErrors,
+  ProjectZoteroListResponses,
+  ProjectZoteroPreviewErrors,
+  ProjectZoteroPreviewResponses,
+  ProjectZoteroRefreshErrors,
+  ProjectZoteroRefreshResponses,
+  ProjectZoteroRemoveErrors,
+  ProjectZoteroRemoveResponses,
+  ProjectZoteroSelectErrors,
+  ProjectZoteroSelectResponses,
   ProvenanceExecutionsResponses,
   ProvenanceExportResponses,
   ProvenanceListResponses,
@@ -289,7 +304,29 @@ import type {
   QuestionRejectResponses,
   QuestionReplyErrors,
   QuestionReplyResponses,
+  ResearchBudgetErrors,
+  ResearchBudgetResponses,
+  ResearchControlErrors,
+  ResearchControlResponses,
   ResearchEffort,
+  ResearchGetErrors,
+  ResearchGetResponses,
+  ResearchListErrors,
+  ResearchListResponses,
+  ResearchRetrySlackErrors,
+  ResearchRetrySlackResponses,
+  ResearchScheduleErrors,
+  ResearchScheduleInput,
+  ResearchScheduleResponses,
+  ResearchSchedulesErrors,
+  ResearchSchedulesResponses,
+  ResearchSetBudgetErrors,
+  ResearchSetBudgetResponses,
+  ResearchSlackErrors,
+  ResearchSlackResponses,
+  ResearchSubmitErrors,
+  ResearchSubmitResponses,
+  ResearchTaskPlan,
   RuntimeCancelErrors,
   RuntimeCancelResponses,
   RuntimeCapabilitiesResponses,
@@ -334,6 +371,12 @@ import type {
   SessionForkResponses,
   SessionGetErrors,
   SessionGetResponses,
+  SessionGithubHistoryErrors,
+  SessionGithubHistoryResponses,
+  SessionGithubPublishErrors,
+  SessionGithubPublishResponses,
+  SessionGithubReviewErrors,
+  SessionGithubReviewResponses,
   SessionImportErrors,
   SessionImportFolderErrors,
   SessionImportFolderResponses,
@@ -2923,6 +2966,309 @@ export class Auth extends HeyApiClient {
   }
 }
 
+export class Zotero extends HeyApiClient {
+  /**
+   * List selected Zotero records in this worktree
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ProjectZoteroListResponses, ProjectZoteroListErrors, ThrowOnError>({
+      url: "/project/current/zotero",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Save one record from the reviewed export revision
+   */
+  public select<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      path: string
+      key: string
+      revision: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "path" },
+            { in: "body", key: "key" },
+            { in: "body", key: "revision" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectZoteroSelectResponses, ProjectZoteroSelectErrors, ThrowOnError>(
+      {
+        url: "/project/current/zotero",
+        ...options,
+        ...params,
+        headers: {
+          "Content-Type": "application/json",
+          ...options?.headers,
+          ...params.headers,
+        },
+      },
+    )
+  }
+
+  /**
+   * Preview bibliographic metadata in one project CSL JSON export
+   */
+  public preview<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      path: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "path" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProjectZoteroPreviewResponses,
+      ProjectZoteroPreviewErrors,
+      ThrowOnError
+    >({
+      url: "/project/current/zotero/preview",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Reread a selected record from the same project export
+   */
+  public refresh<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProjectZoteroRefreshResponses,
+      ProjectZoteroRefreshErrors,
+      ThrowOnError
+    >({
+      url: "/project/current/zotero/{selection}/refresh",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Disconnect an imported record while retaining cited editions
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      ProjectZoteroRemoveResponses,
+      ProjectZoteroRemoveErrors,
+      ThrowOnError
+    >({
+      url: "/project/current/zotero/{selection}",
+      ...options,
+      ...params,
+    })
+  }
+}
+
+export class GithubFiles extends HeyApiClient {
+  /**
+   * List selected GitHub project files
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ProjectGithubFilesListResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Select one GitHub source file and its access mode
+   */
+  public add<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      repository: string
+      ref: string
+      path: string
+      access: "public" | "installation"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "repository" },
+            { in: "body", key: "ref" },
+            { in: "body", key: "path" },
+            { in: "body", key: "access" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectGithubFilesAddResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Refresh a selected GitHub file and Git blob revision
+   */
+  public refresh<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProjectGithubFilesRefreshResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files/{selection}/refresh",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Revoke this project's GitHub source selection
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<ProjectGithubFilesRemoveResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files/{selection}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read a verified GitHub file at a saved project revision
+   */
+  public content<ThrowOnError extends boolean = false>(
+    parameters: {
+      selection: string
+      directory?: string
+      commit: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "selection" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "commit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProjectGithubFilesContentResponses, unknown, ThrowOnError>({
+      url: "/project/current/github-files/{selection}/content",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Drive extends HeyApiClient {
   /**
    * List files selected for this project
@@ -3524,6 +3870,16 @@ export class Project2 extends HeyApiClient {
     })
   }
 
+  private _zotero?: Zotero
+  get zotero(): Zotero {
+    return (this._zotero ??= new Zotero({ client: this.client }))
+  }
+
+  private _githubFiles?: GithubFiles
+  get githubFiles(): GithubFiles {
+    return (this._githubFiles ??= new GithubFiles({ client: this.client }))
+  }
+
   private _drive?: Drive
   get drive(): Drive {
     return (this._drive ??= new Drive({ client: this.client }))
@@ -4016,6 +4372,111 @@ export class Experimental extends HeyApiClient {
   private _resource?: Resource
   get resource(): Resource {
     return (this._resource ??= new Resource({ client: this.client }))
+  }
+}
+
+export class Github extends HeyApiClient {
+  /**
+   * List verified task commits and accepted pushes awaiting verification
+   */
+  public history<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionGithubHistoryResponses,
+      SessionGithubHistoryErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/github",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Review the checked-out revision and destination as the configured GitHub App
+   */
+  public review<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionGithubReviewResponses, SessionGithubReviewErrors, ThrowOnError>(
+      {
+        url: "/session/{sessionID}/github/review",
+        ...options,
+        ...params,
+      },
+    )
+  }
+
+  /**
+   * Publish the explicitly approved revision and verify the destination
+   */
+  public publish<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      id: string
+      commit: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "id" },
+            { in: "body", key: "commit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionGithubPublishResponses,
+      SessionGithubPublishErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/github/publish",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
   }
 }
 
@@ -5596,6 +6057,11 @@ export class Session extends HeyApiClient {
     })
   }
 
+  private _github?: Github
+  get github(): Github {
+    return (this._github ??= new Github({ client: this.client }))
+  }
+
   private _filesystem?: Filesystem2
   get filesystem(): Filesystem2 {
     return (this._filesystem ??= new Filesystem2({ client: this.client }))
@@ -5834,6 +6300,272 @@ export class Permission extends HeyApiClient {
   private _standing?: Standing
   get standing(): Standing {
     return (this._standing ??= new Standing({ client: this.client }))
+  }
+}
+
+export class Research extends HeyApiClient {
+  /**
+   * Inspect project Slack research requests
+   */
+  public slack<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchSlackResponses, ResearchSlackErrors, ThrowOnError>({
+      url: "/research/slack",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Retry a rejected or uncertain Slack thread delivery
+   */
+  public retrySlack<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ResearchRetrySlackResponses, ResearchRetrySlackErrors, ThrowOnError>({
+      url: "/research/slack/{id}/retry",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read the research project allowance
+   */
+  public budget<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchBudgetResponses, ResearchBudgetErrors, ThrowOnError>({
+      url: "/research/budget",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Set the research project allowance
+   */
+  public setBudget<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      limitMicrousd: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "limitMicrousd" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<ResearchSetBudgetResponses, ResearchSetBudgetErrors, ThrowOnError>({
+      url: "/research/budget",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List schedules and their recent occurrences
+   */
+  public schedules<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchSchedulesResponses, ResearchSchedulesErrors, ThrowOnError>({
+      url: "/research/schedules",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Save or pause a timezone-aware schedule
+   */
+  public schedule<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      revision: number
+      schedule: ResearchScheduleInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "revision" },
+            { in: "body", key: "schedule" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<ResearchScheduleResponses, ResearchScheduleErrors, ThrowOnError>({
+      url: "/research/schedules/{id}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * List the most recent research tasks
+   */
+  public list<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ResearchListResponses, ResearchListErrors, ThrowOnError>({
+      url: "/research/tasks",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Queue a research task with explicitly reviewed immutable inputs
+   */
+  public submit<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      researchTaskPlan?: ResearchTaskPlan
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { key: "researchTaskPlan", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ResearchSubmitResponses, ResearchSubmitErrors, ThrowOnError>({
+      url: "/research/tasks",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Reattach to a research task and its attempt receipts
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ResearchGetResponses, ResearchGetErrors, ThrowOnError>({
+      url: "/research/tasks/{id}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Cancel or resume a specific task attempt
+   */
+  public control<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      directory?: string
+      action: "cancel" | "resume"
+      attempt: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "id" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "action" },
+            { in: "body", key: "attempt" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ResearchControlResponses, ResearchControlErrors, ThrowOnError>({
+      url: "/research/tasks/{id}/control",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
   }
 }
 
@@ -10644,6 +11376,11 @@ export class OpenScienceClient extends HeyApiClient {
   private _permission?: Permission
   get permission(): Permission {
     return (this._permission ??= new Permission({ client: this.client }))
+  }
+
+  private _research?: Research
+  get research(): Research {
+    return (this._research ??= new Research({ client: this.client }))
   }
 
   private _runtime?: Runtime
