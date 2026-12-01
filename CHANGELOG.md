@@ -8,6 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Create a project from an empty Workspaces panel and continue configuring its folders in the same settings view.
 - Open the model picker or model connections from an unconfigured conversation. Compact mobile connection rows and distinguish unavailable account information from a signed-out account.
 - Preserve unsaved personal skill edits and new skill drafts when navigating or reopening Customize.
 - Refresh the bundled Folklore skill for MCP 2.0.0, eleven public tools, optional API-key access and version-2 public response contracts.

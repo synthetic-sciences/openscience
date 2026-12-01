@@ -4,6 +4,7 @@ import { useParams } from "@solidjs/router"
 import { Button } from "@synsci/ui/button"
 import { Icon } from "@synsci/ui/icon"
 import { useDialog } from "@synsci/ui/context/dialog"
+import { useCreateProjectDialog } from "../create-project-dialog"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
 import { usePlatform } from "@/context/platform"
@@ -258,6 +259,7 @@ const Workspaces: Component = () => {
   const dialog = useDialog()
   const params = useParams()
   const [state, set] = createStore({ project: "" })
+  const createProject = useCreateProjectDialog((project) => set("project", project.id), { inSettings: true })
   const projects = () => sync.data.project.filter((project) => !project.time.archived)
   const selected = createMemo(
     () =>
@@ -294,7 +296,14 @@ const Workspaces: Component = () => {
       <PanelBody>
         <Show
           when={selected()}
-          fallback={<p class="settings-card-empty">Create a project to connect its folders.</p>}
+          fallback={
+            <div class="settings-card settings-card-empty">
+              <p>Create a project to connect its folders.</p>
+              <Button onClick={createProject} variant="secondary" size="small">
+                Create project
+              </Button>
+            </div>
+          }
           keyed
         >
           {(project) => {
