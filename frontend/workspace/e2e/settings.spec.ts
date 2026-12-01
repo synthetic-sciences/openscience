@@ -120,3 +120,41 @@ test("keyboard search opens a nested setting and restores its destination throug
   await expect(dialog.getByRole("button", { name: "Models", exact: true })).toBeVisible()
   await expect(dialog).toBeVisible()
 })
+
+test("a model-free conversation opens connections and returns to its composer", async ({ page, gotoSession }) => {
+  await page.route(
+    (url) => url.pathname === "/provider",
+    (route) => route.fulfill({ json: { all: [], connected: [], default: {} } }),
+  )
+  await gotoSession()
+  const setup = page.getByRole("button", { name: "Set up model", exact: true })
+  await setup.click()
+  const settings = page.getByRole("dialog", { name: "Settings" })
+  await expect(settings.getByRole("heading", { name: "Connections", exact: true })).toBeVisible()
+  await settings.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(setup).toBeFocused()
+})
+
+test("create or cancel from empty Workspaces without losing Settings", async ({ page }) => {
+  let empty = true
+  await page.route(
+    (url) => url.pathname === "/project",
+    (route) => (empty && route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.continue()),
+  )
+  await page.goto("/")
+  await page.getByRole("button", { name: "Settings", exact: true }).click()
+  const settings = page.getByRole("dialog", { name: "Settings", exact: true })
+  await settings.getByRole("button", { name: "Workspaces", exact: true }).click()
+  const newProject = settings.getByRole("button", { name: "Create project", exact: true })
+  await newProject.click()
+  const form = page.getByRole("dialog", { name: "Create project", exact: true })
+  await form.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(newProject).toBeVisible()
+  await newProject.click()
+  const name = `Settings project ${Date.now()}`
+  await form.getByLabel("Project name", { exact: true }).fill(name)
+  empty = false
+  await form.getByRole("button", { name: "Create project", exact: true }).click()
+  await expect(settings.getByLabel("Project workspace").locator("option:checked")).toHaveText(name)
+  await expect(settings.getByRole("heading", { name: "Folders", exact: true })).toBeVisible()
+})

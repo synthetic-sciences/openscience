@@ -2886,12 +2886,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             onClick={(event) => {
               if (local.model.list().length && openModelCatalog) return openModelCatalog()
               const trigger = event.currentTarget
-              dialog.show(
-                () => <DialogSettings initial="models" />,
-                () => {
-                  if (trigger.isConnected) trigger.focus()
-                },
-              )
+              dialog.show(() => <DialogSettings initial="models" returnFocus={trigger} />)
             }}
           >
             {local.model.list().length ? "Choose model" : "Set up model"}

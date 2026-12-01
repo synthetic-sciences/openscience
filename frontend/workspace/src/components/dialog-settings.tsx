@@ -1682,7 +1682,7 @@ const SettingsAccountFooter: Component<{ version?: string; onOpen: () => void }>
   )
 }
 
-export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) => {
+export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?: HTMLElement }> = (props) => {
   const language = useLanguage()
   const platform = usePlatform()
   const dialog = useDialog()
@@ -1829,6 +1829,7 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId }> = (props) 
         title={language.t("settings.shell.title")}
         action={<span aria-hidden="true" />}
         size="x-large"
+        returnFocus={props.returnFocus}
         class="settings-dialog"
         classList={{ "settings-expanded": expanded() }}
       >
