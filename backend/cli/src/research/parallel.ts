@@ -84,7 +84,7 @@ export namespace ParallelSearch {
       ...(answer.warnings ?? [])
         .slice(0, 10)
         .map((warning) => "Parallel: " + (typeof warning === "string" ? warning : warning.message).slice(0, 500)),
-      ...(full ? ["Parallel returned publisher excerpts. Open each source for the complete page."] : []),
+      ...(full ? ["Parallel returned source excerpts. Open each source for the complete page."] : []),
     ]
     return {
       status: "completed" as const,
