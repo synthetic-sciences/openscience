@@ -43,7 +43,7 @@ test("builds a native paper, shows the revised PDF, and opens a failed chapter a
     await expect(source).toContainText("undefinedPaperCommand")
     await expect(source).toHaveAttribute("aria-label", "chapter.tex")
     await expect(source).toBeFocused()
-    await expect(source.locator(".cm-activeLine")).toContainText("undefinedPaperCommand")
+    await expect(source.locator(".cm-diagnostic-line")).toContainText("undefinedPaperCommand")
     await expect(workbench.getByRole("button", { name: "Root source" })).toBeVisible()
     await file.getByRole("tab", { name: "Preview" }).click()
     await expect(workbench).toHaveCount(0)

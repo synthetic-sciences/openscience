@@ -13,7 +13,7 @@ export function CodeEditor(props: {
   let host!: HTMLDivElement
   let editor:
     | {
-        revealLine(line: number): void
+        revealLine(line?: number): void
         setValue(value: string): void
         setLabel(label: string): void
         setReadOnly(value: boolean): void
@@ -62,7 +62,8 @@ export function CodeEditor(props: {
     editor?.setLabel(label)
   })
   createEffect(() => {
-    if (props.location) editor?.revealLine(props.location.line)
+    const line = props.location?.line
+    editor?.revealLine(line)
   })
 
   return (
