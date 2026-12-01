@@ -1,4 +1,8 @@
 import path from "node:path"
+import { Provider } from "@/provider/provider"
+import { CallLink } from "@/provider/call-link"
+import { ModelCallTrace } from "@/session/model-call-trace"
+import { UsageLogging } from "@/session/usage-logging"
 import z from "zod"
 import { Tool } from "./tool"
 import { Instance } from "@/project/instance"
@@ -69,6 +73,22 @@ function normalizeInput(args: unknown) {
 }
 
 type OpenRouterImage = {
+  id?: string
+  usage?: {
+    cost?: number
+    input_tokens?: number
+    output_tokens?: number
+    total_tokens?: number
+    prompt_tokens?: number
+    completion_tokens?: number
+  }
+  usageMetadata?: {
+    promptTokenCount?: number
+    candidatesTokenCount?: number
+    totalTokenCount?: number
+    thoughtsTokenCount?: number
+    cachedContentTokenCount?: number
+  }
   data?: Array<{
     b64_json?: string
     media_type?: string
@@ -570,6 +590,20 @@ export const GenerateImageTool = Tool.define("generate_image", {
               ? { "HTTP-Referer": "https://github.com/synthetic-sciences/OpenScience", "X-Title": "OpenScience" }
               : {}),
           }
+    const provider = route.kind === "ace" ? "openrouter" : route.kind === "gemini" ? "google" : "openai"
+    const access = route.kind === "ace" ? "managed" : "byok"
+    const logging = await UsageLogging.context().catch(() => undefined)
+    const binding = logging
+      ? {
+          context: logging,
+          sessionID: ctx.sessionID,
+          messageID: ctx.messageID,
+          route: access,
+          provider,
+          model: route.model,
+        }
+      : undefined
+    let attempts = 0
     const request = async (url: string, payload: Record<string, unknown> | FormData) => {
       const requestHeaders = new Headers()
       for (const [name, value] of Object.entries(authorization)) {
@@ -577,23 +611,91 @@ export const GenerateImageTool = Tool.define("generate_image", {
       }
       const body = payload instanceof FormData ? payload : JSON.stringify(payload)
       if (!(payload instanceof FormData)) requestHeaders.set("Content-Type", "application/json")
-      const response = await fetch(url, {
-        method: "POST",
-        signal: AbortSignal.any([ctx.abort, AbortSignal.timeout(180_000)]),
-        headers: requestHeaders,
-        body,
+      ctx.abort.throwIfAborted()
+      const started = Date.now()
+      const calls = ModelCallTrace.create({
+        context: {
+          sessionID: ctx.sessionID,
+          messageID: ctx.messageID,
+          attempt: attempts++,
+          agent: ctx.agent,
+          modelID: route.model,
+          abort: ctx.abort,
+        },
+        route: access,
+        provider,
+        model: route.model,
+        binding,
+        imageTool: true,
       })
-      const raw = (
-        await readBoundedImageResponse(response, response.ok ? MAX_IMAGE_RESPONSE_BYTES : MAX_IMAGE_ERROR_BYTES)
-      ).toString("utf8")
+      const response = await Provider.withRequestContext(calls.context, () =>
+        Provider.fetchWithIdleWatchdog(
+          fetch,
+          url,
+          {
+            method: "POST",
+            headers: requestHeaders,
+            body,
+            signal: ctx.abort,
+          },
+          {
+            providerID: provider,
+            modelID: route.model,
+            managed: route.kind === "ace",
+            totalTimeout: 180_000,
+            connectTimeout: 180_000,
+            idleTimeout: false,
+          },
+        ),
+      )
+      const bytes = await readBoundedImageResponse(
+        response,
+        response.ok ? MAX_IMAGE_RESPONSE_BYTES : MAX_IMAGE_ERROR_BYTES,
+      ).catch(async (error) => {
+        await calls.fail(ctx.abort.aborted ? "cancelled" : "failed")
+        throw error
+      })
+      const raw = bytes.toString("utf8")
       const parsed = (() => {
         try {
-          return JSON.parse(raw) as OpenRouterImage
+          return JSON.parse(raw) as OpenRouterImage | null
         } catch {
           return undefined
         }
       })()
-      return { response, raw, body: parsed }
+      const call = CallLink.fromResponse(
+        Object.fromEntries(response.headers),
+        typeof parsed?.id === "string" ? parsed.id : undefined,
+      )
+      const finish = async (outcome: "completed" | "failed") => {
+        const usage = {
+          inputTokens:
+            parsed?.usageMetadata?.promptTokenCount ?? parsed?.usage?.input_tokens ?? parsed?.usage?.prompt_tokens,
+          outputTokens:
+            parsed?.usageMetadata?.candidatesTokenCount ??
+            parsed?.usage?.output_tokens ??
+            parsed?.usage?.completion_tokens,
+          totalTokens: parsed?.usageMetadata?.totalTokenCount ?? parsed?.usage?.total_tokens,
+          reasoningTokens: parsed?.usageMetadata?.thoughtsTokenCount,
+          cachedInputTokens: parsed?.usageMetadata?.cachedContentTokenCount,
+        }
+        const metadata =
+          route.kind === "ace" && typeof parsed?.usage?.cost === "number"
+            ? { openrouter: { usage: { cost: parsed.usage.cost } } }
+            : undefined
+        await calls.complete(call, usage, metadata, outcome)
+        if (binding)
+          await UsageLogging.record({
+            ...binding,
+            call,
+            usage,
+            metadata,
+            duration: Date.now() - started,
+            finish: outcome,
+          })
+      }
+      if (!response.ok || !parsed) await finish("failed")
+      return { response, raw, body: parsed ?? undefined, call, finish }
     }
     const size = params.image_size ?? "1K"
     // An edit of a supplied image keeps the instruction bare; a new schematic
@@ -690,7 +792,11 @@ export const GenerateImageTool = Tool.define("generate_image", {
         metadata: { url: input.url, network: { host: input.host } },
       })
       approvedHosts.add(input.host)
+    }).catch(async (error) => {
+      await direct.finish("failed")
+      throw error
     })
+    await direct.finish("completed")
     await AuthoritySignal.exclusive(async () => {
       const current = (await outputAccess?.revalidate()) ?? output
       if (current !== output) throw new Error("Image output authority changed before the write")
@@ -731,6 +837,7 @@ export const GenerateImageTool = Tool.define("generate_image", {
         size: image.bytes.byteLength,
         model: route.model,
         route: route.kind,
+        ...(direct.call ? { call: direct.call } : {}),
         ...(purpose ? { purpose } : {}),
         attachment: attachments.length ? "inline" : "artifact_only",
         artifact: {
