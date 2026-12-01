@@ -21,3 +21,9 @@ bun run eval:benchmark:report campaign.json
 ```
 
 The importer extracts measurements and opaque task IDs. Prompts, responses, local file paths and private run IDs are excluded. An incomplete parent/child capture yields an unknown token total. External reconciled task-wide costs can still be recorded for that attempt.
+
+## Review a skill or model change
+
+For a skill change, run the paired reporter with the skill enabled and disabled. It lists tasks gained, lost and unchanged. A task that has not passed and still has unused attempts is incomplete. Read regressions alongside aggregate quality, time, token and receipt coverage before retiring a skill. The local `openscience debug skill-usage` command confirms which skills actually loaded.
+
+For a model-only comparison, add `--compare-models` after the two campaign files. Use the same harness revision, variant, route, scoring protocol and limits in both files. This mode requires different model IDs. Neither report changes a production default.

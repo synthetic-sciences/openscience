@@ -1348,6 +1348,8 @@ public 50 the old detector named an example's `samples.csv` and the input
 
 - One-step agents can finish on Ace Claude routes. Short output limits also work on classic Claude models that support disabling thinking.
 
+- A skill search no longer counts as loading instructions. Inspect actual loads, repeated receipts and independently graded task outcomes with `openscience debug skill-usage`.
+
 ## v2.0.115 – v2.0.119 — 2026-09-17
 
 ### Changed

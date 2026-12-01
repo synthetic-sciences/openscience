@@ -136,3 +136,9 @@ Contributors can read the [skill runtime design](https://github.com/synthetic-sc
 ### Hugging Face dataset helpers
 
 The bundled `hugging-face-datasets` skill creates private repositories by default with `dataset_manager.py init`. Pass `--public` when you intend to create a public repository. The `add_rows` and `quick_setup` commands exit unsuccessfully when validation or row upload fails; check their exit status before continuing an automated workflow.
+
+## Check which skills a task used
+
+Run `openscience debug skill-usage <session-id> [other-root-id ...]` from the project. The report follows each selected conversation and its workers. It counts searches and category listings, first loads, repeated-load receipts and errors separately. The output includes skill names, task counts and pairs loaded in the same task. It omits prompts, outputs and paths.
+
+To compare outcomes, pass `--grades grades.json`, where keys are the selected root session IDs and values are `"passed"` or `"failed"` from an independent task evaluation. Other tasks appear as ungraded. Frequent co-use can identify a pair worth reviewing. Compare the same held-out tasks with and without a skill before changing catalog defaults or retiring an entry. A skill can be common in failing tasks because people select it for difficult work.

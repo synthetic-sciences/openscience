@@ -115,7 +115,11 @@ export function summarize(campaign: Campaign) {
   }
 }
 
-export function compare(baseline: Campaign, candidate: Campaign) {
+export function compare(
+  baseline: Campaign,
+  candidate: Campaign,
+  intervention: "configuration" | "model" = "configuration",
+) {
   const base = summarize(baseline),
     other = summarize(candidate)
   const key = (data: Campaign) =>
@@ -127,10 +131,43 @@ export function compare(baseline: Campaign, candidate: Campaign) {
       data.protocol.timeLimitMs,
       data.protocol.budgetUsd,
       Object.entries(data.protocol.tasks).sort(([a], [b]) => a.localeCompare(b)),
-      data.configuration.model,
+      intervention === "model" ? [data.configuration.revision, data.configuration.variant] : data.configuration.model,
       data.configuration.route,
     ])
   if (key(baseline) !== key(candidate))
     throw new Error("Different protocols, task sets, model or access route. Report these campaigns separately.")
-  return { baseline: base, candidate: other }
+  if (intervention === "model" && baseline.configuration.model === candidate.configuration.model)
+    throw new Error("A model comparison requires two different models.")
+  function outcomes(campaign: Campaign) {
+    const tasks = new Map<string, { attempts: number; passed: boolean }>()
+    for (const row of campaign.attempts) {
+      const previous = tasks.get(row.task)
+      tasks.set(row.task, {
+        attempts: (previous?.attempts ?? 0) + 1,
+        passed: previous?.passed === true || row.outcome === "passed",
+      })
+    }
+    return (task: string) => {
+      const entry = tasks.get(task)
+      if (entry?.passed) return "passed"
+      return entry?.attempts === campaign.protocol.attemptsPerTask ? "failed" : "incomplete"
+    }
+  }
+  const before = outcomes(baseline)
+  const after = outcomes(candidate)
+  const changes = {
+    gained: [] as string[],
+    lost: [] as string[],
+    unchanged: [] as string[],
+    incomplete: [] as string[],
+  }
+  for (const id of Object.keys(baseline.protocol.tasks).sort()) {
+    const left = before(id)
+    const right = after(id)
+    if (left === "incomplete" || right === "incomplete") changes.incomplete.push(id)
+    else if (left === right) changes.unchanged.push(id)
+    else if (right === "passed") changes.gained.push(id)
+    else changes.lost.push(id)
+  }
+  return { baseline: base, candidate: other, intervention, changes }
 }
