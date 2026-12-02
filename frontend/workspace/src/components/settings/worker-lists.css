@@ -1,0 +1,55 @@
+/* Deep and Fast worker lists. Each list is one card; its rows are separated by
+   hairlines, as in Models. `.settings-card` sets a padding-free column, so the
+   row layout lives here rather than in utility classes it would override. */
+.worker-list {
+  list-style: none;
+  margin: 0;
+  text-align: left;
+}
+.worker-list__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.worker-list__row + .worker-list__row {
+  border-top: 1px solid var(--settings-border);
+}
+.worker-list__position {
+  width: 20px;
+  flex-shrink: 0;
+  text-align: right;
+}
+.worker-list__text {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.worker-list__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.worker-list__picker {
+  gap: 8px;
+  padding: 12px;
+  text-align: left;
+}
+.worker-list__picker ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.worker-list__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}

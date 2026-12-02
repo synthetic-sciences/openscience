@@ -1432,7 +1432,9 @@ ToolRegistry.register({
         .map((line) => line.trim())
         .filter((line) => line && !/^[#*\s]*(?:Outcome:|Runtime:)/i.test(line))
         .join(" ")
-        .slice(0, 220)
+        .replace(/\*\*|__|`/g, "")
+        .replace(/(^|\s)[-*] /g, "$1")
+        .replace(/^(.{0,220})(?:\s.*|$)/s, (all, head: string) => (all.length > head.length ? `${head}…` : head))
     const runtimeReason = () =>
       budget()?.stopReason ?? (typeof props.metadata.stopReason === "string" ? props.metadata.stopReason : undefined)
     const interrupted = () => {
@@ -1444,7 +1446,8 @@ ToolRegistry.register({
       !live() && ["budget_limit", "token_limit", "deadline"].includes(runtimeReason() ?? "") && !!childSessionId()
     const reason = () => {
       const value = runtimeReason()
-      return value ? (taskReasons[value] ?? value.replaceAll("_", " ")) : undefined
+      if (!value || value === "completed") return undefined
+      return taskReasons[value] ?? value.replaceAll("_", " ")
     }
     const child = () => {
       const id = childSessionId()
@@ -1676,8 +1679,6 @@ ToolRegistry.register({
                     <p data-slot="delegation-worker-role">
                       {view().role}
                       <Show when={view().reason}>{(why) => <> · {why()}</>}</Show>
-                      {" · "}
-                      {view().model} ({view().route})
                     </p>
                     <For each={view().skipped}>{(line) => <p data-slot="delegation-worker-skipped">{line}</p>}</For>
                     <For each={view().stretches}>{(line) => <p data-slot="delegation-worker-stretch">{line}</p>}</For>

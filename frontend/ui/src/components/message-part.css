@@ -939,6 +939,8 @@
   [data-slot="delegation-report-details"] {
     margin-top: 4px;
     summary {
+      width: fit-content;
+      border-radius: var(--radius-xs);
       cursor: pointer;
     }
   }

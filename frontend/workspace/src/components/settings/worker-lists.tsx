@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js"
 import type { Component } from "solid-js"
+import "./worker-lists.css"
 
 export type WorkerRoute = "managed" | "byok" | "chatgpt" | "subscription" | "local" | "custom"
 export type WorkerEntry = { providerID: string; modelID: string; route: WorkerRoute | null } & Record<string, unknown>
@@ -125,17 +126,17 @@ export const WorkerLists: Component<{
           </p>
         }
       >
-        <ol class="flex flex-col gap-1 list-none m-0 p-0">
+        <ol class="settings-card worker-list">
           <For each={props.entries}>
             {(entry, index) => {
               const option = () => lookup(entry)
               const usage = () => props.usage[workerEntryKey(entry)]
               return (
-                <li class="settings-card flex items-center gap-3 min-w-0 px-3 py-2" data-worker-row>
-                  <span class="text-12-medium text-text-weak w-5 shrink-0" data-worker-position>
+                <li class="worker-list__row" data-worker-row>
+                  <span class="worker-list__position text-12-medium text-text-weak" data-worker-position>
                     {index() + 1}
                   </span>
-                  <div class="min-w-0 flex-1">
+                  <div class="worker-list__text">
                     <p class="text-13-medium text-text-strong truncate">
                       <span data-worker-name>{name(entry)}</span>
                       <Show when={!option() && (props.optionsReady ?? true)}>
@@ -156,7 +157,7 @@ export const WorkerLists: Component<{
                       </p>
                     </Show>
                   </div>
-                  <div class="flex items-center gap-1 shrink-0">
+                  <div class="worker-list__actions">
                     <button
                       type="button"
                       class="settings-button"
@@ -204,7 +205,7 @@ export const WorkerLists: Component<{
         </button>
       </div>
       <Show when={open()}>
-        <div class="settings-card flex flex-col gap-2 min-w-0 p-3" data-worker-picker>
+        <div class="settings-card worker-list__picker" data-worker-picker>
           <input
             aria-label={`Search ${props.role} models`}
             class="settings-field w-full"
@@ -217,11 +218,11 @@ export const WorkerLists: Component<{
             when={props.options.length > 0}
             fallback={<p class="text-12-regular text-text-weak">Connect a model in Models to add it here.</p>}
           >
-            <ul class="flex flex-col gap-1 list-none m-0 p-0 max-h-64 overflow-y-auto">
+            <ul>
               <For each={matches()}>
                 {(option) => (
                   <li>
-                    <label class="flex items-start gap-2 cursor-pointer">
+                    <label class="worker-list__option">
                       <input
                         type="checkbox"
                         aria-label={`${option.label} (${option.byline})`}
