@@ -84,6 +84,28 @@ describe("WorkerLimit.classify", () => {
     expect(WorkerLimit.classify(apiError(429), "byok", now, { deadline: now + 1 })).toBeUndefined()
   })
 
+  test("without a recorded reset, a usage-limit body's reset is used before the hour", () => {
+    const body = JSON.stringify({ error: { type: "usage_limit_reached", resets_in_seconds: 900 } })
+    expect(WorkerLimit.classify(apiError(429, { body }), "chatgpt", now)).toMatchObject({ until: now + 900_000 })
+    const at = JSON.stringify({ error: { type: "usage_limit_reached", resets_at: (now + 2 * HOUR) / 1000 } })
+    expect(WorkerLimit.classify(apiError(429, { body: at }), "chatgpt", now)).toMatchObject({ until: now + 2 * HOUR })
+    // retry-after still wins over the body.
+    expect(
+      WorkerLimit.classify(apiError(429, { body, headers: { "retry-after": "60" } }), "chatgpt", now),
+    ).toMatchObject({ until: now + 60_000 })
+  })
+
+  test("a managed 429 is never a model cooldown", () => {
+    const error = apiError(429, { headers: { "retry-after": "600" } })
+    expect(WorkerLimit.classify(error, "managed", now, { deadline: now + 60_000 })).toBeUndefined()
+  })
+
+  test("the stop time names the day when it is not today", () => {
+    const today = new Date(2026, 11, 2, 9, 0).getTime()
+    expect(WorkerLimit.clock(new Date(2026, 11, 2, 14, 30).getTime(), today)).toBe("14:30")
+    expect(WorkerLimit.clock(new Date(2026, 11, 9, 14, 30).getTime(), today)).toBe("Dec 9 14:30")
+  })
+
   test("overload and server errors are not limits", () => {
     expect(WorkerLimit.classify(apiError(529), "chatgpt", now)).toBeUndefined()
     expect(WorkerLimit.classify(apiError(500), "managed", now)).toBeUndefined()
@@ -297,4 +319,84 @@ describe("list workers at a route limit", () => {
       },
     )
   }, 60_000)
+})
+
+describe("WorkerLimit.detect", () => {
+  test("usage below 100% does not stretch a 429 to a far-off window reset", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const providerID = `limit-${crypto.randomUUID()}`
+        const account = RouteState.accountKey(providerID, "default")
+        const weekly = Date.now() + 5 * 24 * HOUR
+        await RouteState.recordUsage(account, {
+          windows: [
+            { name: "primary", usedPercent: 40, windowMinutes: 300, resetAt: Date.now() + 2 * HOUR },
+            { name: "secondary", usedPercent: 90, windowMinutes: 10080, resetAt: weekly },
+          ],
+          credits: { has: false, unlimited: false, balance: 0 },
+        })
+        const start = (sessionID: string) =>
+          WorkerRecord.start({
+            sessionID,
+            rootSessionID: "root",
+            role: "deep",
+            listRole: "deep",
+            skipped: [],
+            stretch: {
+              entry: { providerID, modelID: "m", route: "chatgpt" },
+              startedAt: Date.now(),
+              reason: "first in list",
+            },
+          })
+        const info = await start("a")
+        const before = Date.now()
+        const limit = await WorkerLimit.detect({ sessionID: "a", info, error: apiError(429) })
+        expect(limit?.until).toBeGreaterThanOrEqual(before + HOUR)
+        expect(limit!.until).toBeLessThan(before + HOUR + 60_000)
+        expect((await RouteState.cooling(account))!.until).toBe(limit!.until)
+
+        await RouteState.clear(account)
+        const second = await start("b")
+        const retried = await WorkerLimit.detect({
+          sessionID: "b",
+          info: second,
+          error: apiError(429, { headers: { "retry-after": "300" } }),
+        })
+        expect(retried!.until).toBeLessThan(Date.now() + 300_000 + 1_000)
+        expect((await RouteState.cooling(account))!.until).toBe(retried!.until)
+        await RouteState.clear(account)
+      },
+    })
+  })
+
+  test("a window at 100% sets the cooldown to its reset", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const providerID = `limit-${crypto.randomUUID()}`
+        const account = RouteState.accountKey(providerID, "default")
+        const reset = Date.now() + 3 * HOUR
+        await RouteState.recordUsage(account, {
+          windows: [
+            { name: "primary", usedPercent: 100, windowMinutes: 300, resetAt: reset },
+            { name: "secondary", usedPercent: 50, windowMinutes: 10080, resetAt: Date.now() + 5 * 24 * HOUR },
+          ],
+          credits: { has: false, unlimited: false, balance: 0 },
+        })
+        const info = await WorkerRecord.start({
+          sessionID: "c",
+          rootSessionID: "root",
+          role: "deep",
+          listRole: "deep",
+          skipped: [],
+          stretch: { entry: { providerID, modelID: "m", route: "chatgpt" }, startedAt: Date.now(), reason: "first" },
+        })
+        expect((await WorkerLimit.detect({ sessionID: "c", info, error: apiError(429) }))!.until).toBe(reset)
+        await RouteState.clear(account)
+      },
+    })
+  })
 })

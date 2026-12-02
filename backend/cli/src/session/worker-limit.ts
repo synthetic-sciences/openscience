@@ -16,11 +16,11 @@ const log = Log.create({ service: "worker-limit" })
 export namespace WorkerLimit {
   export type Kind = "account" | "model" | "wallet"
   export type Limit = { key: Kind; until: number; reason: string }
-  /** What the error alone cannot say: the account's latest recorded reset
-   * and the worker's deadline. */
+  /** What the error alone cannot say: when the account's limited window
+   * resets (only a window at 100%) and the worker's deadline. */
   export type Context = { resetAt?: number; deadline?: number }
   type Route = WorkerSelect.Route
-  type Error = ReturnType<NamedError["toObject"]>
+  type ProviderError = ReturnType<NamedError["toObject"]>
 
   const HOUR = 60 * 60_000
   const WALLET_COOLDOWN = 10 * 60_000
@@ -33,7 +33,7 @@ export namespace WorkerLimit {
     }
   }
 
-  function facts(error: Error) {
+  function facts(error: ProviderError) {
     const data = error.data as {
       statusCode?: number
       responseHeaders?: Record<string, string>
@@ -43,8 +43,33 @@ export namespace WorkerLimit {
     return {
       status: data.statusCode,
       headers: data.responseHeaders ?? {},
+      body: data.responseBody,
       text: `${data.message ?? ""} ${data.responseBody ?? ""}`.toLowerCase(),
     }
+  }
+
+  /** When a usage-limit body says the limit resets: Codex sends
+   * `resets_in_seconds` and/or `resets_at` (epoch seconds) on its error. */
+  function bodyReset(body: string | undefined, now: number) {
+    const parsed = (() => {
+      try {
+        return JSON.parse(body ?? "") as Record<string, unknown>
+      } catch {
+        return undefined
+      }
+    })()
+    if (!parsed || typeof parsed !== "object") return undefined
+    const inner = parsed.error && typeof parsed.error === "object" ? (parsed.error as Record<string, unknown>) : {}
+    const pick = (name: string) => {
+      const value = inner[name] ?? parsed[name]
+      return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined
+    }
+    const seconds = pick("resets_in_seconds")
+    if (seconds !== undefined) return now + seconds * 1000
+    const at = pick("resets_at")
+    if (at === undefined) return undefined
+    const ms = at < 1e12 ? at * 1000 : at
+    return ms > now ? ms : undefined
   }
 
   /** Milliseconds from now the provider asked to wait, when it said so. */
@@ -59,24 +84,34 @@ export namespace WorkerLimit {
     return Number.isNaN(at) || at <= now ? undefined : at - now
   }
 
-  export function classify(error: Error, route: Route, now = Date.now(), context: Context = {}): Limit | undefined {
-    const { status, headers, text } = facts(error)
+  export function classify(
+    error: ProviderError,
+    route: Route,
+    now = Date.now(),
+    context: Context = {},
+  ): Limit | undefined {
+    const { status, headers, body, text } = facts(error)
     const wait = retryAfter(headers, now)
     if (route === "chatgpt" || route === "subscription") {
       const usage = /usage[_ ]limit/.test(text)
       if (status === 429 || (status === 403 && usage) || (status === undefined && usage)) {
+        // A recorded window at 100% says when the account frees up; otherwise
+        // the provider's retry-after, then the reset its body names, then an hour.
         const until =
           context.resetAt !== undefined && context.resetAt > now
             ? context.resetAt
             : wait !== undefined
               ? now + wait
-              : now + HOUR
+              : (bodyReset(body, now) ?? now + HOUR)
         return { key: "account", until, reason: "subscription usage limit reached" }
       }
       return undefined
     }
     if (SessionRetry.walletWait(error) || (route === "managed" && status === 402))
       return { key: "wallet", until: now + WALLET_COOLDOWN, reason: "Wallet empty or workspace limit reached" }
+    // Selection checks only the Wallet key for managed entries, so a model
+    // cooldown there would never be read: a managed 429 keeps today's retry.
+    if (route === "managed") return undefined
     if (status === 429 && wait !== undefined && context.deadline !== undefined && now + wait > context.deadline)
       return { key: "model", until: now + wait, reason: "rate limited" }
     return undefined
@@ -89,9 +124,12 @@ export namespace WorkerLimit {
     return WorkerSelect.coolingKey(entry, entry.route)
   }
 
-  const clock = (at: number) => {
+  /** "14:30" today, "Dec 9 14:30" on another day. */
+  export function clock(at: number, now = Date.now()) {
     const date = new Date(at)
-    return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+    const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+    if (date.toDateString() === new Date(now).toDateString()) return time
+    return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${time}`
   }
 
   export function message(limit: Limit) {
@@ -154,7 +192,7 @@ export namespace WorkerLimit {
   export async function detect(input: {
     sessionID: string
     info: WorkerRecord.Info
-    error: Error
+    error: ProviderError
     stopped?: AbortSignal
   }): Promise<Limit | undefined> {
     if (input.stopped?.aborted && input.stopped.reason instanceof StopError) return input.stopped.reason.limit
@@ -163,8 +201,9 @@ export namespace WorkerLimit {
       entry.route === "chatgpt" || entry.route === "subscription"
         ? await RouteState.usage(await key(entry, "account")).catch(() => undefined)
         : undefined
-    const limited = usage?.windows.filter((window) => window.usedPercent >= 100) ?? []
-    const windows = limited.length > 0 ? limited : (usage?.windows ?? [])
+    // Only a window at 100% explains the limit. A window below it may reset
+    // days later (the weekly one), and a cooldown is never shortened.
+    const windows = usage?.windows.filter((window) => window.usedPercent >= 100) ?? []
     const budget = await SubagentBudget.read(input.sessionID).catch(() => undefined)
     const limit = classify(input.error, entry.route, Date.now(), {
       resetAt: windows.length > 0 ? Math.max(...windows.map((window) => window.resetAt)) : undefined,

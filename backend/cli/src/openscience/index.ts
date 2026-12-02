@@ -24,6 +24,7 @@ import {
   SYNCED_SERVICE_ENV_KEYS,
 } from "./synced-env-policy"
 import { WorkspaceCredentials } from "./workspace-credentials"
+import { RouteState } from "@/session/route-state"
 
 const log = Log.create({ service: "openscience" })
 
@@ -1764,6 +1765,9 @@ export namespace OpenScience {
   let cachedBalance: { context: string; value: number; at: number } | null = null
   let pendingBalance: { context: string; promise: Promise<number | null> } | undefined
   let balanceRevision = 0
+  /** The last balance a read returned, kept through forgetBalance so a refusal
+   * does not look like a top-up on the next read. */
+  let observedBalance: { context: string; value: number } | undefined
   const BALANCE_CACHE_TTL_MS = 30_000
   // A positive balance past the TTL is still served while a refresh runs in
   // the background, up to this age. A missing, non-positive or older value
@@ -1830,6 +1834,18 @@ export namespace OpenScience {
     return request
   }
 
+  /** Funds arrived (a first positive read, a top-up or a reload): list
+   * workers may use the Wallet again, so its route cooldown ends. A balance
+   * that only fell (spend, or funds held by requests in flight) keeps it. */
+  function walletObserved(context: string, value: number) {
+    const previous = observedBalance?.context === context ? observedBalance.value : undefined
+    observedBalance = { context, value }
+    if (value <= 0 || (previous !== undefined && previous > 0 && value <= previous)) return
+    void RouteState.clear(RouteState.WALLET).catch((error) =>
+      log.warn("wallet cooldown not cleared", { error: error instanceof Error ? error.message : String(error) }),
+    )
+  }
+
   function refreshBalance(session: FundingSnapshot, context: string) {
     const revision = balanceRevision
     const started = Date.now()
@@ -1854,8 +1870,10 @@ export namespace OpenScience {
         if (revision !== balanceRevision) {
           return cachedBalance?.context === context ? cachedBalance.value : null
         }
-        if (value !== null) cachedBalance = { context, value, at: Date.now() }
-        else log.warn("balance check failed", { error: "the response named no balance", fields: Object.keys(body) })
+        if (value !== null) {
+          cachedBalance = { context, value, at: Date.now() }
+          walletObserved(context, value)
+        } else log.warn("balance check failed", { error: "the response named no balance", fields: Object.keys(body) })
         return value
       } catch (error) {
         log.warn("balance check failed", {

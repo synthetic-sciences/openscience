@@ -68,7 +68,7 @@ export namespace WorkerRecord {
   }
 
   /** Mark why the current stretch ended; a later stretch starts without one. */
-  export async function stop(sessionID: string, reason: string): Promise<void> {
+  export async function stop(sessionID: string, reason: SubagentBudget.Reason): Promise<void> {
     await Storage.upsert<Info>(key(sessionID), (current) => {
       if (!current) throw new Error(`No worker record for ${sessionID}`)
       const info = Info.parse(current)
