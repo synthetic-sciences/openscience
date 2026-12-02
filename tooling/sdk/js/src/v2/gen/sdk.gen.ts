@@ -4874,6 +4874,12 @@ export class Session extends HeyApiClient {
             key: string
           }
         | {
+            unit: "wallet"
+            amount: number
+            revision: number
+            key: string
+          }
+        | {
             unit: "tokens"
             amount: number
             revision: number

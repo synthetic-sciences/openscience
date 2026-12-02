@@ -57,7 +57,7 @@ export namespace SubagentDispatch {
     if (!state) return
     const w = state.worker
     // With bounded runs off only the Wallet cap is enforced; other workers run as if no budget existed.
-    if (!state.pool.enabled && state.pool.capOnly && w.route !== "managed") return
+    if (!state.pool.enabled && state.pool.capOnly && w.route !== SubagentBudget.WALLET) return
     const reason =
       w.deadline <= Date.now()
         ? "deadline"

@@ -30324,6 +30324,186 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "walletCap": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unheld": {
+                          "default": {},
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "sessionID": {
+                                "type": "string"
+                              },
+                              "parentSessionID": {
+                                "type": "string"
+                              },
+                              "rootSessionID": {
+                                "type": "string"
+                              },
+                              "assignmentID": {
+                                "type": "string"
+                              },
+                              "objective": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "expectedOutput": {
+                                "type": "string"
+                              },
+                              "model": {
+                                "type": "object",
+                                "properties": {
+                                  "providerID": {
+                                    "type": "string"
+                                  },
+                                  "modelID": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "providerID",
+                                  "modelID"
+                                ]
+                              },
+                              "variant": {
+                                "type": "string"
+                              },
+                              "route": {
+                                "type": "string"
+                              },
+                              "unit": {
+                                "type": "string",
+                                "enum": [
+                                  "usd",
+                                  "tokens"
+                                ]
+                              },
+                              "limit": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "spent": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "acceptedAt": {
+                                "type": "number"
+                              },
+                              "deadline": {
+                                "type": "number"
+                              },
+                              "stopReason": {
+                                "type": "string",
+                                "enum": [
+                                  "budget_limit",
+                                  "token_limit",
+                                  "deadline",
+                                  "route_changed",
+                                  "pricing_unavailable",
+                                  "setup_required",
+                                  "budget_wrapup",
+                                  "deadline_wrapup",
+                                  "cancelled"
+                                ]
+                              },
+                              "wrapup": {
+                                "type": "boolean"
+                              },
+                              "wrapupReason": {
+                                "type": "string",
+                                "enum": [
+                                  "budget_wrapup",
+                                  "deadline_wrapup"
+                                ]
+                              },
+                              "handoffCallID": {
+                                "type": "string"
+                              },
+                              "handoff": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "completed",
+                                  "partial",
+                                  "error"
+                                ]
+                              },
+                              "reportReason": {
+                                "type": "string"
+                              },
+                              "agent": {
+                                "type": "string"
+                              },
+                              "deleted": {
+                                "type": "boolean"
+                              },
+                              "calls": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "amount": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pending",
+                                        "settled"
+                                      ]
+                                    },
+                                    "consumed": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "amount",
+                                    "state"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "sessionID",
+                              "parentSessionID",
+                              "rootSessionID",
+                              "assignmentID",
+                              "objective",
+                              "expectedOutput",
+                              "model",
+                              "route",
+                              "unit",
+                              "limit",
+                              "spent",
+                              "active",
+                              "deadline",
+                              "calls"
+                            ]
+                          }
+                        },
                         "retired": {
                           "default": {
                             "usd": 0,
@@ -30567,7 +30747,8 @@
                                 "type": "string",
                                 "enum": [
                                   "usd",
-                                  "tokens"
+                                  "tokens",
+                                  "wallet"
                                 ]
                               },
                               "amount": {
@@ -30862,6 +31043,186 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "walletCap": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unheld": {
+                      "default": {},
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "sessionID": {
+                            "type": "string"
+                          },
+                          "parentSessionID": {
+                            "type": "string"
+                          },
+                          "rootSessionID": {
+                            "type": "string"
+                          },
+                          "assignmentID": {
+                            "type": "string"
+                          },
+                          "objective": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "expectedOutput": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "object",
+                            "properties": {
+                              "providerID": {
+                                "type": "string"
+                              },
+                              "modelID": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "providerID",
+                              "modelID"
+                            ]
+                          },
+                          "variant": {
+                            "type": "string"
+                          },
+                          "route": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": [
+                              "usd",
+                              "tokens"
+                            ]
+                          },
+                          "limit": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "spent": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "acceptedAt": {
+                            "type": "number"
+                          },
+                          "deadline": {
+                            "type": "number"
+                          },
+                          "stopReason": {
+                            "type": "string",
+                            "enum": [
+                              "budget_limit",
+                              "token_limit",
+                              "deadline",
+                              "route_changed",
+                              "pricing_unavailable",
+                              "setup_required",
+                              "budget_wrapup",
+                              "deadline_wrapup",
+                              "cancelled"
+                            ]
+                          },
+                          "wrapup": {
+                            "type": "boolean"
+                          },
+                          "wrapupReason": {
+                            "type": "string",
+                            "enum": [
+                              "budget_wrapup",
+                              "deadline_wrapup"
+                            ]
+                          },
+                          "handoffCallID": {
+                            "type": "string"
+                          },
+                          "handoff": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "completed",
+                              "partial",
+                              "error"
+                            ]
+                          },
+                          "reportReason": {
+                            "type": "string"
+                          },
+                          "agent": {
+                            "type": "string"
+                          },
+                          "deleted": {
+                            "type": "boolean"
+                          },
+                          "calls": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "object",
+                              "properties": {
+                                "amount": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pending",
+                                    "settled"
+                                  ]
+                                },
+                                "consumed": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "amount",
+                                "state"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "sessionID",
+                          "parentSessionID",
+                          "rootSessionID",
+                          "assignmentID",
+                          "objective",
+                          "expectedOutput",
+                          "model",
+                          "route",
+                          "unit",
+                          "limit",
+                          "spent",
+                          "active",
+                          "deadline",
+                          "calls"
+                        ]
+                      }
+                    },
                     "retired": {
                       "default": {
                         "usd": 0,
@@ -31105,7 +31466,8 @@
                             "type": "string",
                             "enum": [
                               "usd",
-                              "tokens"
+                              "tokens",
+                              "wallet"
                             ]
                           },
                           "amount": {
@@ -31263,6 +31625,36 @@
                       "unit": {
                         "type": "string",
                         "const": "usd"
+                      },
+                      "amount": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000000
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "unit",
+                      "amount",
+                      "revision",
+                      "key"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "type": "string",
+                        "const": "wallet"
                       },
                       "amount": {
                         "type": "number",

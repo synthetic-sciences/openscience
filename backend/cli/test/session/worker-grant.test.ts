@@ -29,11 +29,12 @@ const worker = (
     walletCap?: number
     assignmentID?: string
     modelID?: string
+    parentSessionID?: string
   },
 ) =>
   SubagentBudget.open({
     rootSessionID: "root",
-    parentSessionID: "root",
+    parentSessionID: input.parentSessionID ?? "root",
     sessionID,
     assignmentID: input.assignmentID ?? `assignment-${sessionID}`,
     objective: "Compare sources",
@@ -97,21 +98,112 @@ test("no allocation gives a quarter of what is left", async () => {
 
 test("Wallet cap applies with bounded runs off and refuses once used", async () => {
   const settings = { enabled: false, walletCap: 1 }
+  const config = stressProviderConfig("http://127.0.0.1:9/v1")
+  await using tmp = await tmpdir({ git: true, config })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      expect(await SubagentBudget.initialize("root", settings, { capOnly: true })).toBe(false)
+      const pool = (await SubagentBudget.inspect("root"))!
+      expect(pool.enabled).toBe(false)
+      expect(pool.capOnly).toBe(true)
+      await worker("a", { route: "managed", allocation: SubagentBudget.dollars(1), walletCap: 1, settings })
+      await SubagentBudget.reserve("a", "call", SubagentBudget.dollars(1))
+      await SubagentBudget.settle("a", "call", SubagentBudget.dollars(1))
+      await SubagentBudget.release("a")
+      expect((await SubagentBudget.inspect("root"))!.walletSpent).toBe(SubagentBudget.dollars(1))
+      await expect(worker("b", { route: "managed", walletCap: 1, settings })).rejects.toThrow(
+        "Wallet cap reached for this conversation",
+      )
+      // A byok worker in the same conversation is not limited by the cap: the pool will not hold it, so the
+      // task tool runs it as with bounded runs off, and its calls are not admitted against any budget.
+      await expect(worker("c", { route: "byok", walletCap: 1, settings })).rejects.toMatchObject({
+        reason: "setup_required",
+        message: "Bounded runs are off for this conversation",
+      })
+      const model = await Provider.getModel(STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL)
+      expect(
+        await SubagentDispatch.prepare({
+          sessionID: "c",
+          model,
+          route: "byok",
+          inputTokens: 1_000_000,
+          maxOutputTokens: 4000,
+        }),
+      ).toBeUndefined()
+    },
+  })
+})
+
+test("the Wallet cap is stored at admission and raised only by approval", async () => {
+  const settings = { enabled: false, walletCap: 1 }
   await within(async () => {
-    expect(await SubagentBudget.initialize("root", settings, { capOnly: true })).toBe(false)
-    const pool = (await SubagentBudget.inspect("root"))!
-    expect(pool.enabled).toBe(false)
-    expect(pool.capOnly).toBe(true)
+    await SubagentBudget.initialize("root", settings, { capOnly: true })
     await worker("a", { route: "managed", allocation: SubagentBudget.dollars(1), walletCap: 1, settings })
     await SubagentBudget.reserve("a", "call", SubagentBudget.dollars(1))
     await SubagentBudget.settle("a", "call", SubagentBudget.dollars(1))
     await SubagentBudget.release("a")
-    expect((await SubagentBudget.inspect("root"))!.walletSpent).toBe(SubagentBudget.dollars(1))
-    await expect(worker("b", { route: "managed", walletCap: 1, settings })).rejects.toThrow(
+    // A larger cap saved in Settings later does not change this conversation's cap.
+    const later = { enabled: false, walletCap: 10 }
+    await SubagentBudget.initialize("root", later, { capOnly: true })
+    await expect(worker("b", { route: "managed", walletCap: 10, settings: later })).rejects.toThrow(
       "Wallet cap reached for this conversation",
     )
-    // A byok worker in the same conversation is not limited: it is not held in the pool at all.
-    expect(await SubagentBudget.read("c")).toBeUndefined()
+    expect((await SubagentBudget.inspect("root"))!.walletCap).toBe(SubagentBudget.dollars(1))
+    const pool = (await SubagentBudget.inspect("root"))!
+    await SubagentBudget.increase("root", {
+      unit: "wallet",
+      amount: SubagentBudget.dollars(2),
+      revision: pool.revision,
+      key: crypto.randomUUID(),
+    })
+    const raised = await worker("b", { route: "managed", walletCap: 10, settings: later })
+    expect(raised.limit).toBe(SubagentBudget.dollars(0.75))
+    expect((await SubagentBudget.inspect("root"))!.walletCap).toBe(SubagentBudget.dollars(3))
+  })
+})
+
+test("a worker started by a Wallet worker draws on the same per-root cap", async () => {
+  const settings = { usd: 10 }
+  await within(async () => {
+    await worker("parent", { route: "managed", allocation: SubagentBudget.dollars(0.6), walletCap: 1, settings })
+    // The child's grant comes out of the parent's, which already holds that part of the cap.
+    await expect(
+      worker("child", {
+        route: "managed",
+        parentSessionID: "parent",
+        allocation: SubagentBudget.dollars(0.7),
+        walletCap: 1,
+        settings,
+      }),
+    ).rejects.toThrow(/limit/i)
+    await worker("child", {
+      route: "managed",
+      parentSessionID: "parent",
+      allocation: SubagentBudget.dollars(0.3),
+      walletCap: 1,
+      settings,
+    })
+    // With the parent holding $0.60, a sibling at the root can have only the other $0.40.
+    await expect(
+      worker("sibling", { route: "managed", allocation: SubagentBudget.dollars(0.5), walletCap: 1, settings }),
+    ).rejects.toThrow("Wallet cap reached for this conversation")
+    await SubagentBudget.reserve("child", "call", SubagentBudget.dollars(0.3))
+    await SubagentBudget.settle("child", "call", SubagentBudget.dollars(0.3))
+    await SubagentBudget.release("child")
+    await SubagentBudget.release("parent")
+    expect((await SubagentBudget.inspect("root"))!.walletSpent).toBe(SubagentBudget.dollars(0.3))
+    // The child's spend counts against the root's cap once both have stopped.
+    await expect(
+      worker("sibling", { route: "managed", allocation: SubagentBudget.dollars(0.8), walletCap: 1, settings }),
+    ).rejects.toThrow("Wallet cap reached for this conversation")
+    const sibling = await worker("sibling", {
+      route: "managed",
+      allocation: SubagentBudget.dollars(0.7),
+      walletCap: 1,
+      settings,
+    })
+    expect(sibling.limit).toBe(SubagentBudget.dollars(0.7))
   })
 })
 
@@ -128,8 +220,13 @@ test("a capOnly pool leaves non-Wallet workers unbounded, even after a resume of
       await SubagentBudget.reserve("a", "call", SubagentBudget.dollars(0.2))
       await SubagentBudget.settle("a", "call", SubagentBudget.dollars(0.2))
       await SubagentBudget.release("a")
-      await worker("a", { route: "byok", resume: true, assignmentID: "second", walletCap: 1, settings })
+      const moved = await worker("a", { route: "byok", resume: true, assignmentID: "second", walletCap: 1, settings })
+      expect(moved).toMatchObject({ route: "byok", assignmentID: "second", active: false, limit: 0 })
       expect(await SubagentBudget.read("a")).toBeUndefined()
+      // A retried resume call returns the same result instead of failing.
+      expect(
+        await worker("a", { route: "byok", resume: true, assignmentID: "second", walletCap: 1, settings }),
+      ).toEqual(moved)
       expect(
         await SubagentDispatch.prepare({
           sessionID: "a",

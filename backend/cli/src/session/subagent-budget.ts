@@ -95,12 +95,19 @@ export namespace SubagentBudget {
     calls: z.record(z.string(), Call),
   })
   export type Worker = z.infer<typeof Worker>
+  /** An approval raises a unit's pool, or (`wallet`) the conversation's Wallet cap. */
+  export const IncreaseUnit = z.enum(["usd", "tokens", "wallet"])
+  export type IncreaseUnit = z.infer<typeof IncreaseUnit>
   export const Pool = z.object({
     enabled: z.boolean().default(true),
     /** Bounded runs off, but a Wallet list worker started: the Wallet cap is the only limit. */
     capOnly: z.boolean().optional(),
     /** Wallet-route spend in this root conversation, held against the Wallet cap. */
     walletSpent: Amount.default(0),
+    /** The admitted Wallet cap (amount units): seeded by the first list Wallet worker, raised only by approval. */
+    walletCap: Amount.optional(),
+    /** Non-Wallet stretches of a capOnly pool's workers: not held, kept so a retried resume returns the same result. */
+    unheld: z.record(z.string(), Worker).default({}),
     /** Spend of stretches a resume closed; it stays counted in its unit after the worker moves on. */
     retired: z.object({ usd: Amount, tokens: Amount }).default({ usd: 0, tokens: 0 }),
     version: z.literal(1),
@@ -109,7 +116,7 @@ export namespace SubagentBudget {
     revision: Amount,
     limits: z.object({ usd: Amount, tokens: Amount }),
     workers: z.record(z.string(), Worker),
-    approvals: z.record(z.string(), z.object({ unit: Unit, amount: Amount, revision: Amount })),
+    approvals: z.record(z.string(), z.object({ unit: IncreaseUnit, amount: Amount, revision: Amount })),
     continuations: z
       .record(
         z.string(),
@@ -238,7 +245,8 @@ export namespace SubagentBudget {
         .toNumber(),
     )
   }
-  const WALLET = "managed"
+  /** The access route that spends the person's Wallet. */
+  export const WALLET = "managed"
   /** A grant opened under an active Wallet worker comes out of that worker's grant, already held against the cap. */
   function underWallet(pool: Pool, sessionID: string): boolean {
     const w = pool.workers[sessionID]
@@ -454,6 +462,7 @@ export namespace SubagentBudget {
       enabled,
       walletSpent: 0,
       retired: { usd: 0, tokens: 0 },
+      unheld: {},
       version: 1,
       projectID: Instance.project.id,
       rootSessionID,
@@ -472,7 +481,8 @@ export namespace SubagentBudget {
       const pool = current ?? create(rootSessionID, value, value.enabled)
       if (options.capOnly && !pool.enabled && !pool.capOnly) {
         pool.capOnly = true
-        pool.limits = { usd: dollars(value.walletCap), tokens: 0 }
+        pool.walletCap ??= dollars(value.walletCap)
+        pool.limits = { usd: pool.walletCap, tokens: 0 }
       }
       return { pool, result: pool.enabled }
     })
@@ -515,6 +525,8 @@ export namespace SubagentBudget {
       const pool = current ?? create(input.rootSessionID, settings, true)
       const off = () => new LimitError("setup_required", "Bounded runs are off for this conversation")
       if (!pool.enabled && !pool.capOnly) throw off()
+      const unheld = pool.unheld[input.sessionID]
+      if (unheld?.assignmentID === input.assignmentID) return { pool, result: unheld }
       const prior = pool.workers[input.sessionID]
       if (prior?.deleted) throw new LimitError("cancelled", "The subagent session was deleted")
       if (prior?.parentSessionID !== undefined && prior.parentSessionID !== input.parentSessionID)
@@ -527,12 +539,35 @@ export namespace SubagentBudget {
       // With bounded runs off only Wallet workers are held; a resume onto another route just closes the Wallet stretch.
       if (!pool.enabled && input.route !== WALLET) {
         if (!input.resume || !prior) throw off()
-        return { pool, result: { ...prior, active: false } }
+        const stretch = Worker.parse({
+          ...prior,
+          assignmentID: input.assignmentID,
+          model: input.model,
+          variant: input.variant,
+          route: input.route,
+          unit: input.unit,
+          limit: 0,
+          spent: 0,
+          calls: {},
+          active: false,
+          stopReason: undefined,
+          wrapup: undefined,
+          wrapupReason: undefined,
+          handoffCallID: undefined,
+        })
+        pool.unheld[input.sessionID] = stretch
+        return { pool, result: stretch }
       }
+      delete pool.unheld[input.sessionID]
       const base = input.resume ? undefined : prior
+      // Only list workers pass a cap. The first one seeds the stored cap; later Settings changes do not move it.
+      if (input.route === WALLET && input.walletCap !== undefined) pool.walletCap ??= dollars(input.walletCap)
       const wallet =
-        input.route === WALLET && input.walletCap !== undefined && !underWallet(pool, input.parentSessionID)
-          ? Math.max(0, dollars(input.walletCap) - pool.walletSpent - walletHeld(pool))
+        input.route === WALLET &&
+        input.walletCap !== undefined &&
+        pool.walletCap !== undefined &&
+        !underWallet(pool, input.parentSessionID)
+          ? Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool))
           : Number.MAX_SAFE_INTEGER
       const capped = () => new LimitError("budget_limit", "Wallet cap reached for this conversation")
       if (wallet <= 0) throw capped()
@@ -713,12 +748,17 @@ export namespace SubagentBudget {
   }
   export async function increase(
     rootSessionID: string,
-    input: { unit: Unit; amount: number; revision: number; key: string },
+    input: { unit: IncreaseUnit; amount: number; revision: number; key: string },
   ) {
     return mutate(rootSessionID, (current) => {
       if (!current) throw new Error("Subagent allowance not found")
       const pool = current
-      if (!pool.enabled) throw new ConflictError("Bounded runs are off for this conversation")
+      if (input.unit === "wallet" ? pool.walletCap === undefined : !pool.enabled)
+        throw new ConflictError(
+          input.unit === "wallet"
+            ? "No Wallet cap is set for this conversation"
+            : "Bounded runs are off for this conversation",
+        )
       const previous = pool.approvals[input.key]
       if (previous) {
         if (previous.unit !== input.unit || previous.amount !== input.amount || previous.revision !== input.revision)
@@ -728,7 +768,12 @@ export namespace SubagentBudget {
       if (pool.revision !== input.revision)
         throw new ConflictError("Subagent allowance revision changed; refresh before approving")
       if (input.amount <= 0) throw new Error("Increase must be positive")
-      pool.limits[input.unit] = Amount.parse(pool.limits[input.unit] + Amount.parse(input.amount))
+      const amount = Amount.parse(input.amount)
+      if (input.unit === "wallet") {
+        pool.walletCap = Amount.parse(pool.walletCap! + amount)
+        // A capOnly pool's dollar limit is the cap itself.
+        if (!pool.enabled) pool.limits.usd = pool.walletCap
+      } else pool.limits[input.unit] = Amount.parse(pool.limits[input.unit] + amount)
       pool.approvals[input.key] = { unit: input.unit, amount: input.amount, revision: input.revision }
       return { pool, result: pool }
     })
