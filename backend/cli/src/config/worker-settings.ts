@@ -63,14 +63,19 @@ export namespace WorkerSettings {
 
   const versionOf = (raw: Record<string, unknown>) => (typeof raw.version === "number" ? raw.version : VERSION)
 
-  /** Convert the pre-worker.json shape (single "p/m" model) into the current one. */
+  /** Model names that mark a small, quick model; such a model is a Fast worker, anything else Deep. */
+  const FAST_NAME = /(?:^|[-_./:])(?:flash|flashx|mini|nano|haiku|lite|air|turbo|small|fast|instant)(?=$|[-_./:\d])/i
+
+  /** Convert the pre-worker.json shape (single "p/m" model) into the current one. The single model joins the
+   * Fast list when its name marks a small, quick model, else the Deep list; an empty list borrows the other. */
   export function fromLegacy(old: Record<string, unknown>): Record<string, unknown> {
     const next: Record<string, unknown> = { version: VERSION }
     for (const key of MIGRATED) if (key in old) next[key] = old[key]
     const model = old.model
     if (typeof model === "string" && model.includes("/")) {
       const index = model.indexOf("/")
-      next.deep = [{ providerID: model.slice(0, index), modelID: model.slice(index + 1), route: null }]
+      const modelID = model.slice(index + 1)
+      next[FAST_NAME.test(modelID) ? "fast" : "deep"] = [{ providerID: model.slice(0, index), modelID, route: null }]
     }
     return next
   }

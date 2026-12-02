@@ -29,6 +29,23 @@ test("first start migrates subagents.json into worker.json and deletes it", asyn
   })
 })
 
+test("a fast-sounding legacy model migrates into the Fast list", async () => {
+  for (const [model, role] of [
+    ["openrouter/z-ai/glm-5.3-flash", "fast"],
+    ["anthropic/claude-haiku-5", "fast"],
+    ["openai/gpt-6-mini", "fast"],
+    ["openrouter/z-ai/glm-4.5-air", "fast"],
+    ["anthropic/claude-opus-5.5", "deep"],
+    ["openai-codex/gpt-6.2-sol", "deep"],
+  ] as const) {
+    const next = WorkerSettings.fromLegacy({ model })
+    const index = model.indexOf("/")
+    const entry = { providerID: model.slice(0, index), modelID: model.slice(index + 1), route: null }
+    expect(next[role]).toEqual([entry])
+    expect(next[role === "deep" ? "fast" : "deep"]).toBeUndefined()
+  }
+})
+
 test("migration never runs again once worker.json exists", async () => {
   await Bun.write(WorkerSettings.file(), JSON.stringify({ version: 1, usd: 3 }))
   await Bun.write(legacy(), JSON.stringify({ usd: 9 }))
