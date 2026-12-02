@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Workers can run on your own ordered Deep and Fast model lists across ChatGPT sign-in, your keys and the Wallet; a worker that hits a usage limit can resume on the next model; Wallet workers are capped per conversation and announced. Settings move from `subagents.json` to `worker.json` on first start.
+- ChatGPT sign-in no longer offers `gpt-5.5`.
 - Resume a reviewed report without repeating a completed review. A revised report or an explicit request can start a fresh review.
 - Include generated images and their individual retries in task usage and Ace receipt lookup, including for delegated work.
 - Preserve an unexpected notebook kernel exit in the task journal when a queued cell starts a replacement.

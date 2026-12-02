@@ -732,8 +732,6 @@ export namespace Provider {
     "gpt-5-6-terra",
     "gpt-5.6-luna",
     "gpt-5-6-luna",
-    "gpt-5.5",
-    "gpt-5-5",
   ])
 
   export function isCodexOAuthModel(modelID: string): boolean {
