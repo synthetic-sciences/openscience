@@ -101,15 +101,17 @@ test("the Task card shows the effective model, allowance use and brief findings 
   const findings = app.host.querySelector('[data-slot="delegation-findings"]')!
   expect(findings.textContent).toContain("Found two controls")
   expect(findings.closest('[data-slot="delegation-panel"]')).toBeNull()
+  // Closed panels are not rendered; one opens at a time.
+  expect(app.host.querySelector('[data-panel="stats"]')).toBeNull()
+  const statsTab = app.host.querySelector<HTMLButtonElement>('[data-tab="stats"]')!
+  statsTab.click()
   const stats = app.host.querySelector<HTMLElement>('[data-panel="stats"]')!
-  expect(stats.hidden).toBe(true)
+  expect(statsTab.getAttribute("aria-controls")).toBe(stats.id)
   expect(stats.textContent).toContain("Pending$0.10")
   expect(stats.textContent).toContain("not a settled Wallet charge")
-  app.host.querySelector<HTMLButtonElement>('[data-tab="stats"]')!.click()
-  expect(stats.hidden).toBe(false)
   app.host.querySelector<HTMLButtonElement>('[data-tab="report"]')!.click()
-  expect(stats.hidden).toBe(true)
-  expect(app.host.querySelector<HTMLElement>('[data-panel="report"]')!.hidden).toBe(false)
+  expect(app.host.querySelector('[data-panel="stats"]')).toBeNull()
+  expect(app.host.querySelector('[data-panel="report"]')).not.toBeNull()
   app.host.querySelector<HTMLButtonElement>('[data-slot="delegation-summary"]')!.click()
   expect(app.opened).toEqual(["child"])
 })
@@ -126,7 +128,7 @@ test("runtime limit metadata cannot be presented as a completed assignment despi
   expect(app.host.querySelector('[data-slot="delegation-findings"]')?.textContent).not.toContain("Outcome: Complete")
   // The worker's own claim sits in Report, apart from the runtime's Stats.
   expect(app.host.querySelector('[data-tab="report"]')).not.toBeNull()
-  expect(app.host.querySelector('[data-panel="report"]')).not.toBeNull()
+  app.host.querySelector<HTMLButtonElement>('[data-tab="stats"]')!.click()
   expect(app.host.querySelector('[data-panel="stats"]')?.textContent).not.toContain("Complete")
 })
 
@@ -141,6 +143,7 @@ test("subscription use is shown only as tokens with no invented cash charge", ()
   expect(app.host.textContent).toContain("750 tokens used")
   expect(app.host.textContent).toContain("150 tokens remaining")
   expect(app.host.textContent).not.toContain("$")
+  app.host.querySelector<HTMLButtonElement>('[data-tab="stats"]')!.click()
   expect(app.host.querySelector('[data-panel="stats"]')?.textContent).toContain("not account quota or cash charges")
   const line = app.host.querySelector('p[data-slot="delegation-budget"]')!
   expect(line.closest("[hidden]")).toBeNull()

@@ -119,4 +119,6 @@ test("model ids read as names", () => {
   expect(modelName("anthropic/claude-sonnet-5.5")).toBe("Claude Sonnet 5.5")
   expect(modelName("gpt-6.2-sol")).toBe("GPT 6.2 Sol")
   expect(modelName("z-ai/glm-5.3")).toBe("GLM 5.3")
+  expect(modelName("openai/o4-mini")).toBe("o4 Mini")
+  expect(modelName("deepseek/deepseek-r1:free")).toBe("Deepseek R1 (free)")
 })

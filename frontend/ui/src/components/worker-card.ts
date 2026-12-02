@@ -45,15 +45,23 @@ const isEntry = (value: unknown): value is Entry => {
 
 const routeLabel = (route: string | null | undefined) => (route ? (ROUTE_LABELS[route] ?? route) : "")
 
-const UPPER = new Set(["gpt", "glm", "ai", "r1", "v3", "o3", "o4"])
+const UPPER = new Set(["gpt", "glm", "ai", "r1", "v3"])
 /** A readable name from a model id: "anthropic/claude-sonnet-5.5" → "Claude Sonnet 5.5", "gpt-6.2-sol" → "GPT 6.2 Sol". */
 export function modelName(modelID: string): string {
   const last = modelID.replace(/^~/, "").split("/").pop() ?? modelID
-  return last
+  // A route tag such as ":free" stays readable as "(free)".
+  const [base, tag] = last.split(":", 2)
+  const name = base
     .split(/[-_]/)
     .filter(Boolean)
-    .map((word) => (UPPER.has(word.toLowerCase()) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
+    .map((word) => {
+      if (UPPER.has(word.toLowerCase())) return word.toUpperCase()
+      // OpenAI's o-series is written lowercase: o3, o4.
+      if (/^o\d+$/i.test(word)) return word.toLowerCase()
+      return word.charAt(0).toUpperCase() + word.slice(1)
+    })
     .join(" ")
+  return tag ? `${name} (${tag})` : name
 }
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined)
 

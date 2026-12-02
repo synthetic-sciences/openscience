@@ -1769,64 +1769,49 @@ ToolRegistry.register({
                     </button>
                   </Show>
                 </div>
-                <div
-                  id={`${panelId}-stats`}
-                  data-slot="delegation-panel"
-                  data-panel="stats"
-                  hidden={panel() !== "stats"}
-                >
-                  <dl data-slot="delegation-stats">
+                <Show when={panel() === "stats"}>
+                  <div id={`${panelId}-stats`} data-slot="delegation-panel" data-panel="stats">
+                    <dl data-slot="delegation-stats">
+                      <Show when={budget()}>
+                        {(value) => (
+                          <>
+                            <dt>Spent</dt>
+                            <dd>
+                              {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)}{" "}
+                              remaining
+                            </dd>
+                            <Show when={value().pending > 0}>
+                              <dt>Pending</dt>
+                              <dd>{amount(value().pending)}</dd>
+                            </Show>
+                            <dt>Deadline</dt>
+                            <dd>{deadlineLabel(value().deadline, i18n.locale())}</dd>
+                          </>
+                        )}
+                      </Show>
+                      <Show when={worker()?.reason}>
+                        {(why) => (
+                          <>
+                            <dt>Why</dt>
+                            <dd>{why()}</dd>
+                          </>
+                        )}
+                      </Show>
+                    </dl>
                     <Show when={budget()}>
                       {(value) => (
-                        <>
-                          <dt>Spent</dt>
-                          <dd
-                            title={
-                              (value().unit === "usd"
-                                ? "Allowance use, not a settled Wallet charge."
-                                : "Model tokens, not account quota or cash charges.") +
-                              " Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation."
-                            }
-                          >
-                            {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)}{" "}
-                            remaining
-                          </dd>
-                          <Show when={value().pending > 0}>
-                            <dt>Pending</dt>
-                            <dd>{amount(value().pending)}</dd>
-                          </Show>
-                          <dt>Deadline</dt>
-                          <dd>{deadlineLabel(value().deadline, i18n.locale())}</dd>
-                        </>
+                        <p data-slot="delegation-panel-note">
+                          {value().unit === "usd"
+                            ? "Allowance use, not a settled Wallet charge."
+                            : "Model tokens, not account quota or cash charges."}{" "}
+                          Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation.
+                        </p>
                       )}
                     </Show>
-                    <Show when={worker()?.reason}>
-                      {(why) => (
-                        <>
-                          <dt>Why</dt>
-                          <dd>{why()}</dd>
-                        </>
-                      )}
-                    </Show>
-                  </dl>
-                  <Show when={budget()}>
-                    {(value) => (
-                      <p data-slot="delegation-panel-note">
-                        {value().unit === "usd"
-                          ? "Allowance use, not a settled Wallet charge."
-                          : "Model tokens, not account quota or cash charges."}{" "}
-                        Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation.
-                      </p>
-                    )}
-                  </Show>
-                </div>
-                <Show when={report()}>
-                  <div
-                    id={`${panelId}-report`}
-                    data-slot="delegation-panel"
-                    data-panel="report"
-                    hidden={panel() !== "report"}
-                  >
+                  </div>
+                </Show>
+                <Show when={report() && panel() === "report"}>
+                  <div id={`${panelId}-report`} data-slot="delegation-panel" data-panel="report">
                     <p data-slot="delegation-panel-note">
                       The worker's own account. Stats is what the runtime recorded.
                     </p>
