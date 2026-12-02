@@ -33,7 +33,6 @@ export type WorkerView = {
   skipped: string[]
   stretches: string[]
   reread?: string
-  toast: { title: string; description?: string }
 }
 
 const isEntry = (value: unknown): value is Entry => {
@@ -64,7 +63,8 @@ export function workerView(value: unknown): WorkerView | undefined {
     const stretch = item as { entry?: unknown; reason?: unknown }
     if (!isEntry(stretch.entry)) return []
     const why = text(stretch.reason)
-    return [`Resumed on ${stretch.entry.modelID} · ${routeLabel(stretch.entry.route)}${why ? ` (${why})` : ""}`]
+    const via = routeLabel(stretch.entry.route)
+    return [`Resumed on ${stretch.entry.modelID}${via ? ` · ${via}` : ""}${why ? ` (${why})` : ""}`]
   })
   const cost = typeof worker.rereadUsd === "number" && worker.rereadUsd > 0 ? worker.rereadUsd : undefined
   return {
@@ -76,6 +76,20 @@ export function workerView(value: unknown): WorkerView | undefined {
     skipped: skipped.map((skip) => `Skipped ${skip.label}: ${skip.reason}`),
     stretches: lines,
     reread: wallet && cost !== undefined && lines.length > 0 ? `about $${cost.toFixed(2)} to re-read` : undefined,
-    toast: { title: `Worker on Wallet: ${model}`, description: skipped[0]?.reason },
+  }
+}
+
+/** The notice for the worker's current stretch when it runs on the Wallet. The key names the
+ * stretch, so each move onto the Wallet is announced once and no other stretch is. */
+export function walletNotice(sessionID: string, value: unknown) {
+  const view = workerView(value)
+  if (!view) return
+  const stretches = (value as { stretches?: Array<{ entry?: { route?: unknown }; reason?: unknown }> }).stretches ?? []
+  const index = stretches.length - 1
+  if (!view.wallet || stretches[index]?.entry?.route !== "managed") return
+  return {
+    key: `${sessionID}:${index}`,
+    title: `Worker on Wallet: ${view.model}`,
+    description: text(stretches[index]!.reason),
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { workerView } from "./worker-card"
+import { walletNotice, workerView } from "./worker-card"
 
 const entry = (modelID: string, route: string) => ({ providerID: "p", modelID, route })
 const stretch = (modelID: string, route: string, reason: string) => ({
@@ -19,7 +19,18 @@ describe("worker card view", () => {
     expect(view.wallet).toBe(true)
     expect(view.route).toBe("Wallet")
     expect(view.role).toBe("Fast worker")
-    expect(view.toast).toEqual({ title: "Worker on Wallet: gpt-5-mini", description: undefined })
+    expect(
+      walletNotice("s1", {
+        role: "fast",
+        stretches: [{ ...stretch("gpt-5-mini", "managed", ""), reason: "" }],
+        skipped: [],
+        wallet: true,
+      }),
+    ).toEqual({
+      key: "s1:0",
+      title: "Worker on Wallet: gpt-5-mini",
+      description: undefined,
+    })
   })
 
   test("skipped entries carry their reasons and the toast leads with the first", () => {
@@ -34,7 +45,6 @@ describe("worker card view", () => {
       wallet: true,
     })!
     expect(view.skipped).toEqual(["Skipped GPT 5: ChatGPT weekly limit", "Skipped Opus: no key"])
-    expect(view.toast.description).toBe("ChatGPT weekly limit")
     expect(view.reason).toBe("hard problem")
   })
 
@@ -65,5 +75,29 @@ describe("worker card view", () => {
   test("missing or malformed metadata gives no card", () => {
     expect(workerView(undefined)).toBeUndefined()
     expect(workerView({ role: "fast", stretches: [] })).toBeUndefined()
+  })
+
+  test("a null route leaves no trailing separator", () => {
+    const view = workerView({
+      role: "deep",
+      stretches: [
+        stretch("a", "byok", "x"),
+        { entry: { providerID: "p", modelID: "b", route: null }, startedAt: 1, reason: "" },
+      ],
+      skipped: [],
+      wallet: false,
+    })!
+    expect(view.stretches).toEqual(["Resumed on b"])
+  })
+
+  test("the Wallet notice takes its reason from the stretch and is keyed per stretch", () => {
+    const worker = (stretches: unknown[]) => ({ role: "deep", stretches, skipped: [], wallet: true })
+    const first = walletNotice("s1", worker([stretch("m", "managed", "ChatGPT weekly limit")]))!
+    expect(first.description).toBe("ChatGPT weekly limit")
+    const moved = walletNotice("s1", worker([stretch("a", "byok", "x"), stretch("m", "managed", "key limit")]))!
+    expect(moved.key).toBe("s1:1")
+    expect(moved.key).not.toBe(first.key)
+    expect(moved.description).toBe("key limit")
+    expect(walletNotice("s1", { ...worker([stretch("a", "byok", "x")]), wallet: false })).toBeUndefined()
   })
 })

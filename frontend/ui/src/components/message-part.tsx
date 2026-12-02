@@ -49,7 +49,7 @@ import { ImagePreview } from "./image-preview"
 import { PermissionActions, type PermissionReply } from "./permission-actions"
 import { useClock } from "./clock"
 import { showToast } from "./toast"
-import { STOP_REASON_LABELS, workerView } from "./worker-card"
+import { STOP_REASON_LABELS, walletNotice, workerView } from "./worker-card"
 import { findLast } from "@synsci/util/array"
 import { exactUsd, formatUsd } from "@synsci/util/money"
 import { getDirectory as _getDirectory, getFilename } from "@synsci/util/path"
@@ -1460,13 +1460,13 @@ ToolRegistry.register({
     const background = () =>
       props.status === "completed" && props.metadata.background === true && props.metadata.outcome === undefined
     const live = () => props.status === "running" || props.status === "pending" || (background() && childBusy())
-    // A Wallet worker costs the person money: say so once, when it starts.
+    // A Wallet stretch costs the person money: say so once per stretch, when it is live.
     createEffect(() => {
-      const view = worker()
       const id = childSessionId()
-      if (!view?.wallet || !id || !live() || announcedWallet.has(id)) return
-      announcedWallet.add(id)
-      showToast({ variant: "default", icon: "alert-circle", ...view.toast })
+      const notice = id && live() ? walletNotice(id, props.metadata.worker) : undefined
+      if (!notice || announcedWallet.has(notice.key)) return
+      announcedWallet.add(notice.key)
+      showToast({ variant: "default", icon: "alert-circle", title: notice.title, description: notice.description })
     })
     const now = useClock(() => live() && !!props.time?.start)
     const duration = () => {

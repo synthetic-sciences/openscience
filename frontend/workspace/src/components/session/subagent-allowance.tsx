@@ -4,6 +4,7 @@ import type { Config } from "@synsci/sdk/v2/client"
 import { createEffect, For, on, onCleanup, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { Button } from "@synsci/ui/button"
+import { usedAmount } from "./subagent-used"
 import "./subagent-allowance.css"
 import { useSDK } from "@/context/sdk"
 import { useGlobalSDK } from "@/context/global-sdk"
@@ -36,6 +37,8 @@ type Pool = {
   revision: number
   limits: Record<Unit, number>
   available: Record<Unit, number>
+  /** Spend of closed stretches, already taken out of the pool. */
+  retired?: Record<Unit, number>
   continuationCapacity?: Record<string, { available: number; ancestorLimited: boolean }>
   continuations?: Record<string, { childID: string; completed: boolean }>
   workers: Record<string, Worker>
@@ -57,6 +60,8 @@ type Attempt = {
   stage: "increase" | "continue" | "done"
 }
 
+// Duplicated from STOP_REASON_LABELS in frontend/ui/src/components/worker-card.ts (the ui package
+// exports only .tsx modules); keep the two in step.
 const reasons: Record<string, string> = {
   budget_limit: "Reached its limit",
   token_limit: "Reached its limit",
@@ -519,9 +524,7 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
               {(unit) => {
                 const workers = () => Object.values(pool().workers).filter((worker) => worker.unit === unit)
                 const held = () => workers().reduce((sum, worker) => sum + pending(worker), 0)
-                // Spend from workers whose stretches closed is retired out of the pool, so the
-                // snapshot's available figure, not the sum of worker spend, tells what was used.
-                const used = () => Math.max(0, pool().limits[unit] - pool().available[unit] - held())
+                const used = () => usedAmount(pool(), unit)
                 return (
                   <Show when={shown(pool(), unit)}>
                     <div class="allowance__total">

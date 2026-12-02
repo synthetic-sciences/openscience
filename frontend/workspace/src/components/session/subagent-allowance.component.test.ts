@@ -590,3 +590,17 @@ test("the card mode renders nothing for a worker that is not stopped at a limit"
   await Bun.sleep(30)
   expect(app.host.textContent).toBe("")
 })
+
+test("used spend counts retired stretches and live spend, never unspent grants", async () => {
+  const { usedAmount } = await import("./subagent-used")
+  const worker = (spent: number, unit = "usd") => ({ unit, spent, limit: 2.5, active: true, calls: {} })
+  const pool = (retired: number | undefined, spent: number) =>
+    ({
+      retired: retired === undefined ? undefined : { usd: retired, tokens: 0 },
+      workers: { w: worker(spent) },
+    }) as never
+  expect(usedAmount(pool(0, 0), "usd")).toBe(0)
+  expect(usedAmount(pool(undefined, 0), "usd")).toBe(0)
+  expect(usedAmount(pool(1.2, 0), "usd")).toBe(1.2)
+  expect(usedAmount(pool(1.2, 0.3), "usd")).toBe(1.5)
+})
