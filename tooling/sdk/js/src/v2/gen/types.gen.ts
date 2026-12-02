@@ -11030,7 +11030,7 @@ export type SettingsScientificToolsResponses = {
     }
     connectors: Array<{
       schema_version: 1
-      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode" | "parallel-search" | "keenable-search"
+      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode" | "parallel-search"
       name: string
       provider: string
       recommended?: boolean
