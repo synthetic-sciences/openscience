@@ -29,6 +29,7 @@ import { Question } from "@/question"
 import { headless } from "./question"
 import { Flag } from "@/flag/flag"
 import { formatUsd } from "@synsci/util/money"
+import { WorkerSettings } from "@/config/worker-settings"
 import { WorkerSelect } from "@/session/worker-select"
 import { WorkerRecord } from "@/session/worker-record"
 import { Token } from "@/util/token"
@@ -717,7 +718,20 @@ export const TaskTool = Tool.define("task", async (ctx) => {
       /** The worker's entry from the person's Deep/Fast lists: a limit-stopped worker resumes on the next
        * entry, a continuation keeps its entry while it is still listed and available, and a new worker (or
        * one started before the lists) selects. Precedence: a pinned contract, then --worker-model, then lists. */
-      async function assign() {
+      async function assign(): Promise<
+        | {
+            record: WorkerRecord.Info
+            entry: WorkerSelect.Entry & { route: WorkerSelect.Route }
+            skipped: (WorkerSelect.Skip & { label: string })[]
+            resume: boolean
+            history: number
+            resumed?: { label: string; reason: string }
+            rereadUsd?: number
+            /** Writes the resumed stretch once this call's allowance has opened on it. */
+            commit?: () => Promise<WorkerRecord.Info>
+          }
+        | undefined
+      > {
         // A completed attempt returns its saved result; nothing is selected again.
         if (reserved.status === "completed") return undefined
         const record = await WorkerRecord.read(reserved.childSessionID)
@@ -809,9 +823,33 @@ export const TaskTool = Tool.define("task", async (ctx) => {
         const current = WorkerRecord.current(record)
         // Only a new call on the same child is a continuation; a replay of this call keeps its stretch.
         const fresh = !!continuation && contract?.assignmentID !== identity.callID
+        /** Resume onto `entry`. The record moves only once this call's allowance has opened on it
+         * (`commit`), so a refused allowance leaves the worker on its stopped entry. */
+        const resumeOn = async (
+          entry: WorkerSelect.Entry & { route: WorkerSelect.Route },
+          skipped: WorkerSelect.Skip[],
+        ) => {
+          const messages = await Session.messages({ sessionID: reserved.childSessionID })
+          const history = await historyTokens(reserved.childSessionID)
+          const stopped = (limitStop(messages) ?? "Worker stopped: route limit.")
+            .replace(/^Worker stopped: /, "")
+            .replace(/\.$/, "")
+          const stretch = { entry, startedAt: Date.now(), reason: `resumed after ${stopped}` }
+          const info = await Provider.getModel(entry.providerID, entry.modelID).catch(() => undefined)
+          return {
+            record: { ...record, stretches: [...record.stretches, stretch], resumes: record.resumes + 1 },
+            commit: () => WorkerRecord.resume(reserved.childSessionID, stretch),
+            entry,
+            skipped: await labelled(skipped),
+            resume: true,
+            history,
+            resumed: { label: await WorkerSelect.label(entry), reason: stopped },
+            // The new model has no prompt cache: the whole history is read again at the input price.
+            rereadUsd: WorkerResume.rereadUsd({ route: entry.route, history, inputPrice: info?.cost?.input }),
+          }
+        }
         if (fresh && current.stopReason === "route_limit") {
           if (record.resumes >= WorkerRecord.MAX_RESUMES) throw new WorkerRecord.ResumeLimitError()
-          const messages = await Session.messages({ sessionID: reserved.childSessionID })
           const history = await historyTokens(reserved.childSessionID)
           // Only the new prompt is checked against the next model's window: a history too large for it
           // is compacted by the loop's overflow compaction on the new stretch's first turn.
@@ -822,26 +860,24 @@ export const TaskTool = Tool.define("task", async (ctx) => {
             resume: true,
             exclude: record.stretches.map((stretch) => stretch.entry),
           })
-          const stopped = (limitStop(messages) ?? "Worker stopped: route limit.")
-            .replace(/^Worker stopped: /, "")
-            .replace(/\.$/, "")
-          const resumed = await WorkerRecord.resume(reserved.childSessionID, {
-            entry: chosen.entry,
-            startedAt: Date.now(),
-            reason: `resumed after ${stopped}`,
-          })
-          const info = await Provider.getModel(chosen.entry.providerID, chosen.entry.modelID).catch(() => undefined)
-          return {
-            record: resumed,
-            entry: chosen.entry,
-            skipped: await labelled(chosen.skipped),
-            resume: true,
-            history,
-            resumed: { label: await WorkerSelect.label(chosen.entry), reason: stopped },
-            // The new model has no prompt cache: the whole history is read again at the input price.
-            rereadUsd: WorkerResume.rereadUsd({ route: chosen.entry.route, history, inputPrice: info?.cost?.input }),
-          }
+          return resumeOn(chosen.entry, chosen.skipped)
         }
+        // A replay of a resume whose allowance opened before the record moved: finish moving it.
+        const opened =
+          contract?.assignmentID === identity.callID ? WorkerSettings.Route.safeParse(contract.route) : undefined
+        if (
+          !fresh &&
+          current.stopReason === "route_limit" &&
+          contract &&
+          opened?.success &&
+          (contract.model.providerID !== current.entry.providerID ||
+            contract.model.modelID !== current.entry.modelID ||
+            opened.data !== current.entry.route)
+        )
+          return resumeOn(
+            { providerID: contract.model.providerID, modelID: contract.model.modelID, route: opened.data },
+            [],
+          )
         if (fresh) {
           const listedNow = [...userLimits.deep, ...userLimits.fast].some(
             (entry) =>
@@ -1109,7 +1145,10 @@ export const TaskTool = Tool.define("task", async (ctx) => {
                     (!!assignment &&
                       !!capped?.capOnly &&
                       (wallet || (assignment.resume && !!capped.workers[session.id])))
-                  if (!held) return await unbounded()
+                  if (!held) {
+                    await assignment?.commit?.()
+                    return await unbounded()
+                  }
                   const route = await resolveAccessRoute(model.providerID, model.modelID)
                   const unit = SubagentDispatch.unit(await Provider.getModel(model.providerID, model.modelID), route)
                   const stored = await SubagentBudget.read(session.id)
@@ -1145,6 +1184,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
                         }
                       : {}),
                   })
+                  await assignment?.commit?.()
                   // A resume off the Wallet in a cap-only pool closes the Wallet stretch and holds nothing.
                   if (assignment && !contract.active) return await unbounded()
                   await using allowance = await SubagentBudget.watch(contract, signal)

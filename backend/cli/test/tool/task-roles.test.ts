@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import z from "zod"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
@@ -329,6 +329,47 @@ test("resume after a limit stop continues the same session on the next entry wit
       expect(resumed.output).toContain("Resumed on")
       expect((await SubagentBudget.read(childID))?.worker.model.modelID).toBe(STRESS_PROVIDER_COMPACT_MODEL)
       expect((resumed.metadata.worker as { stretches: unknown[] }).stretches).toHaveLength(2)
+    },
+  )
+}, 60_000)
+
+test("a resume whose allowance is refused leaves the record on the stopped entry", async () => {
+  cooled.push(RouteState.modelKey(STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL))
+  await fixture(
+    {
+      subagents: {
+        enabled: true,
+        tokens: 200000,
+        deep: [entry(STRESS_PROVIDER_MODEL), entry(STRESS_PROVIDER_COMPACT_MODEL)],
+      },
+      handler: limited(),
+    },
+    async ({ execute, requests }) => {
+      const first = await execute()
+      const childID = first.metadata.sessionId as string
+      // Admission said yes, then the pool changed before the allowance opened: the lost race.
+      const open = spyOn(SubagentBudget, "open").mockImplementationOnce(async () => {
+        throw new SubagentBudget.LimitError("budget_limit", "Subagent allowance limit reached")
+      })
+      const refused = await execute({ task_id: childID, prompt: "Continue from where you stopped." }).catch(
+        (error: unknown) => error,
+      )
+      open.mockRestore()
+      expect(refused).toBeDefined()
+      const kept = (await WorkerRecord.read(childID))!
+      expect(kept.resumes).toBe(0)
+      expect(kept.stretches.map((s) => s.entry.modelID)).toEqual([STRESS_PROVIDER_MODEL])
+      expect(WorkerRecord.current(kept).stopReason).toBe("route_limit")
+
+      const resumed = await execute({ task_id: childID, prompt: "Continue from where you stopped." })
+      expect(resumed.metadata.outcome).toBe("completed")
+      expect(requests.at(-1)!.model).toBe(STRESS_PROVIDER_COMPACT_MODEL)
+      const record = (await WorkerRecord.read(childID))!
+      expect(record.resumes).toBe(1)
+      expect(record.stretches.map((s) => s.entry.modelID)).toEqual([
+        STRESS_PROVIDER_MODEL,
+        STRESS_PROVIDER_COMPACT_MODEL,
+      ])
     },
   )
 }, 60_000)
