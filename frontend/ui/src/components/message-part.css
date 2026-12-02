@@ -923,6 +923,19 @@
     color: var(--text-base);
   }
 
+  [data-slot="delegation-wallet"] {
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: var(--radius-xs);
+    color: var(--text-strong);
+    background: var(--surface-warning-base, var(--surface-base));
+  }
+
+  [data-slot="delegation-worker"] p {
+    margin: 0;
+    color: var(--text-base);
+  }
+
   [data-slot="delegation-report-details"] {
     margin-top: 4px;
     summary {

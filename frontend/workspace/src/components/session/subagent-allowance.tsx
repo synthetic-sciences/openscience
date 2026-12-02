@@ -60,6 +60,7 @@ type Attempt = {
 const reasons: Record<string, string> = {
   budget_limit: "Reached its limit",
   token_limit: "Reached its limit",
+  route_limit: "Usage limit reached",
   budget_wrapup: "Budget wrap-up",
   deadline_wrapup: "Deadline wrap-up",
   deadline: "Ran out of time",
@@ -517,8 +518,10 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
             <For each={["usd", "tokens"] as const}>
               {(unit) => {
                 const workers = () => Object.values(pool().workers).filter((worker) => worker.unit === unit)
-                const used = () => workers().reduce((sum, worker) => sum + worker.spent, 0)
                 const held = () => workers().reduce((sum, worker) => sum + pending(worker), 0)
+                // Spend from workers whose stretches closed is retired out of the pool, so the
+                // snapshot's available figure, not the sum of worker spend, tells what was used.
+                const used = () => Math.max(0, pool().limits[unit] - pool().available[unit] - held())
                 return (
                   <Show when={shown(pool(), unit)}>
                     <div class="allowance__total">
