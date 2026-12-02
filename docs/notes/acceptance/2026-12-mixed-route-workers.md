@@ -43,11 +43,23 @@ account ("ChatGPT weekly limit (simulated)", two hours), then one Deep worker wa
 
 Pass. The cooldown was cleared afterwards.
 
+**3. Wallet workers (added the same day, client at `6de7d1d7`, dashboard backend `app.syntheticsciences.ai`).**
+The server ran without a personal OpenRouter key and with `billing.llm: "managed"`, so OpenRouter entries used the
+Wallet.
+
+- A Fast worker on Claude Haiku 4.5 · Wallet completed for $0.0107. The card showed the amber "Wallet · costs you"
+  chip, the "Worker on Wallet" notice appeared, and `worker_status` showed the Wallet cap going down from $1.00 and the
+  Wallet balance.
+- With the Wallet cap set to $0.005, the next Wallet worker was refused before any call ($0 charged). In the app the
+  person was asked "Raise the Wallet cap by $1.00?"; after Raise, the main agent continued the same `task_id` and the
+  worker completed. Headless and autonomous runs finish from the saved result instead.
+- Found and fixed during the check: the limit message counted only the dollar pool, so it said "no approval is
+  needed" while the Wallet cap was the real limit (`6de7d1d7`).
+- GLM 5.3 · Wallet returns `401 User not found.` from the gateway's upstream, on this branch, on `main` (`894c3015`)
+  and on the released 2.0.154 alike. It is a server-side route problem, not a client defect.
+
 ## Not covered live
 
-- **Wallet entries.** The only OpenRouter credential on this machine is a personal key, so no model resolved to
-  the Wallet route. Wallet selection, the per-conversation cap, raising it through approval and the Wallet notice
-  are covered by the automated tests (`worker-grant`, `task-roles`, `subagent-budget` server route, worker card).
 - **Resume after a real usage limit.** Forcing a real 429 from a subscription mid-worker was not attempted. The
   stop, the resume onto the next entry in the same session with earlier tool results intact, and compaction on a
   smaller window are covered by `worker-limit` and `task-roles` against a local provider.
