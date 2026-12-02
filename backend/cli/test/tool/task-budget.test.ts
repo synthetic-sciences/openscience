@@ -454,8 +454,7 @@ test("a deadline continuation keeps its model when the global policy changes", a
   }, 1)
 })
 
-// Skipped until the worker lists (deep/fast) are read by Task; the single `model` setting was removed.
-test.skip("a deliberate completed follow-up can select a new model on the same route and unit", async () => {
+test("a deliberate completed follow-up can select a new model on the same route and unit", async () => {
   await fixture(async ({ execute, requests }) => {
     const first = await execute()
     expect(first.metadata.outcome).toBe("completed")
@@ -782,8 +781,7 @@ test("an explicit run worker-model override selects the requested model", async 
   })
 })
 
-// Skipped until the worker lists (deep/fast) are read by Task; the single `model` setting was removed.
-test.skip("explicit user model overrides both caller and specialist profile", async () => {
+test("explicit user model overrides both caller and specialist profile", async () => {
   await fixture(async ({ execute }) => {
     await Config.updateGlobal(
       {

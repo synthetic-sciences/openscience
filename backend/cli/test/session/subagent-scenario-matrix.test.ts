@@ -318,8 +318,7 @@ test("actual Task retains local allowance enforcement and accounting while trace
   }
 })
 
-// Skipped until the worker lists (deep/fast) are read by Task; the single `model` setting was removed.
-test.skip("real recursive Task calls share one pool across paid, token, and paid worker models", async () => {
+test("real recursive Task calls share one pool across paid, token, and paid worker models", async () => {
   const priced = "fixture-model-priced"
   const requests: { model: string; stage: string }[] = []
   const roots: { id?: string; directory?: string; admission?: Awaited<ReturnType<typeof SubagentBudget.snapshot>> } = {}

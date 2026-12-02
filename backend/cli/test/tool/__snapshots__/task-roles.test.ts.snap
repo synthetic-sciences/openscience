@@ -1,0 +1,87 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`with both lists empty the task tool schema and description are unchanged 1`] = `
+"Delegate one independent job; keep simple reads/searches and self-checks yourself.
+Agents (subagent_type):
+- explore: Fast scout for literature, data and code. Use it to find files by pattern, search file contents, locate a paper, definition or number, or answer a bounded question about the project without changing anything. Specify the thoroughness: "quick", "medium", or "very thorough".
+- ml: Machine-learning specialist for data, training, evaluation, inference, and reproducible experiments.
+- biology: Biology specialist for bioinformatics, biological databases, and evidence-backed data analysis.
+- physics: Physics specialist for simulation, numerical methods, dimensional analysis, and validated scientific computing.
+- chemistry: Chemistry specialist for cheminformatics, molecular modeling, property prediction, and chemical databases.
+- data: Data specialist for pipelines, data processing, coding, visualization, and cloud compute.
+- general: General worker for a multi-step brief that fits no specialist; runs independent units of work.
+- probe: This subagent should only be called manually by the user.
+
+Brief: objective, full paths, constraints, permissions, outputs and checks. Relative paths use your directory. Run independent jobs together; never duplicate.
+background=true sends completion notices: do not poll, sleep or join. NEW calls with task_id continue that child; replay returns the cached result.
+Bounded inference includes helpers: USD for paid routes, tokens otherwise. Default grant: up to 1/4 pool. Never raise pools yourself. Stopped workers keep model/route. Fresh runs may use full allowance; saved wrap-up rules remain.
+Check EVERY result against objective/expected_output. Normal exit is not verified completion. Use saved output, artifacts and command receipts; incomplete excerpts are not full results. Keep runtime reasons. At limit stops follow the runtime note; continue only the same task_id, never a replacement worker. Limit stops do not prove spend: quote recorded use/pending.
+"
+`;
+
+exports[`with both lists empty the task tool schema and description are unchanged 2`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "allocation": {
+      "additionalProperties": false,
+      "description": "Allocation from the approved shared pool; cannot raise its total",
+      "properties": {
+        "tokens": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "usd": {
+          "exclusiveMinimum": 0,
+          "type": "number",
+        },
+      },
+      "type": "object",
+    },
+    "background": {
+      "description": "Return immediately; completion notifies you. Do not poll or sleep.",
+      "type": "boolean",
+    },
+    "command": {
+      "description": "The command that triggered this task",
+      "type": "string",
+    },
+    "description": {
+      "description": "A short title for the worker session",
+      "type": "string",
+    },
+    "expected_output": {
+      "description": "Expected artifacts, findings and checks",
+      "minLength": 1,
+      "type": "string",
+    },
+    "prompt": {
+      "description": "The task for the agent to perform",
+      "type": "string",
+    },
+    "subagent_type": {
+      "description": "The name of the subagent to use for this task",
+      "type": "string",
+    },
+    "task_id": {
+      "anyOf": [
+        {
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
+      "description": "Reuse a returned task_id to continue the same child with its saved messages.",
+    },
+  },
+  "required": [
+    "description",
+    "prompt",
+    "subagent_type",
+  ],
+  "type": "object",
+}
+`;

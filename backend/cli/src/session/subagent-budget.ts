@@ -488,7 +488,7 @@ export namespace SubagentBudget {
       return { pool, result: pool.enabled }
     })
   }
-  export async function open(input: {
+  export type OpenInput = {
     rootSessionID: string
     parentSessionID: string
     sessionID: string
@@ -511,9 +511,9 @@ export namespace SubagentBudget {
     resume?: boolean
     /** The conversation's Wallet cap in dollars; a Wallet-route grant must also fit what is left of it. */
     walletCap?: number
-  }): Promise<Worker> {
-    const settings = Settings.parse(input.settings)
-    const existing = await inspect(input.rootSessionID)
+  }
+  /** The pool's limit for the unit, or a refusal when the conversation has no budget for it. */
+  function limitOf(existing: Pool | undefined, input: OpenInput, settings: z.infer<typeof Settings>) {
     const limit =
       existing?.limits[input.unit] ?? (input.unit === "usd" ? dollars(settings.usd ?? 0) : (settings.tokens ?? 0))
     const capOnly = !!existing?.capOnly && !existing.enabled
@@ -522,89 +522,122 @@ export namespace SubagentBudget {
         "setup_required",
         `This conversation has no ${input.unit === "usd" ? "USD" : "token"} budget for subagents. Set a ${input.unit === "usd" ? "USD" : "token"} limit under Settings → General → Subagents, then start the worker again.`,
       )
-    return mutate(input.rootSessionID, (current) => {
-      const pool = current ?? create(input.rootSessionID, settings, true)
-      const off = () => new LimitError("setup_required", "Bounded runs are off for this conversation")
-      if (!pool.enabled && !pool.capOnly) throw off()
-      const unheld = pool.unheld[input.sessionID]
-      if (unheld?.assignmentID === input.assignmentID) return { pool, result: unheld }
-      const prior = pool.workers[input.sessionID]
-      if (prior?.deleted) throw new LimitError("cancelled", "The subagent session was deleted")
-      if (prior?.parentSessionID !== undefined && prior.parentSessionID !== input.parentSessionID)
-        throw new Error("Subagent parent changed")
-      if (prior?.assignmentID === input.assignmentID) return { pool, result: prior }
-      if (prior?.active) throw new Error("Subagent is still running; wait for its current assignment to stop")
-      if (prior && !input.resume && (prior.unit !== input.unit || prior.route !== input.route))
-        throw new LimitError("route_changed", "Continue this child on its original access route or start a new child.")
-      if (prior && input.resume) retire(pool, prior)
-      // With bounded runs off only Wallet workers are held; a resume onto another route just closes the Wallet stretch.
-      if (!pool.enabled && input.route !== WALLET) {
-        if (!input.resume || !prior) throw off()
-        const stretch = Worker.parse({
-          ...prior,
-          assignmentID: input.assignmentID,
-          model: input.model,
-          variant: input.variant,
-          route: input.route,
-          unit: input.unit,
-          limit: 0,
-          spent: 0,
-          calls: {},
-          active: false,
-          stopReason: undefined,
-          wrapup: undefined,
-          wrapupReason: undefined,
-          handoffCallID: undefined,
-        })
-        pool.unheld[input.sessionID] = stretch
-        return { pool, result: stretch }
-      }
-      delete pool.unheld[input.sessionID]
-      const base = input.resume ? undefined : prior
-      // Only list workers pass a cap. The first one seeds the stored cap; later Settings changes do not move it.
-      if (input.route === WALLET && input.walletCap !== undefined) pool.walletCap ??= dollars(input.walletCap)
-      const wallet =
-        input.route === WALLET &&
-        input.walletCap !== undefined &&
-        pool.walletCap !== undefined &&
-        !underWallet(pool, input.parentSessionID)
-          ? Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool))
-          : Number.MAX_SAFE_INTEGER
-      const capped = () => new LimitError("budget_limit", "Wallet cap reached for this conversation")
-      if (wallet <= 0) throw capped()
-      const free = Math.min(capacity(pool, input.unit, input.parentSessionID).available, wallet)
-      const standard = Math.min(Math.floor(limit / 4), free)
-      // The floor lets a worker do real work, but never asks for more than the default grant.
-      const amount =
-        input.allocation === undefined
-          ? standard
-          : Math.max(Amount.parse(input.allocation), Math.min(input.floor ?? 0, standard))
-      if (amount > wallet) throw capped()
-      if (amount <= 0 || amount > free)
-        throw new LimitError(
-          input.unit === "usd" ? "budget_limit" : "token_limit",
-          "Subagent allowance limit reached; allocate remaining funds or ask the user to increase the limit.",
-        )
-      const worker = Worker.parse({
-        ...input,
-        // The objective labels the child; a follow-up prompt continues that task, it does not rename it.
-        objective: prior?.objective || input.objective,
-        description: prior?.description || input.description,
-        limit:
-          (base
-            ? consumed(pool, base.sessionID) +
-              pending(base) +
-              children(pool, base.sessionID).reduce((sum, w) => sum + held(pool, w), 0)
-            : 0) + amount,
-        spent: base?.spent ?? 0,
-        calls: base?.calls ?? {},
-        active: true,
-        acceptedAt: input.acceptedAt ?? Date.now(),
-        deadline: input.deadline ?? Date.now() + settings.deadlineMs,
+    return limit
+  }
+  export async function open(input: OpenInput): Promise<Worker> {
+    const settings = Settings.parse(input.settings)
+    const limit = limitOf(await inspect(input.rootSessionID), input, settings)
+    return mutate(input.rootSessionID, (current) => grant(current, input, settings, limit))
+  }
+  /** Whether `open` would grant this worker now, as `initialize` (with `capOnly`) then `open` would. Writes nothing. */
+  export async function admits(
+    input: OpenInput & { capOnly?: boolean },
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const value = settings(input.settings)
+    const stored = await inspect(input.rootSessionID)
+    return Promise.resolve()
+      .then(() => {
+        const pool = stored ? Pool.parse(structuredClone(stored)) : create(input.rootSessionID, value, value.enabled)
+        if (input.capOnly && !pool.enabled && !pool.capOnly) {
+          pool.capOnly = true
+          pool.walletCap ??= dollars(value.walletCap)
+          pool.limits = { usd: pool.walletCap, tokens: 0 }
+        }
+        const parsed = Settings.parse(input.settings)
+        grant(pool, input, parsed, limitOf(pool, input, parsed))
       })
-      pool.workers[input.sessionID] = worker
-      return { pool, result: worker, binding: input.sessionID }
+      .then(
+        () => ({ ok: true as const }),
+        (error: unknown) => ({ ok: false as const, reason: error instanceof Error ? error.message : String(error) }),
+      )
+  }
+  function grant(
+    current: Pool | undefined,
+    input: OpenInput,
+    settings: z.infer<typeof Settings>,
+    limit: number,
+  ): { pool: Pool; result: Worker; binding?: string } {
+    const pool = current ?? create(input.rootSessionID, settings, true)
+    const off = () => new LimitError("setup_required", "Bounded runs are off for this conversation")
+    if (!pool.enabled && !pool.capOnly) throw off()
+    const unheld = pool.unheld[input.sessionID]
+    if (unheld?.assignmentID === input.assignmentID) return { pool, result: unheld }
+    const prior = pool.workers[input.sessionID]
+    if (prior?.deleted) throw new LimitError("cancelled", "The subagent session was deleted")
+    if (prior?.parentSessionID !== undefined && prior.parentSessionID !== input.parentSessionID)
+      throw new Error("Subagent parent changed")
+    if (prior?.assignmentID === input.assignmentID) return { pool, result: prior }
+    if (prior?.active) throw new Error("Subagent is still running; wait for its current assignment to stop")
+    if (prior && !input.resume && (prior.unit !== input.unit || prior.route !== input.route))
+      throw new LimitError("route_changed", "Continue this child on its original access route or start a new child.")
+    if (prior && input.resume) retire(pool, prior)
+    // With bounded runs off only Wallet workers are held; a resume onto another route just closes the Wallet stretch.
+    if (!pool.enabled && input.route !== WALLET) {
+      if (!input.resume || !prior) throw off()
+      const stretch = Worker.parse({
+        ...prior,
+        assignmentID: input.assignmentID,
+        model: input.model,
+        variant: input.variant,
+        route: input.route,
+        unit: input.unit,
+        limit: 0,
+        spent: 0,
+        calls: {},
+        active: false,
+        stopReason: undefined,
+        wrapup: undefined,
+        wrapupReason: undefined,
+        handoffCallID: undefined,
+      })
+      pool.unheld[input.sessionID] = stretch
+      return { pool, result: stretch }
+    }
+    delete pool.unheld[input.sessionID]
+    const base = input.resume ? undefined : prior
+    // Only list workers pass a cap. The first one seeds the stored cap; later Settings changes do not move it.
+    if (input.route === WALLET && input.walletCap !== undefined) pool.walletCap ??= dollars(input.walletCap)
+    const wallet =
+      input.route === WALLET &&
+      input.walletCap !== undefined &&
+      pool.walletCap !== undefined &&
+      !underWallet(pool, input.parentSessionID)
+        ? Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool))
+        : Number.MAX_SAFE_INTEGER
+    const capped = () => new LimitError("budget_limit", "Wallet cap reached for this conversation")
+    if (wallet <= 0) throw capped()
+    const free = Math.min(capacity(pool, input.unit, input.parentSessionID).available, wallet)
+    const standard = Math.min(Math.floor(limit / 4), free)
+    // The floor lets a worker do real work, but never asks for more than the default grant.
+    const amount =
+      input.allocation === undefined
+        ? standard
+        : Math.max(Amount.parse(input.allocation), Math.min(input.floor ?? 0, standard))
+    if (amount > wallet) throw capped()
+    if (amount <= 0 || amount > free)
+      throw new LimitError(
+        input.unit === "usd" ? "budget_limit" : "token_limit",
+        "Subagent allowance limit reached; allocate remaining funds or ask the user to increase the limit.",
+      )
+    const worker = Worker.parse({
+      ...input,
+      // The objective labels the child; a follow-up prompt continues that task, it does not rename it.
+      objective: prior?.objective || input.objective,
+      description: prior?.description || input.description,
+      limit:
+        (base
+          ? consumed(pool, base.sessionID) +
+            pending(base) +
+            children(pool, base.sessionID).reduce((sum, w) => sum + held(pool, w), 0)
+          : 0) + amount,
+      spent: base?.spent ?? 0,
+      calls: base?.calls ?? {},
+      active: true,
+      acceptedAt: input.acceptedAt ?? Date.now(),
+      deadline: input.deadline ?? Date.now() + settings.deadlineMs,
     })
+    pool.workers[input.sessionID] = worker
+    return { pool, result: worker, binding: input.sessionID }
   }
   export async function reserve(sessionID: string, callID: string, amount: number, handoff = false, internal = false) {
     const id = await root(sessionID)
