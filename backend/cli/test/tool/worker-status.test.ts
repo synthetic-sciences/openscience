@@ -195,3 +195,38 @@ test("read with bounded runs off keeps the Wallet cap line and no pools", async 
     },
   })
 })
+
+test("read reports the Wallet balance in dollars, converting a cents reply", async () => {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      Response.json(
+        { effective_balance_cents: 4210 },
+        { headers: { "OpenScience-Funding-Protocol": "1", "OpenScience-Funding-Context": "personal" } },
+      ),
+  })
+  const previous = process.env.OPENSCIENCE_API_BASE
+  process.env.OPENSCIENCE_API_BASE = server.url.toString()
+  try {
+    await using tmp = await tmpdir({ git: true, config })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await WorkerSettings.write({
+          version: 1,
+          deep: [{ providerID: "wk", modelID: "opus-5-5", route: "managed" }],
+          fast: [],
+        } as never)
+        const funding = { api_key: "osk_fixture_ws", user_id: "user_ws", account: "user_ws" }
+        const result = await WorkerStatus.read({ funding })
+        expect(result.walletBalance).toBe("$42.10")
+        expect(WorkerStatus.render(result)).toContain("Wallet balance $42.10")
+      },
+    })
+  } finally {
+    server.stop(true)
+    if (previous === undefined) delete process.env.OPENSCIENCE_API_BASE
+    else process.env.OPENSCIENCE_API_BASE = previous
+  }
+})

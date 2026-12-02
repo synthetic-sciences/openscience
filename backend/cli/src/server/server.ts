@@ -21,6 +21,7 @@ import { NamedError } from "@synsci/util/error"
 import { LSP } from "../lsp"
 import { Format } from "../format"
 import { Instance } from "../project/instance"
+import { WorkerStatus } from "../session/worker-status"
 import { Project } from "../project/project"
 import { Vcs } from "../project/vcs"
 import { Agent } from "../agent/agent"
@@ -84,6 +85,34 @@ import { Startup } from "../util/startup"
 
 // @ts-ignore This global is needed to prevent ai-sdk from logging warnings to stdout https://github.com/vercel/ai/blob/2dc67e0ef538307f21368db32d5a12345d98831b/packages/ai/src/logger/log-warnings.ts#L85
 globalThis.AI_SDK_LOG_WARNINGS = false
+
+const WorkerStatusInfo = z
+  .object({
+    roles: z.array(
+      z.object({
+        role: z.enum(["deep", "fast"]),
+        entries: z.array(
+          z.object({
+            label: z.string(),
+            route: z.enum(["chatgpt", "subscription", "byok", "managed", "local", "custom"]),
+            price: z.object({ input: z.number(), output: z.number() }).optional(),
+            usage: z.object({ usedPercent: z.number(), windowMinutes: z.number(), resetAt: z.number() }).optional(),
+            cooling: z.object({ until: z.number(), reason: z.string() }).optional(),
+            next: z.boolean(),
+          }),
+        ),
+      }),
+    ),
+    grants: z
+      .object({ defaultUsd: z.string().optional(), floorUsd: z.string().optional(), model: z.string() })
+      .optional(),
+    pools: z
+      .object({ usdLeft: z.string(), usdLimit: z.string(), tokensLeft: z.number(), tokensLimit: z.number() })
+      .optional(),
+    walletCapLeft: z.string().optional(),
+    walletBalance: z.string().optional(),
+  })
+  .meta({ ref: "WorkerStatus" })
 
 export namespace Server {
   const log = Log.create({ service: "server" })
@@ -467,6 +496,28 @@ export namespace Server {
         .route("/mcp", McpRoutes())
         .route("/settings/skills", SettingsSkillsRoutes())
         .route("/settings/network", NetworkSettingsRoutes())
+        .get(
+          "/worker/status",
+          describeRoute({
+            summary: "Get worker status",
+            description:
+              "Which model each worker role would use now, its price or subscription usage, the default grant, the pools, the Wallet cap and what is cooling.",
+            operationId: "worker.status",
+            responses: {
+              200: {
+                description: "Worker status",
+                content: {
+                  "application/json": {
+                    schema: resolver(WorkerStatusInfo),
+                  },
+                },
+              },
+            },
+          }),
+          async (c) => {
+            return c.json(await WorkerStatus.read({}))
+          },
+        )
         .post(
           "/instance/dispose",
           describeRoute({

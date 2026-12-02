@@ -2958,43 +2958,6 @@ export type Config = {
   }
 }
 
-export type WorkerStatus = {
-  roles: Array<{
-    role: "deep" | "fast"
-    entries: Array<{
-      label: string
-      route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom"
-      price?: {
-        input: number
-        output: number
-      }
-      usage?: {
-        usedPercent: number
-        windowMinutes: number
-        resetAt: number
-      }
-      cooling?: {
-        until: number
-        reason: string
-      }
-      next: boolean
-    }>
-  }>
-  grants?: {
-    defaultUsd?: string
-    floorUsd?: string
-    model: string
-  }
-  pools?: {
-    usdLeft: string
-    usdLimit: string
-    tokensLeft: number
-    tokensLimit: number
-  }
-  walletCapLeft?: string
-  walletBalance?: string
-}
-
 export type NotFoundError = {
   name: "NotFoundError"
   data: {
@@ -3780,6 +3743,43 @@ export type SkillRoots = {
   revision: number
 }
 
+export type WorkerStatus = {
+  roles: Array<{
+    role: "deep" | "fast"
+    entries: Array<{
+      label: string
+      route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom"
+      price?: {
+        input: number
+        output: number
+      }
+      usage?: {
+        usedPercent: number
+        windowMinutes: number
+        resetAt: number
+      }
+      cooling?: {
+        until: number
+        reason: string
+      }
+      next: boolean
+    }>
+  }>
+  grants?: {
+    defaultUsd?: string
+    floorUsd?: string
+    model: string
+  }
+  pools?: {
+    usdLeft: string
+    usdLimit: string
+    tokensLeft: number
+    tokensLimit: number
+  }
+  walletCapLeft?: string
+  walletBalance?: string
+}
+
 export type Path = {
   home: string
   state: string
@@ -3962,22 +3962,6 @@ export type GlobalConfigUpdateResponses = {
 }
 
 export type GlobalConfigUpdateResponse = GlobalConfigUpdateResponses[keyof GlobalConfigUpdateResponses]
-
-export type GlobalWorkerStatusData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/global/worker/status"
-}
-
-export type GlobalWorkerStatusResponses = {
-  /**
-   * Worker status
-   */
-  200: WorkerStatus
-}
-
-export type GlobalWorkerStatusResponse = GlobalWorkerStatusResponses[keyof GlobalWorkerStatusResponses]
 
 export type GlobalConfigRawGetData = {
   body?: never
@@ -22365,6 +22349,24 @@ export type SettingsNetworkSetResponses = {
 }
 
 export type SettingsNetworkSetResponse = SettingsNetworkSetResponses[keyof SettingsNetworkSetResponses]
+
+export type WorkerStatusData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/worker/status"
+}
+
+export type WorkerStatusResponses = {
+  /**
+   * Worker status
+   */
+  200: WorkerStatus
+}
+
+export type WorkerStatusResponse = WorkerStatusResponses[keyof WorkerStatusResponses]
 
 export type InstanceDisposeData = {
   body?: never

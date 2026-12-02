@@ -32,7 +32,10 @@ export namespace WorkerStatus {
   const money = (value: number) => `$${value.toFixed(2)}`
   const SUBSCRIPTION: ReadonlySet<string> = new Set(["chatgpt", "subscription"])
 
-  export async function read(input: { sessionID?: string }): Promise<Info> {
+  export async function read(input: {
+    sessionID?: string
+    funding?: Parameters<typeof OpenScience.getBalance>[0]
+  }): Promise<Info> {
     const current = await WorkerSettings.read().catch(() => undefined)
     const settings = current?.settings
     const lists = { deep: settings?.deep ?? [], fast: settings?.fast ?? [] }
@@ -108,7 +111,7 @@ export namespace WorkerStatus {
       }
     }
 
-    const balance = hasWallet ? await OpenScience.getBalance().catch(() => null) : null
+    const balance = hasWallet ? await OpenScience.getBalance(input.funding).catch(() => null) : null
     return {
       roles,
       ...(grants ? { grants } : {}),
