@@ -75,6 +75,9 @@ async function mount(
     enabled?: boolean
     ancestorLimited?: boolean
     only?: string
+    /** "capOnly": bounded runs off, a Wallet worker held only by the Wallet cap; "capped": bounded runs on,
+     * a Wallet worker whose pool has room but whose Wallet cap is spent. */
+    wallet?: "capOnly" | "capped"
   } = {},
 ) {
   const state = {
@@ -100,6 +103,22 @@ async function mount(
   if (options.reason) {
     state.pool.workers.child.stopReason = options.reason
     state.pool.workers.child.reportReason = options.reason
+  }
+  if (options.wallet) {
+    const pool = state.pool as typeof state.pool & Record<string, unknown>
+    pool.walletCap = 1_000_000_000
+    pool.walletSpent = 1_000_000_000
+    pool.walletAvailable = 0
+    pool.workers.child.route = "managed"
+    if (options.wallet === "capOnly") {
+      pool.enabled = false
+      pool.capOnly = true
+      pool.limits = { usd: 1_000_000_000, tokens: 0 }
+    } else {
+      pool.enabled = true
+      pool.available.usd = 1_000_000_000
+      pool.continuationCapacity.child = { available: 1_000_000_000, ancestorLimited: false }
+    }
   }
   if (options.cooperative) {
     Reflect.deleteProperty(state.pool.workers.child, "stopReason")
@@ -153,6 +172,14 @@ async function mount(
         return json({ message: "Allowance revision changed" }, 409)
       }
       const key = String(body.key)
+      if (!state.approved.has(key) && body.unit === "wallet") {
+        state.approved.add(key)
+        const pool = state.pool as typeof state.pool & Record<string, number>
+        pool.walletCap += Number(body.amount) * 1e9
+        pool.walletAvailable = pool.walletCap - pool.walletSpent
+        if (options.wallet === "capOnly") state.pool.limits.usd = pool.walletCap
+        state.pool.revision++
+      }
       if (!state.approved.has(key)) {
         state.approved.add(key)
         const unit = body.unit === "usd" ? "usd" : "tokens"
@@ -284,6 +311,27 @@ test("an explicit increase shows old and new totals and continues the same child
   expect(String(app.state.writes[0]!.body.key)).toMatch(/^[0-9a-f-]{36}$/)
   expect(app.state.writes.every((write) => write.project === "project" && write.directory === "/research")).toBe(true)
   expect(app.state.pool.limits.usd).toBe(3_250_000_000)
+})
+
+test("a Wallet worker with bounded runs off is shown and raises the Wallet cap", async () => {
+  const app = await mount({ wallet: "capOnly" })
+  await app.load()
+  expect(app.host.textContent).not.toContain("start a new conversation")
+  expect(app.host.textContent).toContain("Wallet cap")
+  expect(app.host.textContent).toContain("from $1.00 to $2.25")
+  app.button("Raise Wallet cap by $1.25 and continue").click()
+  await ready(() => app.host.textContent?.includes("Continuation queued") === true)
+  expect(app.state.writes[0]!.body).toMatchObject({ unit: "wallet", amount: 1.25, revision: 7 })
+  expect(app.state.writes[1]!.path).toBe("/session/parent/subagents/child/continue")
+})
+
+test("a Wallet worker stopped by the Wallet cap raises the cap, not the subagent budget", async () => {
+  const app = await mount({ wallet: "capped" })
+  await app.load()
+  expect(app.button("Continue with remaining budget")).toBeUndefined()
+  app.button("Raise Wallet cap by $1.25 and continue").click()
+  await ready(() => app.state.writes.length === 2)
+  expect(app.state.writes[0]!.body).toMatchObject({ unit: "wallet", amount: 1.25 })
 })
 
 test("subscription increases use actual tokens and no dollar conversion", async () => {

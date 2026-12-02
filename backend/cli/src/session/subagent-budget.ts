@@ -63,6 +63,8 @@ export namespace SubagentBudget {
       super(message, "AbortError")
     }
   }
+  /** Why `open` refuses a Wallet worker once the conversation's Wallet cap is spent or held. */
+  export const WALLET_CAP_REACHED = "Wallet cap reached for this conversation"
   /** A stale or conflicting allowance request; the caller should refresh and decide again. */
   export class ConflictError extends Error {}
   const Call = z.object({ amount: Amount, state: z.enum(["pending", "settled"]), consumed: Amount.optional() })
@@ -136,6 +138,8 @@ export namespace SubagentBudget {
   export type Pool = z.infer<typeof Pool>
   export const Snapshot = Pool.extend({
     available: z.object({ usd: Amount, tokens: Amount }),
+    /** What the Wallet cap still lets a new Wallet stretch hold; absent while no cap is set. */
+    walletAvailable: Amount.optional(),
     continuationCapacity: z.record(z.string(), z.object({ available: Amount, ancestorLimited: z.boolean() })),
   })
   const running = new Map<string, { parentID: string; controller: AbortController }>()
@@ -417,6 +421,9 @@ export namespace SubagentBudget {
       ? {
           ...pool,
           available: { usd: available(pool, "usd"), tokens: available(pool, "tokens") },
+          ...(pool.walletCap !== undefined
+            ? { walletAvailable: Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool)) }
+            : {}),
           continuationCapacity: Object.fromEntries(
             Object.values(pool.workers).map((worker) => [
               worker.sessionID,
@@ -608,7 +615,7 @@ export namespace SubagentBudget {
       !underWallet(pool, input.parentSessionID)
         ? Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool))
         : Number.MAX_SAFE_INTEGER
-    const capped = () => new LimitError("budget_limit", "Wallet cap reached for this conversation")
+    const capped = () => new LimitError("budget_limit", WALLET_CAP_REACHED)
     if (wallet <= 0) throw capped()
     const free = Math.min(capacity(pool, input.unit, input.parentSessionID).available, wallet)
     const standard = Math.min(Math.floor(limit / 4), free)

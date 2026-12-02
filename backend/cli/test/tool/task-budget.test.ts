@@ -1358,3 +1358,36 @@ test("autonomous limit stops tell the lead to finish the work instead of waiting
   }
   expect(TaskLimit.guidance("cancelled", "autonomous")).toContain("only if the stopped work is requested again")
 })
+
+describe("TaskLimit Wallet cap", () => {
+  const capped = new SubagentBudget.LimitError("budget_limit", SubagentBudget.WALLET_CAP_REACHED)
+
+  test("a Wallet-only pool or a Wallet cap refusal raises the Wallet cap", () => {
+    expect(TaskLimit.unit({ unit: "usd", pool: { enabled: false, capOnly: true } })).toBe("wallet")
+    expect(TaskLimit.unit({ unit: "usd", pool: { enabled: true }, error: capped })).toBe("wallet")
+    expect(TaskLimit.unit({ unit: "usd", pool: { enabled: true } })).toBe("usd")
+    expect(TaskLimit.unit({ unit: "tokens", pool: { enabled: true } })).toBe("tokens")
+    expect(TaskLimit.unit({ unit: "usd", pool: undefined, error: new Error("other") })).toBe("usd")
+  })
+
+  test("approval on the Wallet cap is worded as raising it", async () => {
+    const text = await TaskLimit.resolve({
+      reason: "budget_limit",
+      autonomy: "balanced",
+      attended: true,
+      wallet: true,
+      ask: async () => "more",
+      raise: async () => "$1.00",
+    })
+    expect(text).toContain("The user raised the Wallet cap by $1.00")
+    const dismissed = await TaskLimit.resolve({
+      reason: "budget_limit",
+      autonomy: "balanced",
+      attended: true,
+      wallet: true,
+      ask: async () => "dismissed",
+      raise: async () => "$1.00",
+    })
+    expect(dismissed).toContain("raise the Wallet cap and continue it")
+  })
+})

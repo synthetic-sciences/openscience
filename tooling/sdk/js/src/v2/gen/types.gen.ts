@@ -13259,6 +13259,7 @@ export type SessionSubagentBudgetResponses = {
       usd: number
       tokens: number
     }
+    walletAvailable?: number
     continuationCapacity: {
       [key: string]: {
         available: number
@@ -13501,6 +13502,7 @@ export type SessionIncreaseSubagentBudgetResponses = {
       usd: number
       tokens: number
     }
+    walletAvailable?: number
     continuationCapacity: {
       [key: string]: {
         available: number

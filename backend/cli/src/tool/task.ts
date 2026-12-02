@@ -73,10 +73,25 @@ export namespace TaskLimit {
     `${why} Do not wait for the user, start a replacement worker or continue this task_id. Build on the saved partial result, finish the remaining work yourself, and say in your final answer that the worker stopped early and which part you completed instead.`
   const stopped = (reason: string) => reason === "budget_limit" || reason === "token_limit" || reason === "deadline"
 
-  export function guidance(reason: string, autonomy?: MessageV2.DelegationSettings["autonomy"]) {
+  const more = (wallet?: boolean) => (wallet ? "raise the Wallet cap and continue it" : "add budget and continue it")
+
+  /** What a "more" answer raises: the Wallet cap when it is the only limit (bounded runs off) or the one
+   * that refused the worker; otherwise the pool unit the worker drew from. */
+  export function unit(input: {
+    unit: SubagentBudget.Unit
+    pool?: { enabled: boolean; capOnly?: boolean }
+    error?: unknown
+  }): SubagentBudget.IncreaseUnit {
+    if (input.pool?.capOnly && !input.pool.enabled) return "wallet"
+    if (input.error instanceof SubagentBudget.LimitError && input.error.message === SubagentBudget.WALLET_CAP_REACHED)
+      return "wallet"
+    return input.unit
+  }
+
+  export function guidance(reason: string, autonomy?: MessageV2.DelegationSettings["autonomy"], wallet?: boolean) {
     if (stopped(reason) && autonomy === "autonomous")
       return proceed("Independence is autonomous, so no one is available to extend this worker.")
-    if (reason === "budget_limit" || reason === "token_limit") return ask("add budget and continue it")
+    if (reason === "budget_limit" || reason === "token_limit") return ask(more(wallet))
     if (reason === "deadline") return ask("continue it with a new deadline")
     if (reason === "deadline_wrapup")
       return "Continue with this task_id under a new assignment deadline if more work is needed."
@@ -92,15 +107,18 @@ export namespace TaskLimit {
     attended: boolean
     /** The amount the pool can still grant this worker without a user increase, formatted, when that covers more work. */
     remaining?: string
+    /** The increase raises the Wallet cap rather than the subagent budget. */
+    wallet?: boolean
     ask: () => Promise<Choice>
-    /** Raise the conversation's subagent budget; resolves to the amount added, for the lead. */
+    /** Raise the conversation's subagent budget or Wallet cap; resolves to the amount added, for the lead. */
     raise: () => Promise<string>
   }) {
     const next =
       "Continue this worker with this task_id if the remaining work still needs it; otherwise finish it yourself from the saved partial result. Do not start a replacement worker."
     if (input.remaining && (input.reason === "budget_limit" || input.reason === "token_limit"))
       return `The worker used its own share, but the conversation's subagent budget still has ${input.remaining} available, so no approval is needed. ${next}`
-    if (!stopped(input.reason) || input.autonomy === "autonomous") return guidance(input.reason, input.autonomy)
+    if (!stopped(input.reason) || input.autonomy === "autonomous")
+      return guidance(input.reason, input.autonomy, input.wallet)
     if (!input.attended) return proceed("No one is available to answer in this run.")
     const choice = await input.ask()
     if (choice === "timeout")
@@ -108,12 +126,15 @@ export namespace TaskLimit {
         `No one answered within ${ASK_TIMEOUT_MS / 60_000} minutes, so the run continues without this worker.`,
       )
     if (choice === "finish") return proceed("The user chose to finish without this worker.")
-    if (choice === "dismissed") return guidance(input.reason, input.autonomy)
+    if (choice === "dismissed") return guidance(input.reason, input.autonomy, input.wallet)
     if (input.reason === "deadline") return `The user allowed this worker more time. ${next}`
     return input.raise().then(
-      (amount) => `The user added ${amount} to the subagent budget. ${next}`,
+      (amount) =>
+        input.wallet
+          ? `The user raised the Wallet cap by ${amount}. ${next}`
+          : `The user added ${amount} to the subagent budget. ${next}`,
       (error: unknown) =>
-        `The user approved more budget, but the increase failed: ${error instanceof Error ? error.message : String(error)}. ${ask("add budget and continue it")}`,
+        `The user approved more budget, but the increase failed: ${error instanceof Error ? error.message : String(error)}. ${ask(more(input.wallet))}`,
     )
   }
 }
@@ -887,19 +908,20 @@ export const TaskTool = Tool.define("task", async (ctx) => {
       }
       await ctx.metadata({ title: params.description, metadata })
 
-      const increaseLabel = (unit: SubagentBudget.Unit) =>
-        unit === "usd"
-          ? formatUsd(userLimits.usdIncrease)
-          : `${userLimits.tokenIncrease.toLocaleString("en-US")} tokens`
+      const increaseLabel = (unit: SubagentBudget.IncreaseUnit) =>
+        unit === "tokens"
+          ? `${userLimits.tokenIncrease.toLocaleString("en-US")} tokens`
+          : formatUsd(userLimits.usdIncrease)
       /** One question to the user at a limit stop, withdrawn after `TaskLimit.ASK_TIMEOUT_MS`. */
       const askAtLimit = async (input: {
         limitReason: string
-        unit: SubagentBudget.Unit
+        unit: SubagentBudget.IncreaseUnit
         live: boolean
         signal: AbortSignal
       }): Promise<TaskLimit.Choice> => {
         const deadline = input.limitReason === "deadline"
-        const more = deadline ? "Allow more time" : `Add ${increaseLabel(input.unit)}`
+        const wallet = !deadline && input.unit === "wallet"
+        const more = deadline ? "Allow more time" : wallet ? "Raise Wallet cap" : `Add ${increaseLabel(input.unit)}`
         const finish = "Finish without it"
         const minutes = TaskLimit.ASK_TIMEOUT_MS / 60_000
         const answers = await Question.ask(
@@ -908,13 +930,15 @@ export const TaskTool = Tool.define("task", async (ctx) => {
             questions: [
               {
                 header: deadline ? "Subagent out of time" : "Subagent limit reached",
-                question: `The worker "${params.description}" ${deadline ? "ran out of time" : "reached its limit"} before finishing. ${deadline ? "Let it continue with a new deadline?" : "Add to the subagent budget so it can continue?"} If no one answers within ${minutes} minutes, the main agent finishes from the worker's saved result.`,
+                question: `The worker "${params.description}" ${deadline ? "ran out of time" : wallet ? "reached this conversation's Wallet cap" : "reached its limit"} before finishing. ${deadline ? "Let it continue with a new deadline?" : wallet ? `Raise the Wallet cap by ${increaseLabel("wallet")} so it can continue?` : "Add to the subagent budget so it can continue?"} If no one answers within ${minutes} minutes, the main agent finishes from the worker's saved result.`,
                 options: [
                   {
                     label: more,
                     description: deadline
                       ? "The main agent may continue this worker with a new deadline."
-                      : "Raises the conversation's subagent budget; the main agent decides whether to continue this worker.",
+                      : wallet
+                        ? `Adds ${increaseLabel("wallet")} to this conversation's Wallet cap; the main agent decides whether to continue this worker.`
+                        : "Raises the conversation's subagent budget; the main agent decides whether to continue this worker.",
                   },
                   { label: finish, description: "The main agent builds on the worker's saved result." },
                 ],
@@ -1173,7 +1197,17 @@ export const TaskTool = Tool.define("task", async (ctx) => {
               : undefined
           const increase = (unit: SubagentBudget.Unit) =>
             unit === "usd" ? SubagentBudget.dollars(userLimits.usdIncrease) : userLimits.tokenIncrease
-          const headroom = target ? await SubagentBudget.headroom(target.root, target.unit, ctx.sessionID) : 0
+          // A Wallet cap refusal binds below the pool, so pool headroom does not cover the worker then.
+          const walletRefused = TaskLimit.unit({ unit: "usd", error: execution.error }) === "wallet"
+          const headroom =
+            target && !walletRefused ? await SubagentBudget.headroom(target.root, target.unit, ctx.sessionID) : 0
+          const raised = target
+            ? TaskLimit.unit({
+                unit: target.unit,
+                pool: budget?.pool ?? (await SubagentBudget.inspect(target.root)),
+                error: execution.error,
+              })
+            : undefined
           const next =
             limitReason && limitReason !== "route_limit"
               ? await TaskLimit.resolve({
@@ -1186,17 +1220,18 @@ export const TaskTool = Tool.define("task", async (ctx) => {
                         ? formatUsd(SubagentBudget.usd(headroom))
                         : `${headroom.toLocaleString("en-US")} tokens`
                       : undefined,
-                  ask: () => askAtLimit({ limitReason, unit: target!.unit, live, signal }),
+                  wallet: raised === "wallet",
+                  ask: () => askAtLimit({ limitReason, unit: raised!, live, signal }),
                   raise: async () => {
                     const current = await SubagentBudget.inspect(target!.root)
                     if (!current) throw new Error("Subagent allowance not found")
                     await SubagentBudget.increase(target!.root, {
-                      unit: target!.unit,
-                      amount: increase(target!.unit),
+                      unit: raised!,
+                      amount: increase(raised === "tokens" ? "tokens" : "usd"),
                       revision: current.revision,
                       key: `limit:${identity.callID}`,
                     })
-                    return increaseLabel(target!.unit)
+                    return increaseLabel(raised!)
                   },
                 })
               : undefined

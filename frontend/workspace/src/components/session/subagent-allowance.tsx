@@ -33,6 +33,11 @@ type Worker = {
 }
 type Pool = {
   enabled?: boolean
+  /** Bounded runs are off, but Wallet workers are still held to the Wallet cap. */
+  capOnly?: boolean
+  walletCap?: number
+  /** What the Wallet cap still lets a Wallet worker hold; absent while no cap is set. */
+  walletAvailable?: number
   rootSessionID: string
   revision: number
   limits: Record<Unit, number>
@@ -52,7 +57,7 @@ type Services = {
 }
 type Attempt = {
   assignmentID: string
-  unit: Unit
+  unit: Unit | "wallet"
   amount: number
   revision: number
   key: string
@@ -80,6 +85,8 @@ const amount = (unit: Unit, value: number) =>
 const exact = (unit: Unit, value: number) =>
   unit === "usd" ? exactUsd(value / 1e9) : `${value.toLocaleString("en-US")} tokens`
 const share = (used: number, limit: number) => (limit > 0 ? Math.min(100, Math.max(0, (used / limit) * 100)) : 0)
+/** The pool holds workers: bounded runs on, or off with only the Wallet cap holding Wallet workers. */
+const holds = (pool?: Pool | null): pool is Pool => !!pool && (pool.enabled !== false || pool.capOnly === true)
 const pending = (worker: Worker) =>
   Object.values(worker.calls).reduce((sum, call) => sum + (call.state === "pending" ? call.amount : 0), 0)
 
@@ -239,6 +246,13 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
         if (epoch === state.epoch) setState("loading", false)
       })
   }
+  /** The Wallet cap, not the subagent budget, is what stops this worker: it is the only limit (bounded
+   * runs off), or a Wallet worker's next call no longer fits under it. */
+  const wallet = (worker: Worker) =>
+    (state.pool?.capOnly === true && state.pool.enabled === false) ||
+    (worker.route === "managed" &&
+      state.pool?.walletAvailable !== undefined &&
+      state.pool.walletAvailable < minimum(worker))
   const increment = (worker: Worker) => {
     const value = worker.unit === "usd" ? state.defaults.usdIncrease : state.defaults.tokenIncrease
     return value !== undefined &&
@@ -262,26 +276,19 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
     capacity(worker)?.ancestorLimited ?? worker.parentSessionID !== state.pool?.rootSessionID
   const available = (worker: Worker) =>
     capacity(worker)?.available ?? (ancestorLimited(worker) ? 0 : (state.pool?.available[worker.unit] ?? 0))
-  const remaining = (worker: Worker) => available(worker) >= minimum(worker)
+  const remaining = (worker: Worker) => available(worker) >= minimum(worker) && !wallet(worker)
   const label = (worker: Worker, increase = false) => {
     const attempt = state.attempts[worker.sessionID]
     if (attempt?.stage === "continue") return "Retry continuing subagent"
     if (!attempt && remaining(worker) && !increase)
       return timedOut(worker) ? "Continue with a new deadline" : "Continue with remaining budget"
     const value = attempt?.amount ?? increment(worker)
+    if (wallet(worker)) return `Raise Wallet cap by ${amount("usd", (value ?? 0) * 1e9)} and continue`
     return `Add ${amount(worker.unit, (value ?? 0) * (worker.unit === "usd" ? 1e9 : 1))} and continue`
   }
 
   const resume = async (worker: Worker, increase = false) => {
-    if (
-      !state.pool ||
-      state.pool.enabled === false ||
-      state.busy ||
-      state.loading ||
-      !resumable(worker) ||
-      ancestorLimited(worker)
-    )
-      return
+    if (!holds(state.pool) || state.busy || state.loading || !resumable(worker) || ancestorLimited(worker)) return
     const epoch = state.epoch
     const sessionID = props.sessionID
     const id = worker.sessionID
@@ -291,7 +298,7 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
       state.attempts[id] ??
       ({
         assignmentID: worker.assignmentID,
-        unit: worker.unit,
+        unit: wallet(worker) ? "wallet" : worker.unit,
         amount: value ?? 0,
         revision: state.pool.revision,
         key: crypto.randomUUID(),
@@ -417,7 +424,12 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
               >
                 {amount(worker.unit, available(worker))} of the conversation budget is still available.{" "}
               </Show>
-              <Show when={increment(worker) !== undefined && !state.attempts[worker.sessionID]}>
+              <Show when={increment(worker) !== undefined && !state.attempts[worker.sessionID] && wallet(worker)}>
+                The Wallet cap stops it. Raising lifts this conversation's Wallet cap from{" "}
+                {amount("usd", pool().walletCap ?? 0)} to{" "}
+                {amount("usd", (pool().walletCap ?? 0) + increment(worker)! * 1e9)}.
+              </Show>
+              <Show when={increment(worker) !== undefined && !state.attempts[worker.sessionID] && !wallet(worker)}>
                 Adding raises the budget from {amount(worker.unit, pool().limits[worker.unit])} to{" "}
                 {amount(
                   worker.unit,
@@ -473,7 +485,7 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
   if (props.only)
     return (
       <div class="allowance allowance--inline" aria-label="Subagent actions">
-        <Show when={state.pool?.enabled !== false && state.pool?.workers[props.only]}>
+        <Show when={holds(state.pool) && state.pool?.workers[props.only]}>
           {(worker) => actions(worker(), () => state.pool!)}
         </Show>
         <Show when={state.error}>
@@ -511,13 +523,18 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
           No subagents have run in this conversation yet. The limits in Settings apply when the first one starts.
         </p>
       </Show>
-      <Show when={state.pool?.enabled === false}>
+      <Show when={state.pool?.enabled === false && !state.pool.capOnly}>
         <p class="context-panel__note">
           Bounded runs are off for this conversation. Enable bounded runs in General settings, then start a new
           conversation to use allowances and deadlines. Existing conversations keep their saved mode and limits.
         </p>
       </Show>
-      <Show when={state.pool?.enabled !== false && state.pool}>
+      <Show when={state.pool?.enabled === false && state.pool.capOnly}>
+        <p class="context-panel__note">
+          Bounded runs are off for this conversation; only Wallet workers are held, to its Wallet cap.
+        </p>
+      </Show>
+      <Show when={holds(state.pool) && state.pool}>
         {(pool) => (
           <>
             <For each={["usd", "tokens"] as const}>
