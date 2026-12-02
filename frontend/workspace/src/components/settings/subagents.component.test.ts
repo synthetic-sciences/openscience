@@ -71,7 +71,17 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
     }
     if (path === "/worker/status") {
       if (state.statusFails) return json({ message: "no" }, 500)
-      return json(state.status)
+      // The server's routes for the connected models unless a test names its own.
+      const routes = (state.providers.all as { id: string; source: string; models: Record<string, { id: string }> }[])
+        .filter((provider) => state.providers.connected.includes(provider.id))
+        .flatMap((provider) =>
+          Object.values(provider.models).map((model) => ({
+            providerID: provider.id,
+            modelID: model.id,
+            route: provider.source === "managed" ? "managed" : "byok",
+          })),
+        )
+      return json({ routes, ...(state.status as object) })
     }
     if (path !== "/global/config") return json({}, 404)
     if (request.method === "PATCH") {
@@ -386,6 +396,51 @@ test("a late catalog does not flag saved entries as disconnected before it arriv
   catalog.resolve()
   await ready(() => app.lists("deep").textContent?.includes("Test model") === true)
   expect(app.lists("deep").textContent).not.toContain("(not connected)")
+})
+
+test("options take the route the server reports, not one guessed from the provider source", async () => {
+  const app = await mount()
+  // A config-defined provider reports source "custom"; the server resolves its key to Your key.
+  app.state.providers = {
+    connected: ["fixture", "mine"],
+    all: [
+      fixtureProvider(),
+      {
+        id: "mine",
+        name: "Mine",
+        source: "custom",
+        env: [],
+        options: {},
+        models: { glm: { id: "glm", name: "GLM", status: "active", limit: { context: 1000 } } },
+      },
+    ],
+  }
+  app.state.status = {
+    roles: [],
+    routes: [
+      { providerID: "fixture", modelID: "model", route: "byok" },
+      { providerID: "mine", modelID: "glm", route: "byok" },
+    ],
+  }
+  app.state.refresh()
+  app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
+  await ready(() => app.lists("deep").querySelector('input[type="checkbox"][aria-label^="GLM"]') !== null)
+  app.lists("deep").querySelector<HTMLInputElement>('input[type="checkbox"][aria-label^="GLM"]')!.click()
+  app.save()
+  await ready(() => app.state.writes.length === 1)
+  expect((app.state.writes[0] as { subagents: { deep: unknown } }).subagents.deep).toEqual([
+    { providerID: "mine", modelID: "glm", route: "byok" },
+  ])
+})
+
+test("a model the server gives no route for is not offered", async () => {
+  const app = await mount()
+  app.state.status = { roles: [], routes: [] }
+  app.state.refresh()
+  await Bun.sleep(50)
+  app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
+  await Bun.sleep(30)
+  expect(app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Test model"]')).toBeNull()
 })
 
 test("a subscription entry shows the usage line from the worker status route", async () => {

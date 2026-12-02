@@ -5,13 +5,7 @@ import { Show, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
-import {
-  displayProviderForModel,
-  inferenceSource,
-  isLocalProvider,
-  modelContext,
-  modelFunding,
-} from "@/context/model-catalog"
+import { displayProviderForModel, modelContext } from "@/context/model-catalog"
 import { Card, Row, RowCopy, Section } from "./_shared"
 import {
   WorkerLists,
@@ -66,38 +60,45 @@ type CatalogProvider = {
   models: Record<string, { id: string; name: string; status?: string; limit?: { context?: number } }>
 }
 
-/** The route a connected provider's models take, in the words the Deep and Fast lists store. */
-function routeOf(provider: CatalogProvider): WorkerRoute {
-  if (isLocalProvider(provider.id)) return "local"
-  if (provider.id.startsWith("github-copilot")) return "subscription"
-  const source = inferenceSource({ providerID: provider.id, credential: provider.source })
-  if (source) return source
-  return provider.id.startsWith("synsci") ? "managed" : "custom"
+/** The route the server resolved for one connected model, as worker selection checks it. */
+export type ServerRoute = { providerID: string; modelID: string; route: WorkerRoute }
+
+const FUNDING: Record<WorkerRoute, string> = {
+  managed: "Wallet",
+  byok: "Your key",
+  chatgpt: "Subscription",
+  subscription: "Subscription",
+  local: "Local",
+  custom: "Custom",
 }
 
-export function routeOptions(providers: CatalogProvider[], connected: string[]): RouteOption[] {
+/** Pickable options: each connected model on the route the server reports for it. The browser never
+ * infers a route; a model the server gave no route for is not offered. */
+export function routeOptions(providers: CatalogProvider[], connected: string[], routes: ServerRoute[]): RouteOption[] {
+  const resolved = new Map(routes.map((item) => [`${item.providerID}\0${item.modelID}`, item.route]))
   return providers
     .filter((provider) => connected.includes(provider.id))
-    .flatMap((provider) => {
-      const route = routeOf(provider)
-      const funding = modelFunding({ providerID: provider.id, credential: provider.source })
-      const fund = funding ?? (route === "managed" ? "Wallet" : "Custom")
-      return Object.values(provider.models)
+    .flatMap((provider) =>
+      Object.values(provider.models)
         .filter((model) => model.status !== "deprecated")
-        .map((model) => {
+        .flatMap((model) => {
+          const route = resolved.get(`${provider.id}\0${model.id}`)
+          if (!route) return []
           const via = displayProviderForModel({ id: provider.id, name: provider.name }, model.id)
           const context = model.limit?.context
-          return {
-            providerID: provider.id,
-            modelID: model.id,
-            route,
-            label: model.name,
-            byline: [fund, via.name, context ? `${modelContext(context)} context` : undefined]
-              .filter(Boolean)
-              .join(" · "),
-          }
-        })
-    })
+          return [
+            {
+              providerID: provider.id,
+              modelID: model.id,
+              route,
+              label: model.name,
+              byline: [FUNDING[route], via.name, context ? `${modelContext(context)} context` : undefined]
+                .filter(Boolean)
+                .join(" · "),
+            },
+          ]
+        }),
+    )
     .toSorted((a, b) => a.label.localeCompare(b.label) || a.byline.localeCompare(b.byline))
 }
 
@@ -109,8 +110,8 @@ export function Subagents(props: { services?: Services } = {}) {
     enabled: boolean
     deep: WorkerEntry[]
     fast: WorkerEntry[]
-    options: RouteOption[]
-    optionsReady: boolean
+    catalog?: { all: CatalogProvider[]; connected: string[] }
+    routes?: ServerRoute[]
     /** Lists as last stored; the status route reports these, not unsaved edits. */
     stored: { deep: WorkerEntry[]; fast: WorkerEntry[] }
     usage: Record<string, string>
@@ -133,8 +134,6 @@ export function Subagents(props: { services?: Services } = {}) {
     enabled: SubagentDefaults.enabled,
     deep: [],
     fast: [],
-    options: [],
-    optionsReady: false,
     stored: { deep: [], fast: [] },
     usage: {},
     newer: false,
@@ -183,8 +182,7 @@ export function Subagents(props: { services?: Services } = {}) {
       .then((response) => {
         if (!response.data) throw new Error("Missing models")
         setState({
-          options: routeOptions(response.data.all as unknown as CatalogProvider[], response.data.connected),
-          optionsReady: true,
+          catalog: { all: response.data.all as unknown as CatalogProvider[], connected: response.data.connected },
           modelError: undefined,
         })
       })
@@ -196,6 +194,7 @@ export function Subagents(props: { services?: Services } = {}) {
       .status()
       .then((response) => {
         setState("newer", response.data?.newer ?? false)
+        if (response.data?.routes) setState("routes", response.data.routes)
         const usage: Record<string, string> = {}
         for (const { role, entries } of response.data?.roles ?? []) {
           const saved = state.stored[role]
@@ -220,6 +219,11 @@ export function Subagents(props: { services?: Services } = {}) {
     })
     if (unsubscribe) onCleanup(unsubscribe)
   })
+
+  /** Both halves are needed: the catalog names the models, the server says each one's route. */
+  const options = (): RouteOption[] =>
+    state.catalog && state.routes ? routeOptions(state.catalog.all, state.catalog.connected, state.routes) : []
+  const optionsReady = () => state.catalog !== undefined && state.routes !== undefined
 
   const hasWallet = () => [...state.deep, ...state.fast].some((entry) => entry.route === "managed")
 
@@ -362,8 +366,8 @@ export function Subagents(props: { services?: Services } = {}) {
         <WorkerLists
           role="deep"
           entries={state.deep}
-          options={state.options}
-          optionsReady={state.optionsReady}
+          options={options()}
+          optionsReady={optionsReady()}
           usage={state.usage}
           disabled={!state.loaded || state.saving}
           onChange={(entries) => setList("deep", entries)}
@@ -371,8 +375,8 @@ export function Subagents(props: { services?: Services } = {}) {
         <WorkerLists
           role="fast"
           entries={state.fast}
-          options={state.options}
-          optionsReady={state.optionsReady}
+          options={options()}
+          optionsReady={optionsReady()}
           usage={state.usage}
           disabled={!state.loaded || state.saving}
           onChange={(entries) => setList("fast", entries)}

@@ -112,6 +112,15 @@ const WorkerStatusInfo = z
       .optional(),
     walletCapLeft: z.string().optional(),
     walletBalance: z.string().optional(),
+    routes: z
+      .array(
+        z.object({
+          providerID: z.string(),
+          modelID: z.string(),
+          route: z.enum(["chatgpt", "subscription", "byok", "managed", "local", "custom"]),
+        }),
+      )
+      .optional(),
   })
   .meta({ ref: "WorkerStatus" })
 
@@ -516,7 +525,7 @@ export namespace Server {
             },
           }),
           async (c) => {
-            return c.json(await WorkerStatus.read({}))
+            return c.json(await WorkerStatus.read({ routes: true }))
           },
         )
         .post(

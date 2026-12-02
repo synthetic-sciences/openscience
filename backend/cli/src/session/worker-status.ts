@@ -1,6 +1,7 @@
 import { WorkerSettings } from "@/config/worker-settings"
 import { OpenScience } from "@/openscience"
 import { Provider } from "@/provider/provider"
+import { accessRoute, resolveCredentialSource } from "./access-route"
 import { RouteState } from "./route-state"
 import { SubagentBudget } from "./subagent-budget"
 import { WorkerLimit } from "./worker-limit"
@@ -27,6 +28,9 @@ export namespace WorkerStatus {
     pools?: { usdLeft: string; usdLimit: string; tokensLeft: number; tokensLimit: number }
     walletCapLeft?: string
     walletBalance?: string
+    /** The route each connected model resolves to now, as selection checks it.
+     * Settings offers these instead of inferring the route in the browser. */
+    routes?: { providerID: string; modelID: string; route: WorkerSelect.Route }[]
   }
 
   /** The brief size the floor is quoted for. */
@@ -34,14 +38,35 @@ export namespace WorkerStatus {
   const money = (value: number) => `$${value.toFixed(2)}`
   const SUBSCRIPTION: ReadonlySet<string> = new Set(["chatgpt", "subscription"])
 
+  /** One credential lookup per provider; the model only decides local-by-base-URL. */
+  async function routes(): Promise<NonNullable<Info["routes"]>> {
+    const providers = await Provider.list().catch(() => ({}) as Awaited<ReturnType<typeof Provider.list>>)
+    const all = await Promise.all(
+      Object.values(providers).map(async (provider) => {
+        const source = await resolveCredentialSource(provider.id, "").catch(() => undefined)
+        if (!source) return []
+        return Object.values(provider.models).map((model) => ({
+          providerID: provider.id,
+          modelID: model.id,
+          route: accessRoute(source, model),
+        }))
+      }),
+    )
+    return all.flat()
+  }
+
   export async function read(input: {
     sessionID?: string
     funding?: Parameters<typeof OpenScience.getBalance>[0]
+    /** Include the route of every connected model (Settings asks; the main agent does not). */
+    routes?: boolean
   }): Promise<Info> {
     const current = await WorkerSettings.read().catch(() => undefined)
     const settings = current?.settings
     const lists = { deep: settings?.deep ?? [], fast: settings?.fast ?? [] }
-    if (lists.deep.length === 0 && lists.fast.length === 0) return { roles: [], newer: current?.newer ?? false }
+    const routed = input.routes ? { routes: await routes() } : {}
+    if (lists.deep.length === 0 && lists.fast.length === 0)
+      return { roles: [], newer: current?.newer ?? false, ...routed }
     const job = { contextTokens: 0, hasImages: false }
 
     const roles: Info["roles"] = []
@@ -130,6 +155,7 @@ export namespace WorkerStatus {
         : {}),
       ...(hasWallet ? { walletCapLeft: money(SubagentBudget.usd(walletLeft)) } : {}),
       ...(balance !== null ? { walletBalance: money(balance) } : {}),
+      ...routed,
     }
   }
 

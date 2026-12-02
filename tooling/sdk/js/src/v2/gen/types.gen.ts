@@ -3779,6 +3779,11 @@ export type WorkerStatus = {
   }
   walletCapLeft?: string
   walletBalance?: string
+  routes?: Array<{
+    providerID: string
+    modelID: string
+    route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom"
+  }>
 }
 
 export type Path = {

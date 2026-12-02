@@ -4,6 +4,7 @@ import path from "path"
 import { WorkerSettings } from "../../src/config/worker-settings"
 import { Instance } from "../../src/project/instance"
 import { WorkerStatus } from "../../src/session/worker-status"
+import { WorkerSelect } from "../../src/session/worker-select"
 import { ToolRegistry } from "../../src/tool/registry"
 import { WorkerStatusTool } from "../../src/tool/worker-status"
 import { tmpdir } from "../fixture/fixture"
@@ -245,6 +246,26 @@ test("read reports a worker.json saved by a newer version, even with empty lists
       const result = await WorkerStatus.read({})
       expect(result.newer).toBe(true)
       expect(result.roles).toEqual([])
+    },
+  })
+})
+
+test("read with routes reports each connected model's route as selection resolves it", async () => {
+  await using tmp = await tmpdir({ git: true, config })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      // No lists yet: Settings still needs the routes to offer the first entry.
+      const result = await WorkerStatus.read({ routes: true })
+      const route = result.routes?.find((item) => item.providerID === "wk" && item.modelID === "opus-5-5")?.route
+      expect(route).toBe("byok")
+      const verdict = await WorkerSelect.check(
+        { providerID: "wk", modelID: "opus-5-5", route: route! },
+        { contextTokens: 0, hasImages: false },
+      )
+      expect(verdict).toEqual({ route: route! })
+      // The main agent's readout does not pay for the per-model routes.
+      expect((await WorkerStatus.read({})).routes).toBeUndefined()
     },
   })
 })

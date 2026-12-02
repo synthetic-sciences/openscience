@@ -74676,6 +74676,36 @@
           },
           "walletBalance": {
             "type": "string"
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerID": {
+                  "type": "string"
+                },
+                "modelID": {
+                  "type": "string"
+                },
+                "route": {
+                  "type": "string",
+                  "enum": [
+                    "chatgpt",
+                    "subscription",
+                    "byok",
+                    "managed",
+                    "local",
+                    "custom"
+                  ]
+                }
+              },
+              "required": [
+                "providerID",
+                "modelID",
+                "route"
+              ]
+            }
           }
         },
         "required": [
