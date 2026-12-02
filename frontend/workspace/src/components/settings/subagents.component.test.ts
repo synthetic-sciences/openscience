@@ -25,9 +25,23 @@ const ready = async (check: () => boolean) => {
   expect(check()).toBe(true)
 }
 
+const fixtureProvider = (models: Record<string, unknown> = {}) => ({
+  id: "fixture",
+  name: "Fixture",
+  source: "env",
+  env: [],
+  options: {},
+  models: { model: { id: "model", name: "Test model", status: "active", limit: { context: 200000 } }, ...models },
+})
+
 async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<void>) {
+  const refreshed = new Set<() => void>()
   const state = {
     settings,
+    providers: { connected: ["fixture"], all: [fixtureProvider()] } as { connected: string[]; all: unknown[] },
+    status: { roles: [] } as unknown,
+    statusFails: false,
+    refresh: () => refreshed.forEach((callback) => callback()),
     reject: false,
     readError: false,
     writes: [] as unknown[],
@@ -52,11 +66,11 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
     })
     if (path === "/provider") {
       await catalog
-      return json({
-        connected: ["fixture"],
-        default: {},
-        all: [{ id: "fixture", name: "Fixture", models: { model: { id: "model", name: "Test model" } } }],
-      })
+      return json({ connected: state.providers.connected, default: {}, all: state.providers.all })
+    }
+    if (path === "/worker/status") {
+      if (state.statusFails) return json({ message: "no" }, 500)
+      return json(state.status)
     }
     if (path !== "/global/config") return json({}, 404)
     if (request.method === "PATCH") {
@@ -78,14 +92,27 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
   const host = document.createElement("div")
   document.body.append(host)
   const client = createOpenScienceClient({ baseUrl: `http://127.0.0.1:${address.port}`, throwOnError: true })
-  const dispose = web.render(() => subject.Subagents({ services: { client } }), host)
+  const dispose = web.render(
+    () =>
+      subject.Subagents({
+        services: {
+          client,
+          sync: {
+            onProvidersRefreshed: (callback: () => void) => {
+              refreshed.add(callback)
+              return () => refreshed.delete(callback)
+            },
+          },
+        },
+      }),
+    host,
+  )
   cleanups.push(() => {
     dispose()
     server.closeAllConnections()
     server.close()
   })
   const field = (name: string) => host.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!
-  const select = () => host.querySelector<HTMLSelectElement>("select")!
   const toggle = () => host.querySelector<HTMLInputElement>('input[role="switch"]')!
   const button = (label: string) =>
     [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === label)!
@@ -95,7 +122,13 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
   }
   const save = () => button("Save subagent defaults").click()
   await ready(() => button("Save subagent defaults")?.disabled === false)
-  return { state, host, field, select, toggle, fill, save, button }
+  await ready(() => host.querySelector("[data-worker-list]") !== null)
+  const lists = (role: "deep" | "fast") => host.querySelector<HTMLElement>(`[data-worker-list="${role}"]`)!
+  const tick = (role: "deep" | "fast", label: string) => {
+    lists(role).querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
+    lists(role).querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label^="${label}"]`)!.click()
+  }
+  return { state, host, field, toggle, fill, save, button, lists, tick }
 }
 
 afterAll(() => vite.close())
@@ -104,11 +137,11 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-test("fresh defaults leave bounded runs off with recommended values and an independent calling model", async () => {
+test("fresh defaults leave bounded runs off with recommended values and no single worker model", async () => {
   const app = await mount()
   expect(app.toggle()?.checked).toBe(false)
-  expect(app.select().selectedOptions[0]?.textContent).toBe("Same as calling agent")
-  expect(app.select().disabled).toBe(false)
+  expect(app.host.querySelector("select")).toBeNull()
+  expect(app.host.textContent).not.toContain("Subagent model")
   expect(app.field("Paid allowance (USD)").value).toBe("5")
   expect(app.field("Subscription allowance (tokens)").value).toBe("1000000")
   expect(app.field("Assignment deadline (minutes)").value).toBe("10")
@@ -128,8 +161,7 @@ test("fresh defaults leave bounded runs off with recommended values and an indep
 test("saving converts minutes and writes only user-global subagent defaults", async () => {
   const app = await mount()
   app.toggle().click()
-  app.select().value = "fixture/model"
-  app.select().dispatchEvent(new Event("change", { bubbles: true }))
+  app.tick("deep", "Test model")
   app.fill("Paid allowance (USD)", "2.5")
   app.fill("Subscription allowance (tokens)", "12000")
   app.fill("Assignment deadline (minutes)", "15")
@@ -141,12 +173,14 @@ test("saving converts minutes and writes only user-global subagent defaults", as
     {
       subagents: {
         enabled: true,
-        model: "fixture/model",
         usd: 2.5,
         tokens: 12000,
         deadlineMs: 900000,
         usdIncrease: 1.25,
         tokenIncrease: 3000,
+        deep: [{ providerID: "fixture", modelID: "model", route: "byok" }],
+        fast: [],
+        walletCap: 5,
       },
     },
   ])
@@ -181,6 +215,9 @@ test("a failed save keeps all edits available for an explicit retry", async () =
     deadlineMs: 600000,
     usdIncrease: 1,
     tokenIncrease: 250000,
+    deep: [],
+    fast: [],
+    walletCap: 5,
   })
 })
 
@@ -201,87 +238,173 @@ test.each([
   expect(app.field(name).value).toBe(value)
 })
 
-test("blank numeric fields reset to recommended values while disabling preserves the model", async () => {
-  const app = await mount({ enabled: true, model: "fixture/model", usd: 2, tokens: 1000, deadlineMs: 120000 })
+const defaults = { usd: 5, tokens: 1000000, deadlineMs: 600000, usdIncrease: 1, tokenIncrease: 250000 }
+const byok = { providerID: "fixture", modelID: "model", route: "byok" }
+
+test("blank numeric fields reset to recommended values while disabling preserves the lists", async () => {
+  const app = await mount({
+    enabled: true,
+    usd: 2,
+    tokens: 1000,
+    deadlineMs: 120000,
+    deep: [byok],
+    fast: [byok],
+    walletCap: 3,
+  })
   app.fill("Paid allowance (USD)", "")
   app.fill("Subscription allowance (tokens)", " ")
   app.fill("Assignment deadline (minutes)", "")
   app.fill("USD increase amount", "")
   app.fill("Token increase amount", "")
   app.toggle().click()
-  expect(app.select().value).toBe("fixture/model")
   expect(app.state.writes).toEqual([])
   app.save()
   await ready(() => app.host.querySelector('[role="status"]')?.textContent?.includes("Saved") === true)
   expect(app.state.writes).toEqual([
-    {
-      subagents: {
-        enabled: false,
-        model: "fixture/model",
-        usd: 5,
-        tokens: 1000000,
-        deadlineMs: 600000,
-        usdIncrease: 1,
-        tokenIncrease: 250000,
-      },
-    },
+    { subagents: { enabled: false, ...defaults, tokens: 1000000, deep: [byok], fast: [byok], walletCap: 3 } },
   ])
   expect(app.toggle().checked).toBe(false)
   app.toggle().click()
   expect(app.field("Paid allowance (USD)").value).toBe("5")
 })
 
-test("clearing the saved model restores calling-model inheritance while bounded runs stay off", async () => {
+test("a saved legacy model field is not written back", async () => {
   const app = await mount({ model: "fixture/model", usd: 2, tokens: 1000, deadlineMs: 120000 })
-  app.select().value = ""
-  app.select().dispatchEvent(new Event("change", { bubbles: true }))
-  app.save()
-  await ready(() => app.state.writes.length === 1)
-  expect(app.state.writes).toEqual([
-    { subagents: { enabled: false, usd: 2, tokens: 1000, deadlineMs: 120000, usdIncrease: 1, tokenIncrease: 250000 } },
-  ])
-})
-
-test("an unavailable saved model stays selected until the user changes it", async () => {
-  const app = await mount({ model: "removed/old-model", tokens: 1000 })
-  expect(app.select().value).toBe("removed/old-model")
   app.save()
   await ready(() => app.state.writes.length === 1)
   expect(app.state.writes).toEqual([
     {
       subagents: {
         enabled: false,
-        model: "removed/old-model",
-        usd: 5,
+        usd: 2,
         tokens: 1000,
-        deadlineMs: 600000,
+        deadlineMs: 120000,
         usdIncrease: 1,
         tokenIncrease: 250000,
+        deep: [],
+        fast: [],
+        walletCap: 5,
       },
     },
   ])
 })
 
-test("a late model catalog cannot reset the saved model selection", async () => {
+test("each list keeps its own order and saves as { deep, fast, walletCap }", async () => {
+  const app = await mount()
+  app.tick("deep", "Test model")
+  app.tick("fast", "Test model")
+  app.save()
+  await ready(() => app.state.writes.length === 1)
+  const written = app.state.writes[0] as { subagents: Record<string, unknown> }
+  expect(written.subagents.deep).toEqual([byok])
+  expect(written.subagents.fast).toEqual([byok])
+  expect(written.subagents.walletCap).toBe(5)
+})
+
+test("the Wallet cap field shows only while a list holds a Wallet entry", async () => {
+  const app = await mount({ walletCap: 7 })
+  const cap = () => app.host.querySelector<HTMLInputElement>('input[aria-label="Wallet spend cap (USD)"]')
+  expect(cap()).toBeNull()
+  app.state.providers = {
+    connected: ["fixture", "synsci"],
+    all: [
+      fixtureProvider(),
+      {
+        id: "openrouter",
+        name: "OpenRouter",
+        source: "managed",
+        env: [],
+        options: {},
+        models: {
+          "moonshotai/kimi": { id: "moonshotai/kimi", name: "Kimi", status: "active", limit: { context: 1050000 } },
+        },
+      },
+    ],
+  }
+  app.state.providers.connected = ["fixture", "openrouter"]
+  app.state.refresh()
+  await ready(() => app.lists("deep").textContent !== null)
+  app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
+  await ready(() => app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Kimi"]') !== null)
+  app.lists("deep").querySelector<HTMLInputElement>('input[type="checkbox"][aria-label^="Kimi"]')!.click()
+  await ready(() => cap() !== null)
+  expect(cap()!.value).toBe("7")
+  expect(app.lists("deep").textContent).toContain("costs you")
+  app.fill("Wallet spend cap (USD)", "12")
+  app.save()
+  await ready(() => app.state.writes.length === 1)
+  expect((app.state.writes[0] as { subagents: { walletCap: number } }).subagents.walletCap).toBe(12)
+  app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label^="Remove"]')!.click()
+  await ready(() => cap() === null)
+})
+
+test("an invalid Wallet cap prevents persistence", async () => {
+  const app = await mount({ deep: [{ providerID: "openrouter", modelID: "x", route: "managed" }] })
+  app.fill("Wallet spend cap (USD)", "0")
+  app.save()
+  await ready(() => app.host.querySelector('[role="alert"]') !== null)
+  expect(app.state.writes).toEqual([])
+})
+
+test("a providers-refreshed event reloads the pickable options", async () => {
+  const app = await mount()
+  app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
+  expect(app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Later"]')).toBeNull()
+  app.state.providers = {
+    connected: ["fixture"],
+    all: [fixtureProvider({ later: { id: "later", name: "Later model", status: "active", limit: { context: 1000 } } })],
+  }
+  app.state.refresh()
+  await ready(() => app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Later"]') !== null)
+})
+
+test("an entry whose model is no longer connected is kept and marked", async () => {
+  const gone = { providerID: "removed", modelID: "old-model", route: "byok" }
+  const app = await mount({ deep: [gone] })
+  await ready(() => app.lists("deep").textContent?.includes("(not connected)") === true)
+  app.save()
+  await ready(() => app.state.writes.length === 1)
+  expect((app.state.writes[0] as { subagents: { deep: unknown } }).subagents.deep).toEqual([gone])
+})
+
+test("a late catalog does not flag saved entries as disconnected before it arrives", async () => {
   const catalog = Promise.withResolvers<void>()
-  const app = await mount({ model: "fixture/model", tokens: 1000 }, catalog.promise)
-  expect(app.select().value).toBe("fixture/model")
+  const app = await mount({ deep: [byok] }, catalog.promise)
+  expect(app.lists("deep").textContent).not.toContain("(not connected)")
   catalog.resolve()
-  await ready(() => [...app.select().options].some((option) => option.textContent === "Test model · Fixture"))
-  expect(app.select().value).toBe("fixture/model")
-  app.save()
-  await ready(() => app.state.writes.length === 1)
-  expect(app.state.writes).toEqual([
-    {
-      subagents: {
-        enabled: false,
-        model: "fixture/model",
-        usd: 5,
-        tokens: 1000,
-        deadlineMs: 600000,
-        usdIncrease: 1,
-        tokenIncrease: 250000,
+  await ready(() => app.lists("deep").textContent?.includes("Test model") === true)
+  expect(app.lists("deep").textContent).not.toContain("(not connected)")
+})
+
+test("a subscription entry shows the usage line from the worker status route", async () => {
+  const entry = { providerID: "openai-codex", modelID: "gpt-5.6", route: "chatgpt" }
+  const app = await mount({ deep: [entry] })
+  app.state.status = {
+    roles: [
+      {
+        role: "deep",
+        entries: [
+          {
+            label: "GPT-5.6",
+            route: "chatgpt",
+            usage: { usedPercent: 42, windowMinutes: 10080, resetAt: Date.now() + 3600_000 },
+            next: true,
+          },
+        ],
       },
-    },
-  ])
+      { role: "fast", entries: [] },
+    ],
+  }
+  app.state.refresh()
+  await ready(() => app.lists("deep").textContent?.includes("42%") === true)
+  expect(app.state.requests.some((request) => request.path.startsWith("/worker/status"))).toBe(true)
+})
+
+test("a failing worker status route leaves the lists usable", async () => {
+  const app = await mount({ deep: [byok] })
+  app.state.statusFails = true
+  app.state.refresh()
+  await Bun.sleep(50)
+  expect(app.lists("deep").textContent).toContain("Test model")
+  expect(app.host.querySelector('[role="alert"]')).toBeNull()
 })
