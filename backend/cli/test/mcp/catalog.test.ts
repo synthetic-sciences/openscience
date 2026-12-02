@@ -13,7 +13,6 @@ describe("connector catalog", () => {
       "dropbox",
       "s3",
       "parallel-search",
-      "keenable-search",
     ])
     expect(entries.every((entry) => entry.writes_enabled_by_catalog === false)).toBe(true)
     expect(entries.every((entry) => /^[a-f0-9]{64}$/.test(entry.revision))).toBe(true)

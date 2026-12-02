@@ -43,7 +43,6 @@ describe("scientific tools settings catalog", () => {
       "dropbox",
       "s3",
       "parallel-search",
-      "keenable-search",
     ])
     expect(body.connectors.find((entry) => entry.id === "parallel-search")).toMatchObject({
       setup: {
