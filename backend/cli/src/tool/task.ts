@@ -207,22 +207,19 @@ const parameters = z.object({
   background: z.boolean().optional().describe("Return immediately; completion notifies you. Do not poll or sleep."),
 })
 
+const ROLE_LINE =
+  "deep for hard reasoning, code and careful checks; fast for search, reading and extraction. The app chooses the model from the person's list."
 /** Offered only when the person has a Deep or Fast list, so a project without
  * lists keeps today's schema and description byte for byte. */
 const roleParameters = parameters.extend({
-  role: z
-    .enum(["deep", "fast"])
-    .optional()
-    .describe(
-      "deep for hard reasoning, code and careful checks; fast for search, reading and extraction. The app chooses the model from the person's list.",
-    ),
+  role: z.enum(["deep", "fast"]).optional().describe(ROLE_LINE),
   role_reason: z.string().max(200).optional().describe("One line on why this role"),
 })
 const KEEP_LINE = "Stopped workers keep model/route."
 const RESUME_LINE =
   "After a limit stop, continuing the worker resumes it on the next model in the person's list; other stopped workers keep model/route."
 const ROLE_LINES = [
-  "role: deep for hard reasoning, code and careful checks; fast for search, reading and extraction. The app chooses the model from the person's list.",
+  `role: ${ROLE_LINE}`,
   "Leave allocation out for a normal job; set it only to give a big job more.",
 ].join("\n")
 
@@ -246,6 +243,14 @@ async function historyTokens(sessionID: string) {
     )
     .join("\n")
   return Math.max(counted, Token.estimate(text))
+}
+
+/** The access route a child's last request used. */
+async function childRoute(sessionID: string) {
+  const last = (await Session.messages({ sessionID }).catch(() => []))
+    .map((message) => message.info)
+    .findLast((info): info is MessageV2.Assistant => info.role === "assistant")
+  return last ? resolveAccessRoute(last.providerID, last.modelID) : undefined
 }
 
 /** "rate limited until 14:30" from a child's route-limit stop, when it recorded one. */
@@ -676,8 +681,10 @@ export const TaskTool = Tool.define("task", async (ctx) => {
         const pool = await SubagentBudget.inspect(root)
         const bounded = pool ? pool.enabled : userLimits.enabled
         const admit =
-          (resume: boolean, inputTokens: number): WorkerSelect.Admit =>
+          (resume: boolean, inputTokens: number, route?: string): WorkerSelect.Admit =>
           async (entry) => {
+            if (route !== undefined && entry.route !== route)
+              return { ok: false, reason: "different route than this worker" }
             if (!bounded && entry.route !== SubagentBudget.WALLET) return { ok: true }
             const info = await Provider.getModel(entry.providerID, entry.modelID)
             const unit = SubagentDispatch.unit(info, entry.route)
@@ -701,16 +708,20 @@ export const TaskTool = Tool.define("task", async (ctx) => {
           }
         const choose = (input: {
           role: WorkerSelect.Role
+          /** What the context check counts. */
+          contextTokens: number
+          /** The job's starting size for the grant floor. */
           inputTokens: number
           resume: boolean
           exclude?: WorkerSelect.Entry[]
+          route?: string
         }) =>
           WorkerSelect.select({
             role: input.role,
-            job: { contextTokens: input.inputTokens, hasImages },
+            job: { contextTokens: input.contextTokens, hasImages },
             settings: userLimits,
             exclude: input.exclude,
-            admit: admit(input.resume, input.inputTokens),
+            admit: admit(input.resume, input.inputTokens, input.route),
           }).catch((error: unknown) => {
             // The refusal is written for the model; no child starts.
             if (error instanceof WorkerSelect.NoModel) throw new Error(error.message)
@@ -720,9 +731,12 @@ export const TaskTool = Tool.define("task", async (ctx) => {
           Promise.all(skipped.map(async (skip) => ({ ...skip, label: await WorkerSelect.label(skip.entry) })))
 
         if (!record) {
-          const inputTokens = promptTokens + (continuation ? await historyTokens(continuation.id) : 0)
+          const history = continuation ? await historyTokens(continuation.id) : 0
+          const inputTokens = promptTokens + history
           const role = params.role ?? "deep"
-          const chosen = await choose({ role, inputTokens, resume: false })
+          // A child started before the lists keeps its route: the budget's guard refuses a route change.
+          const route = continuation ? (pinned?.worker.route ?? (await childRoute(continuation.id))) : undefined
+          const chosen = await choose({ role, contextTokens: inputTokens, inputTokens, resume: false, route })
           const started = await WorkerRecord.start({
             sessionID: reserved.childSessionID,
             rootSessionID: root,
@@ -736,7 +750,13 @@ export const TaskTool = Tool.define("task", async (ctx) => {
               reason: chosen.skipped.length ? "earlier entries skipped" : "first in list",
             },
           })
-          return { record: started, entry: chosen.entry, skipped: await labelled(chosen.skipped), resume: false }
+          return {
+            record: started,
+            entry: chosen.entry,
+            skipped: await labelled(chosen.skipped),
+            resume: false,
+            history,
+          }
         }
 
         const current = WorkerRecord.current(record)
@@ -746,8 +766,11 @@ export const TaskTool = Tool.define("task", async (ctx) => {
           if (record.resumes >= WorkerRecord.MAX_RESUMES) throw new WorkerRecord.ResumeLimitError()
           const messages = await Session.messages({ sessionID: reserved.childSessionID })
           const history = await historyTokens(reserved.childSessionID)
+          // Only the new prompt is checked against the next model's window: a history too large for it
+          // is compacted by the loop's overflow compaction on the new stretch's first turn.
           const chosen = await choose({
             role: record.role,
+            contextTokens: promptTokens,
             inputTokens: history + promptTokens,
             resume: true,
             exclude: record.stretches.map((stretch) => stretch.entry),
@@ -766,6 +789,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
             entry: chosen.entry,
             skipped: await labelled(chosen.skipped),
             resume: true,
+            history,
             resumed: { label: await WorkerSelect.label(chosen.entry), reason: stopped },
             // The new model has no prompt cache: the whole history is read again at the input price.
             rereadUsd:
@@ -789,13 +813,12 @@ export const TaskTool = Tool.define("task", async (ctx) => {
               `This worker's model is no longer in your worker lists or not available (${reason}). Finish the work yourself or start a new worker.`,
             )
         }
-        return { record, entry: current.entry, skipped: [], resume: false }
+        return { record, entry: current.entry, skipped: [], resume: false, history: 0 }
       }
-      const model = assignment?.resume
+      // Once a worker has a record its current stretch names the model it runs on, ahead of --worker-model.
+      const model = assignment
         ? { providerID: assignment.entry.providerID, modelID: assignment.entry.modelID }
-        : (contract?.model ??
-          override ??
-          (assignment ? { providerID: assignment.entry.providerID, modelID: assignment.entry.modelID } : leadModel))
+        : (contract?.model ?? override ?? leadModel)
       /** What the worker card and the Wallet notice read; `wallet` is loud on purpose. */
       function workerMetadata(record: WorkerRecord.Info) {
         return {
@@ -1068,8 +1091,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
                           floor: SubagentBudget.floor({
                             model: await Provider.getModel(model.providerID, model.modelID),
                             unit,
-                            inputTokens:
-                              Token.estimate(params.prompt) + (assignment.resume ? await historyTokens(session.id) : 0),
+                            inputTokens: Token.estimate(params.prompt) + assignment.history,
                           }),
                           resume: assignment.resume,
                           walletCap: userLimits.walletCap,

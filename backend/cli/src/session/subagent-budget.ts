@@ -548,7 +548,11 @@ export namespace SubagentBudget {
       })
       .then(
         () => ({ ok: true as const }),
-        (error: unknown) => ({ ok: false as const, reason: error instanceof Error ? error.message : String(error) }),
+        // Only the budget's own refusals are skip reasons; anything else is a fault for the caller.
+        (error: unknown) => {
+          if (error instanceof LimitError) return { ok: false as const, reason: error.message }
+          throw error
+        },
       )
   }
   function grant(

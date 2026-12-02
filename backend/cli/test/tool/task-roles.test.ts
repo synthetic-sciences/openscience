@@ -28,14 +28,14 @@ afterEach(async () => {
   for (const key of cooled.splice(0)) await RouteState.clear(key)
 })
 
-const chunk = (model: string, delta: Record<string, unknown>, finish: string | null) =>
+const chunk = (model: string, delta: Record<string, unknown>, finish: string | null, prompt = 50) =>
   `data: ${JSON.stringify({
     id: "task-roles",
     object: "chat.completion.chunk",
     created: 1,
     model,
     choices: [{ index: 0, delta: finish ? {} : delta, finish_reason: finish }],
-    ...(finish ? { usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 } } : {}),
+    ...(finish ? { usage: { prompt_tokens: prompt, completion_tokens: 10, total_tokens: prompt + 10 } } : {}),
   })}\n\n`
 const sse = (body: string) =>
   new Response(`${body}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } })
@@ -43,7 +43,13 @@ const answer = (model: string, text = "Outcome: Complete\nFindings: fixture done
   sse(chunk(model, { role: "assistant", content: text }, null) + chunk(model, {}, "stop"))
 
 async function fixture(
-  input: { subagents: Record<string, unknown>; handler?: Handler; depth?: number },
+  input: {
+    subagents: Record<string, unknown>
+    handler?: Handler
+    depth?: number
+    /** Extra providers beside the stress one, e.g. one on another access route. */
+    providers?: Record<string, unknown>
+  },
   fn: (ctx: {
     parent: Session.Info
     directory: string
@@ -77,6 +83,12 @@ async function fixture(
       git: true,
       config: {
         ...provider,
+        ...(input.providers
+          ? {
+              enabled_providers: [...provider.enabled_providers, ...Object.keys(input.providers)],
+              provider: { ...provider.provider, ...input.providers },
+            }
+          : {}),
         ...(input.depth ? { subagent_depth: input.depth } : {}),
         harness: { review: false, budget: false, unattended: false, deliverables: false, acceptance: false },
         agent: {
@@ -250,6 +262,35 @@ test("a list worker without bounded runs reports a short runtime line", async ()
   )
 })
 
+/** The first entry reads a file, then hits a 429 whose retry-after outlasts the worker's deadline. */
+const limited =
+  (prompt = 50): Handler =>
+  (body, turn) => {
+    if (body.model !== STRESS_PROVIDER_MODEL) return undefined
+    if (turn === 1)
+      return sse(
+        chunk(
+          body.model,
+          {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: "call_read_notes",
+                type: "function",
+                function: { name: "read", arguments: JSON.stringify({ filePath: "notes.txt" }) },
+              },
+            ],
+          },
+          null,
+        ) + chunk(body.model, {}, "tool_calls", prompt),
+      )
+    return new Response(JSON.stringify({ error: { message: "rate limited", type: "rate_limit" } }), {
+      status: 429,
+      headers: { "content-type": "application/json", "retry-after": "86400" },
+    })
+  }
+
 test("resume after a limit stop continues the same session on the next entry with earlier tool results", async () => {
   cooled.push(RouteState.modelKey(STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL))
   await fixture(
@@ -259,31 +300,7 @@ test("resume after a limit stop continues the same session on the next entry wit
         tokens: 200000,
         deep: [entry(STRESS_PROVIDER_MODEL), entry(STRESS_PROVIDER_COMPACT_MODEL)],
       },
-      handler: (body, turn) => {
-        if (body.model !== STRESS_PROVIDER_MODEL) return undefined
-        if (turn === 1)
-          return sse(
-            chunk(
-              body.model,
-              {
-                role: "assistant",
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: "call_read_notes",
-                    type: "function",
-                    function: { name: "read", arguments: JSON.stringify({ filePath: "notes.txt" }) },
-                  },
-                ],
-              },
-              null,
-            ) + chunk(body.model, {}, "tool_calls"),
-          )
-        return new Response(JSON.stringify({ error: { message: "rate limited", type: "rate_limit" } }), {
-          status: 429,
-          headers: { "content-type": "application/json", "retry-after": "86400" },
-        })
-      },
+      handler: limited(),
     },
     async ({ execute, requests }) => {
       const first = await execute()
@@ -357,7 +374,7 @@ test("--worker-model still wins over the lists", async () => {
   )
 })
 
-test("a worker started by a worker uses the same lists and the root conversation's Wallet cap", async () => {
+test("a worker started by a worker uses the same lists and the root conversation's pool", async () => {
   await fixture(
     {
       depth: 2,
@@ -431,4 +448,92 @@ test("a Wallet entry is refused once the root conversation's Wallet cap is used"
     })
     expect((await SubagentBudget.inspect(parent.id))?.workers["ses_b"]).toBeUndefined()
   })
+})
+
+test("a resume whose history exceeds the next entry's window still selects it and compacts", async () => {
+  cooled.push(RouteState.modelKey(STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL))
+  await fixture(
+    {
+      subagents: {
+        enabled: true,
+        tokens: 2_000_000,
+        deep: [entry(STRESS_PROVIDER_MODEL), entry(STRESS_PROVIDER_COMPACT_MODEL)],
+      },
+      // 60K of history is past 80% of the compact model's 64K window.
+      handler: limited(60_000),
+    },
+    async ({ execute, requests }) => {
+      const first = await execute()
+      const childID = first.metadata.sessionId as string
+      expect(first.metadata.stopReason).toBe("route_limit")
+      const resumed = await execute({ task_id: childID, prompt: "Continue from where you stopped." })
+      expect(resumed.metadata.outcome).toBe("completed")
+      expect(WorkerRecord.current((await WorkerRecord.read(childID))!).entry.modelID).toBe(
+        STRESS_PROVIDER_COMPACT_MODEL,
+      )
+      expect(requests.at(-1)?.model).toBe(STRESS_PROVIDER_COMPACT_MODEL)
+      const parts = (await Session.messages({ sessionID: childID })).flatMap((message) => message.parts)
+      expect(parts.some((part) => part.type === "compaction")).toBe(true)
+    },
+  )
+}, 60_000)
+
+const remote = {
+  wk: {
+    name: "Remote fixture",
+    npm: "@ai-sdk/openai-compatible",
+    env: [],
+    options: { apiKey: "wk-fixture-only", baseURL: "https://example.invalid/v1" },
+    models: { kimi: { name: "Kimi", tool_call: true, limit: { context: 200_000, output: 4_096 } } },
+  },
+}
+
+test("a worker started before the lists keeps its route when a continuation selects", async () => {
+  await fixture({ subagents: { enabled: true, tokens: 200000 }, providers: remote }, async ({ execute, requests }) => {
+    const first = await execute()
+    const childID = first.metadata.sessionId as string
+    const count = requests.length
+    await Config.updateGlobal(
+      { subagents: { enabled: true, tokens: 200000, deep: [{ providerID: "wk", modelID: "kimi", route: "byok" }] } },
+      { preserveInstances: true },
+    )
+    const error = await execute({ task_id: childID }).catch((x: unknown) => x)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toStartWith(
+      "No deep model available: Kimi · Your key (different route than this worker).",
+    )
+    expect(requests).toHaveLength(count)
+    await Config.updateGlobal(
+      {
+        subagents: {
+          enabled: true,
+          tokens: 200000,
+          deep: [{ providerID: "wk", modelID: "kimi", route: "byok" }, entry(STRESS_PROVIDER_COMPACT_MODEL)],
+        },
+      },
+      { preserveInstances: true },
+    )
+    const resumed = await execute({ task_id: childID })
+    expect(resumed.metadata.outcome).toBe("completed")
+    expect(requests.at(-1)?.model).toBe(STRESS_PROVIDER_COMPACT_MODEL)
+    expect(resumed.output).toContain("skipped: Kimi · Your key (different route than this worker)")
+  })
+})
+
+test("a recorded worker's continuation keeps its entry over --worker-model", async () => {
+  await fixture(
+    { subagents: { enabled: true, tokens: 200000, deep: [entry(STRESS_PROVIDER_COMPACT_MODEL)] } },
+    async ({ execute, requests }) => {
+      const first = await execute()
+      const childID = first.metadata.sessionId as string
+      const resumed = await execute(
+        { task_id: childID },
+        { delegationSettings: { workerModel: lead, workerModelOverride: true } },
+      )
+      expect(resumed.metadata.outcome).toBe("completed")
+      expect(requests.at(-1)?.model).toBe(STRESS_PROVIDER_COMPACT_MODEL)
+      expect(resumed.metadata.model).toEqual({ providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_COMPACT_MODEL })
+      expect(resumed.output).toContain(`model=${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_COMPACT_MODEL}`)
+    },
+  )
 })
