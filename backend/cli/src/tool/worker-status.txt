@@ -1,0 +1,1 @@
+Show which model each worker role would use now, its price or subscription usage, the default grant, the pools and the Wallet cap. Figures can change before a worker starts; the app still decides.

@@ -61577,6 +61577,40 @@
         ]
       }
     },
+    "/worker/status": {
+      "get": {
+        "operationId": "worker.status",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Get worker status",
+        "description": "Which model each worker role would use now, its price or subscription usage, the default grant, the pools, the Wallet cap and what is cooling.",
+        "responses": {
+          "200": {
+            "description": "Worker status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerStatus"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.worker.status({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/instance/dispose": {
       "post": {
         "operationId": "instance.dispose",
@@ -74491,6 +74525,158 @@
           "roots",
           "shadowed",
           "revision"
+        ]
+      },
+      "WorkerStatus": {
+        "type": "object",
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "deep",
+                    "fast"
+                  ]
+                },
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "route": {
+                        "type": "string",
+                        "enum": [
+                          "chatgpt",
+                          "subscription",
+                          "byok",
+                          "managed",
+                          "local",
+                          "custom"
+                        ]
+                      },
+                      "price": {
+                        "type": "object",
+                        "properties": {
+                          "input": {
+                            "type": "number"
+                          },
+                          "output": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "input",
+                          "output"
+                        ]
+                      },
+                      "usage": {
+                        "type": "object",
+                        "properties": {
+                          "usedPercent": {
+                            "type": "number"
+                          },
+                          "windowMinutes": {
+                            "type": "number"
+                          },
+                          "resetAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "usedPercent",
+                          "windowMinutes",
+                          "resetAt"
+                        ]
+                      },
+                      "cooling": {
+                        "type": "object",
+                        "properties": {
+                          "until": {
+                            "type": "number"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "until",
+                          "reason"
+                        ]
+                      },
+                      "next": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "route",
+                      "next"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "role",
+                "entries"
+              ]
+            }
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "defaultUsd": {
+                "type": "string"
+              },
+              "floorUsd": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "model"
+            ]
+          },
+          "pools": {
+            "type": "object",
+            "properties": {
+              "usdLeft": {
+                "type": "string"
+              },
+              "usdLimit": {
+                "type": "string"
+              },
+              "tokensLeft": {
+                "type": "number"
+              },
+              "tokensLimit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "usdLeft",
+              "usdLimit",
+              "tokensLeft",
+              "tokensLimit"
+            ]
+          },
+          "walletCapLeft": {
+            "type": "string"
+          },
+          "walletBalance": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "roles"
         ]
       },
       "Path": {
