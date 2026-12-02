@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal } from "solid-js"
 import type { Component } from "solid-js"
 
 export type WorkerRoute = "managed" | "byok" | "chatgpt" | "subscription" | "local" | "custom"
-export type WorkerEntry = { providerID: string; modelID: string; route: WorkerRoute | null }
+export type WorkerEntry = { providerID: string; modelID: string; route: WorkerRoute | null } & Record<string, unknown>
 export type RouteOption = {
   providerID: string
   modelID: string
@@ -95,8 +95,17 @@ export const WorkerLists: Component<{
   }
   const remove = (index: number) => props.onChange(props.entries.filter((_, at) => at !== index))
 
-  const name = (entry: WorkerEntry) =>
-    known().get(workerEntryKey(entry))?.label ?? `${entry.providerID}/${entry.modelID}`
+  /** A migrated entry has no route yet: it matches its model on any route. */
+  const lookup = (entry: WorkerEntry): { label: string; byline: string } | undefined => {
+    const exact = known().get(workerEntryKey(entry))
+    if (exact || entry.route !== null) return exact
+    const same = props.options.filter(
+      (option) => option.providerID === entry.providerID && option.modelID === entry.modelID,
+    )
+    if (same.length === 0) return undefined
+    return { label: same[0]!.label, byline: same.length === 1 ? same[0]!.byline : "route chosen at first use" }
+  }
+  const name = (entry: WorkerEntry) => lookup(entry)?.label ?? `${entry.providerID}/${entry.modelID}`
 
   return (
     <div class="flex flex-col gap-2 min-w-0" data-worker-list={props.role}>
@@ -113,7 +122,7 @@ export const WorkerLists: Component<{
         <ol class="flex flex-col gap-1 list-none m-0 p-0">
           <For each={props.entries}>
             {(entry, index) => {
-              const option = () => known().get(workerEntryKey(entry))
+              const option = () => lookup(entry)
               const usage = () => props.usage[workerEntryKey(entry)]
               return (
                 <li class="settings-card flex items-center gap-3 min-w-0 px-3 py-2" data-worker-row>

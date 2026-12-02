@@ -267,8 +267,8 @@ export function Subagents(props: { services?: Services } = {}) {
       deadlineMs,
       usdIncrease: fields.usdIncrease.trim() ? Number(fields.usdIncrease) : SubagentDefaults.usdIncrease,
       tokenIncrease: fields.tokenIncrease.trim() ? Number(fields.tokenIncrease) : SubagentDefaults.tokenIncrease,
-      deep: state.deep.map(({ providerID, modelID, route }) => ({ providerID, modelID, route })),
-      fast: state.fast.map(({ providerID, modelID, route }) => ({ providerID, modelID, route })),
+      deep: state.deep,
+      fast: state.fast,
       walletCap: fields.walletCap.trim() ? Number(fields.walletCap) : DEFAULT_WALLET_CAP,
     }
     const config: Config & { subagents: Settings } = { subagents: settings }

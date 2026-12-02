@@ -442,3 +442,24 @@ test("a save refused because the file is newer shows the same notice", async () 
   expect(app.host.textContent).not.toContain("could not be saved")
   expect(app.button("Save subagent defaults").disabled).toBe(true)
 })
+
+test("entry fields this build does not know survive a save", async () => {
+  const entry = { providerID: "fixture", modelID: "model", route: "byok", extra: 1 }
+  const app = await mount({ deep: [entry], futureKey: "kept" })
+  app.save()
+  await ready(() => app.state.writes.length === 1)
+  const written = (app.state.writes[0] as { subagents: { deep: unknown } }).subagents
+  expect(written.deep).toEqual([entry])
+})
+
+test("a migrated entry without a route matches its connected model", async () => {
+  const app = await mount({ deep: [{ providerID: "fixture", modelID: "model", route: null }] })
+  await ready(() => app.lists("deep").textContent?.includes("Test model") === true)
+  expect(app.lists("deep").textContent).not.toContain("(not connected)")
+  expect(app.lists("deep").textContent).toContain("Your key · Fixture · 200K context")
+  app.save()
+  await ready(() => app.state.writes.length === 1)
+  expect((app.state.writes[0] as { subagents: { deep: unknown } }).subagents.deep).toEqual([
+    { providerID: "fixture", modelID: "model", route: null },
+  ])
+})
