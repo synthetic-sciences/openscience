@@ -18,6 +18,8 @@ export namespace WorkerStatus {
     price?: { input: number; output: number }
     usage?: { usedPercent: number; windowMinutes: number; resetAt: number }
     cooling?: { until: number; reason: string }
+    /** Why selection would pass over this entry now, other than cooling (shown on its own line). */
+    skipped?: string
     next: boolean
   }
   export type Info = {
@@ -107,6 +109,7 @@ export namespace WorkerStatus {
               }
             : {}),
           ...(cooling ? { cooling } : {}),
+          ...(verdict.reason && !cooling ? { skipped: verdict.reason } : {}),
           next,
         })
       }
@@ -196,7 +199,7 @@ export namespace WorkerStatus {
       const next = entries.find((entry) => entry.next)
       lines.push(next ? `${head}next = ${next.label}${figure(next)}` : `${head}next = none available now`)
       for (const entry of entries.filter((item) => item !== next))
-        lines.push(`${pad}then = ${entry.label}${figure(entry)}`)
+        lines.push(`${pad}then = ${entry.label}${figure(entry)}${entry.skipped ? ` (skipped: ${entry.skipped})` : ""}`)
     }
     if (info.grants) {
       const { defaultUsd, floorUsd, model } = info.grants
@@ -220,7 +223,11 @@ export namespace WorkerStatus {
     const cooling = info.roles
       .flatMap((role) => role.entries)
       .filter((entry) => entry.cooling && !seen.has(entry.label) && seen.add(entry.label))
-      .map((entry) => `${entry.label} until ${WorkerLimit.clock(entry.cooling!.until)} (${entry.cooling!.reason})`)
+      .map((entry) =>
+        entry.route === "managed"
+          ? `${entry.label} (${entry.cooling!.reason})`
+          : `${entry.label} until ${WorkerLimit.clock(entry.cooling!.until)} (${entry.cooling!.reason})`,
+      )
     lines.push(`cooling down: ${cooling.length ? cooling.join("; ") : "none"}`)
     return lines.join("\n")
   }

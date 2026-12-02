@@ -26,6 +26,7 @@ const info: WorkerStatus.Info = {
           next: true,
         },
         { label: "Opus 5.5 · Your key", route: "byok", price: { input: 5, output: 25 }, next: false },
+        { label: "Sonnet 5.5 · Wallet", route: "managed", skipped: "not offered on this route", next: false },
       ],
     },
     {
@@ -36,7 +37,10 @@ const info: WorkerStatus.Info = {
           label: "Kimi K3 · Wallet",
           route: "managed",
           price: { input: 0.6, output: 2.5 },
-          cooling: { until: new Date(2030, 11, 9, 14, 30).getTime(), reason: "Wallet empty" },
+          cooling: {
+            until: new Date(2030, 11, 9, 14, 30).getTime(),
+            reason: "Wallet empty or workspace limit reached",
+          },
           next: false,
         },
       ],
@@ -54,13 +58,36 @@ test("render shows next and then per role, grants, pools, cooling", () => {
     [
       "deep: next = GPT-6.2 Sol · Subscription — ChatGPT 37% of weekly limit, resets Dec 9 14:30",
       "      then = Opus 5.5 · Your key — $5 / $25 per 1M tokens in/out",
+      "      then = Sonnet 5.5 · Wallet (costs you) (skipped: not offered on this route)",
       "fast: next = GLM 5.3 · Your key — $0.6 / $2.2 per 1M tokens in/out",
       "      then = Kimi K3 · Wallet — $0.6 / $2.5 per 1M tokens in/out (costs you)",
       "grants: default $2.50 on Opus 5.5 · Your key; floor $0.68 for a 5K brief",
       "pools: dollars $10.00 left of $10 · tokens 1.2M left of 2M · Wallet cap $5.00 left · Wallet balance $42.10",
-      "cooling down: Kimi K3 · Wallet until Dec 9 14:30 (Wallet empty)",
+      // A Wallet stop lifts when funds or the workspace limit change, not at a time.
+      "cooling down: Kimi K3 · Wallet (Wallet empty or workspace limit reached)",
     ].join("\n"),
   )
+})
+
+test("a subscription cooldown keeps its time", () => {
+  const until = new Date(2030, 11, 9, 14, 30).getTime()
+  const text = WorkerStatus.render({
+    newer: false,
+    roles: [
+      {
+        role: "deep",
+        entries: [
+          {
+            label: "GPT-6.2 Sol · Subscription",
+            route: "chatgpt",
+            cooling: { until, reason: "usage limit" },
+            next: false,
+          },
+        ],
+      },
+    ],
+  })
+  expect(text).toEndWith("cooling down: GPT-6.2 Sol · Subscription until Dec 9 14:30 (usage limit)")
 })
 
 test("render omits pools when bounded runs are off but keeps the Wallet lines", () => {

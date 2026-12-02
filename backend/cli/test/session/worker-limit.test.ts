@@ -74,6 +74,13 @@ describe("WorkerLimit.classify", () => {
     expect(WorkerLimit.classify(apiError(402, { body: "{}" }), "managed", now)).toMatchObject({ key: "wallet" })
   })
 
+  test("a Wallet stop names no time, since it lifts when funds or the workspace limit change", () => {
+    const wallet = WorkerLimit.classify(apiError(402, { body: "{}" }), "managed", now)!
+    expect(WorkerLimit.message(wallet)).toBe("Worker stopped: Wallet empty or workspace limit reached.")
+    const account = WorkerLimit.classify(apiError(429), "chatgpt", now)!
+    expect(WorkerLimit.message(account)).toMatch(/^Worker stopped: subscription usage limit reached until .+\.$/)
+  })
+
   test("another 429 limits the model only when retry-after outlasts the worker's deadline", () => {
     const error = apiError(429, { headers: { "retry-after": "600" } })
     expect(WorkerLimit.classify(error, "byok", now, { deadline: now + 60_000 })).toMatchObject({

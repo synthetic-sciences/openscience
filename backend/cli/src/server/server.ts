@@ -99,6 +99,7 @@ const WorkerStatusInfo = z
             price: z.object({ input: z.number(), output: z.number() }).optional(),
             usage: z.object({ usedPercent: z.number(), windowMinutes: z.number(), resetAt: z.number() }).optional(),
             cooling: z.object({ until: z.number(), reason: z.string() }).optional(),
+            skipped: z.string().optional(),
             next: z.boolean(),
           }),
         ),

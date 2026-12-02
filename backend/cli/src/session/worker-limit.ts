@@ -132,7 +132,10 @@ export namespace WorkerLimit {
     return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${time}`
   }
 
+  /** A Wallet stop lasts until the Wallet is topped up or the workspace limit
+   * changes, not until a time: its cooldown only paces rechecks, so no clock. */
   export function message(limit: Limit) {
+    if (limit.key === "wallet") return `Worker stopped: ${limit.reason}.`
     return `Worker stopped: ${limit.reason} until ${clock(limit.until)}.`
   }
 

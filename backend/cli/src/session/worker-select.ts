@@ -100,7 +100,7 @@ export namespace WorkerSelect {
       if (balance === null || balance <= 0) return { reason: "Wallet paused or empty", route }
     }
     const cooling = await RouteState.cooling(await coolingKey(entry, route))
-    if (cooling) return { reason: `limit until ${clock(cooling.until)}`, route }
+    if (cooling) return { reason: route === "managed" ? cooling.reason : `limit until ${clock(cooling.until)}`, route }
     if (scope === "all") {
       if (!model.capabilities.toolcall) return { reason: "cannot call tools", route }
       if (job.hasImages && !model.capabilities.input.image) return { reason: "cannot read images", route }

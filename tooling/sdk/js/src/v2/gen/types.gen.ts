@@ -3763,6 +3763,7 @@ export type WorkerStatus = {
         until: number
         reason: string
       }
+      skipped?: string
       next: boolean
     }>
   }>

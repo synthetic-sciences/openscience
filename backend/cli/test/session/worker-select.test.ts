@@ -1,7 +1,9 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { Auth } from "../../src/auth"
 import { WorkerSettings } from "../../src/config/worker-settings"
+import { OpenScience } from "../../src/openscience"
 import { Instance } from "../../src/project/instance"
+import * as AccessRoute from "../../src/session/access-route"
 import { RouteState } from "../../src/session/route-state"
 import { WorkerSelect } from "../../src/session/worker-select"
 import { tmpdir } from "../fixture/fixture"
@@ -86,6 +88,27 @@ test("first passing entry in the person's order wins and earlier skips are repor
     })
     expect(result.entry.modelID).toBe("opus-5-5")
     expect(result.skipped[0]!.reason).toMatch(/^limit until \d\d:\d\d$/)
+  })
+})
+
+test("a Wallet entry cooling after a Wallet stop gives the reason, not a time", async () => {
+  await inProject(async () => {
+    const spies = [
+      spyOn(AccessRoute, "resolveCredentialSource").mockResolvedValue("managed"),
+      spyOn(OpenScience, "getBalance").mockResolvedValue(10),
+    ]
+    cooled.push(RouteState.WALLET)
+    await RouteState.cool({
+      key: RouteState.WALLET,
+      until: Date.now() + 600_000,
+      reason: "Wallet empty or workspace limit reached",
+      source: "wallet",
+    })
+    try {
+      expect(await WorkerSelect.reject(e("wk", "kimi", "managed"), job)).toBe("Wallet empty or workspace limit reached")
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
   })
 })
 

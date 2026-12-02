@@ -74623,6 +74623,9 @@
                           "reason"
                         ]
                       },
+                      "skipped": {
+                        "type": "string"
+                      },
                       "next": {
                         "type": "boolean"
                       }
