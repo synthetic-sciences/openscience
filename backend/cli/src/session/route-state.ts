@@ -31,6 +31,9 @@ export namespace RouteState {
   }
 
   export async function cool(input: { key: string; until: number; reason: string; source: Source }): Promise<void> {
+    const existing = await Storage.read<Cooldown>(["route_cooldown", "global", id(input.key)]).catch(notFound)
+    // Never shorten a cooldown that is already set.
+    if (existing && existing.until >= input.until) return
     await Storage.write<Cooldown>(["route_cooldown", "global", id(input.key)], {
       until: input.until,
       reason: input.reason,

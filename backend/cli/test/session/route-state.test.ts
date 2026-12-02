@@ -49,3 +49,14 @@ test("cooldowns survive a restart and expire", async () => {
   expect(await RouteState.cooling(key)).toBeDefined()
   expect(await RouteState.cooling(key, Date.now() + 2000)).toBeUndefined()
 })
+
+test("a shorter cooldown never replaces a longer one", async () => {
+  const key = RouteState.accountKey("openai-codex", `acc-${crypto.randomUUID()}`)
+  const long = Date.now() + 3_600_000
+  await RouteState.recordUsage(key, usage(100, long))
+  await RouteState.cool({ key, until: Date.now() + 30_000, reason: "retry", source: "retry_after" })
+  expect(await RouteState.cooling(key)).toMatchObject({ until: long, reason: expect.stringContaining("usage limit") })
+  const longer = long + 1000
+  await RouteState.cool({ key, until: longer, reason: "later", source: "wallet" })
+  expect(await RouteState.cooling(key)).toEqual({ until: longer, reason: "later" })
+})

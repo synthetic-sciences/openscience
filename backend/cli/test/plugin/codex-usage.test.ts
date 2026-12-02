@@ -35,3 +35,14 @@ test("credit flags are case-insensitive", () => {
   )
   expect(info?.credits).toEqual({ has: true, unlimited: true, balance: 12.5 })
 })
+
+test("a non-positive reset-at omits the window", () => {
+  const info = CodexUsage.parse(
+    new Headers({
+      "x-codex-primary-used-percent": "100",
+      "x-codex-primary-window-minutes": "300",
+      "x-codex-primary-reset-at": "0",
+    }),
+  )
+  expect(info?.windows).toEqual([])
+})
