@@ -17,6 +17,7 @@ const web = (await vite.ssrLoadModule("solid-js/web")) as typeof import("solid-j
 const reactive = (await vite.ssrLoadModule("solid-js/store")) as typeof import("solid-js/store")
 const data = (await vite.ssrLoadModule("@synsci/ui/context/data")) as typeof import("../context/data")
 const subject = (await vite.ssrLoadModule("@synsci/ui/message-part")) as typeof import("./message-part")
+const marked = (await vite.ssrLoadModule("@synsci/ui/context/marked")) as typeof import("../context/marked")
 const cleanups: Array<() => void> = []
 
 function mount(metadata: Record<string, unknown>, options: { actions?: boolean } = {}) {
@@ -48,13 +49,17 @@ function mount(metadata: Record<string, unknown>, options: { actions?: boolean }
               }
             : undefined,
           get children() {
-            return web.createComponent(render, {
-              tool: "task",
-              input: { description: "Review controls", subagent_type: "research" },
-              get metadata() {
-                return state.metadata
+            return marked.MarkedProvider({
+              get children() {
+                return web.createComponent(render, {
+                  tool: "task",
+                  input: { description: "Review controls", subagent_type: "research" },
+                  get metadata() {
+                    return state.metadata
+                  },
+                  status: "completed",
+                })
               },
-              status: "completed",
             })
           },
         }),

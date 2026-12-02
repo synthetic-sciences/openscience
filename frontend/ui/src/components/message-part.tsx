@@ -1626,6 +1626,7 @@ ToolRegistry.register({
       <div data-component="tool-part-wrapper" data-permission={!!childPermission()} data-question={!!childQuestion()}>
         <div
           data-component="delegation-card"
+          data-worker={worker() ? "" : undefined}
           data-outcome={outcome()}
           data-phase={phase()}
           data-attention={attention()}
@@ -1649,12 +1650,14 @@ ToolRegistry.register({
                 <Show when={!worker() && model()}>{(value) => <span>{value()}</span>}</Show>
                 <Show when={worker()}>
                   {(view) => (
-                    <span data-slot="delegation-route" title={model()}>
-                      {view().model} · {view().route}
-                      <Show when={view().wallet}>
-                        <span data-slot="delegation-wallet">Wallet · costs you</span>
-                      </Show>
-                    </span>
+                    <>
+                      <span data-slot="delegation-model" title={model()}>
+                        {view().model}
+                      </span>
+                      <span data-slot="delegation-route" data-wallet={view().wallet ? "" : undefined}>
+                        {view().wallet ? "Wallet · costs you" : view().route}
+                      </span>
+                    </>
                   )}
                 </Show>
                 <Show when={duration()}>{(value) => <span>{value()}</span>}</Show>
@@ -1662,8 +1665,27 @@ ToolRegistry.register({
               </span>
             </span>
             <span data-slot="delegation-summary-meta">
-              <Show when={props.input.description}>
-                <span data-slot="delegation-agent">{worker()?.role ?? agentLabel()}</span>
+              <Show when={props.input.description && !worker()}>
+                <span data-slot="delegation-agent">{agentLabel()}</span>
+              </Show>
+              <Show when={worker()}>
+                {(view) => (
+                  <span data-slot="delegation-side">
+                    <span data-slot="delegation-agent" data-role={view().role.startsWith("Fast") ? "fast" : "deep"}>
+                      {view().role.replace(" worker", "")}
+                    </span>
+                    <Show when={budget()}>
+                      {(value) => (
+                        <span
+                          data-slot="delegation-budget"
+                          title={`${exact(value().spent)} used of ${exact(value().limit)} · ${exact(value().remaining)} remaining`}
+                        >
+                          {amount(value().spent)} / {amount(value().limit)}
+                        </span>
+                      )}
+                    </Show>
+                  </span>
+                )}
               </Show>
               <Show when={canOpen()}>
                 <Icon name="chevron-right" size="small" />
@@ -1673,23 +1695,23 @@ ToolRegistry.register({
 
           <Show when={budget() || report() || interrupted() || worker()}>
             <div data-slot="delegation-report">
-              <Show when={worker()}>
-                {(view) => (
-                  <div data-slot="delegation-worker">
-                    <Show when={view().skipped}>{(line) => <p data-slot="delegation-worker-skipped">{line()}</p>}</Show>
-                    <For each={view().stretches}>{(line) => <p data-slot="delegation-worker-stretch">{line}</p>}</For>
-                    <Show when={view().reread}>{(line) => <p data-slot="delegation-worker-reread">{line()}</p>}</Show>
-                  </div>
-                )}
-              </Show>
-              <Show when={budget()}>
+              <Show when={!worker() && budget()}>
                 {(value) => (
                   <p
                     data-slot="delegation-budget"
                     title={`${exact(value().spent)} used of ${exact(value().limit)} · ${exact(value().remaining)} remaining`}
                   >
-                    {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)} remaining
+                    {amount(value().spent)} of {amount(value().limit)}
                   </p>
+                )}
+              </Show>
+              <Show when={worker()?.skipped}>{(line) => <p data-slot="delegation-worker-skipped">{line()}</p>}</Show>
+              <Show when={worker()}>
+                {(view) => (
+                  <>
+                    <For each={view().stretches}>{(line) => <p data-slot="delegation-worker-stretch">{line}</p>}</For>
+                    <Show when={view().reread}>{(line) => <p data-slot="delegation-worker-reread">{line()}</p>}</Show>
+                  </>
                 )}
               </Show>
               <Show when={reason()}>{(value) => <p data-slot="delegation-stop-reason">{value()}</p>}</Show>
@@ -1702,11 +1724,14 @@ ToolRegistry.register({
               </Show>
               <Show when={findings()}>{(value) => <p data-slot="delegation-findings">{value()}</p>}</Show>
               <details data-slot="delegation-report-details">
-                <summary>Assignment details</summary>
+                <summary>Report</summary>
                 <Show when={worker()?.reason}>{(why) => <p>Why this worker: {why()}</p>}</Show>
                 <Show when={budget()}>
                   {(value) => (
                     <>
+                      <p>
+                        {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)} remaining
+                      </p>
                       <p>
                         {amount(value().pending)} pending · Deadline{" "}
                         {new Date(value().deadline).toLocaleString(i18n.locale())}
@@ -1722,7 +1747,9 @@ ToolRegistry.register({
                 </Show>
                 <Show when={report()}>
                   <p>Worker report (completion claims are separate from the runtime outcome)</p>
-                  <p data-slot="delegation-report-text">{report()}</p>
+                  <div data-slot="delegation-report-text">
+                    <Markdown text={report()} />
+                  </div>
                 </Show>
               </details>
             </div>
