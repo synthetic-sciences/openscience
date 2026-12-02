@@ -483,11 +483,14 @@ test("a subscription entry shows the usage line from the worker status route", a
 
 test("a failing worker status route leaves the lists usable", async () => {
   const app = await mount({ deep: [byok] })
+  // mount() does not wait for the first status reply, which carries the routes that name the row.
+  await ready(() => app.lists("deep").textContent?.includes("Test model") === true)
+  const before = app.state.requests.filter((request) => request.path.startsWith("/worker/status")).length
   app.state.statusFails = true
   app.state.refresh()
-  // The refresh reloads the catalog too; the row's name returns once it has, status error or not.
-  await ready(() => app.state.requests.some((request) => request.path.startsWith("/worker/status")))
-  await ready(() => app.lists("deep").textContent?.includes("Test model") === true)
+  await ready(() => app.state.requests.filter((request) => request.path.startsWith("/worker/status")).length > before)
+  await Bun.sleep(30)
+  expect(app.lists("deep").textContent).toContain("Test model")
   expect(app.host.querySelector('[role="alert"]')).toBeNull()
 })
 
