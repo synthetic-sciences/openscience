@@ -34,7 +34,9 @@ import { composerOverlays, registerOverlay } from "./overlay-group"
 import { curateQuickModelRows, curateQuickModels } from "./model-quick"
 import "./model-settings-popover.css"
 
-const row = "model-settings-row flex w-full min-w-0 items-center justify-between text-left transition-colors"
+export const modelMenuRow =
+  "model-settings-row flex w-full min-w-0 items-center justify-between text-left transition-colors"
+const row = modelMenuRow
 const CATALOG_FIRST_CHUNK = 24
 const CATALOG_CHUNK = 32
 
@@ -92,7 +94,7 @@ const providerIcon = (id: string) => {
   return iconNames.includes(alias as IconName) ? (alias as IconName) : undefined
 }
 
-const providerLabels: Record<string, string> = {
+export const providerLabels: Record<string, string> = {
   anthropic: "Anthropic",
   deepseek: "DeepSeek",
   moonshotai: "Moonshot AI",
@@ -101,7 +103,7 @@ const providerLabels: Record<string, string> = {
   zai: "Z.AI",
 }
 
-const ModelMark: Component<{ id: string; name: string }> = (props) => (
+export const ModelMark: Component<{ id: string; name: string }> = (props) => (
   <span class="model-settings-logo" aria-hidden="true">
     <Show when={providerIcon(props.id)} fallback={<span>{props.name.charAt(0).toUpperCase()}</span>}>
       {(icon) => <ProviderIcon id={icon()} />}

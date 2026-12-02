@@ -37,19 +37,43 @@
   padding: 12px;
   text-align: left;
 }
-.worker-list__picker ul {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 16rem;
-  overflow-y: auto;
+
+/* The picker reuses the chat model picker's rows: provider mark, name, route line, check. */
+.worker-list__picker[data-model-control-group] {
+  box-shadow: none;
 }
-.worker-list__option {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  cursor: pointer;
+.worker-list__menu {
+  max-height: 22rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.worker-list__section {
+  margin: 0;
+  padding: 8px 9px 2px;
+  color: var(--model-control-faint);
+  font-size: var(--font-size-small);
+  line-height: 16px;
+}
+.worker-list__menu .model-settings-row {
+  min-height: 42px;
+  gap: 10px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  color: var(--model-control-text);
+  font-size: var(--font-size-medium);
+  line-height: 18px;
+}
+.worker-list__menu .model-settings-row:hover:not(:disabled),
+.worker-list__menu .model-settings-row:focus-visible {
+  background: var(--model-control-hover);
+}
+.worker-list__menu .model-settings-row:focus-visible {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+.worker-list__menu .model-settings-row:disabled {
+  cursor: default;
+}
+.worker-list__menu .model-settings-row:disabled:not([aria-pressed="true"]) {
+  opacity: 0.5;
 }

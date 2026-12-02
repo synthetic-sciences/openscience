@@ -149,7 +149,7 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
   /** Options need both the catalog and the server's routes, which arrive on their own requests. */
   const tick = async (role: "deep" | "fast", label: string) => {
     lists(role).querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
-    const box = () => lists(role).querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label^="${label}"]`)
+    const box = () => lists(role).querySelector<HTMLButtonElement>(`button[data-worker-option][aria-label^="${label}"]`)
     await ready(() => box() !== null)
     box()!.click()
   }
@@ -350,8 +350,8 @@ test("the Wallet cap field shows only while a list holds a Wallet entry", async 
   app.state.refresh()
   await ready(() => app.lists("deep").textContent !== null)
   app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
-  await ready(() => app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Kimi"]') !== null)
-  app.lists("deep").querySelector<HTMLInputElement>('input[type="checkbox"][aria-label^="Kimi"]')!.click()
+  await ready(() => app.lists("deep").querySelector('button[data-worker-option][aria-label^="Kimi"]') !== null)
+  app.lists("deep").querySelector<HTMLButtonElement>('button[data-worker-option][aria-label^="Kimi"]')!.click()
   await ready(() => cap() !== null)
   expect(cap()!.value).toBe("7")
   expect(app.lists("deep").textContent).toContain("costs you")
@@ -374,13 +374,13 @@ test("an invalid Wallet cap prevents persistence", async () => {
 test("a providers-refreshed event reloads the pickable options", async () => {
   const app = await mount()
   app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
-  expect(app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Later"]')).toBeNull()
+  expect(app.lists("deep").querySelector('button[data-worker-option][aria-label^="Later"]')).toBeNull()
   app.state.providers = {
     connected: ["fixture"],
     all: [fixtureProvider({ later: { id: "later", name: "Later model", status: "active", limit: { context: 1000 } } })],
   }
   app.state.refresh()
-  await ready(() => app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Later"]') !== null)
+  await ready(() => app.lists("deep").querySelector('button[data-worker-option][aria-label^="Later"]') !== null)
 })
 
 test("an entry whose model is no longer connected is kept and marked", async () => {
@@ -427,8 +427,8 @@ test("options take the route the server reports, not one guessed from the provid
   }
   app.state.refresh()
   app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
-  await ready(() => app.lists("deep").querySelector('input[type="checkbox"][aria-label^="GLM"]') !== null)
-  app.lists("deep").querySelector<HTMLInputElement>('input[type="checkbox"][aria-label^="GLM"]')!.click()
+  await ready(() => app.lists("deep").querySelector('button[data-worker-option][aria-label^="GLM"]') !== null)
+  app.lists("deep").querySelector<HTMLButtonElement>('button[data-worker-option][aria-label^="GLM"]')!.click()
   app.save()
   await ready(() => app.state.writes.length === 1)
   expect((app.state.writes[0] as { subagents: { deep: unknown } }).subagents.deep).toEqual([
@@ -443,7 +443,7 @@ test("a model the server gives no route for is not offered", async () => {
   await Bun.sleep(50)
   app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
   await Bun.sleep(30)
-  expect(app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Test model"]')).toBeNull()
+  expect(app.lists("deep").querySelector('button[data-worker-option][aria-label^="Test model"]')).toBeNull()
 })
 
 test("an empty list says it borrows the other list, and the lead's model only when both are empty", async () => {

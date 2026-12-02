@@ -1,5 +1,9 @@
 import { For, Show, createMemo, createSignal } from "solid-js"
 import type { Component } from "solid-js"
+import { Icon } from "@synsci/ui/icon"
+import { COMPOSER_MODEL_ROSTER, logicalModelKey } from "@/context/model-catalog"
+import { ModelMark, modelMenuRow } from "../model-settings-popover"
+import "../model-settings-popover.css"
 import "./worker-lists.css"
 
 export type WorkerRoute = "managed" | "byok" | "chatgpt" | "subscription" | "local" | "custom"
@@ -30,6 +34,17 @@ const TITLES = {
 } as const
 
 const SHOWN = 60
+
+const ROSTER = COMPOSER_MODEL_ROSTER.map((model) => model.key)
+
+/** The provider that serves the model: the vendor in an aggregator's id ("anthropic/claude-…"), else the provider. */
+const vendorIcon = (option: RouteOption) => {
+  const id = option.modelID.replace(/^~/, "")
+  const vendor = id.includes("/") ? id.slice(0, id.indexOf("/")) : option.providerID
+  return vendor === "z-ai" ? "zai" : vendor
+}
+/** The byline names the serving provider second: "Your key · Anthropic · 1M context". */
+const vendorName = (option: RouteOption) => option.byline.split(" · ")[1] ?? option.providerID
 
 const windowName = (minutes: number) =>
   minutes >= 10_080
@@ -77,13 +92,58 @@ export const WorkerLists: Component<{
   const [query, setQuery] = createSignal("")
   const known = createMemo(() => new Map(props.options.map((option) => [workerEntryKey(option), option])))
   const chosen = createMemo(() => new Set(props.entries.map(workerEntryKey)))
-  const matches = createMemo(() => {
+  /** Rows found by the search, or every option when the search is empty. */
+  const found = createMemo(() => {
     const needle = query().trim().toLowerCase()
-    const all = needle
+    return needle
       ? props.options.filter((option) => `${option.label} ${option.byline}`.toLowerCase().includes(needle))
       : props.options
-    return all.slice(0, SHOWN)
   })
+  /** The chat composer's curated models come first, in its order, as they do in the chat picker. */
+  const suggested = createMemo(() => {
+    const rank = (option: RouteOption) => ROSTER.indexOf(logicalModelKey(option.providerID, option.modelID))
+    return found()
+      .filter((option) => rank(option) >= 0)
+      .sort((a, b) => rank(a) - rank(b))
+  })
+  const rest = createMemo(() => {
+    const top = new Set(suggested().map(workerEntryKey))
+    return found().filter((option) => !top.has(workerEntryKey(option)))
+  })
+  /** The other models, grouped under the provider that serves them, alphabetically. */
+  const groups = createMemo(() => {
+    const byVendor = new Map<string, RouteOption[]>()
+    for (const option of rest().slice(0, SHOWN)) {
+      const name = vendorName(option)
+      byVendor.set(name, [...(byVendor.get(name) ?? []), option])
+    }
+    return [...byVendor.entries()].sort(([a], [b]) => a.localeCompare(b))
+  })
+  const hidden = () => Math.max(0, rest().length - SHOWN)
+
+  const Choice: Component<{ option: RouteOption }> = (choice) => {
+    const listed = () => chosen().has(workerEntryKey(choice.option))
+    return (
+      <button
+        type="button"
+        class={modelMenuRow}
+        data-worker-option
+        aria-pressed={listed()}
+        aria-label={`${choice.option.label} (${choice.option.byline})`}
+        disabled={props.disabled || listed()}
+        onClick={() => add(choice.option)}
+      >
+        <ModelMark id={vendorIcon(choice.option)} name={vendorName(choice.option)} />
+        <span class="model-settings-model">
+          <strong>{choice.option.label}</strong>
+          <small>{choice.option.byline}</small>
+        </span>
+        <Show when={listed()}>
+          <Icon name="check" size="small" class="model-settings-check" aria-hidden="true" />
+        </Show>
+      </button>
+    )
+  }
 
   const add = (option: RouteOption) => {
     if (props.disabled || chosen().has(workerEntryKey(option))) return
@@ -205,7 +265,7 @@ export const WorkerLists: Component<{
         </button>
       </div>
       <Show when={open()}>
-        <div class="settings-card worker-list__picker" data-worker-picker>
+        <div class="settings-card worker-list__picker" data-model-control-group data-worker-picker>
           <input
             aria-label={`Search ${props.role} models`}
             class="settings-field w-full"
@@ -218,27 +278,26 @@ export const WorkerLists: Component<{
             when={props.options.length > 0}
             fallback={<p class="text-12-regular text-text-weak">Connect a model in Models to add it here.</p>}
           >
-            <ul>
-              <For each={matches()}>
-                {(option) => (
-                  <li>
-                    <label class="worker-list__option">
-                      <input
-                        type="checkbox"
-                        aria-label={`${option.label} (${option.byline})`}
-                        checked={chosen().has(workerEntryKey(option))}
-                        disabled={props.disabled || chosen().has(workerEntryKey(option))}
-                        onChange={() => add(option)}
-                      />
-                      <span class="min-w-0">
-                        <span class="text-13-medium text-text-strong block truncate">{option.label}</span>
-                        <span class="text-12-regular text-text-weak block truncate">{option.byline}</span>
-                      </span>
-                    </label>
-                  </li>
+            <div class="worker-list__menu model-settings-models">
+              <Show when={suggested().length > 0}>
+                <p class="worker-list__section">Suggested</p>
+                <For each={suggested()}>{(option) => <Choice option={option} />}</For>
+              </Show>
+              <For each={groups()}>
+                {([vendor, items]) => (
+                  <>
+                    <p class="worker-list__section">{vendor}</p>
+                    <For each={items}>{(option) => <Choice option={option} />}</For>
+                  </>
                 )}
               </For>
-            </ul>
+              <Show when={hidden() > 0}>
+                <p class="worker-list__section">{`${hidden()} more. Search to find them.`}</p>
+              </Show>
+              <Show when={query().trim() && suggested().length + groups().length === 0}>
+                <p class="worker-list__section">No connected model matches.</p>
+              </Show>
+            </div>
           </Show>
         </div>
       </Show>

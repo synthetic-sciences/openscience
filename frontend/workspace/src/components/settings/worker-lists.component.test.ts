@@ -68,7 +68,7 @@ function mount(input: { entries?: Entry[]; options?: Option[]; usage?: Record<st
   cleanups.push(dispose)
   const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
   const tick = (label: string) => {
-    const box = host.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label^="${label}"]`)!
+    const box = host.querySelector<HTMLButtonElement>(`button[data-worker-option][aria-label^="${label}"]`)!
     box.click()
   }
   const rows = () => [...host.querySelectorAll<HTMLElement>("[data-worker-row]")]
@@ -110,7 +110,7 @@ test("the picker lists a model once per route it can use", () => {
   ]
   const app = mount({ options: twice })
   app.open()
-  const boxes = [...app.host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
+  const boxes = [...app.host.querySelectorAll<HTMLButtonElement>("button[data-worker-option]")]
   expect(boxes.filter((box) => box.getAttribute("aria-label")!.startsWith("GLM-5")).length).toBe(2)
 })
 
