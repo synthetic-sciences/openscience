@@ -2220,7 +2220,7 @@
   [data-slot="delegation-route"] {
     padding: 0 6px;
     border: 1px solid var(--border-weak-base, var(--border-base));
-    border-radius: 999px;
+    border-radius: var(--radius-xs);
     color: var(--text-weak);
     font-size: var(--font-size-x-small, 11px);
     line-height: 16px;
@@ -2240,7 +2240,7 @@
 
   [data-slot="delegation-agent"] {
     padding: 0 7px;
-    border-radius: 999px;
+    border-radius: var(--radius-xs);
     background: var(--surface-raised-base);
     color: var(--text-base);
     font-size: var(--font-size-x-small, 11px);
