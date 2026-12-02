@@ -139,6 +139,32 @@ export namespace TaskLimit {
   }
 }
 
+/** What a list worker's resume onto another entry tells the lead and the worker card. */
+export namespace WorkerResume {
+  /** Dollars to read the whole history again on a Wallet resume: the new model has no prompt cache. */
+  export function rereadUsd(input: { route: string; history: number; inputPrice?: number }): number | undefined {
+    if (input.route !== SubagentBudget.WALLET || !input.inputPrice) return undefined
+    return (input.history * input.inputPrice) / 1_000_000
+  }
+
+  export function lines(input: {
+    route: string
+    skipped: { label: string; reason: string }[]
+    resumed?: { label: string; reason: string }
+    rereadUsd?: number
+  }): string[] {
+    const wallet = input.route === SubagentBudget.WALLET
+    const why = input.skipped[0] ? `${input.skipped[0].label}: ${input.skipped[0].reason}` : input.resumed?.reason
+    return [
+      ...(input.resumed ? [`Resumed on ${input.resumed.label} (${input.resumed.reason})`] : []),
+      ...(wallet && why ? [`Running on Wallet because ${why}`] : []),
+      ...(wallet && input.resumed && input.rereadUsd
+        ? [`Resuming on Wallet: about ${formatUsd(input.rereadUsd)} to re-read the history`]
+        : []),
+    ]
+  }
+}
+
 export type TaskContinuation = { kind: "new" } | { kind: "continue"; sessionID: string }
 
 /**
@@ -813,10 +839,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
             history,
             resumed: { label: await WorkerSelect.label(chosen.entry), reason: stopped },
             // The new model has no prompt cache: the whole history is read again at the input price.
-            rereadUsd:
-              chosen.entry.route === SubagentBudget.WALLET && info?.cost?.input
-                ? formatUsd((history * info.cost.input) / 1_000_000)
-                : undefined,
+            rereadUsd: WorkerResume.rereadUsd({ route: chosen.entry.route, history, inputPrice: info?.cost?.input }),
           }
         }
         if (fresh) {
@@ -1285,14 +1308,12 @@ export const TaskTool = Tool.define("task", async (ctx) => {
                   ...(assignment.skipped.length
                     ? [`skipped: ${assignment.skipped.map((skip) => `${skip.label} (${skip.reason})`).join("; ")}`]
                     : []),
-                  ...(assignment.resumed
-                    ? [`Resumed on ${assignment.resumed.label} (${assignment.resumed.reason})`]
-                    : []),
-                  ...(stretch.entry.route === SubagentBudget.WALLET && (assignment.skipped[0] || assignment.resumed)
-                    ? [
-                        `Running on Wallet because ${assignment.skipped[0] ? `${assignment.skipped[0].label}: ${assignment.skipped[0].reason}` : `${assignment.resumed!.reason}`}`,
-                      ]
-                    : []),
+                  ...WorkerResume.lines({
+                    route: stretch.entry.route,
+                    skipped: assignment.skipped,
+                    resumed: assignment.resumed,
+                    rereadUsd: assignment.rereadUsd,
+                  }),
                 ].join("\n")
               : undefined
           const body = [

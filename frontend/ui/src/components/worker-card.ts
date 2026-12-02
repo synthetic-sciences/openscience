@@ -1,3 +1,5 @@
+import { formatUsd } from "@synsci/util/money"
+
 /** View model for a list worker's card, read from the Task tool's `worker` metadata. */
 export const ROUTE_LABELS: Record<string, string> = {
   chatgpt: "ChatGPT",
@@ -75,7 +77,7 @@ export function workerView(value: unknown): WorkerView | undefined {
     wallet,
     skipped: skipped.map((skip) => `Skipped ${skip.label}: ${skip.reason}`),
     stretches: lines,
-    reread: wallet && cost !== undefined && lines.length > 0 ? `about $${cost.toFixed(2)} to re-read` : undefined,
+    reread: wallet && cost !== undefined && lines.length > 0 ? `about ${formatUsd(cost)} to re-read` : undefined,
   }
 }
 

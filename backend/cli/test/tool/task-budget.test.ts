@@ -4,7 +4,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { MessageV2 } from "../../src/session/message-v2"
 import { Identifier } from "../../src/id/id"
-import { TaskLimit, TaskTool } from "../../src/tool/task"
+import { TaskLimit, TaskTool, WorkerResume } from "../../src/tool/task"
 import { Question } from "../../src/question"
 import { HarnessState } from "../../src/harness/state"
 import { SessionPrompt } from "../../src/session/prompt"
@@ -1389,5 +1389,30 @@ describe("TaskLimit Wallet cap", () => {
       raise: async () => "$1.00",
     })
     expect(dismissed).toContain("raise the Wallet cap and continue it")
+  })
+})
+
+describe("WorkerResume", () => {
+  test("the re-read cost of a Wallet resume is a number, and none off the Wallet", () => {
+    expect(WorkerResume.rereadUsd({ route: "managed", history: 200_000, inputPrice: 2 })).toBe(0.4)
+    expect(WorkerResume.rereadUsd({ route: "byok", history: 200_000, inputPrice: 2 })).toBeUndefined()
+    expect(WorkerResume.rereadUsd({ route: "managed", history: 200_000 })).toBeUndefined()
+  })
+
+  test("the lead's selection text names the re-read cost of a Wallet resume", () => {
+    const lines = WorkerResume.lines({
+      route: "managed",
+      skipped: [],
+      resumed: { label: "Kimi K3 · Wallet", reason: "ChatGPT usage limit" },
+      rereadUsd: 0.4,
+    })
+    expect(lines).toEqual([
+      "Resumed on Kimi K3 · Wallet (ChatGPT usage limit)",
+      "Running on Wallet because ChatGPT usage limit",
+      "Resuming on Wallet: about $0.40 to re-read the history",
+    ])
+    expect(
+      WorkerResume.lines({ route: "byok", skipped: [], resumed: { label: "GLM · Your key", reason: "429" } }),
+    ).toEqual(["Resumed on GLM · Your key (429)"])
   })
 })

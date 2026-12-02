@@ -72,6 +72,19 @@ describe("worker card view", () => {
     expect(view.reread).toBe("about $0.40 to re-read")
   })
 
+  test("the re-read cost is formatted here from the number the task stores", () => {
+    const base = {
+      role: "deep",
+      stretches: [stretch("a", "byok", "x"), stretch("b", "managed", "limit")],
+      skipped: [],
+      wallet: true,
+    }
+    expect(workerView({ ...base, rereadUsd: 0.004 })!.reread).toBe("about $0.004 to re-read")
+    expect(workerView({ ...base, rereadUsd: 1234.5 })!.reread).toBe("about $1,234.50 to re-read")
+    // A formatted string (what earlier builds stored) is not a figure the card can trust.
+    expect(workerView({ ...base, rereadUsd: "$0.40" })!.reread).toBeUndefined()
+  })
+
   test("missing or malformed metadata gives no card", () => {
     expect(workerView(undefined)).toBeUndefined()
     expect(workerView({ role: "fast", stretches: [] })).toBeUndefined()
