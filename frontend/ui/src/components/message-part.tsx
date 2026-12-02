@@ -1399,6 +1399,18 @@ function isTaskBudget(value: unknown): value is TaskBudget {
 
 const taskReasons = STOP_REASON_LABELS
 
+/** "6:20 PM" today, "Dec 3, 6:20 PM" otherwise. */
+function deadlineLabel(at: number, locale: string) {
+  const when = new Date(at)
+  const today = new Date().toDateString() === when.toDateString()
+  return when.toLocaleString(
+    locale,
+    today
+      ? { hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  )
+}
+
 const announcedWallet = new Set<string>()
 
 ToolRegistry.register({
@@ -1727,30 +1739,49 @@ ToolRegistry.register({
               <Show when={findings()}>{(value) => <p data-slot="delegation-findings">{value()}</p>}</Show>
               <details data-slot="delegation-report-details">
                 <summary>Report</summary>
-                <Show when={worker()?.reason}>{(why) => <p>Why this worker: {why()}</p>}</Show>
-                <Show when={budget()}>
-                  {(value) => (
-                    <>
-                      <p>
-                        {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)} remaining
-                      </p>
-                      <p>
-                        {amount(value().pending)} pending · Deadline{" "}
-                        {new Date(value().deadline).toLocaleString(i18n.locale())}
-                      </p>
-                      <p>
-                        {value().unit === "usd"
-                          ? "Allowance use, not a settled Wallet charge."
-                          : "Model tokens, not account quota or cash charges."}
-                      </p>
-                      <p>Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation.</p>
-                    </>
-                  )}
-                </Show>
+                <dl data-slot="delegation-stats">
+                  <Show when={budget()}>
+                    {(value) => (
+                      <>
+                        <dt>Spent</dt>
+                        <dd
+                          title={
+                            (value().unit === "usd"
+                              ? "Allowance use, not a settled Wallet charge."
+                              : "Model tokens, not account quota or cash charges.") +
+                            " Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation."
+                          }
+                        >
+                          {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)}{" "}
+                          remaining
+                        </dd>
+                        <Show when={value().pending > 0}>
+                          <dt>Pending</dt>
+                          <dd>{amount(value().pending)}</dd>
+                        </Show>
+                        <dt>Deadline</dt>
+                        <dd>{deadlineLabel(value().deadline, i18n.locale())}</dd>
+                      </>
+                    )}
+                  </Show>
+                  <Show when={worker()?.reason}>
+                    {(why) => (
+                      <>
+                        <dt>Why</dt>
+                        <dd>{why()}</dd>
+                      </>
+                    )}
+                  </Show>
+                </dl>
                 <Show when={report()}>
-                  <p>Worker report (completion claims are separate from the runtime outcome)</p>
+                  <p
+                    data-slot="delegation-report-label"
+                    title="The worker's own account; the outcome above is the runtime's."
+                  >
+                    Worker report
+                  </p>
                   <div data-slot="delegation-report-text">
-                    <Markdown text={report()} />
+                    <Markdown text={report().replace(/^\s*\**Outcome:[^\n]*\n+/i, "")} />
                   </div>
                 </Show>
               </details>

@@ -100,8 +100,8 @@ test("the Task card shows the effective model, allowance use and brief findings 
   expect(findings.closest("details")).toBeNull()
   const details = app.host.querySelector<HTMLDetailsElement>("details")!
   expect(details.open).toBe(false)
-  expect(details.textContent).toContain("$0.10 pending")
-  expect(details.textContent).toContain("not a settled Wallet charge")
+  expect(details.textContent).toContain("Pending$0.10")
+  expect(details.querySelector("dd[title]")?.getAttribute("title")).toContain("not a settled Wallet charge")
   app.host.querySelector<HTMLButtonElement>('[data-slot="delegation-summary"]')!.click()
   expect(app.opened).toEqual(["child"])
 })
@@ -130,7 +130,7 @@ test("subscription use is shown only as tokens with no invented cash charge", ()
   expect(app.host.textContent).toContain("750 tokens used")
   expect(app.host.textContent).toContain("150 tokens remaining")
   expect(app.host.textContent).not.toContain("$")
-  expect(app.host.textContent).toContain("not account quota or cash charges")
+  expect(app.host.querySelector("dd[title]")?.getAttribute("title")).toContain("not account quota or cash charges")
 })
 
 test("legacy task metadata never fabricates allowance amounts", () => {

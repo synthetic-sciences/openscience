@@ -2299,3 +2299,37 @@
     margin-bottom: 6px;
   }
 }
+
+/* Assignment stats in the Report: labels in a narrow column, values beside them. */
+[data-component="delegation-card"] [data-slot="delegation-stats"] {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0 0 8px;
+  font-size: var(--font-size-small);
+  line-height: 18px;
+
+  dt {
+    color: var(--text-weaker);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-base);
+    font-variant-numeric: tabular-nums;
+  }
+
+  dd[title] {
+    cursor: help;
+  }
+}
+
+[data-component="delegation-card"] [data-slot="delegation-stats"]:empty {
+  display: none;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-report-label"] {
+  margin: 0 0 2px;
+  color: var(--text-weaker);
+  font-size: var(--font-size-small);
+}
