@@ -67,6 +67,16 @@ export namespace WorkerRecord {
     })
   }
 
+  /** Mark why the current stretch ended; a later stretch starts without one. */
+  export async function stop(sessionID: string, reason: string): Promise<void> {
+    await Storage.upsert<Info>(key(sessionID), (current) => {
+      if (!current) throw new Error(`No worker record for ${sessionID}`)
+      const info = Info.parse(current)
+      const last = info.stretches.length - 1
+      return { ...info, stretches: info.stretches.map((s, i) => (i === last ? { ...s, stopReason: reason } : s)) }
+    })
+  }
+
   export function current(info: Info): Stretch {
     return info.stretches[info.stretches.length - 1]!
   }

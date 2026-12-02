@@ -37,6 +37,8 @@ import { SessionRestart } from "./restart"
 import { abortedToolPart } from "./tool-outcome"
 import { outputWatchdog, watchOutput } from "./output-watchdog"
 import { defer } from "@/util/defer"
+import { WorkerRecord } from "./worker-record"
+import { WorkerLimit } from "./worker-limit"
 
 export namespace SessionProcessor {
   const DOOM_LOOP_THRESHOLD = 3
@@ -1052,10 +1054,24 @@ export namespace SessionProcessor {
         withheld = false
         shouldBreakOnDeny = prepared.shouldBreak
         let traceRoute = "custom"
+        // A worker started from the Deep/Fast lists stops at a usage limit
+        // instead of retrying, and a sibling's limit on the same cooldown key
+        // stops it too. Every other session has no record and keeps today's path.
+        const listWorker = await WorkerRecord.read(input.sessionID).catch(() => undefined)
+        const limitStop = listWorker ? new AbortController() : undefined
+        let liveTransport: AbortController | undefined
+        using _limit = listWorker
+          ? await WorkerLimit.register(input.sessionID, listWorker, (limit) => {
+              const reason = new WorkerLimit.StopError(limit)
+              limitStop!.abort(reason)
+              liveTransport?.abort(reason)
+            })
+          : undefined
         while (true) {
           // This signal cancels only the provider transport. Tools already
           // executing retain their original user-controlled abort signal.
           const transport = new AbortController()
+          liveTransport = transport
           // Parts this attempt streamed. A transient failure retries the
           // whole request, so they are withdrawn before the next attempt
           // rather than left in front of the answer that replaces them.
@@ -1064,6 +1080,7 @@ export namespace SessionProcessor {
           // that died before any may be sent once more as a new request.
           let produced = false
           try {
+            limitStop?.signal.throwIfAborted()
             progress("preparing")
             traceRoute = accessRoute(credentialSource, input.model)
 
@@ -1550,7 +1567,15 @@ export namespace SessionProcessor {
                   message: "The request got no response; resubmitting it once as a new request",
                 }
               })
-              if (action.type === "retry") {
+              const limit = listWorker
+                ? await WorkerLimit.detect({
+                    sessionID: input.sessionID,
+                    info: listWorker,
+                    error,
+                    stopped: limitStop?.signal,
+                  })
+                : undefined
+              if (!limit && action.type === "retry") {
                 const retry = consumeProviderRetry(
                   { attempt, transientRetries, waitingSince },
                   { wait: SessionRetry.walletWait(error) || SessionRetry.balanceWait(error) },
@@ -1582,20 +1607,25 @@ export namespace SessionProcessor {
                       partID,
                     }).catch(() => undefined)
                   }
-                  await SessionRetry.sleep(delay, input.abort).catch(() => {})
+                  // A sibling's limit also ends a list worker's wait.
+                  const wake = limitStop ? AbortSignal.any([input.abort, limitStop.signal]) : input.abort
+                  await SessionRetry.sleep(delay, wake).catch(() => {})
                   continue
                 }
               }
-              if (action.type === "drain") {
+              if (!limit && action.type === "drain") {
                 log.warn("provider stream ended after tool execution started; draining authoritative tool outcome", {
                   sessionID: input.sessionID,
                   error: error.name,
                 })
               }
-              if (action.type !== "drain") input.assistantMessage.error = SessionRetry.terminal(error)
+              // A list worker at a limit stops with no retry and no wait: the
+              // main agent may resume it on the next entry of its list.
+              if (limit) input.assistantMessage.error = WorkerLimit.error(limit)
+              else if (action.type !== "drain") input.assistantMessage.error = SessionRetry.terminal(error)
               // A user-initiated abort is a clean cancellation, not a failure —
               // record it on the message but don't fire the session Error event.
-              if (action.type !== "drain" && !MessageV2.AbortedError.isInstance(error)) {
+              if (!limit && action.type !== "drain" && !MessageV2.AbortedError.isInstance(error)) {
                 Bus.publish(Session.Event.Error, {
                   sessionID: input.assistantMessage.sessionID,
                   error: input.assistantMessage.error,

@@ -13115,6 +13115,7 @@ export type SessionSubagentBudgetResponses = {
           | "budget_wrapup"
           | "deadline_wrapup"
           | "cancelled"
+          | "route_limit"
         wrapup?: boolean
         wrapupReason?: "budget_wrapup" | "deadline_wrapup"
         handoffCallID?: string
@@ -13175,6 +13176,7 @@ export type SessionSubagentBudgetResponses = {
           | "budget_wrapup"
           | "deadline_wrapup"
           | "cancelled"
+          | "route_limit"
         wrapup?: boolean
         wrapupReason?: "budget_wrapup" | "deadline_wrapup"
         handoffCallID?: string
@@ -13355,6 +13357,7 @@ export type SessionIncreaseSubagentBudgetResponses = {
           | "budget_wrapup"
           | "deadline_wrapup"
           | "cancelled"
+          | "route_limit"
         wrapup?: boolean
         wrapupReason?: "budget_wrapup" | "deadline_wrapup"
         handoffCallID?: string
@@ -13415,6 +13418,7 @@ export type SessionIncreaseSubagentBudgetResponses = {
           | "budget_wrapup"
           | "deadline_wrapup"
           | "cancelled"
+          | "route_limit"
         wrapup?: boolean
         wrapupReason?: "budget_wrapup" | "deadline_wrapup"
         handoffCallID?: string

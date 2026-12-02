@@ -52,6 +52,7 @@ export namespace SubagentBudget {
     "budget_wrapup",
     "deadline_wrapup",
     "cancelled",
+    "route_limit",
   ])
   export type Reason = z.infer<typeof Reason>
   export class LimitError extends DOMException {
