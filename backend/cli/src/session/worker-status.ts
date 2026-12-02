@@ -39,9 +39,8 @@ export namespace WorkerStatus {
     if (lists.deep.length === 0 && lists.fast.length === 0) return { roles: [] }
     const job = { contextTokens: 0, hasImages: false }
 
-    const models = new Map<string, Awaited<ReturnType<typeof Provider.getModel>> | undefined>()
     const roles: Info["roles"] = []
-    let nextModel: { model: NonNullable<ReturnType<typeof models.get>>; label: string; route: string } | undefined
+    let nextModel: { model: Provider.Model; label: string; route: string } | undefined
     for (const role of ["deep", "fast"] as const) {
       const entries: Entry[] = []
       let found = false
@@ -56,13 +55,12 @@ export namespace WorkerStatus {
         const cooling = key ? await RouteState.cooling(key).catch(() => undefined) : undefined
         const subscription = SUBSCRIPTION.has(route)
         const windows = subscription && key ? (await RouteState.usage(key).catch(() => undefined))?.windows : undefined
-        const window = windows?.reduce((a, b) => (b.usedPercent > a.usedPercent ? b : a))
+        const window = windows?.length ? windows.reduce((a, b) => (b.usedPercent > a.usedPercent ? b : a)) : undefined
         const cost = model?.cost
         const label = await WorkerSelect.label(entry)
         const next = verdict.reason === undefined && !found
         if (next) found = true
         if (next && !nextModel && model) nextModel = { model, label, route }
-        if (model) models.set(entry.modelID, model)
         entries.push({
           label,
           route,
@@ -100,7 +98,7 @@ export namespace WorkerStatus {
     let grants: Info["grants"]
     if (nextModel && !SUBSCRIPTION.has(nextModel.route)) {
       const floor = SubagentBudget.usd(
-        SubagentBudget.floor({ model: nextModel.model!, unit: "usd", inputTokens: BRIEF_TOKENS }),
+        SubagentBudget.floor({ model: nextModel.model, unit: "usd", inputTokens: BRIEF_TOKENS }),
       )
       const standard =
         nextModel.route === SubagentBudget.WALLET && !bounded ? walletLeft : bounded ? usdLeft : undefined

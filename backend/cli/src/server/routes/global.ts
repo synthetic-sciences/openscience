@@ -339,7 +339,10 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        return c.json(await WorkerStatus.read({}))
+        // /global is mounted before the per-project Instance wrapper, and the
+        // model lookups need one: use the requested directory, else the server's.
+        const directory = c.req.query("directory") ?? process.cwd()
+        return c.json(await Instance.provide({ directory, fn: () => WorkerStatus.read({}) }))
       },
     )
     .patch(

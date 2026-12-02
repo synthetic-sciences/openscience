@@ -116,3 +116,82 @@ test("read lists the entries of each role with next marking the first available"
     },
   })
 })
+
+const config = {
+  enabled_providers: ["wk"],
+  billing: { llm: "byok" as const },
+  provider: {
+    wk: {
+      name: "Worker fixture",
+      npm: "@ai-sdk/openai-compatible",
+      env: [],
+      options: { apiKey: "wk-fixture-only", baseURL: "https://example.invalid/v1" },
+      models: {
+        "opus-5-5": {
+          name: "Opus 5.5",
+          tool_call: true,
+          cost: { input: 5, output: 25 },
+          limit: { context: 200_000, output: 4_096 },
+        },
+      },
+    },
+  },
+}
+const opus = { providerID: "wk", modelID: "opus-5-5", route: "byok" }
+
+test("read with bounded runs on reports grants and pools; the floor never exceeds the default", async () => {
+  await using tmp = await tmpdir({ git: true, config })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await WorkerSettings.write({
+        version: 1,
+        enabled: true,
+        usd: 10,
+        tokens: 2_000_000,
+        deep: [opus],
+        fast: [],
+      } as never)
+      const result = await WorkerStatus.read({})
+      expect(result.roles[0].entries[0]).toMatchObject({
+        label: "Opus 5.5 · Your key",
+        route: "byok",
+        next: true,
+        price: { input: 5, output: 25 },
+      })
+      // Floor: 3 x (5K in at $5 + 4096 out at $25 per 1M) = $0.38, under the $2.50 default.
+      expect(result.grants).toEqual({ defaultUsd: "$2.50", floorUsd: "$0.38", model: "Opus 5.5 · Your key" })
+      expect(result.pools).toMatchObject({
+        usdLeft: "$10.00",
+        usdLimit: "$10",
+        tokensLeft: 2_000_000,
+        tokensLimit: 2_000_000,
+      })
+      expect(result.walletCapLeft).toBeUndefined()
+
+      await WorkerSettings.write({ version: 1, enabled: true, usd: 1, deep: [opus], fast: [] } as never)
+      const small = await WorkerStatus.read({})
+      expect(small.grants).toEqual({ defaultUsd: "$0.25", floorUsd: "$0.25", model: "Opus 5.5 · Your key" })
+    },
+  })
+})
+
+test("read with bounded runs off keeps the Wallet cap line and no pools", async () => {
+  await using tmp = await tmpdir({ git: true, config })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await WorkerSettings.write({
+        version: 1,
+        enabled: false,
+        deep: [opus, { providerID: "wk", modelID: "opus-5-5", route: "managed" }],
+        fast: [],
+      } as never)
+      const result = await WorkerStatus.read({})
+      expect(result.pools).toBeUndefined()
+      expect(result.grants).toBeUndefined()
+      expect(result.walletCapLeft).toBe("$5.00")
+      expect(WorkerStatus.render(result)).toContain("wallet: Wallet cap $5.00 left")
+    },
+  })
+})
