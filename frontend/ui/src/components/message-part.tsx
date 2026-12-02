@@ -48,6 +48,8 @@ import { Markdown } from "./markdown"
 import { ImagePreview } from "./image-preview"
 import { PermissionActions, type PermissionReply } from "./permission-actions"
 import { useClock } from "./clock"
+import { showToast } from "./toast"
+import { STOP_REASON_LABELS, walletNotice, workerView } from "./worker-card"
 import { findLast } from "@synsci/util/array"
 import { exactUsd, formatUsd } from "@synsci/util/money"
 import { getDirectory as _getDirectory, getFilename } from "@synsci/util/path"
@@ -1395,17 +1397,9 @@ function isTaskBudget(value: unknown): value is TaskBudget {
   )
 }
 
-const taskReasons: Record<string, string> = {
-  budget_limit: "Reached its limit",
-  token_limit: "Reached its limit",
-  budget_wrapup: "Budget wrap-up",
-  deadline_wrapup: "Deadline wrap-up",
-  deadline: "Ran out of time",
-  cancelled: "Cancelled",
-  route_changed: "Access route changed",
-  pricing_unavailable: "Pricing unavailable",
-  setup_required: "Allowance setup required",
-}
+const taskReasons = STOP_REASON_LABELS
+
+const announcedWallet = new Set<string>()
 
 ToolRegistry.register({
   name: "task",
@@ -1430,6 +1424,7 @@ ToolRegistry.register({
         return `${record.providerID}/${record.modelID}`
       }
     }
+    const worker = createMemo(() => workerView(props.metadata.worker))
     const report = () => (typeof props.metadata.handoff === "string" ? props.metadata.handoff.trim() : "")
     const findings = () =>
       report()
@@ -1465,6 +1460,14 @@ ToolRegistry.register({
     const background = () =>
       props.status === "completed" && props.metadata.background === true && props.metadata.outcome === undefined
     const live = () => props.status === "running" || props.status === "pending" || (background() && childBusy())
+    // A Wallet stretch costs the person money: say so once per stretch, when it is live.
+    createEffect(() => {
+      const id = childSessionId()
+      const notice = id && live() ? walletNotice(id, props.metadata.worker) : undefined
+      if (!notice || announcedWallet.has(notice.key)) return
+      announcedWallet.add(notice.key)
+      showToast({ variant: "default", icon: "alert-circle", title: notice.title, description: notice.description })
+    })
     const now = useClock(() => live() && !!props.time?.start)
     const duration = () => {
       if (live() && props.time?.start) return elapsedLabel(now() - props.time.start)
@@ -1641,6 +1644,16 @@ ToolRegistry.register({
               <span data-slot="delegation-subline">
                 <span data-slot="delegation-status">{statusLabel()}</span>
                 <Show when={model()}>{(value) => <span>{value()}</span>}</Show>
+                <Show when={worker()}>
+                  {(view) => (
+                    <span data-slot="delegation-route">
+                      {view().route}
+                      <Show when={view().wallet}>
+                        <span data-slot="delegation-wallet">Wallet · costs you</span>
+                      </Show>
+                    </span>
+                  )}
+                </Show>
                 <Show when={duration()}>{(value) => <span>{value()}</span>}</Show>
                 <Show when={activity()}>{(value) => <span data-slot="delegation-activity">{value()}</span>}</Show>
               </span>
@@ -1655,8 +1668,23 @@ ToolRegistry.register({
             </span>
           </button>
 
-          <Show when={budget() || report() || interrupted()}>
+          <Show when={budget() || report() || interrupted() || worker()}>
             <div data-slot="delegation-report">
+              <Show when={worker()}>
+                {(view) => (
+                  <div data-slot="delegation-worker">
+                    <p data-slot="delegation-worker-role">
+                      {view().role}
+                      <Show when={view().reason}>{(why) => <> · {why()}</>}</Show>
+                      {" · "}
+                      {view().model} ({view().route})
+                    </p>
+                    <For each={view().skipped}>{(line) => <p data-slot="delegation-worker-skipped">{line}</p>}</For>
+                    <For each={view().stretches}>{(line) => <p data-slot="delegation-worker-stretch">{line}</p>}</For>
+                    <Show when={view().reread}>{(line) => <p data-slot="delegation-worker-reread">{line()}</p>}</Show>
+                  </div>
+                )}
+              </Show>
               <Show when={budget()}>
                 {(value) => (
                   <p

@@ -4,6 +4,7 @@ import type { Config } from "@synsci/sdk/v2/client"
 import { createEffect, For, on, onCleanup, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { Button } from "@synsci/ui/button"
+import { usedAmount } from "./subagent-used"
 import "./subagent-allowance.css"
 import { useSDK } from "@/context/sdk"
 import { useGlobalSDK } from "@/context/global-sdk"
@@ -36,6 +37,8 @@ type Pool = {
   revision: number
   limits: Record<Unit, number>
   available: Record<Unit, number>
+  /** Spend of closed stretches, already taken out of the pool. */
+  retired?: Record<Unit, number>
   continuationCapacity?: Record<string, { available: number; ancestorLimited: boolean }>
   continuations?: Record<string, { childID: string; completed: boolean }>
   workers: Record<string, Worker>
@@ -57,9 +60,12 @@ type Attempt = {
   stage: "increase" | "continue" | "done"
 }
 
+// Duplicated from STOP_REASON_LABELS in frontend/ui/src/components/worker-card.ts (the ui package
+// exports only .tsx modules); keep the two in step.
 const reasons: Record<string, string> = {
   budget_limit: "Reached its limit",
   token_limit: "Reached its limit",
+  route_limit: "Usage limit reached",
   budget_wrapup: "Budget wrap-up",
   deadline_wrapup: "Deadline wrap-up",
   deadline: "Ran out of time",
@@ -517,8 +523,8 @@ export function SubagentAllowance(props: { sessionID: string; only?: string; ser
             <For each={["usd", "tokens"] as const}>
               {(unit) => {
                 const workers = () => Object.values(pool().workers).filter((worker) => worker.unit === unit)
-                const used = () => workers().reduce((sum, worker) => sum + worker.spent, 0)
                 const held = () => workers().reduce((sum, worker) => sum + pending(worker), 0)
+                const used = () => usedAmount(pool(), unit)
                 return (
                   <Show when={shown(pool(), unit)}>
                     <div class="allowance__total">
