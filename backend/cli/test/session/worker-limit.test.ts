@@ -399,4 +399,33 @@ describe("WorkerLimit.detect", () => {
       },
     })
   })
+
+  test("a sibling stopped from another project is marked in its own project so it can resume", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const info = await WorkerRecord.start({
+          sessionID: "sibling",
+          rootSessionID: "root",
+          role: "deep",
+          listRole: "deep",
+          skipped: [],
+          stretch: {
+            entry: { providerID: "p", modelID: "m", route: "chatgpt" },
+            startedAt: Date.now(),
+            reason: "first",
+          },
+        })
+        const limit: WorkerLimit.Limit = { key: "account", until: Date.now() + HOUR, reason: "ChatGPT usage limit" }
+        const controller = new AbortController()
+        // The stopping worker ran in another project: it could only abort this one, not write its record.
+        controller.abort(new WorkerLimit.StopError(limit))
+        expect(
+          await WorkerLimit.detect({ sessionID: "sibling", info, error: apiError(429), stopped: controller.signal }),
+        ).toEqual(limit)
+        expect(WorkerRecord.current((await WorkerRecord.read("sibling"))!).stopReason).toBe("route_limit")
+      },
+    })
+  })
 })

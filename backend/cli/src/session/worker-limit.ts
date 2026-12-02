@@ -195,7 +195,11 @@ export namespace WorkerLimit {
     error: ProviderError
     stopped?: AbortSignal
   }): Promise<Limit | undefined> {
-    if (input.stopped?.aborted && input.stopped.reason instanceof StopError) return input.stopped.reason.limit
+    if (input.stopped?.aborted && input.stopped.reason instanceof StopError) {
+      // The stopping worker marks siblings in its own project; one in another project is marked here.
+      await mark(input.sessionID)
+      return input.stopped.reason.limit
+    }
     const entry = WorkerRecord.current(input.info).entry
     const usage =
       entry.route === "chatgpt" || entry.route === "subscription"
