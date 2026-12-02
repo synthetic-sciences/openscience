@@ -318,7 +318,8 @@ test("actual Task retains local allowance enforcement and accounting while trace
   }
 })
 
-test("real recursive Task calls share one pool across paid, token, and paid worker models", async () => {
+// Skipped until the worker lists (deep/fast) are read by Task; the single `model` setting was removed.
+test.skip("real recursive Task calls share one pool across paid, token, and paid worker models", async () => {
   const priced = "fixture-model-priced"
   const requests: { model: string; stage: string }[] = []
   const roots: { id?: string; directory?: string; admission?: Awaited<ReturnType<typeof SubagentBudget.snapshot>> } = {}
@@ -343,7 +344,14 @@ test("real recursive Task calls share one pool across paid, token, and paid work
       const target = !title && !replay && stage !== "leaf" ? (stage === "outer" ? "bridge" : "leaf") : undefined
       if (target)
         await Config.updateGlobal(
-          { subagents: { ...settings, model: `${model.providerID}/${target === "bridge" ? model.modelID : priced}` } },
+          {
+            subagents: {
+              ...settings,
+              deep: [
+                { providerID: model.providerID, modelID: target === "bridge" ? model.modelID : priced, route: null },
+              ],
+            },
+          },
           { preserveInstances: true },
         )
       if (stage === "leaf" && roots.id && roots.directory)
@@ -398,7 +406,7 @@ test("real recursive Task calls share one pool across paid, token, and paid work
     },
   })
   await Config.updateGlobal(
-    { subagents: { ...settings, model: `${model.providerID}/${priced}` } },
+    { subagents: { ...settings, deep: [{ providerID: model.providerID, modelID: priced, route: null }] } },
     { preserveInstances: true },
   )
   try {

@@ -601,9 +601,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
         contract?.model ??
         (settings.workerModelOverride && settings.workerModel
           ? settings.workerModel
-          : userLimits.model
-            ? Provider.parseModel(userLimits.model)
-            : leadModel)
+          : leadModel)
       const variant = contract
         ? (contract.variant ??
           (await Session.messages({ sessionID: reserved.childSessionID }))

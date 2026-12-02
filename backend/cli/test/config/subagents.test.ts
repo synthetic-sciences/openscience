@@ -10,11 +10,10 @@ test("global subagent settings replace omitted fields so caller-model reset pers
   const previous = await Config.getGlobalRaw()
   try {
     await Config.updateGlobal({
-      subagents: { enabled: false, model: "openai/example", usd: 1, tokens: 100, deadlineMs: 600000 },
+      subagents: { enabled: false, usd: 1, tokens: 100, deadlineMs: 600000 },
     })
     await Config.updateGlobal({ subagents: { enabled: false, deadlineMs: 600000 } })
     const settings = (await Config.getGlobal()).subagents
-    expect(settings?.model).toBeUndefined()
     expect(settings?.usd).toBeUndefined()
     expect(settings?.tokens).toBeUndefined()
   } finally {
@@ -40,7 +39,7 @@ test("saving subagent defaults does not dispose active project state", async () 
   }
 })
 
-const sidecar = () => path.join(Global.Path.config, "subagents.json")
+const sidecar = () => path.join(Global.Path.config, "worker.json")
 
 async function restore(previous: { content: string }) {
   await Config.replaceGlobal(previous.content)
@@ -54,7 +53,12 @@ test("bounded-run settings are saved beside the shared config, which older clien
     await Config.updateGlobal({ subagents: { enabled: true, usd: 0.2, deadlineMs: 600000 } })
     const raw = await Config.getGlobalRaw()
     expect(raw.content).not.toContain("subagents")
-    expect(JSON.parse(await Bun.file(sidecar()).text())).toEqual({ enabled: true, usd: 0.2, deadlineMs: 600000 })
+    expect(JSON.parse(await Bun.file(sidecar()).text())).toEqual({
+      version: 1,
+      enabled: true,
+      usd: 0.2,
+      deadlineMs: 600000,
+    })
     expect((await Config.getGlobal()).subagents).toMatchObject({ enabled: true, usd: 0.2 })
   } finally {
     await restore(previous)
@@ -72,7 +76,12 @@ test("a block an earlier build wrote into the shared config moves to its own fil
     const raw = await Config.getGlobalRaw()
     expect(raw.content).not.toContain("subagents")
     expect(raw.content).toContain('"theme"')
-    expect(JSON.parse(await Bun.file(sidecar()).text())).toEqual({ enabled: true, tokens: 5000, deadlineMs: 600000 })
+    expect(JSON.parse(await Bun.file(sidecar()).text())).toEqual({
+      version: 1,
+      enabled: true,
+      tokens: 5000,
+      deadlineMs: 600000,
+    })
     expect((await Config.getGlobal()).subagents).toMatchObject({ enabled: true, tokens: 5000 })
   } finally {
     await restore(previous)

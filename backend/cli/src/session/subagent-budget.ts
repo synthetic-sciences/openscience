@@ -9,14 +9,24 @@ import { SubagentDefaults } from "@synsci/util/subagents"
 /** One transaction owns all grants and physical-call reservations for a root. */
 export namespace SubagentBudget {
   const Amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+  const Entry = z
+    .object({
+      providerID: z.string(),
+      modelID: z.string(),
+      route: z.enum(["chatgpt", "subscription", "byok", "managed", "local", "custom"]).nullable(),
+    })
+    .passthrough()
   export const Settings = z.object({
+    version: z.literal(1).default(1),
     enabled: z.boolean().default(SubagentDefaults.enabled),
-    model: z.string().min(1).optional(),
     usd: z.number().positive().max(1_000_000).optional(),
     tokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
     deadlineMs: z.number().int().positive().max(86_400_000).default(SubagentDefaults.deadlineMs),
     usdIncrease: z.number().positive().max(1_000_000).optional(),
     tokenIncrease: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+    deep: z.array(Entry).default([]),
+    fast: z.array(Entry).default([]),
+    walletCap: z.number().positive().max(1_000_000).default(5),
   })
   export type Settings = z.input<typeof Settings>
   export function settings(input: Settings = {}) {
