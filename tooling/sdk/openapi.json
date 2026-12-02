@@ -74530,6 +74530,9 @@
       "WorkerStatus": {
         "type": "object",
         "properties": {
+          "newer": {
+            "type": "boolean"
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -74676,6 +74679,7 @@
           }
         },
         "required": [
+          "newer",
           "roles"
         ]
       },

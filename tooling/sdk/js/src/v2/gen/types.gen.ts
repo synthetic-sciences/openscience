@@ -3744,6 +3744,7 @@ export type SkillRoots = {
 }
 
 export type WorkerStatus = {
+  newer: boolean
   roles: Array<{
     role: "deep" | "fast"
     entries: Array<{

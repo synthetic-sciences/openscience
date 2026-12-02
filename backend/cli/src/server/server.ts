@@ -88,6 +88,7 @@ globalThis.AI_SDK_LOG_WARNINGS = false
 
 const WorkerStatusInfo = z
   .object({
+    newer: z.boolean(),
     roles: z.array(
       z.object({
         role: z.enum(["deep", "fast"]),

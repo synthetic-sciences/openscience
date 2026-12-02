@@ -41,6 +41,7 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
     providers: { connected: ["fixture"], all: [fixtureProvider()] } as { connected: string[]; all: unknown[] },
     status: { roles: [] } as unknown,
     statusFails: false,
+    saveNewer: false,
     refresh: () => refreshed.forEach((callback) => callback()),
     reject: false,
     readError: false,
@@ -78,6 +79,17 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
       for await (const chunk of request) chunks.push(chunk)
       const body: unknown = JSON.parse(Buffer.concat(chunks).toString())
       state.writes.push(body)
+      if (state.saveNewer)
+        return json(
+          {
+            name: "UnknownError",
+            data: {
+              message:
+                "worker.json was saved by a newer version of OpenScience; update before changing worker settings",
+            },
+          },
+          500,
+        )
       if (state.reject) return json({ message: "Disk is read-only" }, 503)
       const config = body as { subagents: Record<string, unknown> }
       state.settings = config.subagents
@@ -407,4 +419,26 @@ test("a failing worker status route leaves the lists usable", async () => {
   await Bun.sleep(50)
   expect(app.lists("deep").textContent).toContain("Test model")
   expect(app.host.querySelector('[role="alert"]')).toBeNull()
+})
+
+const NEWER = "Saved by a newer OpenScience; update to change these settings"
+
+test("a file saved by a newer OpenScience shows the notice and disables Save", async () => {
+  const app = await mount({ deep: [byok] })
+  app.state.status = { newer: true, roles: [] }
+  app.state.refresh()
+  await ready(() => app.host.textContent?.includes(NEWER) === true)
+  expect(app.button("Save subagent defaults").disabled).toBe(true)
+  app.save()
+  await Bun.sleep(30)
+  expect(app.state.writes).toEqual([])
+})
+
+test("a save refused because the file is newer shows the same notice", async () => {
+  const app = await mount()
+  app.state.saveNewer = true
+  app.save()
+  await ready(() => app.host.textContent?.includes(NEWER) === true)
+  expect(app.host.textContent).not.toContain("could not be saved")
+  expect(app.button("Save subagent defaults").disabled).toBe(true)
 })

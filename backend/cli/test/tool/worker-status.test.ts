@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "fs/promises"
+import path from "path"
 import { WorkerSettings } from "../../src/config/worker-settings"
 import { Instance } from "../../src/project/instance"
 import { WorkerStatus } from "../../src/session/worker-status"
@@ -12,6 +13,7 @@ afterEach(async () => {
 })
 
 const info: WorkerStatus.Info = {
+  newer: false,
   roles: [
     {
       role: "deep",
@@ -68,6 +70,7 @@ test("render omits pools when bounded runs are off but keeps the Wallet lines", 
 
 test("render says none are cooling and none available", () => {
   const text = WorkerStatus.render({
+    newer: false,
     roles: [{ role: "deep", entries: [{ label: "A · Your key", route: "byok", next: false }] }],
   })
   expect(text).toContain("deep: next = none available now")
@@ -229,4 +232,19 @@ test("read reports the Wallet balance in dollars, converting a cents reply", asy
     if (previous === undefined) delete process.env.OPENSCIENCE_API_BASE
     else process.env.OPENSCIENCE_API_BASE = previous
   }
+})
+
+test("read reports a worker.json saved by a newer version, even with empty lists", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      expect((await WorkerStatus.read({})).newer).toBe(false)
+      await fs.mkdir(path.dirname(WorkerSettings.file()), { recursive: true })
+      await Bun.write(WorkerSettings.file(), JSON.stringify({ version: 2, deep: [], fast: [] }))
+      const result = await WorkerStatus.read({})
+      expect(result.newer).toBe(true)
+      expect(result.roles).toEqual([])
+    },
+  })
 })

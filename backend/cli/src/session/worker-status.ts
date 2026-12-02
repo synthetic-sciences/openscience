@@ -20,6 +20,8 @@ export namespace WorkerStatus {
     next: boolean
   }
   export type Info = {
+    /** worker.json was saved by a newer OpenScience: it is read, never written over. */
+    newer: boolean
     roles: { role: WorkerSelect.Role; entries: Entry[] }[]
     grants?: { defaultUsd?: string; floorUsd?: string; model: string }
     pools?: { usdLeft: string; usdLimit: string; tokensLeft: number; tokensLimit: number }
@@ -39,7 +41,7 @@ export namespace WorkerStatus {
     const current = await WorkerSettings.read().catch(() => undefined)
     const settings = current?.settings
     const lists = { deep: settings?.deep ?? [], fast: settings?.fast ?? [] }
-    if (lists.deep.length === 0 && lists.fast.length === 0) return { roles: [] }
+    if (lists.deep.length === 0 && lists.fast.length === 0) return { roles: [], newer: current?.newer ?? false }
     const job = { contextTokens: 0, hasImages: false }
 
     const roles: Info["roles"] = []
@@ -113,6 +115,7 @@ export namespace WorkerStatus {
 
     const balance = hasWallet ? await OpenScience.getBalance(input.funding).catch(() => null) : null
     return {
+      newer: current?.newer ?? false,
       roles,
       ...(grants ? { grants } : {}),
       ...(bounded

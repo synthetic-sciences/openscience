@@ -23,6 +23,16 @@ import {
 } from "./worker-lists"
 
 const DEFAULT_WALLET_CAP = 5
+const NEWER_MESSAGE = "Saved by a newer OpenScience; update to change these settings"
+
+/** The server refuses to write over a worker.json saved by a newer version; the thrown body names it. */
+const isNewerError = (error: unknown) => {
+  try {
+    return JSON.stringify(error)?.includes("saved by a newer version") ?? false
+  } catch {
+    return false
+  }
+}
 
 type Settings = {
   enabled?: boolean
@@ -104,6 +114,7 @@ export function Subagents(props: { services?: Services } = {}) {
     /** Lists as last stored; the status route reports these, not unsaved edits. */
     stored: { deep: WorkerEntry[]; fast: WorkerEntry[] }
     usage: Record<string, string>
+    newer: boolean
     loaded: boolean
     loading: boolean
     saving: boolean
@@ -126,6 +137,7 @@ export function Subagents(props: { services?: Services } = {}) {
     optionsReady: false,
     stored: { deep: [], fast: [] },
     usage: {},
+    newer: false,
     loaded: false,
     loading: false,
     saving: false,
@@ -183,6 +195,7 @@ export function Subagents(props: { services?: Services } = {}) {
     sdk.client.worker
       .status()
       .then((response) => {
+        setState("newer", response.data?.newer ?? false)
         const usage: Record<string, string> = {}
         for (const { role, entries } of response.data?.roles ?? []) {
           const saved = state.stored[role]
@@ -219,7 +232,7 @@ export function Subagents(props: { services?: Services } = {}) {
   }
 
   const save = () => {
-    if (!state.loaded || state.saving) return
+    if (!state.loaded || state.saving || state.newer) return
     const fields = state.fields
     const entries = [
       { value: fields.usd, label: "Paid allowance", integer: false },
@@ -267,7 +280,10 @@ export function Subagents(props: { services?: Services } = {}) {
         apply(response.data)
         setState("saved", true)
       })
-      .catch(() => setState("error", "Subagent defaults could not be saved. Your edits are kept; please retry."))
+      .catch((error) => {
+        if (isNewerError(error)) return setState({ newer: true, error: undefined })
+        setState("error", "Subagent defaults could not be saved. Your edits are kept; please retry.")
+      })
       .finally(() => setState("saving", false))
   }
 
@@ -386,6 +402,11 @@ export function Subagents(props: { services?: Services } = {}) {
       <Show when={state.modelError}>
         <p class="text-12-regular text-text-weak mt-2">{state.modelError}</p>
       </Show>
+      <Show when={state.newer}>
+        <p role="alert" class="settings-alert text-12-regular mt-3" data-tone="critical">
+          {NEWER_MESSAGE}
+        </p>
+      </Show>
       <Show when={state.error}>
         <p role="alert" class="settings-alert text-12-regular mt-3" data-tone="critical">
           {state.error}
@@ -400,7 +421,7 @@ export function Subagents(props: { services?: Services } = {}) {
             </button>
           }
         >
-          <button type="button" class="settings-button" disabled={state.saving} onClick={save}>
+          <button type="button" class="settings-button" disabled={state.saving || state.newer} onClick={save}>
             {state.saving ? "Saving…" : "Save subagent defaults"}
           </button>
         </Show>
