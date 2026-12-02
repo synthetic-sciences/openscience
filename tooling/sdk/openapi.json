@@ -30315,6 +30315,38 @@
                           "default": true,
                           "type": "boolean"
                         },
+                        "capOnly": {
+                          "type": "boolean"
+                        },
+                        "walletSpent": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "retired": {
+                          "default": {
+                            "usd": 0,
+                            "tokens": 0
+                          },
+                          "type": "object",
+                          "properties": {
+                            "usd": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "tokens": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "usd",
+                            "tokens"
+                          ]
+                        },
                         "version": {
                           "type": "number",
                           "const": 1
@@ -30820,6 +30852,38 @@
                     "enabled": {
                       "default": true,
                       "type": "boolean"
+                    },
+                    "capOnly": {
+                      "type": "boolean"
+                    },
+                    "walletSpent": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "retired": {
+                      "default": {
+                        "usd": 0,
+                        "tokens": 0
+                      },
+                      "type": "object",
+                      "properties": {
+                        "usd": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "tokens": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "usd",
+                        "tokens"
+                      ]
                     },
                     "version": {
                       "type": "number",

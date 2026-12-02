@@ -7,6 +7,7 @@ import { Session } from "."
 import { UsageLogging } from "./usage-logging"
 import { SubagentBudget } from "./subagent-budget"
 import { SubagentInput } from "./subagent-input"
+import { WorkerRecord } from "./worker-record"
 
 /** Provider-independent admission; physical transport retries reserve separately. */
 export namespace SubagentDispatch {
@@ -42,14 +43,28 @@ export namespace SubagentDispatch {
           output: new Decimal(price?.output ?? 0).mul(1000),
         }
   }
+  /** A resume is the one allowed change of model or route: onto the record's current stretch. */
+  async function resumed(input: Context) {
+    const record = await WorkerRecord.read(input.sessionID)
+    if (!record) return false
+    const entry = WorkerRecord.current(record).entry
+    return (
+      entry.providerID === input.model.providerID && entry.modelID === input.model.id && entry.route === input.route
+    )
+  }
   async function checked(input: Context, inputTokens: number) {
     const state = await SubagentBudget.read(input.sessionID)
     if (!state) return
     const w = state.worker
+    // With bounded runs off only the Wallet cap is enforced; other workers run as if no budget existed.
+    if (!state.pool.enabled && state.pool.capOnly && w.route !== "managed") return
     const reason =
       w.deadline <= Date.now()
         ? "deadline"
-        : w.route !== input.route || w.model.providerID !== input.model.providerID || w.model.modelID !== input.model.id
+        : (w.route !== input.route ||
+              w.model.providerID !== input.model.providerID ||
+              w.model.modelID !== input.model.id) &&
+            !(await resumed(input))
           ? "route_changed"
           : w.stopReason && w.stopReason !== "budget_wrapup" && w.stopReason !== "deadline_wrapup"
             ? w.stopReason

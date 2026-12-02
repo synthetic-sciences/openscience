@@ -13081,6 +13081,12 @@ export type SessionSubagentBudgetResponses = {
    */
   200: {
     enabled?: boolean
+    capOnly?: boolean
+    walletSpent?: number
+    retired?: {
+      usd: number
+      tokens: number
+    }
     version: 1
     projectID: string
     rootSessionID: string
@@ -13260,6 +13266,12 @@ export type SessionIncreaseSubagentBudgetResponses = {
    */
   200: {
     enabled?: boolean
+    capOnly?: boolean
+    walletSpent?: number
+    retired?: {
+      usd: number
+      tokens: number
+    }
     version: 1
     projectID: string
     rootSessionID: string
