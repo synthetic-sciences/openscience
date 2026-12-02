@@ -63,7 +63,7 @@
   font-size: var(--font-size-medium);
   line-height: 18px;
 }
-.worker-list__menu .model-settings-row:hover:not(:disabled),
+.worker-list__menu .model-settings-row:hover:not([aria-disabled="true"]),
 .worker-list__menu .model-settings-row:focus-visible {
   background: var(--model-control-hover);
 }
@@ -71,9 +71,9 @@
   outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
-.worker-list__menu .model-settings-row:disabled {
+.worker-list__menu .model-settings-row[aria-disabled="true"] {
   cursor: default;
 }
-.worker-list__menu .model-settings-row:disabled:not([aria-pressed="true"]) {
+.worker-list__menu .model-settings-row[aria-disabled="true"]:not([data-listed]) {
   opacity: 0.5;
 }

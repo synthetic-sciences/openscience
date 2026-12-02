@@ -37,6 +37,9 @@ test("a fast-sounding legacy model migrates into the Fast list", async () => {
     ["openrouter/z-ai/glm-4.5-air", "fast"],
     ["anthropic/claude-opus-5.5", "deep"],
     ["openai-codex/gpt-6.2-sol", "deep"],
+    ["openai/gpt-4-turbo", "deep"],
+    ["google/gemini-2.5-pro", "deep"],
+    ["openai/o4-mini", "fast"],
   ] as const) {
     const next = WorkerSettings.fromLegacy({ model })
     const index = model.indexOf("/")

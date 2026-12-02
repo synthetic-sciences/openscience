@@ -923,14 +923,6 @@
     color: var(--text-base);
   }
 
-  [data-slot="delegation-wallet"] {
-    margin-left: 6px;
-    padding: 0 6px;
-    border-radius: var(--radius-xs);
-    color: var(--text-strong);
-    background: var(--surface-warning-base, var(--surface-base));
-  }
-
   /* The worker's own summary, at most two lines. */
   [data-slot="delegation-findings"] {
     display: -webkit-box;
@@ -2295,10 +2287,6 @@
     color: var(--text-base);
     font-variant-numeric: tabular-nums;
   }
-
-  dd[title] {
-    cursor: help;
-  }
 }
 
 [data-component="delegation-card"] [data-slot="delegation-stats"]:empty {
@@ -2354,4 +2342,15 @@
 
 [data-component="delegation-card"] [data-slot="delegation-panel"][hidden] {
   display: none;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-panel-note"] {
+  margin: 0 0 6px;
+  color: var(--text-weaker);
+  font-size: var(--font-size-x-small, 11px);
+  line-height: 16px;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-stats"] + [data-slot="delegation-panel-note"] {
+  margin: 6px 0 0;
 }

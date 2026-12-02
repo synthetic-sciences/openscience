@@ -94,14 +94,17 @@ test("the Task card shows the effective model, allowance use and brief findings 
   })
   expect(app.host.textContent).toContain("provider/worker")
   expect(app.host.textContent).toContain("$0.75 used")
-  expect(app.host.textContent).toContain("$0.15 remaining")
+  const line = app.host.querySelector('p[data-slot="delegation-budget"]')!
+  expect(line.closest("[hidden]")).toBeNull()
+  expect(line.textContent).toContain("$0.75 used")
+  expect(line.textContent).toContain("$0.15 remaining")
   const findings = app.host.querySelector('[data-slot="delegation-findings"]')!
   expect(findings.textContent).toContain("Found two controls")
   expect(findings.closest('[data-slot="delegation-panel"]')).toBeNull()
   const stats = app.host.querySelector<HTMLElement>('[data-panel="stats"]')!
   expect(stats.hidden).toBe(true)
   expect(stats.textContent).toContain("Pending$0.10")
-  expect(stats.querySelector("dd[title]")?.getAttribute("title")).toContain("not a settled Wallet charge")
+  expect(stats.textContent).toContain("not a settled Wallet charge")
   app.host.querySelector<HTMLButtonElement>('[data-tab="stats"]')!.click()
   expect(stats.hidden).toBe(false)
   app.host.querySelector<HTMLButtonElement>('[data-tab="report"]')!.click()
@@ -138,7 +141,10 @@ test("subscription use is shown only as tokens with no invented cash charge", ()
   expect(app.host.textContent).toContain("750 tokens used")
   expect(app.host.textContent).toContain("150 tokens remaining")
   expect(app.host.textContent).not.toContain("$")
-  expect(app.host.querySelector("dd[title]")?.getAttribute("title")).toContain("not account quota or cash charges")
+  expect(app.host.querySelector('[data-panel="stats"]')?.textContent).toContain("not account quota or cash charges")
+  const line = app.host.querySelector('p[data-slot="delegation-budget"]')!
+  expect(line.closest("[hidden]")).toBeNull()
+  expect(line.textContent).toContain("150 tokens remaining")
 })
 
 test("legacy task metadata never fabricates allowance amounts", () => {

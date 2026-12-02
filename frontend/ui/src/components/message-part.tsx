@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   Match,
   Show,
@@ -1438,6 +1439,7 @@ ToolRegistry.register({
     }
     const worker = createMemo(() => workerView(props.metadata.worker))
     const [panel, setPanel] = createSignal<"stats" | "report" | undefined>()
+    const panelId = createUniqueId()
     const report = () => (typeof props.metadata.handoff === "string" ? props.metadata.handoff.trim() : "")
     const findings = () =>
       report()
@@ -1448,6 +1450,7 @@ ToolRegistry.register({
         .replace(/\*\*|__|`/g, "")
         .replace(/(^|\s)[-*] /g, "$1")
         .replace(/^(.{0,220})(?:\s.*|$)/s, (all, head: string) => (all.length > head.length ? `${head}…` : head))
+        .replace(/^(.{220}).+$/s, "$1…")
     const runtimeReason = () =>
       budget()?.stopReason ?? (typeof props.metadata.stopReason === "string" ? props.metadata.stopReason : undefined)
     const interrupted = () => {
@@ -1684,9 +1687,7 @@ ToolRegistry.register({
               <Show when={worker()}>
                 {(view) => (
                   <span data-slot="delegation-side">
-                    <span data-slot="delegation-agent" data-role={view().role.startsWith("Fast") ? "fast" : "deep"}>
-                      {view().role.replace(" worker", "")}
-                    </span>
+                    <span data-slot="delegation-agent">{view().role.replace(" worker", "")}</span>
                     <Show when={budget()}>
                       {(value) => (
                         <span
@@ -1707,7 +1708,10 @@ ToolRegistry.register({
           </button>
 
           <Show
-            when={(budget() || report() || interrupted() || worker()) && !(worker() && live() && !worker()?.skipped)}
+            when={
+              (budget() || report() || interrupted() || worker()) &&
+              !(worker() && live() && !worker()?.skipped && !worker()?.stretches.length)
+            }
           >
             <div data-slot="delegation-report">
               <Show when={!worker() && budget()}>
@@ -1716,7 +1720,7 @@ ToolRegistry.register({
                     data-slot="delegation-budget"
                     title={`${exact(value().spent)} used of ${exact(value().limit)} · ${exact(value().remaining)} remaining`}
                   >
-                    {amount(value().spent)} of {amount(value().limit)}
+                    {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)} remaining
                   </p>
                 )}
               </Show>
@@ -1745,8 +1749,8 @@ ToolRegistry.register({
                       type="button"
                       data-slot="delegation-tab"
                       data-tab="report"
+                      aria-controls={`${panelId}-report`}
                       aria-expanded={panel() === "report"}
-                      title="The worker's own account; Stats is what the runtime recorded."
                       onClick={() => setPanel(panel() === "report" ? undefined : "report")}
                     >
                       Report
@@ -1757,6 +1761,7 @@ ToolRegistry.register({
                       type="button"
                       data-slot="delegation-tab"
                       data-tab="stats"
+                      aria-controls={`${panelId}-stats`}
                       aria-expanded={panel() === "stats"}
                       onClick={() => setPanel(panel() === "stats" ? undefined : "stats")}
                     >
@@ -1764,7 +1769,12 @@ ToolRegistry.register({
                     </button>
                   </Show>
                 </div>
-                <div data-slot="delegation-panel" data-panel="stats" hidden={panel() !== "stats"}>
+                <div
+                  id={`${panelId}-stats`}
+                  data-slot="delegation-panel"
+                  data-panel="stats"
+                  hidden={panel() !== "stats"}
+                >
                   <dl data-slot="delegation-stats">
                     <Show when={budget()}>
                       {(value) => (
@@ -1799,9 +1809,27 @@ ToolRegistry.register({
                       )}
                     </Show>
                   </dl>
+                  <Show when={budget()}>
+                    {(value) => (
+                      <p data-slot="delegation-panel-note">
+                        {value().unit === "usd"
+                          ? "Allowance use, not a settled Wallet charge."
+                          : "Model tokens, not account quota or cash charges."}{" "}
+                        Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation.
+                      </p>
+                    )}
+                  </Show>
                 </div>
                 <Show when={report()}>
-                  <div data-slot="delegation-panel" data-panel="report" hidden={panel() !== "report"}>
+                  <div
+                    id={`${panelId}-report`}
+                    data-slot="delegation-panel"
+                    data-panel="report"
+                    hidden={panel() !== "report"}
+                  >
+                    <p data-slot="delegation-panel-note">
+                      The worker's own account. Stats is what the runtime recorded.
+                    </p>
                     <div data-slot="delegation-report-text">
                       <Markdown text={report().replace(/^\s*\**Outcome:[^\n]*\n+/i, "")} />
                     </div>

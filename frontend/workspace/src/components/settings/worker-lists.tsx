@@ -128,9 +128,9 @@ export const WorkerLists: Component<{
         type="button"
         class={modelMenuRow}
         data-worker-option
-        aria-pressed={listed()}
-        aria-label={`${choice.option.label} (${choice.option.byline})`}
-        disabled={props.disabled || listed()}
+        aria-disabled={props.disabled || listed() ? "true" : undefined}
+        aria-label={`${choice.option.label} (${choice.option.byline})${listed() ? ", added" : ""}`}
+        data-listed={listed() ? "" : undefined}
         onClick={() => add(choice.option)}
       >
         <ModelMark id={vendorIcon(choice.option)} name={vendorName(choice.option)} />

@@ -64,7 +64,7 @@ export namespace WorkerSettings {
   const versionOf = (raw: Record<string, unknown>) => (typeof raw.version === "number" ? raw.version : VERSION)
 
   /** Model names that mark a small, quick model; such a model is a Fast worker, anything else Deep. */
-  const FAST_NAME = /(?:^|[-_./:])(?:flash|flashx|mini|nano|haiku|lite|air|turbo|small|fast|instant)(?=$|[-_./:\d])/i
+  const FAST_NAME = /(?:^|[-_./:])(?:flash|flashx|mini|nano|haiku|lite|air|small|fast|instant)(?=$|[-_./:\d])/i
 
   /** Convert the pre-worker.json shape (single "p/m" model) into the current one. The single model joins the
    * Fast list when its name marks a small, quick model, else the Deep list; an empty list borrows the other. */
