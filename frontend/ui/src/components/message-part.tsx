@@ -1646,11 +1646,11 @@ ToolRegistry.register({
               <span data-slot="delegation-title">{String(props.input.description || agentLabel())}</span>
               <span data-slot="delegation-subline">
                 <span data-slot="delegation-status">{statusLabel()}</span>
-                <Show when={model()}>{(value) => <span>{value()}</span>}</Show>
+                <Show when={!worker() && model()}>{(value) => <span>{value()}</span>}</Show>
                 <Show when={worker()}>
                   {(view) => (
-                    <span data-slot="delegation-route">
-                      {view().route}
+                    <span data-slot="delegation-route" title={model()}>
+                      {view().model} · {view().route}
                       <Show when={view().wallet}>
                         <span data-slot="delegation-wallet">Wallet · costs you</span>
                       </Show>
@@ -1663,7 +1663,7 @@ ToolRegistry.register({
             </span>
             <span data-slot="delegation-summary-meta">
               <Show when={props.input.description}>
-                <span data-slot="delegation-agent">{agentLabel()}</span>
+                <span data-slot="delegation-agent">{worker()?.role ?? agentLabel()}</span>
               </Show>
               <Show when={canOpen()}>
                 <Icon name="chevron-right" size="small" />
@@ -1676,11 +1676,7 @@ ToolRegistry.register({
               <Show when={worker()}>
                 {(view) => (
                   <div data-slot="delegation-worker">
-                    <p data-slot="delegation-worker-role">
-                      {view().role}
-                      <Show when={view().reason}>{(why) => <> · {why()}</>}</Show>
-                    </p>
-                    <For each={view().skipped}>{(line) => <p data-slot="delegation-worker-skipped">{line}</p>}</For>
+                    <Show when={view().skipped}>{(line) => <p data-slot="delegation-worker-skipped">{line()}</p>}</Show>
                     <For each={view().stretches}>{(line) => <p data-slot="delegation-worker-stretch">{line}</p>}</For>
                     <Show when={view().reread}>{(line) => <p data-slot="delegation-worker-reread">{line()}</p>}</Show>
                   </div>
@@ -1707,6 +1703,7 @@ ToolRegistry.register({
               <Show when={findings()}>{(value) => <p data-slot="delegation-findings">{value()}</p>}</Show>
               <details data-slot="delegation-report-details">
                 <summary>Assignment details</summary>
+                <Show when={worker()?.reason}>{(why) => <p>Why this worker: {why()}</p>}</Show>
                 <Show when={budget()}>
                   {(value) => (
                     <>

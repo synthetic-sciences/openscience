@@ -32,7 +32,7 @@ export type WorkerView = {
   model: string
   route: string
   wallet: boolean
-  skipped: string[]
+  skipped?: string
   stretches: string[]
   reread?: string
 }
@@ -44,6 +44,17 @@ const isEntry = (value: unknown): value is Entry => {
 }
 
 const routeLabel = (route: string | null | undefined) => (route ? (ROUTE_LABELS[route] ?? route) : "")
+
+const UPPER = new Set(["gpt", "glm", "ai", "r1", "v3", "o3", "o4"])
+/** A readable name from a model id: "anthropic/claude-sonnet-5.5" → "Claude Sonnet 5.5", "gpt-6.2-sol" → "GPT 6.2 Sol". */
+export function modelName(modelID: string): string {
+  const last = modelID.replace(/^~/, "").split("/").pop() ?? modelID
+  return last
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((word) => (UPPER.has(word.toLowerCase()) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(" ")
+}
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined)
 
 export function workerView(value: unknown): WorkerView | undefined {
@@ -60,13 +71,13 @@ export function workerView(value: unknown): WorkerView | undefined {
     const reason = text(skip.reason)
     return label && reason ? [{ label, reason }] : []
   })
-  const model = last.entry.modelID
+  const model = modelName(last.entry.modelID)
   const lines = stretches.slice(1).flatMap((item) => {
     const stretch = item as { entry?: unknown; reason?: unknown }
     if (!isEntry(stretch.entry)) return []
     const why = text(stretch.reason)
     const via = routeLabel(stretch.entry.route)
-    return [`Resumed on ${stretch.entry.modelID}${via ? ` · ${via}` : ""}${why ? ` (${why})` : ""}`]
+    return [`Resumed on ${modelName(stretch.entry.modelID)}${via ? ` · ${via}` : ""}${why ? ` (${why})` : ""}`]
   })
   const cost = typeof worker.rereadUsd === "number" && worker.rereadUsd > 0 ? worker.rereadUsd : undefined
   return {
@@ -75,7 +86,9 @@ export function workerView(value: unknown): WorkerView | undefined {
     model,
     route: routeLabel(last.entry.route),
     wallet,
-    skipped: skipped.map((skip) => `Skipped ${skip.label}: ${skip.reason}`),
+    skipped: skipped.length
+      ? `Skipped ${skipped.map((skip) => `${skip.label} (${skip.reason})`).join(", ")}`
+      : undefined,
     stretches: lines,
     reread: wallet && cost !== undefined && lines.length > 0 ? `about ${formatUsd(cost)} to re-read` : undefined,
   }

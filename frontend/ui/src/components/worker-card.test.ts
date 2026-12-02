@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { walletNotice, workerView } from "./worker-card"
+import { modelName, walletNotice, workerView } from "./worker-card"
 
 const entry = (modelID: string, route: string) => ({ providerID: "p", modelID, route })
 const stretch = (modelID: string, route: string, reason: string) => ({
@@ -28,7 +28,7 @@ describe("worker card view", () => {
       }),
     ).toEqual({
       key: "s1:0",
-      title: "Worker on Wallet: gpt-5-mini",
+      title: "Worker on Wallet: GPT 5 Mini",
       description: undefined,
     })
   })
@@ -44,7 +44,7 @@ describe("worker card view", () => {
       ],
       wallet: true,
     })!
-    expect(view.skipped).toEqual(["Skipped GPT 5: ChatGPT weekly limit", "Skipped Opus: no key"])
+    expect(view.skipped).toBe("Skipped GPT 5 (ChatGPT weekly limit), Opus (no key)")
     expect(view.reason).toBe("hard problem")
   })
 
@@ -100,7 +100,7 @@ describe("worker card view", () => {
       skipped: [],
       wallet: false,
     })!
-    expect(view.stretches).toEqual(["Resumed on b"])
+    expect(view.stretches).toEqual(["Resumed on B"])
   })
 
   test("the Wallet notice takes its reason from the stretch and is keyed per stretch", () => {
@@ -113,4 +113,10 @@ describe("worker card view", () => {
     expect(moved.description).toBe("key limit")
     expect(walletNotice("s1", { ...worker([stretch("a", "byok", "x")]), wallet: false })).toBeUndefined()
   })
+})
+
+test("model ids read as names", () => {
+  expect(modelName("anthropic/claude-sonnet-5.5")).toBe("Claude Sonnet 5.5")
+  expect(modelName("gpt-6.2-sol")).toBe("GPT 6.2 Sol")
+  expect(modelName("z-ai/glm-5.3")).toBe("GLM 5.3")
 })

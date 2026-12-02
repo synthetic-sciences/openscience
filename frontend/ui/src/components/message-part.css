@@ -933,7 +933,14 @@
 
   [data-slot="delegation-worker"] p {
     margin: 0;
-    color: var(--text-base);
+    color: var(--text-weak);
+  }
+
+  [data-slot="delegation-findings"] {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   [data-slot="delegation-report-details"] {
