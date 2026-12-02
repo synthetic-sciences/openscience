@@ -91,3 +91,17 @@ test("a legacy openscience.json subagents block converts its model into deep", a
     await clean()
   }
 })
+
+test("concurrent saves in one process never share a temp file", async () => {
+  const saves = Array.from({ length: 20 }, (_, index) =>
+    WorkerSettings.write({
+      version: 1,
+      deep: [{ providerID: "p", modelID: `m${index}`, route: "byok" }],
+      fast: [],
+    } as never),
+  )
+  expect(await Promise.allSettled(saves)).toSatisfy((results) => results.every((item) => item.status === "fulfilled"))
+  expect((await WorkerSettings.read()).settings?.deep).toHaveLength(1)
+  const left = (await fs.readdir(path.dirname(WorkerSettings.file()))).filter((name) => name.endsWith(".tmp"))
+  expect(left).toEqual([])
+})

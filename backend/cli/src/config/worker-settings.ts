@@ -90,7 +90,8 @@ export namespace WorkerSettings {
   async function save(raw: Record<string, unknown>) {
     const filepath = file()
     await fs.mkdir(path.dirname(filepath), { recursive: true })
-    const temp = `${filepath}.${process.pid}.tmp`
+    // Two saves in one process (Settings and a route fill-in) must not share a temp file.
+    const temp = `${filepath}.${process.pid}.${crypto.randomUUID()}.tmp`
     await Bun.write(temp, JSON.stringify(raw, null, 2) + "\n")
     await fs.rename(temp, filepath)
   }
