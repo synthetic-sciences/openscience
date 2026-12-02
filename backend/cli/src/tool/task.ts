@@ -598,10 +598,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
           ? pinned.worker
           : undefined
       const model =
-        contract?.model ??
-        (settings.workerModelOverride && settings.workerModel
-          ? settings.workerModel
-          : leadModel)
+        contract?.model ?? (settings.workerModelOverride && settings.workerModel ? settings.workerModel : leadModel)
       const variant = contract
         ? (contract.variant ??
           (await Session.messages({ sessionID: reserved.childSessionID }))

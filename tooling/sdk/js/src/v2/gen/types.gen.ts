@@ -2746,13 +2746,26 @@ export type Config = {
    * User-approved limits and model policy for bounded Task subagents; main-agent calls are excluded
    */
   subagents?: {
+    version?: 1
     enabled?: boolean
-    model?: string
     usd?: number
     tokens?: number
     deadlineMs?: number
     usdIncrease?: number
     tokenIncrease?: number
+    deep?: Array<{
+      providerID: string
+      modelID: string
+      route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom" | null
+      [key: string]: unknown
+    }>
+    fast?: Array<{
+      providerID: string
+      modelID: string
+      route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom" | null
+      [key: string]: unknown
+    }>
+    walletCap?: number
   }
   /**
    * How many levels of subagents a session may nest (default 1: only the lead dispatches workers)

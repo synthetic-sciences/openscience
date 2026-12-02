@@ -70,3 +70,24 @@ test("invalid worker.json is not overwritten", async () => {
   await expect(WorkerSettings.write({ usd: 1 })).rejects.toThrow()
   expect(await Bun.file(WorkerSettings.file()).text()).toBe("{ not json")
 })
+
+test("a legacy openscience.json subagents block converts its model into deep", async () => {
+  const { Config } = await import("../../src/config/config")
+  const previous = await Config.getGlobalRaw()
+  try {
+    await Config.replaceGlobal(
+      JSON.stringify({ subagents: { enabled: true, deadlineMs: 600000, model: "zai/glm-5-3" } }, null, 2),
+    )
+    await Config.updateGlobal({ theme: "system" })
+    const raw = JSON.parse(await Bun.file(WorkerSettings.file()).text())
+    expect(raw).toMatchObject({
+      version: 1,
+      enabled: true,
+      deep: [{ providerID: "zai", modelID: "glm-5-3", route: null }],
+    })
+    expect(raw.model).toBeUndefined()
+  } finally {
+    await Config.replaceGlobal(previous.content)
+    await clean()
+  }
+})

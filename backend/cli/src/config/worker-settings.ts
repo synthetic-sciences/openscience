@@ -63,6 +63,18 @@ export namespace WorkerSettings {
 
   const versionOf = (raw: Record<string, unknown>) => (typeof raw.version === "number" ? raw.version : VERSION)
 
+  /** Convert the pre-worker.json shape (single "p/m" model) into the current one. */
+  export function fromLegacy(old: Record<string, unknown>): Record<string, unknown> {
+    const next: Record<string, unknown> = { version: VERSION }
+    for (const key of MIGRATED) if (key in old) next[key] = old[key]
+    const model = old.model
+    if (typeof model === "string" && model.includes("/")) {
+      const index = model.indexOf("/")
+      next.deep = [{ providerID: model.slice(0, index), modelID: model.slice(index + 1), route: null }]
+    }
+    return next
+  }
+
   export async function migrate(): Promise<void> {
     if (await Bun.file(file()).exists()) return
     const text = await Bun.file(legacyFile())
@@ -71,14 +83,7 @@ export namespace WorkerSettings {
     if (text === undefined) return
     const old = parseJsonc(text, [], { allowTrailingComma: true })
     if (old === null || typeof old !== "object" || Array.isArray(old)) return
-    const next: Record<string, unknown> = { version: VERSION }
-    for (const key of MIGRATED) if (key in old) next[key] = (old as Record<string, unknown>)[key]
-    const model = (old as Record<string, unknown>).model
-    if (typeof model === "string" && model.includes("/")) {
-      const index = model.indexOf("/")
-      next.deep = [{ providerID: model.slice(0, index), modelID: model.slice(index + 1), route: null }]
-    }
-    await save(next)
+    await save(fromLegacy(old as Record<string, unknown>))
     await fs.rm(legacyFile(), { force: true })
   }
 

@@ -1562,8 +1562,10 @@ export namespace Config {
       mergeDeep(await loadFile(path.join(Global.Path.config, "openscience.jsonc"))),
       mergeDeep(await loadFile(path.join(Global.Path.config, "openscience.json"))),
     )
-    const subagents = (await WorkerSettings.read()).settings
-    if (subagents) result.subagents = subagents
+    const worker = await WorkerSettings.read()
+    if (worker.error)
+      log.warn("worker.json is unreadable; using defaults", { path: WorkerSettings.file(), error: worker.error })
+    if (worker.settings) result.subagents = worker.settings
 
     const legacy = path.join(Global.Path.config, "config")
     if (existsSync(legacy)) {
@@ -2243,7 +2245,9 @@ export namespace Config {
       // Carry a bounded-run block written into the shared file by an earlier
       // build over to its own file, then drop it so older clients can start.
       else if (legacy !== undefined && (await WorkerSettings.read()).settings === undefined)
-        await WorkerSettings.write(legacy)
+        await WorkerSettings.write(
+          WorkerSettings.fromLegacy(legacy as Record<string, unknown>) as SubagentBudget.Settings,
+        )
       const before =
         legacy === undefined
           ? original

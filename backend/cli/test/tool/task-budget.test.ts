@@ -124,7 +124,7 @@ async function fixture(
             mode: "subagent",
             prompt: "Return a concise report.",
             permission: premium ? { "*": "deny", read: "allow" } : { "*": "deny" },
-            deep: [{ providerID: STRESS_PROVIDER_ID, modelID: "fixture-model-compact", route: null }],
+            model: `${STRESS_PROVIDER_ID}/fixture-model-compact`,
           },
         },
       },
