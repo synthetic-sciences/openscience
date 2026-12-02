@@ -943,16 +943,6 @@
     color: var(--text-base);
   }
 
-  [data-slot="delegation-report-details"] {
-    margin-top: 4px;
-    summary {
-      width: fit-content;
-      color: var(--text-weak);
-      border-radius: var(--radius-xs);
-      cursor: pointer;
-    }
-  }
-
   [data-slot="delegation-report-text"] {
     max-height: 24rem;
     overflow: auto;
@@ -2285,19 +2275,6 @@
     content: "↷ ";
     color: var(--text-weaker);
   }
-
-  [data-slot="delegation-report-details"] {
-    margin-top: 6px;
-  }
-
-  [data-slot="delegation-report-details"] > summary {
-    color: var(--text-weak);
-    font-weight: var(--font-weight-medium);
-  }
-
-  [data-slot="delegation-report-details"][open] > summary {
-    margin-bottom: 6px;
-  }
 }
 
 /* Assignment stats in the Report: labels in a narrow column, values beside them. */
@@ -2328,8 +2305,53 @@
   display: none;
 }
 
-[data-component="delegation-card"] [data-slot="delegation-report-label"] {
-  margin: 0 0 2px;
-  color: var(--text-weaker);
+/* Report (the worker's own account) and Stats (what the runtime recorded) open separately. */
+[data-component="delegation-card"] [data-slot="delegation-tabs"] {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-weak);
+  font: inherit;
   font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
+  line-height: 20px;
+  cursor: pointer;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"]::before {
+  content: "▸";
+  font-size: 9px;
+  transition: transform 120ms ease;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"][aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"]:hover,
+[data-component="delegation-card"] [data-slot="delegation-tab"][aria-expanded="true"] {
+  background: var(--surface-raised-base);
+  color: var(--text-base);
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"]:focus-visible {
+  outline: 1px solid var(--color-focus);
+}
+
+[data-component="delegation-card"] [data-slot="delegation-panel"] {
+  margin-top: 6px;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-panel"][hidden] {
+  display: none;
 }

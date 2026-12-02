@@ -1437,6 +1437,7 @@ ToolRegistry.register({
       }
     }
     const worker = createMemo(() => workerView(props.metadata.worker))
+    const [panel, setPanel] = createSignal<"stats" | "report" | undefined>()
     const report = () => (typeof props.metadata.handoff === "string" ? props.metadata.handoff.trim() : "")
     const findings = () =>
       report()
@@ -1737,54 +1738,76 @@ ToolRegistry.register({
                 )}
               </Show>
               <Show when={findings()}>{(value) => <p data-slot="delegation-findings">{value()}</p>}</Show>
-              <details data-slot="delegation-report-details">
-                <summary>Report</summary>
-                <dl data-slot="delegation-stats">
-                  <Show when={budget()}>
-                    {(value) => (
-                      <>
-                        <dt>Spent</dt>
-                        <dd
-                          title={
-                            (value().unit === "usd"
-                              ? "Allowance use, not a settled Wallet charge."
-                              : "Model tokens, not account quota or cash charges.") +
-                            " Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation."
-                          }
-                        >
-                          {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)}{" "}
-                          remaining
-                        </dd>
-                        <Show when={value().pending > 0}>
-                          <dt>Pending</dt>
-                          <dd>{amount(value().pending)}</dd>
-                        </Show>
-                        <dt>Deadline</dt>
-                        <dd>{deadlineLabel(value().deadline, i18n.locale())}</dd>
-                      </>
-                    )}
+              <Show when={budget() || worker()?.reason || report()}>
+                <div data-slot="delegation-tabs">
+                  <Show when={report()}>
+                    <button
+                      type="button"
+                      data-slot="delegation-tab"
+                      data-tab="report"
+                      aria-expanded={panel() === "report"}
+                      title="The worker's own account; Stats is what the runtime recorded."
+                      onClick={() => setPanel(panel() === "report" ? undefined : "report")}
+                    >
+                      Report
+                    </button>
                   </Show>
-                  <Show when={worker()?.reason}>
-                    {(why) => (
-                      <>
-                        <dt>Why</dt>
-                        <dd>{why()}</dd>
-                      </>
-                    )}
+                  <Show when={budget() || worker()?.reason}>
+                    <button
+                      type="button"
+                      data-slot="delegation-tab"
+                      data-tab="stats"
+                      aria-expanded={panel() === "stats"}
+                      onClick={() => setPanel(panel() === "stats" ? undefined : "stats")}
+                    >
+                      Stats
+                    </button>
                   </Show>
-                </dl>
+                </div>
+                <div data-slot="delegation-panel" data-panel="stats" hidden={panel() !== "stats"}>
+                  <dl data-slot="delegation-stats">
+                    <Show when={budget()}>
+                      {(value) => (
+                        <>
+                          <dt>Spent</dt>
+                          <dd
+                            title={
+                              (value().unit === "usd"
+                                ? "Allowance use, not a settled Wallet charge."
+                                : "Model tokens, not account quota or cash charges.") +
+                              " Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation."
+                            }
+                          >
+                            {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)}{" "}
+                            remaining
+                          </dd>
+                          <Show when={value().pending > 0}>
+                            <dt>Pending</dt>
+                            <dd>{amount(value().pending)}</dd>
+                          </Show>
+                          <dt>Deadline</dt>
+                          <dd>{deadlineLabel(value().deadline, i18n.locale())}</dd>
+                        </>
+                      )}
+                    </Show>
+                    <Show when={worker()?.reason}>
+                      {(why) => (
+                        <>
+                          <dt>Why</dt>
+                          <dd>{why()}</dd>
+                        </>
+                      )}
+                    </Show>
+                  </dl>
+                </div>
                 <Show when={report()}>
-                  <p
-                    data-slot="delegation-report-label"
-                    title="The worker's own account; the outcome above is the runtime's."
-                  >
-                    Worker report
-                  </p>
-                  <div data-slot="delegation-report-text">
-                    <Markdown text={report().replace(/^\s*\**Outcome:[^\n]*\n+/i, "")} />
+                  <div data-slot="delegation-panel" data-panel="report" hidden={panel() !== "report"}>
+                    <div data-slot="delegation-report-text">
+                      <Markdown text={report().replace(/^\s*\**Outcome:[^\n]*\n+/i, "")} />
+                    </div>
                   </div>
                 </Show>
-              </details>
+              </Show>
             </div>
           </Show>
 

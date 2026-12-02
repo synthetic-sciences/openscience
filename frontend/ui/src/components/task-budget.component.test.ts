@@ -97,11 +97,16 @@ test("the Task card shows the effective model, allowance use and brief findings 
   expect(app.host.textContent).toContain("$0.15 remaining")
   const findings = app.host.querySelector('[data-slot="delegation-findings"]')!
   expect(findings.textContent).toContain("Found two controls")
-  expect(findings.closest("details")).toBeNull()
-  const details = app.host.querySelector<HTMLDetailsElement>("details")!
-  expect(details.open).toBe(false)
-  expect(details.textContent).toContain("Pending$0.10")
-  expect(details.querySelector("dd[title]")?.getAttribute("title")).toContain("not a settled Wallet charge")
+  expect(findings.closest('[data-slot="delegation-panel"]')).toBeNull()
+  const stats = app.host.querySelector<HTMLElement>('[data-panel="stats"]')!
+  expect(stats.hidden).toBe(true)
+  expect(stats.textContent).toContain("Pending$0.10")
+  expect(stats.querySelector("dd[title]")?.getAttribute("title")).toContain("not a settled Wallet charge")
+  app.host.querySelector<HTMLButtonElement>('[data-tab="stats"]')!.click()
+  expect(stats.hidden).toBe(false)
+  app.host.querySelector<HTMLButtonElement>('[data-tab="report"]')!.click()
+  expect(stats.hidden).toBe(true)
+  expect(app.host.querySelector<HTMLElement>('[data-panel="report"]')!.hidden).toBe(false)
   app.host.querySelector<HTMLButtonElement>('[data-slot="delegation-summary"]')!.click()
   expect(app.opened).toEqual(["child"])
 })
@@ -116,7 +121,10 @@ test("runtime limit metadata cannot be presented as a completed assignment despi
   expect(app.host.querySelector('[data-component="delegation-card"]')?.getAttribute("data-outcome")).toBe("partial")
   expect(app.host.textContent).toContain("Reached its limit")
   expect(app.host.querySelector('[data-slot="delegation-findings"]')?.textContent).not.toContain("Outcome: Complete")
-  expect(app.host.textContent).toContain("Worker report")
+  // The worker's own claim sits in Report, apart from the runtime's Stats.
+  expect(app.host.querySelector('[data-tab="report"]')).not.toBeNull()
+  expect(app.host.querySelector('[data-panel="report"]')).not.toBeNull()
+  expect(app.host.querySelector('[data-panel="stats"]')?.textContent).not.toContain("Complete")
 })
 
 test("budget wrap-up has a distinct reason from reaching the hard limit", () => {
@@ -136,7 +144,7 @@ test("subscription use is shown only as tokens with no invented cash charge", ()
 test("legacy task metadata never fabricates allowance amounts", () => {
   const app = mount({ sessionId: "child", outcome: "completed" })
   expect(app.host.querySelector('[data-slot="delegation-budget"]')).toBeNull()
-  expect(app.host.querySelector("details")).toBeNull()
+  expect(app.host.querySelector('[data-slot="delegation-tabs"]')).toBeNull()
 })
 
 test("malformed budget metadata stays unknown instead of becoming zero usage", () => {
