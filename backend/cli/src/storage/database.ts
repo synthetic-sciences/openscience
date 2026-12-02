@@ -61,6 +61,8 @@ export namespace ResearchDatabase {
     task_attempt: { scope: "project_id", depth: 3 },
     subagent_budget: { scope: "project_id", depth: 3 },
     subagent_binding: { scope: "project_id", depth: 3 },
+    route_usage: { scope: "account_id", depth: 3 },
+    route_cooldown: { scope: "account_id", depth: 3 },
   } as const
   type Kind = keyof typeof tables
 
