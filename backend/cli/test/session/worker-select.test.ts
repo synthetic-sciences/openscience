@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { Auth } from "../../src/auth"
 import { WorkerSettings } from "../../src/config/worker-settings"
 import { Instance } from "../../src/project/instance"
 import { RouteState } from "../../src/session/route-state"
@@ -8,7 +9,11 @@ import { tmpdir } from "../fixture/fixture"
 type Entry = WorkerSelect.Entry
 const job = { contextTokens: 1_000, hasImages: false }
 const ok: WorkerSelect.Admit = async () => ({ ok: true })
-const e = (providerID: string, modelID: string, route: Entry["route"] = "byok"): Entry => ({ providerID, modelID, route })
+const e = (providerID: string, modelID: string, route: Entry["route"] = "byok"): Entry => ({
+  providerID,
+  modelID,
+  route,
+})
 
 const config = {
   enabled_providers: ["wk"],
@@ -113,6 +118,7 @@ test("admission failure moves to the next entry", async () => {
 test("capability and size checks", async () => {
   await inProject(async () => {
     expect(await WorkerSelect.reject(e("wk", "notools"), job)).toBe("cannot call tools")
+    expect(await WorkerSelect.reject(e("wk", "notools"), job, "availability")).toBeUndefined()
     expect(await WorkerSelect.reject(e("wk", "textonly"), { contextTokens: 10, hasImages: true })).toBe(
       "cannot read images",
     )
@@ -160,4 +166,44 @@ test("label uses the catalog name and route label", async () => {
     expect(await WorkerSelect.label(e("wk", "opus-5-5"))).toBe("Opus 5.5 · Your key")
     expect(await WorkerSelect.label(e("wk", "opus-5-5", "chatgpt"))).toBe("Opus 5.5 · Subscription")
   })
+})
+
+test("no candidates gives a readable message", async () => {
+  await inProject(async () => {
+    const error = await WorkerSelect.select({ role: "fast", job, settings: { deep: [], fast: [] }, admit: ok }).catch(
+      (x) => x,
+    )
+    expect(error).toBeInstanceOf(WorkerSelect.NoModel)
+    expect(error.message).toStartWith(
+      "No fast model available: no models in your list are left to try. Do the work yourself,",
+    )
+  })
+})
+
+test("exclude matches an entry whose route is null", async () => {
+  await inProject(async () => {
+    const result = await WorkerSelect.select({
+      role: "deep",
+      job,
+      settings: { deep: [e("wk", "opus-5-5", null), e("wk", "kimi")], fast: [] },
+      exclude: [e("wk", "opus-5-5", "byok")],
+      admit: ok,
+    })
+    expect(result.entry.modelID).toBe("kimi")
+  })
+})
+
+test("subscription routes cool by account, others by model", async () => {
+  const previous = await Auth.get("openai-codex")
+  await Auth.set("openai-codex", { type: "oauth", access: "a", refresh: "r", expires: 0, accountId: "acct-1" })
+  try {
+    const entry = e("openai-codex", "sol", "chatgpt")
+    expect(await WorkerSelect.coolingKey(entry, "chatgpt")).toBe(RouteState.accountKey("openai-codex", "acct-1"))
+    expect(await WorkerSelect.coolingKey(entry, "subscription")).toBe(RouteState.accountKey("openai-codex", "acct-1"))
+    expect(await WorkerSelect.coolingKey(entry, "managed")).toBe(RouteState.WALLET)
+    expect(await WorkerSelect.coolingKey(entry, "byok")).toBe(RouteState.modelKey("openai-codex", "sol"))
+  } finally {
+    if (previous) await Auth.set("openai-codex", previous)
+    else await Auth.remove("openai-codex")
+  }
 })

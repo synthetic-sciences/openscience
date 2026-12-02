@@ -3,10 +3,13 @@ import { OpenScience } from "@/openscience"
 import { ModelsDev } from "@/provider/models"
 import { Provider } from "@/provider/provider"
 import { WorkerSettings } from "@/config/worker-settings"
+import { Log } from "../util/log"
 import { RouteState } from "./route-state"
 import { accessRoute, resolveCredentialSource } from "./access-route"
 
 /** Pick the worker model for a task from the person's ordered Deep/Fast lists. */
+const log = Log.create({ service: "worker-select" })
+
 export namespace WorkerSelect {
   export type Role = "deep" | "fast"
   export type Route = WorkerSettings.Route
@@ -33,7 +36,7 @@ export namespace WorkerSelect {
       detail: string,
     ) {
       super(
-        `No ${role} model available: ${detail}. Do the work yourself, or start it as role ${role === "deep" ? "fast" : "deep"} if ${role === "deep" ? "a lighter model will do" : "it needs a stronger model"}.`,
+        `No ${role} model available: ${detail || "no models in your list are left to try"}. Do the work yourself, or start it as role ${role === "deep" ? "fast" : "deep"} if ${role === "deep" ? "a lighter model will do" : "it needs a stronger model"}.`,
       )
       this.name = "WorkerSelectNoModel"
     }
@@ -69,7 +72,7 @@ export namespace WorkerSelect {
     return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
   }
 
-  async function coolingKey(entry: Entry, route: Route) {
+  export async function coolingKey(entry: Entry, route: Route) {
     if (route === "managed") return RouteState.WALLET
     if (route === "chatgpt" || route === "subscription") {
       const auth = await Auth.get(entry.providerID).catch(() => undefined)
@@ -98,8 +101,8 @@ export namespace WorkerSelect {
     }
     const cooling = await RouteState.cooling(await coolingKey(entry, route))
     if (cooling) return { reason: `limit until ${clock(cooling.until)}`, route }
-    if (!model.capabilities.toolcall) return { reason: "cannot call tools", route }
     if (scope === "all") {
+      if (!model.capabilities.toolcall) return { reason: "cannot call tools", route }
       if (job.hasImages && !model.capabilities.input.image) return { reason: "cannot read images", route }
       if (model.limit.context > 0 && job.contextTokens > CONTEXT_SHARE * model.limit.context)
         return { reason: "history too large for context", route }
@@ -112,7 +115,9 @@ export namespace WorkerSelect {
   }
 
   const same = (a: Entry, b: Entry) =>
-    a.providerID === b.providerID && a.modelID === b.modelID && (a.route === b.route || a.route === null || b.route === null)
+    a.providerID === b.providerID &&
+    a.modelID === b.modelID &&
+    (a.route === b.route || a.route === null || b.route === null)
 
   export async function select(input: {
     role: Role
@@ -161,6 +166,8 @@ export namespace WorkerSelect {
           ? { ...item, route }
           : item,
       )
-    await WorkerSettings.write({ ...settings, deep: fill(settings.deep ?? []), fast: fill(settings.fast ?? []) }).catch(() => undefined)
+    await WorkerSettings.write({ ...settings, deep: fill(settings.deep ?? []), fast: fill(settings.fast ?? []) }).catch(
+      (error) => log.warn("worker route not saved", { error: String(error) }),
+    )
   }
 }
