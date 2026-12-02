@@ -153,6 +153,7 @@ import type {
   GlobalHealthResponses,
   GlobalProjectCreateErrors,
   GlobalProjectCreateResponses,
+  GlobalWorkerStatusResponses,
   InstanceDisposeResponses,
   KernelsCommandsResponses,
   KernelsCommandStopErrors,
@@ -675,6 +676,20 @@ export class Config extends HeyApiClient {
   }
 }
 
+export class Worker extends HeyApiClient {
+  /**
+   * Get worker status
+   *
+   * Which model each worker role would use now, its price or subscription usage, the default grant, the pools, the Wallet cap and what is cooling.
+   */
+  public status<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<GlobalWorkerStatusResponses, unknown, ThrowOnError>({
+      url: "/global/worker/status",
+      ...options,
+    })
+  }
+}
+
 export class Global extends HeyApiClient {
   /**
    * Get health
@@ -780,6 +795,11 @@ export class Global extends HeyApiClient {
   private _config?: Config
   get config(): Config {
     return (this._config ??= new Config({ client: this.client }))
+  }
+
+  private _worker?: Worker
+  get worker(): Worker {
+    return (this._worker ??= new Worker({ client: this.client }))
   }
 }
 

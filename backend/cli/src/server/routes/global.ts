@@ -15,8 +15,37 @@ import { Project } from "@/project/project"
 import { ManagedProject } from "@/project/managed"
 import { SessionFilesystem } from "@/session/filesystem"
 import { ServerIdentity } from "../identity"
+import { WorkerStatus } from "@/session/worker-status"
 
 const log = Log.create({ service: "server" })
+
+const WorkerStatusInfo = z
+  .object({
+    roles: z.array(
+      z.object({
+        role: z.enum(["deep", "fast"]),
+        entries: z.array(
+          z.object({
+            label: z.string(),
+            route: z.enum(["chatgpt", "subscription", "byok", "managed", "local", "custom"]),
+            price: z.object({ input: z.number(), output: z.number() }).optional(),
+            usage: z.object({ usedPercent: z.number(), windowMinutes: z.number(), resetAt: z.number() }).optional(),
+            cooling: z.object({ until: z.number(), reason: z.string() }).optional(),
+            next: z.boolean(),
+          }),
+        ),
+      }),
+    ),
+    grants: z
+      .object({ defaultUsd: z.string().optional(), floorUsd: z.string().optional(), model: z.string() })
+      .optional(),
+    pools: z
+      .object({ usdLeft: z.string(), usdLimit: z.string(), tokensLeft: z.number(), tokensLimit: z.number() })
+      .optional(),
+    walletCapLeft: z.string().optional(),
+    walletBalance: z.string().optional(),
+  })
+  .meta({ ref: "WorkerStatus" })
 
 export const GlobalDisposedEvent = BusEvent.define("global.disposed", z.object({}))
 
@@ -289,6 +318,28 @@ export const GlobalRoutes = lazy(() =>
       }),
       async (c) => {
         return c.json(Config.redact(await Config.getGlobal()))
+      },
+    )
+    .get(
+      "/worker/status",
+      describeRoute({
+        summary: "Get worker status",
+        description:
+          "Which model each worker role would use now, its price or subscription usage, the default grant, the pools, the Wallet cap and what is cooling.",
+        operationId: "global.worker.status",
+        responses: {
+          200: {
+            description: "Worker status",
+            content: {
+              "application/json": {
+                schema: resolver(WorkerStatusInfo),
+              },
+            },
+          },
+        },
+      }),
+      async (c) => {
+        return c.json(await WorkerStatus.read({}))
       },
     )
     .patch(

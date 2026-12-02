@@ -1,0 +1,118 @@
+import { afterEach, expect, test } from "bun:test"
+import fs from "fs/promises"
+import { WorkerSettings } from "../../src/config/worker-settings"
+import { Instance } from "../../src/project/instance"
+import { WorkerStatus } from "../../src/session/worker-status"
+import { ToolRegistry } from "../../src/tool/registry"
+import { WorkerStatusTool } from "../../src/tool/worker-status"
+import { tmpdir } from "../fixture/fixture"
+
+afterEach(async () => {
+  await fs.rm(WorkerSettings.file(), { force: true })
+})
+
+const info: WorkerStatus.Info = {
+  roles: [
+    {
+      role: "deep",
+      entries: [
+        {
+          label: "GPT-6.2 Sol · Subscription",
+          route: "chatgpt",
+          usage: { usedPercent: 37, windowMinutes: 10080, resetAt: new Date(2030, 11, 9, 14, 30).getTime() },
+          next: true,
+        },
+        { label: "Opus 5.5 · Your key", route: "byok", price: { input: 5, output: 25 }, next: false },
+      ],
+    },
+    {
+      role: "fast",
+      entries: [
+        { label: "GLM 5.3 · Your key", route: "byok", price: { input: 0.6, output: 2.2 }, next: true },
+        {
+          label: "Kimi K3 · Wallet",
+          route: "managed",
+          price: { input: 0.6, output: 2.5 },
+          cooling: { until: new Date(2030, 11, 9, 14, 30).getTime(), reason: "Wallet empty" },
+          next: false,
+        },
+      ],
+    },
+  ],
+  grants: { defaultUsd: "$2.50", floorUsd: "$0.68", model: "Opus 5.5 · Your key" },
+  pools: { usdLeft: "$10.00", usdLimit: "$10", tokensLeft: 1_200_000, tokensLimit: 2_000_000 },
+  walletCapLeft: "$5.00",
+  walletBalance: "$42.10",
+}
+
+test("render shows next and then per role, grants, pools, cooling", () => {
+  const text = WorkerStatus.render(info)
+  expect(text).toBe(
+    [
+      "deep: next = GPT-6.2 Sol · Subscription — ChatGPT 37% of weekly limit, resets Dec 9 14:30",
+      "      then = Opus 5.5 · Your key — $5 / $25 per 1M tokens in/out",
+      "fast: next = GLM 5.3 · Your key — $0.6 / $2.2 per 1M tokens in/out",
+      "      then = Kimi K3 · Wallet — $0.6 / $2.5 per 1M tokens in/out (costs you)",
+      "grants: default $2.50 on Opus 5.5 · Your key; floor $0.68 for a 5K brief",
+      "pools: dollars $10.00 left of $10 · tokens 1.2M left of 2M · Wallet cap $5.00 left · Wallet balance $42.10",
+      "cooling down: Kimi K3 · Wallet until Dec 9 14:30 (Wallet empty)",
+    ].join("\n"),
+  )
+})
+
+test("render omits pools when bounded runs are off but keeps the Wallet lines", () => {
+  const text = WorkerStatus.render({ ...info, pools: undefined })
+  expect(text).toContain("wallet: Wallet cap $5.00 left · Wallet balance $42.10")
+  expect(text).not.toContain("pools:")
+})
+
+test("render says none are cooling and none available", () => {
+  const text = WorkerStatus.render({
+    roles: [{ role: "deep", entries: [{ label: "A · Your key", route: "byok", next: false }] }],
+  })
+  expect(text).toContain("deep: next = none available now")
+  expect(text).toEndWith("cooling down: none")
+})
+
+test("the tool is offered only when a list is non-empty, with a fixed description", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const model = { providerID: "test", modelID: "test" }
+      const ids = async () => (await ToolRegistry.tools(model)).map((tool) => tool.id)
+      expect(await ids()).not.toContain("worker_status")
+      await WorkerSettings.write({
+        version: 1,
+        deep: [{ providerID: "wk", modelID: "m", route: "byok" }],
+        fast: [],
+      } as never)
+      const tools = await ToolRegistry.tools(model)
+      const tool = tools.find((item) => item.id === "worker_status")
+      expect(tool?.description).toBe(
+        "Show which model each worker role would use now, its price or subscription usage, the default grant, the pools and the Wallet cap. Figures can change before a worker starts; the app still decides.",
+      )
+      expect(WorkerStatusTool.id).toBe("worker_status")
+    },
+  })
+})
+
+test("read lists the entries of each role with next marking the first available", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await WorkerSettings.write({
+        version: 1,
+        deep: [{ providerID: "ghost", modelID: "m", route: "byok" }],
+        fast: [],
+      } as never)
+      const result = await WorkerStatus.read({})
+      expect(result.roles.map((role) => role.role)).toEqual(["deep", "fast"])
+      // The fast list is empty, so it borrows the deep list; the entry's provider is not connected.
+      expect(result.roles[0].entries).toHaveLength(1)
+      expect(result.roles[0].entries[0].next).toBe(false)
+      expect(result.roles[1].entries).toHaveLength(1)
+    },
+  })
+})
