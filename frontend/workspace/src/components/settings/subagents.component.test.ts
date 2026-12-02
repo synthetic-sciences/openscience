@@ -34,7 +34,8 @@ const fixtureProvider = (models: Record<string, unknown> = {}) => ({
   models: { model: { id: "model", name: "Test model", status: "active", limit: { context: 200000 } }, ...models },
 })
 
-async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<void>) {
+/** `firstStatus` holds the first /worker/status reply, built from the providers at the time, until it resolves. */
+async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<void>, firstStatus?: Promise<void>) {
   const refreshed = new Set<() => void>()
   const state = {
     settings,
@@ -81,7 +82,10 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
             route: provider.source === "managed" ? "managed" : "byok",
           })),
         )
-      return json({ routes, ...(state.status as object) })
+      const body = { routes, ...(state.status as object) }
+      if (firstStatus && state.requests.filter((item) => item.path.startsWith("/worker/status")).length === 1)
+        await firstStatus
+      return json(body)
     }
     if (path !== "/global/config") return json({}, 404)
     if (request.method === "PATCH") {
@@ -361,6 +365,37 @@ test("the Wallet cap field shows only while a list holds a Wallet entry", async 
   expect((app.state.writes[0] as { subagents: { walletCap: number } }).subagents.walletCap).toBe(12)
   app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label^="Remove"]')!.click()
   await ready(() => cap() === null)
+})
+
+test("a late reply from before a providers refresh does not undo it", async () => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const app = await mount({}, undefined, held)
+  // The first reply is built now, before the refresh, and held back.
+  await ready(() => app.state.requests.some((request) => request.path.startsWith("/worker/status")))
+  app.state.providers = {
+    connected: ["fixture", "openrouter"],
+    all: [
+      fixtureProvider(),
+      {
+        id: "openrouter",
+        name: "OpenRouter",
+        source: "managed",
+        env: [],
+        options: {},
+        models: {
+          "moonshotai/kimi": { id: "moonshotai/kimi", name: "Kimi", status: "active", limit: { context: 1050000 } },
+        },
+      },
+    ],
+  }
+  app.state.refresh()
+  const kimi = () => app.lists("deep").querySelector('button[data-worker-option][aria-label^="Kimi"]')
+  app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
+  await ready(() => kimi() !== null)
+  release()
+  await Bun.sleep(50)
+  expect(kimi()).not.toBeNull()
 })
 
 test("an invalid Wallet cap prevents persistence", async () => {

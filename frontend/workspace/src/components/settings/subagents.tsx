@@ -176,23 +176,34 @@ export function Subagents(props: { services?: Services } = {}) {
       .finally(() => setState("loading", false))
   }
 
-  const loadOptions = () =>
-    sdk.client.provider
+  /** A refresh can overtake an earlier request; only the latest reply of each kind is applied. */
+  const latest = { options: 0, usage: 0 }
+
+  const loadOptions = () => {
+    const request = ++latest.options
+    return sdk.client.provider
       .list()
       .then((response) => {
+        if (request !== latest.options) return
         if (!response.data) throw new Error("Missing models")
         setState({
           catalog: { all: response.data.all as unknown as CatalogProvider[], connected: response.data.connected },
           modelError: undefined,
         })
       })
-      .catch(() => setState("modelError", "Available models could not be loaded. Your saved lists are retained."))
+      .catch(() => {
+        if (request === latest.options)
+          setState("modelError", "Available models could not be loaded. Your saved lists are retained.")
+      })
+  }
 
   /** Subscription usage is a nicety: the lists work without it. */
-  const loadUsage = () =>
-    sdk.client.worker
+  const loadUsage = () => {
+    const request = ++latest.usage
+    return sdk.client.worker
       .status()
       .then((response) => {
+        if (request !== latest.usage) return
         setState("newer", response.data?.newer ?? false)
         if (response.data?.routes) setState("routes", response.data.routes)
         const usage: Record<string, string> = {}
@@ -208,7 +219,10 @@ export function Subagents(props: { services?: Services } = {}) {
         }
         setState("usage", usage)
       })
-      .catch(() => setState("usage", {}))
+      .catch(() => {
+        if (request === latest.usage) setState("usage", {})
+      })
+  }
 
   onMount(() => {
     load()
