@@ -67,6 +67,8 @@ export const WorkerLists: Component<{
   usage: Record<string, string>
   /** False until the connected-model catalog has loaded, so a saved entry is not flagged before it can be matched. */
   optionsReady?: boolean
+  /** The other list has entries: an empty list borrows it rather than falling back to the lead's model. */
+  borrows?: boolean
   disabled?: boolean
   onChange: (entries: WorkerEntry[]) => void
 }> = (props) => {
@@ -116,7 +118,11 @@ export const WorkerLists: Component<{
       <Show
         when={props.entries.length > 0}
         fallback={
-          <p class="text-12-regular text-text-weak px-1">No models yet. Workers use the calling agent's model.</p>
+          <p class="text-12-regular text-text-weak px-1">
+            {props.borrows
+              ? `No models yet. Uses the ${props.role === "deep" ? "Fast" : "Deep"} list.`
+              : "No models yet. Workers use the calling agent's model."}
+          </p>
         }
       >
         <ol class="flex flex-col gap-1 list-none m-0 p-0">

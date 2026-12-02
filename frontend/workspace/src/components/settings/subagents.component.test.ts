@@ -146,9 +146,12 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
   await ready(() => button("Save subagent defaults")?.disabled === false)
   await ready(() => host.querySelector("[data-worker-list]") !== null)
   const lists = (role: "deep" | "fast") => host.querySelector<HTMLElement>(`[data-worker-list="${role}"]`)!
-  const tick = (role: "deep" | "fast", label: string) => {
+  /** Options need both the catalog and the server's routes, which arrive on their own requests. */
+  const tick = async (role: "deep" | "fast", label: string) => {
     lists(role).querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
-    lists(role).querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label^="${label}"]`)!.click()
+    const box = () => lists(role).querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label^="${label}"]`)
+    await ready(() => box() !== null)
+    box()!.click()
   }
   return { state, host, field, toggle, fill, save, button, lists, tick }
 }
@@ -183,7 +186,7 @@ test("fresh defaults leave bounded runs off with recommended values and no singl
 test("saving converts minutes and writes only user-global subagent defaults", async () => {
   const app = await mount()
   app.toggle().click()
-  app.tick("deep", "Test model")
+  await app.tick("deep", "Test model")
   app.fill("Paid allowance (USD)", "2.5")
   app.fill("Subscription allowance (tokens)", "12000")
   app.fill("Assignment deadline (minutes)", "15")
@@ -313,8 +316,8 @@ test("a saved legacy model field is not written back", async () => {
 
 test("each list keeps its own order and saves as { deep, fast, walletCap }", async () => {
   const app = await mount()
-  app.tick("deep", "Test model")
-  app.tick("fast", "Test model")
+  await app.tick("deep", "Test model")
+  await app.tick("fast", "Test model")
   app.save()
   await ready(() => app.state.writes.length === 1)
   const written = app.state.writes[0] as { subagents: Record<string, unknown> }
@@ -441,6 +444,17 @@ test("a model the server gives no route for is not offered", async () => {
   app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label="Add models"]')!.click()
   await Bun.sleep(30)
   expect(app.lists("deep").querySelector('input[type="checkbox"][aria-label^="Test model"]')).toBeNull()
+})
+
+test("an empty list says it borrows the other list, and the lead's model only when both are empty", async () => {
+  const app = await mount({ deep: [byok] })
+  await ready(() => app.lists("fast").textContent?.includes("Uses the Deep list") === true)
+  expect(app.lists("fast").textContent).not.toContain("calling agent's model")
+  app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label^="Remove"]')!.click()
+  await ready(() => app.lists("fast").textContent?.includes("calling agent's model") === true)
+  expect(app.lists("deep").textContent).toContain("Workers use the calling agent's model")
+  await app.tick("fast", "Test model")
+  await ready(() => app.lists("deep").textContent?.includes("Uses the Fast list") === true)
 })
 
 test("a subscription entry shows the usage line from the worker status route", async () => {

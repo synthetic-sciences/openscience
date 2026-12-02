@@ -368,6 +368,7 @@ export function Subagents(props: { services?: Services } = {}) {
           entries={state.deep}
           options={options()}
           optionsReady={optionsReady()}
+          borrows={state.fast.length > 0}
           usage={state.usage}
           disabled={!state.loaded || state.saving}
           onChange={(entries) => setList("deep", entries)}
@@ -377,6 +378,7 @@ export function Subagents(props: { services?: Services } = {}) {
           entries={state.fast}
           options={options()}
           optionsReady={optionsReady()}
+          borrows={state.deep.length > 0}
           usage={state.usage}
           disabled={!state.loaded || state.saving}
           onChange={(entries) => setList("fast", entries)}
