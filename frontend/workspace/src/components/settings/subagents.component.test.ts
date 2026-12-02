@@ -363,6 +363,8 @@ test("the Wallet cap field shows only while a list holds a Wallet entry", async 
   app.save()
   await ready(() => app.state.writes.length === 1)
   expect((app.state.writes[0] as { subagents: { walletCap: number } }).subagents.walletCap).toBe(12)
+  // The lists are disabled until the save's reply lands; the server seeing the write is not enough.
+  await ready(() => app.host.textContent?.includes("Saved for new conversations") === true)
   app.lists("deep").querySelector<HTMLButtonElement>('button[aria-label^="Remove"]')!.click()
   await ready(() => cap() === null)
 })
