@@ -485,8 +485,9 @@ test("a failing worker status route leaves the lists usable", async () => {
   const app = await mount({ deep: [byok] })
   app.state.statusFails = true
   app.state.refresh()
-  await Bun.sleep(50)
-  expect(app.lists("deep").textContent).toContain("Test model")
+  // The refresh reloads the catalog too; the row's name returns once it has, status error or not.
+  await ready(() => app.state.requests.some((request) => request.path.startsWith("/worker/status")))
+  await ready(() => app.lists("deep").textContent?.includes("Test model") === true)
   expect(app.host.querySelector('[role="alert"]')).toBeNull()
 })
 
