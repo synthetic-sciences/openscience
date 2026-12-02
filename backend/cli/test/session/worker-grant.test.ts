@@ -365,3 +365,15 @@ test("dispatch allows a model change only onto the record's current stretch", as
     },
   })
 })
+
+test("a Wallet worker's continuation headroom stops at the Wallet cap, not the dollar pool", async () => {
+  const settings = { enabled: true, usd: 2, walletCap: 0.005 }
+  await within(async () => {
+    await worker("a", { route: "managed", walletCap: 0.005, settings })
+    await SubagentBudget.release("a")
+    const pool = await SubagentBudget.headroom("root", "usd", "root")
+    const wallet = await SubagentBudget.headroom("root", "usd", "root", true)
+    expect(pool).toBeGreaterThan(SubagentBudget.dollars(1))
+    expect(wallet).toBeLessThanOrEqual(SubagentBudget.dollars(0.005))
+  })
+})

@@ -1273,14 +1273,26 @@ export const TaskTool = Tool.define("task", async (ctx) => {
             unit === "usd" ? SubagentBudget.dollars(userLimits.usdIncrease) : userLimits.tokenIncrease
           // A Wallet cap refusal binds below the pool, so pool headroom does not cover the worker then.
           const walletRefused = TaskLimit.unit({ unit: "usd", error: execution.error }) === "wallet"
+          const onWallet = budget?.worker.route === SubagentBudget.WALLET
           const headroom =
-            target && !walletRefused ? await SubagentBudget.headroom(target.root, target.unit, ctx.sessionID) : 0
+            target && !walletRefused
+              ? await SubagentBudget.headroom(target.root, target.unit, ctx.sessionID, onWallet)
+              : 0
+          // The pool may still cover a Wallet worker while the Wallet cap does not: the cap is what to raise then.
+          const capBinds =
+            !!target &&
+            onWallet &&
+            target.unit === "usd" &&
+            headroom < increase("usd") &&
+            (await SubagentBudget.headroom(target.root, "usd", ctx.sessionID)) >= increase("usd")
           const raised = target
-            ? TaskLimit.unit({
-                unit: target.unit,
-                pool: budget?.pool ?? (await SubagentBudget.inspect(target.root)),
-                error: execution.error,
-              })
+            ? capBinds
+              ? ("wallet" as const)
+              : TaskLimit.unit({
+                  unit: target.unit,
+                  pool: budget?.pool ?? (await SubagentBudget.inspect(target.root)),
+                  error: execution.error,
+                })
             : undefined
           const next =
             limitReason && limitReason !== "route_limit"

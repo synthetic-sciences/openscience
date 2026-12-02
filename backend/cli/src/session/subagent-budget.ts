@@ -344,10 +344,14 @@ export namespace SubagentBudget {
       ancestorLimited: free === 0 || (!parent.active && prior.ancestorLimited),
     }
   }
-  /** What a stopped direct child of `parentSessionID` could still be granted from the pool without a user increase. */
-  export async function headroom(rootSessionID: string, unit: Unit, parentSessionID: string) {
+  /** What a stopped direct child of `parentSessionID` could still be granted from the pool without a user increase.
+   * A Wallet worker's continuation must also fit what is left of the conversation's Wallet cap. */
+  export async function headroom(rootSessionID: string, unit: Unit, parentSessionID: string, wallet = false) {
     const pool = await inspect(rootSessionID)
-    return pool ? capacity(pool, unit, parentSessionID).available : 0
+    if (!pool) return 0
+    const free = capacity(pool, unit, parentSessionID).available
+    if (!wallet || unit !== "usd" || pool.walletCap === undefined) return free
+    return Math.min(free, Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool)))
   }
   async function root(sessionID: string) {
     const projectID = await Promise.resolve()
