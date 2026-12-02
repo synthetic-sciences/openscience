@@ -571,6 +571,18 @@ function join(entry: Background, abort: AbortSignal) {
   })
 }
 
+/** worker.json read fresh, as the tool registry and the worker status read it, so all three agree on
+ * whether lists are configured. A legacy block not yet moved to worker.json still sets the limits. */
+async function workerSettings() {
+  const fresh = (await WorkerSettings.read().catch(() => undefined))?.settings
+  return SubagentBudget.settings(fresh ?? (await Config.getGlobal()).subagents)
+}
+
+async function listsConfigured() {
+  const settings = (await WorkerSettings.read().catch(() => undefined))?.settings
+  return (settings?.deep?.length ?? 0) + (settings?.fast?.length ?? 0) > 0
+}
+
 export const TaskTool = Tool.define("task", async (ctx) => {
   const agents = (await Agent.list()).filter((agent) => agent.mode !== "primary")
   // A caller's ruleset can forbid specific subagents.
@@ -579,8 +591,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
     ? agents.filter((a) => PermissionNext.evaluate("task", a.name, caller.permission).action !== "deny")
     : agents
 
-  const lists = SubagentBudget.settings((await Config.getGlobal()).subagents)
-  const listed = lists.deep.length + lists.fast.length > 0
+  const listed = await listsConfigured()
   const description = (listed ? DESCRIPTION.replace(KEEP_LINE, RESUME_LINE) + ROLE_LINES + "\n" : DESCRIPTION).replace(
     "{agents}",
     accessible
@@ -683,7 +694,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
       const effort = MessageV2.resolveResearchEffort(ctx.extra?.effort)
       const settings = MessageV2.resolveDelegationSettings(ctx.extra?.delegationSettings, { effort })
       const leadModel = { modelID: assistant.modelID, providerID: assistant.providerID }
-      const userLimits = SubagentBudget.settings((await Config.getGlobal()).subagents)
+      const userLimits = await workerSettings()
       const listed = userLimits.deep.length + userLimits.fast.length > 0
       const allocationFor = (unit: SubagentBudget.Unit) =>
         unit === "usd"

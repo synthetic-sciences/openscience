@@ -9,6 +9,7 @@ import { TaskTool } from "../../src/tool/task"
 import { SubagentBudget } from "../../src/session/subagent-budget"
 import { RouteState } from "../../src/session/route-state"
 import { WorkerRecord } from "../../src/session/worker-record"
+import { WorkerSettings } from "../../src/config/worker-settings"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import {
   stressProviderConfig,
@@ -577,4 +578,33 @@ test("a recorded worker's continuation keeps its entry over --worker-model", asy
       expect(resumed.output).toContain(`model=${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_COMPACT_MODEL}`)
     },
   )
+})
+
+test("the task tool sees lists saved to worker.json at once, as the registry does", async () => {
+  await fixture({ subagents: { enabled: true, tokens: 200000 } }, async () => {
+    // Warm the cached global config, then change worker.json behind it.
+    await Config.getGlobal()
+    const empty = (await TaskTool.init()).description
+    expect(empty).not.toContain("role")
+    await WorkerSettings.write({
+      version: 1,
+      enabled: true,
+      tokens: 200000,
+      deep: [entry(STRESS_PROVIDER_MODEL)],
+      fast: [],
+    } as never)
+    const listed = (await TaskTool.init()).description
+    expect(listed).toContain("Leave allocation out for a normal job")
+    // Byte-stable while the lists stay non-empty, whatever they hold.
+    await WorkerSettings.write({
+      version: 1,
+      enabled: true,
+      tokens: 200000,
+      deep: [entry(STRESS_PROVIDER_COMPACT_MODEL)],
+      fast: [entry(STRESS_PROVIDER_MODEL)],
+    } as never)
+    expect((await TaskTool.init()).description).toBe(listed)
+    await WorkerSettings.write({ version: 1, enabled: true, tokens: 200000, deep: [], fast: [] } as never)
+    expect((await TaskTool.init()).description).toBe(empty)
+  })
 })
