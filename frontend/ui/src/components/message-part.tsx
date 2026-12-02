@@ -1693,7 +1693,9 @@ ToolRegistry.register({
             </span>
           </button>
 
-          <Show when={budget() || report() || interrupted() || worker()}>
+          <Show
+            when={(budget() || report() || interrupted() || worker()) && !(worker() && live() && !worker()?.skipped)}
+          >
             <div data-slot="delegation-report">
               <Show when={!worker() && budget()}>
                 {(value) => (
