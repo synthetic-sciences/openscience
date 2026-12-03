@@ -3,7 +3,8 @@ import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
 
 // Where the desktop shell keeps the built-in browser's sign-ins: the web
-// partition's cookies (under Partitions/), the record of signed-in sites and
+// partition's cookies (under Partitions/), the record of signed-in sites
+// (web-state/) and
 // the private folder downloads land in before the person keeps them. Without a
 // keyring the cookies are plain text on disk, so the agent's file tools and
 // sandboxed commands never reach these, whatever outside folder is approved.
@@ -12,7 +13,9 @@ export namespace BrowserProfile {
   // (@synsci/desktop), not electron-builder's productName; OpenScience is
   // covered too in case the package ever gains a productName.
   const NAMES = [path.join("@synsci", "desktop"), "OpenScience"]
-  const ENTRIES = ["Partitions", "web-signins.json", "web-downloads"]
+  // web-signins.json is the sign-ins record's old place, kept in case a
+  // leftover survives (the shell deletes it at start).
+  const ENTRIES = ["Partitions", "web-state", "web-downloads", "web-signins.json"]
 
   /** The shell's sign-in storage: beside the partitions folder the running
    * shell names (any platform), and in its default user-data folders on Linux. */

@@ -187,14 +187,14 @@ export function visualEngine() {
  *   userData?: string,
  * }} options
  * `userData` is the app's user-data folder (Electron's, unless given): website
- * downloads are received in its web-downloads/ and sign-ins kept in web-signins.json.
+ * downloads are received in its web-downloads/ and sign-ins kept in web-state/signins.json.
  */
 export async function startVisualEngine({ windows, sidecar, libDir, userData }) {
   if (!enabled()) return undefined
   if (running) throw new Error("The visual engine is already running")
   const userDir = userData ?? app.getPath("userData")
   // main.mjs starts the sidecar only after this returns.
-  prepareWebProfile(userDir)
+  const profile = prepareWebProfile(userDir)
 
   const roots = createRoots()
   const control = createControl()
@@ -255,7 +255,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   webHooks.gate = gate
   webHooks.sidecar = sidecar
   const shared = sharedWebSession()
-  const signIns = createSignIns(path.join(userDir, "web-signins.json"), shared.persistent)
+  const signIns = createSignIns(profile.signIns, shared.persistent)
   const signedIn = (url) => signIns.hosts.has(hostOf(url))
   const webPages = createWebPages({
     web: shared,

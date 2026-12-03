@@ -48,7 +48,7 @@ async function profile(root: string) {
   const user = path.join(config, "@synsci", "desktop")
   const cookies = path.join(user, "Partitions", "openscience-web", "Cookies")
   await Bun.write(cookies, "needle session=abc")
-  await Bun.write(path.join(user, "web-signins.json"), '{"needle":true}')
+  await Bun.write(path.join(user, "web-state", "signins.json"), '{"needle":true}')
   await Bun.write(path.join(user, "web-downloads", "paper.pdf"), "needle")
   await Bun.write(path.join(config, "other", "app.conf"), "needle = 1")
   process.env.XDG_CONFIG_HOME = config
@@ -71,7 +71,9 @@ describe("the browser's sign-in storage", () => {
         const edit = await EditTool.init()
         expect(await read.execute({ filePath: files.cookies }, ctx).catch((error) => error)).toSatisfy(denied)
         expect(
-          await read.execute({ filePath: path.join(files.user, "web-signins.json") }, ctx).catch((error) => error),
+          await read
+            .execute({ filePath: path.join(files.user, "web-state", "signins.json") }, ctx)
+            .catch((error) => error),
         ).toSatisfy(denied)
         expect(
           await write.execute({ filePath: files.cookies, content: "replaced" }, ctx).catch((error) => error),
@@ -105,7 +107,7 @@ describe("the browser's sign-in storage", () => {
         const found = await grep.execute({ pattern: "needle", path: files.config }, ctx)
         expect(found.output).toContain("app.conf")
         expect(found.output).not.toContain("Partitions")
-        expect(found.output).not.toContain("web-signins")
+        expect(found.output).not.toContain("signins")
         expect(found.output).not.toContain("web-downloads")
         // An include pattern naming the store does not reopen it.
         const named = await grep.execute({ pattern: "needle", path: files.config, include: "Cookies" }, ctx)
@@ -115,7 +117,7 @@ describe("the browser's sign-in storage", () => {
         const all = await glob.execute({ pattern: "**/*", path: files.config }, ctx)
         expect(all.output).toContain("app.conf")
         expect(all.output).not.toContain("Partitions")
-        expect(all.output).not.toContain("web-signins")
+        expect(all.output).not.toContain("signins")
         expect(all.output).not.toContain("web-downloads")
         const cookies = await glob.execute({ pattern: "**/Cookies", path: files.config }, ctx)
         expect(cookies.output).toBe("No files found")
@@ -124,7 +126,7 @@ describe("the browser's sign-in storage", () => {
         const tree = await list.execute({ path: files.config }, ctx)
         expect(tree.output).toContain("app.conf")
         expect(tree.output).not.toContain("Partitions")
-        expect(tree.output).not.toContain("web-signins")
+        expect(tree.output).not.toContain("signins")
         expect(tree.output).not.toContain("web-downloads")
 
         // Searching inside the store itself is refused outright.
@@ -185,7 +187,7 @@ describe("the filesystem broker and the browser's sign-in storage", () => {
         const user = path.join(workspace, "shell")
         const cookies = path.join(user, "Partitions", "openscience-web", "Cookies")
         await Bun.write(cookies, "needle session=abc")
-        await Bun.write(path.join(user, "web-signins.json"), "{}")
+        await Bun.write(path.join(user, "web-state", "signins.json"), "{}")
         process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = path.join(user, "Partitions")
         const ok = path.join(workspace, "ok.txt")
         await Bun.write(ok, "fine")
@@ -199,9 +201,9 @@ describe("the filesystem broker and the browser's sign-in storage", () => {
 
         const owner = { sessionID: session.id }
         expect(await File.rawSource(cookies, owner).catch((error) => error)).toBeInstanceOf(Error)
-        expect(await File.read(path.join(user, "web-signins.json"), owner).catch((error) => error)).toBeInstanceOf(
-          Error,
-        )
+        expect(
+          await File.read(path.join(user, "web-state", "signins.json"), owner).catch((error) => error),
+        ).toBeInstanceOf(Error)
 
         for (const access of ["read", "write"] as const) {
           expect(

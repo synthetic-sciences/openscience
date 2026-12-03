@@ -26,7 +26,12 @@ describe("BrowserProfile.paths", () => {
       "darwin",
     )
     expect(paths.sort()).toEqual(
-      ["/data/shell/Partitions", "/data/shell/web-signins.json", "/data/shell/web-downloads"].sort(),
+      [
+        "/data/shell/Partitions",
+        "/data/shell/web-state",
+        "/data/shell/web-signins.json",
+        "/data/shell/web-downloads",
+      ].sort(),
     )
   })
 
@@ -36,6 +41,7 @@ describe("BrowserProfile.paths", () => {
     // OpenScience is its product name, kept in case the package gains a productName.
     for (const base of ["/cfg/@synsci/desktop", "/cfg/OpenScience"]) {
       expect(paths).toContain(path.join(base, "Partitions"))
+      expect(paths).toContain(path.join(base, "web-state"))
       expect(paths).toContain(path.join(base, "web-signins.json"))
       expect(paths).toContain(path.join(base, "web-downloads"))
     }
@@ -64,6 +70,7 @@ describe("BrowserProfile.contains", () => {
     await fs.mkdir(path.join(user, "Partitions", "openscience-web"), { recursive: true })
     await fs.mkdir(path.join(user, "Partitions-old"), { recursive: true })
     expect(await BrowserProfile.contains(path.join(user, "Partitions", "openscience-web", "Cookies"))).toBe(true)
+    expect(await BrowserProfile.contains(path.join(user, "web-state", "signins.json"))).toBe(true)
     expect(await BrowserProfile.contains(path.join(user, "web-signins.json"))).toBe(true)
     expect(await BrowserProfile.contains(path.join(user, "Partitions-old", "Cookies"))).toBe(false)
     expect(await BrowserProfile.contains(user)).toBe(false)

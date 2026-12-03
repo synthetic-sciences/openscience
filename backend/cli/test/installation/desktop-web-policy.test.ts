@@ -206,12 +206,19 @@ test.skipIf(process.platform === "win32")("the web profile folders exist, privat
   try {
     fs.mkdirSync(path.join(userData, "Partitions", "openscience-web"), { recursive: true })
     fs.writeFileSync(path.join(userData, "Partitions", "openscience-web", "Cookies"), "kept")
-    prepareWebProfile(userData)
-    for (const name of ["Partitions", "web-downloads"]) {
+    fs.mkdirSync(path.join(userData, "web-state"), { mode: 0o755 })
+    fs.writeFileSync(path.join(userData, "web-state", "signins.json"), '{"version":1,"hosts":["a.org"]}')
+    // The record's old place, beside the folders: a leftover is removed.
+    fs.writeFileSync(path.join(userData, "web-signins.json"), '{"version":1,"hosts":["old.org"]}')
+    const profile = prepareWebProfile(userData)
+    expect(profile.signIns).toBe(path.join(userData, "web-state", "signins.json"))
+    expect(fs.existsSync(path.join(userData, "web-signins.json"))).toBe(false)
+    for (const name of ["Partitions", "web-downloads", "web-state"]) {
       const stat = fs.statSync(path.join(userData, name))
       expect(stat.isDirectory()).toBe(true)
-      if (name === "web-downloads") expect(stat.mode & 0o777).toBe(0o700)
+      expect(stat.mode & 0o777).toBe(0o700)
     }
+    expect(fs.readFileSync(profile.signIns, "utf8")).toBe('{"version":1,"hosts":["a.org"]}')
     expect(fs.readFileSync(path.join(userData, "Partitions", "openscience-web", "Cookies"), "utf8")).toBe("kept")
     fs.rmSync(path.join(userData, "Partitions"), { recursive: true })
     prepareWebProfile(userData)

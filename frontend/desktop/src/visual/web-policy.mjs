@@ -24,13 +24,18 @@ export function webPartition(backend, platform = process.platform) {
 }
 
 // The sidecar's command sandbox hides only folders that exist when it starts,
-// so the partitions folder and the download folder are made, private, before
-// the sidecar is spawned. web-signins.json is a file (written only with a
-// keyring) and cannot be made ahead without becoming a record of sign-ins.
+// so the web partition's folder, the download folder and the folder of the
+// sign-ins record are made, private, before the sidecar is spawned. The record
+// once sat beside them as web-signins.json, which no folder mask covered; a
+// leftover is removed. Returns where the record lives.
 export function prepareWebProfile(userData) {
-  for (const name of ["Partitions", "web-downloads"]) {
-    fs.mkdirSync(path.join(userData, name), { recursive: true, mode: 0o700 })
+  for (const name of ["Partitions", "web-downloads", "web-state"]) {
+    const dir = path.join(userData, name)
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    fs.chmodSync(dir, 0o700)
   }
+  fs.rmSync(path.join(userData, "web-signins.json"), { force: true })
+  return { signIns: path.join(userData, "web-state", "signins.json") }
 }
 
 const UA_PLATFORM = {
