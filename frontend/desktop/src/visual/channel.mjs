@@ -34,15 +34,26 @@ function authorized(header, token) {
 }
 
 /** @param {import("node:http").IncomingMessage} request */
-async function readBody(request) {
-  const chunks = []
-  let size = 0
-  for await (const chunk of request) {
-    size += chunk.length
-    if (size > BODY_LIMIT) throw new BadRequest("The command body is too large")
-    chunks.push(chunk)
-  }
-  return Buffer.concat(chunks).toString("utf8")
+function readBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    let done = false
+    const onData = (chunk) => {
+      size += chunk.length
+      if (size > BODY_LIMIT) {
+        done = true
+        request.off("data", onData)
+        request.pause()
+        reject(new BadRequest("The command body is too large"))
+        return
+      }
+      chunks.push(chunk)
+    }
+    request.on("data", onData)
+    request.once("end", () => done || resolve(Buffer.concat(chunks).toString("utf8")))
+    request.once("error", (error) => done || reject(error))
+  })
 }
 
 /** @param {string} text */
