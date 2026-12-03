@@ -264,10 +264,10 @@ test("a blocked site is cancelled at once and reported as the blocked refusal", 
   gate.agentWindow("s1", tab, LISTS, TYPED, project())
   expect(await gate.request(req(tab, "https://Blocked.com./x"))).toEqual(CANCEL)
   expect(gate.take("s1")).toEqual([])
-  expect(gate.report("s1")).toEqual({ refused: { reason: "blocked", host: "blocked.com" } })
+  expect(gate.report("s1")).toEqual({ refused: [{ reason: "blocked", host: "blocked.com" }] })
   expect(gate.report("s1")).toEqual({})
-  expect(gate.refusedInCall("blocked.com")).toBe(true)
-  expect(gate.refusedInCall("blocked.com", "s2")).toBe(false)
+  expect(gate.refusedInCall("s1", "blocked.com")).toBe(true)
+  expect(gate.refusedInCall("s2", "blocked.com")).toBe(false)
 })
 
 test("a 302 chain to two unknown hosts yields one pending per host; allow releases the hold", async () => {
@@ -401,15 +401,14 @@ test("a redirect loop to one unapproved host yields one pending, and after deny 
   await clock.advance(100)
   const items = gate.take("s1")
   expect(items.length).toBe(1)
-  expect(gate.refusedInCall("loop.net")).toBe(false)
+  expect(gate.refusedInCall("s1", "loop.net")).toBe(false)
   await gate.answer(items[0].id, false)
   expect(await Promise.all(holds)).toEqual([CANCEL, CANCEL, CANCEL])
   expect(await gate.request(req(tab, "https://loop.net/r4"))).toEqual(CANCEL)
   expect(await gate.request(req(tab, "https://loop.net/post", { method: "POST" }))).toEqual(CANCEL)
   expect(gate.take("s1")).toEqual([])
-  expect(gate.refusedInCall("loop.net")).toBe(true)
-  expect(gate.refusedInCall("loop.net", "s1")).toBe(true)
-  expect(gate.refusedInCall("loop.net", "s2")).toBe(false)
+  expect(gate.refusedInCall("s1", "loop.net")).toBe(true)
+  expect(gate.refusedInCall("s2", "loop.net")).toBe(false)
 })
 
 test("a POST to a host with a live site question waits for that answer, then asks as submit", async () => {
@@ -449,6 +448,7 @@ test("after a browser_confirm Allow, the next hop of a redirect or auto-post is 
     { ...LISTS, origins: [...LISTS.origins, "https://a.net"] },
     [],
     project(),
+    { confirm: true },
   )
   await gate.answer(item.id, true)
   closeConfirm()
@@ -609,7 +609,7 @@ test("an agent download asks with its sanitised name, then saves into sources/ o
   item.complete("[Desktop E]\n")
   await answered
   const saved = path.join(project(), "sources", "evil.desktop.download")
-  expect(gate.report("s1")).toEqual({ saved })
+  expect(gate.report("s1")).toEqual({ saved: [saved] })
   expect(fs.readFileSync(saved, "utf8")).toBe("[Desktop E]\n")
   expect(fs.existsSync(item.savePath)).toBe(false)
 })
@@ -646,11 +646,11 @@ test("a PDF from an approved site saves to sources/ without a pending; a second 
   first.complete("%PDF-1")
   expect(await seen).toBe(true)
   expect(gate.take("s1")).toEqual([])
-  expect(gate.report("s1")).toEqual({ saved: path.join(project(), "sources", "paper.pdf") })
+  expect(gate.report("s1")).toEqual({ saved: [path.join(project(), "sources", "paper.pdf")] })
   const second = new FakeItem("https://approved.org/v2", "paper", "application/pdf")
   gate.download(second, tab)
   second.complete("%PDF-2")
-  expect(await nextReport(gate, "s1")).toEqual({ saved: path.join(project(), "sources", "paper-2.pdf") })
+  expect(await nextReport(gate, "s1")).toEqual({ saved: [path.join(project(), "sources", "paper-2.pdf")] })
   expect(fs.readFileSync(path.join(project(), "sources", "paper-2.pdf"), "utf8")).toBe("%PDF-2")
   // A PDF from a site that is not approved asks.
   const third = new FakeItem("https://unknown.net/x.pdf", "x.pdf", "application/pdf")
@@ -670,7 +670,7 @@ test("a file with no extension saves under its bare name", async () => {
   await clock.flush()
   item.complete("x")
   await answered
-  expect(gate.report("s1")).toEqual({ saved: path.join(project(), "sources", "bashrc") })
+  expect(gate.report("s1")).toEqual({ saved: [path.join(project(), "sources", "bashrc")] })
 })
 
 test("a download over 200 MB stops and is deleted; the 51st download in a conversation is refused", async () => {
@@ -682,7 +682,7 @@ test("a download over 200 MB stops and is deleted; the 51st download in a conver
   gate.download(known, tab)
   expect(known.cancelled).toBe(true)
   expect(gate.take("s1")).toEqual([])
-  expect(gate.report("s1")).toEqual({ error: "size" })
+  expect(gate.report("s1")).toEqual({ errors: ["size"] })
   // Size unknown: stopped while receiving.
   const growing = new FakeItem("https://unknown.net/grow", "grow.zip")
   gate.download(growing, tab)
@@ -694,13 +694,13 @@ test("a download over 200 MB stops and is deleted; the 51st download in a conver
   expect(growing.cancelled).toBe(true)
   expect(fs.existsSync(growing.savePath)).toBe(false)
   expect(fs.existsSync(path.join(project(), "sources"))).toBe(false)
-  expect(gate.report("s1")).toEqual({ error: "size" })
+  expect(gate.report("s1")).toEqual({ errors: ["size"] })
   // Fifty downloads have been saved in this conversation: the next is refused.
   for (let i = 0; i < 50; i++) budget.take("s1")
   const late = new FakeItem("https://approved.org/late.pdf", "late.pdf", "application/pdf")
   gate.download(late, tab)
   expect(late.cancelled).toBe(true)
-  expect(gate.report("s1")).toEqual({ error: "count" })
+  expect(gate.report("s1")).toEqual({ errors: ["count"] })
 })
 
 test("the person's own download saves to the system Downloads folder with a sanitised name and no prompt; the size cap applies and the count cap does not", async () => {
@@ -792,4 +792,228 @@ test("while the agent drives, the file chooser is intercepted after the first lo
   // With no window open a chooser is the person's: nothing is reported.
   fresh.debugger.emit("message", {}, "Page.fileChooserOpened", { mode: "selectSingle" })
   expect(gate.report("s1")).toEqual({})
+})
+
+// --- Fix round 1 ---------------------------------------------------------------
+
+test("background requests pass inside a window: an XHR POST, a ping and a CORS preflight", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  expect(await gate.request(req(tab, "https://unknown.net/api", { method: "POST", resourceType: "xhr" }))).toEqual(PASS)
+  expect(await gate.request(req(tab, "https://unknown.net/beacon", { method: "POST", resourceType: "ping" }))).toEqual(
+    PASS,
+  )
+  expect(await gate.request(req(tab, "https://unknown.net/api", { method: "OPTIONS", resourceType: "xhr" }))).toEqual(
+    PASS,
+  )
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("an upload is not set when the tab has left the confirmed site", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  tab.url = "https://approved.org/submit"
+  const file = path.join(project(), "data.csv")
+  fs.writeFileSync(file, "a,b\n")
+  gate.agentWindow("s1", tab, LISTS, [], project())
+  gate.upload("s1", tab, "#file", file, LISTS)
+  const [pending] = gate.take("s1")
+  tab.url = "https://elsewhere.net/upload"
+  await gate.answer(pending.id, true)
+  expect(filesSet).toEqual([])
+  expect(gate.report("s1")).toEqual({ errors: [expect.stringContaining("left the site")] })
+})
+
+test("a submit Allow does not outlive its command; browser_confirm keeps it", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  const close = gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const post = gate.request(req(tab, "https://approved.org/comment", { method: "POST" }))
+  const [item] = gate.take("s1")
+  const closeConfirm = gate.agentWindow("s1", tab, LISTS, [], project(), { confirm: true })
+  await gate.answer(item.id, true)
+  expect(await post).toEqual(PASS)
+  // The confirm's own window: an auto-post that follows passes on that answer.
+  expect(await gate.request(req(tab, "https://approved.org/comment", { method: "POST" }))).toEqual(PASS)
+  close()
+  closeConfirm()
+  // A new command while the window is still open asks again.
+  const next = gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const again = gate.request(req(tab, "https://approved.org/comment", { method: "POST" }))
+  expect(await peek(again)).toBe("pending")
+  expect(gate.take("s1").map((p: any) => p.kind)).toEqual(["submit"])
+  next()
+})
+
+test("refusedInCall names the conversation: a host refused in one is not refused in another", async () => {
+  const gate = make()
+  const a = new FakeContents()
+  const b = new FakeContents()
+  gate.agentWindow("s1", a, LISTS, TYPED, project())
+  gate.agentWindow("s2", b, LISTS, TYPED, project())
+  const held = gate.request(req(a, "https://shared.net/"))
+  await clock.advance(100)
+  const [item] = gate.take("s1")
+  await gate.answer(item.id, false)
+  expect(await held).toEqual(CANCEL)
+  expect(gate.refusedInCall("s1", "shared.net")).toBe(true)
+  expect(gate.refusedInCall("s2", "shared.net")).toBe(false)
+  const other = gate.request(req(b, "https://shared.net/"))
+  await clock.advance(100)
+  expect(await peek(other)).toBe("pending")
+  expect(gate.take("s2").map((p: any) => p.host)).toEqual(["shared.net"])
+})
+
+test("the person's downloads reach a symlinked Downloads folder and one under a hidden folder, and report each outcome", async () => {
+  const outcomes: { ok: boolean; path?: string; error?: string }[] = []
+  const real = path.join(tmp, ".hidden", "real-downloads")
+  fs.mkdirSync(real, { recursive: true })
+  const link = path.join(tmp, "linked-downloads")
+  fs.symlinkSync(real, link)
+  let dir = link
+  const gate = make({ sessionOf: () => "s1", downloadsDir: () => dir, onPersonDownload: (o: any) => outcomes.push(o) })
+  const tab = new FakeContents()
+  controlled.add("s1")
+  const one = new FakeItem("https://unknown.net/a.csv", "a.csv")
+  gate.download(one, tab)
+  one.complete("1")
+  await until(() => outcomes.length === 1)
+  expect(outcomes[0]).toEqual({ ok: true, path: path.join(real, "a.csv") })
+  expect(fs.readFileSync(path.join(real, "a.csv"), "utf8")).toBe("1")
+  // Straight into the hidden-parent folder too.
+  dir = real
+  const two = new FakeItem("https://unknown.net/a.csv", "a.csv")
+  gate.download(two, tab)
+  two.complete("2")
+  await until(() => outcomes.length === 2)
+  expect(outcomes[1]).toEqual({ ok: true, path: path.join(real, "a-2.csv") })
+  // No partial or temporary file is left beside them.
+  expect(fs.readdirSync(real).sort()).toEqual(["a-2.csv", "a.csv"])
+  // A missing folder and the size cap are reported, not silent.
+  dir = path.join(tmp, "missing")
+  const three = new FakeItem("https://unknown.net/b.csv", "b.csv")
+  gate.download(three, tab)
+  three.complete("3")
+  await until(() => outcomes.length === 3)
+  expect(outcomes[2].ok).toBe(false)
+  expect(outcomes[2].error).toBeString()
+  dir = real
+  const huge = new FakeItem("https://unknown.net/huge.iso", "huge.iso")
+  gate.download(huge, tab)
+  huge.progress("partial", DOWNLOAD_MAX_BYTES + 1)
+  await until(() => outcomes.length === 4)
+  expect(outcomes[3]).toEqual({ ok: false, error: "size" })
+})
+
+test("a name taken by a symlink is never written through", async () => {
+  const gate = make({ sessionOf: () => "s1" })
+  const tab = new FakeContents()
+  controlled.add("s1")
+  const victim = path.join(tmp, "victim.txt")
+  fs.writeFileSync(victim, "keep")
+  fs.symlinkSync(victim, path.join(tmp, "Downloads", "x.txt"))
+  const item = new FakeItem("https://unknown.net/x.txt", "x.txt")
+  gate.download(item, tab)
+  item.complete("evil")
+  await until(() => fs.existsSync(path.join(tmp, "Downloads", "x-2.txt")))
+  await until(() => fs.existsSync(item.savePath) === false)
+  expect(fs.readFileSync(victim, "utf8")).toBe("keep")
+  expect(fs.readFileSync(path.join(tmp, "Downloads", "x-2.txt"), "utf8")).toBe("evil")
+})
+
+test("an agent window left open past the command timeout closes", async () => {
+  const gate = make({ commandMs: 10 * 60_000 })
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project()) // never closed
+  await clock.advance(10 * 60_000 + 1_000)
+  expect(await gate.request(req(tab, "https://unknown.net/"))).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("nothing is gated or reported while the person has control, blocked sites included", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  controlled.add("s1")
+  expect(await gate.request(req(tab, "https://blocked.com/"))).toEqual(PASS)
+  expect(gate.report("s1")).toEqual({})
+  expect(gate.refusedInCall("s1", "blocked.com")).toBe(false)
+})
+
+test("a destroyed tab's holds are settled as denied", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const held = gate.request(req(tab, "https://unknown.net/"))
+  await clock.advance(100)
+  const item = new FakeItem("https://unknown.net/a.zip", "a.zip")
+  gate.download(item, tab)
+  item.progress("aa")
+  expect(gate.take("s1").length).toBe(2)
+  tab.emit("destroyed")
+  expect(await held).toEqual(CANCEL)
+  await clock.flush()
+  expect(item.cancelled).toBe(true)
+  expect(fs.existsSync(item.savePath)).toBe(false)
+})
+
+test("a request whose window is cancelled during the submit wait is cancelled; one whose window closed passes", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const waiting = gate.request(req(tab, "https://unknown.net/"))
+  gate.cancelAll("s1", "person")
+  await clock.advance(100)
+  expect(await waiting).toEqual(CANCEL)
+  const tab2 = new FakeContents()
+  gate.agentWindow("s1", tab2, LISTS, TYPED, project())()
+  await clock.advance(950)
+  const late = gate.request(req(tab2, "https://unknown.net/"))
+  await clock.advance(100)
+  expect(await late).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("reports accumulate: two saves and two refusals in one command are all reported", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, { ...LISTS, blocked: ["blocked.com", "also-blocked.com"] }, TYPED, project())
+  expect(await gate.request(req(tab, "https://blocked.com/"))).toEqual(CANCEL)
+  expect(await gate.request(req(tab, "https://also-blocked.com/"))).toEqual(CANCEL)
+  expect(await gate.request(req(tab, "https://blocked.com/again"))).toEqual(CANCEL)
+  for (const name of ["a.pdf", "b.pdf"]) {
+    const item = new FakeItem(`https://approved.org/${name}`, name, "application/pdf")
+    gate.download(item, tab)
+    item.complete(name)
+    await until(() => fs.existsSync(item.savePath) === false)
+  }
+  await until(() => fs.existsSync(path.join(project(), "sources", "b.pdf")))
+  await clock.flush()
+  expect(gate.report("s1")).toEqual({
+    refused: [
+      { reason: "blocked", host: "blocked.com" },
+      { reason: "blocked", host: "also-blocked.com" },
+    ],
+    saved: [path.join(project(), "sources", "a.pdf"), path.join(project(), "sources", "b.pdf")],
+  })
+})
+
+test("the receiving folder is emptied when the gate starts, and a failed save leaves nothing in sources/", async () => {
+  const temp = path.join(tmp, "userData", "web-downloads")
+  fs.mkdirSync(temp, { recursive: true })
+  fs.writeFileSync(path.join(temp, "orphan"), "left by a crash")
+  const gate = make()
+  expect(fs.readdirSync(temp)).toEqual([])
+  expect(fs.statSync(temp).mode & 0o777).toBe(0o700)
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const item = new FakeItem("https://approved.org/p.pdf", "p.pdf", "application/pdf")
+  gate.download(item, tab)
+  // The received file vanishes before it is moved: the save fails cleanly.
+  item.complete("x")
+  fs.rmSync(item.savePath)
+  const report = await nextReport(gate, "s1")
+  expect(report.errors).toHaveLength(1)
+  expect(fs.readdirSync(path.join(project(), "sources"))).toEqual([])
 })

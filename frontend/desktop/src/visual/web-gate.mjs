@@ -18,11 +18,11 @@
 // No "electron" import: contents, requests and DownloadItems are passed in, so
 // this is tested from bun.
 import { randomUUID } from "node:crypto"
-import fs from "node:fs"
+import fs, { constants } from "node:fs"
 import fsp from "node:fs/promises"
 import path from "node:path"
 import { createDownloadBudget, isPDF, safeDownloadName } from "./downloads.mjs"
-import { newFile } from "./output.mjs"
+import { outputDir } from "./output.mjs"
 import { siteOf, siteState } from "./web-policy.mjs"
 
 /** Shell-side safety: a hold nobody answers is cancelled after this long. */
@@ -33,10 +33,18 @@ export const AGENT_GRACE_MS = 1_000
 export const SUBMIT_SETTLE_MS = 100
 /** How long expectDownload waits for the will-download it expects. */
 export const EXPECT_DOWNLOAD_MS = 30_000
+/** An agent window whose command never closed it closes after this long. */
+export const COMMAND_MS = 10 * 60_000
 
 const PASS = Object.freeze({ cancel: false })
 const CANCEL = Object.freeze({ cancel: true })
 const COPY_CHUNK = 1024 * 1024
+const MAX_SUFFIX = 99
+// Exclusive create that never follows a link at the final name.
+const CREATE = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
+// link() is refused on file systems without hard links: the copy fallback is used there.
+const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK", "ENOSYS"])
+const fdPath = (handle) => fsp.readlink(`/proc/self/fd/${handle.fd}`)
 
 /**
  * @typedef {{ origins: string[], domains: string[], blocked: string[] }} Lists
@@ -52,7 +60,8 @@ const COPY_CHUNK = 1024 * 1024
  *   frame?: string, // a sub-frame's: the origin of the page that embeds it
  * }} Pending
  * @typedef {{ method: string, action: string, password: boolean, file: boolean, at: number }} SubmitRecord
- * @typedef {{ refused?: { reason: "blocked", host: string }, saved?: string, fileChooser?: true, error?: "size" | "count" | string }} Report
+ * @typedef {{ refused?: { reason: "blocked", host: string }[], saved?: string[], errors?: string[], fileChooser?: true }} Report
+ * @typedef {{ ok: boolean, path?: string, error?: string }} PersonDownload
  */
 
 // The host a request goes to, for http(s) URLs only: lower case, punycode, no trailing dot.
@@ -101,6 +110,79 @@ function removeFile(file) {
   }
 }
 
+// Copies `from` into the open handle `to`, refusing more than `max` bytes.
+async function copyInto(from, to, max) {
+  const source = await fsp.open(from, "r")
+  try {
+    const chunk = Buffer.allocUnsafe(COPY_CHUNK)
+    let total = 0
+    for (;;) {
+      const { bytesRead } = await source.read(chunk, 0, chunk.length, null)
+      if (!bytesRead) break
+      total += bytesRead
+      if (total > max) throw Object.assign(new Error("size"), { size: true })
+      await to.write(chunk, 0, bytesRead)
+    }
+  } finally {
+    await source.close().catch(() => {})
+  }
+}
+
+// Gives the finished `part` file its name in `dir`: `<base>.<ext>`, else
+// `<base>-2.<ext>` … whichever is free. link() never replaces an existing
+// entry (a link at that name included), so nothing is written over.
+async function claim(dir, base, ext, part) {
+  for (let n = 1; n <= MAX_SUFFIX; n++) {
+    const stem = n === 1 ? base : `${base}-${n}`
+    const target = path.join(dir, ext ? `${stem}.${ext}` : stem)
+    try {
+      await fsp.link(part, target)
+      return target
+    } catch (error) {
+      const code = error?.code
+      if (code === "EEXIST") continue
+      if (!NO_LINK.has(code)) throw error
+      // No hard links here: an exclusive create and a copy.
+      let out
+      try {
+        out = await fsp.open(target, CREATE, 0o644)
+      } catch (failure) {
+        if (failure?.code === "EEXIST" || failure?.code === "ELOOP") continue
+        throw failure
+      }
+      try {
+        await copyInto(part, out, Infinity)
+        await out.close()
+        return target
+      } catch (failure) {
+        await out.close().catch(() => {})
+        removeFile(target)
+        throw failure
+      }
+    }
+  }
+  throw new Error(`${base} already has ${MAX_SUFFIX} numbered copies`)
+}
+
+/**
+ * Writes a received file into the real folder `dir` under a free name: first
+ * a hidden part file (exclusive, checked to be where it was asked for), then
+ * its final name, so no partial file ever carries a real name.
+ */
+async function place(dir, base, ext, received, max) {
+  const part = path.join(dir, `.openscience-${randomUUID()}.part`)
+  const out = await fsp.open(part, CREATE, 0o644)
+  try {
+    if ((await fdPath(out).catch(() => undefined)) !== part) throw new Error("The folder moved during the save")
+    await copyInto(received, out, max)
+    await out.close()
+    return await claim(dir, base, ext, part)
+  } finally {
+    await out.close().catch(() => {})
+    removeFile(part)
+  }
+}
+
 /**
  * Sets a file input's file over the tab's debugger, in its main frame: the
  * element is found through the DOM domain, not page script. The executor
@@ -128,13 +210,17 @@ async function setFilesByDebugger(contents, selector, file) {
  *   budget?: ReturnType<typeof createDownloadBudget>,
  *   setFiles?: (contents: any, selector: string, file: string) => Promise<void>,
  *   sessionOf?: (contents: any) => string | undefined,
+ *   onPersonDownload?: (outcome: PersonDownload) => void,
+ *   commandMs?: number,
  * }} options
  *
  * `downloadTemp()` is the private folder downloads are received in
  * (`<userData>/web-downloads`, made 0o700 and emptied on first use);
  * `downloadsDir()` the system Downloads folder for the person's own downloads;
  * `sessionOf(contents)` the conversation a website tab belongs to (for the
- * person's downloads in a tab the agent never drove).
+ * person's downloads in a tab the agent never drove); `onPersonDownload`
+ * hears how each of the person's own downloads ended (Task 15 shows it);
+ * `commandMs` closes an agent window whose command never closed it.
  */
 export function createGate({
   now = Date.now,
@@ -148,6 +234,8 @@ export function createGate({
   budget = createDownloadBudget(),
   setFiles = setFilesByDebugger,
   sessionOf = () => undefined,
+  onPersonDownload = () => {},
+  commandMs = COMMAND_MS,
 }) {
   // contents -> its open agent window (a pop-up shares its opener's).
   const windows = new Map()
@@ -169,7 +257,20 @@ export function createGate({
   const watched = new WeakSet()
   const loaded = new WeakSet()
   const intercepting = new WeakSet()
-  let tempReady
+
+  // The private folder downloads are received in, emptied now: what a
+  // previous run left there was never allowed or saved.
+  function prepareTemp() {
+    const dir = downloadTemp()
+    fs.rmSync(dir, { recursive: true, force: true })
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    fs.chmodSync(dir, 0o700)
+  }
+  try {
+    prepareTemp()
+  } catch {
+    // Tried again on the first download.
+  }
 
   // --- Windows ---------------------------------------------------------------
 
@@ -211,7 +312,10 @@ export function createGate({
    * @param {string} sessionID @param {any} contents @param {Lists} lists
    * @param {Typed[]} typed what the agent typed in this command (shown with a submit)
    * @param {string} directory the command's project directory (downloads go to its sources/)
-   * @param {{ frame?: number }} [opts] the frameTreeNodeId of the frame the agent acts in, when not the main one
+   * @param {{ frame?: number, confirm?: boolean }} [opts] `frame`: the frameTreeNodeId of the frame the
+   *   agent acts in, when not the main one; `confirm`: this is browser_confirm, so the submit answers
+   *   given so far in this window stand (another command's window drops them: a submit Allow
+   *   covers the hops of its own command only)
    */
   function agentWindow(sessionID, contents, lists, typed, directory, opts = {}) {
     sessions.set(contents, sessionID)
@@ -222,6 +326,8 @@ export function createGate({
     }
     if (win) {
       Object.assign(win, { lists, typed: typed ?? [], directory, frame: opts.frame })
+      if (!opts.confirm)
+        for (const key of [...win.answers.keys()]) if (key.startsWith("submit ")) win.answers.delete(key)
     } else {
       win = {
         sessionID,
@@ -240,6 +346,7 @@ export function createGate({
         answers: new Map(),
         denied: new Set(),
         refused: new Set(),
+        blocked: new Set(),
       }
       join(win, contents)
     }
@@ -248,12 +355,15 @@ export function createGate({
     win.timer = undefined
     let done = false
     const opened = win
-    return () => {
+    const close = () => {
       if (done) return
       done = true
+      timers.clear(deadline)
       opened.tokens -= 1
       scheduleClose(opened)
     }
+    const deadline = timers.set(close, commandMs)
+    return close
   }
 
   /** A pop-up takes its opener's open agent window. */
@@ -279,6 +389,7 @@ export function createGate({
       if (openWindow(windows.get(contents))) chooser(contents, true)
     })
     contents.on?.("destroyed", () => {
+      for (const hold of [...holds.values()]) if (hold.contents === contents) quietly(settle(hold, false))
       const win = windows.get(contents)
       windows.delete(contents)
       win?.members.delete(contents)
@@ -286,7 +397,7 @@ export function createGate({
     contents.debugger?.on?.("message", (_event, method) => {
       if (method !== "Page.fileChooserOpened") return
       const win = openWindow(windows.get(contents))
-      if (win) note(win.sessionID, { fileChooser: true })
+      if (win) note(win.sessionID, "fileChooser")
     })
     contents.debugger?.on?.("detach", () => intercepting.delete(contents))
   }
@@ -312,8 +423,12 @@ export function createGate({
 
   // --- Pendings and reports ----------------------------------------------------
 
-  function note(sessionID, fields) {
-    reports.set(sessionID, { ...reports.get(sessionID), ...fields })
+  // Adds to what the next report of a conversation says; lists accumulate.
+  function note(sessionID, key, value) {
+    const out = reports.get(sessionID) ?? {}
+    reports.set(sessionID, out)
+    if (key === "fileChooser") out.fileChooser = true
+    else (out[key] ??= []).push(value)
   }
 
   function queue(sessionID, pending) {
@@ -344,16 +459,18 @@ export function createGate({
     return out
   }
 
+  // A blocked host, reported once per window.
   function refuse(win, host) {
+    if (win.blocked.has(host)) return
+    win.blocked.add(host)
     win.refused.add(host)
-    note(win.sessionID, { refused: { reason: "blocked", host } })
+    note(win.sessionID, "refused", { reason: "blocked", host })
   }
 
-  /** Whether a host was refused (denied, blocked, unanswered) in an open window, of one conversation when named. */
-  function refusedInCall(host, sessionID) {
+  /** Whether a host was refused (denied, blocked, unanswered) in an open window of this conversation. */
+  function refusedInCall(sessionID, host) {
     for (const win of new Set(windows.values())) {
-      if (sessionID !== undefined && win.sessionID !== sessionID) continue
-      if (!win.closed && win.refused.has(host)) return true
+      if (win.sessionID === sessionID && !win.closed && win.refused.has(host)) return true
     }
     return false
   }
@@ -364,11 +481,12 @@ export function createGate({
    * A live hold: `act(allow)` runs once on its answer (for a request, it
    * releases or cancels its waiters). It keeps its window open.
    */
-  function newHold({ win, sessionID, kind, host, pending, act }) {
+  function newHold({ win, contents, sessionID, kind, host, pending, act }) {
     let resolveDone
     const hold = {
       id: pending.id,
       win,
+      contents,
       sessionID,
       kind,
       host,
@@ -502,20 +620,22 @@ export function createGate({
     // about:blank, data: and blob: have no host to ask about.
     if (host === undefined) return PASS
     const main = details.resourceType === "mainFrame"
-    const target =
-      details.resourceType === "subFrame" && win.frame !== undefined && details.frame?.frameTreeNodeId === win.frame
-    const post = String(details.method ?? "GET").toUpperCase() !== "GET"
+    const sub = details.resourceType === "subFrame"
+    const target = sub && win.frame !== undefined && details.frame?.frameTreeNodeId === win.frame
+    // Only a frame's navigation counts: background requests (fetch, XHR,
+    // beacons, preflights) are never held.
+    const post = (main || sub) && String(details.method ?? "GET").toUpperCase() !== "GET"
     if (!main && !target && !post) return PASS
+    if (control.has(win.sessionID)) return PASS
     if (siteState(details.url, win.lists) === "blocked") {
       refuse(win, host)
       return CANCEL
     }
-    if (control.has(win.sessionID)) return PASS
     if (win.denied.has(host)) return CANCEL
     let kind = "submit"
     if (!post) {
       const record = main ? await submitRecord(contents, details.url) : undefined
-      if (win.cancelled) return CANCEL
+      if (win.closed) return win.cancelled ? CANCEL : PASS
       if (control.has(win.sessionID)) return PASS
       if (win.denied.has(host)) return CANCEL
       const approved = siteState(details.url, win.lists) === "approved" || win.answers.get(`site ${host}`) === true
@@ -544,6 +664,7 @@ export function createGate({
       }
       const hold = newHold({
         win,
+        contents,
         sessionID: win.sessionID,
         kind,
         host,
@@ -559,18 +680,13 @@ export function createGate({
 
   // --- Downloads -------------------------------------------------------------------
 
-  // A fresh file name in the private folder downloads are received in. On
-  // first use the folder is emptied: what a previous run left there was never
-  // allowed or saved.
+  // A fresh file name in the private folder downloads are received in
+  // (emptied when the gate started; made again if it went missing).
   function tempFile() {
     const dir = downloadTemp()
-    if (tempReady !== dir) {
-      fs.rmSync(dir, { recursive: true, force: true })
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-      fs.chmodSync(dir, 0o700)
-      if (!fs.lstatSync(dir).isDirectory()) throw new Error("The download folder is not a folder")
-      tempReady = dir
-    }
+    if (!fs.existsSync(dir)) prepareTemp()
+    const stat = fs.lstatSync(dir)
+    if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700) throw new Error("The download folder is not private")
     return path.join(dir, randomUUID())
   }
 
@@ -637,34 +753,18 @@ export function createGate({
     return job
   }
 
-  // Moves a finished download into `dir` (under `root`) as a new file.
-  async function store(job, dir, base, ext, root) {
+  // Puts a finished download into the folder `where()` names (its real
+  // path, and the path to report). Resolves { saved } or { error }.
+  async function store(job, where, base, ext) {
     const state = await job.finished
-    if (state !== "completed") return { error: job.over ? "size" : state }
-    let handle
-    let source
     try {
-      handle = await newFile(dir, base, ext, root)
-      source = await fsp.open(job.temp, "r")
-      const chunk = Buffer.allocUnsafe(COPY_CHUNK)
-      let total = 0
-      for (;;) {
-        const { bytesRead } = await source.read(chunk, 0, chunk.length, null)
-        if (!bytesRead) break
-        total += bytesRead
-        if (total > budget.maxBytes) throw Object.assign(new Error("over the size cap"), { size: true })
-        await handle.write(chunk, 0, bytesRead)
-      }
-      await handle.close()
-      return { saved: handle.path }
+      if (state !== "completed") return { error: job.over ? "size" : state }
+      const { dir, shown } = await where()
+      const target = await place(dir, base, ext, job.temp, budget.maxBytes)
+      return { saved: path.join(shown, path.basename(target)) }
     } catch (error) {
-      if (handle) {
-        await handle.close().catch(() => {})
-        removeFile(handle.path)
-      }
       return { error: error?.size ? "size" : error instanceof Error ? error.message : String(error) }
     } finally {
-      await source?.close().catch(() => {})
       removeFile(job.temp)
     }
   }
@@ -685,6 +785,22 @@ export function createGate({
     }
   }
 
+  function personDownload(outcome) {
+    try {
+      onPersonDownload(outcome)
+    } catch {
+      // A broken listener never breaks downloads.
+    }
+  }
+
+  // The person's Downloads folder, by its real path: it may be a link, sit
+  // under a hidden folder or be the home folder itself; it is theirs.
+  async function downloadsFolder() {
+    const dir = await fsp.realpath(downloadsDir())
+    if (!(await fsp.stat(dir)).isDirectory()) throw new Error("The Downloads folder is not a folder")
+    return { dir, shown: dir }
+  }
+
   function handleDownload(item, contents, entry) {
     const win = openWindow(windows.get(contents))
     const sessionID = win?.sessionID ?? sessionOf(contents) ?? sessions.get(contents)
@@ -699,10 +815,14 @@ export function createGate({
     if (person) {
       // The person's own download: their Downloads folder, no prompt, size cap only.
       done()
-      if (budget.take(sessionID, total, { person: true }) !== "ok") return item.cancel()
+      if (budget.take(sessionID, total, { person: true }) !== "ok") {
+        item.cancel()
+        return personDownload({ ok: false, error: "size" })
+      }
       const job = receive(item, sessionID, true)
-      const dir = downloadsDir()
-      quietly(store(job, dir, base, ext, path.dirname(dir)))
+      store(job, downloadsFolder, base, ext).then((outcome) =>
+        personDownload(outcome.saved ? { ok: true, path: outcome.saved } : { ok: false, error: outcome.error }),
+      )
       return
     }
     if (!win) {
@@ -719,14 +839,19 @@ export function createGate({
     }
     const verdict = budget.check(sessionID, total)
     if (verdict !== "ok") {
-      note(sessionID, { error: verdict })
+      note(sessionID, "errors", verdict)
       item.cancel()
       return done()
     }
-    const sources = path.join(win.directory, "sources")
+    const directory = win.directory
+    const sources = async () => {
+      const shown = path.join(directory, "sources")
+      return { dir: (await outputDir(shown, directory)).target, shown }
+    }
     const save = async (job) => {
-      const outcome = await store(job, sources, base, ext, win.directory)
-      note(sessionID, outcome)
+      const outcome = await store(job, sources, base, ext)
+      if (outcome.saved) note(sessionID, "saved", outcome.saved)
+      else note(sessionID, "errors", outcome.error)
     }
 
     if (isPDF(item.getFilename?.() ?? "", mime) && state === "approved") {
@@ -744,6 +869,7 @@ export function createGate({
     if (mime) file.mime = mime
     newHold({
       win,
+      contents,
       sessionID,
       kind: "download",
       host,
@@ -752,7 +878,7 @@ export function createGate({
         if (!allow) return job.abort()
         const spend = budget.take(sessionID, total)
         if (spend !== "ok") {
-          note(sessionID, { error: spend })
+          note(sessionID, "errors", spend)
           return job.abort()
         }
         item.resume()
@@ -766,7 +892,8 @@ export function createGate({
 
   /**
    * The agent's upload: a pending item; on allow the file is set into the
-   * input `selector` (in the frame `setFiles` reaches).
+   * input `selector` (in the frame `setFiles` reaches), but only while the tab
+   * is still on the site the person confirmed.
    * @returns {Pending | undefined} the item (also returned by take), or undefined when refused
    */
   function upload(sessionID, contents, selector, file, lists) {
@@ -776,7 +903,7 @@ export function createGate({
     const win = openWindow(windows.get(contents))
     if (siteState(url, lists) === "blocked") {
       if (win) refuse(win, host)
-      else note(sessionID, { refused: { reason: "blocked", host } })
+      else note(sessionID, "refused", { reason: "blocked", host })
       return
     }
     const info = { name: path.basename(file) }
@@ -786,14 +913,22 @@ export function createGate({
       // The backend checked the file; a size is shown only when known.
     }
     const pending = { id: randomUUID(), kind: "upload", url, host, file: info }
+    const confirmed = originOf(url)
     newHold({
       win,
+      contents,
       sessionID,
       kind: "upload",
       host,
       pending,
       act: async (allow) => {
-        if (allow) await setFiles(contents, selector, file)
+        if (!allow) return
+        const current = originOf(contents.getURL?.() ?? "")
+        if (!confirmed || current !== confirmed) {
+          note(sessionID, "errors", "The tab left the site the upload was confirmed for; no file was set")
+          return
+        }
+        await setFiles(contents, selector, file)
       },
     })
     return pending
