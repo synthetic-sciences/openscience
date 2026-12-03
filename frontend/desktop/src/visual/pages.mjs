@@ -6,7 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import { WebContentsView } from "electron"
 import { assertVisualRoot, visualURL } from "./files.mjs"
-import { allowedNavigation, createRootLedger, pageOnScreen } from "./policy.mjs"
+import { LOAD_TIMEOUT_CODE, allowedNavigation, createRootLedger, pageOnScreen } from "./policy.mjs"
 import { visualSession, visualSessionReady } from "./session.mjs"
 
 export { createPagePolicy } from "./policy.mjs"
@@ -117,7 +117,9 @@ export function createPages({ policy, roots, libDir, hostWindow }) {
       timer = setTimeout(() => {
         // Stop the load so it does not keep running behind the rejection.
         if (!contents.isDestroyed()) contents.stop()
-        reject(new Error("The page did not finish loading within 30 seconds"))
+        reject(
+          Object.assign(new Error("The page did not finish loading within 30 seconds"), { code: LOAD_TIMEOUT_CODE }),
+        )
       }, LOAD_TIMEOUT_MS)
     })
     try {

@@ -5,6 +5,7 @@ import path from "node:path"
 import { createRoots } from "../../../../frontend/desktop/src/visual/files.mjs"
 import {
   IDLE_MS,
+  LOAD_TIMEOUT_CODE,
   MAX_PAGES,
   allowedNavigation,
   allowedVisualURL,
@@ -295,6 +296,17 @@ test("pages load only after the root check and time out after 30 seconds", async
   expect(src).toContain('"The page did not finish loading within 30 seconds"')
 })
 
+test("a load timeout carries a code the executor recognises", async () => {
+  expect(LOAD_TIMEOUT_CODE).toBe("VISUAL_LOAD_TIMEOUT")
+  const src = await source("pages.mjs")
+  const load = src.slice(src.indexOf("async function load("), src.indexOf("function attach("))
+  expect(load).toContain(
+    'Object.assign(new Error("The page did not finish loading within 30 seconds"), { code: LOAD_TIMEOUT_CODE })',
+  )
+  expect(src).toMatch(/import \{ LOAD_TIMEOUT_CODE,[^}]*\} from "\.\/policy\.mjs"/)
+  expect(await source("cdp.mjs")).toContain('import { LOAD_TIMEOUT_CODE } from "./policy.mjs"')
+})
+
 test("a page being rendered stays painting until the last capture ends", async () => {
   const src = await source("pages.mjs")
   expect(src).toContain("policy.touch(sessionID, { onScreen: pageOnScreen(page) })")
@@ -316,7 +328,9 @@ test("a load that times out is stopped before it is rejected", async () => {
   const load = src.slice(src.indexOf("async function load("), src.indexOf("function attach("))
   const stop = load.indexOf("contents.stop()")
   expect(stop).toBeGreaterThan(-1)
-  expect(stop).toBeLessThan(load.indexOf('reject(new Error("The page did not finish loading within 30 seconds"))'))
+  const reject = load.indexOf('Object.assign(new Error("The page did not finish loading within 30 seconds")')
+  expect(reject).toBeGreaterThan(-1)
+  expect(stop).toBeLessThan(reject)
 })
 
 test("destroying a page closes it, takes it out of its window and releases its roots", async () => {

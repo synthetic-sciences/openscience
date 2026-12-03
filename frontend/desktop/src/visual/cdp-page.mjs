@@ -64,6 +64,24 @@ function focusElement() {
 
 export const FOCUS = focusElement.toString()
 
+// Two animation frames, waited for here because the page cannot replace this
+// world's requestAnimationFrame (a time-control harness often does in its own).
+// Bounded, so a page that never paints is still captured instead of timing out.
+function twoFrames(limitMs) {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(undefined), limitMs)
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        window.clearTimeout(timer)
+        resolve(undefined)
+      }),
+    )
+  })
+}
+
+export const FRAME_WAIT_MS = 1_000
+export const TWO_FRAMES = `(${twoFrames})(${FRAME_WAIT_MS})`
+
 /** Every match's tag, text, box and value (never a password's), at most 50. */
 export const describeExpression = (selector) =>
   `(${describeElements})((${gatherElements})(${JSON.stringify(selector)}))`
@@ -78,6 +96,5 @@ export const queryExpression = (selector) => `document.querySelector(${JSON.stri
 // they return is page data.
 export const HAS_CLOCK = `typeof window.visualTime?.set === "function"`
 export const STATE = `typeof window.visualState === "function" ? window.visualState() : null`
-export const TWO_FRAMES = `new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve(undefined))))`
 export const setTimeExpression = (t) =>
   `Promise.resolve(window.visualTime.set(${JSON.stringify(t)})).then(() => undefined)`

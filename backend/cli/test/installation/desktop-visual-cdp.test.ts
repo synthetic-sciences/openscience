@@ -62,7 +62,10 @@ function harness(
     /** Like a page that never navigated: enabling a domain waits for the first load. */
     enableWaitsForLoad?: boolean
     /** pages.load rejects with this after `afterMs`. */
-    loadFails?: { afterMs: number; message: string }
+    loadFails?: { afterMs: number; message: string; code?: string }
+    /** Animation frames never fire in the isolated world either (hidden window, frozen page). */
+    noFrames?: boolean
+    timeoutMs?: number
   } = {},
 ) {
   const log: string[] = []
@@ -93,16 +96,23 @@ function harness(
     scrollX: 0,
     scrollY: 0,
     devicePixelRatio: 1,
-    ...options.view,
-  }
-  const main: any = {
     requestAnimationFrame: (fn: () => void) => {
       log.push("raf")
-      queueMicrotask(fn)
+      if (!options.noFrames) queueMicrotask(fn)
+    },
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimeout: (id: any) => clearTimeout(id),
+    ...options.view,
+  }
+  // The page's own requestAnimationFrame is replaced by a time-control harness and never calls back.
+  const main: any = {
+    requestAnimationFrame: () => {
+      log.push("main-raf")
     },
     ...options.main,
   }
   const state = { rendering: 0, attached: false, live: true }
+  let loadFailure = options.loadFails
   let navigated!: () => void
   const firstLoad = new Promise<void>((resolve) => (navigated = resolve))
   const renderingAtCapture: number[] = []
@@ -217,9 +227,11 @@ function harness(
       loads.push([id, file])
       options.onLoad?.()
       navigated()
-      if (options.loadFails) {
-        await new Promise((r) => setTimeout(r, options.loadFails!.afterMs))
-        throw new Error(options.loadFails.message)
+      const failure = loadFailure
+      if (failure) {
+        await new Promise((r) => setTimeout(r, failure.afterMs))
+        log.push(failure.code ? "load-timeout" : "load-failed")
+        throw Object.assign(new Error(failure.message), failure.code ? { code: failure.code } : {})
       }
       return { title: "SIR model" }
     },
@@ -256,9 +268,25 @@ function harness(
     log.push(`sleep:${ms}`)
   }
 
-  const execute = createExecutor({ pages, control, cursor, sleep, timeoutMs: 200 } as any)
+  const execute = createExecutor({ pages, control, cursor, sleep, timeoutMs: options.timeoutMs ?? 200 } as any)
+  const failLoads = (failure: typeof loadFailure) => (loadFailure = failure)
   const inputs = () => calls.filter((c) => c.method.startsWith("Input."))
-  return { execute, dbg, contents, calls, inputs, log, state, ensured, loads, files, shown, renderingAtCapture, main }
+  return {
+    execute,
+    dbg,
+    contents,
+    calls,
+    inputs,
+    log,
+    state,
+    ensured,
+    loads,
+    files,
+    shown,
+    renderingAtCapture,
+    main,
+    failLoads,
+  }
 }
 
 const signal = () => new AbortController().signal
@@ -632,6 +660,46 @@ test("act set calls the setter on the element in the isolated world", async () =
   expect(call.params.objectId).toBe("object-1")
 })
 
+test("element handles live in an object group per command, released when the command ends", async () => {
+  const slider = element("INPUT", { type: "range", value: "0" })
+  const h = harness({ elements: { "#beta": [slider] } })
+  await h.execute(
+    command("act", { selector: "#beta", act: { kind: "set", label: "Set beta", value: "0.4" } }),
+    signal(),
+  )
+  const handle = h.calls.find((c) => c.method === "Runtime.evaluate" && c.params.returnByValue === false)!
+  const group = handle.params.objectGroup
+  expect(typeof group).toBe("string")
+  const released = h.calls.filter((c) => c.method === "Runtime.releaseObjectGroup")
+  expect(released.map((c) => c.params)).toEqual([{ objectGroup: group }])
+  expect(h.calls.indexOf(released[0])).toBe(h.calls.length - 1)
+
+  // A second command uses a fresh group, and a command that fails still releases its group.
+  const field = element("INPUT", { type: "text", value: "" })
+  const failing = harness({ elements: { "#name": [field] } })
+  const send = failing.dbg.sendCommand
+  failing.dbg.sendCommand = async (method: string, params: any) => {
+    if (method === "Input.insertText") throw new Error("Target closed")
+    return send(method, params)
+  }
+  await failing.execute(command("act", { selector: "#name", act: { kind: "set", label: "x", value: "a" } }), signal())
+  await expect(
+    failing.execute(command("act", { selector: "#name", act: { kind: "type", label: "x", text: "SIR" } }), signal()),
+  ).rejects.toThrow("Target closed")
+  const groups = failing.calls
+    .filter((c) => c.method === "Runtime.evaluate" && c.params.returnByValue === false)
+    .map((c) => c.params.objectGroup)
+  expect(new Set(groups).size).toBe(2)
+  expect(
+    failing.calls.filter((c) => c.method === "Runtime.releaseObjectGroup").map((c) => c.params.objectGroup),
+  ).toEqual(groups)
+
+  // A command that made no handles releases nothing.
+  const plain = harness()
+  await plain.execute(command("inspect"), signal())
+  expect(plain.calls.some((c) => c.method === "Runtime.releaseObjectGroup")).toBe(false)
+})
+
 test("act type focuses the selected element first, and a capture is returned when asked", async () => {
   const field = element("INPUT", { type: "text", value: "" })
   const h = harness({ elements: { "#name": [field] } })
@@ -654,10 +722,17 @@ test("frames uses visualTime.set when the page exposes it, otherwise the scrubbe
   expect(times).toEqual([0, 2.5, 10])
   expect(out.images!.map((i: any) => i.label)).toEqual(["t=0", "t=2.5", "t=10"])
   expect(timed.renderingAtCapture).toEqual([1, 1, 1])
-  // Each capture waits for two animation frames after the time is set.
+  // Each capture waits for two animation frames after the time is set, in the
+  // isolated world: the page's own requestAnimationFrame (which never fires here) is not used.
   expect(timed.log.filter((l) => l === "raf")).toHaveLength(6)
   const firstShot = timed.log.indexOf("Page.captureScreenshot")
   expect(timed.log.slice(0, firstShot).filter((l) => l === "raf")).toHaveLength(2)
+  expect(timed.log).not.toContain("main-raf")
+  const waits = timed.calls.filter(
+    (c) => c.method === "Runtime.evaluate" && c.params.expression.includes("requestAnimationFrame"),
+  )
+  expect(waits).toHaveLength(3)
+  for (const w of waits) expect(w.params.contextId).toBe(ISOLATED)
   // Setting the page's own clock moves nothing on screen: no cursor.
   expect(timed.shown).toEqual([])
 
@@ -677,6 +752,17 @@ test("frames uses visualTime.set when the page exposes it, otherwise the scrubbe
   await expect(neither.execute(command("frames", { positions: [1] }), signal())).rejects.toThrow(
     "This page has no time control: expose window.visualTime or pass the scrubber selector",
   )
+})
+
+test("frames still captures when animation frames never fire, after waiting about a second", async () => {
+  const h = harness({ noFrames: true, timeoutMs: 5_000, main: { visualTime: { set: async () => {} } } })
+  const started = Date.now()
+  const out = await h.execute(command("frames", { positions: [3] }), signal())
+  const elapsed = Date.now() - started
+  expect(out.images!.map((i: any) => i.label)).toEqual(["t=3"])
+  expect(elapsed).toBeGreaterThanOrEqual(900)
+  expect(elapsed).toBeLessThan(3_000)
+  expect(h.log).not.toContain("crash")
 })
 
 test("frames takes at most 8 positions", async () => {
@@ -869,15 +955,70 @@ test("open does not wait for the debugger before loading a page that never navig
 })
 
 test("a load that runs out its 30 s crashes and reloads the page", async () => {
-  const h = harness({ loadFails: { afterMs: 250, message: "The page did not finish loading within 30 seconds" } })
+  // The load's own timeout fires after the plain action timeout: open waits for it (Review Focus 1).
+  const h = harness({
+    loadFails: {
+      afterMs: 250,
+      message: "The page did not finish loading within 30 seconds",
+      code: "VISUAL_LOAD_TIMEOUT",
+    },
+  })
   const project = path.join(tmp, "project")
   const file = path.join(project, "visuals", "My plot", "β sweep.html")
   await expect(h.execute(command("open", { file }, project), signal())).rejects.toThrow(
     "The page stopped responding and was reloaded.",
   )
-  expect(h.log.indexOf("crash")).toBeGreaterThan(h.log.indexOf("load"))
+  // Crashed and reloaded only after the load's timer stopped the load, so nothing stops the reload.
+  expect(h.log).toContain("load-timeout")
+  expect(h.log.indexOf("crash")).toBeGreaterThan(h.log.indexOf("load-timeout"))
   expect(h.log.indexOf("crash")).toBeLessThan(h.log.indexOf("reload"))
   expect(h.files).toEqual([])
+})
+
+test("a load timeout is recognised by its code, not by how long the load took", async () => {
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  const quick = harness({ loadFails: { afterMs: 0, message: "timed out", code: "VISUAL_LOAD_TIMEOUT" } })
+  await expect(quick.execute(command("open", { file }, project), signal())).rejects.toThrow(
+    "The page stopped responding and was reloaded.",
+  )
+  expect(quick.log).toContain("crash")
+  const slow = harness({ loadFails: { afterMs: 250, message: "ERR_ABORTED after a while" } })
+  await expect(slow.execute(command("open", { file }, project), signal())).rejects.toThrow("ERR_ABORTED")
+  expect(slow.log).not.toContain("crash")
+})
+
+test("reopening an evicted page waits for its load's own timeout before crashing and reloading", async () => {
+  const h = harness()
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  await h.execute(command("open", { file }, project), signal())
+  h.state.live = false
+  h.failLoads({
+    afterMs: 250,
+    message: "The page did not finish loading within 30 seconds",
+    code: "VISUAL_LOAD_TIMEOUT",
+  })
+  await expect(h.execute(command("capture", {}, project), signal())).rejects.toThrow(
+    "The page stopped responding and was reloaded.",
+  )
+  expect(h.log).toContain("load-timeout")
+  expect(h.log.indexOf("crash")).toBeGreaterThan(h.log.indexOf("load-timeout"))
+  expect(h.log.indexOf("crash")).toBeLessThan(h.log.indexOf("reload"))
+})
+
+test("after a reopen, a hang in the command itself times out on the action timeout, not the load's", async () => {
+  const h = harness({ hang: (method) => method === "Page.captureScreenshot" })
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  await h.execute(command("open", { file }, project), signal())
+  h.state.live = false
+  const started = Date.now()
+  await expect(h.execute(command("capture", {}, project), signal())).rejects.toThrow(
+    "The page stopped responding and was reloaded.",
+  )
+  expect(h.loads).toHaveLength(2)
+  expect(Date.now() - started).toBeLessThan(1_500)
 })
 
 test("a load that fails quickly is reported as it is, without a reload", async () => {

@@ -4,6 +4,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { inputEvents, releaseFor } from "./cdp-input.mjs"
+import { LOAD_TIMEOUT_CODE } from "./policy.mjs"
 import {
   FOCUS,
   HAS_CLOCK,
@@ -20,8 +21,8 @@ export { describeElements } from "./cdp-page.mjs"
 
 export const ACTION_TIMEOUT_MS = 30_000
 export const CURSOR_PAUSE_MS = 500
-// open is bounded by the page load's own 30 s timeout; the guard waits a little
-// longer so the load is stopped before the guard reloads the page.
+// Loading a page is bounded by the load's own 30 s timeout; while it runs the
+// guard waits a little longer, so the load is stopped before the guard reloads the page.
 const OPEN_GRACE_MS = 5_000
 const MAX_FRAMES = 8
 const MAX_ERRORS = 50
@@ -116,6 +117,7 @@ async function checkFile(file, directory) {
 export function createExecutor({ pages, control, cursor, sleep = delay, timeoutMs = ACTION_TIMEOUT_MS }) {
   /** Per webContents: debugger attachment, console errors, isolated world. */
   const states = new WeakMap()
+  let groups = 0
 
   function stateFor(contents) {
     let s = states.get(contents)
@@ -157,6 +159,11 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
     halted.catch(() => {})
     const ctx = {
       stopped: false,
+      /** Element handles of this command live in this object group, released when it ends. */
+      group: `openscience-visual-${++groups}`,
+      grouped: false,
+      /** Re-arms the guard's timer to fire `ms` from now; set by guarded(). */
+      deadline: (/** @type {number} */ _ms) => {},
       /** @type {import("./cdp-input.mjs").CdpEvent[]} */
       sent: [],
       contents: /** @type {any} */ (undefined),
@@ -187,6 +194,14 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
       },
     }
     return ctx
+  }
+
+  /** Not awaited, like the input release: a hung renderer may never answer. */
+  function releaseGroup(ctx) {
+    if (!ctx.grouped || !ctx.dbg) return
+    try {
+      ctx.dbg.sendCommand("Runtime.releaseObjectGroup", { objectGroup: ctx.group }).catch(() => {})
+    } catch {}
   }
 
   /** @param {ReturnType<typeof createContext>} ctx */
@@ -269,10 +284,13 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
   }
 
   async function elementHandle(ctx, selector) {
+    const contextId = await world(ctx)
+    ctx.grouped = true
     const reply = await ctx.call("Runtime.evaluate", {
       expression: queryExpression(selector),
-      contextId: await world(ctx),
+      contextId,
       returnByValue: false,
+      objectGroup: ctx.group,
     })
     if (reply.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
     if (!reply.result?.objectId) throw new Error(`No element matches ${selector}`)
@@ -322,26 +340,28 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
 
   /** Opens `file` (as the backend named it) in the conversation's page. */
   async function openFile(ctx, command, file) {
+    ctx.deadline(timeoutMs + OPEN_GRACE_MS)
     const real = await checkFile(file, command.directory)
     const view = pages.ensure(command.sessionID, command.directory)
     const enabling = attachTo(ctx, view.webContents)
     // Errors of the page shown before are not this page's.
     ctx.state.errors.length = 0
     ctx.state.world = undefined
-    const started = Date.now()
     let title
     try {
       ;({ title } = await ctx.race(pages.load(command.sessionID, real)))
     } catch (error) {
       // A load that ran out its time means a hung or stuck page: crash and reload it,
       // after the load's own timer has stopped the load (so nothing stops the reload).
-      if (!ctx.stopped && Date.now() - started >= timeoutMs) {
+      if (!ctx.stopped && error?.code === LOAD_TIMEOUT_CODE) {
         ctx.halt()
         recover(command.sessionID, ctx)
         throw new Error(HUNG)
       }
       throw error
     }
+    // Loaded: the rest of the command has the plain action timeout.
+    ctx.deadline(timeoutMs)
     await enabling
     control.setFile(command.sessionID, file)
     return { title, file, consoleErrors: [...ctx.state.errors] }
@@ -442,7 +462,7 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
             const [event] = inputEvents({ kind: "set", value: String(t) }, box ?? { x: 0, y: 0, width: 0, height: 0 })
             await ctx.send({ ...event, params: { ...event.params, objectId } })
           }
-          await mainWorld(ctx, TWO_FRAMES)
+          await isolated(ctx, TWO_FRAMES)
           images.push(await captureImage(ctx, null, label))
         }
         return { result: { positions }, images }
@@ -450,7 +470,7 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
     },
   }
 
-  /** Runs one command against a 30 s timer (open: its load's 30 s and a grace) and the abort signal. */
+  /** Runs one command against a 30 s timer (a page load: its own 30 s and a grace) and the abort signal. */
   async function guarded(command, signal, run) {
     if (signal?.aborted) throw new Error("cancelled")
     const ctx = createContext()
@@ -460,7 +480,11 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
     /** @type {(why: "timeout" | "abort") => void} */
     let trip = () => {}
     const tripped = new Promise((resolve) => (trip = resolve))
-    timer = setTimeout(() => trip("timeout"), command.action === "open" ? timeoutMs + OPEN_GRACE_MS : timeoutMs)
+    ctx.deadline = (ms) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => trip("timeout"), ms)
+    }
+    ctx.deadline(timeoutMs)
     signal?.addEventListener("abort", onAbort, { once: true })
     try {
       const outcome = await Promise.race([run(ctx).then((value) => ({ value })), tripped])
@@ -480,6 +504,7 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener("abort", onAbort)
+      releaseGroup(ctx)
     }
   }
 

@@ -5,6 +5,8 @@ import { VISUAL_SCHEME } from "./files.mjs"
 
 export const IDLE_MS = 15 * 60_000
 export const MAX_PAGES = 4
+// The code on the error a page load rejects with when it runs out its 30 s.
+export const LOAD_TIMEOUT_CODE = "VISUAL_LOAD_TIMEOUT"
 
 // Pages destroyed by the sweep: those idle and off screen, then the least
 // recently used off-screen pages beyond `max`. A page on screen is never chosen.
