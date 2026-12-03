@@ -158,7 +158,7 @@ export const dict = {
   "ui.permission.confirmAllow": "Allow",
   "ui.permission.openSite": "Open {{host}}?",
   "ui.permission.subdomains": "and its subdomains ({{pattern}})",
-  "ui.permission.reachHost": "Let web fetch reach {{host}}?",
+  "ui.permission.reachHost": "Let the agent reach {{host}}?",
   "ui.permission.sendForm": "Send a form to {{host}}?",
   "ui.permission.download": "Download {{name}}?",
   "ui.permission.upload": "Upload {{name}} to {{host}}?",

@@ -188,9 +188,10 @@ export namespace ACP {
                     kind: toToolKind(permission.permission),
                     locations: toLocations(permission.permission, permission.metadata),
                   },
-                  // A browser confirmation is answered once: there is nothing to keep allowing.
+                  // A browser confirmation is answered once, and web egress has no
+                  // standing answer beyond its conversation.
                   options:
-                    permission.permission === "browser_confirm"
+                    permission.permission === "browser_confirm" || permission.permission === "web_egress"
                       ? this.permissionOptions.filter((option) => option.optionId !== "always")
                       : this.permissionOptions,
                 })

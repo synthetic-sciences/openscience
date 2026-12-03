@@ -2191,3 +2191,56 @@ test("declining a browser or web egress question refuses the call with the refus
     },
   })
 })
+
+// Fix round 2.
+
+test("web_egress is answered once, for the conversation or declined; its conversation answer also approves the network question", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const asked = egressAsk({
+        id: "permission_scope",
+        host: "data.example",
+        mode: "approve",
+        session: "session_scope",
+      })
+      for (const reply of ["project", "always", "turn"] as const) {
+        await expect(PermissionNext.reply({ requestID: "permission_scope", reply }), reply).rejects.toBeInstanceOf(
+          PermissionNext.InvalidReplyError,
+        )
+      }
+      expect(await pendingIDs()).toEqual(["permission_scope"])
+      await PermissionNext.reply({ requestID: "permission_scope", reply: "session" })
+      await asked
+      expect(await PermissionNext.standing()).toEqual([])
+      expect(await PermissionNext.grants("session_scope", "web_egress")).toEqual(["data.example"])
+      expect(await PermissionNext.grants("session_scope", "network")).toEqual(["data.example"])
+    },
+  })
+})
+
+test("declining web egress for a host refuses the conversation's other open questions for that host", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const ask = (id: string, host: string, session = "session_decline") =>
+        egressAsk({ id, host, mode: "full", session }).catch((error) => error)
+      const first = ask("permission_decline_1", "data.example")
+      const same = ask("permission_decline_2", "Data.Example")
+      const other = ask("permission_decline_3", "other.example")
+      const elsewhere = ask("permission_decline_4", "data.example", "session_elsewhere")
+      await PermissionNext.reply({ requestID: "permission_decline_1", reply: "reject" })
+      expect(await first).toBeInstanceOf(PermissionNext.RefusedError)
+      expect(await same).toBeInstanceOf(PermissionNext.RefusedError)
+      expect(await pendingIDs()).toEqual(["permission_decline_3", "permission_decline_4"])
+      for (const id of ["permission_decline_3", "permission_decline_4"])
+        await PermissionNext.reply({ requestID: id, reply: "once" })
+      expect(await other).toBeUndefined()
+      expect(await elsewhere).toBeUndefined()
+      const { BrowserGuard } = await import("../../src/browser/guard")
+      BrowserGuard.clear("session_decline")
+    },
+  })
+})

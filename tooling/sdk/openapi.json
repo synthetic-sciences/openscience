@@ -40160,7 +40160,8 @@
                     ]
                   },
                   "message": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
                   },
                   "patterns": {
                     "type": "array",

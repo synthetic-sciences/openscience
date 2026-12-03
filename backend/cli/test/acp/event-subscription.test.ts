@@ -538,7 +538,7 @@ describe("acp.agent event subscription", () => {
     })
   })
 
-  test("browser confirmations offer only allow once and reject; Always on a site approves the exact origin", async () => {
+  test("browser confirmations and web egress offer only allow once and reject; Always on a site approves the exact origin", async () => {
     await using tmp = await tmpdir()
     await Instance.provide({
       directory: tmp.path,
@@ -565,6 +565,16 @@ describe("acp.agent event subscription", () => {
         expect(offered.perm_confirm).toEqual(["once", "reject"])
         expect(replies[0]).toMatchObject({ requestID: "perm_confirm", reply: "once" })
 
+        push(
+          "perm_egress",
+          "web_egress",
+          { url: "https://data.example/x", network: { host: "data.example" }, egress: true },
+          ["data.example"],
+        )
+        await waitFor(() => replies.length === 2)
+        expect(offered.perm_egress).toEqual(["once", "reject"])
+        expect(replies[1]).toMatchObject({ requestID: "perm_egress", reply: "once" })
+
         const origin = "https://www-x.ezproxy.uni.edu"
         push(
           "perm_site",
@@ -580,9 +590,9 @@ describe("acp.agent event subscription", () => {
           },
           [origin, "*.ezproxy.uni.edu"],
         )
-        await waitFor(() => replies.length === 2)
+        await waitFor(() => replies.length === 3)
         expect(offered.perm_site).toEqual(["once", "always", "reject"])
-        expect(replies[1]).toMatchObject({ requestID: "perm_site", reply: "always", patterns: [origin] })
+        expect(replies[2]).toMatchObject({ requestID: "perm_site", reply: "always", patterns: [origin] })
         stop()
       },
     })

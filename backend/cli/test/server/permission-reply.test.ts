@@ -79,6 +79,17 @@ test("both reply routes accept patterns and the new reply values", async () => {
         body: JSON.stringify({ reply: "block" }),
       })
       expect(block.status).toBe(400)
+      // The person's note is capped.
+      const long = await fetch(`http://openscience.internal/permission/permission_route_block/reply${query}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ reply: "reject", message: "x".repeat(2001) }),
+      })
+      expect(long.status).toBe(400)
+      expect((await PermissionNext.list()).map((request) => request.id)).toEqual(["permission_route_block"])
+      expect(() =>
+        PermissionNext.reply({ requestID: "permission_route_block", reply: "reject", message: "x".repeat(2001) }),
+      ).toThrow("2000")
       await PermissionNext.reply({ requestID: "permission_route_block", reply: "reject" })
       await expect(fetchAsk).rejects.toBeInstanceOf(PermissionNext.RejectedError)
     },

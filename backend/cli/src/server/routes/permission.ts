@@ -35,7 +35,7 @@ export const PermissionRoutes = lazy(() =>
         "json",
         z.object({
           reply: PermissionNext.Reply,
-          message: z.string().optional(),
+          message: z.string().max(2000).optional(),
           patterns: z.string().array().optional(),
         }),
       ),

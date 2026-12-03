@@ -696,6 +696,14 @@ export namespace PermissionNext {
     }
   }
 
+  function sameHost(a: string, b: string) {
+    const name = (host: string) => {
+      const lower = host.toLowerCase()
+      return lower.endsWith(".") ? lower.slice(0, -1) : lower
+    }
+    return name(a) === name(b)
+  }
+
   /** Answer the conversation's other site questions that a permanent answer
    * (Always allow, Block) has just decided. */
   async function settleSites(
@@ -721,6 +729,11 @@ export namespace PermissionNext {
     if (reply === "block" && request.permission !== "browser_site") return "Block answers only a site question"
     if (request.permission === "browser_confirm" && reply !== "once" && reply !== "reject") {
       return "A confirmation is answered once: allow or deny"
+    }
+    // What the web egress card offers: its answer also approves the network
+    // question, so it never outlives the conversation.
+    if (request.permission === "web_egress" && reply !== "once" && reply !== "session" && reply !== "reject") {
+      return "Web egress is allowed once or for this conversation"
     }
     if (request.permission === "browser_site") {
       const site = browser(request)
@@ -757,7 +770,8 @@ export namespace PermissionNext {
       requestID: Identifier.schema("permission"),
       sessionID: Identifier.schema("session").optional(),
       reply: Reply,
-      message: z.string().optional(),
+      // The person's note to the agent, capped like the reply routes.
+      message: z.string().max(2000).optional(),
       /** What a standing reply grants: a subset of the request's `always`.
        * Default: all of it, except a site question, where it is the exact
        * origin (its "and its subdomains" entry is the person's explicit extra). */
@@ -782,9 +796,23 @@ export namespace PermissionNext {
         // conversation, without asking.
         const egress = permission === "web_egress" ? NetworkMetadata.safeParse(existing.info.metadata) : undefined
         if (egress?.success) {
-          await BrowserGuard.refuse(existing.info.sessionID, egress.data.network.host).catch((error) =>
+          const host = egress.data.network.host
+          await BrowserGuard.refuse(existing.info.sessionID, host).catch((error) =>
             log.error("failed to record a refused host", { error }),
           )
+          // The conversation's other open egress questions for that host have
+          // the same answer.
+          const root = await BrowserGuard.root(existing.info.sessionID)
+          for (const [id, pending] of Object.entries(s.pending)) {
+            if (pending.info.permission !== "web_egress") continue
+            const other = NetworkMetadata.safeParse(pending.info.metadata)
+            if (!other.success || !sameHost(other.data.network.host, host)) continue
+            if ((await BrowserGuard.root(pending.info.sessionID)) !== root || s.pending[id] !== pending) continue
+            delete s.pending[id]
+            pending.cleanup()
+            await answered(pending, "reject")
+            pending.reject(new RefusedError())
+          }
         }
         return true
       }
@@ -886,7 +914,7 @@ export namespace PermissionNext {
       // A machine-wide network approval lands in the Network allow-list so the
       // settings panel shows exactly what was granted — no shadow store.
       const network = input.reply === "always" ? NetworkMetadata.safeParse(existing.info.metadata) : undefined
-      if ((permission === "network" || IMPLIES[permission] === "network") && network?.success) {
+      if (permission === "network" && network?.success) {
         await Network.allow(network.data.network.host).catch((error) => {
           existing.reject(error)
           throw error
@@ -895,7 +923,7 @@ export namespace PermissionNext {
         for (const rule of rules) {
           const entry: Standing = {
             id: Identifier.ascending("permission"),
-            permission,
+            permission: rule.permission,
             pattern: rule.pattern,
             scope,
             created: Date.now(),

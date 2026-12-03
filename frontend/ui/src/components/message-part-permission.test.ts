@@ -277,7 +277,7 @@ describe("request card", () => {
       confirmAllow: "Allow",
       openSite: (host: string) => `Open ${host}?`,
       subdomains: (pattern: string) => `and its subdomains (${pattern})`,
-      reachHost: (host: string) => `Let web fetch reach ${host}?`,
+      reachHost: (host: string) => `Let the agent reach ${host}?`,
       sendForm: (host: string) => `Send a form to ${host}?`,
       download: (name: string) => `Download ${name}?`,
       upload: (name: string, host: string) => `Upload ${name} to ${host}?`,

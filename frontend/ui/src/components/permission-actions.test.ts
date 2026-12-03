@@ -55,7 +55,7 @@ const labels = {
   confirmAllow: "Allow",
   openSite: (host: string) => `Open ${host}?`,
   subdomains: (pattern: string) => `and its subdomains (${pattern})`,
-  reachHost: (host: string) => `Let web fetch reach ${host}?`,
+  reachHost: (host: string) => `Let the agent reach ${host}?`,
   sendForm: (host: string) => `Send a form to ${host}?`,
   download: (name: string) => `Download ${name}?`,
   upload: (name: string, host: string) => `Upload ${name} to ${host}?`,
@@ -220,6 +220,12 @@ describe("browser request cards", () => {
       ["reject", "Deny"],
     ])
     expect(model.subline).toBe("https://unlisted.example/data?q=1")
+    // The card's own words say the agent may reach the host, not only web fetch.
+    const card = PermissionActions({
+      respond: () => {},
+      metadata: { url: "https://unlisted.example/data", network: { host: "unlisted.example" }, egress: true },
+    })
+    expect(card.querySelector("[data-slot=request-title]")?.textContent).toBe("Let the agent reach unlisted.example?")
     expect(
       describeRequest({ url: "https://unlisted.example/", network: { host: "unlisted.example" } }, labels).kind,
     ).toBe("network")
