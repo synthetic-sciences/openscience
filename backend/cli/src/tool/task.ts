@@ -344,6 +344,8 @@ export function childPermissionRules(
     ...(allows("todowrite") ? [] : [{ permission: "todowrite", pattern: "*", action: "deny" as const }]),
     ...(allows("task") ? [] : [{ permission: "task", pattern: "*", action: "deny" as const }]),
     { permission: "question", pattern: "*", action: "deny" },
+    // The person's browser belongs to the lead alone, whatever the worker's agent.
+    { permission: "visual", pattern: "*", action: "deny" },
     ...primaryTools.map((permission) => ({ permission, pattern: "*", action: "deny" as const })),
   ]
 }

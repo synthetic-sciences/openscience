@@ -1,5 +1,6 @@
 import path from "path"
 import z from "zod"
+import { Filesystem } from "../util/filesystem"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { VisualChannel } from "../visual/channel"
@@ -50,7 +51,8 @@ export const VisualTool = Tool.define("visual", {
 
     const patterns: string[] = []
     if (file && params.action === "record") patterns.push(`${project(path.join(path.dirname(file), "exports"))}/*`)
-    if (params.action === "figure" && params.figure) patterns.push(`figures/${params.figure.name}.*`)
+    if (params.action === "figure" && params.figure)
+      patterns.push(`${project(path.join(Instance.directory, "figures"))}/${params.figure.name}.*`)
     if (patterns.length) {
       await ctx.ask({
         permission: "edit",
@@ -110,8 +112,19 @@ async function resolveFile(params: { action: string; file?: string }) {
   }
   const resolved = path.resolve(Instance.directory, params.file)
   if (!/\.html?$/i.test(resolved)) throw new Error("The visual file must be an .html or .htm file")
-  if (!Instance.containsPath(resolved) || !(await Instance.containsCanonicalPath(resolved))) {
-    throw new Error("The visual file must be inside the project")
+  if (
+    !Filesystem.contains(Instance.directory, resolved) ||
+    !(await Filesystem.containsCanonical(Instance.directory, resolved))
+  ) {
+    throw new Error("The visual file must be inside the project folder")
+  }
+  if (
+    path
+      .relative(Instance.directory, resolved)
+      .split(path.sep)
+      .some((segment) => segment.startsWith("."))
+  ) {
+    throw new Error("The visual file cannot be in or under a hidden (dot) folder or have a dot-prefixed name")
   }
   return resolved
 }

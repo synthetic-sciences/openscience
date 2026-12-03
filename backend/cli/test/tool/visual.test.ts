@@ -6,6 +6,8 @@ import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import { ToolRegistry } from "../../src/tool/registry"
 import { ToolVisibility } from "../../src/tool/visibility"
+import { childPermissionRules } from "../../src/tool/task"
+import { PermissionNext } from "../../src/permission/next"
 import { VisualTool } from "../../src/tool/visual"
 import { VisualChannel } from "../../src/visual/channel"
 import { tmpdir } from "../fixture/fixture"
@@ -258,5 +260,68 @@ describe("visual tool offers", () => {
     for (const name of ["plan", "ml", "biology", "physics", "chemistry", "data", "explore"]) {
       expect(await offered(name, { channel: true, image: true }), name).not.toContain("visual")
     }
+  })
+})
+
+describe("visual tool review fixes", () => {
+  test("the figure pattern is scoped to the working directory inside a larger worktree", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    const sub = path.join(tmp.path, "sub")
+    await fs.mkdir(sub)
+    await Bun.write(path.join(sub, "a.html"), "x")
+    await run({ action: "figure", file: "a.html", figure: { name: "f1", width_mm: 90, formats: ["pdf"] } }, sub)
+    expect(asked[0].patterns).toEqual(["sub/figures/f1.*"])
+    await run({ action: "record", file: "a.html", duration: 2 }, sub)
+    expect(asked[1].patterns).toEqual(["sub/exports/*"])
+  })
+
+  test("a file in the worktree but outside the working directory, or under a dot folder, is refused", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    const sub = path.join(tmp.path, "sub")
+    await fs.mkdir(path.join(sub, ".hidden"), { recursive: true })
+    await Bun.write(path.join(tmp.path, "up.html"), "x")
+    await Bun.write(path.join(sub, ".hidden", "a.html"), "x")
+    await Bun.write(path.join(sub, ".dot.html"), "x")
+    await expect(run({ action: "open", file: "../up.html" }, sub)).rejects.toThrow("inside the project folder")
+    await expect(run({ action: "open", file: ".hidden/a.html" }, sub)).rejects.toThrow("hidden")
+    await expect(run({ action: "open", file: ".dot.html" }, sub)).rejects.toThrow("hidden")
+    expect(sent).toHaveLength(0)
+  })
+
+  test("every child session denies visual, even for an agent that is not a built-in worker", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const research = (await Agent.get("research"))!
+        const custom = { ...research, name: "custom", mode: "all" as const }
+        expect(PermissionNext.disabled(["visual"], custom.permission).has("visual")).toBe(false)
+        const merged = PermissionNext.merge(custom.permission, childPermissionRules(custom))
+        expect(PermissionNext.disabled(["visual"], merged).has("visual")).toBe(true)
+      },
+    })
+  })
+
+  test("a model whose wire id differs from its catalog key is still offered visual", async () => {
+    spies.push(spyOn(VisualChannel, "available").mockReturnValue(true))
+    spies.push(spyOn(Provider, "getModel").mockRejectedValue(new Error("not found")))
+    spies.push(
+      spyOn(Provider, "getProvider").mockResolvedValue({
+        models: { "catalog-key": { api: { id: "wire-id" }, capabilities: { input: { image: true } } } },
+      } as any),
+    )
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const agent = await Agent.get("research")
+        const ids = (await ToolRegistry.tools({ providerID: "p", modelID: "wire-id" }, agent)).map((t) => t.id)
+        expect(ids).toContain("visual")
+        const other = (await ToolRegistry.tools({ providerID: "p", modelID: "nope" }, agent)).map((t) => t.id)
+        expect(other).not.toContain("visual")
+      },
+    })
   })
 })

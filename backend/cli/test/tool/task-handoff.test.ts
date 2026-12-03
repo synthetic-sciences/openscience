@@ -337,13 +337,13 @@ describe("Task tool contract", () => {
         expect(await SessionFilesystem.toolDirectory(child.id)).toBe(await SessionFilesystem.toolDirectory(parent.id))
         const explore = await Agent.get("explore")
         const rules = childPermissionRules(explore!)
-        expect(rules.map((rule) => rule.permission).sort()).toEqual(["question", "task", "todowrite"])
+        expect(rules.map((rule) => rule.permission).sort()).toEqual(["question", "task", "todowrite", "visual"])
         // An agent whose own ruleset allows todowrite keeps it.
         const allowed = childPermissionRules({
           ...explore!,
           permission: [...explore!.permission, { permission: "todowrite", pattern: "*", action: "allow" }],
         })
-        expect(allowed.map((rule) => rule.permission).sort()).toEqual(["question", "task"])
+        expect(allowed.map((rule) => rule.permission).sort()).toEqual(["question", "task", "visual"])
         // The lead's own denials and directory gates travel to the worker;
         // its allows do not widen the worker.
         const inherited = childPermissionRules(

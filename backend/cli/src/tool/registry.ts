@@ -279,6 +279,16 @@ export namespace ToolRegistry {
     return modelID.includes("gpt-") && !modelID.includes("oss") && !modelID.includes("gpt-4")
   }
 
+  /** Whether the model reads images. The id may be the catalog key or the wire
+   * id a model's `id` override sends, so both are tried. */
+  async function readsImages(model: { providerID: string; modelID: string }) {
+    const exact = await Provider.getModel(model.providerID, model.modelID).catch(() => undefined)
+    if (exact) return !!exact.capabilities.input.image
+    const models = (await Provider.getProvider(model.providerID).catch(() => undefined))?.models ?? {}
+    const match = Object.values(models).find((item) => item.api.id === model.modelID)
+    return !!match?.capabilities.input.image
+  }
+
   export async function tools(
     model: {
       providerID: string
@@ -310,10 +320,7 @@ export namespace ToolRegistry {
         // The built-in browser exists only in the desktop shell, and the agent
         // judges what it captures: a model that cannot read images gets no tool.
         Promise.resolve(VisualChannel.available()).then(async (present) =>
-          present
-            ? !!(await Provider.getModel(model.providerID, model.modelID).catch(() => undefined))?.capabilities.input
-                .image
-            : false,
+          present ? await readsImages(model) : false,
         ),
       ])
     const usePatch = usesPatch(model.modelID)
