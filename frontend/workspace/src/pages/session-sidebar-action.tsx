@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js"
 import { IconCpu, IconFolder, IconTerminal, IconActivity, IconBookOpen } from "@/atlas/shared/Icon"
 import { preloadTerminal } from "@/components/terminal"
+import { useLanguage } from "@/context/language"
 import "./session-sidebar.css"
 
 export type SessionContext =
@@ -11,6 +12,7 @@ export function CompactContextActions(props: {
   contextOpen: boolean
   onContext: (context: SessionContext) => void
 }): JSX.Element {
+  const language = useLanguage()
   return (
     <div class="workspace-header__context-actions" style={{ display: "contents" }}>
       <button
@@ -20,7 +22,7 @@ export function CompactContextActions(props: {
         onClick={() => props.onContext("files")}
       >
         <IconFolder size={16} strokeWidth={1.5} />
-        Files
+        {language.t("sidebar.files.label")}
       </button>
       <button
         type="button"
@@ -31,7 +33,7 @@ export function CompactContextActions(props: {
         onClick={() => props.onContext("terminal")}
       >
         <IconTerminal size={16} strokeWidth={1.5} />
-        Terminal
+        {language.t("sidebar.terminal.label")}
       </button>
       <button
         type="button"
@@ -40,7 +42,7 @@ export function CompactContextActions(props: {
         onClick={() => props.onContext("kernels")}
       >
         <IconCpu size={16} strokeWidth={1.5} />
-        Compute
+        {language.t("sidebar.compute.label")}
       </button>
       <button
         type="button"
@@ -48,7 +50,7 @@ export function CompactContextActions(props: {
         aria-pressed={props.context === "references" && props.contextOpen}
         onClick={() => props.onContext("references")}
       >
-        <IconBookOpen size={16} strokeWidth={1.5} /> Browser references
+        <IconBookOpen size={16} strokeWidth={1.5} /> {language.t("sidebar.references.label")}
       </button>
       <button
         type="button"
@@ -57,7 +59,7 @@ export function CompactContextActions(props: {
         onClick={() => props.onContext("autoresearch")}
       >
         <IconActivity size={16} strokeWidth={1.5} />
-        Autoresearch
+        {language.t("sidebar.autoresearch.label")}
       </button>
     </div>
   )
@@ -107,25 +109,26 @@ export function SessionSidebarActions(props: {
   contextOpen: boolean
   onContext: (context: SessionContext) => void
 }): JSX.Element {
+  const language = useLanguage()
   return (
     <div class="session-sidebar__context-actions">
       <div class="session-sidebar__group-label" aria-hidden="true">
-        Workspace
+        {language.t("sidebar.group.workspace")}
       </div>
       <div class="session-sidebar__action-list">
         <SidebarAction
-          label="Files"
-          detail="Project files"
-          ariaLabel="Open project files"
+          label={language.t("sidebar.files.label")}
+          detail={language.t("sidebar.files.detail")}
+          ariaLabel={language.t("sidebar.files.aria")}
           active={props.context === "files" && props.contextOpen}
           onClick={(_event?: Event) => props.onContext("files")}
         >
           <IconFolder size={16} strokeWidth={1.5} />
         </SidebarAction>
         <SidebarAction
-          label="Terminal"
-          detail="Project shell"
-          ariaLabel="Open project terminal"
+          label={language.t("sidebar.terminal.label")}
+          detail={language.t("sidebar.terminal.detail")}
+          ariaLabel={language.t("sidebar.terminal.aria")}
           shortcut="⌃`"
           active={props.context === "terminal" && props.contextOpen}
           onWarm={preloadTerminal}
@@ -134,27 +137,27 @@ export function SessionSidebarActions(props: {
           <IconTerminal size={16} strokeWidth={1.5} />
         </SidebarAction>
         <SidebarAction
-          label="Compute"
-          detail="Runtimes and jobs"
-          ariaLabel="Open project compute"
+          label={language.t("sidebar.compute.label")}
+          detail={language.t("sidebar.compute.detail")}
+          ariaLabel={language.t("sidebar.compute.aria")}
           active={props.context === "kernels" && props.contextOpen}
           onClick={(_event?: Event) => props.onContext("kernels")}
         >
           <IconCpu size={16} strokeWidth={1.5} />
         </SidebarAction>
         <SidebarAction
-          label="Browser references"
-          detail="Read and save passages"
-          ariaLabel="Open browser references"
+          label={language.t("sidebar.references.label")}
+          detail={language.t("sidebar.references.detail")}
+          ariaLabel={language.t("sidebar.references.aria")}
           active={props.context === "references" && props.contextOpen}
           onClick={() => props.onContext("references")}
         >
           <IconBookOpen size={16} strokeWidth={1.5} />
         </SidebarAction>
         <SidebarAction
-          label="Autoresearch"
-          detail="Studies and tracked runs"
-          ariaLabel="Open project autoresearch"
+          label={language.t("sidebar.autoresearch.label")}
+          detail={language.t("sidebar.autoresearch.detail")}
+          ariaLabel={language.t("sidebar.autoresearch.aria")}
           active={props.context === "autoresearch" && props.contextOpen}
           onClick={(_event?: Event) => props.onContext("autoresearch")}
         >

@@ -438,7 +438,9 @@ export default function Layout(props: ParentProps) {
   return (
     <>
       <Show when={opening()}>
-        <LoadingScreen caption={params.id ? "Opening session" : "Opening project"} />
+        <LoadingScreen
+          caption={params.id ? language.t("session.opening.session") : language.t("session.opening.project")}
+        />
       </Show>
       {project}
     </>

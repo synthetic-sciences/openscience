@@ -1308,12 +1308,12 @@ export default function Page(): JSX.Element {
                 </Match>
                 <Match when={params.id && messages().length === 0 && opening() === params.id}>
                   <div class="session-empty" role="status" aria-live="polite">
-                    <AtomLoader size={180} caption="Opening session" />
+                    <AtomLoader size={180} caption={language.t("session.opening.session")} />
                   </div>
                 </Match>
                 <Match when={params.id && messages().length === 0}>
                   {/* A new session opens on the composer alone. */}
-                  <div class="session-empty" role="region" aria-label="Start a session" />
+                  <div class="session-empty" role="region" aria-label={language.t("sidebar.new.detail")} />
                 </Match>
                 <Match when={params.id && messages().length > 0}>
                   {/* Scoped to just the scroll area (not the revert banner / Composer
@@ -1737,6 +1737,7 @@ function SessionsSidebar(props: {
   onPin: (id: string, pinned: boolean) => void
 }): JSX.Element {
   const compact = createMediaQuery("(max-width: 719px)")
+  const language = useLanguage()
   const mobileHidden = () => compact() && !props.mobileOpen
   let sidebar: HTMLElement | undefined
 
@@ -1797,8 +1798,8 @@ function SessionsSidebar(props: {
         <button
           type="button"
           class="session-sidebar__project"
-          aria-label="Back to projects"
-          data-tooltip="Projects"
+          aria-label={language.t("sidebar.back.aria")}
+          data-tooltip={language.t("sidebar.back.tooltip")}
           onClick={props.onBack}
         >
           <IconHome size={16} strokeWidth={1.5} />
@@ -1808,11 +1809,21 @@ function SessionsSidebar(props: {
           type="button"
           class="session-sidebar__collapse"
           aria-label={
-            compact() ? "Close sessions" : props.collapsed ? "Expand sessions sidebar" : "Collapse sessions sidebar"
+            compact()
+              ? language.t("sidebar.collapse.close")
+              : props.collapsed
+                ? language.t("sidebar.collapse.expand")
+                : language.t("sidebar.collapse.collapse")
           }
           aria-controls="session-sidebar"
           aria-expanded={compact() ? props.mobileOpen : !props.collapsed}
-          data-tooltip={compact() ? "Close sessions" : props.collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          data-tooltip={
+            compact()
+              ? language.t("sidebar.collapse.close")
+              : props.collapsed
+                ? language.t("sidebar.collapse.expand.short")
+                : language.t("sidebar.collapse.collapse.short")
+          }
           onClick={() => (compact() ? props.onCloseMobile() : props.onCollapse())}
         >
           <Show
@@ -1832,9 +1843,9 @@ function SessionsSidebar(props: {
         <div class="session-sidebar__action-list session-sidebar__primary-actions">
           <SidebarAction
             class="session-sidebar__new"
-            label={props.creating ? "Creating…" : "New"}
-            detail="Start a session"
-            ariaLabel="New research"
+            label={props.creating ? language.t("sidebar.new.creating") : language.t("sidebar.new.label")}
+            detail={language.t("sidebar.new.detail")}
+            ariaLabel={language.t("sidebar.new.aria")}
             shortcut="⌘N"
             disabled={props.creating}
             onClick={props.onNew}
@@ -1842,26 +1853,26 @@ function SessionsSidebar(props: {
             <IconPlus size={16} strokeWidth={1.5} />
           </SidebarAction>
           <SidebarAction
-            label="Import"
-            detail="From Claude Code or Codex"
-            ariaLabel="Import a Claude Code or Codex conversation"
+            label={language.t("sidebar.import.label")}
+            detail={language.t("sidebar.import.detail")}
+            ariaLabel={language.t("sidebar.import.aria")}
             onClick={props.onImport}
           >
             <IconDownload size={16} strokeWidth={1.5} />
           </SidebarAction>
           <SidebarAction
-            label="Search"
-            detail="Files, messages, and actions"
-            ariaLabel="Search this project"
+            label={language.t("sidebar.search.label")}
+            detail={language.t("sidebar.search.detail")}
+            ariaLabel={language.t("sidebar.search.aria")}
             shortcut="⌘K"
             onClick={props.onSearch}
           >
             <IconSearch size={16} strokeWidth={1.5} />
           </SidebarAction>
           <SidebarAction
-            label="Customize"
-            detail="Open settings"
-            ariaLabel="Customize OpenScience"
+            label={language.t("sidebar.customize.label")}
+            detail={language.t("sidebar.customize.detail")}
+            ariaLabel={language.t("sidebar.customize.aria")}
             onClick={props.onCustomize}
           >
             <IconSettings size={16} strokeWidth={1.5} />
@@ -1877,8 +1888,8 @@ function SessionsSidebar(props: {
           owner={props.dirParam}
           controls="session-sidebar"
           class="session-sidebar__resize"
-          label="Resize sessions sidebar"
-          title="Drag or use arrow keys to resize. Shift resizes faster. Home/End sets the minimum/maximum. Double-click to reset sidebar width. Escape cancels a drag."
+          label={language.t("sidebar.resize.label")}
+          title={language.t("sidebar.resize.title")}
           edge="right"
           disabled={props.collapsed || compact()}
           min={SIDEBAR_WIDTH.min}
@@ -1891,7 +1902,7 @@ function SessionsSidebar(props: {
       </Show>
 
       <div class="session-sidebar__label" id="session-sidebar-sessions">
-        Sessions
+        {language.t("sidebar.group.sessions")}
       </div>
 
       <nav class="session-sidebar__list" aria-labelledby="session-sidebar-sessions">
@@ -1910,14 +1921,14 @@ function SessionsSidebar(props: {
           )}
         </For>
         <Show when={props.sessions.length === 0}>
-          <div class="session-sidebar__empty">No sessions yet.</div>
+          <div class="session-sidebar__empty">{language.t("sidebar.empty")}</div>
         </Show>
       </nav>
       <Show when={props.archivedSessions.length > 0}>
         <details class="session-sidebar__archived">
           <summary>
             <IconArchive size={12} strokeWidth={1.5} />
-            Archived
+            {language.t("sidebar.archived")}
             <span>{props.archivedSessions.length}</span>
             <IconChevronDown size={12} strokeWidth={1.5} />
           </summary>
