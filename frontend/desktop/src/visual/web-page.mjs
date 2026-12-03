@@ -1,0 +1,627 @@
+// Scripts the shell runs inside website pages, sent as source. No Electron
+// import: tested from bun.
+//
+// Frame contract. Each script runs inside ONE frame's isolated world (Electron's
+// fixed world for the main frame and same-origin frames, a world created per CDP
+// frame session for cross-origin frames). It touches only its own frame's
+// `document`, keeps its state on that world's `window`, and assumes nothing about
+// being the top frame or about reaching other frames. Whoever installs them runs
+// them once per frame: `readPage` reports the fields of its own frame, and the
+// executor merges frames and sets `frame`; `refusePassword` with no target checks
+// the element focused in this frame.
+//
+// Page content is hostile. So: no element's `.value` is ever read; globals are
+// taken from this world's `window`, which the page's scripts cannot change; a
+// page element's methods are called through this world's prototypes, because a
+// form's named controls shadow the form's own properties (`<input
+// name="getAttribute">`); and caps stop the walk early instead of trimming a
+// string already built. Each function is self-contained (it is stringified and
+// sent alone), so small helpers repeat between them.
+
+export const READ_CAPS = { text: 20_000, links: 200, fields: 100 }
+export const EXTRACT_CAPS = { rows: 500, chars: 50_000 }
+
+/**
+ * Marks every input that is or ever was a password field (type=password, or
+ * autocomplete current-password/new-password) in a WeakSet on this world's
+ * window. Idempotent; re-observes when the frame's document was replaced.
+ */
+export function passwordTracker() {
+  const key = Symbol.for("openscience.web")
+  const existing = window[key]
+  if (existing) {
+    existing.watch()
+    return true
+  }
+  const element = window.Element.prototype
+  const attr = (el, name) => element.getAttribute.call(el, name)
+  const passwords = new WeakSet()
+  const sensitive = (type, autocomplete) => {
+    if (
+      String(type ?? "")
+        .trim()
+        .toLowerCase() === "password"
+    )
+      return true
+    const tokens = String(autocomplete ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+    return tokens.includes("current-password") || tokens.includes("new-password")
+  }
+  const mark = (el) => {
+    if (el instanceof window.HTMLInputElement && sensitive(attr(el, "type"), attr(el, "autocomplete")))
+      passwords.add(el)
+  }
+  const scan = (root) => {
+    mark(root)
+    const query = root instanceof window.Element ? element.querySelectorAll : window.Document.prototype.querySelectorAll
+    for (const el of query.call(root, "input")) mark(el)
+  }
+  const handle = (records) => {
+    for (const record of records) {
+      if (record.type !== "attributes") {
+        for (const node of record.addedNodes) if (node instanceof window.Element) scan(node)
+        continue
+      }
+      mark(record.target)
+      // Created as a password and retyped before this callback ran: the old value tells.
+      if (!(record.target instanceof window.HTMLInputElement)) continue
+      const old = record.oldValue
+      if (record.attributeName === "type" ? sensitive(old, "") : sensitive("", old)) passwords.add(record.target)
+    }
+  }
+  const observer = new window.MutationObserver(handle)
+  const state = {
+    document: null,
+    watch() {
+      if (state.document === document) return
+      observer.disconnect()
+      state.document = document
+      observer.observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeOldValue: true,
+        attributeFilter: ["type", "autocomplete"],
+      })
+      scan(document)
+    },
+    /** True when the element is or ever was a password field. Reads no value. */
+    tracked(el) {
+      handle(observer.takeRecords())
+      mark(el)
+      return passwords.has(el)
+    },
+  }
+  // Backstop for fields the observer cannot see (open shadow roots) or has not
+  // reached yet: whatever is focused or typed into is checked at that moment.
+  const backstop = (event) => {
+    const path = event.composedPath()
+    mark(path.length > 0 ? path[0] : event.target)
+  }
+  for (const type of ["focusin", "beforeinput", "input"]) window.addEventListener(type, backstop, true)
+  Object.defineProperty(window, key, { value: state })
+  state.watch()
+  return true
+}
+
+/**
+ * The frame's text (main content first), links and form fields, capped while
+ * walking. Never a field's value; a tracked password field is reported as
+ * type "password" even when a reveal toggle made it type=text.
+ * @param {{ text: number, links: number, fields: number }} caps
+ */
+export function readPage(caps) {
+  const state = window[Symbol.for("openscience.web")]
+  if (!state) throw new Error("the password tracker is not installed in this world")
+  const element = window.Element.prototype
+  const attr = (el, name) => element.getAttribute.call(el, name)
+  const MAX_NODES = 100_000
+  const DROP = /^(script|style|noscript|template|iframe|textarea|select)$/
+  const BLOCK =
+    /^(address|article|aside|blockquote|br|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/
+  const LANDMARK_ROLE = /^(navigation|banner|contentinfo|complementary)$/
+  const OTP = /otp|2fa|code|token|verif/i
+  const clip = (s, n) =>
+    String(s ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, n)
+
+  const kids = (node) => {
+    if (node.shadowRoot) return node.shadowRoot.childNodes
+    if (node.localName === "slot") {
+      const assigned = node.assignedNodes()
+      if (assigned.length > 0) return assigned
+    }
+    return node.childNodes
+  }
+  const hiddenSelf = (el) => {
+    if (attr(el, "hidden") !== null) return true
+    if (String(attr(el, "aria-hidden")).toLowerCase() === "true") return true
+    const style = window.getComputedStyle(el)
+    return (
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.visibility === "collapse" ||
+      style.opacity === "0" ||
+      style.contentVisibility === "hidden"
+    )
+  }
+  const parent = (el) => el.parentElement ?? el.parentNode?.host ?? null
+  const shown = (el) => {
+    for (let n = el; n instanceof window.Element; n = parent(n)) if (hiddenSelf(n)) return false
+    return true
+  }
+  // A page cannot scroll above or left of its origin: a box wholly there is never seen.
+  const onScreen = (el) => {
+    const box = element.getBoundingClientRect.call(el)
+    return box.right + window.scrollX >= 0 && box.bottom + window.scrollY >= 0
+  }
+  // Bounded text of a subtree, for link text, labels and measuring.
+  const textOf = (root, max) => {
+    let out = ""
+    const stack = [root]
+    let budget = 2_000
+    while (stack.length > 0 && out.length < max && budget-- > 0) {
+      const node = stack.pop()
+      if (node.nodeType === 3) {
+        out += node.data.slice(0, max * 2 + 64).replace(/\s+/g, " ")
+        continue
+      }
+      if (node.nodeType !== 1 && node.nodeType !== 11) continue
+      if (node.nodeType === 1 && (DROP.test(node.localName) || attr(node, "hidden") !== null)) continue
+      if (node.nodeType === 1 && BLOCK.test(node.localName) && !out.endsWith(" ")) out += " "
+      const list = kids(node)
+      for (let i = list.length - 1; i >= 0; i--) stack.push(list[i])
+    }
+    return clip(out, max)
+  }
+  const labelOf = (el) => {
+    const by = attr(el, "aria-labelledby")
+    if (by) {
+      const text = by
+        .split(/\s+/)
+        .map((id) => document.getElementById(id))
+        .filter(Boolean)
+        .map((node) => textOf(node, 200))
+        .join(" ")
+      if (text.trim()) return clip(text, 200)
+    }
+    const aria = attr(el, "aria-label")
+    if (aria && aria.trim()) return clip(aria, 200)
+    for (const label of el.labels ?? []) {
+      const text = textOf(label, 200)
+      if (text) return text
+    }
+    return clip(attr(el, "placeholder") || attr(el, "title") || "", 200)
+  }
+
+  let truncated = false
+  let budget = MAX_NODES
+  const parts = []
+  let length = 0
+  let textFull = false
+  let lastChar = "\n"
+  const add = (s) => {
+    if (!s) return
+    if (textFull) {
+      if (s.trim()) truncated = true
+      return
+    }
+    const room = caps.text - length
+    const piece = s.length > room ? s.slice(0, room) : s
+    if (piece.length < s.length) {
+      textFull = true
+      truncated = true
+    }
+    if (!piece) return
+    parts.push(piece)
+    length += piece.length
+    lastChar = piece[piece.length - 1]
+  }
+  const addText = (data) => {
+    if (textFull) return add(data)
+    const room = caps.text - length
+    const normal = data.slice(0, room * 2 + 64).replace(/\s+/g, " ")
+    const trimmed = lastChar === " " || lastChar === "\n" ? normal.replace(/^ /, "") : normal
+    add(trimmed)
+  }
+  const breakLine = () => {
+    if (lastChar !== "\n") add("\n")
+  }
+
+  const links = []
+  const later = []
+  const seenLinks = new Set()
+  const addLink = (el, quiet) => {
+    if (seenLinks.has(el)) return
+    seenLinks.add(el)
+    const list = quiet ? later : links
+    if (list.length >= caps.links) {
+      truncated = true
+      return
+    }
+    const raw = attr(el, "href")
+    if (raw === null) return
+    const href = (() => {
+      try {
+        return new URL(raw.trim(), document.baseURI)
+      } catch {
+        return null
+      }
+    })()
+    if (!href || (href.protocol !== "http:" && href.protocol !== "https:")) return
+    const text = textOf(el, 200) || clip(attr(el, "aria-label") || attr(el, "title") || "", 200)
+    list.push({ text, href: href.href.slice(0, 2048) })
+  }
+
+  const fields = []
+  const signIn = { password: false, otp: false }
+  const addField = (el) => {
+    if (el instanceof window.HTMLInputElement && String(el.type).toLowerCase() === "hidden") return
+    const password = state.tracked(el)
+    const name = clip(attr(el, "name") || attr(el, "id") || "", 200)
+    const label = labelOf(el)
+    if (password && onScreen(el)) signIn.password = true
+    const autocomplete = String(attr(el, "autocomplete") ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+    const numeric = String(attr(el, "inputmode") ?? "").toLowerCase() === "numeric"
+    const otp =
+      autocomplete.includes("one-time-code") || (numeric && OTP.test(`${name} ${attr(el, "id") ?? ""} ${label}`))
+    if (otp && onScreen(el)) signIn.otp = true
+    if (fields.length >= caps.fields) {
+      truncated = true
+      return
+    }
+    fields.push({ name, type: password ? "password" : String(el.type).toLowerCase(), label })
+  }
+
+  const QUIET_END = {}
+  const LOUD_END = {}
+  const walk = (root, skip) => {
+    const stack = [root, false]
+    while (stack.length > 0) {
+      const quiet = stack.pop()
+      const node = stack.pop()
+      if (node === LOUD_END) {
+        breakLine()
+        continue
+      }
+      if (node === QUIET_END) continue
+      if (node.nodeType === 3) {
+        if (!quiet) addText(node.data)
+        continue
+      }
+      if (node.nodeType !== 1 && node.nodeType !== 11) continue
+      if (node === skip) continue
+      if (budget-- <= 0) {
+        truncated = true
+        return
+      }
+      if (node.nodeType === 1) {
+        const tag = node.localName
+        if (/^(script|style|noscript|template|iframe)$/.test(tag)) continue
+        if (hiddenSelf(node)) continue
+        if (
+          node instanceof window.HTMLInputElement ||
+          node instanceof window.HTMLSelectElement ||
+          node instanceof window.HTMLTextAreaElement
+        ) {
+          addField(node)
+          continue
+        }
+        if (tag === "a") addLink(node, quiet)
+        if (tag === "br" && !quiet) breakLine()
+        const landmark =
+          tag === "nav" ||
+          tag === "aside" ||
+          LANDMARK_ROLE.test(String(attr(node, "role") ?? "")) ||
+          ((tag === "header" || tag === "footer") &&
+            !(
+              node.parentElement &&
+              element.closest.call(
+                node.parentElement,
+                "article, aside, main, nav, section, [role=main], [role=article]",
+              )
+            ))
+        const inner = quiet || landmark
+        const block = BLOCK.test(tag)
+        if (block && !inner) breakLine()
+        if (block) stack.push(inner ? QUIET_END : LOUD_END, inner)
+        const list = kids(node)
+        for (let i = list.length - 1; i >= 0; i--) stack.push(list[i], inner)
+        continue
+      }
+      const list = kids(node)
+      for (let i = list.length - 1; i >= 0; i--) stack.push(list[i], quiet)
+    }
+  }
+
+  const body = document.body ?? document.documentElement
+  const main = (() => {
+    for (const selector of ["main", "[role=main]", "article"]) {
+      const found = document.querySelectorAll(selector)
+      for (let i = 0; i < found.length && i < 10; i++) {
+        if (shown(found[i]) && textOf(found[i], 200).length >= 200) return found[i]
+      }
+    }
+    return null
+  })()
+  if (main) walk(main, null)
+  if (body) walk(body, main)
+
+  const all = links.concat(later)
+  if (all.length > caps.links) truncated = true
+  return {
+    title: clip(document.title, 500),
+    text: parts.join("").trim(),
+    links: all.slice(0, caps.links),
+    fields,
+    signIn,
+    truncated,
+  }
+}
+
+/**
+ * Tables, lists or links inside the elements matching a selector, as data.
+ * Read-only; reads text only, never a field's value.
+ * @param {string} selector @param {"table" | "list" | "links"} kind
+ * @param {{ rows: number, chars: number }} caps
+ */
+export function extractPage(selector, kind, caps) {
+  if (kind !== "table" && kind !== "list" && kind !== "links") throw new Error(`unknown kind: ${kind}`)
+  const element = window.Element.prototype
+  const attr = (el, name) => element.getAttribute.call(el, name)
+  const within = (el, query) => element.querySelectorAll.call(el, query)
+  const DROP = /^(script|style|noscript|template|iframe|textarea|select)$/
+  const BLOCK =
+    /^(address|article|aside|blockquote|br|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/
+  let truncated = false
+  let rows = 0
+  let chars = 0
+  const text = (root, max = caps.chars) => {
+    const room = Math.min(max, caps.chars - chars)
+    let out = ""
+    const stack = [root]
+    let budget = 20_000
+    while (stack.length > 0 && out.length <= room && budget-- > 0) {
+      const node = stack.pop()
+      if (node.nodeType === 3) {
+        out += node.data.slice(0, room * 2 + 64).replace(/\s+/g, " ")
+        continue
+      }
+      if (node.nodeType !== 1 && node.nodeType !== 11) continue
+      if (node.nodeType === 1 && DROP.test(node.localName)) continue
+      if (node.nodeType === 1 && BLOCK.test(node.localName) && !out.endsWith(" ")) out += " "
+      const list = node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes
+      for (let i = list.length - 1; i >= 0; i--) stack.push(list[i])
+    }
+    const normal = out.replace(/\s+/g, " ").trim()
+    if (normal.length > room) truncated = true
+    const kept = normal.slice(0, room)
+    chars += kept.length
+    return kept
+  }
+  const full = () => {
+    if (rows < caps.rows && chars < caps.chars) return false
+    truncated = true
+    return true
+  }
+  const matches = Array.from(document.querySelectorAll(selector)).slice(0, 200)
+  // A matched table or list is taken whole; inside any other match, only the
+  // outermost ones (a nested one stays part of its cell or item).
+  const outermost = (tags, from) => {
+    const seen = new Set()
+    for (const el of from) {
+      if (element.matches.call(el, tags)) {
+        seen.add(el)
+        continue
+      }
+      for (const inner of within(el, tags)) {
+        const outer = inner.parentElement && element.closest.call(inner.parentElement, tags)
+        if (!outer || !el.contains(outer)) seen.add(inner)
+      }
+    }
+    return Array.from(seen)
+  }
+  const children = (el, test) => Array.from(el.children).filter(test)
+  const named =
+    (...names) =>
+    (el) =>
+      names.includes(el.localName)
+
+  if (kind === "table") {
+    const items = []
+    for (const table of outermost("table", matches)) {
+      if (full()) break
+      const trs = children(table, named("tr", "thead", "tbody", "tfoot")).flatMap((el) =>
+        el.localName === "tr" ? [el] : children(el, named("tr")),
+      )
+      const head = children(table, named("thead"))[0]
+      const first = trs[0]
+      const headerRow =
+        head && children(head, named("tr"))[0]
+          ? children(head, named("tr"))[0]
+          : first && children(first, named("td", "th")).every(named("th"))
+            ? first
+            : null
+      const headers = headerRow ? children(headerRow, named("td", "th")).map((cell) => text(cell)) : []
+      const body = []
+      for (const tr of trs) {
+        if (tr === headerRow || (head && tr.parentElement === head)) continue
+        if (full()) break
+        body.push(children(tr, named("td", "th")).map((cell) => text(cell)))
+        rows++
+      }
+      items.push({ headers, rows: body })
+    }
+    return { items, truncated }
+  }
+
+  if (kind === "list") {
+    const items = []
+    const loose = matches.filter(named("li"))
+    const lists = outermost(
+      "ul, ol, menu",
+      matches.filter((el) => !named("li")(el)),
+    )
+    const entries = (lis) => {
+      const out = []
+      for (const li of lis) {
+        if (full()) break
+        out.push(text(li))
+        rows++
+      }
+      return out
+    }
+    for (const list of lists) {
+      if (full()) break
+      items.push(entries(children(list, named("li"))))
+    }
+    if (loose.length > 0 && !full()) items.push(entries(loose))
+    return { items, truncated }
+  }
+
+  const items = []
+  const anchors = new Set()
+  for (const el of matches) {
+    if (element.matches.call(el, "a[href]")) anchors.add(el)
+    for (const inner of within(el, "a[href]")) anchors.add(inner)
+  }
+  for (const a of anchors) {
+    if (full()) break
+    const href = (() => {
+      try {
+        return new URL(String(attr(a, "href")).trim(), document.baseURI)
+      } catch {
+        return null
+      }
+    })()
+    if (!href || (href.protocol !== "http:" && href.protocol !== "https:")) continue
+    const label = text(a, 200) || String(attr(a, "aria-label") || attr(a, "title") || "").slice(0, 200)
+    const url = href.href.slice(0, 2048)
+    chars += url.length
+    items.push({ text: label, href: url })
+    rows++
+  }
+  return { items, truncated }
+}
+
+/**
+ * True when typing at the target would go into a tracked password field: the
+ * element there, the element under its centre (where the executor clicks), or a
+ * label's control. With no target, the element focused in this frame.
+ * @param {{ selector?: string, point?: { x: number, y: number } }} target
+ */
+export function refusePassword(target) {
+  const state = window[Symbol.for("openscience.web")]
+  if (!state) throw new Error("the password tracker is not installed in this world")
+  const element = window.Element.prototype
+  const at = (x, y) => {
+    let el = document.elementFromPoint(x, y)
+    for (let depth = 0; el && el.shadowRoot && depth < 32; depth++) {
+      const inner = el.shadowRoot.elementFromPoint(x, y)
+      if (!inner || inner === el) break
+      el = inner
+    }
+    return el
+  }
+  const refused = (el) => {
+    if (!(el instanceof window.Element)) return false
+    if (state.tracked(el)) return true
+    return el instanceof window.HTMLLabelElement && el.control instanceof window.Element && state.tracked(el.control)
+  }
+  if (typeof target.selector === "string") {
+    const el = document.querySelector(target.selector)
+    if (!el) return false
+    if (refused(el)) return true
+    const box = element.getBoundingClientRect.call(el)
+    if (box.width <= 0 || box.height <= 0) return false
+    return refused(at(box.x + box.width / 2, box.y + box.height / 2))
+  }
+  if (target.point) return refused(at(target.point.x, target.point.y))
+  let focused = document.activeElement
+  for (let depth = 0; focused && focused.shadowRoot && focused.shadowRoot.activeElement && depth < 32; depth++)
+    focused = focused.shadowRoot.activeElement
+  return refused(focused)
+}
+
+/**
+ * Resolves on the next form submission in this frame with where it goes and
+ * whether it carries a password or a file field. Submissions made while no
+ * watch was armed wait in a short queue, so re-arming loses none.
+ * `form.submit()` fires no event: the request gate catches that case.
+ */
+export function submitWatch() {
+  const state = window[Symbol.for("openscience.web")]
+  if (!state) throw new Error("the password tracker is not installed in this world")
+  if (!state.submits) {
+    const element = window.Element.prototype
+    const attr = (el, name) => element.getAttribute.call(el, name)
+    const controls = Object.getOwnPropertyDescriptor(window.HTMLFormElement.prototype, "elements").get
+    const submits = { queue: [], waiters: [] }
+    state.submits = submits
+    const describe = (event) => {
+      const form = event.target
+      const submitter =
+        event.submitter instanceof window.HTMLElement && !(event.submitter instanceof window.HTMLFormElement)
+          ? event.submitter
+          : null
+      const pick = (own, fallback) =>
+        submitter && attr(submitter, own) !== null ? attr(submitter, own) : attr(form, fallback)
+      const verb = String(pick("formmethod", "method") ?? "")
+        .trim()
+        .toLowerCase()
+      const raw = String(pick("formaction", "action") ?? "").trim()
+      const action = (() => {
+        try {
+          return new URL(raw || document.URL, document.baseURI).href
+        } catch {
+          return ""
+        }
+      })()
+      const list = controls.call(form)
+      let password = false
+      let file = false
+      for (let i = 0; i < list.length; i++) {
+        const control = list[i]
+        if (state.tracked(control)) password = true
+        if (control instanceof window.HTMLInputElement && String(control.type).toLowerCase() === "file") file = true
+      }
+      return { method: verb === "post" || verb === "dialog" ? verb : "get", action, password, file }
+    }
+    window.addEventListener(
+      "submit",
+      (event) => {
+        if (!(event.target instanceof window.HTMLFormElement)) return
+        const record = describe(event)
+        const waiting = submits.waiters.splice(0)
+        if (waiting.length > 0) return waiting.forEach((resolve) => resolve(record))
+        submits.queue.push(record)
+        if (submits.queue.length > 8) submits.queue.shift()
+      },
+      true,
+    )
+  }
+  const queued = state.submits.queue.shift()
+  if (queued) return Promise.resolve(queued)
+  return new Promise((resolve) => state.submits.waiters.push(resolve))
+}
+
+/** Installs the tracker in this frame's isolated world (run on dom-ready and after each navigation). */
+export const PASSWORD_TRACKER = `(${passwordTracker})()`
+
+/** @param {{ text: number, links: number, fields: number }} [caps] */
+export const readExpression = (caps = READ_CAPS) => `((${passwordTracker})(), (${readPage})(${JSON.stringify(caps)}))`
+
+/** @param {string} selector @param {"table" | "list" | "links"} kind @param {{ rows: number, chars: number }} [caps] */
+export const extractExpression = (selector, kind, caps = EXTRACT_CAPS) =>
+  `(${extractPage})(${JSON.stringify(selector)}, ${JSON.stringify(kind)}, ${JSON.stringify(caps)})`
+
+/** @param {{ selector?: string, point?: { x: number, y: number } }} target */
+export const refuseExpression = (target) => `((${passwordTracker})(), (${refusePassword})(${JSON.stringify(target)}))`
+
+/** A promise for the frame's next submission; the tab host re-arms it after each. */
+export const SUBMIT_WATCH = `((${passwordTracker})(), (${submitWatch})())`
