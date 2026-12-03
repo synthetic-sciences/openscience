@@ -10,6 +10,9 @@ const visual = process.argv.includes("--openscience-visual-engine")
       control: (sessionID, action, file) => ipcRenderer.invoke("openscience:visual-control", sessionID, action, file),
       open: (sessionID, directory, file) => ipcRenderer.invoke("openscience:visual-open", sessionID, directory, file),
       exportAs: (sessionID, kind, options) => ipcRenderer.invoke("openscience:visual-export", sessionID, kind, options),
+      web: (sessionID, action, args) => ipcRenderer.invoke("openscience:browser-web", sessionID, action, args),
+      signOut: () => ipcRenderer.invoke("openscience:browser-sign-out"),
+      profile: () => ipcRenderer.invoke("openscience:browser-profile"),
       onState: (callback) => {
         const listener = (_event, state) => callback(state)
         ipcRenderer.on("openscience:visual-state", listener)

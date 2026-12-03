@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, mock, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { EventEmitter } from "node:events"
 import fs from "node:fs/promises"
@@ -17,11 +17,24 @@ class FakeContents extends EventEmitter {
   openHandler: ((details: unknown) => { action: string }) | undefined
   inputs: unknown[] = []
   attached = false
+  /** A website tab's contents keep the address they load; a visual page's report none. */
+  web = false
+  url = ""
+  /** The DevTools-Protocol commands sent to this page. */
+  commands: string[] = []
+  /** What the page's isolated world answers (the visual link bar asks for transient user activation). */
+  isolated: (code: string) => unknown = () => undefined
   debugger = Object.assign(new EventEmitter(), {
     isAttached: () => this.attached,
     attach: () => void (this.attached = true),
-    detach: () => void (this.attached = false),
-    sendCommand: async () => ({}),
+    detach: () => {
+      this.attached = false
+      this.debugger.emit("detach", {}, "target closed")
+    },
+    sendCommand: async (method: string): Promise<any> => {
+      this.commands.push(method)
+      return {}
+    },
   })
   sendInputEvent(input: unknown) {
     this.inputs.push(input)
@@ -37,11 +50,21 @@ class FakeContents extends EventEmitter {
     this.files.push(file)
     return Promise.resolve()
   }
-  loadURL() {
+  loadURL(url: string) {
+    if (this.web) this.url = url
     return Promise.resolve()
   }
   getURL() {
-    return ""
+    return this.url
+  }
+  isLoading() {
+    return false
+  }
+  getOSProcessId() {
+    return 0
+  }
+  executeJavaScriptInIsolatedWorld(_world: number, scripts: { code: string }[]) {
+    return Promise.resolve(this.isolated(scripts[0].code))
   }
   getTitle() {
     return ""
@@ -60,10 +83,13 @@ class FakeContents extends EventEmitter {
 
 const views: FakeView[] = []
 class FakeView {
-  webContents = new FakeContents()
+  webContents: FakeContents
   bounds: unknown
   background: string | undefined
   constructor(public options: any) {
+    this.webContents = options?.webContents ?? new FakeContents()
+    // Website tabs run without plugins; visual pages and overlays do not say.
+    if (options?.webPreferences?.plugins === false) this.webContents.web = true
     views.push(this)
   }
   setBounds(bounds: unknown) {
@@ -160,19 +186,31 @@ function fakeSession() {
     setSpellCheckerEnabled() {},
     on() {},
     setProxy: () => Promise.resolve(),
+    resolveHost: async () => ({ endpoints: [{ address: "93.184.215.14" }] }),
+    clearStorageData: async () => {},
+    clearCache: async () => {},
   }
 }
 
 const switches = new Set<string>()
+/** The app's user-data folder for the web engine's files (downloads, sign-ins). */
+const userData = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-visual-engine-test-"))
+afterAll(() => fs.rm(userData, { recursive: true, force: true }))
 const ipcMain = new EventEmitter()
 
 mock.module("electron", () => ({
-  app: { commandLine: { hasSwitch: (name: string) => switches.has(name) } },
+  app: {
+    commandLine: { hasSwitch: (name: string) => switches.has(name) },
+    on() {},
+    getPath: (name: string) => path.join(userData, name),
+  },
   BrowserWindow: FakeWindow,
   WebContentsView: FakeView,
   View: FakePlainView,
   ipcMain,
   screen: { getDisplayMatching: () => ({ scaleFactor: 1 }) },
+  // No keyring here: the web partition stays in memory.
+  safeStorage: { getSelectedStorageBackend: () => "basic_text" },
   session: {
     fromPartition(name: string) {
       partitions.push(name)
@@ -230,6 +268,7 @@ async function start() {
     windows: { local: (window: FakeWindow) => local.has(window) },
     sidecar: () => address,
     libDir: path.join(os.tmpdir(), "openscience-visual-lib-missing"),
+    userData,
   })
   return running
 }
@@ -848,7 +887,15 @@ test("a pane report shows the page at its rect, and takes it out while occluded 
   engine.report(window, { sessionID: "ses_a", rect: { ...RECT, x: 400.4 }, visible: true, occluded: false })
   expect(window.children[0]).toBe(page)
   expect(page.bounds).toEqual(RECT)
-  expect(pushed(window).at(-1)).toEqual({ sessionID: "ses_a", tabs: [], control: "agent", shownElsewhere: false })
+  expect(pushed(window).at(-1)).toEqual({
+    sessionID: "ses_a",
+    tabs: [],
+    control: "agent",
+    shownElsewhere: false,
+    view: "visual",
+    web: { tabs: [] },
+    persistent: expect.any(Boolean),
+  })
 
   // A dialog over the pane: the native view would draw above it, so it leaves the window.
   engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: true })
@@ -951,6 +998,9 @@ test("the agent's open reveals the pane, and an open queued during a take-over r
       control: "agent",
       shownElsewhere: false,
       reveal: true,
+      view: "visual",
+      web: { tabs: [] },
+      persistent: expect.any(Boolean),
     })
 
     await engine.act("ses_a", "take_over")
@@ -1305,4 +1355,140 @@ test("the pane's exports run under either control, in turn with the agent's comm
   } finally {
     await files.cleanup()
   }
+})
+
+// --- Website tabs (phase 2) ---------------------------------------------------
+
+const SITES = { origins: ["https://journal.example"], domains: [], blocked: [] }
+
+function browser(started: any, sessionID: string, action: string, args: Record<string, unknown> = {}) {
+  return command(started, { sessionID, directory: os.tmpdir(), action, args: { sites: SITES, ...args } })
+}
+
+test("handover sets person control and returns at once", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const reply = await browser(started, "ses_a", "browser_handover", { note: "Please sign in to journal.example" })
+  expect(reply).toEqual({ status: 200, body: { ok: true, result: { handover: true } } })
+  expect(engine.control.state("ses_a").control).toBe("person")
+  // The person has the browser: the agent's website commands are refused.
+  expect((await browser(started, "ses_a", "browser_read")).status).toBe(409)
+  // Another conversation is untouched.
+  expect(engine.control.state("ses_b").control).toBe("agent")
+})
+
+test("the handover pushes no took_over note", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  await browser(started, "ses_a", "browser_handover", { note: "Please sign in" })
+  await Bun.sleep(100)
+  expect(notes).toEqual([])
+  // The hand-back is told, as always: the handover's wait ends on it.
+  await started.engine.act("ses_a", "hand_back")
+  await settle(() => notes.length > 0)
+  expect(notes.map((note: any) => note.body)).toEqual([{ sessionID: "ses_a", note: "handed_back" }])
+})
+
+test("take-over cancels the conversation's holds, detaches the debugger, and hand-back re-attaches it", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const opened = await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+  expect(opened.status).toBe(200)
+  expect(opened.body.result).toMatchObject({ tab: "w1", url: "https://journal.example/paper", signedIn: false })
+  const other = await browser(started, "ses_b", "browser_open", { url: "https://journal.example/other" })
+  expect(other.status).toBe(200)
+  const contents = engine.web.pages.contents("ses_a", "w1")
+  const otherContents = engine.web.pages.contents("ses_b", "w1")
+  expect(contents.debugger.isAttached()).toBe(true)
+  expect(contents.commands).toContain("Target.setAutoAttach")
+
+  // An upload waiting for the person's answer in each conversation.
+  engine.web.gate.upload("ses_a", contents, "#file", "/tmp/paper.pdf", SITES)
+  engine.web.gate.upload("ses_b", otherContents, "#file", "/tmp/paper.pdf", SITES)
+
+  await engine.act("ses_a", "take_over")
+  expect(contents.debugger.isAttached()).toBe(false)
+  expect(engine.web.gate.take("ses_a")).toEqual([])
+  // The other conversation keeps its hold and its debugger.
+  expect(engine.web.gate.take("ses_b")).toHaveLength(1)
+  expect(otherContents.debugger.isAttached()).toBe(true)
+
+  const before = contents.commands.length
+  await engine.act("ses_a", "hand_back")
+  expect(contents.debugger.isAttached()).toBe(true)
+  await settle(() => contents.commands.slice(before).includes("Target.setAutoAttach"))
+  expect(contents.commands.slice(before)).toContain("Target.setAutoAttach")
+})
+
+test("an agent-caused outside link waits for visual_link; allow pushes it with agent: true, deny drops it", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  const contents: FakeContents = page.webContents
+  const link = "https://example.org/paper?id=42"
+  let clicks = 0
+  // The page answers the executor; a click on it follows an outside link.
+  contents.debugger.sendCommand = async (method: string, params: any = {}) => {
+    contents.commands.push(method)
+    if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } }
+    if (method === "Page.createIsolatedWorld") return { executionContextId: 7 }
+    if (method === "Runtime.evaluate") return { result: { type: "boolean", value: true } }
+    if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") {
+      clicks++
+      let prevented = false
+      contents.emit("will-navigate", { url: link, isMainFrame: true, preventDefault: () => (prevented = true) })
+      expect(prevented).toBe(true)
+    }
+    return {}
+  }
+  // The click gave the page transient user activation.
+  contents.isolated = (code) => (code.includes("userActivation") ? true : undefined)
+  const linkPushes = () => pushed(window).filter((state) => state.link)
+  const act = () =>
+    command(started, {
+      sessionID: "ses_a",
+      directory: os.tmpdir(),
+      action: "act",
+      args: { point: { x: 5, y: 5 }, act: { kind: "click" } },
+    })
+
+  const first = await act()
+  expect(clicks).toBe(1)
+  expect(first.status).toBe(200)
+  expect(first.body.result).toMatchObject({ done: "click", outsideLink: link })
+  await Bun.sleep(30)
+  expect(linkPushes()).toEqual([])
+
+  const denied = await command(started, {
+    sessionID: "ses_a",
+    directory: os.tmpdir(),
+    action: "visual_link",
+    args: { allow: false },
+  })
+  expect(denied.status).toBe(200)
+  await Bun.sleep(30)
+  expect(linkPushes()).toEqual([])
+
+  await act()
+  await command(started, { sessionID: "ses_a", directory: os.tmpdir(), action: "visual_link", args: { allow: true } })
+  await settle(() => linkPushes().length > 0)
+  expect(linkPushes().at(-1).link).toEqual({ url: link, agent: true })
+
+  // The person's own click on a link: shown at once, as theirs.
+  const own = "https://example.net/data"
+  contents.emit("will-navigate", { url: own, isMainFrame: true, preventDefault() {} })
+  await settle(() => linkPushes().at(-1)?.link.url === own)
+  expect(linkPushes().at(-1).link).toEqual({ url: own, agent: false })
+
+  // A script's navigation without a click: nothing shows.
+  contents.isolated = () => false
+  const count = linkPushes().length
+  contents.emit("will-navigate", { url: "https://tracker.example/", isMainFrame: true, preventDefault() {} })
+  await Bun.sleep(50)
+  expect(linkPushes()).toHaveLength(count)
 })

@@ -1,0 +1,1079 @@
+// Executes the agent's website commands on a conversation's website tabs, on
+// the command core it shares with the visual executor (cdp-core.mjs).
+//
+// What a page says is read in the shell's own isolated world (Electron's
+// executeJavaScriptInIsolatedWorld): the password tracker and the submit watch
+// live there from the tab's first dom-ready, debugger or not, so they also know
+// a page loaded while the person had control. That world reaches the main
+// frame and the frames of its origin; every other frame (cross-origin, in this
+// process or out of it) is reached through the debugger, in an isolated world
+// of the frame's own session (flattened Target.setAutoAttach). The debugger
+// otherwise only sends input and takes captures.
+//
+// The executor never decides an approval: each command carries the backend's
+// site lists. Reading, capturing and acting need the tab's top-level site
+// approved, and input into a frame needs that frame's site approved; what the
+// agent's command causes beyond that (navigations, submits, downloads, uploads)
+// the gate (web-gate.mjs) holds, and the pending items come back with the result.
+// No "electron" import: tabs, contents and the gate are passed in, so this is
+// tested from bun.
+import path from "node:path"
+import { CURSOR_PAUSE_MS, createCore, delay, exceptionText, selectorOf } from "./cdp-core.mjs"
+import { inputEvents } from "./cdp-input.mjs"
+import { FOCUS, TWO_FRAMES } from "./cdp-page.mjs"
+import {
+  PASSWORD_TRACKER,
+  READ_CAPS,
+  SUBMIT_WATCH,
+  extractExpression,
+  passwordTracker,
+  readExpression,
+  readPage,
+  refuseExpression,
+  refusePassword,
+} from "./web-page.mjs"
+import { refusedURL, siteState } from "./web-policy.mjs"
+
+/** The shell's isolated world in website tabs (main frame and frames of its origin). */
+export const WEB_WORLD = 1_001
+/** The isolated world the debugger creates in every other frame. */
+export const WEB_WORLD_NAME = "openscience-web"
+export const PASSWORD_COPY = "Typing into a password field is refused. Use the handover action so the person signs in."
+
+// A load may take the action timeout; the guard waits a little longer, so the
+// load is stopped before the guard reloads the page.
+const OPEN_GRACE_MS = 5_000
+/** How long after the agent's input a navigation it caused may take to start. */
+export const SETTLE_MS = 300
+/** How long a navigation the agent's input started is waited for before the command returns anyway. */
+const NAVIGATION_MS = 15_000
+const POLL_MS = 25
+/** A confirmation may let a download through: its answer waits for the file, up to this long. */
+const ANSWER_MS = 10 * 60_000
+const MAX_FRAME_DEPTH = 8
+const AUTO_ATTACH = Object.freeze({ autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
+const EXTRACT_KINDS = new Set(["table", "list", "links"])
+
+function originOf(url) {
+  try {
+    const origin = new URL(url).origin
+    return origin === "null" ? "" : origin
+  } catch {
+    return ""
+  }
+}
+
+function hostOf(url) {
+  try {
+    const name = new URL(url).hostname
+    return name.endsWith(".") ? name.slice(0, -1) : name
+  } catch {
+    return ""
+  }
+}
+
+function sitesOf(value) {
+  const list = (v) => (Array.isArray(v) && v.every((entry) => typeof entry === "string") ? v : undefined)
+  const origins = list(value?.origins)
+  const domains = list(value?.domains)
+  const blocked = list(value?.blocked)
+  if (!origins || !domains || !blocked) throw new Error("args.sites must carry origins, domains and blocked lists")
+  return { origins, domains, blocked }
+}
+
+function checkPoint(point) {
+  if (point === undefined) return
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) throw new Error("point needs numeric x and y")
+}
+
+/** Refused when the site is not approved: blocked, or not yet approved. */
+function refusal(url, lists) {
+  const state = siteState(url, lists)
+  if (state === "approved") return undefined
+  return { reason: state === "blocked" ? "blocked" : "unapproved", host: hostOf(url) }
+}
+
+/**
+ * Runs `body` (an expression over `window` and `document`) in the frame's own
+ * world and in every frame below it that this world can reach (those of its
+ * origin), main frame first: `[{ origin, value?, error? }]`. Globals are taken
+ * through each frame's prototypes, which its page cannot change or shadow.
+ */
+function inFrames(body) {
+  return `(() => {
+  const out = []
+  const run = (window, document) => (${body})
+  const visit = (win, depth) => {
+    const entry = { origin: "" }
+    try {
+      entry.origin = String(win.location.origin)
+    } catch {}
+    try {
+      entry.value = run(win, win.document)
+    } catch (error) {
+      entry.error = String((error && error.message) || error)
+    }
+    out.push(entry)
+    if (depth >= ${MAX_FRAME_DEPTH}) return
+    let frames = []
+    try {
+      frames = win.Document.prototype.querySelectorAll.call(win.document, "iframe, frame")
+    } catch {}
+    for (let i = 0; i < frames.length; i++) {
+      let doc = null
+      try {
+        doc = frames[i].contentDocument
+      } catch {}
+      if (doc && doc.defaultView) visit(doc.defaultView, depth + 1)
+    }
+  }
+  visit(window, 0)
+  return out
+})()`
+}
+
+/** The tracker, installed in every frame the shell's world reaches. */
+const TRACK_FRAMES = inFrames(PASSWORD_TRACKER)
+
+/** True in the frame that has the focus when its focused element is a tracked password field. */
+const FOCUSED_PASSWORD = `(window.Document.prototype.hasFocus.call(document) && ${refuseExpression({})})`
+
+/**
+ * Whether typing at `point` (main-frame coordinates) would go into a tracked
+ * password field, following frames of this origin down to the one under the
+ * point; null when the point is over a frame this world cannot reach.
+ */
+function refuseAtPoint(point) {
+  return `(() => {
+  let win = window
+  let x = ${Number(point.x)}
+  let y = ${Number(point.y)}
+  for (let depth = 0; depth < ${MAX_FRAME_DEPTH}; depth++) {
+    const el = win.Document.prototype.elementFromPoint.call(win.document, x, y)
+    if (!(el instanceof win.HTMLIFrameElement || el instanceof win.HTMLFrameElement)) break
+    let doc = null
+    try {
+      doc = el.contentDocument
+    } catch {}
+    if (!doc || !doc.defaultView) return null
+    const box = win.Element.prototype.getBoundingClientRect.call(el)
+    x -= box.left + el.clientLeft
+    y -= box.top + el.clientTop
+    win = doc.defaultView
+  }
+  return ((window, document) => {
+    ;(${passwordTracker})()
+    return (${refusePassword})({ point: { x, y } })
+  })(win, win.document)
+})()`
+}
+
+/** The frame element under a point in a debugger world, if the point is over one. */
+const hitExpression = (x, y) => `(() => {
+  const el = window.Document.prototype.elementFromPoint.call(document, ${Number(x)}, ${Number(y)})
+  return el instanceof window.HTMLIFrameElement || el instanceof window.HTMLFrameElement ? el : null
+})()`
+const CONTENT_OFFSET = `function () {
+  const box = this.getBoundingClientRect()
+  return { x: box.left + this.clientLeft, y: box.top + this.clientTop }
+}`
+
+/**
+ * Resolves (once per document) when the person signs in: a form is submitted
+ * while a visible password or one-time-code field is on the page, or the page
+ * goes away after they typed into a password or code field while one shows.
+ * Reads no field's value.
+ */
+function signInWatch(read) {
+  const state = window[Symbol.for("openscience.web")]
+  if (!state) throw new Error("the password tracker is not installed in this world")
+  if (!state.signInWatch) {
+    const element = window.Element.prototype
+    const attr = (el, name) => element.getAttribute.call(el, name)
+    const hub = { typed: false, fired: false, waiters: [] }
+    state.signInWatch = hub
+    const showing = () => {
+      try {
+        const page = read({ text: 0, links: 0, fields: 0 })
+        return page.signIn.password || page.signIn.otp
+      } catch {
+        return false
+      }
+    }
+    const fire = () => {
+      if (hub.fired) return
+      hub.fired = true
+      for (const resolve of hub.waiters.splice(0)) resolve(true)
+    }
+    const sensitive = (el) => {
+      if (!(el instanceof window.HTMLInputElement || el instanceof window.HTMLTextAreaElement)) return false
+      if (state.tracked(el)) return true
+      const type = String(attr(el, "type") ?? "").toLowerCase()
+      const mode = String(attr(el, "inputmode") ?? "").toLowerCase()
+      const auto = String(attr(el, "autocomplete") ?? "").toLowerCase()
+      return auto.includes("one-time-code") || type === "tel" || type === "number" || mode === "numeric"
+    }
+    window.addEventListener(
+      "input",
+      (event) => {
+        const path = event.composedPath()
+        if (sensitive(path.length > 0 ? path[0] : event.target)) hub.typed = true
+      },
+      true,
+    )
+    window.addEventListener("submit", () => showing() && fire(), true)
+    window.addEventListener("pagehide", () => hub.typed && showing() && fire(), true)
+  }
+  const hub = state.signInWatch
+  if (hub.fired) return Promise.resolve(true)
+  return new Promise((resolve) => hub.waiters.push(resolve))
+}
+
+/** A promise for the person signing in on this document (see signInWatch). */
+export const SIGNIN_WATCH = `((${passwordTracker})(), (${signInWatch})((caps) => (${readPage})(caps)))`
+
+const watchedTabs = new WeakSet()
+
+/**
+ * The shell's watch on a website tab's contents, from its first page on and
+ * whoever has control: on every dom-ready the password tracker goes into each
+ * frame the shell's world reaches, the submit watch hands each record to the
+ * gate (re-armed after each), and the sign-in watch tells `onSignIn(contents,
+ * url)` once per page. Frames that load later get the tracker too.
+ * @param {any} contents
+ * @param {{ gate: { submitted(contents: any, record: any): void }, onSignIn(contents: any, url: string): void, world?: number }} options
+ */
+export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD }) {
+  if (watchedTabs.has(contents)) return
+  watchedTabs.add(contents)
+  let generation = 0
+  const run = (code) =>
+    Promise.resolve().then(() => contents.executeJavaScriptInIsolatedWorld(world, [{ code }], false))
+  const current = (gen) => gen === generation && !contents.isDestroyed()
+  const submits = (gen) => {
+    run(SUBMIT_WATCH).then(
+      (record) => {
+        if (!current(gen)) return
+        if (record && typeof record === "object") gate.submitted(contents, record)
+        submits(gen)
+      },
+      () => {},
+    )
+  }
+  contents.on("dom-ready", () => {
+    const gen = ++generation
+    // The page the sign-in happens on: the next page may have committed by the time it is told.
+    const url = contents.getURL()
+    run(TRACK_FRAMES).catch(() => {})
+    submits(gen)
+    run(SIGNIN_WATCH).then(
+      (signed) => signed === true && onSignIn(contents, url),
+      () => {},
+    )
+  })
+  contents.on("did-frame-finish-load", (_event, isMainFrame) => {
+    if (!isMainFrame) run(TRACK_FRAMES).catch(() => {})
+  })
+}
+
+/**
+ * @typedef {{ id: string, url: string, title: string, loaded: boolean, signedIn: boolean }} WebTab
+ * @param {{
+ *   pages: {
+ *     open(sessionID: string): { tabId: string, closed?: string },
+ *     list(sessionID: string): WebTab[],
+ *     contents(sessionID: string, tabId: string): any,
+ *     load(sessionID: string, tabId: string, url: string): Promise<{ url: string, title: string, status?: number }>,
+ *     withRendering<T>(sessionID: string, tabId: string, fn: (view: any) => Promise<T>): Promise<T>,
+ *     isAttached(sessionID: string, tabId: string): boolean,
+ *     close(sessionID: string, tabId: string): void,
+ *   },
+ *   gate: any,
+ *   cursor: { show(label: string, box: object, sessionID: string): Promise<void> },
+ *   signedIn: (url: string) => boolean,
+ *   active: { get(sessionID: string): string | undefined, set(sessionID: string, tabId: string | undefined): void },
+ *   sidecar?: () => string | undefined,
+ *   sleep?: (ms: number) => Promise<void>,
+ *   timeoutMs?: number,
+ *   kill?: (pid: number) => void,
+ *   crop?: any,
+ *   pollMs?: number,
+ *   settleMs?: number,
+ * }} options
+ * `active` is the conversation's active website tab (the pane shows it); an
+ * agent command without `tab` acts on it.
+ */
+export function createWebExecutor({
+  pages,
+  gate,
+  cursor,
+  signedIn,
+  active,
+  sidecar = () => undefined,
+  sleep,
+  timeoutMs,
+  kill,
+  crop,
+  pollMs = POLL_MS,
+  settleMs = SETTLE_MS,
+}) {
+  const core = createCore({ sleep, timeoutMs, kill, crop })
+  const pause = (ms) => delay(ms)
+  /** contents -> sessionId -> a flattened child target ({ sessionId, targetId, type, url }). */
+  const targets = new WeakMap()
+  const tracked = new WeakSet()
+  /** contents -> the agent's load still running behind a held request. */
+  const inflight = new WeakMap()
+
+  const keyOf = (sessionID, tabId) => `${sessionID}\n${tabId}`
+  const split = (key) => {
+    const at = key.indexOf("\n")
+    return [key.slice(0, at), key.slice(at + 1)]
+  }
+  // The page a hung command crashes and loads again: the command's tab.
+  const recoverPages = {
+    contents: (key) => pages.contents(...split(key)),
+    withRendering: (key, fn) => pages.withRendering(...split(key), fn),
+  }
+
+  function childrenOf(contents) {
+    let map = targets.get(contents)
+    if (!map) targets.set(contents, (map = new Map()))
+    return map
+  }
+
+  // Child targets come and go with the page: each new one auto-attaches its
+  // own children, gets the tracker in its frames' debugger world, and is let run.
+  function track(contents) {
+    if (tracked.has(contents)) return
+    tracked.add(contents)
+    const dbg = contents.debugger
+    const children = childrenOf(contents)
+    dbg.on("message", (_event, method, params) => {
+      try {
+        if (method === "Target.attachedToTarget") {
+          const sessionId = params?.sessionId
+          const info = params?.targetInfo ?? {}
+          if (typeof sessionId !== "string") return
+          children.set(sessionId, { sessionId, targetId: info.targetId, type: info.type, url: info.url ?? "" })
+          const send = (name, args) => {
+            try {
+              Promise.resolve(dbg.sendCommand(name, args, sessionId)).catch(() => {})
+            } catch {}
+          }
+          if (info.type === "iframe")
+            send("Page.addScriptToEvaluateOnNewDocument", {
+              source: PASSWORD_TRACKER,
+              worldName: WEB_WORLD_NAME,
+              runImmediately: true,
+            })
+          send("Target.setAutoAttach", AUTO_ATTACH)
+          send("Runtime.runIfWaitingForDebugger")
+        } else if (method === "Target.detachedFromTarget") {
+          children.delete(params?.sessionId)
+        } else if (method === "Target.targetInfoChanged") {
+          const info = params?.targetInfo
+          for (const child of children.values())
+            if (child.targetId === info?.targetId) child.url = info.url ?? child.url
+        }
+      } catch {
+        // A malformed event must never throw out of the debugger's emitter.
+      }
+    })
+    dbg.on("detach", () => {
+      if (!dbg.isAttached()) children.clear()
+    })
+  }
+
+  async function autoAttach(ctx) {
+    await ctx.call("Page.addScriptToEvaluateOnNewDocument", {
+      source: PASSWORD_TRACKER,
+      worldName: WEB_WORLD_NAME,
+      runImmediately: true,
+    })
+    await ctx.call("Target.setAutoAttach", AUTO_ATTACH)
+  }
+
+  function attachWeb(ctx, contents) {
+    track(contents)
+    return core.attachTo(ctx, contents, { label: "the website tab", enable: autoAttach })
+  }
+
+  function callIn(ctx, session, method, params) {
+    if (session === undefined) return ctx.call(method, params)
+    if (ctx.stopped) return Promise.reject(new Error("cancelled"))
+    return ctx.race(Promise.resolve(ctx.dbg.sendCommand(method, params, session)))
+  }
+
+  /** Runs `code` in the shell's world of the tab's main frame. */
+  async function inWorld(ctx, contents, code) {
+    try {
+      return await ctx.race(
+        Promise.resolve().then(() => contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code }], false)),
+      )
+    } catch (error) {
+      if (ctx.stopped) throw error
+      throw new Error(`Could not read the page: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  async function frameURL(ctx, session, frameId) {
+    const tree = (await callIn(ctx, session, "Page.getFrameTree"))?.frameTree
+    const find = (node) => {
+      if (!node) return undefined
+      if (node.frame?.id === frameId) return node.frame.url ?? ""
+      for (const child of node.childFrames ?? []) {
+        const url = find(child)
+        if (url !== undefined) return url
+      }
+    }
+    return find(tree) ?? ""
+  }
+
+  /** The debugger world of a frame (`frameId` undefined: the session's main frame), once per command. */
+  async function frameWorld(ctx, frame) {
+    const key = `${frame.session ?? ""} ${frame.frameId ?? ""}`
+    ctx.worlds ??= new Map()
+    if (ctx.worlds.has(key)) return ctx.worlds.get(key)
+    const frameId = frame.frameId ?? (await callIn(ctx, frame.session, "Page.getFrameTree")).frameTree.frame.id
+    const { executionContextId } = await callIn(ctx, frame.session, "Page.createIsolatedWorld", {
+      frameId,
+      worldName: WEB_WORLD_NAME,
+    })
+    ctx.worlds.set(key, executionContextId)
+    return executionContextId
+  }
+
+  async function evalIn(ctx, frame, expression) {
+    const reply = await callIn(ctx, frame.session, "Runtime.evaluate", {
+      expression,
+      contextId: await frameWorld(ctx, frame),
+      returnByValue: true,
+      awaitPromise: true,
+    })
+    if (reply?.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    return reply?.result?.value
+  }
+
+  /** Frames the shell's world cannot reach: other origins in this process, and every out-of-process frame. */
+  async function debuggerFrames(ctx, contents) {
+    const out = []
+    const mainOrigin = originOf(contents.getURL())
+    const children = [...childrenOf(contents).values()].filter((child) => child.type === "iframe")
+    const remote = new Set(children.map((child) => child.targetId))
+    const walk = (node, same, session) => {
+      for (const child of node?.childFrames ?? []) {
+        const frame = child.frame ?? {}
+        if (remote.has(frame.id)) continue
+        const url = frame.url ?? ""
+        const reach = same && (frame.securityOrigin || originOf(url)) === mainOrigin
+        if (!reach) out.push({ session, frameId: frame.id, url, reachable: false, main: false })
+        walk(child, reach, session)
+      }
+    }
+    walk((await ctx.call("Page.getFrameTree"))?.frameTree, true, undefined)
+    for (const child of children) {
+      const tree = (
+        await callIn(ctx, child.sessionId, "Page.getFrameTree").catch((error) => {
+          if (ctx.stopped) throw error
+        })
+      )?.frameTree
+      if (!tree?.frame) continue
+      out.push({
+        session: child.sessionId,
+        frameId: tree.frame.id,
+        url: tree.frame.url ?? child.url,
+        reachable: false,
+        main: false,
+      })
+      walk(tree, false, child.sessionId)
+    }
+    return out
+  }
+
+  /**
+   * The frame under a point and the point in its coordinates, found from the
+   * layout through the debugger's worlds (nothing of the page is read).
+   */
+  async function frameAt(ctx, contents, point) {
+    const mainOrigin = originOf(contents.getURL())
+    let frame = { session: undefined, frameId: undefined, url: contents.getURL(), reachable: true, main: true }
+    let x = point.x
+    let y = point.y
+    for (let depth = 0; depth < MAX_FRAME_DEPTH; depth++) {
+      ctx.grouped = true
+      const reply = await callIn(ctx, frame.session, "Runtime.evaluate", {
+        expression: hitExpression(x, y),
+        contextId: await frameWorld(ctx, frame),
+        returnByValue: false,
+        objectGroup: ctx.group,
+      })
+      const objectId = reply?.exceptionDetails ? undefined : reply?.result?.objectId
+      if (!objectId) break
+      const offset = (
+        await callIn(ctx, frame.session, "Runtime.callFunctionOn", {
+          objectId,
+          functionDeclaration: CONTENT_OFFSET,
+          returnByValue: true,
+        })
+      )?.result?.value
+      const frameId = (await callIn(ctx, frame.session, "DOM.describeNode", { objectId }))?.node?.frameId
+      if (!frameId || !offset) break
+      const child = [...childrenOf(contents).values()].find((entry) => entry.targetId === frameId)
+      const url = child ? child.url : await frameURL(ctx, frame.session, frameId)
+      frame = {
+        session: child ? child.sessionId : frame.session,
+        frameId: child ? undefined : frameId,
+        url,
+        reachable: frame.reachable && !child && originOf(url) === mainOrigin,
+        main: false,
+      }
+      x -= offset.x
+      y -= offset.y
+    }
+    return { frame, point: { x, y } }
+  }
+
+  /** The frameTreeNodeId of the one frame at `url`, for the gate's frame window; else undefined. */
+  function frameNode(contents, url) {
+    try {
+      const found = (contents.mainFrame?.framesInSubtree ?? []).filter(
+        (frame) => frame !== contents.mainFrame && frame.url === url,
+      )
+      return found.length === 1 ? found[0].frameTreeNodeId : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Whether the frame that has the focus has it on a tracked password field. */
+  async function focusedPassword(ctx, contents) {
+    const own = await inWorld(ctx, contents, inFrames(FOCUSED_PASSWORD))
+    if (Array.isArray(own) && own.some((entry) => entry.value === true)) return true
+    for (const frame of await debuggerFrames(ctx, contents)) {
+      const value = await evalIn(ctx, frame, FOCUSED_PASSWORD).catch((error) => {
+        if (ctx.stopped) throw error
+      })
+      if (value === true) return true
+    }
+    return false
+  }
+
+  // The page's reads, merged: the main frame's title, its text and links first,
+  // then those of frames on approved sites; every frame's fields (`frame` names
+  // the origin of a field outside the main frame) and sign-in fields.
+  async function readFrames(ctx, contents, lists) {
+    const own = await inWorld(ctx, contents, inFrames(readExpression(READ_CAPS)))
+    const main = Array.isArray(own) ? own[0] : undefined
+    if (!main?.value) throw new Error(`Could not read the page: ${main?.error ?? "no answer"}`)
+    const parts = [{ frame: undefined, value: main.value, approved: true }]
+    for (const entry of own.slice(1))
+      if (entry.value) parts.push({ frame: entry.origin, value: entry.value, approved: true })
+    for (const frame of await debuggerFrames(ctx, contents)) {
+      const value = await evalIn(ctx, frame, readExpression(READ_CAPS)).catch((error) => {
+        if (ctx.stopped) throw error
+      })
+      if (value) parts.push({ frame: originOf(frame.url) || frame.url, value, approved: !refusal(frame.url, lists) })
+    }
+    const first = parts[0].value
+    let text = String(first.text ?? "")
+    let truncated = Boolean(first.truncated)
+    const links = [...(first.links ?? [])]
+    const fields = [...(first.fields ?? [])]
+    const signIn = { password: Boolean(first.signIn?.password), otp: Boolean(first.signIn?.otp) }
+    for (const part of parts.slice(1)) {
+      const value = part.value
+      signIn.password ||= Boolean(value.signIn?.password)
+      signIn.otp ||= Boolean(value.signIn?.otp)
+      truncated ||= Boolean(value.truncated)
+      for (const field of value.fields ?? []) fields.push({ ...field, frame: part.frame })
+      if (!part.approved) continue
+      if (value.text) text = text ? `${text}\n\n${value.text}` : String(value.text)
+      links.push(...(value.links ?? []))
+    }
+    if (text.length > READ_CAPS.text) {
+      text = text.slice(0, READ_CAPS.text)
+      truncated = true
+    }
+    if (links.length > READ_CAPS.links || fields.length > READ_CAPS.fields) truncated = true
+    return {
+      title: first.title,
+      text,
+      links: links.slice(0, READ_CAPS.links),
+      fields: fields.slice(0, READ_CAPS.fields),
+      signIn,
+      truncated,
+    }
+  }
+
+  function tabOf(sessionID, tabId) {
+    const tab = tabId ?? active.get(sessionID)
+    if (tab === undefined) throw new Error("No website tab is open in this conversation: open one first.")
+    if (typeof tab !== "string" || !pages.list(sessionID).some((entry) => entry.id === tab))
+      throw new Error(`No website tab ${String(tab)} in this conversation`)
+    return tab
+  }
+
+  function base(tab, contents, extra = {}) {
+    const live = Boolean(contents) && !contents.isDestroyed()
+    const url = live ? contents.getURL() : ""
+    return { tab, url, title: live ? contents.getTitle() : "", signedIn: signedIn(url), ...extra }
+  }
+
+  /** Pending items the gate queued for the conversation, gathered into the command's list. */
+  function collect(ctx, sessionID) {
+    ctx.pending ??= []
+    for (const item of gate.take(sessionID)) ctx.pending.push(item)
+    return ctx.pending.length > 0
+  }
+
+  // The command's result: the tab as it is now, the pending items, and what
+  // the gate reports (a blocked site is the one refusal shape; errors fail the command).
+  function finish(ctx, sessionID, tab, contents, extra = {}, images, report = gate.report(sessionID)) {
+    collect(ctx, sessionID)
+    if (report.errors?.length) throw new Error(report.errors.join("; "))
+    const result = base(tab, contents, extra)
+    if (ctx.pending.length) result.pending = ctx.pending
+    if (report.refused?.length && result.refused === undefined) result.refused = report.refused[0]
+    if (report.saved?.length) result.saved = report.saved.at(-1)
+    if (report.fileChooser) result.fileChooser = true
+    return images ? { result, images } : { result }
+  }
+
+  /** Records whether a load starts on the contents while the agent's input settles. */
+  function loadWatch(contents) {
+    const watch = { started: false, stop: () => {} }
+    const onStart = () => (watch.started = true)
+    contents.on("did-start-loading", onStart)
+    watch.stop = () => contents.removeListener("did-start-loading", onStart)
+    return watch
+  }
+
+  // After the agent's input: a navigation it caused starts within settleMs and
+  // is waited for until it ends or the gate holds something.
+  async function settleAfter(ctx, sessionID, contents, watch) {
+    const start = Date.now()
+    while (Date.now() - start < settleMs) {
+      if (collect(ctx, sessionID)) return
+      if (watch.started || contents.isLoading()) break
+      await ctx.race(pause(pollMs))
+    }
+    const end = Date.now() + NAVIGATION_MS
+    while (!contents.isDestroyed() && contents.isLoading()) {
+      if (collect(ctx, sessionID) || Date.now() >= end) return
+      await ctx.race(pause(pollMs))
+    }
+    collect(ctx, sessionID)
+  }
+
+  // A load the agent started: done, failed, or held (a pending item).
+  async function waitLoad(ctx, sessionID, contents, loading) {
+    let state
+    loading.then(
+      (value) => (state = { value }),
+      (error) => (state = { error }),
+    )
+    const end = Date.now() + core.timeoutMs
+    for (;;) {
+      await ctx.race(pause(pollMs))
+      if (state) {
+        collect(ctx, sessionID)
+        return state.error ? { failed: state.error } : { loaded: state.value }
+      }
+      if (collect(ctx, sessionID)) return { pending: true }
+      if (Date.now() >= end) {
+        if (!contents.isDestroyed()) contents.stop()
+        throw new Error("The page did not finish loading within 30 seconds")
+      }
+    }
+  }
+
+  function remember(contents, loading) {
+    inflight.set(contents, loading)
+    loading.then(
+      () => inflight.get(contents) === loading && inflight.delete(contents),
+      () => inflight.get(contents) === loading && inflight.delete(contents),
+    )
+  }
+
+  // Shown only where someone can see it; the action itself is sent either way.
+  async function showCursor(ctx, sessionID, tab, label, box) {
+    if (!pages.isAttached(sessionID, tab)) return
+    await ctx.race(cursor.show(label, box, sessionID))
+    await ctx.race(core.sleep(CURSOR_PAUSE_MS))
+  }
+
+  /** Runs `fn` with the tab loaded and painting, its debugger attached. */
+  function onTab(ctx, command, hang, fn) {
+    const tab = tabOf(command.sessionID, command.args.tab)
+    hang.key = keyOf(command.sessionID, tab)
+    return ctx.race(
+      pages.withRendering(command.sessionID, tab, async (view) => {
+        const contents = view.webContents
+        return fn(tab, contents)
+      }),
+    )
+  }
+
+  async function navigation(ctx, command, hang, go) {
+    const lists = sitesOf(command.args.sites)
+    return onTab(ctx, command, hang, async (tab, contents) => {
+      // Not waited for: on a tab whose first load is still held, enabling the Page domain waits for it.
+      attachWeb(ctx, contents).catch(() => {})
+      const close = gate.agentWindow(command.sessionID, contents, lists, [], command.directory)
+      const watch = loadWatch(contents)
+      try {
+        go(contents)
+        await settleAfter(ctx, command.sessionID, contents, watch)
+        return finish(ctx, command.sessionID, tab, contents)
+      } finally {
+        watch.stop()
+        close()
+      }
+    })
+  }
+
+  const history = (contents) => contents.navigationHistory ?? contents
+
+  /** @type {Record<string, (ctx: any, command: any, hang: { key: string }) => Promise<{ result: any, images?: any[] }>>} */
+  const actions = {
+    async browser_open(ctx, command, hang) {
+      const { sessionID, args } = command
+      const lists = sitesOf(args.sites)
+      const url = args.url
+      if (typeof url !== "string" || !/^https?:\/\//i.test(url))
+        throw new Error("open needs `url` as an http(s) address")
+      const why = refusedURL(url, sidecar())
+      if (why) throw new Error(`The browser never opens this address: ${why}`)
+      /** @type {Record<string, any>} */
+      const extra = {}
+      const reuse = args.newTab !== true && (args.tab !== undefined || active.get(sessionID) !== undefined)
+      let tab = reuse ? tabOf(sessionID, args.tab) : undefined
+      if (tab === undefined) {
+        const opened = pages.open(sessionID)
+        tab = opened.tabId
+        if (opened.closed !== undefined) extra.closed = [opened.closed]
+      }
+      active.set(sessionID, tab)
+      hang.key = keyOf(sessionID, tab)
+      ctx.deadline(core.timeoutMs + OPEN_GRACE_MS)
+      // A tab with a page is watched before its load starts; an unloaded one gets its page from the load.
+      const before = pages.contents(sessionID, tab)
+      let enabling = before ? attachWeb(ctx, before) : undefined
+      let close = before ? gate.agentWindow(sessionID, before, lists, [], command.directory) : undefined
+      try {
+        const loading = pages.load(sessionID, tab, url)
+        loading.catch(() => {})
+        const contents = pages.contents(sessionID, tab)
+        close ??= gate.agentWindow(sessionID, contents, lists, [], command.directory)
+        enabling ??= attachWeb(ctx, contents)
+        remember(contents, loading)
+        const outcome = await waitLoad(ctx, sessionID, contents, loading)
+        if (outcome.loaded) {
+          await ctx.race(enabling)
+          if (outcome.loaded.status !== undefined) extra.status = outcome.loaded.status
+        }
+        const report = gate.report(sessionID)
+        if (outcome.failed && !report.refused?.length) {
+          const code = outcome.failed?.code ?? "the load failed"
+          throw new Error(`The page did not load (${code})`)
+        }
+        return finish(ctx, sessionID, tab, contents, extra, undefined, report)
+      } finally {
+        close?.()
+      }
+    },
+
+    async browser_read(ctx, command, hang) {
+      const lists = sitesOf(command.args.sites)
+      return onTab(ctx, command, hang, async (tab, contents) => {
+        const refused = refusal(contents.getURL(), lists)
+        if (refused) return { result: base(tab, contents, { refused }) }
+        await ctx.race(attachWeb(ctx, contents))
+        return finish(ctx, command.sessionID, tab, contents, { data: await readFrames(ctx, contents, lists) })
+      })
+    },
+
+    async browser_extract(ctx, command, hang) {
+      const lists = sitesOf(command.args.sites)
+      const selector = selectorOf(command.args.selector)
+      if (selector === undefined) throw new Error("extract needs `selector`")
+      if (!EXTRACT_KINDS.has(command.args.kind)) throw new Error("extract needs `kind`: table, list or links")
+      return onTab(ctx, command, hang, async (tab, contents) => {
+        const refused = refusal(contents.getURL(), lists)
+        if (refused) return { result: base(tab, contents, { refused }) }
+        const data = await inWorld(ctx, contents, extractExpression(selector, command.args.kind))
+        return finish(ctx, command.sessionID, tab, contents, { data })
+      })
+    },
+
+    async browser_capture(ctx, command, hang) {
+      const lists = sitesOf(command.args.sites)
+      const selector = selectorOf(command.args.selector)
+      return onTab(ctx, command, hang, async (tab, contents) => {
+        const refused = refusal(contents.getURL(), lists)
+        if (refused) return { result: base(tab, contents, { refused }) }
+        await ctx.race(attachWeb(ctx, contents))
+        // A tab nobody sees was just parked: let it draw first.
+        if (!pages.isAttached(command.sessionID, tab)) await core.isolated(ctx, TWO_FRAMES)
+        const image = await core.captureImage(ctx, selector ?? null, selector)
+        return finish(ctx, command.sessionID, tab, contents, {}, [image])
+      })
+    },
+
+    async browser_act(ctx, command, hang) {
+      const { args, sessionID } = command
+      const lists = sitesOf(args.sites)
+      const act = args.act
+      if (!act || typeof act !== "object") throw new Error("act needs `act`")
+      const selector = selectorOf(args.selector)
+      if (act.kind === "set" && selector === undefined) throw new Error("act set needs `selector`")
+      if (act.kind === "drag" && !act.to?.selector && !act.to?.point) throw new Error("act drag needs `act.to`")
+      checkPoint(args.point)
+      checkPoint(act.to?.point)
+      return onTab(ctx, command, hang, async (tab, contents) => {
+        const top = refusal(contents.getURL(), lists)
+        if (top) return { result: base(tab, contents, { refused: top }) }
+        await ctx.race(attachWeb(ctx, contents))
+        // Input lands only in frames of approved sites.
+        let hit
+        for (const point of [args.point, act.to?.point]) {
+          if (!point) continue
+          const at = await frameAt(ctx, contents, point)
+          const refused = at.frame.main ? undefined : refusal(at.frame.url, lists)
+          if (refused) return { result: base(tab, contents, { refused }) }
+          hit ??= at
+        }
+        const typing = act.kind === "type" || act.kind === "key"
+        if (typing || act.kind === "set") {
+          const target =
+            selector !== undefined
+              ? await inWorld(ctx, contents, refuseExpression({ selector }))
+              : hit?.frame.reachable
+                ? await inWorld(ctx, contents, refuseAtPoint(args.point))
+                : hit
+                  ? await evalIn(ctx, hit.frame, refuseExpression({ point: hit.point }))
+                  : false
+          if (target === true) throw new Error(PASSWORD_COPY)
+        }
+        const box = await core.targetBox(ctx, args, true)
+        // The target is not scrolled: that could move the source out of view.
+        const toBox = act.kind === "drag" ? await core.targetBox(ctx, act.to, false) : undefined
+        const typed =
+          act.kind === "type"
+            ? [{ field: selector ?? "the focused field", value: String(act.text ?? "") }]
+            : act.kind === "set"
+              ? [{ field: selector, value: String(act.value ?? "") }]
+              : []
+        const frame = hit && !hit.frame.main ? frameNode(contents, hit.frame.url) : undefined
+        const close = gate.agentWindow(
+          sessionID,
+          contents,
+          lists,
+          typed,
+          command.directory,
+          frame === undefined ? {} : { frame },
+        )
+        try {
+          await showCursor(ctx, sessionID, tab, String(act.label ?? ""), box)
+          let events = inputEvents(act, box, toBox)
+          if (act.kind === "set") {
+            const objectId = await core.elementHandle(ctx, selector)
+            events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
+          }
+          if (typing && selector !== undefined) {
+            const objectId = await core.elementHandle(ctx, selector)
+            await ctx.call("Runtime.callFunctionOn", { objectId, functionDeclaration: FOCUS })
+          }
+          // Whatever the target, the keys go where the focus is: in the frame that has it.
+          if (typing && (await focusedPassword(ctx, contents))) throw new Error(PASSWORD_COPY)
+          const watch = loadWatch(contents)
+          try {
+            for (const event of events) await ctx.send(event)
+            await settleAfter(ctx, sessionID, contents, watch)
+          } finally {
+            watch.stop()
+          }
+          const images = act.capture ? [await core.captureImage(ctx, null)] : undefined
+          return finish(ctx, sessionID, tab, contents, { done: act.kind }, images)
+        } finally {
+          close()
+        }
+      })
+    },
+
+    browser_back: (ctx, command, hang) =>
+      navigation(ctx, command, hang, (contents) => {
+        if (!history(contents).canGoBack()) throw new Error("There is no earlier page in this tab")
+        history(contents).goBack()
+      }),
+
+    browser_forward: (ctx, command, hang) =>
+      navigation(ctx, command, hang, (contents) => {
+        if (!history(contents).canGoForward()) throw new Error("There is no later page in this tab")
+        history(contents).goForward()
+      }),
+
+    browser_reload: (ctx, command, hang) => navigation(ctx, command, hang, (contents) => contents.reload()),
+
+    async browser_tabs(_ctx, command) {
+      const { sessionID, args } = command
+      const op = args.op ?? "list"
+      if (op === "switch" || op === "close") {
+        if (typeof args.tab !== "string") throw new Error(`tabs ${op} needs \`tab\``)
+        const tab = tabOf(sessionID, args.tab)
+        if (op === "switch") active.set(sessionID, tab)
+        else {
+          pages.close(sessionID, tab)
+          if (active.get(sessionID) === tab) active.set(sessionID, pages.list(sessionID).at(-1)?.id)
+        }
+      } else if (op !== "list") throw new Error("tabs needs `op`: list, switch or close")
+      const tabs = pages.list(sessionID)
+      const current = tabs.find((entry) => entry.id === active.get(sessionID))
+      return {
+        result: {
+          tab: current?.id ?? "",
+          url: current?.url ?? "",
+          title: current?.title ?? "",
+          signedIn: current ? signedIn(current.url) : false,
+          tabs,
+        },
+      }
+    },
+
+    async browser_download(ctx, command, hang) {
+      const lists = sitesOf(command.args.sites)
+      return onTab(ctx, command, hang, async (tab, contents) => {
+        const url = command.args.url ?? contents.getURL()
+        if (typeof url !== "string" || !/^https?:\/\//i.test(url))
+          throw new Error("download needs `url` as an http(s) address, or a file open in the tab")
+        const why = refusedURL(url, sidecar())
+        if (why) throw new Error(`The browser never downloads from this address: ${why}`)
+        const close = gate.agentWindow(command.sessionID, contents, lists, [], command.directory)
+        try {
+          ctx.deadline(core.timeoutMs + OPEN_GRACE_MS)
+          const expected = gate.expectDownload(contents, url)
+          contents.downloadURL(url)
+          if (!(await ctx.race(expected))) throw new Error("No file came from that address")
+          return finish(ctx, command.sessionID, tab, contents)
+        } finally {
+          close()
+        }
+      })
+    },
+
+    async browser_upload(ctx, command, hang) {
+      const lists = sitesOf(command.args.sites)
+      const selector = selectorOf(command.args.selector)
+      if (selector === undefined) throw new Error("upload needs `selector`")
+      const file = command.args.file
+      if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("upload needs `file` as an absolute path")
+      return onTab(ctx, command, hang, async (tab, contents) => {
+        const top = refusal(contents.getURL(), lists)
+        if (top) return { result: base(tab, contents, { refused: top }) }
+        await ctx.race(attachWeb(ctx, contents))
+        const close = gate.agentWindow(command.sessionID, contents, lists, [], command.directory)
+        try {
+          gate.upload(command.sessionID, contents, selector, file, lists)
+          return finish(ctx, command.sessionID, tab, contents)
+        } finally {
+          close()
+        }
+      })
+    },
+
+    async browser_confirm(ctx, command, hang) {
+      const { sessionID, args } = command
+      const lists = sitesOf(args.sites)
+      if (typeof args.id !== "string" || !args.id) throw new Error("confirm needs `id`")
+      const tab = args.tab ?? active.get(sessionID)
+      if (tab !== undefined) hang.key = keyOf(sessionID, tab)
+      const contents = tab === undefined ? undefined : pages.contents(sessionID, tab)
+      const close = contents
+        ? gate.agentWindow(sessionID, contents, lists, [], command.directory, { confirm: true })
+        : undefined
+      const watch = contents ? loadWatch(contents) : undefined
+      try {
+        // An allowed download is received before the answer settles.
+        ctx.deadline(ANSWER_MS)
+        await ctx.race(Promise.resolve(gate.answer(args.id, args.allow === true)))
+        ctx.deadline(core.timeoutMs + OPEN_GRACE_MS)
+        /** @type {Record<string, any>} */
+        const extra = {}
+        const loading = contents ? inflight.get(contents) : undefined
+        if (loading) {
+          const outcome = await waitLoad(ctx, sessionID, contents, loading)
+          if (outcome.loaded?.status !== undefined) extra.status = outcome.loaded.status
+        } else if (contents) await settleAfter(ctx, sessionID, contents, watch)
+        return finish(ctx, sessionID, tab ?? "", contents, extra)
+      } finally {
+        watch?.stop()
+        close?.()
+      }
+    },
+  }
+
+  function execute(command, signal) {
+    const action = actions[command.action]
+    if (!action) return Promise.reject(new Error(`Unknown website action: ${command.action}`))
+    const tab = typeof command.args?.tab === "string" ? command.args.tab : active.get(command.sessionID)
+    const hang = { key: keyOf(command.sessionID, tab ?? ""), pages: recoverPages }
+    // A reload after a crash is bounded by its own limits, so it is waited for
+    // before the command's timer starts.
+    const reload = tab === undefined ? undefined : core.reloading(hang.key)
+    const run = () => core.guarded(command, signal, (ctx) => action(ctx, command, hang), hang)
+    return reload ? reload.then(run) : run()
+  }
+
+  return {
+    execute,
+    /** Attaches the debugger to a website tab again (hand-back), auto-attach included. */
+    attach(contents) {
+      try {
+        return attachWeb(core.createContext(), contents)
+      } catch (error) {
+        return Promise.reject(error)
+      }
+    },
+    /** Lets a website tab's debugger go (take-over): its child sessions go with it. */
+    detach(contents) {
+      if (contents.isDestroyed?.()) return
+      const state = core.stateFor(contents)
+      state.attached = false
+      state.world = undefined
+      childrenOf(contents).clear()
+      try {
+        if (contents.debugger.isAttached()) contents.debugger.detach()
+      } catch {}
+    },
+    /**
+     * Sets a file input's file for the gate's upload: the first match of
+     * `selector` in the main frame, else in an out-of-process frame, through
+     * that frame's own debugger session.
+     */
+    async setFiles(contents, selector, file) {
+      const dbg = contents.debugger
+      const sessions = [
+        undefined,
+        ...[...childrenOf(contents).values()]
+          .filter((child) => child.type === "iframe")
+          .map((child) => child.sessionId),
+      ]
+      for (const session of sessions) {
+        const send = (method, params) =>
+          session === undefined ? dbg.sendCommand(method, params) : dbg.sendCommand(method, params, session)
+        const found = await Promise.resolve()
+          .then(async () => {
+            const { root } = await send("DOM.getDocument", { depth: 0 })
+            return (await send("DOM.querySelector", { nodeId: root.nodeId, selector })).nodeId
+          })
+          .catch(() => 0)
+        if (!found) continue
+        const { object } = await send("DOM.resolveNode", { nodeId: found })
+        await send("DOM.setFileInputFiles", { files: [file], objectId: object.objectId })
+        return
+      }
+      throw new Error(`No element matches ${selector}`)
+    },
+  }
+}

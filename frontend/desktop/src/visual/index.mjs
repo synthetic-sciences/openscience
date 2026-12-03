@@ -1,26 +1,126 @@
 // Assembles the visual engine: the file roots, the control lock, one page host
-// with its hidden host window, the DevTools-Protocol executor, one overlay per
-// window showing a page, the loopback channel the sidecar calls and the note
-// pusher that tells the sidecar about take-overs.
-import { realpathSync } from "node:fs"
+// with its hidden host window, the DevTools-Protocol executors (visual pages and
+// website tabs), one overlay per window showing a page, the website tabs with
+// their web session and gate, the loopback channel the sidecar calls and the
+// note pusher that tells the sidecar about take-overs.
+import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain } from "electron"
+import { app, BrowserWindow, ipcMain, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
-import { createControl } from "./control.mjs"
+import { BROWSER, createControl } from "./control.mjs"
+import { createDownloadBudget } from "./downloads.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode, showStill } from "./overlay.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
 import { forwardedKey, shouldForward } from "./shortcuts.mjs"
+import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
+import { HOLD_MS, createGate } from "./web-gate.mjs"
+import { createWebPages } from "./web-pages.mjs"
+import { refusedURL } from "./web-policy.mjs"
+import { webSession } from "./web-session.mjs"
+import { createTabPolicy } from "./web-tabs.mjs"
 
 const HOST_WINDOW_TITLE = "OpenScience visual host"
 /** The workspace's channel for the pane state the shell pushes. */
 export const STATE_CHANNEL = "openscience:visual-state"
 const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline"])
+/** A load the agent starts may wait for the person's answer to a held request; it is stopped only after that. */
+const WEB_LOAD_MS = HOLD_MS + 30_000
+const WEB_ACTIONS = new Set([
+  "navigate",
+  "back",
+  "forward",
+  "reload",
+  "new_tab",
+  "switch_tab",
+  "close_tab",
+  "open_link",
+  "switch_visual",
+  "dismiss_link",
+])
+
+// The web session is made once per process (webSession() keeps the first
+// options): it reaches the running engine's gate through these, and cancels
+// every request and download while no engine runs.
+const webHooks = { gate: undefined, sidecar: () => undefined }
+function sharedWebSession() {
+  return webSession({
+    sidecar: () => webHooks.sidecar(),
+    gate: {
+      request: (details) => (webHooks.gate ? webHooks.gate.request(details) : Promise.resolve({ cancel: true })),
+      download(item, contents) {
+        if (webHooks.gate) return webHooks.gate.download(item, contents)
+        try {
+          item.cancel()
+        } catch {}
+      },
+    },
+  })
+}
+
+function hostOf(url) {
+  try {
+    const name = new URL(url).hostname
+    return name.endsWith(".") ? name.slice(0, -1) : name
+  } catch {
+    return ""
+  }
+}
+
+// An address the person typed or a link they opened: http(s) only, never a refused one.
+function personURL(value, sidecar) {
+  if (typeof value !== "string" || !value.trim()) throw new Error("url must be a non-empty string")
+  const text = value.trim()
+  const url = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
+  if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https addresses open in the browser")
+  const why = refusedURL(url, sidecar())
+  if (why) throw new Error(`The browser never opens this address: ${why}`)
+  return url
+}
+
+/**
+ * The hosts the person signed in to in the pane (a password or one-time code
+ * submitted while they had control). Kept on disk, in `file`, only when the
+ * web partition is persistent: otherwise sign-ins end with the app.
+ */
+function createSignIns(file, persistent) {
+  const hosts = new Set()
+  if (persistent) {
+    try {
+      const data = JSON.parse(readFileSync(file, "utf8"))
+      for (const host of Array.isArray(data?.hosts) ? data.hosts : []) if (typeof host === "string") hosts.add(host)
+    } catch {
+      // None yet, or unreadable: start empty.
+    }
+  }
+  const save = () => {
+    if (!persistent) return
+    try {
+      const temp = `${file}.${process.pid}.tmp`
+      writeFileSync(temp, JSON.stringify({ version: 1, hosts: [...hosts] }), { mode: 0o600 })
+      renameSync(temp, file)
+    } catch (error) {
+      console.warn(`The browser's sign-ins were not saved: ${error instanceof Error ? error.message : error}`)
+    }
+  }
+  return {
+    hosts,
+    add(host) {
+      if (!host || hosts.has(host)) return
+      hosts.add(host)
+      save()
+    },
+    clear() {
+      hosts.clear()
+      rmSync(file, { force: true })
+    },
+  }
+}
 
 /** @type {{ stop(): Promise<void>, engine: object } | undefined} */
 let running
@@ -44,11 +144,15 @@ export function visualEngine() {
  *   windows: { local(window: Electron.BrowserWindow): boolean },
  *   sidecar: () => string | undefined,
  *   libDir: string,
+ *   userData?: string,
  * }} options
+ * `userData` is the app's user-data folder (Electron's, unless given): website
+ * downloads are received in its web-downloads/ and sign-ins kept in web-signins.json.
  */
-export async function startVisualEngine({ windows, sidecar, libDir }) {
+export async function startVisualEngine({ windows, sidecar, libDir, userData }) {
   if (!enabled()) return undefined
   if (running) throw new Error("The visual engine is already running")
+  const userDir = userData ?? app.getPath("userData")
 
   const roots = createRoots()
   const control = createControl()
@@ -77,7 +181,181 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
   // The window the conversation was shown in, else the focused one, else any visible one.
   const parking = (sessionID) =>
     [lastShown.get(sessionID), BrowserWindow.getFocusedWindow(), ...BrowserWindow.getAllWindows()].find(usable)
-  const host = createPages({ policy: createPagePolicy(), roots, libDir, hostWindow, parking })
+  const host = createPages({
+    policy: createPagePolicy(),
+    roots,
+    libDir,
+    hostWindow,
+    parking,
+    onOutsideLink: (sessionID, url, contents) => outsideLink(sessionID, url, contents),
+  })
+
+  // --- Website tabs ------------------------------------------------------------
+
+  /** website contents -> its conversation (for the gate and the sign-in watch). */
+  const tabSessions = new WeakMap()
+  const budget = createDownloadBudget()
+  /** @type {ReturnType<typeof createWebExecutor>} */
+  let webExecutor
+  const gate = createGate({
+    // The person took over: nothing of theirs is held.
+    control: { has: (sessionID) => control.state(sessionID).control === "person" },
+    downloadsDir: () => app.getPath("downloads"),
+    downloadTemp: () => path.join(userDir, "web-downloads"),
+    budget,
+    setFiles: (contents, selector, file) => webExecutor.setFiles(contents, selector, file),
+    sessionOf: (contents) => tabSessions.get(contents),
+    // The outcome names no conversation: every pane on screen hears it, once.
+    onPersonDownload: (outcome) => {
+      for (const sessionID of new Set([...reports.values()].map((report) => report.sessionID)))
+        if (sessionID !== undefined) push(sessionID, false, { download: outcome })
+    },
+  })
+  webHooks.gate = gate
+  webHooks.sidecar = sidecar
+  const shared = sharedWebSession()
+  const signIns = createSignIns(path.join(userDir, "web-signins.json"), shared.persistent)
+  const signedIn = (url) => signIns.hosts.has(hostOf(url))
+  const webPages = createWebPages({
+    web: shared,
+    policy: createTabPolicy(),
+    hostWindow,
+    parking,
+    // A pop-up opened while the agent drives its opener is held like its opener.
+    onAdopt: (_sessionID, opener, popup) => opener && gate.inherit(opener, popup),
+    signedIn,
+    sidecar,
+    onChange: (sessionID) => webChanged(sessionID),
+    electron: { WebContentsView, View, app },
+    loadMs: WEB_LOAD_MS,
+  })
+
+  /** sessionID -> the website tab the pane shows (and agent commands without a tab use). */
+  const activeTabs = new Map()
+  /** sessionID -> "web" while the pane shows the website tabs. */
+  const views = new Map()
+  const viewOf = (sessionID) => (views.get(sessionID) === "web" && activeTabs.has(sessionID) ? "web" : "visual")
+  /** sessionID -> the outside link the pane's link bar shows. */
+  const links = new Map()
+  /** sessionID -> an outside link an agent act clicked, until the backend answers visual_link. */
+  const agentLinks = new Map()
+  /** sessionID -> the outside link of the act running now, and the checks still deciding one. */
+  const actLinks = new Map()
+  const linkChecks = new Map()
+  /** Conversations the agent handed over to the person (a sign-in), until the hand-back. */
+  const handovers = new Set()
+  /** sessionID -> website contents whose debugger the take-over let go. */
+  const detached = new Map()
+
+  // Every website contents of the conversation is watched (the tracker and
+  // the submit and sign-in watches) from its first page on, whoever drives it.
+  function webChanged(sessionID) {
+    const tabs = webPages.list(sessionID)
+    for (const tab of tabs) {
+      const contents = webPages.contents(sessionID, tab.id)
+      if (!contents) continue
+      tabSessions.set(contents, sessionID)
+      forwardShortcuts(sessionID, contents)
+      watchTab(contents, { gate, onSignIn })
+    }
+    const active = activeTabs.get(sessionID)
+    if (active !== undefined && !tabs.some((tab) => tab.id === active)) {
+      // The active tab closed (by its page or for room): the last one shows instead.
+      const next = tabs.at(-1)?.id
+      if (next === undefined) activeTabs.delete(sessionID)
+      else activeTabs.set(sessionID, next)
+      queueMicrotask(() => relocate(sessionID))
+      return
+    }
+    push(sessionID)
+  }
+
+  // The person signed in on a page while they had control: the badge shows for its host.
+  function onSignIn(contents, url) {
+    const sessionID = tabSessions.get(contents)
+    if (sessionID === undefined || control.state(sessionID).control !== "person") return
+    signIns.add(hostOf(url))
+    push(sessionID)
+  }
+
+  /** Shows the conversation's website tab `tab` in the pane (none: the visual). */
+  function showWeb(sessionID, tab) {
+    if (tab === undefined) {
+      activeTabs.delete(sessionID)
+      views.delete(sessionID)
+    } else {
+      activeTabs.set(sessionID, tab)
+      views.set(sessionID, "web")
+    }
+    relocate(sessionID)
+  }
+
+  // The website tab the person sees: shown only while the pane shows the website tabs.
+  const attachedNow = (sessionID) =>
+    viewOf(sessionID) === "web" ? webPages.isAttached(sessionID, activeTabs.get(sessionID)) : host.isAttached(sessionID)
+
+  // An outside link from a visual page: the pane's link bar offers it only when
+  // the page had a click's user activation. One the agent's act caused waits
+  // for the backend's site answer (visual_link) and comes back with the act.
+  function outsideLink(sessionID, url, contents) {
+    const agent = busy.get(sessionID) === "act"
+    const check = Promise.resolve()
+      .then(() =>
+        contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: "navigator.userActivation.isActive" }], false),
+      )
+      .then(
+        (activation) => {
+          if (activation !== true) return
+          if (agent) {
+            if (!actLinks.has(sessionID)) actLinks.set(sessionID, url)
+            return
+          }
+          links.set(sessionID, { url, agent: false })
+          push(sessionID)
+        },
+        () => {},
+      )
+    const checks = linkChecks.get(sessionID) ?? new Set()
+    linkChecks.set(sessionID, checks)
+    checks.add(check)
+    void check.finally(() => checks.delete(check))
+  }
+
+  function visualLink(sessionID, allow) {
+    const url = agentLinks.get(sessionID)
+    agentLinks.delete(sessionID)
+    if (allow !== true || url === undefined) return { result: { shown: false } }
+    links.set(sessionID, { url, agent: true })
+    push(sessionID)
+    return { result: { shown: true } }
+  }
+
+  /** The person has the browser: nothing of the agent's stays held, and no debugger watches the website tabs. */
+  function releaseWeb(sessionID) {
+    gate.cancelAll(sessionID, "person")
+    const set = detached.get(sessionID) ?? new Set()
+    detached.set(sessionID, set)
+    for (const tab of webPages.list(sessionID)) {
+      const contents = webPages.contents(sessionID, tab.id)
+      if (!contents) continue
+      webExecutor.detach(contents)
+      set.add(contents)
+    }
+  }
+
+  // Back to the agent: the debugger is on the website tabs again (auto-attach
+  // too) before its next command is admitted.
+  function reattachWeb(sessionID) {
+    for (const contents of detached.get(sessionID) ?? []) {
+      if (contents.isDestroyed()) continue
+      webExecutor
+        .attach(contents)
+        .catch((error) =>
+          console.warn(`A website tab was not attached again: ${error instanceof Error ? error.message : error}`),
+        )
+    }
+    detached.delete(sessionID)
+  }
 
   /** window -> { view, cursor, sessionID (the page shown there), rect, on (overlay in the window) } */
   const overlays = new Map()
@@ -133,7 +411,8 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     }
     overlays.set(window, entry)
     // The window's page goes to another window that shows its conversation; when
-    // none does, the page goes with the window, and so does the conversation's state.
+    // none does, the page goes with the window, and so does the conversation's
+    // state. Its website tabs stay, out of every window.
     window.once("closed", () => {
       for (const [sessionID, shown] of lastShown) if (shown === window) lastShown.delete(sessionID)
       const closing = overlays.get(window)
@@ -144,9 +423,10 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
         const others = [...reports].filter(
           ([other, report]) => other !== window && !other.isDestroyed() && report.sessionID === sessionID,
         )
-        if (others.length === 0) forget(sessionID)
+        if (others.length === 0) forget(sessionID, { keepWeb: true })
         else {
           host.detach(sessionID)
+          webPages.detach(sessionID)
           for (const [other] of others) place(other)
         }
       }
@@ -200,10 +480,24 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     },
   }
 
+  // The website tabs as the executor drives them: a tab back from parking is
+  // added on top; the overlay goes back above it.
+  const drivenTabs = {
+    ...webPages,
+    async withRendering(sessionID, tab, fn) {
+      try {
+        return await webPages.withRendering(sessionID, tab, fn)
+      } finally {
+        const window = shownIn(sessionID)
+        if (window) sync(window)
+      }
+    },
+  }
+
   const cursor = {
     show(label, box, sessionID) {
       const window = shownIn(sessionID)
-      if (!window || !pages.isAttached(sessionID) || !overlays.get(window).on) return Promise.resolve()
+      if (!window || !attachedNow(sessionID) || !overlays.get(window).on) return Promise.resolve()
       return overlays.get(window).cursor.show(label, box)
     },
     hide(sessionID) {
@@ -244,6 +538,14 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
 
   const recorder = createRecorder()
   const execute = createExecutor({ pages, control, cursor, recorder, libDir, freeze })
+  webExecutor = createWebExecutor({
+    pages: drivenTabs,
+    gate,
+    cursor,
+    signedIn,
+    active: { get: (sessionID) => activeTabs.get(sessionID), set: showWeb },
+    sidecar,
+  })
   /** sessionID -> the project folder the agent's commands named: only the agent sets it. */
   const directories = new Map()
   /** sessionID -> the folder the person opened from, checked, while the agent has named none. */
@@ -252,38 +554,77 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
 
   // The agent's commands: the pane shows which one runs, and an open reveals the pane.
   async function agentExecute(command, signal) {
-    busy.set(command.sessionID, command.action)
-    push(command.sessionID)
+    const sessionID = command.sessionID
+    if (command.action === "browser_handover") return handover(sessionID)
+    if (command.action === "visual_link") return visualLink(sessionID, command.args.allow)
+    busy.set(sessionID, command.action)
+    push(sessionID)
     let opened = false
     try {
+      if (BROWSER.has(command.action)) {
+        const value = await webExecutor.execute(command, signal)
+        opened = command.action === "browser_open"
+        return value
+      }
+      if (command.action === "act") actLinks.delete(sessionID)
       const value = await execute(command, signal)
       if (command.action === "open") {
-        directories.set(command.sessionID, command.directory)
+        directories.set(sessionID, command.directory)
+        // The visual the agent opened is what the pane shows.
+        views.delete(sessionID)
         opened = true
+      }
+      if (command.action === "act") {
+        // An outside link the act clicked is decided before the act answers.
+        await Promise.allSettled([...(linkChecks.get(sessionID) ?? [])])
+        const link = actLinks.get(sessionID)
+        actLinks.delete(sessionID)
+        if (link !== undefined && value?.result && typeof value.result === "object") {
+          value.result.outsideLink = link
+          agentLinks.set(sessionID, link)
+        }
       }
       return value
     } finally {
-      busy.delete(command.sessionID)
-      push(command.sessionID, opened)
+      busy.delete(sessionID)
+      if (opened) relocate(sessionID)
+      push(sessionID, opened)
     }
   }
 
   const channel = await startChannel({ control, execute: agentExecute })
   const notes = createNotePusher({ sidecar, token: channel.token })
 
-  function takeOver(sessionID) {
+  function takeOver(sessionID, note = true) {
     if (control.state(sessionID).control === "person") return
     // The person asked for the page: they see it as it is, mid-operation, rather than a still.
     const window = shownIn(sessionID)
     if (window) clearStill(overlays.get(window))
     cursor.hide(sessionID)
     control.takeOver(sessionID)
-    notes.push(sessionID, "took_over")
+    releaseWeb(sessionID)
+    if (note) notes.push(sessionID, "took_over")
+  }
+
+  // The agent asks the person to take over (a sign-in): the handover's own wait
+  // in the tool owns that flow, so no took_over note is pushed.
+  function handover(sessionID) {
+    handovers.add(sessionID)
+    takeOver(sessionID, false)
+    push(sessionID)
+    return { result: { handover: true } }
   }
 
   // Control goes back to the agent, which is told; an open it asked for meanwhile runs now.
   function handBack(sessionID) {
     if (control.state(sessionID).control !== "person") return
+    reattachWeb(sessionID)
+    if (handovers.delete(sessionID)) {
+      // The person answered the agent's handover: the page they hand back is where they signed in.
+      const tab = activeTabs.get(sessionID)
+      const contents = tab === undefined ? undefined : webPages.contents(sessionID, tab)
+      if (contents && !contents.isDestroyed()) signIns.add(hostOf(contents.getURL()))
+    }
     const { queuedOpen } = control.handBack(sessionID)
     notes.push(sessionID, "handed_back")
     const directory = directories.get(sessionID)
@@ -303,6 +644,8 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       execute({ sessionID, directory, action: "open", args: { file } }, signal),
     )
     if (outcome.status !== "ran") throw new Error("The visual could not be opened")
+    views.delete(sessionID)
+    relocate(sessionID)
   }
 
   // The folder a person's open may name: the agent's, once it named one; before
@@ -344,9 +687,10 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     return { sessionID, rect, visible: value.visible === true, occluded: value.occluded === true }
   }
 
-  function stateFor(sessionID, window, reveal) {
+  function stateFor(sessionID, window, reveal, extra = {}) {
     const current = control.state(sessionID)
     const shown = shownIn(sessionID)
+    const active = activeTabs.get(sessionID)
     return {
       sessionID,
       tabs: current.tabs,
@@ -355,14 +699,19 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       shownElsewhere: Boolean(shown && shown !== window),
       ...(busy.has(sessionID) ? { busy: busy.get(sessionID) } : {}),
       ...(reveal ? { reveal: true } : {}),
+      view: viewOf(sessionID),
+      web: { tabs: webPages.list(sessionID), ...(active !== undefined ? { active } : {}) },
+      ...(links.has(sessionID) ? { link: links.get(sessionID) } : {}),
+      persistent: shared.persistent,
+      ...extra,
     }
   }
 
   /** Tells every window that reports the conversation what its pane shows. */
-  function push(sessionID, reveal = false) {
+  function push(sessionID, reveal = false, extra = {}) {
     for (const [window, report] of reports) {
       if (report.sessionID !== sessionID || window.isDestroyed() || window.webContents.isDestroyed()) continue
-      window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, reveal))
+      window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, reveal, extra))
     }
   }
 
@@ -381,7 +730,8 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
 
   // One page, one window: the first window that shows a conversation keeps its page
   // until it lets go; the native view is out of the window whenever the pane is
-  // hidden or something of the workspace's is drawn over it.
+  // hidden or something of the workspace's is drawn over it. The page is the
+  // visual or the active website tab, whichever the pane shows.
   function place(window) {
     const report = reports.get(window)
     const showing = overlays.get(window)?.sessionID
@@ -391,12 +741,28 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     if (!report.visible || report.occluded || !report.rect) {
       if (shownIn(sessionID) === window) letGo(sessionID)
     } else if (!shownIn(sessionID) || shownIn(sessionID) === window) {
-      if (pages.contents(sessionID)) {
+      if (viewOf(sessionID) === "web") engine.attach(sessionID, window, report.rect)
+      else if (pages.contents(sessionID)) {
         engine.attach(sessionID, window, report.rect)
         restored.delete(sessionID)
-      } else restore(sessionID)
+      } else {
+        // The website tab shown before leaves the window; the visual comes back from its file.
+        webPages.detach(sessionID)
+        restore(sessionID)
+      }
     }
     push(sessionID)
+  }
+
+  // The pane of the conversation shows something else now: every window that has it places it again.
+  function relocate(sessionID) {
+    let placed = false
+    for (const [window, report] of reports) {
+      if (report.sessionID !== sessionID) continue
+      placed = true
+      place(window)
+    }
+    if (!placed) push(sessionID)
   }
 
   // A window stops showing the conversation: another window that has it on screen takes it.
@@ -423,14 +789,31 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     for (const [other, report] of reports) if (report.sessionID === sessionID) place(other)
   })
 
-  function forget(sessionID) {
+  // The conversation is gone: its pages, website tabs and state go. A window
+  // closing (`keepWeb`) keeps its website tabs, out of every window.
+  function forget(sessionID, { keepWeb = false } = {}) {
     lastShown.delete(sessionID)
     directories.delete(sessionID)
     personDirectories.delete(sessionID)
     restored.delete(sessionID)
     busy.delete(sessionID)
+    links.delete(sessionID)
+    agentLinks.delete(sessionID)
+    actLinks.delete(sessionID)
+    handovers.delete(sessionID)
     release(sessionID)
     host.forget(sessionID)
+    if (keepWeb) {
+      webPages.detach(sessionID)
+      reattachWeb(sessionID)
+    } else {
+      gate.cancelAll(sessionID, "stopped")
+      webPages.forget(sessionID)
+      budget.forget(sessionID)
+      activeTabs.delete(sessionID)
+      views.delete(sessionID)
+      detached.delete(sessionID)
+    }
     control.forget(sessionID)
   }
 
@@ -449,6 +832,29 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     if (next !== before && next !== undefined && directory !== undefined) await personOpen(sessionID, directory, next)
   }
 
+  /** A website tab of the conversation the person names. */
+  function webTab(sessionID, tab) {
+    if (typeof tab !== "string" || !webPages.list(sessionID).some((entry) => entry.id === tab))
+      throw new Error(`${String(tab)} is not a website tab of this conversation`)
+    return tab
+  }
+
+  /** Back, forward or reload in a website tab the person drives; an unloaded tab reloads when shown. */
+  function personHistory(sessionID, tab, action) {
+    const contents = webPages.contents(sessionID, webTab(sessionID, tab))
+    if (!contents) return
+    const history = contents.navigationHistory ?? contents
+    if (action === "back" && history.canGoBack()) history.goBack()
+    else if (action === "forward" && history.canGoForward()) history.goForward()
+    else if (action === "reload") contents.reload()
+  }
+
+  // The person's load: shown at once; a failure shows in the page itself.
+  function personLoad(sessionID, tab, url) {
+    showWeb(sessionID, tab)
+    webPages.load(sessionID, tab, url).catch(() => undefined)
+  }
+
   const engine = {
     control,
     pages,
@@ -457,12 +863,22 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     takeOver,
     /** The executor's freeze-frame (see freeze above); here for tests and the smoke. */
     freeze,
-    /** Shows the conversation's page in a local window at `rect`, under its overlay. */
+    /** Website tabs: their host, gate and web session, and the hosts the person signed in to. */
+    web: {
+      pages: webPages,
+      gate,
+      session: shared.session,
+      persistent: shared.persistent,
+      backend: shared.backend,
+      signedIn: signIns.hosts,
+    },
+    /** Shows the conversation's page (its visual, or its active website tab) in a local window at `rect`, under its overlay. */
     attach(sessionID, window, rect) {
       if (!windows.local(window)) throw new Error("Visual pages are shown only in a local workspace window")
       const entry = overlayFor(window)
       if (entry.sessionID !== undefined && entry.sessionID !== sessionID) {
         host.detach(entry.sessionID)
+        webPages.detach(entry.sessionID)
         // The cursor marked a spot on the page just replaced: over this one it
         // would point at nothing (seen in the smoke as a ring and label left
         // where the previous conversation's agent last clicked).
@@ -470,7 +886,14 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       }
       const elsewhere = shownIn(sessionID)
       if (elsewhere && elsewhere !== window) release(sessionID)
-      pages.attach(sessionID, window, rect)
+      // Never a visual page and a website tab in the window at once: one leaves before the other comes.
+      if (viewOf(sessionID) === "web") {
+        host.detach(sessionID)
+        webPages.attach(sessionID, activeTabs.get(sessionID), window, rect)
+      } else {
+        webPages.detach(sessionID)
+        pages.attach(sessionID, window, rect)
+      }
       lastShown.set(sessionID, window)
       entry.sessionID = sessionID
       entry.rect = rect
@@ -479,9 +902,10 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     detach(sessionID) {
       release(sessionID)
       host.detach(sessionID)
+      webPages.detach(sessionID)
     },
-    /** The conversation is gone: its page, root ids and control state go too. */
-    forget,
+    /** The conversation is gone: its page, website tabs, root ids and control state go too. */
+    forget: (sessionID) => forget(sessionID),
     handBack,
     /**
      * The pane of a local window: which conversation it shows, where, and whether
@@ -519,6 +943,74 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       const directory = directoryOf(sessionID)
       if (directory === undefined) throw new Error("The visual's project folder is not known")
       await personOpen(sessionID, directory, file)
+    },
+    /**
+     * The person's browsing in the pane's website tabs: address, history, tabs
+     * and the link bar. Free while they have control or the agent is idle; no
+     * approval or confirmation applies to it.
+     * @returns {Promise<{ tab?: string } | undefined>}
+     */
+    async browse(sessionID, action, args = {}) {
+      if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
+      if (!WEB_ACTIONS.has(action)) throw new Error(`Unknown browser action: ${action}`)
+      if (!args || typeof args !== "object") throw new Error("args must be an object")
+      if (action === "dismiss_link") {
+        links.delete(sessionID)
+        push(sessionID)
+        return
+      }
+      if (control.state(sessionID).control === "agent" && busy.has(sessionID)) {
+        throw new Error("The agent is using the browser: wait until it is done, or take over")
+      }
+      if (action === "navigate") {
+        const tab = webTab(sessionID, args.tab)
+        personLoad(sessionID, tab, personURL(args.url, sidecar))
+        return { tab }
+      }
+      if (action === "back" || action === "forward" || action === "reload") {
+        personHistory(sessionID, args.tab, action)
+        return { tab: args.tab }
+      }
+      if (action === "new_tab") {
+        const { tabId } = webPages.open(sessionID)
+        showWeb(sessionID, tabId)
+        return { tab: tabId }
+      }
+      if (action === "open_link") {
+        const url = personURL(args.url, sidecar)
+        links.delete(sessionID)
+        const { tabId } = webPages.open(sessionID)
+        personLoad(sessionID, tabId, url)
+        return { tab: tabId }
+      }
+      if (action === "switch_tab") {
+        const tab = webTab(sessionID, args.tab)
+        showWeb(sessionID, tab)
+        return { tab }
+      }
+      if (action === "close_tab") {
+        const tab = webTab(sessionID, args.tab)
+        webPages.close(sessionID, tab)
+        if (activeTabs.get(sessionID) === tab || !activeTabs.has(sessionID))
+          showWeb(sessionID, webPages.list(sessionID).at(-1)?.id)
+        return
+      }
+      // switch_visual
+      views.delete(sessionID)
+      relocate(sessionID)
+    },
+    /** "Sign out of all sites": the web partition's storage and cache, and the signed-in hosts. */
+    async signOut() {
+      await shared.session.clearStorageData()
+      await shared.session.clearCache()
+      shared.session.clearAuthCache?.()
+      signIns.clear()
+      for (const sessionID of new Set([...reports.values()].map((report) => report.sessionID)))
+        if (sessionID !== undefined) push(sessionID)
+    },
+    /** Whether sign-ins outlive the app (a keyring encrypts them), and the store Chromium chose. */
+    profile() {
+      return { persistent: shared.persistent, backend: shared.backend }
     },
     /** "Open in Visual": the person opens a project file in the conversation's page. */
     async open(sessionID, directory, file) {
@@ -562,6 +1054,8 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
         await channel.close()
         recorder.stop()
         host.stop()
+        webPages.stop()
+        if (webHooks.gate === gate) webHooks.gate = undefined
         for (const [window, entry] of overlays) {
           if (!window.isDestroyed() && entry.on) window.contentView.removeChildView(entry.view)
           if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()

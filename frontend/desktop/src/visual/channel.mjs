@@ -4,8 +4,22 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { createServer } from "node:http"
 import path from "node:path"
+import { BROWSER } from "./control.mjs"
 
-const ACTIONS = new Set(["open", "capture", "frames", "act", "inspect", "record", "figure"])
+// The visual's actions, the website actions, the agent's handover and the
+// backend's answer for an outside link an agent act clicked in a visual.
+const ACTIONS = new Set([
+  "open",
+  "capture",
+  "frames",
+  "act",
+  "inspect",
+  "record",
+  "figure",
+  ...BROWSER,
+  "browser_handover",
+  "visual_link",
+])
 const BODY_LIMIT = 1_000_000
 const NOTE_ATTEMPTS = 3
 const NOTE_TIMEOUT_MS = 5_000

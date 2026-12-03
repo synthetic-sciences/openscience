@@ -16,9 +16,18 @@ const SWEEP_MS = 60_000
 
 /**
  * `parking(sessionID)` names a visible, local window to park the page in while
- * it renders, or nothing (then the host window holds it).
+ * it renders, or nothing (then the host window holds it). `onOutsideLink(sessionID,
+ * url, contents)` hears of each http(s) address a page tried to navigate to or
+ * open outside its root: the page never goes there, the pane's link bar may offer it.
  */
-export function createPages({ policy, roots, libDir, hostWindow, parking = () => undefined }) {
+export function createPages({
+  policy,
+  roots,
+  libDir,
+  hostWindow,
+  parking = () => undefined,
+  onOutsideLink = () => {},
+}) {
   const ledger = createRootLedger(roots)
   // sessionID -> { view, projectDir, window (where the person sees it), parent (where it is now), bounds,
   // onClosed, rendering (withRendering calls in flight) }
@@ -47,7 +56,7 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
     page.onClosed = undefined
   }
 
-  function create(projectDir) {
+  function create(sessionID, projectDir) {
     const view = new WebContentsView({
       webPreferences: {
         sandbox: true,
@@ -64,11 +73,21 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
     })
     const contents = view.webContents
     contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp")
-    contents.setWindowOpenHandler(() => ({ action: "deny" }))
+    const offer = (url) => {
+      if (/^https?:/i.test(String(url))) onOutsideLink(sessionID, url, contents)
+    }
+    contents.setWindowOpenHandler((details) => {
+      offer(details.url)
+      return { action: "deny" }
+    })
     const guard = (event) => {
       if (!allowedNavigation(event.url, contents.getURL(), event.isMainFrame)) event.preventDefault()
     }
     contents.on("will-navigate", guard)
+    // A top-level navigation out of the root (a link, or a script) is offered once, here.
+    contents.on("will-navigate", (event) => {
+      if (!allowedNavigation(event.url, contents.getURL(), event.isMainFrame)) offer(event.url)
+    })
     contents.on("will-frame-navigate", guard)
     contents.on("will-redirect", guard)
     return {
@@ -97,7 +116,7 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
       touch(sessionID, page)
       return page.view
     }
-    page = create(projectDir)
+    page = create(sessionID, projectDir)
     pages.set(sessionID, page)
     touch(sessionID, page)
     sweep()

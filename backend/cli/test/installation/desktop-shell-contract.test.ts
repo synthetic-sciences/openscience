@@ -113,9 +113,10 @@ test("the sidecar receives the visual channel variables only when the engine sta
   // The engine starts in whenReady, before the sidecar it hands its channel to.
   expect(startup).toContain("state.visual = await startVisualEngine(")
   expect(startup.indexOf("startVisualEngine(")).toBeLessThan(startup.indexOf("await start()"))
-  // Started: its own URL and token. Not started: none, not even inherited ones.
+  // Started: its own URL and token, and the web partition's folder the sidecar
+  // keeps from its file tools. Not started: none, not even inherited ones.
   expect(start).toContain(
-    "...(state.visual\n          ? {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,\n            }\n          : { OPENSCIENCE_DESKTOP_VISUAL_URL: undefined, OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined }),",
+    '...(state.visual\n          ? {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,\n              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(app.getPath("userData"), "Partitions"),\n            }\n          : {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: undefined,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined,\n              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: undefined,\n            }),',
   )
   expect(start.indexOf("...process.env")).toBeLessThan(start.indexOf("OPENSCIENCE_DESKTOP_VISUAL_URL"))
   // Quitting closes the engine once the sidecar no longer needs it.
@@ -266,6 +267,9 @@ test("visual IPC handlers refuse remote windows and subframes", async () => {
     ),
   ]
   expect(handlers.map((match) => match[2]).sort()).toEqual([
+    "openscience:browser-profile",
+    "openscience:browser-sign-out",
+    "openscience:browser-web",
     "openscience:open-workspace",
     "openscience:visual-control",
     "openscience:visual-export",
@@ -339,16 +343,32 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
 
   const on = loadPreload(source, ["electron", "--openscience-visual-engine"])
   const visual = on.exposed.openscienceDesktop.visual
-  expect(Object.keys(visual).sort()).toEqual(["control", "exportAs", "onState", "open", "report", "zoomFactor"])
+  expect(Object.keys(visual).sort()).toEqual([
+    "control",
+    "exportAs",
+    "onState",
+    "open",
+    "profile",
+    "report",
+    "signOut",
+    "web",
+    "zoomFactor",
+  ])
   visual.report({ sessionID: "ses_a", visible: false, occluded: false })
   await visual.control("ses_a", "switch_tab", "/p/visuals/a/index.html")
   await visual.open("ses_a", "/p", "/p/visuals/a/index.html")
   await visual.exportAs("ses_a", "png")
+  await visual.web("ses_a", "navigate", { tab: "w1", url: "https://example.org/" })
+  await visual.signOut()
+  await visual.profile()
   expect(on.calls).toEqual([
     ["send", "openscience:visual-report", { sessionID: "ses_a", visible: false, occluded: false }],
     ["invoke", "openscience:visual-control", "ses_a", "switch_tab", "/p/visuals/a/index.html"],
     ["invoke", "openscience:visual-open", "ses_a", "/p", "/p/visuals/a/index.html"],
     ["invoke", "openscience:visual-export", "ses_a", "png", undefined],
+    ["invoke", "openscience:browser-web", "ses_a", "navigate", { tab: "w1", url: "https://example.org/" }],
+    ["invoke", "openscience:browser-sign-out"],
+    ["invoke", "openscience:browser-profile"],
   ])
   expect(visual.zoomFactor()).toBe(1.5)
 

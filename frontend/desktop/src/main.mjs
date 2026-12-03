@@ -453,12 +453,19 @@ async function start() {
           : {}),
         // Undefined values are left out of the child's environment, so with the
         // engine off a channel inherited from a parent process is not passed on.
+        // The web partition's folder (the browser's cookies) is kept from the
+        // sidecar's file tools and sandboxed commands.
         ...(state.visual
           ? {
               OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,
               OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,
+              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(app.getPath("userData"), "Partitions"),
             }
-          : { OPENSCIENCE_DESKTOP_VISUAL_URL: undefined, OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined }),
+          : {
+              OPENSCIENCE_DESKTOP_VISUAL_URL: undefined,
+              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined,
+              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: undefined,
+            }),
         OPENSCIENCE_DESKTOP_PARENT_PID: String(process.pid),
         OPENSCIENCE_DESKTOP_PARENT_TOKEN: state.desktopParentToken,
         ...(healthRequest
@@ -1154,6 +1161,28 @@ ipcMain.handle("openscience:visual-export", async (event, sessionID, kind, optio
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
+})
+
+// The Browser pane's website tabs: the person's address bar, history, tabs and
+// link bar (see visual/index.mjs, engine.browse).
+ipcMain.handle("openscience:browser-web", async (event, sessionID, action, args) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can use the browser")
+  return state.visual.engine.browse(sessionID, action, args ?? {})
+})
+
+// Settings > Browser: "Sign out of all sites".
+ipcMain.handle("openscience:browser-sign-out", async (event) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can sign out of the browser")
+  await state.visual.engine.signOut()
+})
+
+// Settings > Browser: whether sign-ins outlive the app (a keyring encrypts them).
+ipcMain.handle("openscience:browser-profile", async (event) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can read the browser profile")
+  return state.visual.engine.profile()
 })
 
 app.on("second-instance", () => {

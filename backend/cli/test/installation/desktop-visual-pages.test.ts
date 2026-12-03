@@ -280,7 +280,8 @@ test("visual pages get no preload and keep the renderer sandbox", async () => {
   }
   expect(src).toContain("new WebContentsView(")
   expect(src).toContain('setWebRTCIPHandlingPolicy("disable_non_proxied_udp")')
-  expect(src).toContain('setWindowOpenHandler(() => ({ action: "deny" }))')
+  // Every window.open is denied; an http(s) one is only offered to the pane's link bar.
+  expect(src).toMatch(/setWindowOpenHandler\(\(details\) => \{\s*offer\(details\.url\)\s*return \{ action: "deny" \}/)
   for (const event of ["will-navigate", "will-frame-navigate", "will-redirect"]) {
     expect(src).toContain(`on("${event}", guard)`)
   }
