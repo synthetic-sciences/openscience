@@ -10,6 +10,7 @@ import {
   allowedVisualURL,
   createPagePolicy,
   createRootLedger,
+  pageOnScreen,
 } from "../../../../frontend/desktop/src/visual/policy.mjs"
 
 const source = (name: string) =>
@@ -90,6 +91,26 @@ test("an idle page is not counted twice when the live count is over the limit", 
   policy.touch("b", { onScreen: false })
   policy.touch("c", { onScreen: false })
   expect(policy.evictions()).toEqual(["a"])
+})
+
+test("a page counts as on screen while it is attached or being rendered", () => {
+  expect(pageOnScreen({ window: undefined, rendering: 0 })).toBe(false)
+  expect(pageOnScreen({ window: {}, rendering: 0 })).toBe(true)
+  expect(pageOnScreen({ window: undefined, rendering: 1 })).toBe(true)
+  expect(pageOnScreen({ window: undefined, rendering: 2 })).toBe(true)
+})
+
+test("a page being rendered is not evicted for idleness or by a newer page, and is once rendering ends", () => {
+  const c = clock()
+  const policy = createPagePolicy({ now: c.now, max: 1 })
+  policy.touch("capturing", { onScreen: pageOnScreen({ window: undefined, rendering: 1 }) })
+  c.advance(IDLE_MS)
+  policy.touch("newer", { onScreen: false })
+  expect(policy.evictions()).toEqual(["newer"])
+  policy.forget("newer")
+  policy.touch("capturing", { onScreen: pageOnScreen({ window: undefined, rendering: 0 }) })
+  c.advance(IDLE_MS)
+  expect(policy.evictions()).toEqual(["capturing"])
 })
 
 test("forgetting a page drops it from the policy", () => {
@@ -272,6 +293,30 @@ test("pages load only after the root check and time out after 30 seconds", async
   expect(load).toContain("visualURL(id, path.basename(fileAbs))")
   expect(src).toContain("LOAD_TIMEOUT_MS = 30_000")
   expect(src).toContain('"The page did not finish loading within 30 seconds"')
+})
+
+test("a page being rendered stays painting until the last capture ends", async () => {
+  const src = await source("pages.mjs")
+  expect(src).toContain("policy.touch(sessionID, { onScreen: pageOnScreen(page) })")
+  const detach = src.slice(src.indexOf("function detach("), src.indexOf("async function withRendering("))
+  expect(detach).toContain("place(page, page.rendering > 0 ? hostWindow : undefined)")
+  const render = src.slice(src.indexOf("async function withRendering("), src.indexOf("function destroy("))
+  expect(render.indexOf("page.rendering++")).toBeGreaterThan(-1)
+  expect(render.indexOf("page.rendering++")).toBeLessThan(render.indexOf("touch(sessionID, page)"))
+  expect(render.indexOf("place(page, hostWindow)")).toBeLessThan(render.indexOf("await fn(page.view)"))
+  const after = render.slice(render.indexOf("finally"))
+  expect(after).toContain("page.rendering--")
+  expect(after).toContain("page.rendering === 0")
+  expect(after).toContain("if (page.parent === hostWindow) place(page, page.window)")
+  expect(after).toContain("touch(sessionID, page)")
+})
+
+test("a load that times out is stopped before it is rejected", async () => {
+  const src = await source("pages.mjs")
+  const load = src.slice(src.indexOf("async function load("), src.indexOf("function attach("))
+  const stop = load.indexOf("contents.stop()")
+  expect(stop).toBeGreaterThan(-1)
+  expect(stop).toBeLessThan(load.indexOf('reject(new Error("The page did not finish loading within 30 seconds"))'))
 })
 
 test("destroying a page closes it, takes it out of its window and releases its roots", async () => {

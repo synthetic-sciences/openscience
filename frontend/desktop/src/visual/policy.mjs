@@ -35,6 +35,12 @@ export function createPagePolicy({ now = Date.now, idleMs = IDLE_MS, max = MAX_P
   }
 }
 
+// A page counts as on screen, and so is never evicted, while the person sees it
+// in a window or while the agent has it rendering for a capture.
+export function pageOnScreen({ window, rendering }) {
+  return Boolean(window) || rendering > 0
+}
+
 const ALLOWED_SCHEMES = new Set([VISUAL_SCHEME + ":", "blob:", "data:"])
 
 // Every request of a visual session passes through this; anything that could

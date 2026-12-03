@@ -6,7 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import { WebContentsView } from "electron"
 import { assertVisualRoot, visualURL } from "./files.mjs"
-import { allowedNavigation, createRootLedger } from "./policy.mjs"
+import { allowedNavigation, createRootLedger, pageOnScreen } from "./policy.mjs"
 import { visualSession, visualSessionReady } from "./session.mjs"
 
 export { createPagePolicy } from "./policy.mjs"
@@ -21,7 +21,8 @@ function visible(window) {
 
 export function createPages({ policy, roots, libDir, hostWindow }) {
   const ledger = createRootLedger(roots)
-  // sessionID -> { view, projectDir, window (where the person sees it), parent (where it is now), bounds, onClosed }
+  // sessionID -> { view, projectDir, window (where the person sees it), parent (where it is now), bounds,
+  // onClosed, rendering (withRendering calls in flight) }
   const pages = new Map()
 
   function get(sessionID) {
@@ -31,7 +32,7 @@ export function createPages({ policy, roots, libDir, hostWindow }) {
   }
 
   function touch(sessionID, page) {
-    policy.touch(sessionID, { onScreen: Boolean(page.window) })
+    policy.touch(sessionID, { onScreen: pageOnScreen(page) })
   }
 
   function place(page, target) {
@@ -70,7 +71,15 @@ export function createPages({ policy, roots, libDir, hostWindow }) {
     contents.on("will-navigate", guard)
     contents.on("will-frame-navigate", guard)
     contents.on("will-redirect", guard)
-    return { view, projectDir, window: undefined, parent: undefined, bounds: undefined, onClosed: undefined }
+    return {
+      view,
+      projectDir,
+      window: undefined,
+      parent: undefined,
+      bounds: undefined,
+      onClosed: undefined,
+      rendering: 0,
+    }
   }
 
   function sweep() {
@@ -105,7 +114,11 @@ export function createPages({ policy, roots, libDir, hostWindow }) {
     const contents = page.view.webContents
     let timer
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("The page did not finish loading within 30 seconds")), LOAD_TIMEOUT_MS)
+      timer = setTimeout(() => {
+        // Stop the load so it does not keep running behind the rejection.
+        if (!contents.isDestroyed()) contents.stop()
+        reject(new Error("The page did not finish loading within 30 seconds"))
+      }, LOAD_TIMEOUT_MS)
     })
     try {
       await Promise.race([contents.loadURL(visualURL(id, path.basename(fileAbs))), timeout])
@@ -137,21 +150,28 @@ export function createPages({ policy, roots, libDir, hostWindow }) {
     if (!page) return
     unwatch(page)
     page.window = undefined
-    place(page, undefined)
+    // A page the agent is rendering stays painting in the host window until it is done.
+    place(page, page.rendering > 0 ? hostWindow : undefined)
     touch(sessionID, page)
   }
 
   // Runs `fn` with the page painting: a page not in a visible window is put in
-  // the hidden host window for the duration, then returned to where it was.
+  // the hidden host window. While any call is in flight the page counts as on
+  // screen (no eviction) and a detach parks it in the host window; the last call
+  // to finish takes it out of the host window again, unless it was attached.
   async function withRendering(sessionID, fn) {
     const page = get(sessionID)
+    page.rendering++
     touch(sessionID, page)
-    if (visible(page.window)) return await fn(page.view)
-    place(page, hostWindow)
+    if (!visible(page.window)) place(page, hostWindow)
     try {
       return await fn(page.view)
     } finally {
-      if (pages.get(sessionID) === page && page.parent === hostWindow) place(page, page.window)
+      page.rendering--
+      if (pages.get(sessionID) === page && page.rendering === 0) {
+        if (page.parent === hostWindow) place(page, page.window)
+        touch(sessionID, page)
+      }
     }
   }
 
