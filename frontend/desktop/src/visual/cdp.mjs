@@ -1,0 +1,504 @@
+// Executes the agent's visual commands on a conversation's page through
+// Chromium's DevTools Protocol (webContents.debugger). No "electron" import:
+// pages, control and cursor are passed in, so the module is tested from bun.
+import fs from "node:fs/promises"
+import path from "node:path"
+import { inputEvents, releaseFor } from "./cdp-input.mjs"
+import {
+  FOCUS,
+  HAS_CLOCK,
+  STATE,
+  TWO_FRAMES,
+  describeExpression,
+  locateExpression,
+  queryExpression,
+  setTimeExpression,
+} from "./cdp-page.mjs"
+
+export { inputEvents, releaseFor } from "./cdp-input.mjs"
+export { describeElements } from "./cdp-page.mjs"
+
+export const ACTION_TIMEOUT_MS = 30_000
+export const CURSOR_PAUSE_MS = 500
+// open is bounded by the page load's own 30 s timeout; the guard waits a little
+// longer so the load is stopped before the guard reloads the page.
+const OPEN_GRACE_MS = 5_000
+const MAX_FRAMES = 8
+const MAX_ERRORS = 50
+const ERROR_CHARS = 500
+const MIME = "image/png"
+const HUNG = "The page stopped responding and was reloaded."
+const NO_TIME = "This page has no time control: expose window.visualTime or pass the scrubber selector"
+
+/** The scale that keeps an image's longest side at or under `max` pixels. */
+export function scaleFor(width, height, max = 2000) {
+  const longest = Math.max(width, height)
+  if (longest <= max) return 1
+  // Rounded down so Chromium's rounding of the output size cannot pass `max`.
+  return Math.floor((max / longest) * 1e6) / 1e6
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** @param {any} details */
+function exceptionText(details) {
+  return String(details?.exception?.description ?? details?.text ?? "unknown error").slice(0, ERROR_CHARS)
+}
+
+/** @param {string} method @param {any} params */
+function consoleText(method, params) {
+  let text
+  if (method === "Runtime.consoleAPICalled" && params?.type === "error") {
+    text = (params.args ?? [])
+      .map((/** @type {any} */ a) =>
+        typeof a.value === "string"
+          ? a.value
+          : a.value !== undefined
+            ? JSON.stringify(a.value)
+            : (a.description ?? a.unserializableValue ?? a.type),
+      )
+      .join(" ")
+  } else if (method === "Runtime.exceptionThrown") {
+    text = exceptionText(params?.exceptionDetails)
+  } else return undefined
+  return String(text).slice(0, ERROR_CHARS)
+}
+
+/** @param {unknown} selector */
+function selectorOf(selector) {
+  if (selector === undefined) return undefined
+  if (typeof selector !== "string" || !selector) throw new Error("selector must be a non-empty string")
+  return selector
+}
+
+/** Never trust the backend: the file must be an .html file whose real path lies in the project. */
+async function checkFile(file, directory) {
+  if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("open needs `file` as an absolute path")
+  const html = /\.html?$/i
+  if (!html.test(file)) throw new Error("The visual file must be an .html or .htm file")
+  let realDir
+  let realFile
+  try {
+    realDir = await fs.realpath(directory)
+  } catch {
+    throw new Error("The project folder does not exist")
+  }
+  try {
+    realFile = await fs.realpath(file)
+  } catch {
+    throw new Error(`The visual file does not exist: ${file}`)
+  }
+  if (!realFile.startsWith(realDir.endsWith(path.sep) ? realDir : realDir + path.sep)) {
+    throw new Error("The visual file must be inside the project folder")
+  }
+  if (!html.test(realFile)) throw new Error("The visual file must be an .html or .htm file")
+  if (!(await fs.stat(realFile)).isFile()) throw new Error("The visual file is not a file")
+  return realFile
+}
+
+/**
+ * @param {{
+ *   pages: {
+ *     ensure(sessionID: string, projectDir: string): { webContents: any },
+ *     load(sessionID: string, fileAbs: string): Promise<{ title: string }>,
+ *     withRendering<T>(sessionID: string, fn: (view: any) => Promise<T>): Promise<T>,
+ *     contents(sessionID: string): any,
+ *     isAttached(sessionID: string): boolean,
+ *   },
+ *   control: { setFile(sessionID: string, file: string): void, state(sessionID: string): { file?: string } },
+ *   cursor: { show(label: string, box: object, sessionID: string): Promise<void> },
+ *   sleep?: (ms: number) => Promise<void>,
+ *   timeoutMs?: number,
+ * }} options
+ * @returns {(command: { sessionID: string, directory: string, action: string, args: Record<string, any> },
+ *   signal?: AbortSignal) => Promise<{ result: any, images?: { mime: string, data: string, label?: string }[] }>}
+ */
+export function createExecutor({ pages, control, cursor, sleep = delay, timeoutMs = ACTION_TIMEOUT_MS }) {
+  /** Per webContents: debugger attachment, console errors, isolated world. */
+  const states = new WeakMap()
+
+  function stateFor(contents) {
+    let s = states.get(contents)
+    if (s) return s
+    s = { attached: false, errors: /** @type {string[]} */ ([]), world: /** @type {number | undefined} */ (undefined) }
+    const state = s
+    const dbg = contents.debugger
+    dbg.on("message", (_event, method, params) => {
+      try {
+        if (method === "Runtime.executionContextsCleared") state.world = undefined
+        else if (method === "Runtime.executionContextDestroyed") {
+          if (params?.executionContextId === state.world) state.world = undefined
+        } else {
+          const text = consoleText(method, params)
+          if (text === undefined) return
+          state.errors.push(text)
+          if (state.errors.length > MAX_ERRORS) state.errors.splice(0, state.errors.length - MAX_ERRORS)
+        }
+      } catch {
+        // A malformed event must never throw out of the debugger's emitter.
+      }
+    })
+    dbg.on("detach", () => {
+      // A late event for a session already replaced is ignored.
+      if (!dbg.isAttached()) state.attached = false
+    })
+    contents.on("render-process-gone", () => {
+      state.attached = false
+    })
+    states.set(contents, s)
+    return s
+  }
+
+  /** The per-command context: every call and wait stops at once when the guard trips. */
+  function createContext() {
+    /** @type {(error: Error) => void} */
+    let stop = () => {}
+    const halted = new Promise((_, reject) => (stop = reject))
+    halted.catch(() => {})
+    const ctx = {
+      stopped: false,
+      /** @type {import("./cdp-input.mjs").CdpEvent[]} */
+      sent: [],
+      contents: /** @type {any} */ (undefined),
+      dbg: /** @type {any} */ (undefined),
+      state: /** @type {any} */ (undefined),
+      halt() {
+        ctx.stopped = true
+        stop(new Error("cancelled"))
+      },
+      /** @template T @param {Promise<T>} promise @returns {Promise<T>} */
+      race(promise) {
+        if (ctx.stopped) return Promise.reject(new Error("cancelled"))
+        return /** @type {Promise<T>} */ (Promise.race([promise, halted]))
+      },
+      /** @param {string} method @param {object} [params] */
+      call(method, params) {
+        if (ctx.stopped) return Promise.reject(new Error("cancelled"))
+        return ctx.race(ctx.dbg.sendCommand(method, params))
+      },
+      /** Input is recorded before it is sent, so the release covers an event in flight. */
+      async send(/** @type {import("./cdp-input.mjs").CdpEvent} */ event) {
+        if (ctx.stopped) throw new Error("cancelled")
+        ctx.sent.push(event)
+        const reply = await ctx.call(event.method, event.params)
+        if (reply?.exceptionDetails)
+          throw new Error(`Could not set the value: ${exceptionText(reply.exceptionDetails)}`)
+        return reply
+      },
+    }
+    return ctx
+  }
+
+  /** @param {ReturnType<typeof createContext>} ctx */
+  function release(ctx) {
+    if (!ctx.dbg) return
+    // Not awaited: a hung renderer may never answer.
+    for (const event of releaseFor(ctx.sent)) {
+      try {
+        ctx.dbg.sendCommand(event.method, event.params).catch(() => {})
+      } catch {}
+    }
+  }
+
+  /**
+   * Attaches the debugger now (throwing at once if DevTools holds the page) and
+   * returns the promise of enabling Runtime and Page. On a page that never
+   * navigated, that promise waits for the first load.
+   * @param {ReturnType<typeof createContext>} ctx @param {any} contents
+   * @returns {Promise<void>}
+   */
+  function attachTo(ctx, contents) {
+    ctx.contents = contents
+    ctx.dbg = contents.debugger
+    ctx.state = stateFor(contents)
+    if (ctx.state.attached && ctx.dbg.isAttached()) return Promise.resolve()
+    ctx.state.attached = false
+    if (ctx.dbg.isAttached()) {
+      try {
+        ctx.dbg.detach()
+      } catch {}
+    }
+    try {
+      ctx.dbg.attach("1.3")
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(
+        `Cannot drive the page because DevTools is already attached to it (${reason}). Close DevTools on the visual and try again.`,
+      )
+    }
+    ctx.state.world = undefined
+    const state = ctx.state
+    const enabling = (async () => {
+      await ctx.call("Runtime.enable")
+      await ctx.call("Page.enable")
+      state.attached = true
+    })()
+    enabling.catch(() => {})
+    return enabling
+  }
+
+  async function world(ctx) {
+    if (ctx.state.world === undefined) {
+      const { frameTree } = await ctx.call("Page.getFrameTree")
+      const { executionContextId } = await ctx.call("Page.createIsolatedWorld", {
+        frameId: frameTree.frame.id,
+        worldName: "openscience-visual",
+      })
+      ctx.state.world = executionContextId
+    }
+    return ctx.state.world
+  }
+
+  async function isolated(ctx, expression) {
+    const reply = await ctx.call("Runtime.evaluate", {
+      expression,
+      contextId: await world(ctx),
+      returnByValue: true,
+      awaitPromise: true,
+    })
+    if (reply.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    return reply.result?.value
+  }
+
+  async function mainWorld(ctx, expression) {
+    const reply = await ctx.call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })
+    if (reply.exceptionDetails) {
+      throw new Error(`The page's own script failed (page content): ${exceptionText(reply.exceptionDetails)}`)
+    }
+    return reply.result?.value
+  }
+
+  async function elementHandle(ctx, selector) {
+    const reply = await ctx.call("Runtime.evaluate", {
+      expression: queryExpression(selector),
+      contextId: await world(ctx),
+      returnByValue: false,
+    })
+    if (reply.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    if (!reply.result?.objectId) throw new Error(`No element matches ${selector}`)
+    return reply.result.objectId
+  }
+
+  /** @returns {Promise<{ box: any, view: any }>} */
+  const locateIn = (ctx, selector, scroll) => isolated(ctx, locateExpression(selector, scroll))
+
+  /** The box an act or frame aims at: a selector's first match, a point, or the viewport. */
+  async function targetBox(ctx, target, scroll) {
+    const selector = selectorOf(target.selector)
+    if (selector !== undefined) {
+      const { box } = await locateIn(ctx, selector, scroll)
+      if (!box) throw new Error(`No element matches ${selector}`)
+      return box
+    }
+    if (target.point) {
+      const { x, y } = target.point
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("point needs numeric x and y")
+      return { x: x - 0.5, y: y - 0.5, width: 1, height: 1 }
+    }
+    return (await locateIn(ctx, null, false)).box
+  }
+
+  // Shown only where someone can see it; the action itself is sent either way.
+  async function showCursor(ctx, sessionID, label, box) {
+    if (!pages.isAttached(sessionID)) return
+    await ctx.race(cursor.show(label, box, sessionID))
+    await ctx.race(sleep(CURSOR_PAUSE_MS))
+  }
+
+  async function captureImage(ctx, selector, label) {
+    const { box, view } = await locateIn(ctx, selector, true)
+    if (!box) throw new Error(`No element matches ${selector}`)
+    if (!(box.width > 0 && box.height > 0)) throw new Error(`The element matching ${selector} has no size`)
+    const clip = {
+      x: box.x + view.scrollX,
+      y: box.y + view.scrollY,
+      width: box.width,
+      height: box.height,
+      scale: scaleFor(box.width * view.dpr, box.height * view.dpr),
+    }
+    const { data } = await ctx.call("Page.captureScreenshot", { format: "png", clip })
+    return label === undefined ? { mime: MIME, data } : { mime: MIME, data, label }
+  }
+
+  /** Opens `file` (as the backend named it) in the conversation's page. */
+  async function openFile(ctx, command, file) {
+    const real = await checkFile(file, command.directory)
+    const view = pages.ensure(command.sessionID, command.directory)
+    const enabling = attachTo(ctx, view.webContents)
+    // Errors of the page shown before are not this page's.
+    ctx.state.errors.length = 0
+    ctx.state.world = undefined
+    const started = Date.now()
+    let title
+    try {
+      ;({ title } = await ctx.race(pages.load(command.sessionID, real)))
+    } catch (error) {
+      // A load that ran out its time means a hung or stuck page: crash and reload it,
+      // after the load's own timer has stopped the load (so nothing stops the reload).
+      if (!ctx.stopped && Date.now() - started >= timeoutMs) {
+        ctx.halt()
+        recover(command.sessionID, ctx)
+        throw new Error(HUNG)
+      }
+      throw error
+    }
+    await enabling
+    control.setFile(command.sessionID, file)
+    return { title, file, consoleErrors: [...ctx.state.errors] }
+  }
+
+  /** Binds the conversation's page; one destroyed while idle is reopened from its file. */
+  async function bindPage(ctx, command) {
+    const contents = pages.contents(command.sessionID)
+    if (contents) return attachTo(ctx, contents)
+    const file = control.state(command.sessionID).file
+    if (!file) throw new Error("No visual is open in this conversation: open one first.")
+    await openFile(ctx, command, file)
+  }
+
+  const rendering = (ctx, command, fn) => ctx.race(pages.withRendering(command.sessionID, fn))
+
+  /** @type {Record<string, (ctx: ReturnType<typeof createContext>, command: any) => Promise<{ result: any, images?: any[] }>>} */
+  const actions = {
+    async open(ctx, command) {
+      return { result: await openFile(ctx, command, command.args.file) }
+    },
+
+    async capture(ctx, command) {
+      const selector = selectorOf(command.args.selector)
+      await bindPage(ctx, command)
+      return rendering(ctx, command, async () => ({
+        result: {},
+        images: [await captureImage(ctx, selector ?? null, selector)],
+      }))
+    },
+
+    async inspect(ctx, command) {
+      const selector = selectorOf(command.args.selector)
+      await bindPage(ctx, command)
+      const elements = selector === undefined ? [] : await isolated(ctx, describeExpression(selector))
+      /** @type {Record<string, any>} */
+      const result = { consoleErrors: [], state: null, elements }
+      try {
+        result.state = (await mainWorld(ctx, STATE)) ?? null
+      } catch (error) {
+        if (ctx.stopped) throw error
+        result.stateError = error instanceof Error ? error.message : String(error)
+      }
+      result.consoleErrors = ctx.state.errors.splice(0)
+      return { result }
+    },
+
+    async act(ctx, command) {
+      const { args, sessionID } = command
+      const act = args.act
+      if (!act || typeof act !== "object") throw new Error("act needs `act`")
+      const selector = selectorOf(args.selector)
+      if (act.kind === "set" && selector === undefined) throw new Error("act set needs `selector`")
+      if (act.kind === "drag" && !act.to?.selector && !act.to?.point) throw new Error("act drag needs `act.to`")
+      await bindPage(ctx, command)
+      return rendering(ctx, command, async () => {
+        const box = await targetBox(ctx, args, true)
+        // The target is not scrolled: that could move the source out of view.
+        const toBox = act.kind === "drag" ? await targetBox(ctx, act.to, false) : undefined
+        await showCursor(ctx, sessionID, String(act.label ?? ""), box)
+        let events = inputEvents(act, box, toBox)
+        if (act.kind === "set") {
+          const objectId = await elementHandle(ctx, selector)
+          events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
+        }
+        if ((act.kind === "type" || act.kind === "key") && selector !== undefined) {
+          const objectId = await elementHandle(ctx, selector)
+          await ctx.call("Runtime.callFunctionOn", { objectId, functionDeclaration: FOCUS })
+        }
+        for (const event of events) await ctx.send(event)
+        if (!act.capture) return { result: { done: act.kind } }
+        return { result: { done: act.kind }, images: [await captureImage(ctx, null)] }
+      })
+    },
+
+    async frames(ctx, command) {
+      const { args, sessionID } = command
+      const positions = args.positions
+      if (!Array.isArray(positions) || positions.length === 0) throw new Error("frames needs `positions`")
+      if (positions.length > MAX_FRAMES) throw new Error(`frames takes at most ${MAX_FRAMES} positions`)
+      if (!positions.every((t) => typeof t === "number" && Number.isFinite(t))) {
+        throw new Error("frames positions must be numbers")
+      }
+      const selector = selectorOf(args.selector)
+      await bindPage(ctx, command)
+      return rendering(ctx, command, async () => {
+        const clock = (await mainWorld(ctx, HAS_CLOCK)) === true
+        if (!clock && selector === undefined) throw new Error(NO_TIME)
+        const objectId = clock ? undefined : await elementHandle(ctx, selector)
+        const images = []
+        for (const t of positions) {
+          const label = `t=${t}`
+          if (clock) await mainWorld(ctx, setTimeExpression(t))
+          else {
+            // Moving a scrubber is shown by the cursor first, like an act.
+            const { box } = await locateIn(ctx, selector, false)
+            if (box) await showCursor(ctx, sessionID, label, box)
+            const [event] = inputEvents({ kind: "set", value: String(t) }, box ?? { x: 0, y: 0, width: 0, height: 0 })
+            await ctx.send({ ...event, params: { ...event.params, objectId } })
+          }
+          await mainWorld(ctx, TWO_FRAMES)
+          images.push(await captureImage(ctx, null, label))
+        }
+        return { result: { positions }, images }
+      })
+    },
+  }
+
+  /** Runs one command against a 30 s timer (open: its load's 30 s and a grace) and the abort signal. */
+  async function guarded(command, signal, run) {
+    if (signal?.aborted) throw new Error("cancelled")
+    const ctx = createContext()
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer
+    const onAbort = () => trip("abort")
+    /** @type {(why: "timeout" | "abort") => void} */
+    let trip = () => {}
+    const tripped = new Promise((resolve) => (trip = resolve))
+    timer = setTimeout(() => trip("timeout"), command.action === "open" ? timeoutMs + OPEN_GRACE_MS : timeoutMs)
+    signal?.addEventListener("abort", onAbort, { once: true })
+    try {
+      const outcome = await Promise.race([run(ctx).then((value) => ({ value })), tripped])
+      if (typeof outcome === "object") return outcome.value
+      ctx.halt()
+      release(ctx)
+      if (outcome === "abort") throw new Error("cancelled")
+      recover(command.sessionID, ctx)
+      throw new Error(HUNG)
+    } catch (error) {
+      // Whatever ended the command, nothing it pressed stays pressed.
+      if (!ctx.stopped) {
+        ctx.halt()
+        release(ctx)
+      }
+      throw error
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", onAbort)
+    }
+  }
+
+  // A hung renderer is killed and reloaded in a new process; the next command
+  // attaches the debugger afresh.
+  function recover(sessionID, ctx) {
+    if (ctx.state) ctx.state.attached = false
+    const contents = ctx.contents ?? pages.contents(sessionID)
+    if (!contents || contents.isDestroyed()) return
+    contents.forcefullyCrashRenderer()
+    contents.reload()
+  }
+
+  return function execute(command, signal) {
+    if (command.action === "record" || command.action === "figure") {
+      return Promise.reject(new Error(`${command.action} is not available yet`))
+    }
+    const action = actions[command.action]
+    if (!action) return Promise.reject(new Error(`Unknown visual action: ${command.action}`))
+    return guarded(command, signal, (ctx) => action(ctx, command))
+  }
+}

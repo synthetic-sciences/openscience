@@ -1,0 +1,921 @@
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import {
+  ACTION_TIMEOUT_MS,
+  CURSOR_PAUSE_MS,
+  createExecutor,
+  describeElements,
+  inputEvents,
+  releaseFor,
+  scaleFor,
+} from "../../../../frontend/desktop/src/visual/cdp.mjs"
+
+const source = (name: string) =>
+  Bun.file(new URL(`../../../../frontend/desktop/src/visual/${name}`, import.meta.url)).text()
+
+const ISOLATED = 7
+
+class FakeEvent {
+  constructor(
+    public type: string,
+    public init: any,
+  ) {}
+}
+
+function element(tagName: string, fields: Record<string, any> = {}, rect = { x: 10, y: 20, width: 100, height: 40 }) {
+  const el: any = {
+    tagName,
+    textContent: "",
+    ...fields,
+    events: [] as string[],
+    scrolled: 0,
+    focused: 0,
+    getBoundingClientRect: () => rect,
+    scrollIntoView() {
+      el.scrolled++
+    },
+    focus() {
+      el.focused++
+    },
+    dispatchEvent(event: FakeEvent) {
+      el.events.push(event.type)
+      return true
+    },
+  }
+  return el
+}
+
+/**
+ * A fake page: a debugger that records every command and runs Runtime.evaluate
+ * expressions against plain objects (an isolated-world `document` and a
+ * main-world `window`), plus fake pages, control and cursor.
+ */
+function harness(
+  options: {
+    elements?: Record<string, any[]>
+    main?: Record<string, any>
+    view?: Record<string, number>
+    hang?: (method: string, params: any) => boolean
+    onLoad?: () => void
+    /** Like a page that never navigated: enabling a domain waits for the first load. */
+    enableWaitsForLoad?: boolean
+    /** pages.load rejects with this after `afterMs`. */
+    loadFails?: { afterMs: number; message: string }
+  } = {},
+) {
+  const log: string[] = []
+  const calls: { method: string; params: any }[] = []
+  const listeners: Record<string, ((...args: any[]) => void)[]> = {}
+  const contentsListeners: Record<string, ((...args: any[]) => void)[]> = {}
+  const objects = new Map<string, any>()
+  const elements = options.elements ?? {}
+  const lookup = (selector: string) => {
+    if (selector === "!!") throw new SyntaxError(`'${selector}' is not a valid selector`)
+    return elements[selector] ?? []
+  }
+  const isolatedDocument = {
+    querySelector: (s: string) => lookup(s)[0] ?? null,
+    querySelectorAll: (s: string) => lookup(s),
+  }
+  const mainDocument = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error("the main world's DOM must not be read")
+      },
+    },
+  )
+  const isolatedWindow = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    scrollX: 0,
+    scrollY: 0,
+    devicePixelRatio: 1,
+    ...options.view,
+  }
+  const main: any = {
+    requestAnimationFrame: (fn: () => void) => {
+      log.push("raf")
+      queueMicrotask(fn)
+    },
+    ...options.main,
+  }
+  const state = { rendering: 0, attached: false, live: true }
+  let navigated!: () => void
+  const firstLoad = new Promise<void>((resolve) => (navigated = resolve))
+  const renderingAtCapture: number[] = []
+
+  const dbg: any = {
+    attaches: 0,
+    attachVersion: undefined as string | undefined,
+    attachError: undefined as Error | undefined,
+    attached: false,
+    attach(version: string) {
+      if (dbg.attachError) throw dbg.attachError
+      dbg.attaches++
+      dbg.attachVersion = version
+      dbg.attached = true
+    },
+    detach() {
+      dbg.attached = false
+    },
+    isAttached: () => dbg.attached,
+    on(event: string, fn: (...args: any[]) => void) {
+      ;(listeners[event] ??= []).push(fn)
+      return dbg
+    },
+    emit(method: string, params: any) {
+      for (const fn of listeners.message ?? []) fn({}, method, params)
+    },
+    fireDetach(reason: string) {
+      dbg.attached = false
+      for (const fn of listeners.detach ?? []) fn({}, reason)
+    },
+    async sendCommand(method: string, params: any = {}) {
+      calls.push({ method, params })
+      log.push(method.startsWith("Input.dispatch") ? `${method}:${params.type}` : method)
+      if (options.hang?.(method, params)) return new Promise(() => {})
+      if (options.enableWaitsForLoad && method.endsWith(".enable")) await firstLoad
+      switch (method) {
+        case "Page.getFrameTree":
+          return { frameTree: { frame: { id: "main-frame" } } }
+        case "Page.createIsolatedWorld":
+          return { executionContextId: ISOLATED }
+        case "Page.captureScreenshot":
+          renderingAtCapture.push(state.rendering)
+          return { data: "aW1hZ2U=" }
+        case "Runtime.evaluate": {
+          const isolated = params.contextId === ISOLATED
+          let value
+          try {
+            value = await new Function("window", "document", `return (${params.expression})`)(
+              isolated ? isolatedWindow : main,
+              isolated ? isolatedDocument : mainDocument,
+            )
+          } catch (error) {
+            return {
+              result: { type: "object" },
+              exceptionDetails: { text: "Uncaught", exception: { description: String(error) } },
+            }
+          }
+          if (params.returnByValue === false) {
+            if (!value) return { result: { type: "object", subtype: "null", value: null } }
+            const id = `object-${objects.size + 1}`
+            objects.set(id, value)
+            return { result: { type: "object", objectId: id } }
+          }
+          return { result: { type: typeof value, value } }
+        }
+        case "Runtime.callFunctionOn": {
+          const target = objects.get(params.objectId)
+          const fn = new Function("Event", `return (${params.functionDeclaration})`)(FakeEvent)
+          const value = await fn.apply(
+            target,
+            (params.arguments ?? []).map((a: any) => a.value),
+          )
+          return { result: { type: typeof value, value } }
+        }
+        default:
+          return {}
+      }
+    },
+  }
+
+  const contents: any = {
+    debugger: dbg,
+    destroyed: false,
+    forcefullyCrashRenderer() {
+      log.push("crash")
+    },
+    reload() {
+      log.push("reload")
+    },
+    isDestroyed: () => contents.destroyed,
+    on(event: string, fn: (...args: any[]) => void) {
+      ;(contentsListeners[event] ??= []).push(fn)
+      return contents
+    },
+    emit(event: string, ...args: any[]) {
+      for (const fn of contentsListeners[event] ?? []) fn(...args)
+    },
+  }
+
+  const ensured: [string, string][] = []
+  const loads: [string, string][] = []
+  const pages = {
+    contents: (_id: string) => (state.live ? contents : undefined),
+    isAttached: (_id: string) => state.attached,
+    ensure(id: string, dir: string) {
+      ensured.push([id, dir])
+      state.live = true
+      return { webContents: contents }
+    },
+    async load(id: string, file: string) {
+      log.push("load")
+      loads.push([id, file])
+      options.onLoad?.()
+      navigated()
+      if (options.loadFails) {
+        await new Promise((r) => setTimeout(r, options.loadFails!.afterMs))
+        throw new Error(options.loadFails.message)
+      }
+      return { title: "SIR model" }
+    },
+    async withRendering(_id: string, fn: (view: any) => Promise<any>) {
+      state.rendering++
+      try {
+        return await fn({ webContents: contents })
+      } finally {
+        state.rendering--
+      }
+    },
+  }
+
+  const files: [string, string][] = []
+  const control = {
+    file: undefined as string | undefined,
+    setFile(id: string, file: string) {
+      files.push([id, file])
+      control.file = file
+    },
+    state: (_id: string) =>
+      control.file ? { control: "agent", file: control.file, tabs: [control.file] } : { control: "agent", tabs: [] },
+  }
+
+  const shown: { label: string; box: any; sessionID: string }[] = []
+  const cursor = {
+    async show(label: string, box: any, sessionID: string) {
+      log.push("cursor")
+      shown.push({ label, box, sessionID })
+    },
+  }
+
+  const sleep = async (ms: number) => {
+    log.push(`sleep:${ms}`)
+  }
+
+  const execute = createExecutor({ pages, control, cursor, sleep, timeoutMs: 200 } as any)
+  const inputs = () => calls.filter((c) => c.method.startsWith("Input."))
+  return { execute, dbg, contents, calls, inputs, log, state, ensured, loads, files, shown, renderingAtCapture, main }
+}
+
+const signal = () => new AbortController().signal
+const command = (action: string, args: Record<string, any> = {}, directory = "/project") => ({
+  sessionID: "conv-1",
+  directory,
+  action,
+  args,
+})
+
+// ---------------------------------------------------------------- pure builders
+
+test("the limits are a 500 ms cursor pause and a 30 s action timeout", () => {
+  expect(CURSOR_PAUSE_MS).toBe(500)
+  expect(ACTION_TIMEOUT_MS).toBe(30_000)
+})
+
+test("a click moves, presses and releases the left button at the centre of the box", () => {
+  const events = inputEvents({ kind: "click", label: "x" }, { x: 10, y: 20, width: 100, height: 40 })
+  expect(events.map((e: any) => e.params.type)).toEqual(["mouseMoved", "mousePressed", "mouseReleased"])
+  for (const e of events) {
+    expect(e.method).toBe("Input.dispatchMouseEvent")
+    expect(e.params.x).toBe(60)
+    expect(e.params.y).toBe(40)
+  }
+  expect(events[1].params).toMatchObject({ button: "left", buttons: 1, clickCount: 1 })
+  expect(events[2].params).toMatchObject({ button: "left", buttons: 0, clickCount: 1 })
+})
+
+test("a double click ends with a press and release that carry clickCount 2", () => {
+  const events = inputEvents({ kind: "dblclick", label: "x" }, { x: 0, y: 0, width: 10, height: 10 })
+  const presses = events.filter((e: any) => e.params.type === "mousePressed")
+  const releases = events.filter((e: any) => e.params.type === "mouseReleased")
+  expect(presses.map((e: any) => e.params.clickCount)).toEqual([1, 2])
+  expect(releases.map((e: any) => e.params.clickCount)).toEqual([1, 2])
+  expect(events.at(-1)!.params).toMatchObject({ type: "mouseReleased", clickCount: 2 })
+})
+
+test("a drag is pressed, moved in 12 steps and released at the target", () => {
+  const from = { x: 0, y: 0, width: 20, height: 20 } // centre (10, 10)
+  const to = { x: 110, y: 50, width: 20, height: 20 } // centre (120, 60)
+  const events = inputEvents({ kind: "drag", label: "x" }, from, to)
+  const types = events.map((e: any) => e.params.type)
+  const pressed = types.indexOf("mousePressed")
+  const released = types.indexOf("mouseReleased")
+  expect(pressed).toBeGreaterThan(-1)
+  expect(released).toBe(events.length - 1)
+  expect(events[pressed].params).toMatchObject({ x: 10, y: 10, buttons: 1 })
+  const moves = events.slice(pressed + 1, released)
+  expect(moves).toHaveLength(12)
+  for (const m of moves) expect(m.params).toMatchObject({ type: "mouseMoved", button: "left", buttons: 1 })
+  // Evenly interpolated, ending exactly on the target.
+  expect(moves[0].params.x).toBeCloseTo(10 + 110 / 12)
+  expect(moves[0].params.y).toBeCloseTo(10 + 50 / 12)
+  expect(moves[11].params).toMatchObject({ x: 120, y: 60 })
+  expect(events[released].params).toMatchObject({ x: 120, y: 60, button: "left", buttons: 0 })
+})
+
+test("a scroll is one mouse wheel event at the centre of the box", () => {
+  const events = inputEvents({ kind: "scroll", label: "x", dx: 5, dy: 300 }, { x: 0, y: 0, width: 100, height: 100 })
+  expect(events).toEqual([
+    { method: "Input.dispatchMouseEvent", params: { type: "mouseWheel", x: 50, y: 50, deltaX: 5, deltaY: 300 } },
+  ])
+})
+
+test("a key is pressed and released, with the key code and text Chromium needs", () => {
+  const enter = inputEvents({ kind: "key", label: "x", key: "Enter" }, { x: 0, y: 0, width: 1, height: 1 })
+  expect(enter.map((e: any) => [e.method, e.params.type])).toEqual([
+    ["Input.dispatchKeyEvent", "keyDown"],
+    ["Input.dispatchKeyEvent", "keyUp"],
+  ])
+  expect(enter[0].params).toMatchObject({ key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" })
+  const arrow = inputEvents({ kind: "key", label: "x", key: "ArrowLeft" }, { x: 0, y: 0, width: 1, height: 1 })
+  expect(arrow[0].params).toMatchObject({ type: "rawKeyDown", key: "ArrowLeft", windowsVirtualKeyCode: 37 })
+  expect(arrow[0].params.text).toBeUndefined()
+})
+
+test("a key combination holds its modifiers and releases them in reverse order", () => {
+  const events = inputEvents({ kind: "key", label: "x", key: "Control+Shift+z" }, { x: 0, y: 0, width: 1, height: 1 })
+  expect(events.map((e: any) => `${e.params.type}:${e.params.key}`)).toEqual([
+    "rawKeyDown:Control",
+    "rawKeyDown:Shift",
+    "rawKeyDown:z",
+    "keyUp:z",
+    "keyUp:Shift",
+    "keyUp:Control",
+  ])
+  // Ctrl+Shift+z must not type a "z".
+  expect(events[2].params.text).toBeUndefined()
+  expect(events[2].params.modifiers).toBe(2 | 8)
+})
+
+test("typing inserts the text in chunks of 40 characters", () => {
+  const text = "a".repeat(40) + "b".repeat(40) + "c".repeat(5)
+  const events = inputEvents({ kind: "type", label: "x", text }, { x: 0, y: 0, width: 1, height: 1 })
+  expect(events).toEqual([
+    { method: "Input.insertText", params: { text: "a".repeat(40) } },
+    { method: "Input.insertText", params: { text: "b".repeat(40) } },
+    { method: "Input.insertText", params: { text: "ccccc" } },
+  ])
+})
+
+test("set is one Runtime.callFunctionOn that sets the value and dispatches input and change", async () => {
+  const events = inputEvents({ kind: "set", label: "x", value: "0.3" }, { x: 0, y: 0, width: 1, height: 1 })
+  expect(events).toHaveLength(1)
+  expect(events[0].method).toBe("Runtime.callFunctionOn")
+  expect(events[0].params.arguments).toEqual([{ value: "0.3" }])
+  const el = element("INPUT", { type: "range", value: "0" })
+  await new Function("Event", `return (${events[0].params.functionDeclaration})`)(FakeEvent).call(el, "0.3")
+  expect(el.value).toBe("0.3")
+  expect(el.events).toEqual(["input", "change"])
+})
+
+test("releaseFor releases a pressed mouse button and a held key", () => {
+  const box = { x: 0, y: 0, width: 20, height: 20 }
+  const drag = inputEvents({ kind: "drag", label: "x" }, box, { x: 100, y: 0, width: 20, height: 20 })
+  const pressedAt = drag.findIndex((e: any) => e.params.type === "mousePressed")
+  const sentDrag = drag.slice(0, pressedAt + 4) // pressed and three moves, then cut off
+  const combo = inputEvents({ kind: "key", label: "x", key: "Shift+a" }, box)
+  const sentKeys = combo.slice(0, 2) // Shift and a down, neither released
+  const release = releaseFor([...sentDrag, ...sentKeys])
+  const last = sentDrag.at(-1)!.params
+  expect(release).toContainEqual({
+    method: "Input.dispatchMouseEvent",
+    params: { type: "mouseReleased", x: last.x, y: last.y, button: "left", buttons: 0, clickCount: 1 },
+  })
+  const ups = release.filter((e: any) => e.method === "Input.dispatchKeyEvent")
+  expect(ups.map((e: any) => [e.params.type, e.params.key])).toEqual([
+    ["keyUp", "a"],
+    ["keyUp", "Shift"],
+  ])
+})
+
+test("releaseFor releases nothing once every press was released", () => {
+  const box = { x: 0, y: 0, width: 20, height: 20 }
+  expect(releaseFor(inputEvents({ kind: "drag", label: "x" }, box, box))).toEqual([])
+  expect(releaseFor(inputEvents({ kind: "key", label: "x", key: "Control+a" }, box))).toEqual([])
+  expect(releaseFor(inputEvents({ kind: "type", label: "x", text: "hi" }, box))).toEqual([])
+  expect(releaseFor([])).toEqual([])
+})
+
+test("scaleFor keeps the longest side at or under 2000 px", () => {
+  expect(scaleFor(1280, 800)).toBe(1)
+  expect(scaleFor(2000, 10)).toBe(1)
+  expect(scaleFor(4000, 1000)).toBe(0.5)
+  expect(scaleFor(1000, 8000)).toBe(0.25)
+  for (const [w, h] of [
+    [2560, 1600],
+    [3000, 3000],
+    [2001, 7],
+    [7777, 3333],
+  ]) {
+    const s = scaleFor(w, h)
+    expect(Math.max(w, h) * s).toBeLessThanOrEqual(2000)
+    expect(Math.max(w, h) * s).toBeGreaterThan(1999)
+  }
+  expect(scaleFor(500, 300, 100)).toBeCloseTo(0.2)
+})
+
+test("describeElements reports tag, text, box and value, never a password's value", () => {
+  const rect = { x: 1, y: 2, width: 3, height: 4 }
+  const out = describeElements([
+    { tagName: "INPUT", type: "password", value: "hunter2", textContent: "", rect },
+    { tagName: "INPUT", type: "PassWord", value: "hunter2", textContent: "", rect },
+    { tagName: "INPUT", type: "range", value: "0.3", textContent: "", rect },
+    { tagName: "DIV", type: undefined, value: undefined, textContent: "  Peak\n  at day  40 ", rect },
+    { tagName: "P", textContent: "x".repeat(900), rect },
+  ])
+  expect(out[0]).toEqual({ tag: "input", text: "", box: rect })
+  expect(out[1]).toEqual({ tag: "input", text: "", box: rect })
+  expect(out[2]).toEqual({ tag: "input", text: "", box: rect, value: "0.3" })
+  expect(out[3]).toEqual({ tag: "div", text: "Peak at day 40", box: rect })
+  expect(out[4].text).toHaveLength(500)
+  expect(JSON.stringify(out)).not.toContain("hunter2")
+})
+
+test("describeElements is self-contained, so its source can run inside the page", () => {
+  const copy = new Function(`return (${describeElements.toString()})`)()
+  const input = [
+    { tagName: "INPUT", type: "text", value: "v", textContent: "t", rect: { x: 0, y: 0, width: 1, height: 1 } },
+  ]
+  expect(copy(input)).toEqual(describeElements(input))
+})
+
+test("the executor is plain logic that bun can import", async () => {
+  for (const name of ["cdp.mjs", "cdp-input.mjs", "cdp-page.mjs"]) {
+    expect(await source(name)).not.toMatch(/from "electron"|require\("electron"\)/)
+  }
+})
+
+// ---------------------------------------------------------------- the executor
+
+test("inspect never returns the value of a password input", async () => {
+  const h = harness({
+    elements: {
+      input: [
+        element("INPUT", { type: "password", value: "hunter2" }),
+        element("INPUT", { type: "text", value: "alice" }),
+      ],
+    },
+  })
+  const { result } = await h.execute(command("inspect", { selector: "input" }), signal())
+  expect(JSON.stringify(result)).not.toContain("hunter2")
+  expect(result.elements).toEqual([
+    { tag: "input", text: "", box: { x: 10, y: 20, width: 100, height: 40 } },
+    { tag: "input", text: "", box: { x: 10, y: 20, width: 100, height: 40 }, value: "alice" },
+  ])
+  // The DOM is read in an isolated world created on the main frame.
+  const world = h.calls.find((c) => c.method === "Page.createIsolatedWorld")!
+  expect(world.params.frameId).toBe("main-frame")
+  const evaluate = h.calls.find(
+    (c) => c.method === "Runtime.evaluate" && c.params.expression.includes("querySelectorAll"),
+  )!
+  expect(evaluate.params.contextId).toBe(ISOLATED)
+})
+
+test("inspect returns at most 50 elements, the page's own state, and console errors since the last inspect", async () => {
+  const many = Array.from({ length: 70 }, (_, i) => element("LI", { textContent: `row ${i}` }))
+  const h = harness({ elements: { li: many }, main: { visualState: async () => ({ t: 12, zoom: 2 }) } })
+  // The debugger attaches lazily, on the first command.
+  await h.execute(command("inspect"), signal())
+  expect(h.dbg.attachVersion).toBe("1.3")
+  expect(h.calls.slice(0, 2).map((c) => c.method)).toEqual(["Runtime.enable", "Page.enable"])
+
+  for (let i = 0; i < 55; i++) {
+    h.dbg.emit("Runtime.consoleAPICalled", { type: "error", args: [{ type: "string", value: `bad ${i}` }] })
+  }
+  h.dbg.emit("Runtime.consoleAPICalled", { type: "log", args: [{ type: "string", value: "just a log" }] })
+  h.dbg.emit("Runtime.exceptionThrown", {
+    exceptionDetails: { text: "Uncaught", exception: { description: "TypeError: " + "y".repeat(900) } },
+  })
+  const first = (await h.execute(command("inspect", { selector: "li" }), signal())).result
+  expect(first.elements).toHaveLength(50)
+  expect(first.elements[0]).toMatchObject({ tag: "li", text: "row 0" })
+  expect(first.state).toEqual({ t: 12, zoom: 2 })
+  expect(first.consoleErrors).toHaveLength(50)
+  expect(first.consoleErrors[0]).toBe("bad 6")
+  expect(first.consoleErrors).not.toContain("just a log")
+  expect(first.consoleErrors.at(-1).startsWith("TypeError: y")).toBe(true)
+  expect(first.consoleErrors.at(-1)).toHaveLength(500)
+  // visualState runs in the page's own (main) world.
+  const state = h.calls.find((c) => c.method === "Runtime.evaluate" && c.params.expression.includes("visualState"))!
+  expect(state.params.contextId).toBeUndefined()
+  expect(state.params).toMatchObject({ returnByValue: true, awaitPromise: true })
+
+  const second = (await h.execute(command("inspect"), signal())).result
+  expect(second).toEqual({ consoleErrors: [], state: { t: 12, zoom: 2 }, elements: [] })
+})
+
+test("inspect reports a null state when the page exposes no visualState", async () => {
+  const h = harness()
+  const { result } = await h.execute(command("inspect"), signal())
+  expect(result.state).toBeNull()
+})
+
+test("a debugger that cannot attach because DevTools is open gives a clear error", async () => {
+  const h = harness()
+  h.dbg.attachError = new Error("Another debugger is already attached to this target")
+  await expect(h.execute(command("inspect"), signal())).rejects.toThrow(/DevTools/)
+})
+
+test("the debugger attaches again after it is detached", async () => {
+  const h = harness()
+  await h.execute(command("inspect"), signal())
+  await h.execute(command("inspect"), signal())
+  expect(h.dbg.attaches).toBe(1)
+  h.dbg.fireDetach("target closed")
+  await h.execute(command("inspect"), signal())
+  expect(h.dbg.attaches).toBe(2)
+  h.contents.emit("render-process-gone", {}, { reason: "crashed" })
+  await h.execute(command("inspect"), signal())
+  expect(h.dbg.attaches).toBe(3)
+})
+
+test("a command with no page open is refused", async () => {
+  const h = harness()
+  h.state.live = false
+  await expect(h.execute(command("capture"), signal())).rejects.toThrow(/open one first/)
+})
+
+test("capture takes a PNG of the view, while the page is rendering, at most 2000 px on its longest side", async () => {
+  const h = harness({ view: { innerWidth: 1280, innerHeight: 800, scrollX: 0, scrollY: 300, devicePixelRatio: 2 } })
+  const out = await h.execute(command("capture"), signal())
+  expect(out.images).toEqual([{ mime: "image/png", data: "aW1hZ2U=" }])
+  const shot = h.calls.find((c) => c.method === "Page.captureScreenshot")!
+  expect(shot.params.format).toBe("png")
+  expect(shot.params.clip).toMatchObject({ x: 0, y: 300, width: 1280, height: 800 })
+  // 1280 CSS px at device pixel ratio 2 is 2560 px: scaled to 2000.
+  expect(1280 * 2 * shot.params.clip.scale).toBeLessThanOrEqual(2000)
+  expect(1280 * 2 * shot.params.clip.scale).toBeGreaterThan(1999)
+  expect(h.renderingAtCapture).toEqual([1])
+})
+
+test("capture of a selector clips to the element's box in page coordinates", async () => {
+  const chart = element("svg", {}, { x: 40, y: 60, width: 300, height: 200 })
+  const h = harness({ elements: { "#chart": [chart] }, view: { scrollX: 5, scrollY: 100 } })
+  const out = await h.execute(command("capture", { selector: "#chart" }), signal())
+  const shot = h.calls.find((c) => c.method === "Page.captureScreenshot")!
+  expect(shot.params.clip).toEqual({ x: 45, y: 160, width: 300, height: 200, scale: 1 })
+  expect(chart.scrolled).toBe(1)
+  expect(out.images![0].label).toBe("#chart")
+  await expect(h.execute(command("capture", { selector: "#missing" }), signal())).rejects.toThrow(
+    "No element matches #missing",
+  )
+})
+
+test("act shows the cursor and pauses 500 ms before the first input event, only when the page is on screen", async () => {
+  const button = element("BUTTON", { textContent: "Play" })
+  const on = harness({ elements: { "#play": [button] } })
+  on.state.attached = true
+  const out = await on.execute(
+    command("act", { selector: "#play", act: { kind: "click", label: "Press Play" } }),
+    signal(),
+  )
+  expect(out).toEqual({ result: { done: "click" } })
+  expect(on.shown).toEqual([
+    { label: "Press Play", box: { x: 10, y: 20, width: 100, height: 40 }, sessionID: "conv-1" },
+  ])
+  const firstInput = on.log.findIndex((l) => l.startsWith("Input."))
+  expect(on.log.indexOf("cursor")).toBeLessThan(on.log.indexOf("sleep:500"))
+  expect(on.log.indexOf("sleep:500")).toBeLessThan(firstInput)
+  expect(on.inputs().map((c) => c.params.type)).toEqual(["mouseMoved", "mousePressed", "mouseReleased"])
+  expect(on.inputs()[1].params).toMatchObject({ x: 60, y: 40 })
+
+  const off = harness({ elements: { "#play": [element("BUTTON")] } })
+  await off.execute(command("act", { selector: "#play", act: { kind: "click", label: "Press Play" } }), signal())
+  expect(off.shown).toEqual([])
+  expect(off.log).not.toContain("sleep:500")
+  expect(off.inputs()).toHaveLength(3)
+})
+
+test("act at a point targets a 1x1 box centred on the point", async () => {
+  const h = harness()
+  h.state.attached = true
+  await h.execute(
+    command("act", { point: { x: 200, y: 150 }, act: { kind: "click", label: "Click the peak" } }),
+    signal(),
+  )
+  expect(h.shown[0].box).toEqual({ x: 199.5, y: 149.5, width: 1, height: 1 })
+  expect(h.inputs()[1].params).toMatchObject({ x: 200, y: 150 })
+})
+
+test("act drag goes from the source to the target box", async () => {
+  const h = harness({
+    elements: {
+      "#knob": [element("DIV", {}, { x: 0, y: 0, width: 20, height: 20 })],
+      "#end": [element("DIV", {}, { x: 100, y: 0, width: 20, height: 20 })],
+    },
+  })
+  await h.execute(
+    command("act", { selector: "#knob", act: { kind: "drag", label: "Drag", to: { selector: "#end" } } }),
+    signal(),
+  )
+  const inputs = h.inputs()
+  expect(inputs.find((c) => c.params.type === "mousePressed")!.params).toMatchObject({ x: 10, y: 10 })
+  expect(inputs.at(-1)!.params).toMatchObject({ type: "mouseReleased", x: 110, y: 10 })
+})
+
+test("act set calls the setter on the element in the isolated world", async () => {
+  const slider = element("INPUT", { type: "range", value: "0" })
+  const h = harness({ elements: { "#beta": [slider] } })
+  await h.execute(
+    command("act", { selector: "#beta", act: { kind: "set", label: "Set beta", value: "0.4" } }),
+    signal(),
+  )
+  expect(slider.value).toBe("0.4")
+  expect(slider.events).toEqual(["input", "change"])
+  const handle = h.calls.find((c) => c.method === "Runtime.evaluate" && c.params.returnByValue === false)!
+  expect(handle.params.contextId).toBe(ISOLATED)
+  const call = h.calls.find((c) => c.method === "Runtime.callFunctionOn")!
+  expect(call.params.objectId).toBe("object-1")
+})
+
+test("act type focuses the selected element first, and a capture is returned when asked", async () => {
+  const field = element("INPUT", { type: "text", value: "" })
+  const h = harness({ elements: { "#name": [field] } })
+  const out = await h.execute(
+    command("act", { selector: "#name", act: { kind: "type", label: "Type a name", text: "SIR", capture: true } }),
+    signal(),
+  )
+  expect(field.focused).toBe(1)
+  expect(h.inputs()).toEqual([{ method: "Input.insertText", params: { text: "SIR" } }])
+  expect(out.result).toEqual({ done: "type" })
+  expect(out.images).toEqual([{ mime: "image/png", data: "aW1hZ2U=" }])
+  expect(h.renderingAtCapture).toEqual([1])
+})
+
+test("frames uses visualTime.set when the page exposes it, otherwise the scrubber selector", async () => {
+  const times: number[] = []
+  const timed = harness({ main: { visualTime: { set: async (t: number) => void times.push(t) } } })
+  timed.state.attached = true
+  const out = await timed.execute(command("frames", { positions: [0, 2.5, 10] }), signal())
+  expect(times).toEqual([0, 2.5, 10])
+  expect(out.images!.map((i: any) => i.label)).toEqual(["t=0", "t=2.5", "t=10"])
+  expect(timed.renderingAtCapture).toEqual([1, 1, 1])
+  // Each capture waits for two animation frames after the time is set.
+  expect(timed.log.filter((l) => l === "raf")).toHaveLength(6)
+  const firstShot = timed.log.indexOf("Page.captureScreenshot")
+  expect(timed.log.slice(0, firstShot).filter((l) => l === "raf")).toHaveLength(2)
+  // Setting the page's own clock moves nothing on screen: no cursor.
+  expect(timed.shown).toEqual([])
+
+  const slider = element("INPUT", { type: "range", value: "0" })
+  const scrubbed = harness({ elements: { "#t": [slider] } })
+  scrubbed.state.attached = true
+  const out2 = await scrubbed.execute(command("frames", { positions: [1, 2], selector: "#t" }), signal())
+  expect(out2.images!.map((i: any) => i.label)).toEqual(["t=1", "t=2"])
+  const sets = scrubbed.calls.filter((c) => c.method === "Runtime.callFunctionOn")
+  expect(sets.map((c) => c.params.arguments)).toEqual([[{ value: "1" }], [{ value: "2" }]])
+  expect(slider.value).toBe("2")
+  // A scrubber that moves is shown by the cursor first, like act.
+  expect(scrubbed.shown.map((s) => s.label)).toEqual(["t=1", "t=2"])
+  expect(scrubbed.log.indexOf("sleep:500")).toBeLessThan(scrubbed.log.indexOf("Runtime.callFunctionOn"))
+
+  const neither = harness()
+  await expect(neither.execute(command("frames", { positions: [1] }), signal())).rejects.toThrow(
+    "This page has no time control: expose window.visualTime or pass the scrubber selector",
+  )
+})
+
+test("frames takes at most 8 positions", async () => {
+  const h = harness({ main: { visualTime: { set: async () => {} } } })
+  await expect(h.execute(command("frames", { positions: [1, 2, 3, 4, 5, 6, 7, 8, 9] }), signal())).rejects.toThrow(/8/)
+})
+
+test("record and figure are not available yet", async () => {
+  const h = harness()
+  await expect(h.execute(command("record", { file: "/x.html", duration: 2 }), signal())).rejects.toThrow(
+    "record is not available yet",
+  )
+  await expect(h.execute(command("figure", { file: "/x.html" }), signal())).rejects.toThrow(
+    "figure is not available yet",
+  )
+})
+
+test("a command that never resolves times out, releases input and reports a reload", async () => {
+  // The renderer stops answering after the button goes down (Review Focus 1).
+  let pressed = false
+  const h = harness({
+    elements: { "#knob": [element("DIV")], "#end": [element("DIV")] },
+    hang: (method, params) => {
+      if (method !== "Input.dispatchMouseEvent") return false
+      if (params.type === "mousePressed") pressed = true
+      return pressed && params.type === "mouseMoved"
+    },
+  })
+  const started = Date.now()
+  await expect(
+    h.execute(
+      command("act", { selector: "#knob", act: { kind: "drag", label: "Drag", to: { selector: "#end" } } }),
+      signal(),
+    ),
+  ).rejects.toThrow("The page stopped responding and was reloaded.")
+  expect(Date.now() - started).toBeLessThan(2_000)
+  const types = h.inputs().map((c) => c.params.type)
+  // Only the first move went out before the hang; then the release.
+  expect(types).toEqual(["mouseMoved", "mousePressed", "mouseMoved", "mouseReleased"])
+  expect(h.log.indexOf("Input.dispatchMouseEvent:mouseReleased")).toBeLessThan(h.log.indexOf("crash"))
+  expect(h.log.indexOf("crash")).toBeLessThan(h.log.indexOf("reload"))
+  // Nothing more is sent by the abandoned command.
+  await new Promise((r) => setTimeout(r, 50))
+  expect(h.inputs()).toHaveLength(4)
+
+  // The next command runs, on a debugger attached afresh.
+  pressed = false
+  const { result } = await h.execute(command("inspect"), signal())
+  expect(result.consoleErrors).toEqual([])
+  expect(h.dbg.attaches).toBe(2)
+})
+
+test("a hang inside a capture ends the capture so the page stops rendering", async () => {
+  const h = harness({ hang: (method) => method === "Page.captureScreenshot" })
+  await expect(h.execute(command("capture"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
+  await new Promise((r) => setTimeout(r, 10))
+  expect(h.state.rendering).toBe(0)
+})
+
+test("a page that was destroyed is not crashed or reloaded on timeout", async () => {
+  const h = harness({ hang: (method) => method === "Runtime.evaluate" })
+  h.contents.destroyed = true
+  await expect(h.execute(command("inspect"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
+  expect(h.log).not.toContain("crash")
+  expect(h.log).not.toContain("reload")
+})
+
+test("an abort mid-drag releases the button and rejects as cancelled, without a reload", async () => {
+  const controller = new AbortController()
+  let moves = 0
+  const h = harness({
+    elements: { "#knob": [element("DIV")], "#end": [element("DIV")] },
+    hang: (method, params) => {
+      if (method === "Input.dispatchMouseEvent" && params.type === "mouseMoved" && ++moves === 3) {
+        queueMicrotask(() => controller.abort())
+        return true
+      }
+      return false
+    },
+  })
+  await expect(
+    h.execute(
+      command("act", { selector: "#knob", act: { kind: "drag", label: "Drag", to: { selector: "#end" } } }),
+      controller.signal,
+    ),
+  ).rejects.toThrow("cancelled")
+  expect(h.inputs().at(-1)!.params).toMatchObject({ type: "mouseReleased", buttons: 0 })
+  expect(h.log).not.toContain("crash")
+  expect(h.log).not.toContain("reload")
+})
+
+test("a command whose signal is already aborted sends nothing", async () => {
+  const controller = new AbortController()
+  controller.abort()
+  const h = harness()
+  await expect(
+    h.execute(command("act", { point: { x: 1, y: 1 }, act: { kind: "click", label: "x" } }), controller.signal),
+  ).rejects.toThrow("cancelled")
+  expect(h.inputs()).toEqual([])
+})
+
+test("an act that fails part way still releases what it pressed", async () => {
+  const h = harness({ elements: { "#knob": [element("DIV")], "#end": [element("DIV")] } })
+  const send = h.dbg.sendCommand
+  let moves = 0
+  h.dbg.sendCommand = async (method: string, params: any) => {
+    if (method === "Input.dispatchMouseEvent" && params.type === "mouseMoved" && ++moves === 4) {
+      await send(method, params)
+      throw new Error("Target closed")
+    }
+    return send(method, params)
+  }
+  await expect(
+    h.execute(
+      command("act", { selector: "#knob", act: { kind: "drag", label: "Drag", to: { selector: "#end" } } }),
+      signal(),
+    ),
+  ).rejects.toThrow("Target closed")
+  expect(h.inputs().at(-1)!.params).toMatchObject({ type: "mouseReleased", buttons: 0 })
+})
+
+// ---------------------------------------------------------------- open
+
+let tmp: string
+beforeAll(async () => {
+  tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "openscience-visual-cdp-")))
+  await fs.mkdir(path.join(tmp, "project", "visuals", "My plot"), { recursive: true })
+  await fs.writeFile(path.join(tmp, "project", "visuals", "My plot", "β sweep.html"), "<title>x</title>")
+  await fs.writeFile(path.join(tmp, "project", "visuals", "notes.txt"), "x")
+  await fs.mkdir(path.join(tmp, "project", "visuals", "folder.html"))
+  await fs.writeFile(path.join(tmp, "outside.html"), "<title>out</title>")
+  await fs.symlink(path.join(tmp, "outside.html"), path.join(tmp, "project", "visuals", "link.html"))
+  await fs.symlink(
+    path.join(tmp, "project", "visuals", "My plot", "β sweep.html"),
+    path.join(tmp, "project", "visuals", "alias.html"),
+  )
+})
+afterAll(async () => {
+  await fs.rm(tmp, { recursive: true, force: true })
+})
+
+test("open loads the file, records it as the open tab and reports the console errors since load", async () => {
+  const h = harness()
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  // Errors from the page shown before are not reported for the new one.
+  await h.execute(command("inspect", {}, project), signal())
+  h.dbg.emit("Runtime.exceptionThrown", { exceptionDetails: { text: "old error" } })
+  const { result } = await h.execute(command("open", { file }, project), signal())
+  expect(h.ensured).toEqual([["conv-1", project]])
+  expect(h.loads).toEqual([["conv-1", file]])
+  expect(h.files).toEqual([["conv-1", file]])
+  expect(result).toEqual({ title: "SIR model", file, consoleErrors: [] })
+})
+
+test("open reports errors the page logged while it loaded", async () => {
+  // An error raised while the page loads.
+  const h = harness({
+    onLoad: () =>
+      h.dbg.emit("Runtime.consoleAPICalled", {
+        type: "error",
+        args: [{ type: "string", value: "data.csv not found" }],
+      }),
+  })
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  const { result } = await h.execute(command("open", { file }, project), signal())
+  expect(result.consoleErrors).toEqual(["data.csv not found"])
+})
+
+test("open loads a symlink inside the project by its real path but records the given path", async () => {
+  const h = harness()
+  const project = path.join(tmp, "project")
+  const alias = path.join(project, "visuals", "alias.html")
+  await h.execute(command("open", { file: alias }, project), signal())
+  expect(h.loads).toEqual([["conv-1", path.join(project, "visuals", "My plot", "β sweep.html")]])
+  expect(h.files).toEqual([["conv-1", alias]])
+})
+
+test("open does not wait for the debugger before loading a page that never navigated", async () => {
+  const h = harness({ enableWaitsForLoad: true })
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  const { result } = await h.execute(command("open", { file }, project), signal())
+  expect(result.title).toBe("SIR model")
+  expect(h.log.indexOf("Runtime.enable")).toBeLessThan(h.log.indexOf("load"))
+  expect(h.log).not.toContain("crash")
+  await h.execute(command("inspect", {}, project), signal())
+  expect(h.dbg.attaches).toBe(1)
+})
+
+test("a load that runs out its 30 s crashes and reloads the page", async () => {
+  const h = harness({ loadFails: { afterMs: 250, message: "The page did not finish loading within 30 seconds" } })
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  await expect(h.execute(command("open", { file }, project), signal())).rejects.toThrow(
+    "The page stopped responding and was reloaded.",
+  )
+  expect(h.log.indexOf("crash")).toBeGreaterThan(h.log.indexOf("load"))
+  expect(h.log.indexOf("crash")).toBeLessThan(h.log.indexOf("reload"))
+  expect(h.files).toEqual([])
+})
+
+test("a load that fails quickly is reported as it is, without a reload", async () => {
+  const h = harness({ loadFails: { afterMs: 0, message: "ERR_FAILED (-2) loading 'openscience-visual://x/y.html'" } })
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  await expect(h.execute(command("open", { file }, project), signal())).rejects.toThrow("ERR_FAILED")
+  expect(h.log).not.toContain("crash")
+  expect(h.files).toEqual([])
+})
+
+test("open re-checks the file and never trusts the backend", async () => {
+  const project = path.join(tmp, "project")
+  const cases: [any, RegExp][] = [
+    [undefined, /absolute/],
+    ["visuals/My plot/β sweep.html", /absolute/],
+    [path.join(project, "visuals", "notes.txt"), /\.html/],
+    [path.join(tmp, "outside.html"), /inside the project/],
+    [path.join(project, "visuals", "link.html"), /inside the project/],
+    [path.join(project, "visuals", "missing.html"), /does not exist/],
+    [path.join(project, "visuals", "folder.html"), /not a file/],
+  ]
+  for (const [file, message] of cases) {
+    const h = harness()
+    await expect(h.execute(command("open", { file }, project), signal())).rejects.toThrow(message)
+    expect(h.ensured).toEqual([])
+    expect(h.loads).toEqual([])
+    expect(h.files).toEqual([])
+  }
+})
+
+test("a page destroyed while idle is reopened from its file on demand", async () => {
+  const h = harness()
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  await h.execute(command("open", { file }, project), signal())
+  h.state.live = false
+  await h.execute(command("capture", {}, project), signal())
+  expect(h.loads).toHaveLength(2)
+  expect(h.calls.some((c) => c.method === "Page.captureScreenshot")).toBe(true)
+})

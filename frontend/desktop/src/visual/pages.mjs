@@ -175,6 +175,18 @@ export function createPages({ policy, roots, libDir, hostWindow }) {
     }
   }
 
+  // The page's webContents, for the DevTools-Protocol executor; undefined when there is no page.
+  function contents(sessionID) {
+    return pages.get(sessionID)?.view.webContents
+  }
+
+  // Whether the person can see the page now: attached to a window that is shown
+  // and not minimised. The agent cursor is drawn only then.
+  function isAttached(sessionID) {
+    const page = pages.get(sessionID)
+    return Boolean(page) && visible(page.window)
+  }
+
   function destroy(sessionID) {
     const page = pages.get(sessionID)
     pages.delete(sessionID)
@@ -201,5 +213,5 @@ export function createPages({ policy, roots, libDir, hostWindow }) {
     for (const sessionID of [...pages.keys()]) destroy(sessionID)
   }
 
-  return { ensure, load, attach, detach, withRendering, destroy, forget, stop }
+  return { ensure, load, attach, detach, withRendering, contents, isAttached, destroy, forget, stop }
 }

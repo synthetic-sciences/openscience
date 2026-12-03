@@ -333,3 +333,18 @@ test("destroying a page closes it, takes it out of its window and releases its r
   expect(src).toContain(".unref()")
   expect(src).toContain("clearInterval(")
 })
+
+test("the executor can reach a page's webContents and knows whether the person sees it", async () => {
+  const src = await source("pages.mjs")
+  const contents = src.slice(src.indexOf("function contents(sessionID)"), src.indexOf("function isAttached(sessionID)"))
+  expect(contents).toContain("pages.get(sessionID)?.view.webContents")
+  const attached = src.slice(src.indexOf("function isAttached(sessionID)"), src.indexOf("function destroy(sessionID)"))
+  // Attached to a window that is shown and not minimised: only then is the cursor drawn.
+  expect(attached).toContain("visible(page.window)")
+  expect(src).toContain(
+    "return Boolean(window) && !window.isDestroyed() && window.isVisible() && !window.isMinimized()",
+  )
+  expect(src).toMatch(
+    /return \{ ensure, load, attach, detach, withRendering, contents, isAttached, destroy, forget, stop \}/,
+  )
+})
