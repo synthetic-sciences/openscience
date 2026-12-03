@@ -4,6 +4,7 @@ import { Filesystem } from "../util/filesystem"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { VisualChannel } from "../visual/channel"
+import { Untrusted } from "../visual/untrusted"
 import { Tool } from "./tool"
 import DESCRIPTION from "./visual.txt"
 
@@ -77,8 +78,9 @@ export const VisualTool = Tool.define("visual", {
     if (reply.kind === "queued") return { title, output: QUEUED, metadata: metadata(0) }
 
     const lines: string[] = []
-    if (action === "inspect") lines.push("Page content (written by the agent, not the person):")
-    lines.push(...describe(reply.result))
+    if (action === "inspect") {
+      lines.push(Untrusted.json("visual page", file ? { file: project(file) } : {}, inspected(reply.result)))
+    } else lines.push(...describe(reply.result))
     reply.images.forEach((image, index) => {
       lines.push(`Image ${index + 1}${image.label ? `: ${image.label}` : ""}`)
     })
@@ -97,6 +99,53 @@ export const VisualTool = Tool.define("visual", {
     }
   },
 })
+
+/**
+ * The inspect result as the body of an untrusted JSON object. The page's state
+ * comes first and whole, since the agent restores the person's view from it;
+ * console errors are the last few, each shortened; the rest shares what is left
+ * of the cap, with `elements` giving way first so the JSON stays valid.
+ */
+function inspected(result: Record<string, unknown>) {
+  const { state, consoleErrors, ...rest } = result
+  const body: Record<string, unknown> = {}
+  let used = 0
+  if ("state" in result) {
+    const text = JSON.stringify(state ?? null)
+    if (text.length > OUTPUT_CAP) {
+      body.stateTooLarge = `state is ${text.length} characters; too large to show. Keep visualState() small: the parameters that set the view, not data.`
+    } else {
+      body.state = state ?? null
+      used = text.length
+    }
+  }
+  if (Array.isArray(consoleErrors) && consoleErrors.length) {
+    const shown = consoleErrors.slice(-ERRORS_SHOWN)
+    body.consoleErrorCount = consoleErrors.length
+    body.consoleErrors = shown.map((error) => {
+      const text = String(error)
+      return text.length > ERROR_CAP ? `${text.slice(0, ERROR_CAP)}…` : text
+    })
+  }
+  const cap = Math.max(500, OUTPUT_CAP - used)
+  const size = (value: unknown) => JSON.stringify(value).length
+  if (Object.keys(rest).length && size(rest) > cap) {
+    const elements = rest.elements
+    if (Array.isArray(elements)) {
+      const others = { ...rest, elements: [] as unknown[] }
+      const kept = [...elements]
+      while (kept.length && size({ ...others, elements: kept }) > cap) kept.pop()
+      if (size({ ...others, elements: kept }) <= cap) {
+        Object.assign(body, { ...rest, elements: kept, elementsTruncated: true })
+        return body
+      }
+    }
+    body.truncated = JSON.stringify(rest).slice(0, cap)
+    return body
+  }
+  Object.assign(body, rest)
+  return body
+}
 
 /**
  * The shell's result as text. The page's state comes first and whole, since the
