@@ -279,7 +279,7 @@ export const WebFetchTool = Tool.define("webfetch", {
     // before any prompt. Network.fetch's gate repeats this on every redirect.
     const refuse = async (host: string) => {
       if (await Network.isBlocked(host)) throw new Error(BrowserGuard.Refusal.blocked)
-      if (BrowserGuard.refused(ctx.sessionID, host)) throw new Error(BrowserGuard.Refusal.denied)
+      if (await BrowserGuard.refused(ctx.sessionID, host)) throw new Error(BrowserGuard.Refusal.denied)
     }
     const start = (() => {
       try {
@@ -318,7 +318,7 @@ export const WebFetchTool = Tool.define("webfetch", {
     // receive what it read: ask first, in every access mode.
     const egressHosts = new Set<string>()
     const egress = async (input: { host: string; url: string }) => {
-      if (!BrowserGuard.signedInRead(ctx.sessionID) || egressHosts.has(input.host)) return
+      if (egressHosts.has(input.host) || !(await BrowserGuard.signedInRead(ctx.sessionID))) return
       const network = await Network.get()
       const sites = Sites.fromSettings(await BrowserSettings.get(), network.blocked)
       if (Sites.matches(input.url, sites) === "approved") return

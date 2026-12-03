@@ -1,8 +1,12 @@
+import { Network } from "@/settings/network"
+
 // What one conversation's browsing has made true for its other tools: the
 // hosts refused in it (web fetch refuses them too) and whether the agent has
 // read a page on a site where the person is signed in (web fetch then asks
-// before reaching an unlisted host). In memory, per session; cleared when
-// the session is deleted.
+// before reaching an unlisted host). A conversation is the root session:
+// workers started with `task` share their lead's state, so every call takes
+// any session ID and resolves the root itself. In memory; cleared when the
+// root session is deleted.
 export namespace BrowserGuard {
   const REFRAIN =
     "Do not try to reach the same result another way (not via web fetch, the terminal, another tab or another tool); explain what you couldn't do and ask."
@@ -21,37 +25,65 @@ export namespace BrowserGuard {
 
   type Entry = { refused: Set<string>; signedIn: boolean }
   const sessions = new Map<string, Entry>()
+  // A session's parent never changes, so a resolved root is kept.
+  const roots = new Map<string, string>()
 
-  function entry(sessionID: string): Entry {
-    const existing = sessions.get(sessionID)
+  /** The conversation a session belongs to: its top-level ancestor. A session
+   * that cannot be read (unknown ID, no project) is its own root. */
+  export async function root(sessionID: string): Promise<string> {
+    const known = roots.get(sessionID)
+    if (known) return known
+    // Imported on use: the session module reaches the harness units that import this one.
+    const { Session } = await import("@/session")
+    const info = await Session.get(sessionID).catch(() => undefined)
+    if (!info) return sessionID
+    const result = info.parentID ? await root(info.parentID) : sessionID
+    roots.set(sessionID, result)
+    return result
+  }
+
+  async function entry(sessionID: string): Promise<Entry> {
+    const id = await root(sessionID)
+    const existing = sessions.get(id)
     if (existing) return existing
     const created: Entry = { refused: new Set(), signedIn: false }
-    sessions.set(sessionID, created)
+    sessions.set(id, created)
     return created
   }
 
+  async function lookup(sessionID: string) {
+    return sessions.get(await root(sessionID))
+  }
+
   function canonical(host: string) {
-    const name = host.toLowerCase()
-    return name.endsWith(".") ? name.slice(0, -1) : name
+    try {
+      return Network.canonicalDomain(host)
+    } catch {
+      const name = host.toLowerCase()
+      return name.endsWith(".") ? name.slice(0, -1) : name
+    }
   }
 
-  export function refuse(sessionID: string, host: string) {
-    entry(sessionID).refused.add(canonical(host))
+  export async function refuse(sessionID: string, host: string) {
+    ;(await entry(sessionID)).refused.add(canonical(host))
   }
 
-  export function refused(sessionID: string, host: string): boolean {
-    return sessions.get(sessionID)?.refused.has(canonical(host)) ?? false
+  export async function refused(sessionID: string, host: string): Promise<boolean> {
+    return (await lookup(sessionID))?.refused.has(canonical(host)) ?? false
   }
 
-  export function markSignedInRead(sessionID: string) {
-    entry(sessionID).signedIn = true
+  export async function markSignedInRead(sessionID: string) {
+    ;(await entry(sessionID)).signedIn = true
   }
 
-  export function signedInRead(sessionID: string): boolean {
-    return sessions.get(sessionID)?.signedIn ?? false
+  export async function signedInRead(sessionID: string): Promise<boolean> {
+    return (await lookup(sessionID))?.signedIn ?? false
   }
 
+  /** Forget a deleted session. Only a root holds state; a deleted worker
+   * leaves its conversation's guard in place. */
   export function clear(sessionID: string) {
     sessions.delete(sessionID)
+    for (const [id, owner] of roots) if (id === sessionID || owner === sessionID) roots.delete(id)
   }
 }

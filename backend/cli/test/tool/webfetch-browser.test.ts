@@ -7,6 +7,9 @@ import { BrowserGuard } from "../../src/browser/guard"
 import { WebFetchTool } from "../../src/tool/webfetch"
 import { Global } from "../../src/global"
 import type { Tool } from "../../src/tool/tool"
+import { Instance } from "../../src/project/instance"
+import { Session } from "../../src/session"
+import { tmpdir } from "../fixture/fixture"
 
 const realFetch = globalThis.fetch
 const REFRAIN =
@@ -71,7 +74,7 @@ test("web fetch refuses a blocked host and a host refused in this conversation, 
   for (const allowlistEnabled of [true, false]) {
     await Network.set({ allowlistEnabled, enabled: [], custom: ["example.com", "blocked.example"] })
     await Network.block("blocked.example")
-    BrowserGuard.refuse("ses_web_a", "refused.example")
+    await BrowserGuard.refuse("ses_web_a", "refused.example")
 
     const probe = harness()
     await expect(run("ses_web_a", "https://Blocked.Example./paper", probe.ask)).rejects.toThrow(BLOCKED)
@@ -91,7 +94,7 @@ test("web fetch refuses a blocked host and a host refused in this conversation, 
 
 test("a host refused in one conversation is not refused in another", async () => {
   await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
-  BrowserGuard.refuse("ses_web_a", "refused.example")
+  await BrowserGuard.refuse("ses_web_a", "refused.example")
   const probe = harness(["network"])
   await expect(run("ses_web_b", "https://refused.example/paper", probe.ask)).rejects.toThrow("stopped at network")
   expect(probe.asked.map((request) => request.permission)).toEqual(["network"])
@@ -99,7 +102,7 @@ test("a host refused in one conversation is not refused in another", async () =>
 
 test("after a signed-in read, web fetch asks web_egress for an unlisted host, not for a Network-listed one", async () => {
   await Network.set({ allowlistEnabled: true, enabled: [], custom: ["example.com"] })
-  BrowserGuard.markSignedInRead("ses_web_a")
+  await BrowserGuard.markSignedInRead("ses_web_a")
 
   const unlisted = harness(["web_egress"])
   await expect(run("ses_web_a", "https://Unlisted.Example/data?q=1", unlisted.ask)).rejects.toThrow(
@@ -140,7 +143,7 @@ test("after a signed-in read, web fetch asks web_egress for an unlisted host, no
 
 test("after a signed-in read, a site on the browser's approved list does not ask web_egress", async () => {
   await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
-  BrowserGuard.markSignedInRead("ses_web_a")
+  await BrowserGuard.markSignedInRead("ses_web_a")
   await BrowserSettings.allowSite("https://approved.example", false)
   await BrowserSettings.allowSite("https://ezproxy.uni.edu", true)
 
@@ -153,9 +156,34 @@ test("after a signed-in read, a site on the browser's approved list does not ask
     ).toEqual(["network"])
   }
 
-  // An exact-site approval is for that scheme: plain http still asks.
-  const insecure = harness(["web_egress"])
-  await expect(run("ses_web_a", "http://approved.example/a", insecure.ask)).rejects.toThrow("stopped at web_egress")
+  // An approval is for its scheme: plain http still asks, for an exact site and under a subdomain grant.
+  for (const url of ["http://approved.example/a", "http://www-nature-com.ezproxy.uni.edu/a"]) {
+    const insecure = harness(["web_egress"])
+    await expect(run("ses_web_a", url, insecure.ask), url).rejects.toThrow("stopped at web_egress")
+  }
+})
+
+test("a worker shares its conversation's refused hosts and signed-in read", async () => {
+  await Network.set({ allowlistEnabled: true, enabled: [], custom: ["example.com"] })
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const lead = await Session.create({})
+      const worker = await Session.create({ parentID: lead.id })
+      await BrowserGuard.refuse(lead.id, "refused.example")
+      await BrowserGuard.markSignedInRead(lead.id)
+
+      const refused = harness()
+      await expect(run(worker.id, "https://refused.example/paper", refused.ask)).rejects.toThrow(DENIED)
+      expect(refused.asked).toEqual([])
+
+      const egress = harness(["web_egress"])
+      await expect(run(worker.id, "https://unlisted.example/data", egress.ask)).rejects.toThrow("stopped at web_egress")
+      expect(egress.asked.map((request) => request.permission)).toEqual(["web_egress"])
+      BrowserGuard.clear(lead.id)
+    },
+  })
 })
 
 test("without a signed-in read, web fetch is unchanged", async () => {

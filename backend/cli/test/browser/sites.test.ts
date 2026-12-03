@@ -85,6 +85,18 @@ test("evidenceURL drops secret-looking parameters and the fragment", () => {
   ).toBe("https://a.org/p?doi=10.1%2Fx&page=2")
   expect(Sites.evidenceURL("https://user:pw@a.org/x?token=1")).toBe("https://a.org/x")
   expect(Sites.evidenceURL("https://a.org/x?keyword=cells")).toBe("https://a.org/x?keyword=cells")
+  // Citation URLs keep their authors.
+  expect(Sites.evidenceURL("https://a.org/s?author=Curie&authors=Curie%2CPierre&auth=1")).toBe(
+    "https://a.org/s?author=Curie&authors=Curie%2CPierre",
+  )
+  // Every repeat of a secret name goes, whatever its case.
+  expect(Sites.evidenceURL("https://a.org/x?token=1&id=2&TOKEN=2&Token=3")).toBe("https://a.org/x?id=2")
+  // Names are compared decoded.
+  expect(Sites.evidenceURL("https://a.org/x?%74oken=1&access%5Ftoken=2&%61uthor=Curie")).toBe(
+    "https://a.org/x?%61uthor=Curie",
+  )
+  // A + in a name is a space, as a form submits it.
+  expect(Sites.evidenceURL("https://a.org/x?session+id=1&page+no=2")).toBe("https://a.org/x?page+no=2")
 })
 
 test("fromSettings maps a subdomains entry to a domain and a plain entry to an origin", () => {
@@ -100,12 +112,16 @@ test("fromSettings maps a subdomains entry to a domain and a plain entry to an o
   }
   expect(Sites.fromSettings(state, ["bad.example"])).toEqual({
     origins: ["https://login.uni.edu"],
-    domains: ["ezproxy.uni.edu"],
+    domains: ["https://ezproxy.uni.edu"],
     blocked: ["bad.example"],
   })
   const scholarly = Sites.fromSettings({ ...state, scholarly: true }, [])
-  expect(scholarly.domains).toEqual(["ezproxy.uni.edu", ...Sites.SCHOLARLY])
+  expect(scholarly.domains).toEqual([
+    "https://ezproxy.uni.edu",
+    ...Sites.SCHOLARLY.map((domain) => `https://${domain}`),
+  ])
   expect(Sites.matches("https://www.nature.com/articles/x", scholarly)).toBe("approved")
+  expect(Sites.matches("http://www.nature.com/articles/x", scholarly)).toBe("unknown")
   expect(Sites.matches("https://www.nature.com/articles/x", Sites.fromSettings(state, []))).toBe("unknown")
 })
 
@@ -128,7 +144,7 @@ test("fromSettings ignores a subdomains entry on a shared domain, a suffix or a 
     },
     [],
   )
-  expect(lists).toEqual({ origins: [], domains: ["ezproxy.uni.edu"], blocked: [] })
+  expect(lists).toEqual({ origins: [], domains: ["https://ezproxy.uni.edu"], blocked: [] })
   expect(Sites.matches("https://docs.google.com/", lists)).toBe("unknown")
   expect(Sites.matches("https://www.cs.ox.ac.uk/", lists)).toBe("unknown")
 })

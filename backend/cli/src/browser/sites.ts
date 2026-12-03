@@ -121,6 +121,10 @@ export namespace Sites {
     "idm.oclc.org",
   ]
 
+  /** `origins`: exact `scheme://host[:port]` approvals. `domains`: "and its
+   * subdomains" approvals, each the origin of the approved domain; a host
+   * equal to or under it matches on the same scheme and port. `blocked`:
+   * exact hosts. */
   export type Lists = { origins: string[]; domains: string[]; blocked: string[] }
 
   /** Lower case, punycode, one trailing dot dropped. */
@@ -200,8 +204,8 @@ export namespace Sites {
   }
 
   /** Whether a URL is approved, blocked or unknown to these lists. A block is
-   * for the exact host and wins; an approval is an exact origin or a host
-   * equal to or under an approved domain. */
+   * for the exact host and wins; an approval is an exact origin, or a host
+   * equal to or under an approved domain on that domain's scheme and port. */
   export function matches(url: string, lists: Lists): "approved" | "blocked" | "unknown" {
     const parsed = (() => {
       try {
@@ -214,7 +218,12 @@ export namespace Sites {
     const name = parsed.hostname
     if (lists.blocked.some((entry) => host(entry) === name)) return "blocked"
     if (lists.origins.includes(parsed.origin)) return "approved"
-    if (lists.domains.some((domain) => under(name, host(domain)))) return "approved"
+    const approved = lists.domains.some((domain) => {
+      const grant = URL.parse(domain)
+      if (!grant || grant.protocol !== parsed.protocol || grant.port !== parsed.port) return false
+      return under(name, host(grant.hostname))
+    })
+    if (approved) return "approved"
     return "unknown"
   }
 
@@ -223,18 +232,20 @@ export namespace Sites {
    * is ignored: the settings file and its PUT route are other ways in. */
   export function fromSettings(state: BrowserSettings.State, blocked: string[]): Lists {
     const domains = state.sites
-      .filter((site) => site.subdomains)
-      .map((site) => new URL(site.origin).hostname)
-      .filter(offerable)
+      .filter((site) => site.subdomains && offerable(new URL(site.origin).hostname))
+      .map((site) => site.origin)
     return {
       origins: state.sites.filter((site) => !site.subdomains).map((site) => site.origin),
-      domains: state.scholarly ? [...domains, ...SCHOLARLY] : domains,
+      domains: state.scholarly ? [...domains, ...SCHOLARLY.map((domain) => `https://${domain}`)] : domains,
       blocked,
     }
   }
 
   const SECRET =
     /^(?:code|state|nonce|ticket|token|.*_token|session.*|sid|sig|signature|auth.*|key|api_?key|secret|password|samlrequest|samlresponse|relaystate|x-amz-(?:signature|credential|security-token))$/i
+
+  // Matched by auth.* but needed to cite the page.
+  const CITATION = /^authors?$/i
 
   /** The URL as recorded in evidence: no credentials, no secret-looking query
    * parameters, no fragment. Other parameters keep their original encoding. */
@@ -256,7 +267,7 @@ export namespace Sites {
             return name
           }
         })()
-        return !SECRET.test(decoded)
+        return CITATION.test(decoded) || !SECRET.test(decoded)
       })
     parsed.search = kept.length ? `?${kept.join("&")}` : ""
     return parsed.href
