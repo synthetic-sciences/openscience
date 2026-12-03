@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import vectors from "../browser/fixture/site-match.json"
 import {
   GOOGLE_SIGNIN,
   chromeUserAgent,
   createRequestPolicy,
+  prepareWebProfile,
   privateAddress,
   refusedURL,
   siteOf,
@@ -193,4 +197,26 @@ test("a host's resolution is cached for 60 s", async () => {
   advance(1)
   expect(await check(image("https://example.org/4"))).toEqual({ cancel: false })
   expect(resolved).toEqual(["example.org", "example.org"])
+})
+
+// The sidecar's sandbox masks only folders that exist when it starts, so the
+// shell makes them first.
+test.skipIf(process.platform === "win32")("the web profile folders exist, private, before the sidecar starts", () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-web-profile-"))
+  try {
+    fs.mkdirSync(path.join(userData, "Partitions", "openscience-web"), { recursive: true })
+    fs.writeFileSync(path.join(userData, "Partitions", "openscience-web", "Cookies"), "kept")
+    prepareWebProfile(userData)
+    for (const name of ["Partitions", "web-downloads"]) {
+      const stat = fs.statSync(path.join(userData, name))
+      expect(stat.isDirectory()).toBe(true)
+      if (name === "web-downloads") expect(stat.mode & 0o777).toBe(0o700)
+    }
+    expect(fs.readFileSync(path.join(userData, "Partitions", "openscience-web", "Cookies"), "utf8")).toBe("kept")
+    fs.rmSync(path.join(userData, "Partitions"), { recursive: true })
+    prepareWebProfile(userData)
+    expect(fs.statSync(path.join(userData, "Partitions")).mode & 0o777).toBe(0o700)
+  } finally {
+    fs.rmSync(userData, { recursive: true, force: true })
+  }
 })

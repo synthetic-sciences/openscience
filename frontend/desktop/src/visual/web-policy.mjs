@@ -4,6 +4,9 @@
 // policy the web session runs every request through. No "electron" import:
 // the module is tested from bun.
 
+import fs from "node:fs"
+import path from "node:path"
+
 // Flipped to "go" by the Google sign-in spike (plan Task 1) only on a go. It
 // drives the user agent and nothing else.
 export const GOOGLE_SIGNIN = "no-go"
@@ -18,6 +21,16 @@ export function webPartition(backend, platform = process.platform) {
   return persistent
     ? { partition: "persist:openscience-web", persistent: true }
     : { partition: "openscience-web", persistent: false }
+}
+
+// The sidecar's command sandbox hides only folders that exist when it starts,
+// so the partitions folder and the download folder are made, private, before
+// the sidecar is spawned. web-signins.json is a file (written only with a
+// keyring) and cannot be made ahead without becoming a record of sign-ins.
+export function prepareWebProfile(userData) {
+  for (const name of ["Partitions", "web-downloads"]) {
+    fs.mkdirSync(path.join(userData, name), { recursive: true, mode: 0o700 })
+  }
 }
 
 const UA_PLATFORM = {

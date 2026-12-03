@@ -102,6 +102,8 @@ export const GrepTool = Tool.define("grep", {
 
     ctx.abort.throwIfAborted()
     const proc = Bun.spawn([rgPath, ...args], {
+      // Only with exclusions: they exist only for a folder, and a file search
+      // path cannot be a working directory. Output paths stay absolute either way.
       cwd: profile.globs.length ? searchPath : undefined,
       stdout: "pipe",
       stderr: "pipe",

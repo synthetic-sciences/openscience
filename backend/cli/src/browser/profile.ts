@@ -21,7 +21,7 @@ export namespace BrowserProfile {
     const config =
       env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
         ? env.XDG_CONFIG_HOME
-        : path.join(os.homedir(), ".config")
+        : path.join(env.HOME && path.isAbsolute(env.HOME) ? env.HOME : os.homedir(), ".config")
     const folders = [
       ...(partitions && path.isAbsolute(partitions) ? [path.dirname(path.resolve(partitions))] : []),
       ...(platform === "linux" ? NAMES.map((name) => path.join(config, name)) : []),

@@ -3,6 +3,7 @@ import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
+import { BrowserProfile } from "../browser/profile"
 import { VisualChannel } from "../visual/channel"
 import { Untrusted } from "../visual/untrusted"
 import { Tool } from "./tool"
@@ -231,6 +232,9 @@ async function resolveFile(params: { action: string; file?: string }) {
       .some((segment) => segment.startsWith("."))
   ) {
     throw new Error("The visual file cannot be in or under a hidden (dot) folder or have a dot-prefixed name")
+  }
+  if (await BrowserProfile.contains(resolved)) {
+    throw new Error("The visual file cannot be in the built-in browser's sign-in storage")
   }
   return resolved
 }

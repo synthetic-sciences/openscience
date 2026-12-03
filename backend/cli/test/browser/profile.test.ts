@@ -41,11 +41,19 @@ describe("BrowserProfile.paths", () => {
     }
   })
 
-  test("ignores a relative partitions folder and falls back to ~/.config without XDG_CONFIG_HOME", () => {
-    const paths = BrowserProfile.paths({ OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: "Partitions", HOME: "/h" }, "linux")
-    expect(paths.every((value) => path.isAbsolute(value))).toBe(true)
-    expect(paths.some((value) => value.endsWith(path.join(".config", "@synsci", "desktop", "Partitions")))).toBe(true)
-  })
+  test.skipIf(process.platform === "win32")(
+    "ignores a relative partitions folder and falls back to $HOME/.config without XDG_CONFIG_HOME",
+    () => {
+      const paths = BrowserProfile.paths(
+        { OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: "Partitions", XDG_CONFIG_HOME: "relative", HOME: "/h" },
+        "linux",
+      )
+      expect(paths).not.toContain(path.resolve("Partitions"))
+      expect(paths).toContain("/h/.config/@synsci/desktop/Partitions")
+      expect(paths).toContain("/h/.config/@synsci/desktop/web-downloads")
+      expect(paths.every((value) => value.startsWith("/h/.config/"))).toBe(true)
+    },
+  )
 })
 
 describe("BrowserProfile.contains", () => {

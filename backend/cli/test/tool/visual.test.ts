@@ -392,6 +392,23 @@ describe("visual tool review fixes", () => {
     expect(sent).toHaveLength(0)
   })
 
+  test("a page in the browser's sign-in storage is refused", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    const saved = process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+    process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = path.join(tmp.path, "shell", "Partitions")
+    try {
+      await Bun.write(path.join(tmp.path, "shell", "web-downloads", "page.html"), "x")
+      await expect(run({ action: "open", file: "shell/web-downloads/page.html" }, tmp.path)).rejects.toThrow(
+        "sign-in storage",
+      )
+      expect(sent).toHaveLength(0)
+    } finally {
+      if (saved === undefined) delete process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+      else process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = saved
+    }
+  })
+
   test("every child session denies visual, even for an agent that is not a built-in worker", async () => {
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({

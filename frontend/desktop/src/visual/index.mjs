@@ -21,7 +21,7 @@ import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
-import { refusedURL } from "./web-policy.mjs"
+import { prepareWebProfile, refusedURL } from "./web-policy.mjs"
 import { webSession } from "./web-session.mjs"
 import { createTabPolicy } from "./web-tabs.mjs"
 
@@ -193,6 +193,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   if (!enabled()) return undefined
   if (running) throw new Error("The visual engine is already running")
   const userDir = userData ?? app.getPath("userData")
+  // main.mjs starts the sidecar only after this returns.
+  prepareWebProfile(userDir)
 
   const roots = createRoots()
   const control = createControl()

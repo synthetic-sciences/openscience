@@ -9,7 +9,9 @@ import { GrepTool } from "../../src/tool/grep"
 import { ListTool } from "../../src/tool/ls"
 import { ReadTool } from "../../src/tool/read"
 import { WriteTool } from "../../src/tool/write"
-import { tmpdir } from "../fixture/fixture"
+import { ArtifactTool } from "../../src/tool/artifact"
+import { File } from "../../src/file"
+import { executionSession, tmpdir } from "../fixture/fixture"
 
 // The person approves every request here, an outside folder above the
 // browser's sign-in storage included: the tools must still keep out of it.
@@ -166,4 +168,62 @@ describe("the browser's sign-in storage", () => {
       })
     },
   )
+})
+
+// The filesystem broker itself refuses the store, so paths that never pass
+// through the tools' check (artifact saves, File.*) are refused too.
+describe("the filesystem broker and the browser's sign-in storage", () => {
+  test("artifact save_file, File reads and the broker refuse the store inside a granted folder", async () => {
+    await using project = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await executionSession()
+        const workspace = await SessionFilesystem.workspace(session.id)
+        // A shell whose user data sits inside the session's own workspace: the
+        // workspace grant covers it, the broker must still refuse it.
+        const user = path.join(workspace, "shell")
+        const cookies = path.join(user, "Partitions", "openscience-web", "Cookies")
+        await Bun.write(cookies, "needle session=abc")
+        await Bun.write(path.join(user, "web-signins.json"), "{}")
+        process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = path.join(user, "Partitions")
+        const ok = path.join(workspace, "ok.txt")
+        await Bun.write(ok, "fine")
+
+        const artifact = await ArtifactTool.init()
+        const saved = await artifact
+          .execute({ action: "save_file", path: cookies }, { ...ctx, sessionID: session.id })
+          .catch((error) => error)
+        expect(saved).toBeInstanceOf(Error)
+        expect(String(saved.message ?? saved)).not.toContain("needle")
+
+        const owner = { sessionID: session.id }
+        expect(await File.rawSource(cookies, owner).catch((error) => error)).toBeInstanceOf(Error)
+        expect(await File.read(path.join(user, "web-signins.json"), owner).catch((error) => error)).toBeInstanceOf(
+          Error,
+        )
+
+        for (const access of ["read", "write"] as const) {
+          expect(
+            await SessionFilesystem.authorize({ sessionID: session.id, path: cookies, access }).catch((e) => e),
+          ).toSatisfy(denied)
+          expect(
+            await SessionFilesystem.allows({ sessionID: session.id, path: cookies, access }).catch((e) => e),
+          ).toSatisfy(denied)
+        }
+
+        // A binding over the workspace does not stretch into the store.
+        const authorized = await SessionFilesystem.authorize({ sessionID: session.id, path: workspace, access: "read" })
+        const binding = await SessionFilesystem.bindAuthorization({ sessionID: session.id, access: "read", authorized })
+        expect((await SessionFilesystem.revalidateAuthorization(binding, { path: ok })).path).toBe(ok)
+        expect(await SessionFilesystem.revalidateAuthorization(binding, { path: cookies }).catch((e) => e)).toSatisfy(
+          denied,
+        )
+        SessionFilesystem.releaseAuthorization(binding)
+
+        // An ordinary file beside it still goes through.
+        expect((await SessionFilesystem.authorize({ sessionID: session.id, path: ok, access: "read" })).path).toBe(ok)
+      },
+    })
+  })
 })
