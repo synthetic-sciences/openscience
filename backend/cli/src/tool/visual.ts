@@ -80,7 +80,8 @@ export const VisualTool = Tool.define("visual", {
     const lines: string[] = []
     if (action === "inspect") {
       const { file: shown, ...result } = reply.result
-      const named = typeof shown === "string" ? shown : file ? project(file) : undefined
+      const named =
+        typeof shown === "string" ? (path.isAbsolute(shown) ? project(shown) : shown) : file ? project(file) : undefined
       lines.push(Untrusted.json("visual page", named ? { file: named } : {}, inspected(result)))
     } else lines.push(...describe(reply.result))
     reply.images.forEach((image, index) => {
@@ -109,16 +110,20 @@ export const VisualTool = Tool.define("visual", {
  * of the cap, with `elements` giving way first so the JSON stays valid.
  */
 function inspected(result: Record<string, unknown>) {
+  // The budget is measured on the wire form (quotes and `\u003c` count). The state's
+  // own size is charged to it; console errors (at most 10 x 300 characters) and
+  // the head sit outside it, as in phase 1.
+  const wire = (value: unknown) => Untrusted.escape(JSON.stringify(value)).length
   const { state, consoleErrors, ...rest } = result
   const body: Record<string, unknown> = {}
   let used = 0
   if ("state" in result) {
-    const text = JSON.stringify(state ?? null)
-    if (text.length > OUTPUT_CAP) {
-      body.stateTooLarge = `state is ${text.length} characters; too large to show. Keep visualState() small: the parameters that set the view, not data.`
+    const size = wire(state ?? null)
+    if (size > OUTPUT_CAP) {
+      body.stateTooLarge = `state is ${size} characters; too large to show. Keep visualState() small: the parameters that set the view, not data.`
     } else {
       body.state = state ?? null
-      used = text.length
+      used = size
     }
   }
   if (Array.isArray(consoleErrors) && consoleErrors.length) {
@@ -129,10 +134,6 @@ function inspected(result: Record<string, unknown>) {
       return text.length > ERROR_CAP ? `${text.slice(0, ERROR_CAP)}…` : text
     })
   }
-  // The budget is measured on the wire form (quotes and `\u003c` count). The state's
-  // own size is charged to it; console errors (at most 10 x 300 characters) and
-  // the head sit outside it, as in phase 1.
-  const wire = (value: unknown) => Untrusted.escape(JSON.stringify(value)).length
   const cap = Math.max(500, OUTPUT_CAP - used)
   if (Object.keys(rest).length && wire(rest) > cap) {
     const elements = rest.elements

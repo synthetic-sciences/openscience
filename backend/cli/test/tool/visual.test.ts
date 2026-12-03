@@ -161,11 +161,15 @@ describe("visual tool", () => {
 
   test("inspect names the bound page's file from the shell, ahead of the model's own argument", async () => {
     fake()
-    reply = { kind: "ok", result: { file: "/proj/real.html", state: null, elements: [] }, images: [] }
     await using tmp = await tmpdir({ git: true })
+    reply = {
+      kind: "ok",
+      result: { file: path.join(tmp.path, "v", "real.html"), state: null, elements: [] },
+      images: [],
+    }
     const result = await run({ action: "inspect" }, tmp.path)
     const parsed = JSON.parse(result.output)
-    expect(parsed.file).toBe("/proj/real.html")
+    expect(parsed.file).toBe("v/real.html")
     expect(Object.keys(parsed).slice(0, 3)).toEqual(["source", "file", "note"])
   })
 
@@ -190,6 +194,17 @@ describe("visual tool", () => {
         if (shape === "elements") expect(parsed.elements.length).toBeGreaterThan(0)
       }
     }
+  })
+
+  test("a state is measured on the wire: a <-heavy state is named too large, not sent", async () => {
+    fake()
+    reply = { kind: "ok", result: { state: { t: "<".repeat(3000) }, elements: [] }, images: [] }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "inspect" }, tmp.path)
+    const parsed = JSON.parse(result.output)
+    expect(parsed.state).toBeUndefined()
+    expect(parsed.stateTooLarge).toContain("too large to show")
+    expect(result.output.length).toBeLessThan(4300)
   })
 
   test("a long result is capped", async () => {
