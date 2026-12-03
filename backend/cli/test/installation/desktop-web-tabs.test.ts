@@ -29,6 +29,15 @@ class FakeContents extends EventEmitter {
   constructor(session: unknown = webSession) {
     super()
     this.session = session
+    const hold = holdNextLoad
+    holdNextLoad = undefined
+    if (hold) {
+      const commit = this.onLoad
+      this.onLoad = async (url) => {
+        await hold
+        await commit(url)
+      }
+    }
   }
   loadURL(url: string) {
     this.loads.push(url)
@@ -58,6 +67,9 @@ class FakeContents extends EventEmitter {
     this.rtcPolicy = policy
   }
 }
+
+/** When set, the next FakeContents made waits on it before its first load commits. */
+let holdNextLoad: Promise<void> | undefined
 
 let views: FakeView[] = []
 class FakeView {
@@ -142,17 +154,29 @@ afterEach(() => {
   views = []
 })
 
+// A public name, so only the sidecar check refuses it (loopback is refused anyway).
+const SIDECAR = "http://sidecar.example.net:4096"
+
 function setup(
-  options: { now?: () => number; app?: EventEmitter; parking?: (id: string) => any; loadMs?: number } = {},
+  options: {
+    now?: () => number
+    app?: EventEmitter
+    parking?: (id: string) => any
+    loadMs?: number
+    max?: number
+  } = {},
 ) {
   const c = clock()
   const now = options.now ?? c.now
   const app = options.app ?? new EventEmitter()
   const hostWindow = new FakeWindow(false)
   const adopted: [string, unknown, unknown][] = []
+  const changes: string[] = []
   const pages = createWebPages({
     web: { session: webSession },
-    policy: createTabPolicy({ now }),
+    policy: createTabPolicy({ now, max: options.max }),
+    sidecar: () => SIDECAR,
+    onChange: (sessionID: string) => changes.push(sessionID),
     hostWindow,
     parking: options.parking,
     onAdopt: (sessionID: string, opener: unknown, popup: unknown) => adopted.push([sessionID, opener, popup]),
@@ -160,7 +184,7 @@ function setup(
     loadMs: options.loadMs,
   })
   running.push(pages)
-  return { pages, clock: c, app, hostWindow, adopted }
+  return { pages, clock: c, app, hostWindow, adopted, changes }
 }
 
 const contentsOf = (pages: any, sessionID: string, tabId: string) => pages.contents(sessionID, tabId) as FakeContents
@@ -169,9 +193,13 @@ const contentsOf = (pages: any, sessionID: string, tabId: string) => pages.conte
 function popUp(opener: FakeContents, url = "https://idp.example.org/login") {
   const answer = opener.openHandler!({ url, features: "", disposition: "foreground-tab" })
   expect(answer.action).toBe("allow")
+  // Electron makes the pop-up's contents with the answer's preferences.
   const popup = new FakeContents()
-  const created = answer.createWindow({ webContents: popup, webPreferences: { sandbox: true } })
-  return { popup, created }
+  const created = answer.createWindow({
+    webContents: popup,
+    webPreferences: answer.overrideBrowserWindowOptions?.webPreferences,
+  })
+  return { popup, created, answer }
 }
 
 // --- The tab policy (pure) ---------------------------------------------------
@@ -354,11 +382,9 @@ test("adopting a pop-up reports the opener to onAdopt and counts it as a tab of 
   expect(ids).toEqual(["w1", "w3", "w4", "w5", "w6", "w7"])
   expect(contentsOf(pages, "s", "w7")).toBe(popup)
   expect(pages.list("other")).toHaveLength(1)
-  // The pop-up is hosted with the website-tab preferences around its own contents.
+  // The view only hosts the contents Electron made; it gives no preferences of its own.
   const view = views.find((v) => v.webContents === popup)!
-  expect(view.options.webContents).toBe(popup)
-  expect(view.options.webPreferences.preload).toBeUndefined()
-  expect(view.options.webPreferences.sandbox).toBe(true)
+  expect(view.options).toEqual({ webContents: popup })
   // A pop-up's own pop-up is adopted too, with the pop-up as its opener.
   const nested = popUp(popup)
   expect(adopted[1]).toEqual(["s", popup, nested.popup])
@@ -601,4 +627,168 @@ test("the host window stays shown while either kind of page holds it", () => {
   expect(hostWindow.visible).toBe(false)
   visual.dispose()
   web.dispose()
+})
+
+test("a pop-up's contents are made with the website-tab preferences, through the window-open answer", () => {
+  const { pages } = setup()
+  const opener = contentsOf(pages, "s", pages.open("s").tabId)
+  const { answer } = popUp(opener)
+  // Electron ignores preferences given to a view around existing contents, so
+  // they travel in the answer; the pop-up runs in its opener's session.
+  expect(answer.overrideBrowserWindowOptions).toEqual({
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webviewTag: false,
+      plugins: false,
+      spellcheck: false,
+      focusOnNavigation: false,
+    },
+  })
+})
+
+test("a pop-up to a refused address is denied up front; a blank one opens", () => {
+  const { pages, adopted } = setup()
+  const opener = contentsOf(pages, "s", pages.open("s").tabId)
+  for (const url of ["file:///etc/passwd", "http://localhost:3000/", `${SIDECAR}/session`, "chrome://gpu"]) {
+    expect(opener.openHandler!({ url, features: "", disposition: "foreground-tab" })).toEqual({ action: "deny" })
+  }
+  for (const url of ["", "about:blank", "https://orcid.org/signin"]) {
+    expect(opener.openHandler!({ url, features: "", disposition: "foreground-tab" }).action).toBe("allow")
+  }
+  expect(adopted).toEqual([])
+  expect(pages.list("s")).toHaveLength(1)
+})
+
+test("navigations to the app's own server are stopped", () => {
+  const { pages } = setup()
+  const contents = contentsOf(pages, "s", pages.open("s").tabId)
+  let prevented = false
+  contents.emit("will-navigate", {
+    url: `${SIDECAR}/file?path=/etc/passwd`,
+    isMainFrame: true,
+    preventDefault: () => (prevented = true),
+  })
+  expect(prevented).toBe(true)
+})
+
+test("tab ids are never reused in a conversation, even after it is forgotten", () => {
+  const { pages } = setup()
+  pages.open("s")
+  pages.open("s")
+  pages.open("s")
+  pages.forget("s")
+  expect(pages.open("s").tabId).toBe("w4")
+  // A stale id addresses nothing.
+  expect(pages.contents("s", "w3")).toBeUndefined()
+  expect(pages.open("t").tabId).toBe("w1")
+})
+
+test("the change signal fires when a tab is added, evicted, closes itself, unloads, reloads or navigates", async () => {
+  const { pages, changes, clock: c } = setup()
+  pages.open("s")
+  expect(changes).toEqual(["s"])
+  for (let i = 0; i < 5; i++) pages.open("s")
+  changes.length = 0
+  // A seventh tab: one change for the eviction, one for the new tab.
+  const seventh = pages.open("s")
+  expect(seventh.closed).toBe("w1")
+  expect(changes).toEqual(["s", "s"])
+  changes.length = 0
+  const first = seventh.tabId
+  // A pop-up that closes itself.
+  const opener = contentsOf(pages, "s", first)
+  const { popup } = popUp(opener)
+  changes.length = 0
+  popup.close()
+  expect(changes).toEqual(["s"])
+  changes.length = 0
+  // Navigating and a new title.
+  await pages.load("s", first, "https://example.org/a")
+  expect(changes.length).toBeGreaterThan(0)
+  changes.length = 0
+  opener.title = "New title"
+  opener.emit("page-title-updated", {}, "New title")
+  expect(changes).toEqual(["s"])
+  expect(pages.list("s").find((tab: any) => tab.id === first)?.title).toBe("New title")
+  // Unloading and reloading.
+  changes.length = 0
+  c.advance(WEB_IDLE_MS)
+  pages.sweep()
+  expect(changes.filter((id) => id === "s").length).toBeGreaterThan(0)
+  changes.length = 0
+  await pages.withRendering("s", first, async () => {})
+  expect(changes.length).toBeGreaterThan(0)
+  // Another conversation's tabs never signal this one.
+  expect(changes.every((id) => id === "s")).toBe(true)
+})
+
+test("a reloading tab lists its last address until the new page commits", async () => {
+  const { pages, clock: c } = setup()
+  const tab = pages.open("s").tabId
+  await pages.load("s", tab, "https://example.org/paper")
+  c.advance(WEB_IDLE_MS)
+  pages.sweep()
+  let finish!: () => void
+  holdNextLoad = new Promise<void>((resolve) => (finish = resolve))
+  const window = new FakeWindow()
+  pages.attach("s", tab, window, RECT)
+  expect(pages.list("s")).toEqual([
+    {
+      id: tab,
+      url: "https://example.org/paper",
+      title: "Title of https://example.org/paper",
+      loaded: false,
+      signedIn: false,
+    },
+  ])
+  finish()
+  await Bun.sleep(0)
+  expect(pages.list("s")[0]).toMatchObject({ url: "https://example.org/paper", loaded: true })
+})
+
+test("six is a hard limit: with every tab on screen, the least recently used one still goes", () => {
+  const c = clock()
+  const policy = createTabPolicy({ now: c.now })
+  for (const id of ["w1", "w2", "w3", "w4", "w5", "w6"]) {
+    policy.touch("s", id, { onScreen: true })
+    c.advance(1)
+  }
+  expect(policy.admit("s")).toEqual({ evict: "w1" })
+  policy.touch("s", "w1", { onScreen: true })
+  expect(policy.admit("s")).toEqual({ evict: "w2" })
+})
+
+test("a pop-up never closes its opener to make room", () => {
+  const c = clock()
+  const policy = createTabPolicy({ now: c.now })
+  // w1 is the only tab off screen, and the opener.
+  policy.touch("s", "w1", { onScreen: false })
+  for (const id of ["w2", "w3", "w4", "w5", "w6"]) {
+    c.advance(1)
+    policy.touch("s", id, { onScreen: true })
+  }
+  expect(policy.admit("s", "w1")).toEqual({ evict: "w2" })
+  // Idle, the opener is still spared.
+  c.advance(WEB_IDLE_MS)
+  expect(policy.admit("s", "w1")).toEqual({ evict: "w2" })
+  // The opener is the only tab: no room, so the pop-up is refused.
+  const single = createTabPolicy({ now: c.now, max: 1 })
+  single.touch("s", "w1", { onScreen: false })
+  expect(single.admit("s", "w1")).toEqual({ refuse: true })
+  expect(single.admit("s")).toEqual({ evict: "w1" })
+})
+
+test("a pop-up with no room that spares its opener is denied", () => {
+  const { pages, adopted } = setup({ max: 1 })
+  const opener = contentsOf(pages, "s", pages.open("s").tabId)
+  expect(opener.openHandler!({ url: "https://idp.example.org/", features: "", disposition: "foreground-tab" })).toEqual(
+    {
+      action: "deny",
+    },
+  )
+  expect(adopted).toEqual([])
+  expect(opener.closed).toBe(false)
 })

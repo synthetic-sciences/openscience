@@ -7,6 +7,25 @@ export const IDLE_MS = 15 * 60_000
 export const MAX_PAGES = 4
 // The code on the error a page load rejects with when it runs out its 30 s.
 export const LOAD_TIMEOUT_CODE = "VISUAL_LOAD_TIMEOUT"
+export const LOAD_TIMEOUT_MS = 30_000
+
+// Loads `url` into `contents` (a webContents), for visual pages and website
+// tabs alike. A load that runs out its time is stopped, so it does not keep
+// running behind the rejection, then rejected with LOAD_TIMEOUT_CODE.
+export async function loadWithin(contents, url, ms = LOAD_TIMEOUT_MS) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (!contents.isDestroyed()) contents.stop()
+      reject(Object.assign(new Error("The page did not finish loading within 30 seconds"), { code: LOAD_TIMEOUT_CODE }))
+    }, ms)
+  })
+  try {
+    await Promise.race([contents.loadURL(url), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 // Pages destroyed by the sweep: those idle and off screen, then the least
 // recently used off-screen pages beyond `max`. A page on screen is never chosen.

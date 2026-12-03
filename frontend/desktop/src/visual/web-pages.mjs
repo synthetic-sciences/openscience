@@ -8,10 +8,9 @@
 // visual page (parking.mjs). Electron's classes come in as `electron`, so the
 // module is tested from bun; Electron itself is proven in the smoke.
 import { createParking, visible } from "./parking.mjs"
-import { LOAD_TIMEOUT_CODE, pageOnScreen } from "./policy.mjs"
+import { LOAD_TIMEOUT_MS, loadWithin, pageOnScreen } from "./policy.mjs"
 import { refusedURL } from "./web-policy.mjs"
 
-const LOAD_TIMEOUT_MS = 30_000
 const SWEEP_MS = 60_000
 
 // Apps that already answer client-certificate requests for website tabs.
@@ -19,7 +18,11 @@ const certificateApps = new WeakSet()
 // The web sessions whose webContents never present a client certificate.
 const webSessions = new WeakSet()
 
-/** The preferences of every website tab, pop-ups included; `session` is the web session. */
+/**
+ * The preferences of every website tab; `session` is the web session. A
+ * pop-up gets them without `session` (it runs in its opener's) through the
+ * window-open handler's answer: Electron makes the pop-up's contents itself.
+ */
 export function webTabPreferences(session) {
   return {
     sandbox: true,
@@ -35,12 +38,25 @@ export function webTabPreferences(session) {
   }
 }
 
-// A navigation a website tab never makes: local schemes and names (the web
-// session's request policy also checks resolved addresses and the sidecar).
-// Frames may also be about:blank or about:srcdoc, which refusedURL refuses.
-function navigationRefused(url, isMainFrame) {
-  if (!isMainFrame && (url === "about:blank" || url === "about:srcdoc")) return false
-  return refusedURL(url) !== undefined
+// The preferences Electron gives a pop-up's contents when it makes them.
+function popupPreferences() {
+  const { session: _session, ...preferences } = webTabPreferences(undefined)
+  return preferences
+}
+
+// A navigation a website tab never makes: local schemes and names, and the
+// sidecar (the web session's request policy also checks resolved addresses).
+// A frame may also be about:srcdoc, which refusedURL refuses (it allows only
+// about:blank of the about: URLs).
+function navigationRefused(url, isMainFrame, sidecar) {
+  if (!isMainFrame && url === "about:srcdoc") return false
+  return refusedURL(url, sidecar) !== undefined
+}
+
+// A pop-up's first address: window.open() with no URL asks for "" or about:blank.
+function popupRefused(url, sidecar) {
+  if (url === "" || url === "about:blank") return false
+  return refusedURL(url, sidecar) !== undefined
 }
 
 // Electron picks the first client certificate when nobody answers; a website
@@ -62,6 +78,9 @@ function refuseClientCertificates(app) {
  * `policy` a createTabPolicy(); `parking(sessionID)` a visible window to park a
  * driven tab in; `onAdopt(sessionID, openerContents, popupContents)` hears of
  * each pop-up; `signedIn(url)` whether the person signed in to that site;
+ * `sidecar()` the app's own server address (never reached from a tab);
+ * `onChange(sessionID)` hears that the conversation's tab list changed (a tab
+ * added, closed, unloaded or reloaded, or its address or title changed);
  * `electron` is `{ WebContentsView, View, app }`.
  *
  * @param {{
@@ -71,6 +90,8 @@ function refuseClientCertificates(app) {
  *   parking?: (sessionID: string) => any,
  *   onAdopt?: (sessionID: string, opener: any, popup: any) => void,
  *   signedIn?: (url: string) => boolean,
+ *   sidecar?: () => string | undefined,
+ *   onChange?: (sessionID: string) => void,
  *   electron: { WebContentsView: any, View: any, app: any },
  *   loadMs?: number,
  * }} options
@@ -82,6 +103,8 @@ export function createWebPages({
   parking = () => undefined,
   onAdopt = () => {},
   signedIn = () => false,
+  sidecar = () => undefined,
+  onChange = () => {},
   electron,
   loadMs = LOAD_TIMEOUT_MS,
 }) {
@@ -89,7 +112,10 @@ export function createWebPages({
   webSessions.add(web.session)
   refuseClientCertificates(app)
 
-  // sessionID -> { next (the number of the next tab id), tabs: Map<tabId, tab> }
+  // sessionID -> the number of its next tab id; kept after forget(), so an old
+  // id never names a new tab.
+  const counters = new Map()
+  // sessionID -> { tabs: Map<tabId, tab> }
   // tab: { id, sessionID, view (undefined while unloaded), url, title (kept while unloaded),
   // window (where the person sees it), parent (where it is now), bounds, onClosed,
   // rendering (withRendering calls in flight), parked, reloading }
@@ -99,7 +125,7 @@ export function createWebPages({
     for (const conversation of conversations.values()) yield* conversation.tabs.values()
   }
 
-  const { place, park, unpark, dispose } = createParking({
+  const { place, park, unpark, paint, settle, dispose } = createParking({
     hostWindow,
     parking,
     View,
@@ -121,6 +147,14 @@ export function createWebPages({
     policy.touch(tab.sessionID, tab.id, { onScreen: pageOnScreen(tab) })
   }
 
+  function changed(sessionID) {
+    try {
+      onChange(sessionID)
+    } catch {
+      // A broken listener never breaks the tabs.
+    }
+  }
+
   // What every website webContents gets, pop-ups included.
   function prepare(tab, contents) {
     // WebRTC never sends UDP outside a proxy, so a page can't learn local addresses.
@@ -131,40 +165,63 @@ export function createWebPages({
       callback("")
     })
     const guard = (event) => {
-      if (navigationRefused(event.url, event.isMainFrame)) event.preventDefault()
+      if (navigationRefused(event.url, event.isMainFrame, sidecar())) event.preventDefault()
     }
     contents.on("will-navigate", guard)
     contents.on("will-frame-navigate", guard)
     contents.on("will-redirect", guard)
-    // A pop-up keeps its opener: Electron makes its contents, which become a tab here.
-    contents.setWindowOpenHandler(() => ({
-      action: "allow",
-      createWindow: (options) => {
-        const { tabId } = adopt(tab.sessionID, options.webContents, tab.id)
-        return get(tab.sessionID, tabId).view.webContents
-      },
-    }))
+    // The address and title the tab list shows, kept for when the tab unloads.
+    const committed = () => {
+      if (tab.view?.webContents !== contents || contents.isDestroyed()) return
+      tab.url = contents.getURL()
+      tab.title = contents.getTitle()
+      changed(tab.sessionID)
+    }
+    contents.on("did-navigate", committed)
+    contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
+      if (isMainFrame) committed()
+    })
+    contents.on("page-title-updated", committed)
+    // A pop-up keeps its opener: Electron makes its contents with the website
+    // tab preferences (it ignores any given to a view around existing
+    // contents), and they become a tab here. One refused, or with no room
+    // that spares its opener, never opens.
+    contents.setWindowOpenHandler((details) => {
+      if (popupRefused(details.url, sidecar())) return { action: "deny" }
+      if (policy.admit(tab.sessionID, tab.id).refuse) return { action: "deny" }
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: { webPreferences: popupPreferences() },
+        createWindow: (options) => {
+          const { tabId } = adopt(tab.sessionID, options.webContents, tab.id)
+          return get(tab.sessionID, tabId).view.webContents
+        },
+      }
+    })
     // Closed by its page (a sign-in pop-up closing itself) or by Chromium: the tab goes.
     contents.once("destroyed", () => {
       if (tab.view?.webContents === contents && find(tab.sessionID, tab.id) === tab) close(tab.sessionID, tab.id)
     })
   }
 
+  // A pop-up's contents come made (with popupPreferences); a new tab's are made here.
   function host(tab, webContents) {
-    const options = { webPreferences: webTabPreferences(web.session) }
-    if (webContents) options.webContents = webContents
-    tab.view = new WebContentsView(options)
+    tab.view = new WebContentsView(webContents ? { webContents } : { webPreferences: webTabPreferences(web.session) })
     prepare(tab, tab.view.webContents)
   }
 
-  // A new tab in the conversation, after closing the one the policy names.
-  function add(sessionID, webContents) {
-    const evicted = policy.admit(sessionID).evict
-    if (evicted !== undefined) close(sessionID, evicted)
+  // A new tab in the conversation, after closing the one the policy names
+  // (never `keep`, the opener of a pop-up).
+  function add(sessionID, webContents, keep) {
+    const room = policy.admit(sessionID, keep)
+    if (room.refuse) throw new Error(`No room for another website tab in session ${sessionID}`)
+    if (room.evict !== undefined) close(sessionID, room.evict)
     let conversation = conversations.get(sessionID)
-    if (!conversation) conversations.set(sessionID, (conversation = { next: 1, tabs: new Map() }))
+    if (!conversation) conversations.set(sessionID, (conversation = { tabs: new Map() }))
+    const number = counters.get(sessionID) ?? 1
+    counters.set(sessionID, number + 1)
     const tab = {
-      id: `w${conversation.next++}`,
+      id: `w${number}`,
       sessionID,
       view: undefined,
       url: "",
@@ -180,19 +237,20 @@ export function createWebPages({
     conversation.tabs.set(tab.id, tab)
     host(tab, webContents)
     touch(tab)
-    return evicted === undefined ? { tabId: tab.id } : { tabId: tab.id, closed: evicted }
+    changed(sessionID)
+    return room.evict === undefined ? { tabId: tab.id } : { tabId: tab.id, closed: room.evict }
   }
 
   function open(sessionID) {
     return add(sessionID, undefined)
   }
 
-  // A pop-up of `openerTabId`: its use of the opener counts, so the opener is
-  // not the tab that makes room for it.
+  // A pop-up of `openerTabId`: its use of the opener counts, and the opener is
+  // never the tab that makes room for it.
   function adopt(sessionID, webContents, openerTabId) {
     const opener = find(sessionID, openerTabId)
+    const result = add(sessionID, webContents, opener ? openerTabId : undefined)
     if (opener) touch(opener)
-    const result = add(sessionID, webContents)
     onAdopt(sessionID, opener?.view?.webContents, webContents)
     return result
   }
@@ -202,7 +260,8 @@ export function createWebPages({
     if (!conversation) return []
     return [...conversation.tabs.values()].map((tab) => {
       const contents = tab.view?.webContents
-      const live = Boolean(contents) && !contents.isDestroyed()
+      // A tab reloading shows its last address until the new view commits one.
+      const live = Boolean(contents) && !contents.isDestroyed() && !(contents.getURL() === "" && tab.url !== "")
       const url = live ? contents.getURL() : tab.url
       return { id: tab.id, url, title: live ? contents.getTitle() : tab.title, loaded: live, signedIn: signedIn(url) }
     })
@@ -223,20 +282,9 @@ export function createWebPages({
       status = code
     }
     contents.on("did-navigate", committed)
-    let timer
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        // Stop the load so it does not keep running behind the rejection.
-        if (!contents.isDestroyed()) contents.stop()
-        reject(
-          Object.assign(new Error("The page did not finish loading within 30 seconds"), { code: LOAD_TIMEOUT_CODE }),
-        )
-      }, loadMs)
-    })
     try {
-      await Promise.race([contents.loadURL(url), timeout])
+      await loadWithin(contents, url, loadMs)
     } finally {
-      clearTimeout(timer)
       contents.removeListener("did-navigate", committed)
     }
     return { url: contents.getURL(), title: contents.getTitle(), status }
@@ -247,6 +295,7 @@ export function createWebPages({
   function reload(tab) {
     if (tab.view) return tab.reloading ?? Promise.resolve()
     host(tab, undefined)
+    changed(tab.sessionID)
     const url = tab.url
     if (!url) return Promise.resolve()
     tab.reloading = navigate(tab, url)
@@ -259,7 +308,10 @@ export function createWebPages({
 
   async function load(sessionID, tabId, url) {
     const tab = get(sessionID, tabId)
-    if (!tab.view) host(tab, undefined)
+    if (!tab.view) {
+      host(tab, undefined)
+      changed(sessionID)
+    }
     touch(tab)
     return navigate(tab, url)
   }
@@ -321,15 +373,12 @@ export function createWebPages({
     try {
       await reload(tab)
       if (find(sessionID, tabId) !== tab) throw new Error(`Website tab ${tabId} was closed`)
-      if (!visible(tab.window) && !tab.parked && tab.parent !== hostWindow) park(sessionID, tab)
+      paint(sessionID, tab)
       return await fn(tab.view)
     } finally {
       tab.rendering--
       if (find(sessionID, tabId) === tab && tab.rendering === 0) {
-        if (tab.parent !== tab.window || tab.parked) {
-          unpark(tab)
-          place(tab, tab.window)
-        }
+        settle(tab)
         touch(tab)
       }
     }
@@ -359,21 +408,22 @@ export function createWebPages({
       tab.title = contents.getTitle()
     }
     discard(tab)
+    changed(sessionID)
   }
 
   function close(sessionID, tabId) {
     const conversation = conversations.get(sessionID)
     const tab = conversation?.tabs.get(tabId)
     if (!tab) return
-    // The conversation stays (with no tabs) so its tab ids are not reused.
     conversation.tabs.delete(tabId)
     policy.remove(sessionID, tabId)
     unwatch(tab)
     tab.window = undefined
     discard(tab)
+    changed(sessionID)
   }
 
-  // The conversation is gone: its tabs close and its tab numbering starts again.
+  // The conversation is gone: its tabs close (its tab numbering goes on).
   function forget(sessionID) {
     const conversation = conversations.get(sessionID)
     if (!conversation) return

@@ -7,12 +7,11 @@ import path from "node:path"
 import { View, WebContentsView } from "electron"
 import { assertVisualRoot, visualURL } from "./files.mjs"
 import { createParking, visible } from "./parking.mjs"
-import { LOAD_TIMEOUT_CODE, allowedNavigation, createRootLedger, pageOnScreen } from "./policy.mjs"
+import { allowedNavigation, createRootLedger, loadWithin, pageOnScreen } from "./policy.mjs"
 import { visualSession, visualSessionReady } from "./session.mjs"
 
 export { createPagePolicy } from "./policy.mjs"
 
-const LOAD_TIMEOUT_MS = 30_000
 const SWEEP_MS = 60_000
 
 /**
@@ -35,7 +34,7 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
     policy.touch(sessionID, { onScreen: pageOnScreen(page) })
   }
 
-  const { place, park, unpark, syncHost, dispose } = createParking({
+  const { place, park, unpark, paint, settle, syncHost, dispose } = createParking({
     hostWindow,
     parking,
     View,
@@ -114,21 +113,7 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
     touch(sessionID, page)
     await visualSessionReady(page.projectDir)
     const contents = page.view.webContents
-    let timer
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => {
-        // Stop the load so it does not keep running behind the rejection.
-        if (!contents.isDestroyed()) contents.stop()
-        reject(
-          Object.assign(new Error("The page did not finish loading within 30 seconds"), { code: LOAD_TIMEOUT_CODE }),
-        )
-      }, LOAD_TIMEOUT_MS)
-    })
-    try {
-      await Promise.race([contents.loadURL(visualURL(id, path.basename(fileAbs))), timeout])
-    } finally {
-      clearTimeout(timer)
-    }
+    await loadWithin(contents, visualURL(id, path.basename(fileAbs)))
     return { title: contents.getTitle() }
   }
 
@@ -170,16 +155,13 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
     const page = get(sessionID)
     page.rendering++
     touch(sessionID, page)
-    if (!visible(page.window) && !page.parked && page.parent !== hostWindow) park(sessionID, page)
+    paint(sessionID, page)
     try {
       return await fn(page.view)
     } finally {
       page.rendering--
       if (pages.get(sessionID) === page && page.rendering === 0) {
-        if (page.parent !== page.window || page.parked) {
-          unpark(page)
-          place(page, page.window)
-        }
+        settle(page)
         touch(sessionID, page)
       }
     }

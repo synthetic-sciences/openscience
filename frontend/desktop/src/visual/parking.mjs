@@ -94,11 +94,24 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
     for (const event of MOVED) window.once(event, lost)
   }
 
+  // While the agent renders a page: one not in a visible window is parked.
+  function paint(sessionID, page) {
+    if (!visible(page.window) && !page.parked && page.parent !== hostWindow) park(sessionID, page)
+  }
+
+  // After the last render: the page goes back where it belongs (its window, or out of every window).
+  function settle(page) {
+    if (page.parent !== page.window || page.parked) {
+      unpark(page)
+      place(page, page.window)
+    }
+  }
+
   // This host's pages no longer count toward the host window.
   function dispose() {
     sources.delete(pages)
     syncHost()
   }
 
-  return { place, park, unpark, syncHost, dispose }
+  return { place, park, unpark, paint, settle, syncHost, dispose }
 }

@@ -6,11 +6,13 @@ import { createRoots } from "../../../../frontend/desktop/src/visual/files.mjs"
 import {
   IDLE_MS,
   LOAD_TIMEOUT_CODE,
+  LOAD_TIMEOUT_MS,
   MAX_PAGES,
   allowedNavigation,
   allowedVisualURL,
   createPagePolicy,
   createRootLedger,
+  loadWithin,
   pageOnScreen,
 } from "../../../../frontend/desktop/src/visual/policy.mjs"
 
@@ -286,25 +288,37 @@ test("visual pages get no preload and keep the renderer sandbox", async () => {
   expect(src).toContain('export { createPagePolicy } from "./policy.mjs"')
 })
 
-test("pages load only after the root check and time out after 30 seconds", async () => {
+test("pages load only after the root check, through the shared 30-second load", async () => {
   const src = await source("pages.mjs")
   const load = src.slice(src.indexOf("async function load("), src.indexOf("function attach("))
   expect(load).toContain("assertVisualRoot(dir, os.homedir())")
   expect(load.indexOf("assertVisualRoot(")).toBeLessThan(load.indexOf("roots.register(dir)"))
-  expect(load.indexOf("roots.register(dir)")).toBeLessThan(load.indexOf("loadURL("))
-  expect(load).toContain("visualURL(id, path.basename(fileAbs))")
-  expect(src).toContain("LOAD_TIMEOUT_MS = 30_000")
-  expect(src).toContain('"The page did not finish loading within 30 seconds"')
+  expect(load.indexOf("roots.register(dir)")).toBeLessThan(load.indexOf("loadWithin("))
+  expect(load).toContain("loadWithin(contents, visualURL(id, path.basename(fileAbs)))")
+  expect(LOAD_TIMEOUT_MS).toBe(30_000)
 })
+
+/** A webContents whose load never ends. */
+function stuckContents() {
+  return {
+    stopped: false,
+    destroyed: false,
+    loadURL: () => new Promise(() => {}),
+    stop() {
+      this.stopped = true
+    },
+    isDestroyed() {
+      return this.destroyed
+    },
+  }
+}
 
 test("a load timeout carries a code the executor recognises", async () => {
   expect(LOAD_TIMEOUT_CODE).toBe("VISUAL_LOAD_TIMEOUT")
-  const src = await source("pages.mjs")
-  const load = src.slice(src.indexOf("async function load("), src.indexOf("function attach("))
-  expect(load).toContain(
-    'Object.assign(new Error("The page did not finish loading within 30 seconds"), { code: LOAD_TIMEOUT_CODE })',
-  )
-  expect(src).toMatch(/import \{ LOAD_TIMEOUT_CODE,[^}]*\} from "\.\/policy\.mjs"/)
+  await expect(loadWithin(stuckContents(), "openscience-visual://x/index.html", 5)).rejects.toMatchObject({
+    code: LOAD_TIMEOUT_CODE,
+    message: "The page did not finish loading within 30 seconds",
+  })
   expect(await source("cdp.mjs")).toContain('import { LOAD_TIMEOUT_CODE } from "./policy.mjs"')
 })
 
@@ -316,22 +330,31 @@ test("a page being rendered stays painting until the last capture ends", async (
   const render = src.slice(src.indexOf("async function withRendering("), src.indexOf("function destroy("))
   expect(render.indexOf("page.rendering++")).toBeGreaterThan(-1)
   expect(render.indexOf("page.rendering++")).toBeLessThan(render.indexOf("touch(sessionID, page)"))
-  expect(render.indexOf("park(sessionID, page)")).toBeLessThan(render.indexOf("await fn(page.view)"))
+  expect(render.indexOf("paint(sessionID, page)")).toBeLessThan(render.indexOf("await fn(page.view)"))
   const after = render.slice(render.indexOf("finally"))
   expect(after).toContain("page.rendering--")
   expect(after).toContain("page.rendering === 0")
-  expect(after).toContain("place(page, page.window)")
+  expect(after).toContain("settle(page)")
   expect(after).toContain("touch(sessionID, page)")
+  // paint() and settle() are shared with website tabs (parking.mjs).
+  const parking = await source("parking.mjs")
+  expect(parking).toContain(
+    "if (!visible(page.window) && !page.parked && page.parent !== hostWindow) park(sessionID, page)",
+  )
+  expect(parking).toContain("place(page, page.window)")
 })
 
 test("a load that times out is stopped before it is rejected", async () => {
-  const src = await source("pages.mjs")
-  const load = src.slice(src.indexOf("async function load("), src.indexOf("function attach("))
-  const stop = load.indexOf("contents.stop()")
-  expect(stop).toBeGreaterThan(-1)
-  const reject = load.indexOf('Object.assign(new Error("The page did not finish loading within 30 seconds")')
-  expect(reject).toBeGreaterThan(-1)
-  expect(stop).toBeLessThan(reject)
+  const contents = stuckContents()
+  let stoppedFirst: boolean | undefined
+  await loadWithin(contents, "openscience-visual://x/index.html", 5).catch(() => (stoppedFirst = contents.stopped))
+  expect(stoppedFirst).toBe(true)
+  // A destroyed page is not stopped, but the load still times out.
+  const gone = Object.assign(stuckContents(), { destroyed: true })
+  await expect(loadWithin(gone, "openscience-visual://x/index.html", 5)).rejects.toMatchObject({
+    code: LOAD_TIMEOUT_CODE,
+  })
+  expect(gone.stopped).toBe(false)
 })
 
 test("destroying a page closes it, takes it out of its window and releases its roots", async () => {
