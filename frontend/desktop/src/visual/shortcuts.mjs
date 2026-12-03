@@ -2,9 +2,12 @@
 // keep working while the page has focus. Pure module: no Electron import, so it
 // is tested from bun.
 
-// Copy, paste, cut, select all, undo and redo belong to whatever has focus in the page.
+// Copy, paste, cut, select all, undo and redo belong to whatever has focus in the
+// page, and so do moving and deleting by word or line (Ctrl or Cmd with an arrow,
+// Backspace, Delete, Home or End).
 const EDITING_KEYS = new Set(["a", "c", "v", "x", "y", "z"])
 const EDITING_CODES = new Set(["KeyA", "KeyC", "KeyV", "KeyX", "KeyY", "KeyZ"])
+const EDITING_NAMED = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "Delete", "Home", "End"])
 const MODIFIER_KEYS = new Set(["Control", "Meta", "Alt", "AltGraph", "Shift", "OS", "Super", "Hyper"])
 // KeyboardEvent.key names that differ from Electron's accelerator key codes.
 const KEY_CODES = {
@@ -30,7 +33,12 @@ export function shouldForward(input, { control, busy, platform = process.platfor
   if (MODIFIER_KEYS.has(input.key)) return false
   const command = Boolean(input.control || input.meta)
   if (!command && !(platform === "linux" && input.alt)) return false
-  if (command && (EDITING_KEYS.has(String(input.key).toLowerCase()) || EDITING_CODES.has(input.code ?? "")))
+  if (
+    command &&
+    (EDITING_KEYS.has(String(input.key).toLowerCase()) ||
+      EDITING_CODES.has(input.code ?? "") ||
+      EDITING_NAMED.has(input.key))
+  )
     return false
   return true
 }

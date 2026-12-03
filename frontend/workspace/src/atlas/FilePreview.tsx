@@ -3,6 +3,7 @@ import {
   createSignal,
   createEffect,
   createMemo,
+  on,
   onMount,
   onCleanup,
   untrack,
@@ -863,6 +864,8 @@ export function FileView(props: {
     return { visual, session }
   }
   const webVisual = () => platform?.platform === "web" && isVisualFile(directory(), requestPath())
+  const [visualError, setVisualError] = createSignal("")
+  createEffect(on(requestPath, () => setVisualError(""), { defer: true }))
 
   const location = () => {
     if (props.subtitle) return props.subtitle
@@ -1124,12 +1127,22 @@ export function FileView(props: {
                     <Show when={visualTarget()}>
                       {(target) => (
                         <div class="atlas-file-visual-action">
+                          <Show when={visualError()}>
+                            {(message) => (
+                              <span class="atlas-file-visual-error" role="alert">
+                                {message()}
+                              </span>
+                            )}
+                          </Show>
                           <button
                             type="button"
                             class="atlas-file-button"
-                            onClick={() =>
-                              void openInVisual(target().visual, target().session, directory(), requestPath())
-                            }
+                            onClick={() => {
+                              setVisualError("")
+                              void openInVisual(target().visual, target().session, directory(), requestPath()).then(
+                                (failed) => setVisualError(failed ? `Couldn’t open in Visual: ${failed}` : ""),
+                              )
+                            }}
                           >
                             Open in Visual
                           </button>

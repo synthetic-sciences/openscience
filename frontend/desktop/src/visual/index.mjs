@@ -3,12 +3,14 @@
 // window showing a page, the loopback channel the sidecar calls and the note
 // pusher that tells the sidecar about take-overs.
 import { realpathSync } from "node:fs"
+import fs from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 import { app, BrowserWindow, ipcMain } from "electron"
 import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
 import { createControl } from "./control.mjs"
-import { createRoots } from "./files.mjs"
+import { assertVisualRoot, createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode } from "./overlay.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
@@ -105,15 +107,23 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     const view = createOverlayView()
     entry = { view, cursor: createCursor(view), sessionID: undefined, rect: undefined, on: false }
     overlays.set(window, entry)
-    // The window's page goes with it, and so does its conversation's control state.
+    // The window's page goes to another window that shows its conversation; when
+    // none does, the page goes with the window, and so does the conversation's state.
     window.once("closed", () => {
       for (const [sessionID, shown] of lastShown) if (shown === window) lastShown.delete(sessionID)
       const closing = overlays.get(window)
       overlays.delete(window)
       if (!closing) return
-      if (closing.sessionID !== undefined) {
-        host.destroy(closing.sessionID)
-        control.forget(closing.sessionID)
+      const sessionID = closing.sessionID
+      if (sessionID !== undefined) {
+        const others = [...reports].filter(
+          ([other, report]) => other !== window && !other.isDestroyed() && report.sessionID === sessionID,
+        )
+        if (others.length === 0) forget(sessionID)
+        else {
+          host.detach(sessionID)
+          for (const [other] of others) place(other)
+        }
       }
       if (!closing.view.webContents.isDestroyed()) closing.view.webContents.close()
     })
@@ -176,8 +186,11 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
   }
 
   const execute = createExecutor({ pages, control, cursor })
-  /** sessionID -> the project folder its visuals were last opened from. */
+  /** sessionID -> the project folder the agent's commands named: only the agent sets it. */
   const directories = new Map()
+  /** sessionID -> the folder the person opened from, checked, while the agent has named none. */
+  const personDirectories = new Map()
+  const directoryOf = (sessionID) => directories.get(sessionID) ?? personDirectories.get(sessionID)
 
   // The agent's commands: the pane shows which one runs, and an open reveals the pane.
   async function agentExecute(command, signal) {
@@ -229,7 +242,25 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       execute({ sessionID, directory, action: "open", args: { file } }, signal),
     )
     if (outcome.status !== "ran") throw new Error("The visual could not be opened")
-    directories.set(sessionID, directory)
+  }
+
+  // The folder a person's open may name: the agent's, once it named one; before
+  // that, any folder that is not the home folder or a root (the file is then
+  // checked inside it, as the agent's are).
+  async function personDirectory(sessionID, directory) {
+    const recorded = directories.get(sessionID)
+    if (recorded !== undefined) {
+      if (path.resolve(directory) !== path.resolve(recorded))
+        throw new Error("The visual must be opened from the conversation's project folder")
+      return recorded
+    }
+    try {
+      await fs.realpath(directory)
+    } catch {
+      throw new Error("The project folder does not exist")
+    }
+    assertVisualRoot(directory, os.homedir())
+    return directory
   }
 
   /** window -> the pane its workspace last reported: { sessionID, rect, visible, occluded } */
@@ -274,14 +305,16 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     }
   }
 
-  // A page evicted while nobody looked at it comes back from its file when the pane shows again.
+  // A page evicted while nobody looked at it comes back from its file when the pane
+  // shows again: tried once while it fails, and again after any later eviction.
   function restore(sessionID) {
     const { file } = control.state(sessionID)
-    const directory = directories.get(sessionID)
+    const directory = directoryOf(sessionID)
     if (file === undefined || directory === undefined || restored.get(sessionID) === file) return
     restored.set(sessionID, file)
-    personOpen(sessionID, directory, file).catch((error) =>
-      console.warn(`The visual could not be reopened: ${error instanceof Error ? error.message : error}`),
+    personOpen(sessionID, directory, file).then(
+      () => restored.delete(sessionID),
+      (error) => console.warn(`The visual could not be reopened: ${error instanceof Error ? error.message : error}`),
     )
   }
 
@@ -297,8 +330,10 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     if (!report.visible || report.occluded || !report.rect) {
       if (shownIn(sessionID) === window) letGo(sessionID)
     } else if (!shownIn(sessionID) || shownIn(sessionID) === window) {
-      if (pages.contents(sessionID)) engine.attach(sessionID, window, report.rect)
-      else restore(sessionID)
+      if (pages.contents(sessionID)) {
+        engine.attach(sessionID, window, report.rect)
+        restored.delete(sessionID)
+      } else restore(sessionID)
     }
     push(sessionID)
   }
@@ -330,7 +365,9 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
   function forget(sessionID) {
     lastShown.delete(sessionID)
     directories.delete(sessionID)
+    personDirectories.delete(sessionID)
     restored.delete(sessionID)
+    busy.delete(sessionID)
     release(sessionID)
     host.forget(sessionID)
     control.forget(sessionID)
@@ -347,7 +384,7 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       push(sessionID)
       return
     }
-    const directory = directories.get(sessionID)
+    const directory = directoryOf(sessionID)
     if (next !== before && next !== undefined && directory !== undefined) await personOpen(sessionID, directory, next)
   }
 
@@ -403,11 +440,14 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       if (action === "hand_back") return handBack(sessionID)
       if (action === "forget") return forget(sessionID)
       if (action !== "switch_tab" && action !== "close_tab") throw new Error(`Unknown visual control action: ${action}`)
+      if (control.state(sessionID).control === "agent" && busy.has(sessionID)) {
+        throw new Error("The agent is using the visual: wait until it is done, or take over")
+      }
       if (typeof file !== "string" || !control.state(sessionID).tabs.includes(file)) {
         throw new Error(`${file} is not open in this conversation`)
       }
       if (action === "close_tab") return closeTab(sessionID, file)
-      const directory = directories.get(sessionID)
+      const directory = directoryOf(sessionID)
       if (directory === undefined) throw new Error("The visual's project folder is not known")
       await personOpen(sessionID, directory, file)
     },
@@ -417,7 +457,9 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       if (typeof directory !== "string" || !path.isAbsolute(directory))
         throw new Error("directory must be an absolute path")
       if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("file must be an absolute path")
-      await personOpen(sessionID, directory, file)
+      const folder = await personDirectory(sessionID, directory)
+      await personOpen(sessionID, folder, file)
+      if (!directories.has(sessionID)) personDirectories.set(sessionID, folder)
     },
   }
 

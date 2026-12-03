@@ -885,3 +885,212 @@ test("the person's shortcuts reach the workspace only while they have control", 
   expect(press("c", { control: true })).toBe(false)
   expect(window.webContents.inputs).toHaveLength(1)
 })
+
+test("window one closes, window two gets the page", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const one = workspaceWindow()
+  const two = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  const file = path.join(os.tmpdir(), "a.html")
+  engine.control.setFile("ses_a", file)
+  const shown = { sessionID: "ses_a", rect: RECT, visible: true, occluded: false }
+  engine.report(one, shown)
+  engine.report(two, shown)
+  expect(one.children).toContain(page)
+
+  one.destroy()
+  expect(page.webContents.closed).toBe(false)
+  expect(engine.pages.contents("ses_a")).toBe(page.webContents)
+  expect(two.children[0]).toBe(page)
+  expect(engine.pages.isAttached("ses_a")).toBe(true)
+  expect(engine.control.state("ses_a").file).toBe(file)
+  expect(pushed(two).at(-1)).toMatchObject({ sessionID: "ses_a", active: file, shownElsewhere: false })
+  // Its overlay is in the new window, above the page.
+  expect((two.children[1] as FakeView).options.webPreferences.sandbox).toBe(true)
+
+  // The last window that shows the conversation closes: the page and its state go.
+  two.destroy()
+  expect(page.webContents.closed).toBe(true)
+  expect(engine.pages.contents("ses_a")).toBeUndefined()
+  expect(engine.control.state("ses_a")).toEqual({ control: "agent", tabs: [] })
+})
+
+test("a window closing keeps the page for another window that has the conversation's Visual tab hidden", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const one = workspaceWindow()
+  const two = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  const file = path.join(os.tmpdir(), "a.html")
+  engine.control.setFile("ses_a", file)
+  engine.report(one, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  engine.report(two, { sessionID: "ses_a", visible: false, occluded: false })
+
+  one.destroy()
+  expect(page.webContents.closed).toBe(false)
+  expect(two.children).not.toContain(page)
+  expect(engine.control.state("ses_a").file).toBe(file)
+  engine.report(two, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  expect(two.children[0]).toBe(page)
+})
+
+test("a person's open names the agent's project folder and nothing hidden; it never changes the agent's folder", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const files = await project()
+  const other = await project()
+  try {
+    const write = async (relative: string) => {
+      const target = path.join(files.dir, relative)
+      await fs.mkdir(path.dirname(target), { recursive: true })
+      await fs.writeFile(target, "<!doctype html><title>hidden</title>")
+      return target
+    }
+    const dotFolder = await write(".private/page.html")
+    const dotInVisuals = await write("visuals/.cache/index.html")
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+
+    // Before the agent named a folder: not a filesystem root, and nothing hidden.
+    await expect(engine.open("ses_a", "/", files.a)).rejects.toThrow("filesystem root")
+    await expect(engine.open("ses_a", files.dir, dotFolder)).rejects.toThrow("hidden (dot) folder")
+    await expect(engine.open("ses_a", files.dir, dotInVisuals)).rejects.toThrow("hidden (dot) folder")
+    // The agent's opens are held to the same rule.
+    for (const file of [dotFolder, dotInVisuals]) {
+      const refused = await command(started, {
+        sessionID: "ses_a",
+        directory: files.dir,
+        action: "open",
+        args: { file },
+      })
+      expect(refused.status).not.toBe(200)
+      expect(JSON.stringify(refused.body)).toContain("hidden (dot) folder")
+    }
+    expect(engine.pages.contents("ses_a")).toBeUndefined()
+
+    const opened = await command(started, {
+      sessionID: "ses_a",
+      directory: files.dir,
+      action: "open",
+      args: { file: files.a },
+    })
+    expect(opened.status).toBe(200)
+    // Another folder than the agent's is refused, even for a file inside it.
+    await expect(engine.open("ses_a", other.dir, other.a)).rejects.toThrow("the conversation's project folder")
+    expect(engine.control.state("ses_a").file).toBe(files.a)
+    await engine.open("ses_a", files.dir, files.b)
+    expect(engine.control.state("ses_a").file).toBe(files.b)
+
+    // The agent's folder is still its own: an open it queued runs from there at hand-back.
+    await engine.act("ses_a", "take_over")
+    const queued = await command(started, {
+      sessionID: "ses_a",
+      directory: files.dir,
+      action: "open",
+      args: { file: files.a },
+    })
+    expect(queued.status).toBe(202)
+    await engine.act("ses_a", "hand_back")
+    await settle(() => engine.control.state("ses_a").file === files.a)
+    expect(engine.control.state("ses_a").file).toBe(files.a)
+
+    // Its window closing forgets the conversation, folder included: a new start may name another.
+    window.destroy()
+    await engine.open("ses_a", other.dir, other.a)
+    expect(engine.control.state("ses_a").file).toBe(other.a)
+  } finally {
+    await files.cleanup()
+    await other.cleanup()
+  }
+})
+
+test("an evicted page comes back each time the pane shows its conversation again", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const files = await project()
+  try {
+    const shown = { sessionID: "ses_a", rect: RECT, visible: true, occluded: false }
+    engine.report(window, shown)
+    const opened = await command(started, {
+      sessionID: "ses_a",
+      directory: files.dir,
+      action: "open",
+      args: { file: files.a },
+    })
+    expect(opened.status).toBe(200)
+    expect(engine.pages.isAttached("ses_a")).toBe(true)
+
+    for (const round of [1, 2, 3]) {
+      engine.pages.destroy("ses_a")
+      expect(engine.pages.contents("ses_a")).toBeUndefined()
+      engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+      engine.report(window, shown)
+      await settle(() => engine.pages.isAttached("ses_a"))
+      expect({ round, attached: engine.pages.isAttached("ses_a") }).toEqual({ round, attached: true })
+      expect(engine.control.state("ses_a").file).toBe(files.a)
+    }
+  } finally {
+    await files.cleanup()
+  }
+})
+
+test("the pane's tab switch and close wait while the agent's command runs", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const files = await project()
+  try {
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+    for (const file of [files.a, files.b]) {
+      const opened = await command(started, {
+        sessionID: "ses_a",
+        directory: files.dir,
+        action: "open",
+        args: { file },
+      })
+      expect(opened.status).toBe(200)
+    }
+    const contents = engine.pages.contents("ses_a")
+    let finish: (() => void) | undefined
+    contents.loadURL = () => new Promise<void>((resolve) => (finish = resolve))
+    const running = command(started, {
+      sessionID: "ses_a",
+      directory: files.dir,
+      action: "open",
+      args: { file: files.a },
+    })
+    await settle(() => pushed(window).at(-1)?.busy === "open")
+    expect(pushed(window).at(-1).busy).toBe("open")
+
+    await expect(engine.act("ses_a", "switch_tab", files.a)).rejects.toThrow("The agent is using the visual")
+    await expect(engine.act("ses_a", "close_tab", files.b)).rejects.toThrow("The agent is using the visual")
+    expect(engine.control.state("ses_a").tabs).toEqual([files.a, files.b])
+
+    await settle(() => finish !== undefined)
+    finish!()
+    delete contents.loadURL
+    expect((await running).status).toBe(200)
+    await engine.act("ses_a", "switch_tab", files.b)
+    expect(engine.control.state("ses_a").file).toBe(files.b)
+  } finally {
+    await files.cleanup()
+  }
+})
+
+test("forget is harmless when repeated or for a conversation the engine never saw", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  await engine.act("ses_a", "forget")
+  await engine.act("ses_a", "forget")
+  await engine.act("ses_never", "forget")
+  expect(page.webContents.closed).toBe(true)
+  expect(engine.control.state("ses_a")).toEqual({ control: "agent", tabs: [] })
+})

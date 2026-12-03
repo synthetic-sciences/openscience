@@ -99,6 +99,16 @@ async function checkFile(file, directory) {
     throw new Error("The visual file must be inside the project folder")
   }
   if (!html.test(realFile)) throw new Error("The visual file must be an .html or .htm file")
+  // As the backend's visual tool: nothing in or under a dot folder, as named or
+  // as resolved ("..", from a file named outside the folder that resolves inside, is not one).
+  const hidden = (from, to) =>
+    path
+      .relative(from, to)
+      .split(path.sep)
+      .some((segment) => segment.startsWith(".") && segment !== "..")
+  if (hidden(path.resolve(directory), path.resolve(file)) || hidden(realDir, realFile)) {
+    throw new Error("The visual file cannot be in or under a hidden (dot) folder or have a dot-prefixed name")
+  }
   if (!(await fs.stat(realFile)).isFile()) throw new Error("The visual file is not a file")
   return realFile
 }

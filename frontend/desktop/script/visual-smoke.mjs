@@ -416,6 +416,90 @@ draw()
     assert.equal(body.result.title, "Visual smoke")
   })
 
+  await check(
+    "the agent's zoom, close and new-window keys change nothing; the person's Ctrl+Plus zooms the workspace once",
+    async () => {
+      const workspace = () =>
+        engine(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows().find((w) =>
+            w.webContents.getURL().startsWith("http://127.0.0.1:"),
+          )
+          return { zoom: window.webContents.getZoomLevel(), windows: BrowserWindow.getAllWindows().length }
+        })
+      // Menu shortcuts fire only in the focused window: the smoke's own window takes focus.
+      const focused = await engine(async ({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        window.focus()
+        window.webContents.focus()
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        return window.isFocused()
+      })
+      if (!focused)
+        return "SKIP: the workspace window does not have the compositor's focus, so menu shortcuts cannot fire"
+      const setZoom = (level) =>
+        engine(
+          ({ BrowserWindow }, input) =>
+            BrowserWindow.getAllWindows()
+              .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+              .webContents.setZoomLevel(input),
+          level,
+        )
+      const clearInput = () =>
+        engine(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+            .webContents.executeJavaScript("window.__smokeInput.splice(0)"),
+        )
+      // Off the default, so that Actual Size would show.
+      await setZoom(1)
+      try {
+        await ok("ses_zoom", projectA, "open", { file: smoke })
+        await attach("ses_zoom")
+        const before = await workspace()
+        const keys = ["Control+=", "Control++", "Control+Shift+=", "Control+0", "Control+-", "Control+w", "Control+n"]
+        for (const key of keys)
+          await ok("ses_zoom", projectA, "act", { selector: "#slider", act: { kind: "key", label: "Key", key } })
+        await pause(500)
+        const after = await workspace()
+        assert.deepEqual(after, before, `the agent's ${keys.join(", ")} changed the workspace`)
+        const agentInput = await clearInput()
+        assert.deepEqual(agentInput, [], `the agent's keys reached the workspace: ${JSON.stringify(agentInput)}`)
+
+        await engine(() => globalThis.__visualSmoke.engine().takeOver("ses_zoom"))
+        await engine(() => {
+          const contents = globalThis.__visualSmoke.engine().pages.contents("ses_zoom")
+          contents.sendInputEvent({ type: "keyDown", keyCode: "Plus", modifiers: ["control"] })
+          contents.sendInputEvent({ type: "keyUp", keyCode: "Plus", modifiers: ["control"] })
+        })
+        await pause(500)
+        const zoomed = await workspace()
+        const personInput = await clearInput()
+        await engine(() => globalThis.__visualSmoke.engine().handBack("ses_zoom"))
+        assert.equal(zoomed.windows, before.windows, "the person's Ctrl+Plus changed the window count")
+        assert.equal(
+          zoomed.zoom,
+          before.zoom + 0.5,
+          `the person's Ctrl+Plus took the zoom level from ${before.zoom} to ${zoomed.zoom} (input ${JSON.stringify(personInput)})`,
+        )
+        return `the agent's ${keys.join(", ")} left zoom level ${before.zoom} and ${before.windows} windows; the person's Ctrl+Plus zoomed the workspace once, to ${zoomed.zoom}`
+      } finally {
+        await setZoom(0)
+        // This check's take-over notes are not the overlay check's.
+        const deadline = Date.now() + 5_000
+        while (Date.now() < deadline) {
+          const notes = await engine(() => globalThis.__visualSmokeNotes)
+          if (notes.some((note) => note.body.sessionID === "ses_zoom" && note.body.note === "handed_back")) break
+          await pause(50)
+        }
+        await engine(() => {
+          const notes = globalThis.__visualSmokeNotes
+          notes.splice(0, notes.length, ...notes.filter((note) => note.body.sessionID !== "ses_zoom"))
+        })
+        await engine(() => globalThis.__visualSmoke.engine().forget("ses_zoom"))
+      }
+    },
+  )
+
   await check("act drag on the slider, with the agent cursor visible in the overlay", async () => {
     await attach("ses_smoke")
     const [slider] = (await ok("ses_smoke", projectA, "inspect", { selector: "#slider" })).result.elements

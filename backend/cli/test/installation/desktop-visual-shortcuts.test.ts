@@ -64,3 +64,14 @@ test("a forwarded key keeps its type and modifiers in sendInputEvent's terms", (
   expect(forwardedKey(key(" ", { control: true })).keyCode).toBe("Space")
   expect(forwardedKey(key("F", { control: true, shift: true })).keyCode).toBe("f")
 })
+
+test("moving and deleting by word or line with Ctrl or Cmd stays in the page", () => {
+  for (const name of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Backspace", "Delete", "Home", "End"]) {
+    expect(shouldForward(key(name, { control: true }), person)).toBe(false)
+    expect(shouldForward(key(name, { control: true, shift: true }), person)).toBe(false)
+    expect(shouldForward(key(name, { meta: true }), { ...person, platform: "darwin" })).toBe(false)
+  }
+  // Without Ctrl or Cmd they were never the workspace's; other named keys still go.
+  expect(shouldForward(key("ArrowLeft", { alt: true }), person)).toBe(true)
+  expect(shouldForward(key("PageDown", { control: true }), person)).toBe(true)
+})

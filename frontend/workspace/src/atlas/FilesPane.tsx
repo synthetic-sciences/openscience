@@ -1044,7 +1044,10 @@ export function FilesPane(
     const session = routeSessionID()
     if (visual && session && from.kind === "project" && isVisualFile(projectRoot(), file.path)) {
       const root = projectRoot()
-      void openInVisual(visual, session, root, file.path).then((opened) => opened || uiStore.openFile(root, file.path))
+      setError("")
+      void openInVisual(visual, session, root, file.path).then(
+        (failed) => failed && setError(`${file.name} could not open in Visual. ${failed}`),
+      )
       return
     }
     uiStore.openFile(projectRoot(), file.path)

@@ -115,6 +115,8 @@ export function VisualPane(props: {
   const tabs = () => pane.state?.tabs ?? []
   const active = () => pane.state?.active
   const control = () => pane.state?.control ?? "agent"
+  // While the agent's command runs, the page is its: tabs wait (the person can still take over).
+  const locked = () => control() === "agent" && Boolean(pane.state?.busy)
   const act = (action: VisualAction, file?: string) => {
     setPane("message", undefined)
     const request =
@@ -136,6 +138,7 @@ export function VisualPane(props: {
                   role="tab"
                   class="visual-pane__tab-name"
                   aria-selected={file === active()}
+                  disabled={locked()}
                   title={relativeToProject(props.directory, file)}
                   onClick={() => file !== active() && act("switch_tab", file)}
                 >
@@ -145,6 +148,7 @@ export function VisualPane(props: {
                   type="button"
                   class="visual-pane__tab-close"
                   aria-label={`Close ${visualLabel(file)}`}
+                  disabled={locked()}
                   onClick={() => act("close_tab", file)}
                 >
                   <IconX size={12} strokeWidth={1.5} />
@@ -153,11 +157,17 @@ export function VisualPane(props: {
             )}
           </For>
         </div>
+      </Show>
+      {/* Control shows while there is a page, and while the person holds it with none
+          (closing the last tab must not leave them without Hand back). */}
+      <Show when={tabs().length > 0 || control() === "person"}>
         <div class="visual-pane__bar">
           <span class="visual-pane__path" title={active()}>
             {active() ? relativeToProject(props.directory, active()!) : ""}
           </span>
-          <span class="visual-pane__label">Page written by the agent</span>
+          <Show when={tabs().length > 0}>
+            <span class="visual-pane__label">Page written by the agent</span>
+          </Show>
           <span class="visual-pane__indicator" data-control={control()}>
             {control() === "agent" ? "Agent driving" : "You're in control"}
           </span>
@@ -168,23 +178,25 @@ export function VisualPane(props: {
           >
             {control() === "agent" ? "Take over" : "Hand back"}
           </button>
-          <DropdownMenu placement="bottom-end">
-            <DropdownMenu.Trigger class="visual-pane__button">
-              <IconDownload size={16} strokeWidth={1.5} />
-              Export
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content class="visual-pane__export-menu">
-                <For each={EXPORTS}>
-                  {(item) => (
-                    <DropdownMenu.Item onSelect={() => void exportVisual(item.kind, item.label)}>
-                      <DropdownMenu.ItemLabel>{item.label}</DropdownMenu.ItemLabel>
-                    </DropdownMenu.Item>
-                  )}
-                </For>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu>
+          <Show when={tabs().length > 0}>
+            <DropdownMenu placement="bottom-end">
+              <DropdownMenu.Trigger class="visual-pane__button">
+                <IconDownload size={16} strokeWidth={1.5} />
+                Export
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content class="visual-pane__export-menu">
+                  <For each={EXPORTS}>
+                    {(item) => (
+                      <DropdownMenu.Item onSelect={() => void exportVisual(item.kind, item.label)}>
+                        <DropdownMenu.ItemLabel>{item.label}</DropdownMenu.ItemLabel>
+                      </DropdownMenu.Item>
+                    )}
+                  </For>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu>
+          </Show>
         </div>
       </Show>
       <Show when={pane.message}>

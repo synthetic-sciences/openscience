@@ -196,9 +196,11 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
     if (page.window !== window) {
       unwatch(page)
       page.window = window
-      // The window closing under its page destroys the page and its roots.
+      // The window closing under its page destroys the page and its roots, unless
+      // the page moved to another window first (a "closed" listener already
+      // being called still runs after it is removed).
       page.onClosed = () => {
-        if (pages.get(sessionID) === page) destroy(sessionID)
+        if (pages.get(sessionID) === page && page.window === window) destroy(sessionID)
       }
       window.once("closed", page.onClosed)
     }

@@ -201,6 +201,47 @@ describe("Visual pane", () => {
     expect(fake.calls.at(-1)).toEqual(["control", "ses_a", "close_tab", SIR])
   })
 
+  test("Hand back stays when the person has closed the last tab", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [], active: undefined, control: "person" }))
+    expect(host.querySelectorAll('[role="tab"]')).toHaveLength(0)
+    expect(host.textContent).toContain("You're in control")
+    buttonNamed(host, "Hand back")!.click()
+    expect(fake.calls).toEqual([["control", "ses_a", "hand_back"]])
+    // Nothing to export without a page.
+    expect(buttonNamed(host, "Export")).toBeUndefined()
+
+    // Handed back with nothing open: nothing to take over either.
+    fake.push(state({ tabs: [], active: undefined, control: "agent" }))
+    expect(buttonNamed(host, "Take over")).toBeUndefined()
+    expect(buttonNamed(host, "Hand back")).toBeUndefined()
+  })
+
+  test("tabs wait while the agent's command runs; Take over does not", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [SIR, PHASE], active: SIR, busy: "act" }))
+    const controls = () => [
+      ...host.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+      ...host.querySelectorAll<HTMLButtonElement>('[aria-label^="Close "]'),
+    ]
+    expect(controls()).toHaveLength(4)
+    expect(controls().map((button) => button.disabled)).toEqual([true, true, true, true])
+    controls()[1].click()
+    controls()[2].click()
+    expect(fake.calls).toEqual([])
+    expect(buttonNamed(host, "Take over")!.disabled).toBe(false)
+
+    // The person's own switch runs in turn with the agent's commands: not locked.
+    fake.push(state({ tabs: [SIR, PHASE], active: SIR, busy: "act", control: "person" }))
+    expect(controls().map((button) => button.disabled)).toEqual([false, false, false, false])
+    fake.push(state({ tabs: [SIR, PHASE], active: SIR }))
+    expect(controls().map((button) => button.disabled)).toEqual([false, false, false, false])
+    controls()[1].click()
+    expect(fake.calls).toEqual([["control", "ses_a", "switch_tab", PHASE]])
+  })
+
   test("shows 'Shown in another window' when the state says shownElsewhere", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
