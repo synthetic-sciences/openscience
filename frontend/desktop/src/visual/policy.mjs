@@ -1,0 +1,90 @@
+// Pure rules for the visual pages: which pages to destroy, which URLs a visual
+// session may request, where a page may navigate, and which root ids a page
+// still holds. No "electron" import: the module is tested from bun.
+import { VISUAL_SCHEME } from "./files.mjs"
+
+export const IDLE_MS = 15 * 60_000
+export const MAX_PAGES = 4
+
+// Pages destroyed by the sweep: those idle and off screen, then the least
+// recently used off-screen pages beyond `max`. A page on screen is never chosen.
+export function createPagePolicy({ now = Date.now, idleMs = IDLE_MS, max = MAX_PAGES } = {}) {
+  // Insertion order is recency: touch() moves a page to the end.
+  const pages = new Map()
+  return {
+    touch(sessionID, { onScreen }) {
+      pages.delete(sessionID)
+      pages.set(sessionID, { last: now(), onScreen })
+    },
+    forget(sessionID) {
+      pages.delete(sessionID)
+    },
+    evictions() {
+      const t = now()
+      const out = []
+      for (const [id, page] of pages) if (!page.onScreen && t - page.last >= idleMs) out.push(id)
+      let live = pages.size - out.length
+      for (const [id, page] of pages) {
+        if (live <= max) break
+        if (page.onScreen || out.includes(id)) continue
+        out.push(id)
+        live--
+      }
+      return out
+    },
+  }
+}
+
+const ALLOWED_SCHEMES = new Set([VISUAL_SCHEME + ":", "blob:", "data:"])
+
+// Every request of a visual session passes through this; anything that could
+// reach the network or the disk outside the protocol handler is cancelled.
+export function allowedVisualURL(url) {
+  if (url === "about:blank") return true
+  const colon = url.indexOf(":")
+  if (colon < 1) return false
+  return ALLOWED_SCHEMES.has(url.slice(0, colon + 1).toLowerCase())
+}
+
+// The URL parser gives a non-special scheme an opaque "null" origin, so the
+// origin of a visual URL is assembled from its scheme and root id.
+function visualOrigin(url) {
+  const inner = url.startsWith("blob:") ? url.slice("blob:".length) : url
+  let parsed
+  try {
+    parsed = new URL(inner)
+  } catch {
+    return
+  }
+  if (parsed.protocol !== VISUAL_SCHEME + ":" || !parsed.host) return
+  return `${parsed.protocol}//${parsed.host}`
+}
+
+export function allowedNavigation(target, current, isMainFrame) {
+  if (!isMainFrame && (target === "about:blank" || target === "about:srcdoc")) return true
+  const origin = visualOrigin(target)
+  return origin !== undefined && origin === visualOrigin(current)
+}
+
+// Root ids are shared: registering a folder twice returns the same id, so a
+// root is revoked only when the last page holding it goes.
+export function createRootLedger(roots) {
+  const held = new Map()
+  return {
+    hold(sessionID, id) {
+      let ids = held.get(sessionID)
+      if (!ids) held.set(sessionID, (ids = new Set()))
+      ids.add(id)
+    },
+    release(sessionID) {
+      const ids = held.get(sessionID)
+      held.delete(sessionID)
+      if (!ids) return
+      for (const id of ids) {
+        let shared = false
+        for (const other of held.values()) if (other.has(id)) shared = true
+        if (!shared) roots.revoke(id)
+      }
+    },
+  }
+}
