@@ -162,8 +162,8 @@ async function createSet(target, dir, what, stem, exts) {
   const files = []
   try {
     for (const ext of exts) {
-      const file = path.join(target, `${stem}.${ext}`)
-      files.push({ ext, path: path.join(dir, `${stem}.${ext}`), handle: await fs.open(file, CREATE, 0o644) })
+      const name = ext ? `${stem}.${ext}` : stem
+      files.push({ ext, path: path.join(dir, name), handle: await fs.open(path.join(target, name), CREATE, 0o644) })
     }
   } catch (error) {
     await discard(files)
@@ -190,7 +190,7 @@ async function createSet(target, dir, what, stem, exts) {
  * @returns {Promise<{ stem: string, files: { ext: string, path: string, handle: import("node:fs/promises").FileHandle }[] }>}
  */
 export async function newFiles(dir, base, exts, root = path.dirname(dir)) {
-  NAME_PARTS([base, ...exts])
+  NAME_PARTS([base, ...exts.filter((ext) => ext !== "")])
   const { target, what } = await outputDir(dir, root)
   for (let n = 1; n <= MAX_SUFFIX; n++) {
     const stem = n === 1 ? base : `${base}-${n}`
@@ -227,6 +227,7 @@ async function discard(files) {
 
 /**
  * Creates `<base>.<ext>` in `dir`, or `<base>-2.<ext>` … when it exists; see newFiles.
+ * An empty `ext` names the file `<base>` (`<base>-2` …).
  * @returns {Promise<import("node:fs/promises").FileHandle & { path: string }>}
  */
 export async function newFile(dir, base, ext, root = path.dirname(dir)) {

@@ -1,0 +1,795 @@
+import { afterEach, beforeEach, expect, test } from "bun:test"
+import { EventEmitter } from "node:events"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { DOWNLOAD_MAX_BYTES, createDownloadBudget } from "../../../../frontend/desktop/src/visual/downloads.mjs"
+import { createGate } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
+
+// The gate takes the clock, timers, control lock and folders as injected
+// dependencies; contents, requests and DownloadItems are fakes. Real Electron
+// behaviour (holding a request, will-download, the file chooser) is proven in
+// the smoke (Task 18).
+
+const HOLD = 6 * 60_000
+const LISTS = { origins: ["https://approved.org"], domains: [], blocked: ["blocked.com"] }
+const TYPED = [{ field: "q", value: "transformers" }]
+
+function fakeClock() {
+  let t = 1_000_000
+  let n = 0
+  const timers = new Map<number, { at: number; fn: () => void }>()
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
+  }
+  return {
+    now: () => t,
+    timers: {
+      set(fn: () => void, ms: number) {
+        n += 1
+        timers.set(n, { at: t + Math.max(0, ms), fn })
+        return n
+      },
+      clear(id: number) {
+        timers.delete(id)
+      },
+    },
+    flush,
+    async advance(ms: number) {
+      const end = t + ms
+      await flush()
+      for (;;) {
+        let next: [number, { at: number; fn: () => void }] | undefined
+        for (const entry of timers) if (entry[1].at <= end && (!next || entry[1].at < next[1].at)) next = entry
+        if (!next) break
+        timers.delete(next[0])
+        t = next[1].at
+        next[1].fn()
+        await flush()
+      }
+      t = end
+      await flush()
+    },
+  }
+}
+
+class FakeDebugger extends EventEmitter {
+  attached = true
+  sent: { method: string; params: any }[] = []
+  isAttached() {
+    return this.attached
+  }
+  async sendCommand(method: string, params?: any) {
+    this.sent.push({ method, params })
+    return {}
+  }
+}
+
+let contentsIds = 0
+class FakeContents extends EventEmitter {
+  id = ++contentsIds
+  url = "https://approved.org/start"
+  loading = false
+  debugger = new FakeDebugger()
+  getURL() {
+    return this.url
+  }
+  isLoading() {
+    return this.loading
+  }
+}
+
+let requestIds = 0
+function req(contents: FakeContents | undefined, url: string, extra: Record<string, unknown> = {}) {
+  return { id: ++requestIds, url, method: "GET", resourceType: "mainFrame", webContents: contents, ...extra }
+}
+
+class FakeItem extends EventEmitter {
+  savePath = ""
+  paused = false
+  cancelled = false
+  received = 0
+  constructor(
+    public url: string,
+    public filename: string,
+    public mime = "application/octet-stream",
+    public total = 0,
+  ) {
+    super()
+  }
+  setSavePath(p: string) {
+    this.savePath = p
+  }
+  getSavePath() {
+    return this.savePath
+  }
+  pause() {
+    this.paused = true
+  }
+  isPaused() {
+    return this.paused
+  }
+  resume() {
+    this.paused = false
+  }
+  cancel() {
+    if (this.cancelled) return
+    this.cancelled = true
+    this.emit("done", {}, "cancelled")
+  }
+  getFilename() {
+    return this.filename
+  }
+  getMimeType() {
+    return this.mime
+  }
+  getURL() {
+    return this.url
+  }
+  getURLChain() {
+    return [this.url]
+  }
+  getTotalBytes() {
+    return this.total
+  }
+  getReceivedBytes() {
+    return this.received
+  }
+  /** Chromium writing part of the file. */
+  progress(data: string, received = data.length) {
+    fs.writeFileSync(this.savePath, data)
+    this.received = received
+    this.emit("updated", {}, "progressing")
+  }
+  /** Chromium finishing the file. */
+  complete(data: string) {
+    this.progress(data)
+    this.emit("done", {}, "completed")
+  }
+}
+
+let tmp: string
+let clock: ReturnType<typeof fakeClock>
+let controlled: Set<string>
+let budget: ReturnType<typeof createDownloadBudget>
+let filesSet: { contents: unknown; selector: string; file: string }[]
+
+function make(options: Record<string, unknown> = {}) {
+  return createGate({
+    now: clock.now,
+    timers: clock.timers,
+    control: { has: (sessionID: string) => controlled.has(sessionID) },
+    downloadsDir: () => path.join(tmp, "Downloads"),
+    downloadTemp: () => path.join(tmp, "userData", "web-downloads"),
+    budget,
+    setFiles: async (contents: unknown, selector: string, file: string) => {
+      filesSet.push({ contents, selector, file })
+    },
+    ...options,
+  })
+}
+
+beforeEach(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "os-web-gate-"))
+  fs.mkdirSync(path.join(tmp, "project"))
+  fs.mkdirSync(path.join(tmp, "Downloads"))
+  clock = fakeClock()
+  controlled = new Set()
+  budget = createDownloadBudget()
+  filesSet = []
+})
+
+afterEach(() => {
+  fs.rmSync(tmp, { recursive: true, force: true })
+})
+
+/** "pending" while the promise has not settled after a flush, else its value. */
+async function peek<T>(promise: Promise<T>): Promise<T | "pending"> {
+  let out: T | "pending" = "pending"
+  promise.then((value) => (out = value))
+  await clock.flush()
+  return out
+}
+
+/** Waits (real time, for file work) until the check holds. */
+async function until(check: () => boolean, ms = 3_000) {
+  const end = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > end) throw new Error("timed out waiting")
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
+/** The next non-empty report for a conversation. */
+async function nextReport(gate: any, sessionID: string) {
+  let report: Record<string, unknown> = {}
+  await until(() => Object.keys((report = gate.report(sessionID))).length > 0)
+  return report
+}
+
+const project = () => path.join(tmp, "project")
+const CANCEL = { cancel: true }
+const PASS = { cancel: false }
+
+test("outside an agent window nothing is held, including a POST and an unknown site", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  expect(await gate.request(req(tab, "https://unknown.net/"))).toEqual(PASS)
+  expect(await gate.request(req(tab, "https://unknown.net/login", { method: "POST" }))).toEqual(PASS)
+  expect(await gate.request(req(tab, "https://unknown.net/f", { method: "POST", resourceType: "subFrame" }))).toEqual(
+    PASS,
+  )
+  expect(await gate.request(req(undefined, "https://unknown.net/"))).toEqual(PASS)
+  // A window that has closed holds nothing either.
+  const close = gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  close()
+  await clock.advance(1_000)
+  expect(await gate.request(req(tab, "https://unknown.net/"))).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("an agent click toward an unknown site holds the main-frame request and reports one site pending", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  const close = gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const held = gate.request(req(tab, "https://unknown.net/paper?id=1"))
+  await clock.advance(100) // the submit settle wait
+  expect(await peek(held)).toBe("pending")
+  const pending = gate.take("s1")
+  expect(pending).toEqual([
+    { id: expect.any(String), kind: "site", url: "https://unknown.net/paper?id=1", host: "unknown.net" },
+  ])
+  expect(gate.take("s1")).toEqual([])
+  expect(gate.take("s2")).toEqual([])
+  // Sub-resources and other frames are not gated; an approved site passes.
+  expect(await gate.request(req(tab, "https://unknown.net/x.js", { resourceType: "script" }))).toEqual(PASS)
+  expect(await gate.request(req(tab, "https://ads.example/", { resourceType: "subFrame" }))).toEqual(PASS)
+  const approved = gate.request(req(tab, "https://approved.org/next"))
+  await clock.advance(100)
+  expect(await approved).toEqual(PASS)
+  // The window stays open past its grace while the hold is live.
+  close()
+  await clock.advance(5_000)
+  const again = gate.request(req(tab, "https://other.net/"))
+  await clock.advance(100)
+  expect(await peek(again)).toBe("pending")
+  expect(gate.take("s1").map((p: any) => p.host)).toEqual(["other.net"])
+  await gate.answer(pending[0].id, false)
+  expect(await held).toEqual(CANCEL)
+})
+
+test("a blocked site is cancelled at once and reported as the blocked refusal", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  expect(await gate.request(req(tab, "https://Blocked.com./x"))).toEqual(CANCEL)
+  expect(gate.take("s1")).toEqual([])
+  expect(gate.report("s1")).toEqual({ refused: { reason: "blocked", host: "blocked.com" } })
+  expect(gate.report("s1")).toEqual({})
+  expect(gate.refusedInCall("blocked.com")).toBe(true)
+  expect(gate.refusedInCall("blocked.com", "s2")).toBe(false)
+})
+
+test("a 302 chain to two unknown hosts yields one pending per host; allow releases the hold", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  // A redirect hop keeps the request id (Task 2 spike c): each hop is its own decision.
+  const first = gate.request(req(tab, "https://hop-one.net/", { id: 7 }))
+  await clock.advance(100)
+  const [one] = gate.take("s1")
+  expect(one.host).toBe("hop-one.net")
+  await gate.answer(one.id, true)
+  expect(await first).toEqual(PASS)
+  const second = gate.request(req(tab, "https://hop-two.net/landing", { id: 7 }))
+  await clock.advance(100)
+  expect(await peek(second)).toBe("pending")
+  const [two] = gate.take("s1")
+  expect(two).toMatchObject({ kind: "site", host: "hop-two.net" })
+  await gate.answer(two.id, true)
+  expect(await second).toEqual(PASS)
+  // An allowed host passes for the rest of the window without asking again.
+  const back = gate.request(req(tab, "https://hop-one.net/again", { id: 8 }))
+  await clock.advance(100)
+  expect(await back).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("a POST navigation is held as submit with the agent's typed values; a GET search on an approved site is not", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const post = gate.request(req(tab, "https://approved.org/comment", { method: "POST" }))
+  expect(await peek(post)).toBe("pending")
+  expect(gate.take("s1")).toEqual([
+    {
+      id: expect.any(String),
+      kind: "submit",
+      url: "https://approved.org/comment",
+      host: "approved.org",
+      method: "POST",
+      values: TYPED,
+    },
+  ])
+  // A non-GET in any frame is held too.
+  const framed = gate.request(req(tab, "https://forms.partner.net/embed", { method: "POST", resourceType: "subFrame" }))
+  expect(await peek(framed)).toBe("pending")
+  // A GET form on an approved site with no password or file field passes.
+  gate.submitted(tab, {
+    method: "get",
+    action: "https://approved.org/search",
+    password: false,
+    file: false,
+    at: clock.now(),
+  })
+  expect(await gate.request(req(tab, "https://approved.org/search?q=transformers"))).toEqual(PASS)
+  expect(gate.take("s1").map((p: any) => [p.kind, p.host, p.frame])).toEqual([
+    ["submit", "forms.partner.net", "https://approved.org"],
+  ])
+  // A GET form with a password field asks (another tab, so no earlier answer stands).
+  const tab2 = new FakeContents()
+  gate.agentWindow("s1", tab2, LISTS, TYPED, project())
+  gate.submitted(tab2, {
+    method: "get",
+    action: "https://approved.org/login",
+    password: true,
+    file: false,
+    at: clock.now(),
+  })
+  const login = gate.request(req(tab2, "https://approved.org/login?user=a"))
+  expect(await peek(login)).toBe("pending")
+  expect(gate.take("s1")).toEqual([
+    {
+      id: expect.any(String),
+      kind: "submit",
+      url: "https://approved.org/login?user=a",
+      host: "approved.org",
+      method: "GET",
+      values: TYPED,
+    },
+  ])
+})
+
+test("a GET form toward a site that is not approved asks as submit", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  gate.submitted(tab, {
+    method: "get",
+    action: "https://unknown.net/find",
+    password: false,
+    file: false,
+    at: clock.now(),
+  })
+  const held = gate.request(req(tab, "https://unknown.net/find?q=x"))
+  expect(await peek(held)).toBe("pending")
+  expect(gate.take("s1").map((p: any) => [p.kind, p.host])).toEqual([["submit", "unknown.net"]])
+})
+
+test("SAML auto-posts while the person has control pass; one triggered by the agent asks once", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  // The person signs in: every hop and auto-post passes, nothing is asked.
+  controlled.add("s1")
+  for (const url of ["https://wayf.org/", "https://idp.uni.edu/login", "https://sp.publisher.com/saml/acs"])
+    expect(await gate.request(req(tab, url, { method: "POST" }))).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+  // Even inside an agent window the person's control means nothing is held.
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  expect(await gate.request(req(tab, "https://idp.uni.edu/login", { method: "POST" }))).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+  controlled.delete("s1")
+  // After hand-back the agent's click sets off an auto-post: asked once.
+  gate.agentWindow("s1", tab, { ...LISTS, origins: ["https://idp.uni.edu", "https://sp.publisher.com"] }, [], project())
+  const post = gate.request(req(tab, "https://sp.publisher.com/saml/acs", { method: "POST" }))
+  const repeat = gate.request(req(tab, "https://sp.publisher.com/saml/acs", { method: "POST" }))
+  const items = gate.take("s1")
+  expect(items.map((p: any) => [p.kind, p.host])).toEqual([["submit", "sp.publisher.com"]])
+  await gate.answer(items[0].id, true)
+  expect(await post).toEqual(PASS)
+  expect(await repeat).toEqual(PASS)
+  // The page posts again in the same window: the answer stands.
+  expect(await gate.request(req(tab, "https://sp.publisher.com/saml/acs", { method: "POST" }))).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("a redirect loop to one unapproved host yields one pending, and after deny it is cancelled at once", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const holds = [1, 2, 3].map((i) => gate.request(req(tab, `https://loop.net/r${i}`)))
+  await clock.advance(100)
+  const items = gate.take("s1")
+  expect(items.length).toBe(1)
+  expect(gate.refusedInCall("loop.net")).toBe(false)
+  await gate.answer(items[0].id, false)
+  expect(await Promise.all(holds)).toEqual([CANCEL, CANCEL, CANCEL])
+  expect(await gate.request(req(tab, "https://loop.net/r4"))).toEqual(CANCEL)
+  expect(await gate.request(req(tab, "https://loop.net/post", { method: "POST" }))).toEqual(CANCEL)
+  expect(gate.take("s1")).toEqual([])
+  expect(gate.refusedInCall("loop.net")).toBe(true)
+  expect(gate.refusedInCall("loop.net", "s1")).toBe(true)
+  expect(gate.refusedInCall("loop.net", "s2")).toBe(false)
+})
+
+test("a POST to a host with a live site question waits for that answer, then asks as submit", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const site = gate.request(req(tab, "https://idp.net/start"))
+  await clock.advance(100)
+  const post = gate.request(req(tab, "https://idp.net/login", { method: "POST" }))
+  expect(await peek(post)).toBe("pending")
+  const [first] = gate.take("s1")
+  expect(first.kind).toBe("site")
+  expect(gate.take("s1")).toEqual([])
+  await gate.answer(first.id, true)
+  expect(await site).toEqual(PASS)
+  await clock.flush()
+  expect(await peek(post)).toBe("pending")
+  const [second] = gate.take("s1")
+  expect([second.kind, second.host]).toEqual(["submit", "idp.net"])
+  await gate.answer(second.id, true)
+  expect(await post).toEqual(PASS)
+})
+
+test("after a browser_confirm Allow, the next hop of a redirect or auto-post is still held", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  const close = gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const first = gate.request(req(tab, "https://a.net/", { id: 40 }))
+  await clock.advance(100)
+  close()
+  const [item] = gate.take("s1")
+  // The backend asks the person, then sends browser_confirm, which opens a window too.
+  await clock.advance(60_000)
+  const closeConfirm = gate.agentWindow(
+    "s1",
+    tab,
+    { ...LISTS, origins: [...LISTS.origins, "https://a.net"] },
+    [],
+    project(),
+  )
+  await gate.answer(item.id, true)
+  closeConfirm()
+  expect(await first).toEqual(PASS)
+  // Within the confirm's grace, the redirect's next hop and an auto-post are gated.
+  const hop = gate.request(req(tab, "https://b.net/", { id: 40 }))
+  const autopost = gate.request(req(tab, "https://a.net/acs", { method: "POST" }))
+  await clock.advance(100)
+  expect(await peek(hop)).toBe("pending")
+  expect(await peek(autopost)).toBe("pending")
+  expect(gate.take("s1").map((p: any) => [p.kind, p.host])).toEqual([
+    ["submit", "a.net"],
+    ["site", "b.net"],
+  ])
+})
+
+test("a pop-up opened while the agent drives is held like its opener (inherit)", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  const popup = new FakeContents()
+  const close = gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  gate.inherit(tab, popup)
+  const held = gate.request(req(popup, "https://orcid-like.net/oauth"))
+  await clock.advance(100)
+  expect(await peek(held)).toBe("pending")
+  expect(gate.take("s1").map((p: any) => p.host)).toEqual(["orcid-like.net"])
+  // A pop-up of a tab with no open window inherits nothing.
+  const idle = new FakeContents()
+  const other = new FakeContents()
+  gate.inherit(idle, other)
+  expect(await gate.request(req(other, "https://unknown.net/"))).toEqual(PASS)
+  close()
+})
+
+test("a GET submit record arriving within submitSettleMs decides the hold for its navigation", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  // The request is seen before the page's submit record arrives.
+  const held = gate.request(req(tab, "https://approved.org/upload?x=1"))
+  await clock.advance(50)
+  gate.submitted(tab, {
+    method: "get",
+    action: "https://approved.org/upload",
+    password: false,
+    file: true,
+    at: clock.now(),
+  })
+  await clock.flush()
+  expect(await peek(held)).toBe("pending")
+  expect(gate.take("s1").map((p: any) => p.kind)).toEqual(["submit"])
+  // A stale record (a submit the page cancelled long ago) decides nothing.
+  gate.submitted(tab, {
+    method: "get",
+    action: "https://approved.org/later",
+    password: true,
+    file: false,
+    at: clock.now(),
+  })
+  await clock.advance(5_000)
+  const later = gate.request(req(tab, "https://approved.org/later?q=1"))
+  await clock.advance(100)
+  expect(await later).toEqual(PASS)
+  // A record for another action decides nothing either.
+  gate.submitted(tab, {
+    method: "get",
+    action: "https://approved.org/elsewhere",
+    password: true,
+    file: false,
+    at: clock.now(),
+  })
+  const plain = gate.request(req(tab, "https://approved.org/page"))
+  await clock.advance(100)
+  expect(await plain).toEqual(PASS)
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("a hold nobody answers is cancelled after 6 minutes", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())()
+  const held = gate.request(req(tab, "https://unknown.net/"))
+  await clock.advance(100)
+  const [item] = gate.take("s1")
+  await clock.advance(HOLD - 1_000)
+  expect(await peek(held)).toBe("pending")
+  await clock.advance(1_000)
+  expect(await held).toEqual(CANCEL)
+  // An answer after the timeout changes nothing.
+  await gate.answer(item.id, true)
+  // The window then closes after its grace.
+  await clock.advance(1_000)
+  expect(await gate.request(req(tab, "https://unknown.net/"))).toEqual(PASS)
+})
+
+test("cancelAll on take-over cancels holds and deletes held download files", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const held = gate.request(req(tab, "https://unknown.net/"))
+  await clock.advance(100)
+  const item = new FakeItem("https://approved.org/data.zip", "data.zip")
+  gate.download(item, tab)
+  expect(item.paused).toBe(true)
+  const temp = path.join(tmp, "userData", "web-downloads")
+  expect(path.dirname(item.savePath)).toBe(temp)
+  expect(fs.statSync(temp).mode & 0o777).toBe(0o700)
+  item.progress("partial bytes")
+  expect(
+    gate
+      .take("s1")
+      .map((p: any) => p.kind)
+      .sort(),
+  ).toEqual(["download", "site"])
+  gate.cancelAll("s1", "person")
+  await clock.flush()
+  expect(await held).toEqual(CANCEL)
+  expect(item.cancelled).toBe(true)
+  expect(fs.existsSync(item.savePath)).toBe(false)
+  expect(fs.existsSync(path.join(project(), "sources"))).toBe(false)
+  // The windows are closed: the person's browsing passes.
+  expect(await gate.request(req(tab, "https://unknown.net/"))).toEqual(PASS)
+})
+
+test("cancelAll drops pendings not yet taken and leaves other conversations alone", async () => {
+  const gate = make()
+  const a = new FakeContents()
+  const b = new FakeContents()
+  gate.agentWindow("s1", a, LISTS, TYPED, project())
+  gate.agentWindow("s2", b, LISTS, TYPED, project())
+  const heldA = gate.request(req(a, "https://unknown.net/"))
+  const heldB = gate.request(req(b, "https://unknown.net/"))
+  await clock.advance(100)
+  gate.cancelAll("s1", "stopped")
+  expect(await heldA).toEqual(CANCEL)
+  expect(gate.take("s1")).toEqual([])
+  expect(await peek(heldB)).toBe("pending")
+  expect(gate.take("s2").length).toBe(1)
+})
+
+test("an agent download asks with its sanitised name, then saves into sources/ on allow", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const item = new FakeItem("https://unknown.net/get/evil.desktop", "../evil.desktop", "application/x-desktop", 12)
+  gate.download(item, tab)
+  const [pending] = gate.take("s1")
+  expect(pending).toEqual({
+    id: expect.any(String),
+    kind: "download",
+    url: "https://unknown.net/get/evil.desktop",
+    host: "unknown.net",
+    file: { name: "evil.desktop.download", size: 12, mime: "application/x-desktop" },
+  })
+  const answered = gate.answer(pending.id, true)
+  await clock.flush()
+  expect(item.paused).toBe(false)
+  item.complete("[Desktop E]\n")
+  await answered
+  const saved = path.join(project(), "sources", "evil.desktop.download")
+  expect(gate.report("s1")).toEqual({ saved })
+  expect(fs.readFileSync(saved, "utf8")).toBe("[Desktop E]\n")
+  expect(fs.existsSync(item.savePath)).toBe(false)
+})
+
+test("a denied or unanswered download is cancelled and its file deleted", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const denied = new FakeItem("https://unknown.net/a.zip", "a.zip")
+  gate.download(denied, tab)
+  denied.progress("aa")
+  const [one] = gate.take("s1")
+  await gate.answer(one.id, false)
+  expect(denied.cancelled).toBe(true)
+  expect(fs.existsSync(denied.savePath)).toBe(false)
+  const ignored = new FakeItem("https://unknown.net/b.zip", "b.zip")
+  gate.download(ignored, tab)
+  ignored.progress("bb")
+  await clock.advance(HOLD)
+  expect(ignored.cancelled).toBe(true)
+  expect(fs.existsSync(ignored.savePath)).toBe(false)
+  expect(fs.existsSync(path.join(project(), "sources"))).toBe(false)
+})
+
+test("a PDF from an approved site saves to sources/ without a pending; a second one gets -2", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  // The agent's download action (webContents.downloadURL) waits for the gate to handle it.
+  const first = new FakeItem("https://approved.org/paper.pdf", "paper.pdf", "application/pdf")
+  const seen = gate.expectDownload(tab, first.url)
+  gate.download(first, tab)
+  expect(first.paused).toBe(false)
+  first.complete("%PDF-1")
+  expect(await seen).toBe(true)
+  expect(gate.take("s1")).toEqual([])
+  expect(gate.report("s1")).toEqual({ saved: path.join(project(), "sources", "paper.pdf") })
+  const second = new FakeItem("https://approved.org/v2", "paper", "application/pdf")
+  gate.download(second, tab)
+  second.complete("%PDF-2")
+  expect(await nextReport(gate, "s1")).toEqual({ saved: path.join(project(), "sources", "paper-2.pdf") })
+  expect(fs.readFileSync(path.join(project(), "sources", "paper-2.pdf"), "utf8")).toBe("%PDF-2")
+  // A PDF from a site that is not approved asks.
+  const third = new FakeItem("https://unknown.net/x.pdf", "x.pdf", "application/pdf")
+  gate.download(third, tab)
+  expect(gate.take("s1").map((p: any) => p.kind)).toEqual(["download"])
+})
+
+test("a file with no extension saves under its bare name", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const item = new FakeItem("https://unknown.net/.bashrc", "../../.bashrc")
+  gate.download(item, tab)
+  const [pending] = gate.take("s1")
+  expect(pending.file?.name).toBe("bashrc")
+  const answered = gate.answer(pending.id, true)
+  await clock.flush()
+  item.complete("x")
+  await answered
+  expect(gate.report("s1")).toEqual({ saved: path.join(project(), "sources", "bashrc") })
+})
+
+test("a download over 200 MB stops and is deleted; the 51st download in a conversation is refused", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  // Known too big up front: refused at once.
+  const known = new FakeItem("https://unknown.net/big", "big.bin", undefined, DOWNLOAD_MAX_BYTES + 1)
+  gate.download(known, tab)
+  expect(known.cancelled).toBe(true)
+  expect(gate.take("s1")).toEqual([])
+  expect(gate.report("s1")).toEqual({ error: "size" })
+  // Size unknown: stopped while receiving.
+  const growing = new FakeItem("https://unknown.net/grow", "grow.zip")
+  gate.download(growing, tab)
+  const [pending] = gate.take("s1")
+  const answered = gate.answer(pending.id, true)
+  await clock.flush()
+  growing.progress("partial", DOWNLOAD_MAX_BYTES + 1)
+  await answered
+  expect(growing.cancelled).toBe(true)
+  expect(fs.existsSync(growing.savePath)).toBe(false)
+  expect(fs.existsSync(path.join(project(), "sources"))).toBe(false)
+  expect(gate.report("s1")).toEqual({ error: "size" })
+  // Fifty downloads have been saved in this conversation: the next is refused.
+  for (let i = 0; i < 50; i++) budget.take("s1")
+  const late = new FakeItem("https://approved.org/late.pdf", "late.pdf", "application/pdf")
+  gate.download(late, tab)
+  expect(late.cancelled).toBe(true)
+  expect(gate.report("s1")).toEqual({ error: "count" })
+})
+
+test("the person's own download saves to the system Downloads folder with a sanitised name and no prompt; the size cap applies and the count cap does not", async () => {
+  const gate = make({ sessionOf: () => "s1" })
+  const tab = new FakeContents()
+  controlled.add("s1")
+  for (let i = 0; i < 50; i++) budget.take("s1")
+  const item = new FakeItem("https://unknown.net/run.sh", "../‮run.sh")
+  gate.download(item, tab)
+  expect(item.cancelled).toBe(false)
+  item.complete("echo hi")
+  const first = path.join(tmp, "Downloads", "run.sh.download")
+  await until(() => fs.existsSync(item.savePath) === false)
+  expect(fs.readFileSync(first, "utf8")).toBe("echo hi")
+  expect(gate.take("s1")).toEqual([])
+  expect(gate.report("s1")).toEqual({})
+  const again = new FakeItem("https://unknown.net/run.sh", "run.sh")
+  gate.download(again, tab)
+  again.complete("echo again")
+  await until(() => fs.existsSync(again.savePath) === false)
+  expect(fs.readFileSync(path.join(tmp, "Downloads", "run-2.sh.download"), "utf8")).toBe("echo again")
+  // Over the size cap: cancelled and the partial file deleted.
+  const huge = new FakeItem("https://unknown.net/huge.iso", "huge.iso")
+  gate.download(huge, tab)
+  huge.progress("partial", DOWNLOAD_MAX_BYTES + 1)
+  await clock.flush()
+  expect(huge.cancelled).toBe(true)
+  expect(fs.existsSync(huge.savePath)).toBe(false)
+  expect(fs.readdirSync(path.join(tmp, "Downloads")).sort()).toEqual(["run-2.sh.download", "run.sh.download"])
+})
+
+test("a download outside an agent window and without the person's control is cancelled", async () => {
+  const gate = make({ sessionOf: () => "s1" })
+  const tab = new FakeContents()
+  const item = new FakeItem("https://unknown.net/drive-by.exe", "drive-by.exe")
+  gate.download(item, tab)
+  expect(item.cancelled).toBe(true)
+  expect(fs.readdirSync(path.join(tmp, "Downloads"))).toEqual([])
+})
+
+test("an upload asks with the file and the site, and on allow sets the file input", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  tab.url = "https://approved.org/submit"
+  const file = path.join(project(), "data.csv")
+  fs.writeFileSync(file, "a,b\n")
+  gate.agentWindow("s1", tab, LISTS, [], project())
+  gate.upload("s1", tab, "#file", file, LISTS)
+  const [pending] = gate.take("s1")
+  expect(pending).toEqual({
+    id: expect.any(String),
+    kind: "upload",
+    url: "https://approved.org/submit",
+    host: "approved.org",
+    file: { name: "data.csv", size: 4 },
+  })
+  expect(filesSet).toEqual([])
+  await gate.answer(pending.id, true)
+  expect(filesSet).toEqual([{ contents: tab, selector: "#file", file }])
+  // Denied: nothing is set.
+  gate.upload("s1", tab, "#file", file, LISTS)
+  const [second] = gate.take("s1")
+  await gate.answer(second.id, false)
+  expect(filesSet.length).toBe(1)
+})
+
+test("while the agent drives, the file chooser is intercepted after the first load and reported", async () => {
+  const gate = make()
+  const fresh = new FakeContents()
+  fresh.url = ""
+  fresh.loading = true
+  const close = gate.agentWindow("s1", fresh, LISTS, [], project())
+  await clock.flush()
+  // Page domain calls hang before the first load (Task 2 spike g).
+  expect(fresh.debugger.sent).toEqual([])
+  fresh.url = "https://approved.org/"
+  fresh.loading = false
+  fresh.emit("did-finish-load")
+  await clock.flush()
+  expect(fresh.debugger.sent).toEqual([{ method: "Page.setInterceptFileChooserDialog", params: { enabled: true } }])
+  fresh.debugger.emit("message", {}, "Page.fileChooserOpened", { mode: "selectSingle" })
+  expect(gate.report("s1")).toEqual({ fileChooser: true })
+  close()
+  await clock.advance(1_000)
+  expect(fresh.debugger.sent.at(-1)).toEqual({
+    method: "Page.setInterceptFileChooserDialog",
+    params: { enabled: false },
+  })
+  // With no window open a chooser is the person's: nothing is reported.
+  fresh.debugger.emit("message", {}, "Page.fileChooserOpened", { mode: "selectSingle" })
+  expect(gate.report("s1")).toEqual({})
+})
