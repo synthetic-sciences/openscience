@@ -2796,6 +2796,10 @@ export type Config = {
       | {
           max_usd?: number
         }
+    /**
+     * Tell the agent once, before its next request, when the person takes over or hands back the built-in browser
+     */
+    visual?: boolean
     "durable-jobs"?: boolean
     workers?: boolean
   }

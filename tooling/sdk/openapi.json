@@ -71019,6 +71019,10 @@
                   }
                 ]
               },
+              "visual": {
+                "description": "Tell the agent once, before its next request, when the person takes over or hands back the built-in browser",
+                "type": "boolean"
+              },
               "durable-jobs": {
                 "type": "boolean"
               },
