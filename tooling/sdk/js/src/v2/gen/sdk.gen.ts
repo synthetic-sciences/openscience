@@ -41,6 +41,8 @@ import type {
   ConfigUpdateErrors,
   ConfigUpdateResponses,
   ConversationPartInput,
+  DesktopVisualNotesErrors,
+  DesktopVisualNotesResponses,
   EventSubscribeResponse,
   EventSubscribeResponses,
   ExperimentalResourceListResponses,
@@ -2836,6 +2838,50 @@ export class Settings extends HeyApiClient {
   private _network?: Network
   get network(): Network {
     return (this._network ??= new Network({ client: this.client }))
+  }
+}
+
+export class Visual extends HeyApiClient {
+  /**
+   * Record a visual take-over or hand-back
+   *
+   * Called by the desktop shell when the person takes over or hands back the built-in browser.
+   */
+  public notes<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      note: "took_over" | "handed_back"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "sessionID" },
+            { in: "body", key: "note" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<DesktopVisualNotesResponses, DesktopVisualNotesErrors, ThrowOnError>({
+      url: "/desktop/visual/notes",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
+export class Desktop extends HeyApiClient {
+  private _visual?: Visual
+  get visual(): Visual {
+    return (this._visual ??= new Visual({ client: this.client }))
   }
 }
 
@@ -11354,6 +11400,11 @@ export class OpenScienceClient extends HeyApiClient {
   private _settings?: Settings
   get settings(): Settings {
     return (this._settings ??= new Settings({ client: this.client }))
+  }
+
+  private _desktop?: Desktop
+  get desktop(): Desktop {
+    return (this._desktop ??= new Desktop({ client: this.client }))
   }
 
   private _auth?: Auth

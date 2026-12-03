@@ -70,6 +70,8 @@ import { LocalModelsRoutes } from "./routes/settings/local"
 import { SandboxSettingsRoutes } from "./routes/settings/sandbox"
 import { CliSettingsRoutes } from "./routes/settings/cli"
 import { UpdatesSettingsRoutes, desktopUpdateShutdownAuthorized } from "./routes/settings/updates"
+import { DesktopVisualRoutes } from "./routes/desktop-visual"
+import { bearerMatches } from "./bearer"
 import { ScientificToolsSettingsRoutes } from "./routes/settings/scientific-tools"
 import { projectSelection } from "./project-selection"
 import { CredentialLifecycle } from "../credentials/lifecycle"
@@ -283,6 +285,11 @@ export namespace Server {
                 process.env.OPENSCIENCE_DESKTOP_UPDATE_TOKEN,
               )
             ) &&
+            !(
+              c.req.method === "POST" &&
+              c.req.path === "/desktop/visual/notes" &&
+              bearerMatches(c.req.header("authorization"), process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN)
+            ) &&
             !isDeploymentAuthorized(process.env["OPENSCIENCE_AUTH_TOKEN"], c.req.header("authorization"))
           ) {
             c.header("WWW-Authenticate", 'Bearer realm="openscience"')
@@ -351,6 +358,7 @@ export namespace Server {
         .route("/settings/local", LocalModelsRoutes())
         .route("/settings/sandbox", SandboxSettingsRoutes())
         .route("/settings/updates", UpdatesSettingsRoutes())
+        .route("/desktop/visual", DesktopVisualRoutes())
         .route("/settings/cli", CliSettingsRoutes())
         .route("/settings/scientific-tools", ScientificToolsSettingsRoutes())
         .route("/settings/billing", BillingSettingsRoutes())

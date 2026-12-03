@@ -22,7 +22,7 @@ type Binding = {
 
 let bootstrapped: Binding | undefined
 
-const control = ["OPENSCIENCE_DESKTOP_PARENT_", "OPENSCIENCE_DESKTOP_UPDATE_"]
+const control = ["OPENSCIENCE_DESKTOP_PARENT_", "OPENSCIENCE_DESKTOP_UPDATE_", "OPENSCIENCE_DESKTOP_VISUAL_"]
 
 function configured(options: Options) {
   const env = options.env ?? process.env

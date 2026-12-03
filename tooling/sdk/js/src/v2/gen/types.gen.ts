@@ -10902,6 +10902,42 @@ export type SettingsUpdatesDisposeResponses = {
 
 export type SettingsUpdatesDisposeResponse = SettingsUpdatesDisposeResponses[keyof SettingsUpdatesDisposeResponses]
 
+export type DesktopVisualNotesData = {
+  body?: {
+    sessionID: string
+    note: "took_over" | "handed_back"
+  }
+  path?: never
+  query?: never
+  url: "/desktop/visual/notes"
+}
+
+export type DesktopVisualNotesErrors = {
+  /**
+   * Invalid note
+   */
+  400: {
+    error: string
+  }
+  /**
+   * The desktop visual token is missing or invalid
+   */
+  401: {
+    error: string
+  }
+}
+
+export type DesktopVisualNotesError = DesktopVisualNotesErrors[keyof DesktopVisualNotesErrors]
+
+export type DesktopVisualNotesResponses = {
+  /**
+   * Note recorded
+   */
+  204: void
+}
+
+export type DesktopVisualNotesResponse = DesktopVisualNotesResponses[keyof DesktopVisualNotesResponses]
+
 export type SettingsCliStatusData = {
   body?: never
   path?: never

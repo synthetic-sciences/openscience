@@ -8,7 +8,7 @@ import { SessionPrompt } from "../../../session/prompt"
 import { ComputeJobs } from "../../../compute/jobs"
 import { AuthoritySignal } from "../../../project/authority-signal"
 import { UpdateQuiescence } from "../../../process/update-quiescence"
-import { timingSafeEqual } from "../../../util/timing-safe"
+import { bearerMatches } from "../../bearer"
 import { GracefulShutdown } from "../../../process/graceful-shutdown"
 
 const RELEASES = "https://github.com/synthetic-sciences/openscience/releases"
@@ -59,9 +59,7 @@ export function supportsAutomaticUpdate(method: string) {
 }
 
 export function desktopUpdateShutdownAuthorized(authorization: string | undefined, token: string | undefined) {
-  if (!token || !authorization?.startsWith("Bearer ")) return false
-  const candidate = authorization.slice("Bearer ".length)
-  return !!candidate && timingSafeEqual(candidate, token)
+  return bearerMatches(authorization, token)
 }
 
 export type DesktopUpdateActivity = {

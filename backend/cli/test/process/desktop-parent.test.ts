@@ -11,6 +11,22 @@ afterEach(async () => {
 })
 
 describe("desktop parent binding", () => {
+  test("a non-serve launch deletes OPENSCIENCE_DESKTOP_VISUAL_* from the process env", () => {
+    const env: NodeJS.ProcessEnv = {
+      OPENSCIENCE_DESKTOP_PARENT_PID: "42",
+      OPENSCIENCE_DESKTOP_PARENT_TOKEN: "a".repeat(48),
+      OPENSCIENCE_DESKTOP_VISUAL_URL: "http://127.0.0.1:5000",
+      OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "f".repeat(64),
+      SAFE_VALUE: "kept",
+    }
+    DesktopParent.launch({
+      env,
+      argv: ["/path/to/openscience", "/path/to/openscience", "run"],
+      parent: () => 41,
+    })
+    expect(env).toEqual({ SAFE_VALUE: "kept" })
+  })
+
   test("limits inherited desktop authority to the Electron-owned serve process", () => {
     const env: NodeJS.ProcessEnv = {
       OPENSCIENCE_DESKTOP_PARENT_PID: "42",

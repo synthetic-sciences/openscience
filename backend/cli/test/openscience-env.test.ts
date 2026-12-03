@@ -337,3 +337,16 @@ test("mergeByokEnv supports the canonical direct-provider set and aliases", () =
   expect(merged.DEEPSEEK_API_KEY).toBe("deepseek-user")
   expect(merged.PERPLEXITY_API_KEY).toBe("perplexity-user")
 })
+
+test("subprocess, kernel and MCP env filtering drop OPENSCIENCE_DESKTOP_VISUAL_* variables", () => {
+  const ambient = {
+    PATH: "/usr/bin",
+    OPENSCIENCE_DESKTOP_VISUAL_URL: "http://127.0.0.1:5000",
+    OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "f".repeat(64),
+  }
+  const restored = { OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "restored", OPENSCIENCE_DESKTOP_VISUAL_FUTURE: "x" }
+  expect(OpenScience.filterEnvForSubprocess(ambient)).toEqual({ PATH: "/usr/bin" })
+  expect(OpenScience.filterControlPlaneEnv({ ...ambient, ...restored })).toEqual({ PATH: "/usr/bin" })
+  const kernel = OpenScience.kernelEnv(ambient, restored)
+  expect(Object.keys(kernel).filter((key) => key.startsWith("OPENSCIENCE_DESKTOP_VISUAL_"))).toEqual([])
+})

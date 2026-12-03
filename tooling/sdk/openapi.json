@@ -24149,6 +24149,86 @@
         ]
       }
     },
+    "/desktop/visual/notes": {
+      "post": {
+        "operationId": "desktop.visual.notes",
+        "summary": "Record a visual take-over or hand-back",
+        "description": "Called by the desktop shell when the person takes over or hands back the built-in browser.",
+        "responses": {
+          "204": {
+            "description": "Note recorded"
+          },
+          "400": {
+            "description": "Invalid note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The desktop visual token is missing or invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionID": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "note": {
+                    "type": "string",
+                    "enum": [
+                      "took_over",
+                      "handed_back"
+                    ]
+                  }
+                },
+                "required": [
+                  "sessionID",
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.desktop.visual.notes({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/settings/cli": {
       "get": {
         "operationId": "settings.cli.status",
