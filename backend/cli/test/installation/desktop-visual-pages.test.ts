@@ -356,7 +356,9 @@ test("the executor can reach a page's webContents and knows whether the person s
   const attached = src.slice(src.indexOf("function isAttached(sessionID)"), src.indexOf("function destroy(sessionID)"))
   // Attached to a window that is shown and not minimised: only then is the cursor drawn.
   expect(attached).toContain("visible(page.window)")
-  expect(src).toContain(
+  // `visible` moved with park/place to parking.mjs, shared with website tabs.
+  expect(src).toContain('import { createParking, visible } from "./parking.mjs"')
+  expect(await source("parking.mjs")).toContain(
     "return Boolean(window) && !window.isDestroyed() && window.isVisible() && !window.isMinimized()",
   )
   expect(src).toMatch(

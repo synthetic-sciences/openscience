@@ -1,15 +1,12 @@
 // One visual page per conversation: a sandboxed WebContentsView in its
 // project's isolated session. Pages off screen stay out of every window, so
 // Chromium freezes them; withRendering() parks one while the agent needs it
-// painted. A hidden window stops painting after its first frame, so a parked
-// page goes into a visible workspace window, all but one pixel beyond its
-// bottom-right corner; a one-pixel shield in the window's background colour
-// covers that pixel and takes its input. Only when no workspace window is
-// visible does it go into the host window, shown, inactive, while it holds one.
+// painted (parking.mjs says where).
 import os from "node:os"
 import path from "node:path"
 import { View, WebContentsView } from "electron"
 import { assertVisualRoot, visualURL } from "./files.mjs"
+import { createParking, visible } from "./parking.mjs"
 import { LOAD_TIMEOUT_CODE, allowedNavigation, createRootLedger, pageOnScreen } from "./policy.mjs"
 import { visualSession, visualSessionReady } from "./session.mjs"
 
@@ -17,13 +14,6 @@ export { createPagePolicy } from "./policy.mjs"
 
 const LOAD_TIMEOUT_MS = 30_000
 const SWEEP_MS = 60_000
-const DEFAULT_BOUNDS = { x: 0, y: 0, width: 1280, height: 800 }
-// Events that make a parking window unusable or move its corner: the page is parked again.
-const MOVED = ["closed", "minimize", "hide", "resize"]
-
-function visible(window) {
-  return Boolean(window) && !window.isDestroyed() && window.isVisible() && !window.isMinimized()
-}
 
 /**
  * `parking(sessionID)` names a visible, local window to park the page in while
@@ -45,62 +35,13 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
     policy.touch(sessionID, { onScreen: pageOnScreen(page) })
   }
 
-  // Shown while it holds a page, hidden otherwise; it never takes focus.
-  function syncHost() {
-    if (hostWindow.isDestroyed()) return
-    const holds = [...pages.values()].some((page) => page.parent === hostWindow)
-    if (holds && !hostWindow.isVisible()) hostWindow.showInactive()
-    else if (!holds && hostWindow.isVisible()) hostWindow.hide()
-  }
-
-  function place(page, target, bounds) {
-    if (page.parent !== target) {
-      if (page.parent && !page.parent.isDestroyed()) page.parent.contentView.removeChildView(page.view)
-      page.parent = target
-      if (target) target.contentView.addChildView(page.view)
-    }
-    if (target) page.view.setBounds(bounds ?? page.bounds ?? DEFAULT_BOUNDS)
-    syncHost()
-  }
-
-  function unpark(page) {
-    const parked = page.parked
-    page.parked = undefined
-    if (!parked || parked.window.isDestroyed()) return
-    for (const event of MOVED) parked.window.removeListener(event, parked.lost)
-    parked.window.contentView.removeChildView(parked.shield)
-  }
-
-  // Chromium sizes and paints a view only where it meets its window (one wholly
-  // outside it gets no size, and its screenshots never return), so a parked page
-  // overlaps the window's bottom-right corner by one pixel, at the size it last
-  // had. A one-pixel shield in the window's background colour covers that pixel
-  // and takes any input there. The host window holds the page only when no
-  // workspace window is visible. A parking window that closes, hides, is
-  // minimised or resized parks the page again.
-  function park(sessionID, page) {
-    unpark(page)
-    const window = parking(sessionID)
-    if (!window || window.isDestroyed() || !visible(window)) {
-      place(page, hostWindow)
-      return
-    }
-    const size = page.bounds ?? DEFAULT_BOUNDS
-    const [width, height] = window.getContentSize()
-    const corner = { x: width - 1, y: height - 1 }
-    place(page, window, { ...corner, width: size.width, height: size.height })
-    const shield = new View()
-    shield.setBackgroundColor(window.getBackgroundColor())
-    window.contentView.addChildView(shield)
-    shield.setBounds({ ...corner, width: 1, height: 1 })
-    const lost = () => {
-      if (pages.get(sessionID) !== page || page.parked?.window !== window) return
-      if (window.isDestroyed()) page.parent = undefined
-      park(sessionID, page)
-    }
-    page.parked = { window, lost, shield }
-    for (const event of MOVED) window.once(event, lost)
-  }
+  const { place, park, unpark, syncHost, dispose } = createParking({
+    hostWindow,
+    parking,
+    View,
+    pages: () => pages.values(),
+    current: (sessionID, page) => pages.get(sessionID) === page,
+  })
 
   function unwatch(page) {
     if (page.onClosed && page.window && !page.window.isDestroyed()) page.window.removeListener("closed", page.onClosed)
@@ -282,6 +223,7 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
   function stop() {
     clearInterval(timer)
     for (const sessionID of [...pages.keys()]) destroy(sessionID)
+    dispose()
   }
 
   return { ensure, load, attach, detach, withRendering, contents, isAttached, destroy, forget, stop }

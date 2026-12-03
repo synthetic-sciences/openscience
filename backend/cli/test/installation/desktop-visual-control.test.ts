@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test"
-import { MOVING, createControl } from "../../../../frontend/desktop/src/visual/control.mjs"
+import { BROWSER, MOVING, createControl } from "../../../../frontend/desktop/src/visual/control.mjs"
 
 let c: ReturnType<typeof createControl>
 beforeEach(() => {
@@ -231,4 +231,102 @@ test("forget aborts the in-flight task, resolves it refused, and emits once", as
   expect(signal.aborted).toBe(true)
   expect(await p).toEqual({ status: "refused" })
   expect(seen).toEqual(["s"])
+})
+
+const BROWSER_ACTIONS = [
+  "browser_open",
+  "browser_read",
+  "browser_extract",
+  "browser_act",
+  "browser_capture",
+  "browser_back",
+  "browser_forward",
+  "browser_reload",
+  "browser_tabs",
+  "browser_download",
+  "browser_upload",
+  "browser_confirm",
+]
+
+/** A task that runs until its signal aborts, then rejects. */
+const untilAborted = (started: string[], name: string) => (s: AbortSignal) => {
+  started.push(name)
+  return new Promise((_, rej) => s.addEventListener("abort", () => rej(new Error("aborted"))))
+}
+
+test("BROWSER lists the browser actions the person's control stops; handover is not one", () => {
+  expect([...BROWSER].sort()).toEqual([...BROWSER_ACTIONS].sort())
+  expect(BROWSER.has("browser_handover")).toBe(false)
+})
+
+test("browser actions are refused under person control and aborted in flight on take-over", async () => {
+  // Refused at the front of the queue while the person has control.
+  c.takeOver("s")
+  for (const action of BROWSER_ACTIONS) {
+    let called = false
+    const r = await c.run("s", action, { url: "https://example.com/" }, async () => {
+      called = true
+    })
+    expect(r).toEqual({ status: "refused" })
+    expect(called).toBe(false)
+  }
+  c.handBack("s")
+
+  // In flight: aborted; waiting: refused, and none runs after a quick hand-back.
+  for (const action of BROWSER_ACTIONS) {
+    const started: string[] = []
+    let signal!: AbortSignal
+    const running = c.run("s", action, {}, (s) => {
+      signal = s
+      return untilAborted(started, "running")(s)
+    })
+    const waiting = c.run("s", action, {}, async () => void started.push("waiting"))
+    await Promise.resolve()
+    c.takeOver("s")
+    expect(signal.aborted).toBe(true)
+    expect(await running).toEqual({ status: "refused" })
+    expect(await waiting).toEqual({ status: "refused" })
+    c.handBack("s")
+    await new Promise((r) => setTimeout(r, 5))
+    expect(started).toEqual(["running"])
+  }
+})
+
+test("browser_handover runs whoever has control", async () => {
+  expect(await c.run("s", "browser_handover", { note: "Please sign in" }, ok)).toEqual({ status: "ran", value: "done" })
+  const g = gate()
+  let signal!: AbortSignal
+  const handover = c.run("s", "browser_handover", {}, async (s) => {
+    signal = s
+    await g.promise
+    return "handed back"
+  })
+  await Promise.resolve()
+  // The handover is what lets the person take over: it is not aborted by it.
+  c.takeOver("s")
+  expect(signal.aborted).toBe(false)
+  g.release()
+  expect(await handover).toEqual({ status: "ran", value: "handed back" })
+  expect(await c.run("s", "browser_handover", {}, ok)).toEqual({ status: "ran", value: "done" })
+})
+
+test("take-over in one conversation leaves the other's browser actions running", async () => {
+  const g = gate()
+  let signal!: AbortSignal
+  const other = c.run("b", "browser_read", {}, async (s) => {
+    signal = s
+    await g.promise
+    return "read"
+  })
+  const started: string[] = []
+  const mine = c.run("a", "browser_act", {}, untilAborted(started, "a"))
+  await Promise.resolve()
+  c.takeOver("a")
+  expect(await mine).toEqual({ status: "refused" })
+  expect(signal.aborted).toBe(false)
+  expect(c.state("b").control).toBe("agent")
+  g.release()
+  expect(await other).toEqual({ status: "ran", value: "read" })
+  expect(await c.run("b", "browser_open", {}, ok)).toEqual({ status: "ran", value: "done" })
+  expect(await c.run("a", "browser_open", {}, ok)).toEqual({ status: "refused" })
 })

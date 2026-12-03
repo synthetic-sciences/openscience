@@ -3,6 +3,28 @@
 
 export const MOVING = new Set(["act", "frames", "record", "figure"])
 
+// Website actions: under the person's control each is refused, and one in
+// flight is aborted on take-over, as the moving ones are (a read or capture
+// could show what the person types). browser_handover is not one: it is how
+// the agent hands the browser over, so it runs whoever has control.
+export const BROWSER = new Set([
+  "browser_open",
+  "browser_read",
+  "browser_extract",
+  "browser_act",
+  "browser_capture",
+  "browser_back",
+  "browser_forward",
+  "browser_reload",
+  "browser_tabs",
+  "browser_download",
+  "browser_upload",
+  "browser_confirm",
+])
+
+/** @param {string} action */
+const personStops = (action) => MOVING.has(action) || BROWSER.has(action)
+
 const REFUSED = Object.freeze({ status: "refused" })
 const QUEUED = Object.freeze({ status: "queued" })
 
@@ -58,7 +80,7 @@ export function createControl() {
   }
 
   /** @param {{ action: string }} entry */
-  const abortsOnTakeOver = (entry) => MOVING.has(entry.action) || entry.action === "open"
+  const abortsOnTakeOver = (entry) => personStops(entry.action) || entry.action === "open"
 
   /** @param {string} id @param {any} s */
   async function pump(id, s) {
@@ -69,7 +91,7 @@ export function createControl() {
         if (sessions.get(id) !== s) return
         const entry = s.queue.shift()
         if (s.control === "person") {
-          if (MOVING.has(entry.action)) {
+          if (personStops(entry.action)) {
             entry.resolve(REFUSED)
             continue
           }
@@ -110,9 +132,9 @@ export function createControl() {
       const s = get(id)
       if (s.control === "person") return
       s.control = "person"
-      // Moving commands still waiting never run, even after a quick hand-back.
+      // Moving and website commands still waiting never run, even after a quick hand-back.
       s.queue = s.queue.filter((/** @type {any} */ e) => {
-        if (!MOVING.has(e.action)) return true
+        if (!personStops(e.action)) return true
         e.resolve(REFUSED)
         return false
       })
