@@ -5,6 +5,7 @@ import path from "node:path"
 import {
   ACTION_TIMEOUT_MS,
   CURSOR_PAUSE_MS,
+  PARKED_SETTLE_MS,
   createExecutor,
   describeElements,
   inputEvents,
@@ -657,6 +658,27 @@ test("capture takes a PNG of the view, while the page is rendering, at most 2000
   // 1280 CSS px at device pixel ratio 2 is 2560 px: scaled to 2000.
   expect(h.crops).toEqual([{ rect: { x: 0, y: 0, width: 2560, height: 1600 }, size: { width: 2000, height: 1250 } }])
   expect(h.renderingAtCapture).toEqual([1])
+})
+
+test("a page not on screen settles (frames, a resize debounce, frames) before it is captured; one on screen is captured at once", async () => {
+  // Parking resizes the page from 0x0: a WebGL page redrawn on requestAnimationFrame is blank until then.
+  const parked = harness()
+  await parked.execute(command("capture"), signal())
+  const shot = parked.log.indexOf("Page.captureScreenshot")
+  // Two frames, the settle for a debounced resize handler (Mol*'s), two more frames.
+  expect(parked.log.slice(0, shot).filter((entry) => entry === "raf" || entry.startsWith("sleep:"))).toEqual([
+    "raf",
+    "raf",
+    `sleep:${PARKED_SETTLE_MS}`,
+    "raf",
+    "raf",
+  ])
+  expect(PARKED_SETTLE_MS).toBeGreaterThanOrEqual(150)
+
+  const shown = harness()
+  shown.state.attached = true
+  await shown.execute(command("capture"), signal())
+  expect(shown.log.slice(0, shown.log.indexOf("Page.captureScreenshot"))).not.toContain("raf")
 })
 
 test("an element reaching outside the viewport is captured by a clip in page coordinates", async () => {
@@ -1456,6 +1478,69 @@ test("record films the page into the visual's exports folder under duration + 15
   expect(h.log).not.toContain("crash")
   const again = await h.execute(command("record", { file: figFile, duration: 0.3 }, figProject), signal())
   expect(again.result.path).toBe("visuals/sweep/exports/sweep-2.webm")
+})
+
+/** A visual of its own, so its exports do not number the sweep's. */
+async function clip(name: string) {
+  const file = path.join(figProject, "visuals", name, "index.html")
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, `<title>${name}</title>`)
+  return file
+}
+
+test("a page not on screen settles before the recording starts", async () => {
+  const recorder = fakeRecorder(10)
+  const h = harness({ recorder })
+  const record = recorder.record
+  let before: string[] = []
+  recorder.record = (...args: Parameters<typeof record>) => {
+    before = [...h.log]
+    return record(...args)
+  }
+  await h.execute(command("record", { file: await clip("parked"), duration: 0.3 }, figProject), signal())
+  expect(before.slice(before.lastIndexOf("load")).filter((entry) => entry === "raf")).toHaveLength(4)
+  expect(before.slice(before.lastIndexOf("load"))).toContain(`sleep:${PARKED_SETTLE_MS}`)
+})
+
+/** A WebM as MediaRecorder writes it, whose last frame is at `lastMs`. */
+function webmUntil(lastMs: number) {
+  const vint = (n: number) => {
+    const out = Buffer.alloc(8)
+    let v = n
+    for (let i = 7; i >= 0; i--) {
+      out[i] = v % 256
+      v = Math.floor(v / 256)
+    }
+    out[0] |= 0x01
+    return out
+  }
+  const el = (id: number[], data: Buffer) => Buffer.concat([Buffer.from(id), vint(data.length), data])
+  const unknown = Buffer.from([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])
+  const block = (rel: number) => el([0xa3], Buffer.from([0x81, (rel >> 8) & 0xff, rel & 0xff, 0x80, 1, 2, 3]))
+  return Buffer.concat([
+    el([0x1a, 0x45, 0xdf, 0xa3], el([0x42, 0x82], Buffer.from("webm"))),
+    Buffer.from([0x18, 0x53, 0x80, 0x67]),
+    unknown,
+    el([0x15, 0x49, 0xa9, 0x66], el([0x2a, 0xd7, 0xb1], Buffer.from([0x0f, 0x42, 0x40]))),
+    Buffer.from([0x1f, 0x43, 0xb6, 0x75]),
+    unknown,
+    el([0xe7], Buffer.from([0, 0])),
+    block(0),
+    block(lastMs),
+  ])
+}
+
+test("record reports how long its frames run, and says so when they stop short of the time filmed", async () => {
+  const short = harness({ recorder: fakeRecorder(10, [webmUntil(1500)]) })
+  const file = await clip("short")
+  const { result } = await short.execute(command("record", { file, duration: 4 }, figProject), signal())
+  expect(result.duration).toBe(1.5)
+  expect(result.note).toContain("stopped at 1.5 s of the 4 s filmed")
+
+  const full = harness({ recorder: fakeRecorder(10, [webmUntil(3967)]) })
+  const whole = await full.execute(command("record", { file, duration: 4 }, figProject), signal())
+  expect(whole.result.duration).toBe(4)
+  expect(whole.result.note).toBeUndefined()
 })
 
 test("record refuses a duration over 60 s, and a cancelled recording leaves no file", async () => {

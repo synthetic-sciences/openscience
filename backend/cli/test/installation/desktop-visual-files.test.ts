@@ -147,6 +147,17 @@ for (let i = 0; i < n; i++) {
   20000,
 )
 
+test("every response, served or refused, turns DNS prefetching off", async () => {
+  for (const url of [
+    visualURL(id, "sir.html"),
+    visualURL(id, "../outside.txt"),
+    `openscience-visual://${id}${LIB_PREFIX}plotly/plotly.min.js`,
+  ]) {
+    const res = await serve(roots, lib, url)
+    expect(res.headers.get("x-dns-prefetch-control")).toBe("off")
+  }
+})
+
 test("serves vendored libraries under /_openscience/lib/ from libDir only", async () => {
   const res = await serve(roots, lib, `openscience-visual://${id}${LIB_PREFIX}plotly/plotly.min.js`)
   expect(res.status).toBe(200)

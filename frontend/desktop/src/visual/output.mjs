@@ -7,7 +7,7 @@ import { constants } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { LIB_PREFIX, openWithin } from "./files.mjs"
-import { withWebmDuration } from "./webm.mjs"
+import { webmLastTimestamp, withWebmDuration } from "./webm.mjs"
 
 export const RECORD_MAX_S = 60
 export const RECORD_GRACE_MS = 15_000
@@ -494,7 +494,9 @@ const projectRelative = (directory, file) => path.relative(directory, file).spli
 /**
  * Films the conversation's page for `seconds` into `<visual folder>/exports/`.
  * @param {any} page the executor's page driver (see cdp.mjs) @param {number} seconds
- * @returns {Promise<{ path: string, seconds: number, size: number }>}
+ * `framesMs` is the last frame's timestamp: a page that stopped painting (its
+ * window out of sight, say) leaves a file that plays its last frame after it.
+ * @returns {Promise<{ path: string, seconds: number, size: number, framesMs?: number }>}
  */
 async function film(page, seconds) {
   if (!page.recorder) throw new Error("Recording is not available in this app")
@@ -528,7 +530,12 @@ async function film(page, seconds) {
       // Stopped meanwhile (a take-over, or out of time): what the caller is told matches the disk.
       if (page.ctx.stopped) throw new Error("cancelled")
       kept = true
-      return { path: handle.path, seconds: Math.round(elapsedMs / 100) / 10, size }
+      return {
+        path: handle.path,
+        seconds: Math.round(elapsedMs / 100) / 10,
+        size,
+        framesMs: webmLastTimestamp(recorded),
+      }
     } finally {
       if (!kept) controller.abort()
       await written.catch(() => {})
@@ -549,11 +556,26 @@ async function readAll(handle, size) {
   return buffer.subarray(0, at)
 }
 
-/** The agent's `record`: the path (project-relative), the duration and the size in bytes. */
+/**
+ * The agent's `record`: the path (project-relative), the duration and the size
+ * in bytes. The duration is what the frames cover: when they stop more than 10%
+ * short of the time filmed, the agent is told so, not the time filmed.
+ */
 export async function recordVisual(page, command) {
   await page.open()
-  const { path: written, seconds, size } = await film(page, command.args.duration)
-  return { result: { path: projectRelative(page.directory, written), duration: seconds, size } }
+  const { path: written, seconds, size, framesMs } = await film(page, command.args.duration)
+  const result = { path: projectRelative(page.directory, written), duration: seconds, size }
+  if (framesMs !== undefined && framesMs < seconds * 1000 * 0.9) {
+    const covered = Math.round(framesMs / 100) / 10
+    return {
+      result: {
+        ...result,
+        duration: covered,
+        note: `The page's frames stopped at ${covered} s of the ${seconds} s filmed: after that the video holds its last frame. The page stopped painting meanwhile (its window out of sight, or nothing on it moved).`,
+      },
+    }
+  }
+  return { result }
 }
 
 /**

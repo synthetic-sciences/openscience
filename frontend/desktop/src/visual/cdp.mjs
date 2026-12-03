@@ -33,6 +33,13 @@ const GONE_MS = 5_000
 const RELOAD_MS = 30_000
 /** Each step after a recovery reload (restoring the state, a frame drawn) is bounded on its own. */
 const RECOVER_STEP_MS = 5_000
+/**
+ * A page parked for a command grows from 0x0 to its size. Pages handle the
+ * resize late: Mol* debounces it by 50 ms and throttles it by 100 ms, then
+ * draws on a frame. Two frames, this long, and two more come before anything is
+ * taken of a parked page.
+ */
+export const PARKED_SETTLE_MS = 300
 
 /** Waits for `promise`, at most `ms`, never rejecting. */
 function settle(promise, ms) {
@@ -512,7 +519,25 @@ export function createExecutor({
     await openFile(ctx, command, file)
   }
 
-  const rendering = (ctx, command, fn) => ctx.race(pages.withRendering(command.sessionID, fn))
+  /**
+   * Runs `fn` while the page paints. A page nobody sees is parked for it, which
+   * resizes it from 0x0; it is let settle first (see PARKED_SETTLE_MS; each frame
+   * wait is bounded, see TWO_FRAMES), so a WebGL page that redraws after a
+   * resize is not taken blank.
+   */
+  const rendering = (ctx, command, fn) => {
+    const parked = !pages.isAttached(command.sessionID)
+    return ctx.race(
+      pages.withRendering(command.sessionID, async (view) => {
+        // A page whose frames do not come (frozen) waits out one bound only.
+        if (parked && (await isolated(ctx, TWO_FRAMES)) === true) {
+          await ctx.race(sleep(PARKED_SETTLE_MS))
+          await isolated(ctx, TWO_FRAMES)
+        }
+        return fn(view)
+      }),
+    )
+  }
 
   /** What record, figure and export (output.mjs, figure.mjs) drive the page with. */
   function driver(ctx, command) {

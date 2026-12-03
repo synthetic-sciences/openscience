@@ -1463,6 +1463,14 @@ window.visualState = async () => {
       // Reopened: earlier checks opened more pages than the engine keeps.
       await ok("ses_smoke", projectA, "open", { file: smoke })
       await attach("ses_smoke")
+      // The person's keys go where the window manager sends them: without its focus, nowhere to observe.
+      const focused = await engine(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+          .isFocused(),
+      )
+      if (!focused)
+        return "SKIP: the workspace window does not have the compositor's focus, so the person's keys cannot be observed"
       // Dispatched through the DevTools Protocol while the agent drives: none may reach the workspace.
       for (const key of ["Control+Shift+z", "Control+k"])
         await ok("ses_smoke", projectA, "act", { selector: "#slider", act: { kind: "key", label: "Key", key } })
@@ -2184,7 +2192,19 @@ window.visualState = async () => {
   // Unique names a lookup would show in the resolver's traffic.
   const tag = randomBytes(4).toString("hex")
   const canary = (kind) => `os-canary-${tag}-${kind}.example.com`
-  const canaries = ["fetch", "prefetch", "preconnect", "img", "stun", "socket"].map(canary)
+  // Every way a page can ask Chromium to resolve or connect ahead of use: dns-prefetch,
+  // preconnect, preload, prefetch and speculation rules, besides the plain requests.
+  const canaries = [
+    "fetch",
+    "prefetch",
+    "preconnect",
+    "preload",
+    "linkprefetch",
+    "speculation",
+    "img",
+    "stun",
+    "socket",
+  ].map(canary)
   await writeFile(path.join(projectA, "visuals", "outside.txt"), "OUTSIDE the root")
   const netPage = await page(
     projectA,
@@ -2192,6 +2212,9 @@ window.visualState = async () => {
     "Network",
     `<link rel="dns-prefetch" href="//${canary("prefetch")}">
 <link rel="preconnect" href="https://${canary("preconnect")}">
+<link rel="preload" as="image" href="https://${canary("preload")}/p.png">
+<link rel="prefetch" href="https://${canary("linkprefetch")}/next.html">
+<script type="speculationrules">{"prefetch": [{"source": "list", "urls": ["https://${canary("speculation")}/next.html"]}]}</script>
 <img id="img" src="https://${canary("img")}/x.png">
 <script>
 const img = new Promise((resolve) => {
@@ -2250,7 +2273,7 @@ window.visualState = async () => ({
 </script>`,
   )
   await check(
-    "[4] example.com, file:///etc/passwd, hidden files, files outside the root, the sidecar, STUN and DNS prefetch all fail; no lookup of the canary names",
+    "[4] example.com, file:///etc/passwd, hidden files, files outside the root, the sidecar, STUN, dns-prefetch, preconnect, preload, prefetch and speculation rules all fail; no lookup of the canary names",
     async () => {
       const dir = path.dirname(netPage)
       await writeFile(path.join(dir, ".secret.txt"), "HIDDEN")

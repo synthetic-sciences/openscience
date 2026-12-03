@@ -143,6 +143,9 @@ function headers(extra) {
   return {
     "content-security-policy": VISUAL_CSP,
     "x-content-type-options": "nosniff",
+    // Asks Blink not to prefetch DNS for the page. <link rel=dns-prefetch> still
+    // reaches the resolver past the dead proxy (Electron 44: no switch stops it; smoke [4]).
+    "x-dns-prefetch-control": "off",
     ...extra,
   }
 }

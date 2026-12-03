@@ -67,13 +67,14 @@ export const FOCUS = focusElement.toString()
 // Two animation frames, waited for here because the page cannot replace this
 // world's requestAnimationFrame (a time-control harness often does in its own).
 // Bounded, so a page that never paints is still captured instead of timing out.
+// True when both frames came, false when the limit ran out first.
 function twoFrames(limitMs) {
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve(undefined), limitMs)
+    const timer = window.setTimeout(() => resolve(false), limitMs)
     window.requestAnimationFrame(() =>
       window.requestAnimationFrame(() => {
         window.clearTimeout(timer)
-        resolve(undefined)
+        resolve(true)
       }),
     )
   })
