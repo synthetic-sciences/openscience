@@ -1,0 +1,47 @@
+// The one Chromium session every website tab runs in, shared by all projects.
+// It is persistent only when a keyring encrypts its cookies (web-policy.mjs).
+// Every request passes the request policy: local schemes, local names, the
+// sidecar and private addresses are cancelled, and frames go to the gate,
+// which may hold them for the person's answer. No permission is ever given.
+import { safeStorage, session } from "electron"
+import { GOOGLE_SIGNIN, chromeUserAgent, createRequestPolicy, webPartition } from "./web-policy.mjs"
+
+let memo
+
+function storageBackend() {
+  if (process.platform !== "linux") return "unknown"
+  try {
+    return safeStorage.getSelectedStorageBackend()
+  } catch {
+    return "unknown"
+  }
+}
+
+/**
+ * @param {{ sidecar: () => string | undefined, gate: { request(details: unknown): Promise<{ cancel: boolean }>, download(item: unknown, contents: unknown): void } }} options
+ * @returns {{ session: import("electron").Session, persistent: boolean, backend: string }}
+ */
+export function webSession({ sidecar, gate }) {
+  if (memo) return memo
+  const backend = storageBackend()
+  const { partition, persistent } = webPartition(backend)
+  const ses = session.fromPartition(partition)
+  if (GOOGLE_SIGNIN === "go") ses.setUserAgent(chromeUserAgent(process.versions.chrome))
+  ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  ses.setPermissionCheckHandler(() => false)
+  ses.setDevicePermissionHandler(() => false)
+  ses.setSpellCheckerEnabled(false)
+  ses.on("will-download", (_event, item, contents) => gate.download(item, contents))
+  const check = createRequestPolicy({
+    sidecar,
+    // Through the session each time, so lookups follow its network context.
+    resolve: async (host) => (await ses.resolveHost(host)).endpoints.map((endpoint) => endpoint.address),
+    gate,
+  })
+  // No URL filter, so every scheme is seen.
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    check(details).then(callback, () => callback({ cancel: true }))
+  })
+  memo = { session: ses, persistent, backend }
+  return memo
+}

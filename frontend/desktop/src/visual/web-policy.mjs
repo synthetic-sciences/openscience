@@ -1,0 +1,267 @@
+// Pure rules for website tabs: which partition they live in, the user agent
+// they send, which URLs are refused outright, which addresses count as local,
+// how a URL reduces to the site the backend's lists name, and the request
+// policy the web session runs every request through. No "electron" import:
+// the module is tested from bun.
+
+// Flipped to "go" by the Google sign-in spike (plan Task 1) only on a go. It
+// drives the user agent and nothing else.
+export const GOOGLE_SIGNIN = "no-go"
+
+// The OSCrypt backends that encrypt cookies with a real keyring. Without one
+// (basic_text, unknown) cookies would sit on disk in the clear, so the
+// partition stays in memory and sign-ins end with the app.
+const KEYRINGS = new Set(["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"])
+
+export function webPartition(backend, platform = process.platform) {
+  const persistent = platform !== "linux" || KEYRINGS.has(backend)
+  return persistent
+    ? { partition: "persist:openscience-web", persistent: true }
+    : { partition: "openscience-web", persistent: false }
+}
+
+const UA_PLATFORM = {
+  darwin: "Macintosh; Intel Mac OS X 10_15_7",
+  win32: "Windows NT 10.0; Win64; x64",
+}
+
+// Chrome's own reduced user agent for this engine's major version: no
+// Electron or app token, minor versions zeroed as Chrome sends them.
+export function chromeUserAgent(chromeVersion, platform = process.platform) {
+  const major = String(chromeVersion).split(".")[0]
+  const os = UA_PLATFORM[platform] ?? "X11; Linux x86_64"
+  return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+}
+
+// --- Addresses ---------------------------------------------------------------
+
+function ipv4(text) {
+  const parts = text.split(".")
+  if (parts.length !== 4) return
+  let value = 0
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part) || Number(part) > 255) return
+    value = value * 256 + Number(part)
+  }
+  return value
+}
+
+// Eight 16-bit groups, or undefined. Accepts "::" compression and a dotted
+// IPv4 tail; a zone ("%eth0") is ignored.
+function ipv6(text) {
+  const address = text.split("%")[0]
+  if (!address.includes(":")) return
+  const tail = address.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/)
+  let head = address
+  let extra = []
+  if (tail) {
+    const v4 = ipv4(tail[2])
+    if (v4 === undefined) return
+    head = tail[1].endsWith("::") ? tail[1] : tail[1].slice(0, -1)
+    extra = [Math.floor(v4 / 65536), v4 % 65536]
+  }
+  const halves = head.split("::")
+  if (halves.length > 2) return
+  const groups = (half) => (half === "" ? [] : half.split(":"))
+  const left = groups(halves[0])
+  const right = halves.length === 2 ? groups(halves[1]) : []
+  const missing = 8 - extra.length - left.length - right.length
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return
+  const out = []
+  for (const group of [...left, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...right]) {
+    if (!/^[0-9a-f]{1,4}$/i.test(group)) return
+    out.push(parseInt(group, 16))
+  }
+  return [...out, ...extra]
+}
+
+// The same non-public ranges as the backend's Network.addressPublic.
+const V4_RANGES = [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+].map(([network, prefix]) => [ipv4(network), 2 ** (32 - prefix)])
+
+function privateV4(value) {
+  return V4_RANGES.some(([base, size]) => value >= base && value < base + size)
+}
+
+/** Whether an address is anything but a public unicast one. Garbage is private. */
+export function privateAddress(ip) {
+  const text = String(ip).replace(/^\[|\]$/g, "")
+  const v4 = ipv4(text)
+  if (v4 !== undefined) return privateV4(v4)
+  const g = ipv6(text)
+  if (!g) return true
+  const zeros = (n) => g.slice(0, n).every((x) => x === 0)
+  // ::ffff:a.b.c.d is IPv4 itself.
+  if (zeros(5) && g[5] === 0xffff) return privateV4(g[6] * 65536 + g[7])
+  // ::/96: unspecified, loopback and the deprecated IPv4-compatible forms.
+  if (zeros(6)) return true
+  if ((g[0] & 0xfe00) === 0xfc00) return true // fc00::/7 unique local
+  if ((g[0] & 0xffc0) === 0xfe80) return true // fe80::/10 link-local
+  if ((g[0] & 0xff00) === 0xff00) return true // ff00::/8 multicast
+  if (g[0] === 0x2001 && g[1] === 0x0db8) return true // 2001:db8::/32 documentation
+  return false
+}
+
+function ipLiteral(host) {
+  const text = host.replace(/^\[|\]$/g, "")
+  return ipv4(text) !== undefined || ipv6(text) !== undefined
+}
+
+// --- URLs --------------------------------------------------------------------
+
+const REFUSED_SCHEMES = new Set([
+  "file:",
+  "openscience-visual:",
+  "devtools:",
+  "chrome:",
+  "chrome-extension:",
+  "view-source:",
+])
+const NETWORK_SCHEMES = new Set(["http:", "https:", "ws:", "wss:"])
+const DEFAULT_PORTS = { "http:": "80", "https:": "443", "ws:": "80", "wss:": "443" }
+
+function parse(url) {
+  try {
+    return new URL(url)
+  } catch {
+    return
+  }
+}
+
+function hostname(parsed) {
+  const name = parsed.hostname
+  return name.endsWith(".") ? name.slice(0, -1) : name
+}
+
+function endpoint(parsed) {
+  return `${hostname(parsed)}:${parsed.port || DEFAULT_PORTS[parsed.protocol] || ""}`
+}
+
+/** Why a website tab may never load this URL, or undefined when it may try. */
+export function refusedURL(url, sidecar) {
+  const parsed = parse(url)
+  if (!parsed) return "not a URL"
+  const scheme = parsed.protocol
+  if (REFUSED_SCHEMES.has(scheme)) return `the ${scheme} scheme is local`
+  if (scheme === "blob:" || scheme === "data:") return
+  if (scheme === "about:") return parsed.pathname === "blank" ? undefined : "only about:blank is allowed"
+  if (!NETWORK_SCHEMES.has(scheme)) return `the ${scheme} scheme is not allowed`
+  const name = hostname(parsed)
+  if (!name || name.endsWith(".")) return "not a valid host"
+  if (name === "localhost" || name.endsWith(".localhost") || name.endsWith(".local")) return "a local name"
+  if (ipLiteral(name) && privateAddress(name)) return "a local or private address"
+  const app = sidecar ? parse(sidecar) : undefined
+  if (app && NETWORK_SCHEMES.has(app.protocol) && endpoint(app) === endpoint(parsed)) return "the app's own server"
+}
+
+// The host a request connects to, for URLs that have one.
+function networkHost(url) {
+  const parsed = parse(url)
+  if (!parsed || !NETWORK_SCHEMES.has(parsed.protocol)) return
+  return hostname(parsed).replace(/^\[|\]$/g, "")
+}
+
+// --- Sites (mirrors backend/cli/src/browser/sites.ts) ------------------------
+
+function siteURL(url) {
+  const parsed = parse(url)
+  if (!parsed) throw new Error(`Not a URL: ${url}`)
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error(`Not an http(s) URL: ${url}`)
+  const name = hostname(parsed)
+  if (!name || name.endsWith(".")) throw new Error(`Not a valid host: ${url}`)
+  parsed.hostname = name
+  return parsed
+}
+
+// Lower case, punycode, one trailing dot dropped.
+function siteHost(value) {
+  const name = parse(`http://${value}`)?.hostname ?? String(value).toLowerCase()
+  return name.endsWith(".") ? name.slice(0, -1) : name
+}
+
+/** The canonical `scheme://host[:port]` of an http(s) URL, as Sites.origin. Throws otherwise. */
+export function siteOf(url) {
+  return siteURL(url).origin
+}
+
+/** Whether a URL is approved, blocked or unknown to the backend's lists, as Sites.matches. */
+export function siteState(url, lists) {
+  let parsed
+  try {
+    parsed = siteURL(url)
+  } catch {
+    return "unknown"
+  }
+  const name = parsed.hostname
+  if (lists.blocked.some((entry) => siteHost(entry) === name)) return "blocked"
+  if (lists.origins.includes(parsed.origin)) return "approved"
+  const approved = lists.domains.some((domain) => {
+    const grant = parse(domain)
+    if (!grant || grant.protocol !== parsed.protocol || grant.port !== parsed.port) return false
+    const base = siteHost(grant.hostname)
+    return name === base || name.endsWith(`.${base}`)
+  })
+  return approved ? "approved" : "unknown"
+}
+
+// --- The request policy ------------------------------------------------------
+
+export const RESOLVE_CACHE_MS = 60_000
+const CANCEL = Object.freeze({ cancel: true })
+const PASS = Object.freeze({ cancel: false })
+
+// Every request of the web session passes through the returned function:
+// refused URLs are cancelled; a request to a host is cancelled unless every
+// address the host resolves to is public; a frame (main or sub) then goes to
+// the gate, which may hold it; other sub-resources pass. Any failure cancels.
+export function createRequestPolicy({ sidecar, resolve, gate, now = Date.now, cacheMs = RESOLVE_CACHE_MS }) {
+  // host -> { at, pending }: one lookup per host per cacheMs, shared by concurrent requests.
+  const cache = new Map()
+
+  function addresses(host) {
+    const t = now()
+    const hit = cache.get(host)
+    if (hit && t - hit.at < cacheMs) return hit.pending
+    for (const [key, entry] of cache) if (t - entry.at >= cacheMs) cache.delete(key)
+    const pending = Promise.resolve().then(() => resolve(host))
+    const entry = { at: t, pending }
+    cache.set(host, entry)
+    // A failed lookup is not remembered: the next request tries again.
+    pending.catch(() => {
+      if (cache.get(host) === entry) cache.delete(host)
+    })
+    return pending
+  }
+
+  return async function check(details) {
+    try {
+      if (refusedURL(details.url, sidecar())) return CANCEL
+      const host = networkHost(details.url)
+      if (host !== undefined && !ipLiteral(host)) {
+        const found = await addresses(host)
+        if (!Array.isArray(found) || found.length === 0 || found.some(privateAddress)) return CANCEL
+      }
+      if (details.resourceType === "mainFrame" || details.resourceType === "subFrame") {
+        const answer = await gate.request(details)
+        return answer?.cancel === false ? PASS : CANCEL
+      }
+      return PASS
+    } catch {
+      return CANCEL
+    }
+  }
+}

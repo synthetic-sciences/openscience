@@ -1,0 +1,196 @@
+import { expect, test } from "bun:test"
+import vectors from "../browser/fixture/site-match.json"
+import {
+  GOOGLE_SIGNIN,
+  chromeUserAgent,
+  createRequestPolicy,
+  privateAddress,
+  refusedURL,
+  siteOf,
+  siteState,
+  webPartition,
+} from "../../../../frontend/desktop/src/visual/web-policy.mjs"
+
+test("the partition is persistent only with a real keyring backend", () => {
+  for (const b of ["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"])
+    expect(webPartition(b, "linux")).toEqual({ partition: "persist:openscience-web", persistent: true })
+  for (const b of ["basic_text", "unknown", ""])
+    expect(webPartition(b, "linux")).toEqual({ partition: "openscience-web", persistent: false })
+})
+
+test("non-Linux developer runs use the persistent partition", () => {
+  for (const platform of ["darwin", "win32"] as const)
+    expect(webPartition("unknown", platform)).toEqual({ partition: "persist:openscience-web", persistent: true })
+})
+
+test("GOOGLE_SIGNIN defaults to no-go", () => {
+  expect(GOOGLE_SIGNIN).toBe("no-go")
+})
+
+test("the Chrome user agent carries no Electron or app token", () => {
+  expect(chromeUserAgent("152.0.7444.12", "linux")).toBe(
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
+  )
+  for (const platform of ["darwin", "win32"] as const) {
+    const agent = chromeUserAgent("152.0.7444.12", platform)
+    expect(agent).toContain("Chrome/152.0.0.0 Safari/537.36")
+    expect(agent).not.toMatch(/Electron|openscience/i)
+  }
+})
+
+test("local schemes, local names and the sidecar are refused", () => {
+  for (const u of [
+    "file:///etc/passwd",
+    "openscience-visual://" + "a".repeat(32) + "/x.html",
+    "devtools://devtools/x",
+    "chrome://gpu",
+    "chrome-extension://abc/x.html",
+    "view-source:https://a.org",
+    "http://localhost:4096/",
+    "http://LOCALHOST./",
+    "http://app.localhost/",
+    "http://printer.local/",
+    "http://127.0.0.1:4096/session",
+    "ws://127.0.0.1:4096/events",
+    "http://[::1]/",
+    "http://192.168.1.1/",
+  ])
+    expect(refusedURL(u, "http://127.0.0.1:4096")).toBeDefined()
+  expect(refusedURL("https://pubmed.ncbi.nlm.nih.gov/")).toBeUndefined()
+  for (const u of [
+    "http://example.org/",
+    "wss://example.org/socket",
+    "blob:https://example.org/5b1c",
+    "data:text/plain,hi",
+    "about:blank",
+  ])
+    expect(refusedURL(u, "http://127.0.0.1:4096")).toBeUndefined()
+})
+
+test("private, loopback, link-local, CGNAT, ULA and mapped addresses are private", () => {
+  for (const ip of [
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "192.168.1.1",
+    "100.64.0.1",
+    "169.254.1.1",
+    "::1",
+    "fd00::1",
+    "fe80::1",
+    "::ffff:127.0.0.1",
+    "::ffff:7f00:1",
+    "::ffff:192.168.0.1",
+    "0.0.0.0",
+    "::",
+    "224.0.0.1",
+    "ff02::1",
+    "not an address",
+  ])
+    expect(privateAddress(ip)).toBe(true)
+  for (const ip of ["93.184.215.14", "2606:2800:220:1:248:1893:25c8:1946", "::ffff:93.184.215.14"])
+    expect(privateAddress(ip)).toBe(false)
+})
+
+test.each(vectors.map((v) => [v.name, v] as const))(
+  "shell site matching agrees with the backend vectors: %s",
+  (_name, vector) => {
+    expect(siteState(vector.url, vector.lists)).toBe(vector.expect as "approved" | "blocked" | "unknown")
+    if (vector.origin) expect(siteOf(vector.url)).toBe(vector.origin)
+    else expect(() => siteOf(vector.url)).toThrow()
+  },
+)
+
+function policy(addresses: Record<string, string[] | Error>, gateAnswer = { cancel: false }) {
+  const resolved: string[] = []
+  const gated: unknown[] = []
+  let clock = 0
+  const check = createRequestPolicy({
+    sidecar: () => "http://127.0.0.1:4096",
+    resolve: async (host: string) => {
+      resolved.push(host)
+      const answer = addresses[host]
+      if (!answer || answer instanceof Error) throw answer ?? new Error("ERR_NAME_NOT_RESOLVED")
+      return answer
+    },
+    gate: {
+      request: async (details: unknown) => {
+        gated.push(details)
+        return gateAnswer
+      },
+    },
+    now: () => clock,
+  })
+  return { check, resolved, gated, advance: (ms: number) => (clock += ms) }
+}
+
+test("hostless URLs (data:, blob:, about:blank) pass the request policy without host resolution", async () => {
+  const { check, resolved, gated } = policy({})
+  for (const url of ["data:image/png;base64,AAAA", "blob:https://example.org/5b1c", "about:blank"])
+    expect(await check({ url, resourceType: "image" })).toEqual({ cancel: false })
+  expect(resolved).toEqual([])
+  expect(gated).toEqual([])
+})
+
+test("a refused URL is cancelled before any resolution or gate", async () => {
+  const { check, resolved, gated } = policy({ localhost: ["93.184.215.14"] })
+  for (const url of ["file:///etc/passwd", "http://localhost/", "http://127.0.0.1:4096/session"])
+    expect(await check({ url, resourceType: "mainFrame" })).toEqual({ cancel: true })
+  expect(resolved).toEqual([])
+  expect(gated).toEqual([])
+})
+
+test("a host resolving to any private address, or failing to resolve, is cancelled", async () => {
+  const { check, gated } = policy({
+    "rebind.example": ["93.184.215.14", "10.0.0.5"],
+    "mapped.example": ["::ffff:127.0.0.1"],
+    "broken.example": new Error("ERR_NAME_NOT_RESOLVED"),
+    "empty.example": [],
+  })
+  for (const host of ["rebind.example", "mapped.example", "broken.example", "empty.example", "unknown.example"])
+    expect(await check({ url: `https://${host}/`, resourceType: "mainFrame" })).toEqual({ cancel: true })
+  expect(gated).toEqual([])
+})
+
+test("frames of a public host go to the gate; its sub-resources pass", async () => {
+  const { check, gated } = policy({ "example.org": ["93.184.215.14"] }, { cancel: true })
+  const frame = { url: "https://example.org/a", resourceType: "mainFrame" }
+  expect(await check(frame)).toEqual({ cancel: true })
+  expect(await check({ url: "https://example.org/f", resourceType: "subFrame" })).toEqual({ cancel: true })
+  expect(await check({ url: "https://example.org/x.js", resourceType: "script" })).toEqual({ cancel: false })
+  expect(await check({ url: "wss://example.org/socket", resourceType: "webSocket" })).toEqual({ cancel: false })
+  expect(gated).toHaveLength(2)
+  expect(gated[0]).toBe(frame)
+})
+
+test("a gate that fails cancels the request", async () => {
+  const check = createRequestPolicy({
+    sidecar: () => undefined,
+    resolve: async () => ["93.184.215.14"],
+    gate: { request: () => Promise.reject(new Error("gone")) },
+  })
+  expect(await check({ url: "https://example.org/", resourceType: "mainFrame" })).toEqual({ cancel: true })
+})
+
+test("IP literals are judged without resolution", async () => {
+  const { check, resolved } = policy({})
+  expect(await check({ url: "http://93.184.215.14/x.png", resourceType: "image" })).toEqual({ cancel: false })
+  expect(await check({ url: "http://[2606:2800:220:1:248:1893:25c8:1946]/", resourceType: "image" })).toEqual({
+    cancel: false,
+  })
+  expect(await check({ url: "http://10.0.0.1/", resourceType: "image" })).toEqual({ cancel: true })
+  expect(resolved).toEqual([])
+})
+
+test("a host's resolution is cached for 60 s", async () => {
+  const { check, resolved, advance } = policy({ "example.org": ["93.184.215.14"] })
+  const image = (url: string) => ({ url, resourceType: "image" })
+  expect(await check(image("https://example.org/1"))).toEqual({ cancel: false })
+  expect(await check(image("https://EXAMPLE.org./2"))).toEqual({ cancel: false })
+  advance(59_999)
+  expect(await check(image("https://example.org/3"))).toEqual({ cancel: false })
+  expect(resolved).toEqual(["example.org"])
+  advance(1)
+  expect(await check(image("https://example.org/4"))).toEqual({ cancel: false })
+  expect(resolved).toEqual(["example.org", "example.org"])
+})
