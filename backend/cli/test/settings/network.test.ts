@@ -18,6 +18,7 @@ async function waitForFile(filepath: string) {
 
 afterEach(async () => {
   await Network.set({ allowlistEnabled: false, enabled: ["package-management"], custom: [] })
+  for (const host of (await Network.get()).blocked ?? []) await Network.unblock(host)
 })
 
 test("domainAllowed accepts exact domains and subdomains only", () => {
@@ -49,10 +50,15 @@ test("migrates only the legacy unenforced seed and preserves an explicit v2 disa
   const file = path.join(Global.Path.data, "settings", "network.json")
   await Bun.write(file, JSON.stringify({ allowlistEnabled: false, enabled: ["package-management"], custom: [] }))
   expect(await Network.get()).toEqual(Network.defaults())
-  expect((await Bun.file(file).json()).version).toBe(2)
+  expect((await Bun.file(file).json()).version).toBe(3)
 
   await Network.set({ allowlistEnabled: false, enabled: ["package-management"], custom: [] })
-  expect(await Network.get()).toEqual({ allowlistEnabled: false, enabled: ["package-management"], custom: [] })
+  expect(await Network.get()).toEqual({
+    allowlistEnabled: false,
+    enabled: ["package-management"],
+    custom: [],
+    blocked: [],
+  })
 })
 
 test("migrates legacy clinical policy without broadening and is serialized and idempotent", async () => {
@@ -70,6 +76,7 @@ test("migrates legacy clinical policy without broadening and is serialized and i
     allowlistEnabled: true,
     enabled: ["ncbi-nih", "proteomics", "clinical-regulatory", "literature-citations"],
     custom: ["example.org", "go.drugbank.com"],
+    blocked: [],
   }
   const states = await Promise.all(Array.from({ length: 8 }, () => Network.get()))
   expect(states).toEqual(Array.from({ length: 8 }, () => expected))
@@ -78,7 +85,7 @@ test("migrates legacy clinical policy without broadening and is serialized and i
   expect(await Network.blocked("https://bindingdb.org/rwd/bind/index.jsp")).toBe("bindingdb.org")
 
   const persisted = await Bun.file(file).json()
-  expect(persisted).toEqual({ version: 2, ...expected })
+  expect(persisted).toEqual({ version: 3, ...expected })
   const before = await Bun.file(file).text()
   expect(await Network.get()).toEqual(expected)
   expect(await Bun.file(file).text()).toBe(before)
@@ -86,8 +93,8 @@ test("migrates legacy clinical policy without broadening and is serialized and i
 
 test("network policy publication exposes a complete old or new state, never an in-place partial write", async () => {
   const file = path.join(Global.Path.data, "settings", "network.json")
-  const previous = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["old.example"] }
-  const next = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["new.example"] }
+  const previous = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["old.example"], blocked: [] }
+  const next = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["new.example"], blocked: [] }
   await Network.set(previous)
 
   const entered = Promise.withResolvers<void>()
@@ -105,7 +112,7 @@ test("network policy publication exposes a complete old or new state, never an i
     pending = Network.set(next)
     await entered.promise
     expect(await Network.get()).toEqual(previous)
-    expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 2, ...previous })
+    expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 3, ...previous })
     release.resolve()
     expect(await pending).toEqual(next)
     expect(await Network.get()).toEqual(next)
@@ -118,8 +125,8 @@ test("network policy publication exposes a complete old or new state, never an i
 
 test("failed atomic network policy publication preserves the old state and removes its temporary", async () => {
   const file = path.join(Global.Path.data, "settings", "network.json")
-  const previous = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["old.example"] }
-  const next = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["new.example"] }
+  const previous = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["old.example"], blocked: [] }
+  const next = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["new.example"], blocked: [] }
   await Network.set(previous)
 
   const renameOriginal = fs.rename.bind(fs)
@@ -135,7 +142,7 @@ test("failed atomic network policy publication preserves the old state and remov
     rename.mockRestore()
   }
   expect(await Network.get()).toEqual(previous)
-  expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 2, ...previous })
+  expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 3, ...previous })
   expect((await fs.readdir(path.dirname(file))).filter((name) => /^network\.json\..+\.tmp$/.test(name))).toEqual([])
 })
 
@@ -144,8 +151,8 @@ test("cross-process allow re-reads explicit policy after acquiring the stable se
   const leasePath = path.join(Global.Path.config, "network-settings.lock")
   const ready = path.join(Global.Path.config, `network-child-${randomUUID()}.ready`)
   const networkModule = new URL("../../src/settings/network.ts", import.meta.url).href
-  const initial = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["initial.example"] }
-  const explicit = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["explicit.example"] }
+  const initial = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["initial.example"], blocked: [] }
+  const explicit = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["explicit.example"], blocked: [] }
   await Network.set(initial)
 
   const source = [
@@ -166,7 +173,7 @@ test("cross-process allow re-reads explicit policy after acquiring the stable se
       })
       await waitForFile(ready)
       expect(child.exitCode).toBeNull()
-      await Bun.write(file, JSON.stringify({ version: 2, ...explicit }, null, 2))
+      await Bun.write(file, JSON.stringify({ version: 3, ...explicit }, null, 2))
       void lease
     }
     const exit = await child.exited
@@ -184,7 +191,7 @@ test("cross-process allow re-reads explicit policy after acquiring the stable se
 
 test("nested network mutation completes when relocation intent lands behind its CLI scope", async () => {
   const intent = path.join(Global.Path.config, "data-root-switch.intent")
-  const next = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["nested.example"] }
+  const next = { allowlistEnabled: true, enabled: ["proteomics"], custom: ["nested.example"], blocked: [] }
   const outerReady = Promise.withResolvers<void>()
   const startNested = Promise.withResolvers<void>()
   const nestedDone = Promise.withResolvers<void>()
@@ -220,11 +227,11 @@ test("invalid or unsupported persisted policy denies all instead of restoring in
   const file = path.join(Global.Path.data, "settings", "network.json")
   for (const value of [
     "{",
-    JSON.stringify({ version: 3, allowlistEnabled: true, enabled: [], custom: [] }),
-    JSON.stringify({ version: 2, allowlistEnabled: true, enabled: ["unknown-group"], custom: [] }),
+    JSON.stringify({ version: 3, allowlistEnabled: true, enabled: ["unknown-group"], custom: [], blocked: [] }),
+    JSON.stringify({ version: 3, allowlistEnabled: true, enabled: [], custom: [], blocked: ["127.0.0.1"] }),
   ]) {
     await Bun.write(file, value)
-    expect(await Network.get()).toEqual({ allowlistEnabled: true, enabled: [], custom: [] })
+    expect(await Network.get()).toEqual({ allowlistEnabled: true, enabled: [], custom: [], blocked: [] })
     expect(await Network.blocked("https://pypi.org/project/example")).toBe("pypi.org")
     expect(await Bun.file(file).text()).toBe(value)
   }
@@ -501,4 +508,115 @@ test("settings GET and PUT round-trip backend-confirmed state and reject invalid
     body: JSON.stringify({ allowlistEnabled: true, enabled: [], custom: ["http://localhost:4096"] }),
   })
   expect(invalid.status).toBe(400)
+})
+
+test("a version 2 network file migrates to version 3 with an empty blocked list and is rewritten", async () => {
+  const file = path.join(Global.Path.data, "settings", "network.json")
+  const stored = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["lab.example"] }
+  await Bun.write(file, JSON.stringify({ version: 2, ...stored }))
+
+  expect(await Network.get()).toEqual({ ...stored, blocked: [] })
+  expect(await Bun.file(file).json()).toEqual({ version: 3, ...stored, blocked: [] })
+  expect(await Network.blocked("https://lab.example/data")).toBeUndefined()
+  expect(await Network.blocked("https://other.example/data")).toBe("other.example")
+})
+
+test("an unknown network version 4 denies all outbound domains", async () => {
+  const file = path.join(Global.Path.data, "settings", "network.json")
+  const value = JSON.stringify({ version: 4, allowlistEnabled: false, enabled: [], custom: [], blocked: [] })
+  await Bun.write(file, value)
+
+  expect(await Network.get()).toEqual({ allowlistEnabled: true, enabled: [], custom: [], blocked: [] })
+  expect(await Network.blocked("https://pypi.org/project/example")).toBe("pypi.org")
+  expect(await Bun.file(file).text()).toBe(value)
+})
+
+test("block is exact-host: blocking login.uni.edu leaves proxy.uni.edu allowed", async () => {
+  await Network.block("login.uni.edu")
+  expect(await Network.isBlocked("LOGIN.uni.edu.")).toBe(true)
+  expect(await Network.isBlocked("proxy.uni.edu")).toBe(false)
+  expect(await Network.isBlocked("uni.edu")).toBe(false)
+  expect(await Network.isBlocked("sso.login.uni.edu")).toBe(false)
+})
+
+test("block deduplicates, survives a settings save, and unblock removes only that host", async () => {
+  const file = path.join(Global.Path.data, "settings", "network.json")
+  await Network.block("Login.Uni.edu.")
+  await Network.block("login.uni.edu")
+  const state = await Network.block("tracker.example")
+  expect(state.blocked).toEqual(["login.uni.edu", "tracker.example"])
+
+  // Settings saves carry the allow-list only; the blocked list is not theirs to replace.
+  await Network.set({ allowlistEnabled: true, enabled: [], custom: ["lab.example"] })
+  await Network.set({ ...(await Network.get()), blocked: [] })
+  expect((await Network.get()).blocked).toEqual(["login.uni.edu", "tracker.example"])
+  expect((await Bun.file(file).json()).blocked).toEqual(["login.uni.edu", "tracker.example"])
+
+  expect((await Network.unblock("LOGIN.uni.edu")).blocked).toEqual(["tracker.example"])
+  expect(await Network.isBlocked("login.uni.edu")).toBe(false)
+  expect((await Network.unblock("never-blocked.example")).blocked).toEqual(["tracker.example"])
+  await expect(Network.block("127.0.0.1")).rejects.toThrow()
+  await expect(Network.block("https://tracker.example/")).rejects.toThrow()
+})
+
+test("Network.fetch refuses a blocked host on a redirect hop without calling authorize", async () => {
+  const original = globalThis.fetch
+  const calls: string[] = []
+  await Network.set({ allowlistEnabled: true, enabled: [], custom: ["first.test"] })
+  await Network.block("second.test")
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls.push(String(input))
+    if (String(input) === "https://first.test/start") {
+      return new Response(null, { status: 302, headers: { Location: "https://second.test/final" } })
+    }
+    return new Response("ok")
+  }) as unknown as typeof fetch
+
+  try {
+    const resolveAddresses = async () => ["93.184.216.34"]
+    const authorized: string[] = []
+    const authorize = async ({ host }: { host: string }) => {
+      authorized.push(host)
+    }
+    const refusal = Network.fetch("https://first.test/start", {}, { authorize, resolveAddresses })
+    await expect(refusal).rejects.toBeInstanceOf(Network.PolicyError)
+    await expect(refusal).rejects.toThrow("second.test is blocked in Settings > Browser")
+    expect(authorized).toEqual([])
+    expect(calls).toEqual(["https://first.test/start"])
+
+    // A blocked host is refused even with the allow-list off and on the first hop.
+    await Network.set({ allowlistEnabled: false, enabled: [], custom: [] })
+    await expect(Network.fetch("https://SECOND.test/x", {}, { authorize, resolveAddresses })).rejects.toThrow(
+      "second.test is blocked in Settings > Browser",
+    )
+    expect(calls).toEqual(["https://first.test/start"])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test("PUT /settings/network preserves the stored blocked list and does not accept one", async () => {
+  const app = NetworkSettingsRoutes()
+  await Network.block("login.uni.edu")
+
+  const update = await app.request("/", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ allowlistEnabled: true, enabled: [], custom: ["lab.example"] }),
+  })
+  expect(update.status).toBe(200)
+  const saved = (await update.json()) as { state: Network.State }
+  expect(saved.state.custom).toEqual(["lab.example"])
+  expect(saved.state.blocked).toEqual(["login.uni.edu"])
+
+  const smuggled = await app.request("/", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ allowlistEnabled: true, enabled: [], custom: [], blocked: [] }),
+  })
+  expect(smuggled.status).toBe(400)
+
+  const current = (await (await app.request("/")).json()) as { state: Network.State }
+  expect(current.state.blocked).toEqual(["login.uni.edu"])
+  expect(current.state.custom).toEqual(["lab.example"])
 })

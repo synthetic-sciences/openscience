@@ -201,19 +201,40 @@ export namespace Network {
     })
     .transform(canonicalDomain)
 
+  const SettingsShape = {
+    // Kept as an explicit escape hatch for trusted machine-level use. New
+    // installs enforce the curated allow-list by default.
+    allowlistEnabled: z.boolean(),
+    enabled: z.array(z.string().refine((id) => groupIDs.has(id), "Unknown network group")),
+    custom: z.array(Domain),
+  }
+
+  /** What the Network panel saves (the `PUT /settings/network` body). The
+   * blocked list is stored beside it but is not part of it: a save keeps the
+   * stored blocks, which change only through block/unblock. */
+  export const Settings = z
+    .object(SettingsShape)
+    .strict()
+    .transform((state) => ({
+      ...state,
+      enabled: [...new Set(state.enabled)],
+      custom: [...new Set(state.custom)],
+    }))
+  export type Settings = z.output<typeof Settings>
+
   export const State = z
     .object({
-      // Kept as an explicit escape hatch for trusted machine-level use. New
-      // installs enforce the curated allow-list by default.
-      allowlistEnabled: z.boolean(),
-      enabled: z.array(z.string().refine((id) => groupIDs.has(id), "Unknown network group")),
-      custom: z.array(Domain),
+      ...SettingsShape,
+      // Exact hosts the person blocked (Settings > Browser). Refused by the
+      // browser and by every policy-aware fetch, whatever the allow-list says.
+      blocked: z.array(Domain),
     })
     .strict()
     .transform((state) => ({
       ...state,
       enabled: [...new Set(state.enabled)],
       custom: [...new Set(state.custom)],
+      blocked: [...new Set(state.blocked)],
     }))
   export type State = z.output<typeof State>
 
@@ -223,7 +244,7 @@ export namespace Network {
   // in-root FileLease operation and then entering the barrier again to publish
   // can deadlock with a relocation intent that lands between those two steps.
   const mutationLease = path.join(Global.Path.config, "network-settings.lock")
-  const version = 2
+  const version = 3
   const legacyClinicalGroup = "clinical-pharma"
   const legacyClinicalCustom = "go.drugbank.com"
 
@@ -249,6 +270,7 @@ export namespace Network {
       allowlistEnabled: false,
       enabled: CATALOG.map((group) => group.id),
       custom: [],
+      blocked: [],
     }
   }
 
@@ -257,6 +279,7 @@ export namespace Network {
       allowlistEnabled: true,
       enabled: [],
       custom: [],
+      blocked: [],
     }
   }
 
@@ -312,6 +335,12 @@ export namespace Network {
       const parsed = State.safeParse(candidate)
       return parsed.success ? { kind: "current", state: parsed.data } : { kind: "invalid", reason: parsed.error.issues }
     }
+    if (record.version === 2) {
+      // Version 3 added the blocked list; a version 2 file has none yet.
+      const { version: _, ...candidate } = record
+      const parsed = State.safeParse({ ...candidate, blocked: [] })
+      return parsed.success ? { kind: "migrate", state: parsed.data } : { kind: "invalid", reason: parsed.error.issues }
+    }
     if (record.version !== undefined) {
       return { kind: "invalid", reason: `Unsupported network state version: ${String(record.version)}` }
     }
@@ -342,6 +371,7 @@ export namespace Network {
       // domain except DrugBank. Add only that hostname instead of enabling the
       // much broader chemistry-pharma group.
       custom: hadLegacyClinical ? [...legacy.data.custom, legacyClinicalCustom] : legacy.data.custom,
+      blocked: [],
     })
     return migrated.success
       ? { kind: "migrate", state: migrated.data }
@@ -410,9 +440,18 @@ export namespace Network {
     }
   }
 
-  export async function set(input: State): Promise<State> {
-    const state = State.parse(input)
-    return mutation(() => persist(state))
+  /** Save the allow-list settings. The stored blocked list is kept: a
+   * `blocked` field passed back from get() is ignored, not applied. */
+  export async function set(input: z.input<typeof Settings> & { blocked?: unknown }): Promise<State> {
+    const settings = Settings.parse({
+      allowlistEnabled: input.allowlistEnabled,
+      enabled: input.enabled,
+      custom: input.custom,
+    })
+    return mutation(async () => {
+      const current = await effectiveStateUnderMutation()
+      return persist({ ...settings, blocked: current.blocked })
+    })
   }
 
   // Effective flat list of allowed domains (enabled groups union custom).
@@ -467,6 +506,40 @@ export namespace Network {
       if (domains(state).includes(host)) return state
       return persist(State.parse({ ...state, custom: [...state.custom, host] }))
     })
+  }
+
+  /** Block one exact host (not its subdomains) for the browser and every
+   * policy-aware fetch. Not to be confused with blocked(raw), the allow-list check. */
+  export async function block(host: string): Promise<State> {
+    const domain = canonicalDomain(host)
+    return mutation(async () => {
+      const state = await effectiveStateUnderMutation()
+      if (state.blocked.includes(domain)) return state
+      return persist({ ...state, blocked: [...state.blocked, domain] })
+    })
+  }
+
+  export async function unblock(host: string): Promise<State> {
+    const domain = canonicalDomain(host)
+    return mutation(async () => {
+      const state = await effectiveStateUnderMutation()
+      if (!state.blocked.includes(domain)) return state
+      return persist({ ...state, blocked: state.blocked.filter((value) => value !== domain) })
+    })
+  }
+
+  /** Whether this exact host is blocked. A name that cannot be a blocked
+   * entry (an IP literal, a local name) is never on the list. */
+  export async function isBlocked(host: string): Promise<boolean> {
+    const domain = (() => {
+      try {
+        return canonicalDomain(host)
+      } catch {
+        return undefined
+      }
+    })()
+    if (!domain) return false
+    return (await get()).blocked.includes(domain)
   }
 
   export interface FetchPolicy {
@@ -815,6 +888,9 @@ export namespace Network {
 
     for (let redirects = 0; ; redirects++) {
       init.signal?.throwIfAborted()
+      if (await isBlocked(target.hostname)) {
+        throw new PolicyError(`${canonicalDomain(target.hostname)} is blocked in Settings > Browser`)
+      }
       const host = await blocked(target.href)
       if (host) {
         if (!policy.authorize) {

@@ -40,7 +40,8 @@ export const NetworkSettingsRoutes = lazy(() =>
       "/",
       describeRoute({
         summary: "Set network allow-list",
-        description: "Persist the domain allow-list state (enabled groups + custom domains).",
+        description:
+          "Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Settings > Browser.",
         operationId: "settings.network.set",
         responses: {
           200: {
@@ -58,7 +59,7 @@ export const NetworkSettingsRoutes = lazy(() =>
           },
         },
       }),
-      validator("json", Network.State),
+      validator("json", Network.Settings),
       async (c) => {
         const state = await Network.set(c.req.valid("json"))
         return c.json({ state, allowlist: await Network.allowlist() })

@@ -11390,6 +11390,140 @@ export type SettingsVerifySearchResponses = {
 
 export type SettingsVerifySearchResponse = SettingsVerifySearchResponses[keyof SettingsVerifySearchResponses]
 
+export type SettingsBrowserGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/settings/browser"
+}
+
+export type SettingsBrowserGetResponses = {
+  /**
+   * Browser settings, blocked hosts and the scholarly group
+   */
+  200: {
+    state: {
+      web: boolean
+      visuals: boolean
+      sites: Array<{
+        origin: string
+        subdomains: boolean
+      }>
+      scholarly: boolean
+      linkSites: Array<string>
+    }
+    /**
+     * Hosts blocked for the browser and web fetch, exact host each
+     */
+    blocked: Array<string>
+    /**
+     * Domains of the opt-in scholarly publishers and university sign-in group
+     */
+    scholarly: Array<string>
+  }
+}
+
+export type SettingsBrowserGetResponse = SettingsBrowserGetResponses[keyof SettingsBrowserGetResponses]
+
+export type SettingsBrowserSetData = {
+  body?: {
+    web: boolean
+    visuals: boolean
+    sites: Array<{
+      origin: string
+      subdomains: boolean
+    }>
+    scholarly: boolean
+    linkSites: Array<string>
+  }
+  path?: never
+  query?: never
+  url: "/settings/browser"
+}
+
+export type SettingsBrowserSetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SettingsBrowserSetError = SettingsBrowserSetErrors[keyof SettingsBrowserSetErrors]
+
+export type SettingsBrowserSetResponses = {
+  /**
+   * Browser settings, blocked hosts and the scholarly group
+   */
+  200: {
+    state: {
+      web: boolean
+      visuals: boolean
+      sites: Array<{
+        origin: string
+        subdomains: boolean
+      }>
+      scholarly: boolean
+      linkSites: Array<string>
+    }
+    /**
+     * Hosts blocked for the browser and web fetch, exact host each
+     */
+    blocked: Array<string>
+    /**
+     * Domains of the opt-in scholarly publishers and university sign-in group
+     */
+    scholarly: Array<string>
+  }
+}
+
+export type SettingsBrowserSetResponse = SettingsBrowserSetResponses[keyof SettingsBrowserSetResponses]
+
+export type SettingsBrowserUnblockData = {
+  body?: never
+  path: {
+    host: string
+  }
+  query?: never
+  url: "/settings/browser/blocked/{host}"
+}
+
+export type SettingsBrowserUnblockErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SettingsBrowserUnblockError = SettingsBrowserUnblockErrors[keyof SettingsBrowserUnblockErrors]
+
+export type SettingsBrowserUnblockResponses = {
+  /**
+   * Browser settings, blocked hosts and the scholarly group
+   */
+  200: {
+    state: {
+      web: boolean
+      visuals: boolean
+      sites: Array<{
+        origin: string
+        subdomains: boolean
+      }>
+      scholarly: boolean
+      linkSites: Array<string>
+    }
+    /**
+     * Hosts blocked for the browser and web fetch, exact host each
+     */
+    blocked: Array<string>
+    /**
+     * Domains of the opt-in scholarly publishers and university sign-in group
+     */
+    scholarly: Array<string>
+  }
+}
+
+export type SettingsBrowserUnblockResponse = SettingsBrowserUnblockResponses[keyof SettingsBrowserUnblockResponses]
+
 export type AuthConnectionData = {
   body?: {
     key?: string
@@ -22363,6 +22497,7 @@ export type SettingsNetworkGetResponses = {
       allowlistEnabled: boolean
       enabled: Array<string>
       custom: Array<string>
+      blocked: Array<string>
     }
     allowlist: Array<string>
   }
@@ -22392,6 +22527,7 @@ export type SettingsNetworkSetResponses = {
       allowlistEnabled: boolean
       enabled: Array<string>
       custom: Array<string>
+      blocked: Array<string>
     }
     allowlist: Array<string>
   }

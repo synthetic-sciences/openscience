@@ -60,6 +60,7 @@ import { SearchRoutes } from "./routes/search"
 import { GlobalRoutes } from "./routes/global"
 import { SettingsSkillsRoutes } from "./routes/settings/skills"
 import { NetworkSettingsRoutes } from "./routes/settings/network"
+import { BrowserSettingsRoutes } from "./routes/settings/browser"
 import { CredentialsRoutes } from "./routes/settings/credentials"
 import { StorageRoutes } from "./routes/settings/storage"
 import { ComputeSettingsRoutes } from "./routes/settings/compute"
@@ -364,6 +365,7 @@ export namespace Server {
         .route("/settings/billing", BillingSettingsRoutes())
         .route("/settings/wallet", WalletSettingsRoutes())
         .route("/settings/search", SearchSettingsRoutes())
+        .route("/settings/browser", BrowserSettingsRoutes())
         .route(
           "/auth",
           ProviderConnectionRoutes(() => Provider.invalidate()),
