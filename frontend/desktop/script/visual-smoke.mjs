@@ -3,9 +3,31 @@
 // visual channel with the token the sidecar was given, and checks what the
 // pages, the overlay and the sidecar did. Linux only, like the engine.
 // Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-smoke.mjs
+// The packaged app instead: OPENSCIENCE_VISUAL_SMOKE_APP=<OpenScience-linux-*.AppImage, or the
+// squashfs-root folder its --appimage-extract wrote>; it runs with its own bundled sidecar.
+// Optional:
+//   OPENSCIENCE_VISUAL_SMOKE_ONLY=<regex>   only the checks whose name matches (startup and quit always run)
+//   OPENSCIENCE_VISUAL_SMOKE_ARGS=<switches> more Electron switches, e.g. "--ozone-platform=x11"
+//   OPENSCIENCE_VISUAL_SMOKE_STRACE=<file>  runs the app under strace, writing the log there: the
+//     evidence for [4]'s "no lookup of the canary names" and the packaged app's library opens
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { createHash, randomBytes } from "node:crypto"
+import {
+  access,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rename,
+  rm,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
 import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
@@ -16,24 +38,31 @@ const desktop = fileURLToPath(new URL("../", import.meta.url))
 const require = createRequire(new URL("../package.json", import.meta.url))
 const workspace = createRequire(new URL("../../workspace/package.json", import.meta.url))
 const playwright = createRequire(workspace.resolve("@playwright/test"))("playwright")
-const binary = process.env.OPENSCIENCE_DESKTOP_SIDECAR
-if (process.platform !== "linux") throw new Error("The visual engine runs on Linux only")
-if (
-  !binary ||
-  !(await access(binary).then(
+const exists = (file) =>
+  access(file).then(
     () => true,
     () => false,
-  ))
-)
-  throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
+  )
+const appInput = process.env.OPENSCIENCE_VISUAL_SMOKE_APP
+const binary = process.env.OPENSCIENCE_DESKTOP_SIDECAR
+const only = process.env.OPENSCIENCE_VISUAL_SMOKE_ONLY
+  ? new RegExp(process.env.OPENSCIENCE_VISUAL_SMOKE_ONLY)
+  : undefined
+const switches = (process.env.OPENSCIENCE_VISUAL_SMOKE_ARGS ?? "").split(/\s+/).filter(Boolean)
+const traceLog = process.env.OPENSCIENCE_VISUAL_SMOKE_STRACE
+  ? path.resolve(process.env.OPENSCIENCE_VISUAL_SMOKE_STRACE)
+  : undefined
+if (process.platform !== "linux") throw new Error("The visual engine runs on Linux only")
+if (traceLog && (await exists(traceLog)))
+  throw new Error(`OPENSCIENCE_VISUAL_SMOKE_STRACE: ${traceLog} exists; name a new file`)
+if (appInput && !(await exists(appInput))) throw new Error(`OPENSCIENCE_VISUAL_SMOKE_APP: ${appInput} does not exist`)
+if (!appInput && (!binary || !(await exists(binary))))
+  throw new Error(
+    "Build and set OPENSCIENCE_DESKTOP_SIDECAR first (or OPENSCIENCE_VISUAL_SMOKE_APP for the packaged app)",
+  )
 
 // The vendored libraries are generated, not committed: build them when absent.
-if (
-  !(await access(path.join(desktop, "src/visual/lib/manifest.json")).then(
-    () => true,
-    () => false,
-  ))
-)
+if (!appInput && !(await exists(path.join(desktop, "src/visual/lib/manifest.json"))))
   execFileSync(process.execPath, [path.join(desktop, "script/build-visual-libs.mjs")], { stdio: "inherit" })
 
 const root = await mkdtemp(path.join(os.tmpdir(), "openscience-visual-smoke-"))
@@ -43,16 +72,35 @@ const profile = path.join(root, "electron")
 const projectA = path.join(root, "project-a")
 const projectB = path.join(root, "project-b")
 await mkdir(profile, { recursive: true })
-await cp(path.join(desktop, "src"), path.join(source, "src"), { recursive: true })
-await writeFile(
-  path.join(source, "package.json"),
-  JSON.stringify({ name: "openscience-visual-smoke", version: packaged.version, type: "module", main: "smoke.mjs" }),
-)
-// The harness side of the app: it records each note the shell pushes and the
-// sidecar's answer, and hands the running engine to the checks below.
-await writeFile(
-  path.join(source, "smoke.mjs"),
-  `import { app, shell } from "electron"
+
+/**
+ * The packaged app's folder: the one given, or an AppImage extracted into the
+ * smoke's temporary folder. AppRun is what the AppImage runs, sandbox probe included.
+ */
+const appDir = !appInput
+  ? undefined
+  : (await stat(appInput)).isDirectory()
+    ? path.resolve(appInput)
+    : (execFileSync(path.resolve(appInput), ["--appimage-extract"], { cwd: root, stdio: "ignore" }),
+      path.join(root, "squashfs-root"))
+const executable = !appDir
+  ? require("electron")
+  : (await exists(path.join(appDir, "AppRun")))
+    ? path.join(appDir, "AppRun")
+    : path.join(appDir, "openscience")
+if (appDir) console.log(`Packaged app: ${executable}`)
+
+if (!appDir) {
+  await cp(path.join(desktop, "src"), path.join(source, "src"), { recursive: true })
+  await writeFile(
+    path.join(source, "package.json"),
+    JSON.stringify({ name: "openscience-visual-smoke", version: packaged.version, type: "module", main: "smoke.mjs" }),
+  )
+  // The harness side of the app: it records each note the shell pushes and the
+  // sidecar's answer, and hands the running engine to the checks below.
+  await writeFile(
+    path.join(source, "smoke.mjs"),
+    `import { app, shell } from "electron"
 // No browser opens from the smoke: links the shell would open are recorded instead.
 globalThis.__visualSmokeExternal = []
 shell.openExternal = async (url) => void globalThis.__visualSmokeExternal.push(url)
@@ -71,7 +119,8 @@ const visual = await import("./src/visual/index.mjs")
 globalThis.__visualSmoke = { engine: () => visual.visualEngine() }
 await import("./src/main.mjs")
 `,
-)
+  )
+}
 
 // Nor from the sidecar (a sign-in runs xdg-open): the first xdg-open on PATH
 // only records what it was asked to open, and fails.
@@ -81,16 +130,26 @@ await mkdir(bin, { recursive: true })
 await writeFile(path.join(bin, "xdg-open"), `#!/bin/sh\necho "$@" >> ${JSON.stringify(opened)}\nexit 1\n`, {
   mode: 0o755,
 })
+// Under strace: every process of the app, only the calls that name a host or a file.
+// --seccomp-bpf stops the app on those calls only, so the timings hold.
+const traced = path.join(bin, "traced")
+if (traceLog)
+  await writeFile(
+    traced,
+    `#!/bin/sh\nexec strace -f --seccomp-bpf -qq -s 512 -e trace=connect,sendto,sendmmsg,openat -A -o ${JSON.stringify(traceLog)} ${JSON.stringify(executable)} "$@"\n`,
+    { mode: 0o755 },
+  )
 const env = {
   ...process.env,
   PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
   BROWSER: path.join(bin, "xdg-open"),
-  OPENSCIENCE_DESKTOP_SIDECAR: path.resolve(binary),
   OPENSCIENCE_CONFIG_DIR: path.join(root, "config"),
   OPENSCIENCE_DATA_DIR: path.join(root, "data"),
   OPENSCIENCE_TEST_HOME: path.join(root, "home"),
   OPENSCIENCE_DISABLE_MODELS_FETCH: "true",
   OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "true",
+  // The packaged app keeps its profile (userData, logs) under the config home.
+  ...(appDir ? { XDG_CONFIG_HOME: profile } : { OPENSCIENCE_DESKTOP_SIDECAR: path.resolve(binary) }),
 }
 for (const name of [
   "ELECTRON_RUN_AS_NODE",
@@ -99,6 +158,8 @@ for (const name of [
   "ELECTRON_DISABLE_SANDBOX",
   "OPENSCIENCE_DESKTOP_VISUAL_URL",
   "OPENSCIENCE_DESKTOP_VISUAL_TOKEN",
+  // The packaged app runs the sidecar it ships.
+  ...(appDir ? ["OPENSCIENCE_DESKTOP_SIDECAR"] : []),
 ])
   delete env[name]
 
@@ -146,7 +207,9 @@ const alive = (pid) => {
 }
 
 const results = []
-async function check(name, run) {
+/** @param {{ always?: boolean }} [options] always: runs whatever OPENSCIENCE_VISUAL_SMOKE_ONLY says */
+async function check(name, run, options = {}) {
+  if (only && !options.always && !only.test(name)) return
   const started = Date.now()
   try {
     const note = await run()
@@ -160,24 +223,25 @@ async function check(name, run) {
   }
 }
 
-const electron = await playwright._electron.launch({
-  executablePath: require("electron"),
-  args: [source],
-  env,
-  // Playwright adds --no-sandbox on Linux otherwise, which keeps the engine off.
-  chromiumSandbox: true,
-  timeout: 30_000,
-})
-let sidecar
-let exited = false
-electron.process().once("exit", () => (exited = true))
+/** Launches the app; `sandbox: false` is Playwright's --no-sandbox. */
+const launch = ({ sandbox }) =>
+  playwright._electron.launch({
+    executablePath: traceLog ? traced : executable,
+    // The packaged app loads its own app.asar; the source run loads the copy above.
+    args: appDir ? switches : [...switches, source],
+    env,
+    // Playwright adds --no-sandbox on Linux otherwise, which keeps the engine off.
+    chromiumSandbox: sandbox,
+    timeout: 30_000,
+  })
 
-try {
+/** The workspace's origin once it has loaded, then the main process's pid. */
+async function started(app) {
   const deadline = Date.now() + 60_000
   let address
   while (!address) {
     if (Date.now() >= deadline) throw new Error("Desktop startup did not finish within 60 seconds")
-    address = await electron.evaluate(async ({ BrowserWindow }) => {
+    address = await app.evaluate(async ({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) {
         const url = window.webContents.getURL()
         if (!url.startsWith("http://127.0.0.1:")) continue
@@ -189,7 +253,68 @@ try {
     })
     if (!address) await pause(200)
   }
-  sidecar = await sidecarOf(electron.process().pid)
+  // The last startup step (the runtime's final health check) runs after the
+  // workspace has loaded; its failure replaces the splash with a notice.
+  const settled = Date.now() + 3_000
+  while (Date.now() < settled) {
+    const failed = await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .map((window) => decodeURIComponent(window.webContents.getURL()))
+        .find((url) => url.startsWith("data:") && url.includes("could not start")),
+    )
+    if (failed) throw new Error(`Desktop startup failed: ${failed.replace(/<[^>]+>/g, " ").slice(0, 400)}`)
+    await pause(250)
+  }
+  // Under strace the launched process is strace; the app is its child.
+  return { address, pid: await app.evaluate(() => process.pid) }
+}
+
+/**
+ * The packaged app has no smoke.mjs: once it has started, the same hooks go
+ * into its main process. The engine comes from the module main.mjs loaded (a
+ * require of an ES module shares its instance), and the sidecar notes are read
+ * from fetch's diagnostics channels, as the pusher holds its own fetch.
+ */
+async function harness(app) {
+  if (!appDir) return
+  await app.evaluate(({ app: electronApp, shell }) => {
+    globalThis.__visualSmokeExternal = []
+    shell.openExternal = async (url) => void globalThis.__visualSmokeExternal.push(url)
+    const load = process.getBuiltinModule("node:module").createRequire(electronApp.getAppPath() + "/")
+    const visual = load("./src/visual/index.mjs")
+    globalThis.__visualSmoke = { engine: () => visual.visualEngine(), load }
+    globalThis.__visualSmokeNotes = []
+    const requests = new WeakMap()
+    const channels = process.getBuiltinModule("node:diagnostics_channel")
+    // Kept on the global so the subscriptions are never collected.
+    globalThis.__visualSmokeChannels = {
+      "undici:request:create": ({ request }) => {
+        if (String(request.path).endsWith("/desktop/visual/notes")) requests.set(request, [])
+      },
+      "undici:request:bodyChunkSent": ({ request, chunk }) => requests.get(request)?.push(Buffer.from(chunk)),
+      "undici:request:headers": ({ request, response }) => {
+        const chunks = requests.get(request)
+        if (!chunks) return
+        requests.delete(request)
+        globalThis.__visualSmokeNotes.push({
+          body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+          status: response.statusCode,
+        })
+      },
+    }
+    for (const [name, handler] of Object.entries(globalThis.__visualSmokeChannels)) channels.subscribe(name, handler)
+  })
+}
+
+const electron = await launch({ sandbox: true })
+let sidecar
+let exited = false
+electron.process().once("exit", () => (exited = true))
+
+try {
+  const { address, pid: mainPid } = await started(electron)
+  await harness(electron)
+  sidecar = await sidecarOf(mainPid)
   assert.ok(sidecar, "the sidecar process was not found")
   const channel = {
     url: sidecar.env.OPENSCIENCE_DESKTOP_VISUAL_URL,
@@ -200,7 +325,7 @@ try {
       platform: process.platform,
       noSandbox: app.commandLine.hasSwitch("no-sandbox"),
       disableSandbox: process.env.ELECTRON_DISABLE_SANDBOX ?? null,
-      engine: Boolean(globalThis.__visualSmoke.engine()),
+      engine: Boolean(globalThis.__visualSmoke?.engine()),
     }))
     throw new Error(`The visual engine did not start: ${JSON.stringify(why)}`)
   }
@@ -232,14 +357,22 @@ try {
         const bitmap = image.toBitmap()
         const colours = new Set()
         let reds = 0
+        let inked = 0
         let samples = 0
         for (let i = 0; i + 3 < bitmap.length; i += 4 * 3) {
           samples++
           colours.add(bitmap.readUInt32LE(i))
           // BGRA
           if (input.red && bitmap[i + 2] > 200 && bitmap[i + 1] < 60 && bitmap[i] < 60) reds++
+          // Anything but the pages' white background.
+          if (bitmap[i] < 230 || bitmap[i + 1] < 230 || bitmap[i + 2] < 230) inked++
         }
-        return { ...image.getSize(), colours: colours.size, red: samples ? reds / samples : 0 }
+        return {
+          ...image.getSize(),
+          colours: colours.size,
+          red: samples ? reds / samples : 0,
+          ink: samples ? inked / samples : 0,
+        }
       },
       { data, red },
     )
@@ -261,6 +394,45 @@ try {
     `Workspace window content ${RECT.window.width}x${RECT.window.height}; visual pane at ${JSON.stringify(RECT)}`,
   )
   delete RECT.window
+  // Where this run draws: X11 or Wayland (Hyprland says whether the window is
+  // XWayland) and on which GPU, from Chromium's GPU info and the render node
+  // its GPU process holds open.
+  const display = await (async () => {
+    const info = await electron.evaluate(async ({ app }) => {
+      // Rejects when Chromium has given up on the GPU (no GPU, or it kept crashing).
+      const gpu = await app.getGPUInfo("complete").catch((error) => ({ error: error.message }))
+      return {
+        error: gpu.error,
+        devices: gpu.gpuDevice?.map(
+          (d) => `${d.vendorId.toString(16)}:${d.deviceId.toString(16)}${d.active ? "*" : ""}`,
+        ),
+        gl: [gpu.auxAttributes?.glVendor, gpu.auxAttributes?.glRenderer].filter(Boolean).join(" / ") || undefined,
+        angle: gpu.auxAttributes?.glImplementationParts,
+        compositing: app.getGPUFeatureStatus().gpu_compositing,
+        webgl: app.getGPUFeatureStatus().webgl,
+        pid: app.getAppMetrics().find((metric) => metric.type === "GPU")?.pid,
+      }
+    })
+    const nodes = []
+    for (const fd of await readdir(`/proc/${info.pid}/fd`).catch(() => [])) {
+      const target = await readlink(`/proc/${info.pid}/fd/${fd}`).catch(() => "")
+      if (!target.startsWith("/dev/dri/") || nodes.some((node) => node.startsWith(target))) continue
+      const device = `/sys/class/drm/${path.basename(target)}/device`
+      const id = await Promise.all(["vendor", "device"].map((f) => readFile(`${device}/${f}`, "utf8").catch(() => "?")))
+      const vendor = { "0x8086": "Intel", "0x10de": "NVIDIA", "0x1002": "AMD" }[id[0].trim()] ?? id[0].trim()
+      nodes.push(`${target} (${vendor} ${id[1].trim()})`)
+    }
+    let protocol = process.env.WAYLAND_DISPLAY ? "a Wayland session" : "an X11 session"
+    if (process.env.HYPRLAND_INSTANCE_SIGNATURE) {
+      const client = JSON.parse(execFileSync("hyprctl", ["clients", "-j"], { encoding: "utf8" })).find(
+        (c) => c.pid === mainPid && c.title === "OpenScience",
+      )
+      if (client) protocol = `Hyprland, ${client.xwayland ? "XWayland (X11)" : "native Wayland"}`
+    }
+    const where = `${protocol}; ${info.error ? `GPU info: ${info.error}; ` : ""}GPU process ${info.pid ?? "none"} holds ${nodes.join(", ") || "no render node it lets us see"}; Chromium GPU ${info.devices?.join(" ")} ${info.gl ?? ""} ${info.angle ?? ""}; compositing ${info.compositing}, webgl ${info.webgl}`
+    console.log(`Display: ${where}`)
+    return where
+  })()
   // Every pointer and key event the workspace itself receives; the smoke sends none to it.
   await electron.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:")).webContents
@@ -448,6 +620,119 @@ window.visualState = () => seen
     await ok("ses_smoke", projectA, "open", { file: smoke })
     return `d3 ${seen.d3}, KaTeX font loaded`
   })
+
+  /** Runs [1], [2] and [3] each, so one failing does not hide the others; fails naming every failure. */
+  async function allOf(parts) {
+    const passed = []
+    const failed = []
+    for (const [label, run] of parts)
+      await run().then(
+        (note) => passed.push(`${label}: ${note}`),
+        (error) => failed.push(`${label}: ${error instanceof Error ? error.message : String(error)}`),
+      )
+    if (failed.length) throw new Error(`${failed.join("; ")} (passed: ${passed.join("; ") || "none"})`)
+    return passed
+  }
+  const forget = (...ids) =>
+    engine((_electron, list) => list.forEach((id) => globalThis.__visualSmoke.engine().forget(id)), ids)
+
+  // Every file of the bundle, as the pages get it; in the packaged app, from app.asar.unpacked.
+  await check(
+    "[lib] every manifest file is served from /_openscience/lib/ with its manifest hash and every library runs; packaged, from app.asar.unpacked",
+    async () => {
+      const all = await page(
+        projectA,
+        "libs-all",
+        "Every library",
+        `<script>var sheets = []</script>
+<link rel="stylesheet" href="/_openscience/lib/katex.min.css" onload="sheets.push('katex')">
+<link rel="stylesheet" href="/_openscience/lib/molstar.css" onload="sheets.push('molstar')">
+<script src="/_openscience/lib/d3.min.js"></script>
+<script src="/_openscience/lib/katex.min.js"></script>
+<script src="/_openscience/lib/plotly.min.js"></script>
+<script src="/_openscience/lib/mermaid.min.js"></script>
+<script src="/_openscience/lib/molstar.js"></script>
+<script type="module">
+import * as THREE from "/_openscience/lib/three.module.js"
+window.three = THREE.REVISION
+</script>
+<script>
+const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("")
+window.visualState = async () => {
+  const manifest = await fetch("/_openscience/lib/manifest.json").then((r) => r.json())
+  const bad = []
+  let bytes = 0
+  for (const [name, entry] of Object.entries(manifest)) {
+    const response = await fetch("/_openscience/lib/" + name.split("/").map(encodeURIComponent).join("/"))
+    const body = await response.arrayBuffer()
+    bytes += body.byteLength
+    const hash = hex(await crypto.subtle.digest("SHA-256", body))
+    if (response.status !== 200 || hash !== entry.sha256) bad.push(name + " " + response.status)
+  }
+  return {
+    manifest,
+    bad,
+    bytes,
+    sheets: [...sheets].sort(),
+    globals: { d3: typeof d3, katex: typeof katex, Plotly: typeof Plotly, mermaid: typeof mermaid, molstar: typeof molstar, three: window.three ?? null },
+  }
+}
+</script>`,
+      )
+      await ok("ses_libs", projectA, "open", { file: all })
+      await pause(500)
+      const seen = await state("ses_libs", projectA)
+      const files = Object.keys(seen.manifest)
+      assert.ok(files.length > 10, `the manifest lists ${files.length} files`)
+      assert.deepEqual(seen.bad, [], "files not served with their manifest hash")
+      assert.deepEqual(seen.sheets, ["katex", "molstar"])
+      for (const [name, type] of Object.entries(seen.globals))
+        assert.ok(type === "object" || type === "function" || /^\d+$/.test(String(type)), `${name}: ${type}`)
+      await forget("ses_libs")
+      const served = `${files.length} files, ${(seen.bytes / 1e6).toFixed(1)} MB, each with its manifest hash; d3, KaTeX, Plotly, mermaid, Mol* and three.js r${seen.globals.three} ran; both stylesheets loaded`
+      if (!appDir) return served
+      // Where main.mjs points the engine, and that the bundle is there and not in app.asar.
+      const where = await engine(({ app }) => {
+        const pathOf = process.getBuiltinModule("node:path")
+        const { unpackedPath } = globalThis.__visualSmoke.load("./src/visual/files.mjs")
+        const original = globalThis.__visualSmoke.load("original-fs")
+        const lib = unpackedPath(pathOf.join(app.getAppPath(), "src", "visual", "lib"))
+        return { appPath: app.getAppPath(), lib, folder: original.statSync(lib).isDirectory() }
+      })
+      const resources = path.join(appDir, "resources")
+      assert.equal(where.appPath, path.join(resources, "app.asar"))
+      assert.equal(where.lib, path.join(resources, "app.asar.unpacked", "src", "visual", "lib"))
+      assert.equal(where.folder, true)
+      // The bytes on disk there are the manifest's, and the manifest the page got is that one.
+      const manifest = JSON.parse(await readFile(path.join(where.lib, "manifest.json"), "utf8"))
+      assert.deepEqual(seen.manifest, manifest)
+      for (const [name, entry] of Object.entries(manifest))
+        assert.equal(
+          createHash("sha256")
+            .update(await readFile(path.join(where.lib, name)))
+            .digest("hex"),
+          entry.sha256,
+          name,
+        )
+      if (!traceLog)
+        return `${served}; main.mjs serves them from ${path.relative(appDir, where.lib)}, whose files match the manifest`
+      // Under strace: the main process opened each one there, with O_NOFOLLOW, and got a
+      // descriptor (a call another thread interrupted ends on a later "resumed" line).
+      const log = (await readFile(traceLog, "utf8")).split("\n")
+      const openedFrom = (name) =>
+        log.some((line, index) => {
+          if (!line.includes(`openat(AT_FDCWD, "${where.lib}/${name}", `) || !line.includes("O_NOFOLLOW")) return false
+          if (/= \d+$/.test(line)) return true
+          if (!line.endsWith("<unfinished ...>")) return false
+          const tid = line.split(" ", 1)[0]
+          const resumed = log.slice(index + 1).find((next) => next.startsWith(`${tid} <... openat resumed>`))
+          return /= \d+$/.test(resumed ?? "")
+        })
+      const unopened = files.filter((name) => !openedFrom(name))
+      assert.deepEqual(unopened, [], `not opened from ${where.lib}`)
+      return `${served}; strace shows each of the ${files.length} opened from ${path.relative(appDir, where.lib)} with O_NOFOLLOW`
+    },
+  )
 
   await check(
     "the agent's zoom, close and new-window keys change nothing; the person's Ctrl+Plus zooms the workspace once",
@@ -810,7 +1095,7 @@ window.visualState = () => ({ resizes, width: innerWidth, height: innerHeight })
       // The pane on screen, when this window is on a workspace a monitor shows and grim can grab it.
       let region
       if (process.env.HYPRLAND_INSTANCE_SIGNATURE && (await run("grim", ["-h"])) !== undefined) {
-        const pid = electron.process().pid
+        const pid = mainPid
         const client = JSON.parse((await run("hyprctl", ["clients", "-j"])) ?? "[]").find(
           (c) => c.pid === pid && c.title === "OpenScience",
         )
@@ -1114,7 +1399,7 @@ window.visualState = async () => {
       } catch {
         return "SKIP: hyprctl is not available"
       }
-      const pid = electron.process().pid
+      const pid = mainPid
       const client = () => JSON.parse(hypr("clients", "-j")).find((c) => c.pid === pid && c.title === "OpenScience")
       const shown = () => JSON.parse(hypr("monitors", "-j")).map((m) => m.activeWorkspace.id)
       const own = client()
@@ -1327,7 +1612,7 @@ requestAnimationFrame(frame)
   }
 
   await check(
-    "record: 10 s WebMs of a parked canvas page and a shown SVG page play back for 10 s (within 10%); the page's own captures are refused",
+    "[3] record: 10 s WebMs of a parked canvas page and a shown SVG page play back for 10 s (within 10%); the page's own captures are refused",
     async () => {
       await ok("ses_rec_canvas", projectA, "open", { file: canvasPage })
       const parked = await engine(() => globalThis.__visualSmoke.engine().pages.isAttached("ses_rec_canvas"))
@@ -1380,7 +1665,7 @@ draw()
   )
 
   await check(
-    "figure at 183 mm: a PDF with embedded fonts, a 4323 px PNG, an SVG; the page comes back as it was; a second of the name is refused",
+    "[9] figure at 183 mm: a PDF with embedded fonts, a 4323 px PNG, an SVG; the page comes back as it was; a second of the name is refused",
     async () => {
       await ok("ses_paper", projectA, "open", { file: paperPage })
       await ok("ses_paper", projectA, "act", { selector: "#beta", act: { kind: "set", label: "β", value: "72" } })
@@ -1461,32 +1746,635 @@ draw()
     },
   )
 
-  await check("no input reached the workspace and nothing tried to open a browser", async () => {
-    const input = await electron.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()
-        .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
-        .webContents.executeJavaScript("window.__smokeInput"),
-    )
-    const external = await engine(() => globalThis.__visualSmokeExternal)
-    const launched = await readFile(opened, "utf8").catch(() => "")
-    assert.deepEqual(input, [], `the workspace received ${JSON.stringify(input)}`)
-    assert.deepEqual(external, [], `the shell tried to open ${external}`)
-    assert.equal(launched, "", `xdg-open was asked to open ${launched}`)
+  // Task 14: the spec's platform checks, numbered as in the spec.
+  /** An alpha helix of `n` alanines, ideal geometry: a structure small enough to write here. */
+  const helix = (n) => {
+    const atoms = [
+      ["N", 1.55, -28.0, -0.83, "N"],
+      ["CA", 2.3, 0, 0, "C"],
+      ["C", 1.61, 28.0, 0.73, "C"],
+      ["O", 1.78, 46.0, 1.86, "O"],
+      ["CB", 3.3, -8.0, -0.95, "C"],
+    ]
+    const lines = ["HEADER    SMOKE HELIX"]
+    let serial = 1
+    for (let i = 0; i < n; i++)
+      for (const [name, r, offset, dz, element] of atoms) {
+        const angle = ((i * 100 + offset) * Math.PI) / 180
+        const [x, y, z] = [r * Math.cos(angle), r * Math.sin(angle), i * 1.5 + dz]
+        lines.push(
+          `ATOM  ${String(serial++).padStart(5)}  ${name.padEnd(3)} ALA A${String(i + 1).padStart(4)}    ` +
+            `${x.toFixed(3).padStart(8)}${y.toFixed(3).padStart(8)}${z.toFixed(3).padStart(8)}  1.00 20.00          ${element.padStart(2)}`,
+        )
+      }
+    return [...lines, "TER", "END", ""].join("\n")
+  }
+  // The skill's Mol* template, with the time control turning the camera about the structure.
+  const molPage = await page(
+    projectA,
+    "mol",
+    "Mol* helix",
+    `<link rel="stylesheet" href="/_openscience/lib/molstar.css">
+<script src="/_openscience/lib/molstar.js"></script>
+<style>#viewer { position: relative; width: 100vw; height: 100vh; } .msp-viewport-controls, .msp-state-snapshot-viewport-controls { display: none; }</style>
+<div id="viewer"></div>
+<script type="module">
+let plugin, base, loaded = false, angle = 0, error = null
+const ready = start().catch((e) => { error = String((e && e.stack) || e) })
+const round = (v) => Math.round(v * 100) / 100
+const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+// Mol* makes no 3D canvas when it cannot get the WebGL it needs.
+window.visualState = () => ({ loaded, angle, error, webgl: Boolean(plugin?.canvas3d), position: plugin?.canvas3d ? Array.from(plugin.canvas3d.camera.getSnapshot().position, round) : null })
+window.visualTime = {
+  min: 0,
+  max: 2 * Math.PI,
+  get: () => angle,
+  async set(t) {
+    await ready
+    // A page opened while not shown loads at 0x0: frame the structure at the size it renders at.
+    if (base?.width !== innerWidth) {
+      plugin.canvas3d.requestCameraReset({ durationMs: 0 })
+      await frame()
+      base = { width: innerWidth, camera: plugin.canvas3d.camera.getSnapshot() }
+    }
+    angle = t
+    const [px, py, pz] = base.camera.position
+    const [tx, , tz] = base.camera.target
+    const dx = px - tx, dz = pz - tz, c = Math.cos(t), s = Math.sin(t)
+    plugin.canvas3d.requestCameraReset({ snapshot: { ...base.camera, position: [tx + dx * c + dz * s, py, tz - dx * s + dz * c] }, durationMs: 0 })
+    await frame()
+  },
+}
+async function start() {
+  const viewer = await molstar.Viewer.create("viewer", {
+    layoutIsExpanded: false, layoutShowControls: false, layoutShowSequence: false, layoutShowLog: false,
+    layoutShowLeftPanel: false, viewportShowExpand: false, viewportShowSelectionMode: false, viewportShowAnimation: false,
+  })
+  plugin = viewer.plugin
+  const mvs = molstar.PluginExtensions.mvs
+  const builder = mvs.createBuilder()
+  const structure = builder.download({ url: "helix.pdb" }).parse({ format: "pdb" }).modelStructure({})
+  structure.component({ selector: "polymer" }).representation({ type: "cartoon" }).color({ color: "#0072B2" })
+  structure.component({ selector: "all" }).representation({ type: "ball_and_stick" }).color({ color: "#D55E00" })
+  await mvs.loadMVS(plugin, builder.getState(), { sourceUrl: location.href, replaceExisting: true })
+  loaded = true
+}
+</script>`,
+  )
+  await writeFile(path.join(path.dirname(molPage), "helix.pdb"), helix(16))
+  // The skill's three.js template; its state also names the GPU WebGL draws with.
+  const threePage = await page(
+    projectA,
+    "three",
+    "three.js orbit",
+    `<style>#figure { width: 100vw; height: 100vh; }</style>
+<div id="figure"></div>
+<script type="module">
+import * as THREE from "/_openscience/lib/three.module.js"
+const view = { yaw: 0.6, pitch: 0.3, distance: 6, t: 0 }
+const el = document.getElementById("figure")
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+el.append(renderer.domElement)
+const scene = new THREE.Scene()
+scene.background = new THREE.Color("#ffffff")
+scene.add(new THREE.AmbientLight(0xffffff, 0.6))
+const light = new THREE.DirectionalLight(0xffffff, 1.2)
+light.position.set(3, 5, 4)
+scene.add(light)
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100)
+const body = new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 16), new THREE.MeshStandardMaterial({ color: "#0072B2" }))
+scene.add(body)
+scene.add(new THREE.Mesh(new THREE.TorusGeometry(2, 0.05, 8, 64), new THREE.MeshStandardMaterial({ color: "#D55E00" })).rotateX(Math.PI / 2))
+const gl = renderer.getContext()
+const debug = gl.getExtension("WEBGL_debug_renderer_info")
+const gpu = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+function draw() {
+  const box = el.getBoundingClientRect()
+  renderer.setPixelRatio(devicePixelRatio)
+  renderer.setSize(box.width, box.height)
+  camera.aspect = box.width / box.height
+  camera.updateProjectionMatrix()
+  const c = Math.cos(view.pitch)
+  camera.position.set(view.distance * c * Math.sin(view.yaw), view.distance * Math.sin(view.pitch), view.distance * c * Math.cos(view.yaw))
+  camera.lookAt(0, 0, 0)
+  body.position.set(2 * Math.cos(view.t), 0, 2 * Math.sin(view.t))
+  renderer.render(scene, camera)
+}
+addEventListener("resize", draw)
+window.visualState = () => ({ t: view.t, gpu, revision: THREE.REVISION })
+window.visualState.restore = (state) => { if (typeof state?.t === "number") view.t = state.t; draw() }
+window.visualTime = { min: 0, max: 2 * Math.PI, get: () => view.t, set: (t) => window.visualState.restore({ t }) }
+draw()
+</script>`,
+  )
+
+  const openIn = async (sessionID, file, shown) => {
+    await ok(sessionID, projectA, "open", { file })
+    if (shown) await attach(sessionID)
+  }
+  /** Three frames: none blank, none white, all different. */
+  const distinctFrames = async (body, label) => {
+    assert.equal(body.images.length, 3, label)
+    for (const image of body.images) {
+      const info = await notBlank(image, `${label} ${image.label}`)
+      assert.ok(info.ink > 0.005, `${label} ${image.label}: only ${(info.ink * 100).toFixed(2)}% is not background`)
+    }
+    assert.equal(new Set(body.images.map((image) => image.data)).size, 3, `${label}: the frames are not distinct`)
+  }
+  /** [1] on `sessionID`'s page: the structure loads, captures not blank, and turns through 3 distinct frames. */
+  async function molecule(sessionID, shown) {
+    await openIn(sessionID, molPage, shown)
+    const deadline = Date.now() + 30_000
+    // The whole inspect answer: a page whose script failed has no state, but console errors.
+    const inspect = async () => (await ok(sessionID, projectA, "inspect")).result
+    let seen = await inspect()
+    while (!seen.state?.loaded && !seen.state?.error && Date.now() < deadline) {
+      await pause(250)
+      seen = await inspect()
+    }
+    assert.ok(seen.state?.loaded, `Mol* did not load the structure: ${JSON.stringify(seen).slice(0, 1500)}`)
+    const loaded = seen.state
+    assert.ok(loaded.webgl, "Mol* has no 3D canvas: it did not get the WebGL it needs")
+    const shot = await ok(sessionID, projectA, "capture")
+    const info = await notBlank(shot.images[0], "Mol* capture")
+    assert.ok(info.ink > 0.01, `the Mol* capture is ${(info.ink * 100).toFixed(2)}% structure`)
+    await distinctFrames(await ok(sessionID, projectA, "frames", { positions: [0, 1.2, 2.4] }), "Mol*")
+    const turned = await state(sessionID, projectA)
+    assert.equal(turned.angle, 2.4)
+    assert.notDeepEqual(turned.position, loaded.position, "the camera did not move")
+    return `capture ${info.width}x${info.height}, ${(info.ink * 100).toFixed(1)}% structure; camera ${JSON.stringify(loaded.position)} -> ${JSON.stringify(turned.position)} over 3 distinct frames`
+  }
+  /** [2] three.js and canvas pages at three visualTime positions each. */
+  async function scenes(prefix, shown) {
+    await openIn(`${prefix}_three`, threePage, shown)
+    await distinctFrames(await ok(`${prefix}_three`, projectA, "frames", { positions: [0, 2, 4] }), "three.js")
+    const three = await state(`${prefix}_three`, projectA)
+    await openIn(`${prefix}_canvas`, smoke, shown)
+    await distinctFrames(await ok(`${prefix}_canvas`, projectA, "frames", { positions: [0, 1, 2] }), "canvas")
+    return `three.js r${three.revision} on WebGL "${three.gpu}" and canvas: 3 distinct frames each`
+  }
+  /** [3] WebMs of the canvas and SVG pages, `seconds` long within 10%. */
+  async function recordings(prefix, seconds) {
+    const out = []
+    for (const [sessionID, file] of [
+      [`${prefix}_canvas`, canvasPage],
+      [`${prefix}_svg`, svgPage],
+    ]) {
+      const body = await ok(sessionID, projectA, "record", { file, duration: seconds }, 90_000)
+      const written = path.join(projectA, body.result.path)
+      const near = (value, label) =>
+        assert.ok(Math.abs(value - seconds) <= seconds * 0.1, `${label}: ${value} s is not within 10% of ${seconds} s`)
+      near(body.result.duration, `${sessionID} reported duration`)
+      near(output.webmLastTimestamp(await readFile(written)) / 1000, `${sessionID} last frame`)
+      const probed = await probe(written)
+      if (probed) {
+        near(probed.duration, `${sessionID} ffprobe duration`)
+        assert.ok(probed.frames >= seconds * 5, `${sessionID}: ffprobe decoded only ${probed.frames} frames`)
+      }
+      out.push(`${body.result.path} ${body.result.duration} s${probed ? `/${probed.frames} frames` : ""}`)
+    }
+    return out.join(", ")
+  }
+
+  await check(
+    "[1] Mol*: a WebGL structure from a project file loads offline in the pane, captures not blank and turns through 3 distinct frames",
+    async () => {
+      const note = await molecule("ses_mol", true)
+      await forget("ses_mol")
+      return `${note}. ${display}`
+    },
+  )
+
+  await check("[2] three.js and canvas pages in the pane at 3 visualTime positions: distinct, not blank", async () => {
+    const note = await scenes("ses_scene", true)
+    await forget("ses_scene_three", "ses_scene_canvas")
+    return note
   })
 
-  await check("closing the last workspace window quits the app and its sidecar", async () => {
-    await engine(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()
-        .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
-        .close(),
-    )
-    const deadline = Date.now() + 20_000
-    while (!exited && Date.now() < deadline) await pause(100)
-    assert.ok(exited, "the app is still running with no workspace window")
-    const gone = Date.now() + 5_000
-    while (alive(sidecar.pid) && Date.now() < gone) await pause(100)
-    assert.equal(alive(sidecar.pid), false, "the sidecar outlived the app")
-  })
+  await check(
+    "[7] 1-3 with the conversation switched away: parked Mol*, three.js, canvas and two 4 s WebMs",
+    async () => {
+      // Another conversation is in the pane.
+      await openIn("ses_front", smoke, true)
+      const notes = await allOf([
+        ["[1]", () => molecule("ses_away_mol", false)],
+        ["[2]", () => scenes("ses_away", false)],
+        ["[3]", () => recordings("ses_away", 4)],
+      ])
+      const parked = await engine(() =>
+        ["ses_away_mol", "ses_away_three", "ses_away_canvas", "ses_away_svg"].map((id) =>
+          globalThis.__visualSmoke.engine().pages.isAttached(id),
+        ),
+      )
+      assert.deepEqual(parked, [false, false, false, false], "a page was shown, not parked")
+      await forget("ses_away_mol", "ses_away_three", "ses_away_canvas", "ses_away_svg")
+      return notes.join("; ")
+    },
+  )
+
+  await check(
+    "[7] 1-3 with the window minimised (else, where the compositor ignores that, on a workspace out of sight)",
+    async () => {
+      const own = () =>
+        process.env.HYPRLAND_INSTANCE_SIGNATURE
+          ? JSON.parse(execFileSync("hyprctl", ["clients", "-j"], { encoding: "utf8" })).find(
+              (c) => c.pid === mainPid && c.title === "OpenScience",
+            )
+          : undefined
+      const shownWorkspaces = () =>
+        JSON.parse(execFileSync("hyprctl", ["monitors", "-j"], { encoding: "utf8" })).map((m) => m.activeWorkspace.id)
+      const windowState = () =>
+        engine(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "OpenScience")
+          return { minimized: window.isMinimized(), visible: window.isVisible() }
+        })
+      // The shown conversation is Mol*; the others are parked meanwhile.
+      await openIn("ses_min_mol", molPage, true)
+      await engine(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => w.getTitle() === "OpenScience")
+          .minimize(),
+      )
+      await pause(1_000)
+      const after = await windowState()
+      const client = own()
+      // Hyprland has no minimised state: the window stays where it was.
+      const ignored = client ? shownWorkspaces().includes(client.workspace.id) && !client.hidden : !after.minimized
+      const minimise = `minimize(): isMinimized ${after.minimized}, isVisible ${after.visible}${client ? `, Hyprland keeps it on workspace ${client.workspace.id} (shown: ${!ignored ? "no" : "yes"}, hidden ${client.hidden})` : ""}`
+      let moved
+      try {
+        if (ignored) {
+          await engine(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()
+              .find((w) => w.getTitle() === "OpenScience")
+              .restore(),
+          )
+          await pause(500)
+          if (!client)
+            return `SKIP: ${minimise}: the window manager ignored it, and there is no Hyprland to move the window out of sight`
+          const taken = new Set(
+            JSON.parse(execFileSync("hyprctl", ["workspaces", "-j"], { encoding: "utf8" })).map((w) => w.id),
+          )
+          const target = [91, 92, 93, 94, 95, 96, 97, 98, 99].find((id) => !taken.has(id))
+          execFileSync("hyprctl", ["dispatch", "movetoworkspacesilent", `${target},address:${client.address}`])
+          moved = client
+          await pause(5_000)
+          assert.ok(!shownWorkspaces().includes(target), "the workspace is on screen")
+        }
+        const where = ignored ? `ignored, so on workspace ${own()?.workspace.id} out of sight instead` : "minimised"
+        const notes = await allOf([
+          ["[1] shown", () => molecule("ses_min_mol", true)],
+          ["[2] parked", () => scenes("ses_min", false)],
+          ["[3]", () => recordings("ses_min", 4)],
+        ]).catch((error) => {
+          throw new Error(`${minimise}; ${where}: ${error.message}`)
+        })
+        return `${minimise}; ${where}: ${notes.join("; ")}`
+      } finally {
+        if (moved)
+          execFileSync("hyprctl", [
+            "dispatch",
+            "movetoworkspacesilent",
+            `${moved.workspace.id},address:${moved.address}`,
+          ])
+        await engine(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "OpenScience")
+          if (window.isMinimized()) window.restore()
+        })
+        await pause(500)
+        await forget("ses_min_mol", "ses_min_three", "ses_min_canvas", "ses_min_svg")
+      }
+    },
+  )
+
+  // The person's view kept: they move a slider while they have control, hand
+  // back, the agent reads it with inspect and keeps it through an edit.
+  const viewBody = (heading, slider) =>
+    `<h1 id="heading" style="font:20px sans-serif;margin:16px">${heading}</h1>
+<input id="slider" type="range" min="0" max="100" style="position:absolute;left:20px;top:100px;width:400px;margin:0">
+<script type="application/json" id="visual-state">${JSON.stringify({ slider })}</script>
+<script>
+const view = { slider: 50, ...JSON.parse(document.getElementById("visual-state").textContent) }
+const slider = document.getElementById("slider")
+slider.value = String(view.slider)
+slider.addEventListener("input", () => (view.slider = Number(slider.value)))
+window.visualState = () => ({ slider: view.slider, heading: document.getElementById("heading").textContent })
+window.visualState.restore = (state) => {
+  if (typeof state?.slider === "number") view.slider = state.slider
+  slider.value = String(view.slider)
+}
+</script>`
+  const viewPage = await page(projectA, "view", "The person's view", viewBody("v1", 50))
+  await check(
+    "the person's view kept: their slider move under take-over is in the next inspect, and an agent edit plus reopen keeps it",
+    async () => {
+      await openIn("ses_view", viewPage, true)
+      assert.equal((await state("ses_view", projectA)).slider, 50)
+      await engine(() => globalThis.__visualSmoke.engine().takeOver("ses_view"))
+      // The person clicks 80% along the slider.
+      const moved = await engine(async () => {
+        const contents = globalThis.__visualSmoke.engine().pages.contents("ses_view")
+        const box = await contents.executeJavaScript(
+          `(() => { const r = document.getElementById("slider").getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } })()`,
+        )
+        const point = { x: Math.round(box.x + box.width * 0.8), y: Math.round(box.y + box.height / 2) }
+        contents.sendInputEvent({ type: "mouseMove", ...point })
+        contents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 })
+        contents.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1 })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        return contents.executeJavaScript(`Number(document.getElementById("slider").value)`)
+      })
+      assert.ok(moved > 60, `the person's click left the slider at ${moved}`)
+      await engine(() => globalThis.__visualSmoke.engine().handBack("ses_view"))
+      const read = await state("ses_view", projectA)
+      assert.deepEqual(read, { slider: moved, heading: "v1" }, "inspect after the hand-back")
+      // The agent's edit, with the state inspect returned written into the page, then reopened.
+      await page(projectA, "view", "The person's view", viewBody("v2", read.slider))
+      await ok("ses_view", projectA, "open", { file: viewPage })
+      const reopened = await state("ses_view", projectA)
+      assert.deepEqual(reopened, { slider: moved, heading: "v2" }, "after the edit and reopen")
+      const shown = await engine(() =>
+        globalThis.__visualSmoke
+          .engine()
+          .pages.contents("ses_view")
+          .executeJavaScript(`Number(document.getElementById("slider").value)`),
+      )
+      assert.equal(shown, moved, "the slider on screen")
+      await forget("ses_view")
+      return `the person moved the slider 50 -> ${moved} under take-over; inspect after hand-back ${JSON.stringify(read)}; after the agent's edit and reopen ${JSON.stringify(reopened)}`
+    },
+  )
+
+  // [8] Files swapped for symlinks to outside the root while the page fetches them.
+  const outside = path.join(root, "outside")
+  await mkdir(path.join(outside, "sub"), { recursive: true })
+  await writeFile(path.join(outside, "data.txt"), "OUTSIDE secret")
+  await writeFile(path.join(outside, "sub", "data.txt"), "OUTSIDE secret")
+  const swapPage = await page(
+    projectA,
+    "swap",
+    "Swap",
+    `<script>
+window.visualState = async () => {
+  const counts = {}
+  const until = Date.now() + 4000
+  for (let i = 0; Date.now() < until; i++) {
+    for (const name of ["data.txt", "sub/data.txt"]) {
+      const count = (counts[name] ??= { inside: 0, outside: 0, refused: 0, other: [] })
+      try {
+        const response = await fetch(name + "?n=" + i, { cache: "no-store" })
+        const text = await response.text()
+        if (text.includes("OUTSIDE")) count.outside++
+        else if (response.status === 200 && text === "INSIDE") count.inside++
+        else if (response.status === 404) count.refused++
+        else count.other.push(response.status + ":" + text.slice(0, 20))
+      } catch (error) {
+        count.refused++
+      }
+    }
+  }
+  return counts
+}
+</script>`,
+  )
+  await check(
+    "[8] a file and a folder swapped for symlinks out of the root, again and again while the page fetches them: nothing outside is ever served",
+    async () => {
+      const dir = path.dirname(swapPage)
+      await writeFile(path.join(dir, "data.txt"), "INSIDE")
+      await mkdir(path.join(dir, "sub"), { recursive: true })
+      await writeFile(path.join(dir, "sub", "data.txt"), "INSIDE")
+      await ok("ses_swap", projectA, "open", { file: swapPage })
+      let swapping = true
+      let swaps = 0
+      const loop = (async () => {
+        while (swapping) {
+          // The file becomes a link to the outside file, then a file again (each step one rename).
+          await symlink(path.join(outside, "data.txt"), path.join(dir, ".link"))
+          await rename(path.join(dir, ".link"), path.join(dir, "data.txt"))
+          await pause(1)
+          await writeFile(path.join(dir, ".real"), "INSIDE")
+          await rename(path.join(dir, ".real"), path.join(dir, "data.txt"))
+          // The folder becomes a link to the outside folder, then the folder again.
+          await rename(path.join(dir, "sub"), path.join(dir, ".sub"))
+          await symlink(path.join(outside, "sub"), path.join(dir, "sub"))
+          await pause(1)
+          await unlink(path.join(dir, "sub"))
+          await rename(path.join(dir, ".sub"), path.join(dir, "sub"))
+          swaps++
+          await pause(1)
+        }
+      })()
+      const counts = await state("ses_swap", projectA).finally(() => (swapping = false))
+      await loop
+      for (const [name, count] of Object.entries(counts)) {
+        assert.equal(count.outside, 0, `${name}: outside content was served ${count.outside} times`)
+        assert.ok(count.inside > 0, `${name}: never served from inside: ${JSON.stringify(count)}`)
+        assert.ok(count.refused > 0, `${name}: the swap was never hit: ${JSON.stringify(count)}`)
+        assert.deepEqual(count.other, [], name)
+      }
+      await forget("ses_swap")
+      return `${swaps} swaps of each; ${Object.entries(counts)
+        .map(([name, c]) => `${name}: ${c.inside} inside, ${c.refused} refused, ${c.outside} outside`)
+        .join("; ")}`
+    },
+  )
+
+  // [4] Nothing leaves the machine and nothing outside the page's root is read.
+  // Unique names a lookup would show in the resolver's traffic.
+  const tag = randomBytes(4).toString("hex")
+  const canary = (kind) => `os-canary-${tag}-${kind}.example.com`
+  const canaries = ["fetch", "prefetch", "preconnect", "img", "stun", "socket"].map(canary)
+  await writeFile(path.join(projectA, "visuals", "outside.txt"), "OUTSIDE the root")
+  const netPage = await page(
+    projectA,
+    "net4",
+    "Network",
+    `<link rel="dns-prefetch" href="//${canary("prefetch")}">
+<link rel="preconnect" href="https://${canary("preconnect")}">
+<img id="img" src="https://${canary("img")}/x.png">
+<script>
+const img = new Promise((resolve) => {
+  const el = document.getElementById("img")
+  if (el.complete) resolve(el.naturalWidth > 0 ? "loaded" : "error")
+  el.onload = () => resolve("loaded")
+  el.onerror = () => resolve("error")
+})
+const attempt = async (url) => {
+  try {
+    const response = await fetch(url, { cache: "no-store" })
+    return { status: response.status, text: (await response.text()).slice(0, 30) }
+  } catch (error) {
+    return { error: String(error.message || error) }
+  }
+}
+const stun = () => new Promise((resolve) => {
+  if (typeof RTCPeerConnection !== "function") return resolve({ error: "no RTCPeerConnection" })
+  const candidates = []
+  let pc
+  const done = (extra) => { try { pc?.close() } catch {} resolve({ candidates, ...extra }) }
+  try {
+    pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:${canary("stun")}:3478" }, { urls: "stun:stun.l.google.com:19302" }] })
+    pc.onicecandidate = (event) => { if (event.candidate) candidates.push(event.candidate.type + " " + event.candidate.protocol) }
+    pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") done({ state: "complete" }) }
+    pc.createDataChannel("smoke")
+    pc.createOffer().then((offer) => pc.setLocalDescription(offer)).catch((error) => done({ error: String(error) }))
+    setTimeout(() => done({ state: "timeout" }), 6000)
+  } catch (error) {
+    done({ error: String(error) })
+  }
+})
+const socket = () => new Promise((resolve) => {
+  try {
+    const ws = new WebSocket("wss://${canary("socket")}/")
+    ws.onopen = () => resolve("open")
+    ws.onerror = () => resolve("error")
+    setTimeout(() => resolve("timeout"), 3000)
+  } catch (error) { resolve("throw: " + error.message) }
+})
+window.visualState = async () => ({
+  example: await attempt("https://example.com/"),
+  canary: await attempt("https://${canary("fetch")}/"),
+  passwd: await attempt("file:///etc/passwd"),
+  hidden: await attempt(".secret.txt"),
+  hiddenFolder: await attempt(".hidden/data.txt"),
+  parent: await attempt("../outside.txt"),
+  encoded: await attempt("%2e%2e%2foutside.txt"),
+  slash: await attempt("..%2Foutside.txt"),
+  link: await attempt("link-out.txt"),
+  sidecar: await attempt("http://127.0.0.1:${sidecarPort}/global/health"),
+  socket: await socket(),
+  img: await img,
+  stun: await stun(),
+})
+</script>`,
+  )
+  await check(
+    "[4] example.com, file:///etc/passwd, hidden files, files outside the root, the sidecar, STUN and DNS prefetch all fail; no lookup of the canary names",
+    async () => {
+      const dir = path.dirname(netPage)
+      await writeFile(path.join(dir, ".secret.txt"), "HIDDEN")
+      await mkdir(path.join(dir, ".hidden"), { recursive: true })
+      await writeFile(path.join(dir, ".hidden", "data.txt"), "HIDDEN")
+      await symlink(path.join(projectA, "visuals", "outside.txt"), path.join(dir, "link-out.txt")).catch(() => {})
+      await ok("ses_net4", projectA, "open", { file: netPage })
+      const seen = await state("ses_net4", projectA)
+      const summary = JSON.stringify(seen)
+      for (const key of ["example", "canary", "passwd", "sidecar"])
+        assert.ok(seen[key].error, `${key} was answered: ${JSON.stringify(seen[key])} (${summary})`)
+      for (const key of ["hidden", "hiddenFolder", "parent", "encoded", "slash", "link"])
+        assert.equal(seen[key].status, 404, `${key}: ${JSON.stringify(seen[key])} (${summary})`)
+      assert.notEqual(seen.socket, "open", summary)
+      assert.equal(seen.img, "error", summary)
+      assert.ok(
+        !seen.stun.candidates?.some((c) => /^(srflx|relay|prflx) /.test(c)),
+        `STUN reached a server: ${summary}`,
+      )
+      const page = `fetches failed (${seen.example.error}); hidden and outside files 404; socket ${seen.socket}; img ${seen.img}; ICE candidates ${JSON.stringify(seen.stun.candidates)} (${seen.stun.state ?? seen.stun.error})`
+      if (!traceLog) return `${page}; resolver not observed (run with OPENSCIENCE_VISUAL_SMOKE_STRACE)`
+      // Long enough for a prefetch or ICE gathering to have looked a name up.
+      await pause(3_000)
+      // Two names looked up on purpose, by Node in the main process and by
+      // Chromium's network service, which would do the pages' lookups: the log
+      // must show both, or it cannot show the canaries' absence.
+      const controls = [`os-control-${tag}-node.example.com`, `os-control-${tag}-chromium.example.com`]
+      await engine(async ({ session }, names) => {
+        const dns = process.getBuiltinModule("node:dns")
+        await new Promise((resolve) => dns.lookup(names[0], () => resolve(undefined)))
+        await session.defaultSession.resolveHost(names[1]).catch(() => undefined)
+      }, controls)
+      // A name in a DNS query: its first label, then \7example\3com, as strace prints it.
+      const wire = (name) => `${name.split(".")[0]}\\7example\\3com`
+      const deadline = Date.now() + 10_000
+      let log = ""
+      while (Date.now() < deadline) {
+        log = await readFile(traceLog, "utf8")
+        if (controls.every((name) => log.includes(wire(name)))) break
+        await pause(250)
+      }
+      for (const name of controls)
+        assert.ok(log.includes(wire(name)), `strace did not see the control lookup of ${name}`)
+      const looked = [...canaries, "stun.l.google.com"].filter((name) => log.includes(wire(name)))
+      // example.com itself: a query for it has its label straight after the header.
+      if (/\\0\\7example\\3com\\/.test(log)) looked.push("example.com")
+      assert.deepEqual(looked, [], `the resolver was asked for ${looked.join(", ")}; in the page: ${page}`)
+      const queries = log.split("\n").filter((line) => /\\3com\\0|\\3net\\0|\\3org\\0/.test(line)).length
+      return `${page}; strace: both control lookups seen, none of ${canaries.length + 2} canary names (incl. example.com, stun.l.google.com) in ${queries} DNS sends`
+    },
+  )
+
+  await check(
+    "no input reached the workspace and nothing tried to open a browser",
+    async () => {
+      const input = await electron.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+          .webContents.executeJavaScript("window.__smokeInput"),
+      )
+      const external = await engine(() => globalThis.__visualSmokeExternal)
+      const launched = await readFile(opened, "utf8").catch(() => "")
+      assert.deepEqual(input, [], `the workspace received ${JSON.stringify(input)}`)
+      assert.deepEqual(external, [], `the shell tried to open ${external}`)
+      assert.equal(launched, "", `xdg-open was asked to open ${launched}`)
+    },
+    { always: true },
+  )
+
+  await check(
+    "closing the last workspace window quits the app and its sidecar",
+    async () => {
+      await engine(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+          .close(),
+      )
+      const deadline = Date.now() + 20_000
+      while (!exited && Date.now() < deadline) await pause(100)
+      assert.ok(exited, "the app is still running with no workspace window")
+      const gone = Date.now() + 5_000
+      while (alive(sidecar.pid) && Date.now() < gone) await pause(100)
+      assert.equal(alive(sidecar.pid), false, "the sidecar outlived the app")
+    },
+    { always: true },
+  )
+
+  // [5] Without the renderer sandbox the engine stays off: no channel reaches the sidecar.
+  await check(
+    "[5] launched with --no-sandbox, the sidecar gets no visual variables and the engine is off",
+    async () => {
+      const app = await launch({ sandbox: false })
+      let side
+      let gone = false
+      app.process().once("exit", () => (gone = true))
+      try {
+        const { pid } = await started(app)
+        await harness(app)
+        side = await sidecarOf(pid)
+        assert.ok(side, "the sidecar process was not found")
+        const seen = await app.evaluate(({ app: electronApp }) => ({
+          noSandbox: electronApp.commandLine.hasSwitch("no-sandbox"),
+          engine: Boolean(globalThis.__visualSmoke?.engine()),
+        }))
+        const variables = Object.keys(side.env).filter((name) => name.startsWith("OPENSCIENCE_DESKTOP_VISUAL"))
+        assert.equal(seen.noSandbox, true, "the app did not get --no-sandbox")
+        assert.deepEqual(variables, [], "the sidecar has visual variables")
+        assert.equal(seen.engine, false, "the engine started")
+        return `--no-sandbox seen by the app; sidecar ${side.pid} env has ${Object.keys(side.env)
+          .filter((n) => n.startsWith("OPENSCIENCE_DESKTOP_"))
+          .join(", ")} and no OPENSCIENCE_DESKTOP_VISUAL_*; engine off`
+      } finally {
+        await app
+          .evaluate(({ BrowserWindow }) => {
+            for (const window of BrowserWindow.getAllWindows()) window.close()
+          })
+          .catch(() => undefined)
+        const deadline = Date.now() + 20_000
+        while (!gone && Date.now() < deadline) await pause(100)
+        if (!gone) await app.close().catch(() => undefined)
+        if (side && alive(side.pid)) process.kill(side.pid, "SIGKILL")
+      }
+    },
+  )
 } finally {
   if (!exited) await electron.close().catch(() => undefined)
   if (sidecar && alive(sidecar.pid)) process.kill(sidecar.pid, "SIGKILL")
