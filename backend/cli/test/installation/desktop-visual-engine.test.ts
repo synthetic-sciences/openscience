@@ -1,0 +1,485 @@
+import { afterEach, beforeAll, expect, mock, test } from "bun:test"
+import { createHash } from "node:crypto"
+import { EventEmitter } from "node:events"
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+
+// The engine's modules import "electron"; these fakes stand in for the parts
+// they use, so startVisualEngine runs here with its real channel, control lock,
+// note pusher and page host.
+
+class FakeContents extends EventEmitter {
+  sent: [string, unknown][] = []
+  files: string[] = []
+  closed = false
+  mainFrame = { name: "main" }
+  openHandler: ((details: unknown) => { action: string }) | undefined
+  debugger = Object.assign(new EventEmitter(), { isAttached: () => false })
+  send(channel: string, value: unknown) {
+    this.sent.push([channel, value])
+  }
+  loadFile(file: string) {
+    this.files.push(file)
+    return Promise.resolve()
+  }
+  loadURL() {
+    return Promise.resolve()
+  }
+  getURL() {
+    return ""
+  }
+  getTitle() {
+    return ""
+  }
+  isDestroyed() {
+    return this.closed
+  }
+  close() {
+    this.closed = true
+  }
+  setWindowOpenHandler(handler: (details: unknown) => { action: string }) {
+    this.openHandler = handler
+  }
+  setWebRTCIPHandlingPolicy() {}
+}
+
+const views: FakeView[] = []
+class FakeView {
+  webContents = new FakeContents()
+  bounds: unknown
+  background: string | undefined
+  constructor(public options: any) {
+    views.push(this)
+  }
+  setBounds(bounds: unknown) {
+    this.bounds = bounds
+  }
+  setBackgroundColor(color: string) {
+    this.background = color
+  }
+}
+
+const windows: FakeWindow[] = []
+class FakeWindow extends EventEmitter {
+  children: FakeView[] = []
+  destroyed = false
+  visible = true
+  contentView = {
+    addChildView: (view: FakeView) => {
+      this.children = [...this.children.filter((child) => child !== view), view]
+    },
+    removeChildView: (view: FakeView) => {
+      this.children = this.children.filter((child) => child !== view)
+    },
+  }
+  constructor(public options: any = {}) {
+    super()
+    windows.push(this)
+  }
+  isDestroyed() {
+    return this.destroyed
+  }
+  isVisible() {
+    return this.visible
+  }
+  isMinimized() {
+    return false
+  }
+  showInactive() {
+    this.visible = true
+  }
+  hide() {
+    this.visible = false
+  }
+  destroy() {
+    if (this.destroyed) return
+    this.destroyed = true
+    this.emit("closed")
+  }
+}
+
+const partitions: string[] = []
+function fakeSession() {
+  return {
+    protocol: { handle() {} },
+    webRequest: { onBeforeRequest() {} },
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+    setDevicePermissionHandler() {},
+    setSpellCheckerEnabled() {},
+    on() {},
+    setProxy: () => Promise.resolve(),
+  }
+}
+
+const switches = new Set<string>()
+const ipcMain = new EventEmitter()
+
+mock.module("electron", () => ({
+  app: { commandLine: { hasSwitch: (name: string) => switches.has(name) } },
+  BrowserWindow: FakeWindow,
+  WebContentsView: FakeView,
+  ipcMain,
+  session: {
+    fromPartition(name: string) {
+      partitions.push(name)
+      return fakeSession()
+    },
+  },
+}))
+
+let startVisualEngine: (options: any) => Promise<any>
+beforeAll(async () => {
+  ;({ startVisualEngine } = await import("../../../../frontend/desktop/src/visual/index.mjs"))
+})
+
+const platform = process.platform
+const sandboxEnv = process.env.ELECTRON_DISABLE_SANDBOX
+const devEnv = process.env.OPENSCIENCE_VISUAL_ENGINE
+let running: any
+let sidecar: ReturnType<typeof Bun.serve> | undefined
+const notes: unknown[] = []
+
+afterEach(async () => {
+  await running?.stop()
+  running = undefined
+  sidecar?.stop(true)
+  sidecar = undefined
+  notes.length = 0
+  Object.defineProperty(process, "platform", { value: platform })
+  switches.clear()
+  if (sandboxEnv === undefined) delete process.env.ELECTRON_DISABLE_SANDBOX
+  else process.env.ELECTRON_DISABLE_SANDBOX = sandboxEnv
+  if (devEnv === undefined) delete process.env.OPENSCIENCE_VISUAL_ENGINE
+  else process.env.OPENSCIENCE_VISUAL_ENGINE = devEnv
+  views.length = 0
+  windows.length = 0
+  ipcMain.removeAllListeners()
+})
+
+const local = new Set<FakeWindow>()
+async function start() {
+  sidecar = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      notes.push({
+        path: new URL(request.url).pathname,
+        authorization: request.headers.get("authorization"),
+        body: await request.json(),
+      })
+      return new Response(null, { status: 204 })
+    },
+  })
+  const address = `http://127.0.0.1:${sidecar.port}`
+  running = await startVisualEngine({
+    windows: { local: (window: FakeWindow) => local.has(window) },
+    sidecar: () => address,
+    libDir: path.join(os.tmpdir(), "openscience-visual-lib-missing"),
+  })
+  return running
+}
+
+function workspaceWindow() {
+  const window = new FakeWindow()
+  local.add(window)
+  return window
+}
+
+const RECT = { x: 400, y: 80, width: 640, height: 480 }
+
+async function settle(predicate: () => boolean) {
+  for (let i = 0; i < 100 && !predicate(); i++) await Bun.sleep(10)
+}
+
+test("the engine is gated on Linux, a local window and the renderer sandbox", async () => {
+  Object.defineProperty(process, "platform", { value: "darwin" })
+  delete process.env.OPENSCIENCE_VISUAL_ENGINE
+  expect(await start()).toBeUndefined()
+  expect(windows).toHaveLength(0)
+  expect(ipcMain.eventNames()).toEqual([])
+
+  Object.defineProperty(process, "platform", { value: "linux" })
+  switches.add("no-sandbox")
+  expect(await start()).toBeUndefined()
+  switches.clear()
+
+  process.env.ELECTRON_DISABLE_SANDBOX = "1"
+  expect(await start()).toBeUndefined()
+  delete process.env.ELECTRON_DISABLE_SANDBOX
+  expect(windows).toHaveLength(0)
+
+  const engine = await start()
+  expect(engine.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+  expect(engine.token).toMatch(/^[0-9a-f]{64}$/)
+
+  // A remote workspace window never shows a visual page.
+  const remote = new FakeWindow()
+  engine.engine.pages.ensure("ses_remote", os.tmpdir())
+  expect(() => engine.engine.attach("ses_remote", remote, RECT)).toThrow()
+  expect(remote.children).toEqual([])
+})
+
+test("developers opt in on other platforms with OPENSCIENCE_VISUAL_ENGINE=1, still only with the sandbox", async () => {
+  Object.defineProperty(process, "platform", { value: "darwin" })
+  process.env.OPENSCIENCE_VISUAL_ENGINE = "1"
+  switches.add("no-sandbox")
+  expect(await start()).toBeUndefined()
+  switches.clear()
+  expect(await start()).toBeDefined()
+})
+
+test("the host window starts hidden, off screen, unfocusable and unthrottled", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  await start()
+  expect(windows).toHaveLength(1)
+  const options = windows[0].options
+  expect(options.show).toBe(false)
+  expect(options.x).toBeLessThan(-10_000)
+  expect(options.y).toBeLessThan(-10_000)
+  expect(options.width).toBeGreaterThanOrEqual(1280)
+  expect(options.height).toBeGreaterThanOrEqual(800)
+  expect(options.paintWhenInitiallyHidden).toBe(true)
+  expect(options.skipTaskbar).toBe(true)
+  expect(options.focusable).toBe(false)
+  expect(options.webPreferences.backgroundThrottling).toBe(false)
+})
+
+test("a second engine cannot start while one runs, and stop releases everything", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = await start()
+  await expect(
+    startVisualEngine({ windows: { local: () => true }, sidecar: () => undefined, libDir: os.tmpdir() }),
+  ).rejects.toThrow()
+  const window = workspaceWindow()
+  engine.engine.pages.ensure("ses_a", os.tmpdir())
+  engine.engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1]
+  const host = windows[0]
+
+  await engine.stop()
+  running = undefined
+  expect(ipcMain.listenerCount("visual-overlay:take-over")).toBe(0)
+  expect(host.destroyed).toBe(true)
+  expect(overlay.webContents.closed).toBe(true)
+  expect(window.children).toEqual([])
+  expect(engine.engine.pages.contents("ses_a")).toBeUndefined()
+  const refused = await fetch(`${engine.url}/command`, { method: "POST" }).then(
+    () => "answered",
+    () => "closed",
+  )
+  expect(refused).toBe("closed")
+  expect(await start()).toBeDefined()
+})
+
+test("the overlay sits above the page, sandboxed, transparent, from its own file", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+
+  expect(window.children).toHaveLength(2)
+  expect(window.children[0]).toBe(page)
+  const overlay = window.children[1]
+  expect(overlay.bounds).toEqual(RECT)
+  expect(overlay.background).toBe("#00000000")
+  const prefs = overlay.options.webPreferences
+  expect(prefs.sandbox).toBe(true)
+  expect(prefs.contextIsolation).toBe(true)
+  expect(prefs.nodeIntegration).toBe(false)
+  expect(path.basename(prefs.preload)).toBe("overlay-preload.cjs")
+  expect(overlay.webContents.files.map((file) => path.basename(file))).toEqual(["overlay.html"])
+  expect(overlay.webContents.openHandler?.({ url: "https://example.com" })).toEqual({ action: "deny" })
+  let prevented = false
+  overlay.webContents.emit("will-navigate", { preventDefault: () => (prevented = true) }, "https://example.com")
+  expect(prevented).toBe(true)
+  await settle(() => overlay.webContents.sent.some(([channel]) => channel === "visual-overlay:mode"))
+  expect(overlay.webContents.sent).toContainEqual(["visual-overlay:mode", "agent"])
+})
+
+test("take-over is accepted only from the overlay's own webContents", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1]
+
+  // Another renderer (the workspace, a visual page, a second overlay) cannot take over.
+  const stranger = new FakeContents()
+  ipcMain.emit("visual-overlay:take-over", { sender: stranger, senderFrame: stranger.mainFrame })
+  const pageContents = window.children[0].webContents
+  ipcMain.emit("visual-overlay:take-over", { sender: pageContents, senderFrame: pageContents.mainFrame })
+  // A subframe of the overlay cannot either.
+  ipcMain.emit("visual-overlay:take-over", { sender: overlay.webContents, senderFrame: { name: "child" } })
+  await Bun.sleep(50)
+  expect(engine.control.state("ses_a").control).toBe("agent")
+  expect(notes).toEqual([])
+  expect(window.children).toContain(overlay)
+
+  ipcMain.emit("visual-overlay:take-over", { sender: overlay.webContents, senderFrame: overlay.webContents.mainFrame })
+  expect(engine.control.state("ses_a").control).toBe("person")
+  // While the person has control the overlay is out of the window; the cursor is hidden.
+  expect(window.children).not.toContain(overlay)
+  await settle(() => notes.length > 0)
+  expect(overlay.webContents.sent).toContainEqual(["visual-overlay:cursor", null])
+  expect(notes).toEqual([
+    {
+      path: "/desktop/visual/notes",
+      authorization: `Bearer ${started.token}`,
+      body: { sessionID: "ses_a", note: "took_over" },
+    },
+  ])
+
+  // A second click (already the person's) pushes nothing more.
+  ipcMain.emit("visual-overlay:take-over", { sender: overlay.webContents, senderFrame: overlay.webContents.mainFrame })
+  await Bun.sleep(50)
+  expect(notes).toHaveLength(1)
+
+  // Handing back puts the overlay back on top.
+  engine.control.handBack("ses_a")
+  expect(window.children.at(-1)).toBe(overlay)
+})
+
+test("the cursor goes to the overlay of the window showing that conversation, and nowhere when none does", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const one = workspaceWindow()
+  const two = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.pages.ensure("ses_b", os.tmpdir())
+  engine.pages.ensure("ses_c", os.tmpdir())
+  engine.attach("ses_a", one, RECT)
+  engine.attach("ses_b", two, RECT)
+  const overlayOne = one.children[1]
+  const overlayTwo = two.children[1]
+  const box = { x: 10, y: 20, width: 30, height: 40 }
+
+  await engine.cursor.show("Drag the slider", box, "ses_b")
+  const cursorOf = (view: FakeView) => view.webContents.sent.filter(([channel]) => channel === "visual-overlay:cursor")
+  expect(cursorOf(overlayTwo)).toEqual([["visual-overlay:cursor", { label: "Drag the slider", box }]])
+  expect(cursorOf(overlayOne)).toEqual([])
+
+  await engine.cursor.show("parked", box, "ses_c")
+  expect(views.filter((view) => cursorOf(view).some(([, value]) => (value as any)?.label === "parked"))).toEqual([])
+
+  // Switching the window to another conversation moves the cursor's target.
+  engine.attach("ses_c", two, RECT)
+  await engine.cursor.show("now c", box, "ses_c")
+  await engine.cursor.show("b is away", box, "ses_b")
+  expect(cursorOf(overlayTwo).map(([, value]) => (value as any)?.label)).toEqual(["Drag the slider", "now c"])
+  expect(engine.pages.isAttached("ses_b")).toBe(false)
+})
+
+test("a page parked for rendering goes back under the overlay", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1]
+  // Minimised: the page is parked in the host window while the agent renders it.
+  window.visible = false
+  await engine.pages.withRendering("ses_a", async () => {
+    expect(windows[0].children).toContain(page)
+  })
+  window.visible = true
+  expect(window.children).toEqual([page, overlay])
+})
+
+test("the host window is shown, inactive, only while a parked page renders", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const host = windows[0]
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_parked", os.tmpdir())
+  engine.pages.ensure("ses_shown", os.tmpdir())
+  engine.attach("ses_shown", window, RECT)
+  host.visible = false
+
+  // A page the person sees renders where it is; the host window stays hidden.
+  await engine.pages.withRendering("ses_shown", async () => expect(host.visible).toBe(false))
+
+  // Two parked renders at once: shown for both, hidden after the last.
+  let release = () => {}
+  const first = engine.pages.withRendering("ses_parked", () => new Promise<void>((resolve) => (release = resolve)))
+  expect(host.visible).toBe(true)
+  await engine.pages.withRendering("ses_parked", async () => expect(host.visible).toBe(true))
+  expect(host.visible).toBe(true)
+  release()
+  await first
+  expect(host.visible).toBe(false)
+
+  // A render that fails still hides it.
+  await expect(
+    engine.pages.withRendering("ses_parked", async () => {
+      throw new Error("boom")
+    }),
+  ).rejects.toThrow("boom")
+  expect(host.visible).toBe(false)
+})
+
+test("closing a window destroys its page and forgets its conversation", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const other = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  engine.pages.ensure("ses_b", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  engine.attach("ses_b", other, RECT)
+  engine.control.setFile("ses_a", path.join(os.tmpdir(), "a.html"))
+  engine.control.setFile("ses_b", path.join(os.tmpdir(), "b.html"))
+  const overlay = window.children[1]
+
+  window.destroy()
+  expect(engine.pages.contents("ses_a")).toBeUndefined()
+  expect(page.webContents.closed).toBe(true)
+  expect(overlay.webContents.closed).toBe(true)
+  expect(engine.control.state("ses_a").file).toBeUndefined()
+  // The other window's conversation is untouched.
+  expect(engine.pages.contents("ses_b")).toBeDefined()
+  expect(engine.control.state("ses_b").file).toBe(path.join(os.tmpdir(), "b.html"))
+})
+
+test("forget destroys the conversation's page and its control state", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  engine.control.setFile("ses_a", path.join(os.tmpdir(), "a.html"))
+  const overlay = window.children[1]
+
+  engine.forget("ses_a")
+  expect(engine.pages.contents("ses_a")).toBeUndefined()
+  expect(engine.control.state("ses_a").file).toBeUndefined()
+  expect(window.children).not.toContain(overlay)
+  await engine.cursor.show("gone", { x: 0, y: 0, width: 1, height: 1 }, "ses_a")
+  expect(overlay.webContents.sent.some(([, value]) => (value as any)?.label === "gone")).toBe(false)
+})
+
+test("a project reached through a symlink shares the session of its real folder", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-visual-engine-"))
+  try {
+    const real = path.join(dir, "project")
+    const link = path.join(dir, "link")
+    await fs.mkdir(real)
+    await fs.symlink(real, link)
+    const before = partitions.length
+    engine.pages.ensure("ses_link", link)
+    engine.pages.ensure("ses_real", real)
+    const expected = `visual-${createHash("sha256")
+      .update(await fs.realpath(real))
+      .digest("hex")
+      .slice(0, 32)}`
+    expect(partitions.slice(before)).toEqual([expected])
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})

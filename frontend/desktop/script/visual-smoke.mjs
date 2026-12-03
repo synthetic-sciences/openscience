@@ -1,0 +1,669 @@
+// Drives the visual engine in the real desktop app: launches it through
+// Playwright's Electron driver (as startup-smoke.mjs does), calls the shell's
+// visual channel with the token the sidecar was given, and checks what the
+// pages, the overlay and the sidecar did. Linux only, like the engine.
+// Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-smoke.mjs
+import assert from "node:assert/strict"
+import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { setTimeout as pause } from "node:timers/promises"
+
+const desktop = fileURLToPath(new URL("../", import.meta.url))
+const require = createRequire(new URL("../package.json", import.meta.url))
+const workspace = createRequire(new URL("../../workspace/package.json", import.meta.url))
+const playwright = createRequire(workspace.resolve("@playwright/test"))("playwright")
+const binary = process.env.OPENSCIENCE_DESKTOP_SIDECAR
+if (process.platform !== "linux") throw new Error("The visual engine runs on Linux only")
+if (
+  !binary ||
+  !(await access(binary).then(
+    () => true,
+    () => false,
+  ))
+)
+  throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
+
+const root = await mkdtemp(path.join(os.tmpdir(), "openscience-visual-smoke-"))
+const packaged = JSON.parse(await readFile(path.join(desktop, "package.json"), "utf8"))
+const source = path.join(root, "app")
+const profile = path.join(root, "electron")
+const projectA = path.join(root, "project-a")
+const projectB = path.join(root, "project-b")
+await mkdir(profile, { recursive: true })
+await cp(path.join(desktop, "src"), path.join(source, "src"), { recursive: true })
+await writeFile(
+  path.join(source, "package.json"),
+  JSON.stringify({ name: "openscience-visual-smoke", version: packaged.version, type: "module", main: "smoke.mjs" }),
+)
+// The harness side of the app: it records each note the shell pushes and the
+// sidecar's answer, and hands the running engine to the checks below.
+await writeFile(
+  path.join(source, "smoke.mjs"),
+  `import { app, shell } from "electron"
+// No browser opens from the smoke: links the shell would open are recorded instead.
+globalThis.__visualSmokeExternal = []
+shell.openExternal = async (url) => void globalThis.__visualSmokeExternal.push(url)
+app.setPath("userData", ${JSON.stringify(profile)})
+app.setPath("logs", ${JSON.stringify(path.join(root, "logs"))})
+const fetch = globalThis.fetch
+globalThis.__visualSmokeNotes = []
+globalThis.fetch = async (input, init) => {
+  const response = await fetch(input, init)
+  if (String(input).endsWith("/desktop/visual/notes")) {
+    globalThis.__visualSmokeNotes.push({ body: JSON.parse(init.body), status: response.status })
+  }
+  return response
+}
+const visual = await import("./src/visual/index.mjs")
+globalThis.__visualSmoke = { engine: () => visual.visualEngine() }
+await import("./src/main.mjs")
+`,
+)
+
+// Nor from the sidecar (a sign-in runs xdg-open): the first xdg-open on PATH
+// only records what it was asked to open, and fails.
+const bin = path.join(root, "bin")
+const opened = path.join(root, "xdg-open.log")
+await mkdir(bin, { recursive: true })
+await writeFile(path.join(bin, "xdg-open"), `#!/bin/sh\necho "$@" >> ${JSON.stringify(opened)}\nexit 1\n`, {
+  mode: 0o755,
+})
+const env = {
+  ...process.env,
+  PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+  BROWSER: path.join(bin, "xdg-open"),
+  OPENSCIENCE_DESKTOP_SIDECAR: path.resolve(binary),
+  OPENSCIENCE_CONFIG_DIR: path.join(root, "config"),
+  OPENSCIENCE_DATA_DIR: path.join(root, "data"),
+  OPENSCIENCE_TEST_HOME: path.join(root, "home"),
+  OPENSCIENCE_DISABLE_MODELS_FETCH: "true",
+  OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "true",
+}
+for (const name of [
+  "ELECTRON_RUN_AS_NODE",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "ELECTRON_DISABLE_SANDBOX",
+  "OPENSCIENCE_DESKTOP_VISUAL_URL",
+  "OPENSCIENCE_DESKTOP_VISUAL_TOKEN",
+])
+  delete env[name]
+
+/** @param {string} dir @param {string} name @param {string} title @param {string} body */
+async function page(dir, name, title, body) {
+  const file = path.join(dir, "visuals", name, "index.html")
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(
+    file,
+    `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
+<style>body{margin:0;font:14px sans-serif;background:#fff}</style></head><body>${body}</body></html>`,
+  )
+  return file
+}
+
+/** The sidecar's environment, read from /proc: it proves what the shell passed. */
+async function sidecarOf(parent) {
+  for (const entry of await readdir("/proc")) {
+    if (!/^\d+$/.test(entry)) continue
+    const stat = await readFile(`/proc/${entry}/stat`, "utf8").catch(() => "")
+    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
+    if (ppid !== parent) continue
+    const command = await readFile(`/proc/${entry}/cmdline`, "utf8").catch(() => "")
+    if (!command.split("\0").includes("serve")) continue
+    const environ = await readFile(`/proc/${entry}/environ`, "utf8")
+    return {
+      pid: Number(entry),
+      env: Object.fromEntries(
+        environ
+          .split("\0")
+          .filter(Boolean)
+          .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      ),
+    }
+  }
+}
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const results = []
+async function check(name, run) {
+  const started = Date.now()
+  try {
+    const note = await run()
+    // A check that could not exercise its case says so instead of passing.
+    const skipped = typeof note === "string" && note.startsWith("SKIP: ")
+    results.push({ name, ok: true, skipped, note, ms: Date.now() - started })
+    console.log(`${skipped ? "SKIP" : "PASS"} ${name} (${Date.now() - started} ms)${note ? `: ${note}` : ""}`)
+  } catch (error) {
+    results.push({ name, ok: false, note: error instanceof Error ? error.message : String(error) })
+    console.log(`FAIL ${name} (${Date.now() - started} ms): ${error instanceof Error ? error.stack : String(error)}`)
+  }
+}
+
+const electron = await playwright._electron.launch({
+  executablePath: require("electron"),
+  args: [source],
+  env,
+  // Playwright adds --no-sandbox on Linux otherwise, which keeps the engine off.
+  chromiumSandbox: true,
+  timeout: 30_000,
+})
+let sidecar
+let exited = false
+electron.process().once("exit", () => (exited = true))
+
+try {
+  const deadline = Date.now() + 60_000
+  let address
+  while (!address) {
+    if (Date.now() >= deadline) throw new Error("Desktop startup did not finish within 60 seconds")
+    address = await electron.evaluate(async ({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        const url = window.webContents.getURL()
+        if (!url.startsWith("http://127.0.0.1:")) continue
+        const ready = await window.webContents
+          .executeJavaScript('document.documentElement.dataset.openscienceReady === "true"')
+          .catch(() => false)
+        if (ready) return new URL(url).origin
+      }
+    })
+    if (!address) await pause(200)
+  }
+  sidecar = await sidecarOf(electron.process().pid)
+  assert.ok(sidecar, "the sidecar process was not found")
+  const channel = {
+    url: sidecar.env.OPENSCIENCE_DESKTOP_VISUAL_URL,
+    token: sidecar.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN,
+  }
+  if (!channel.url) {
+    const why = await electron.evaluate(({ app }) => ({
+      platform: process.platform,
+      noSandbox: app.commandLine.hasSwitch("no-sandbox"),
+      disableSandbox: process.env.ELECTRON_DISABLE_SANDBOX ?? null,
+      engine: Boolean(globalThis.__visualSmoke.engine()),
+    }))
+    throw new Error(`The visual engine did not start: ${JSON.stringify(why)}`)
+  }
+  assert.match(channel.url, /^http:\/\/127\.0\.0\.1:\d+$/, "the sidecar has no visual channel URL")
+  assert.match(channel.token ?? "", /^[0-9a-f]{64}$/, "the sidecar has no visual channel token")
+  const sidecarPort = new URL(address).port
+
+  async function command(sessionID, directory, action, args = {}, timeout = 60_000) {
+    const response = await fetch(`${channel.url}/command`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${channel.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionID, directory, action, args }),
+      signal: AbortSignal.timeout(timeout),
+    })
+    return { status: response.status, body: await response.json() }
+  }
+  async function ok(...args) {
+    const reply = await command(...args)
+    assert.equal(reply.status, 200, `${args[2]} answered ${reply.status}: ${JSON.stringify(reply.body)}`)
+    return reply.body
+  }
+  const state = async (sessionID, directory) => (await ok(sessionID, directory, "inspect")).result.state
+
+  /** Size and colour count of a PNG, decoded by Electron in the main process. */
+  const pixels = (data, red = false) =>
+    electron.evaluate(
+      ({ nativeImage }, input) => {
+        const image = nativeImage.createFromBuffer(Buffer.from(input.data, "base64"))
+        const bitmap = image.toBitmap()
+        const colours = new Set()
+        let reds = 0
+        let samples = 0
+        for (let i = 0; i + 3 < bitmap.length; i += 4 * 3) {
+          samples++
+          colours.add(bitmap.readUInt32LE(i))
+          // BGRA
+          if (input.red && bitmap[i + 2] > 200 && bitmap[i + 1] < 60 && bitmap[i] < 60) reds++
+        }
+        return { ...image.getSize(), colours: colours.size, red: samples ? reds / samples : 0 }
+      },
+      { data, red },
+    )
+  const notBlank = async (image, label) => {
+    const info = await pixels(image.data)
+    assert.ok(info.width > 0 && info.height > 0, `${label}: empty image`)
+    assert.ok(info.colours >= 4, `${label}: blank (${info.colours} colours)`)
+    return info
+  }
+  const engine = (fn, arg) => electron.evaluate(fn, arg)
+  // The pane's rect, inside the window's content area whatever size the window manager gave it.
+  const RECT = await electron.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+    const [width, height] = window.getContentSize()
+    const rect = { width: Math.min(640, width - 20), height: Math.min(480, height - 20) }
+    return { x: width - rect.width - 10, y: 10, ...rect, window: { width, height } }
+  })
+  console.log(
+    `Workspace window content ${RECT.window.width}x${RECT.window.height}; visual pane at ${JSON.stringify(RECT)}`,
+  )
+  delete RECT.window
+  // Every pointer and key event the workspace itself receives; the smoke sends none to it.
+  await electron.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:")).webContents
+      .executeJavaScript(`(() => {
+        window.__smokeInput = []
+        for (const type of ["pointerdown", "mousedown", "click", "keydown"])
+          addEventListener(type, (event) => window.__smokeInput.push({
+            type, x: event.clientX, y: event.clientY, key: event.key, trusted: event.isTrusted,
+            target: String(event.target?.textContent ?? "").trim().slice(0, 60),
+          }), true)
+      })()`),
+  )
+  const attach = (sessionID) =>
+    engine(
+      ({ BrowserWindow }, input) => {
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        globalThis.__visualSmoke.engine().attach(input.sessionID, window, input.rect)
+      },
+      { sessionID, rect: RECT },
+    )
+  const overlay = () =>
+    engine(async ({ webContents }) => {
+      const contents = webContents.getAllWebContents().find((c) => c.getURL().endsWith("/overlay.html"))
+      if (!contents) return
+      return contents.executeJavaScript(`(() => {
+        const cursor = document.getElementById("cursor")
+        const style = getComputedStyle(cursor)
+        const matrix = new DOMMatrix(style.transform)
+        return {
+          visible: cursor.dataset.visible,
+          opacity: style.opacity,
+          transform: { e: matrix.e, f: matrix.f },
+          label: document.getElementById("label").textContent,
+        }
+      })()`)
+    })
+
+  const smoke = await page(
+    projectA,
+    "smoke",
+    "Visual smoke",
+    `<canvas id="plot" width="600" height="300"></canvas>
+<div><input id="slider" type="range" min="0" max="100" value="50" style="width:400px;margin:20px"></div>
+<script>
+let t = 0, playing = true, clicks = 0
+const ctx = document.getElementById("plot").getContext("2d")
+function draw() {
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, 600, 300)
+  ctx.fillStyle = "hsl(" + ((t * 90) % 360) + ", 80%, 50%)"
+  ctx.beginPath(); ctx.arc(60 + ((t * 120) % 480), 150, 40, 0, Math.PI * 2); ctx.fill()
+  ctx.fillStyle = "#111111"; ctx.font = "20px sans-serif"; ctx.fillText("t=" + t.toFixed(2), 10, 30)
+}
+function loop(now) { if (playing) { t = now / 1000; draw() } requestAnimationFrame(loop) }
+requestAnimationFrame(loop)
+window.visualTime = { set(value) { playing = false; t = value; draw() } }
+window.visualState = () => ({ t, slider: Number(document.getElementById("slider").value), clicks })
+window.addEventListener("click", () => clicks++, true)
+draw()
+</script>`,
+  )
+
+  // The brief's checks.
+  await check("open returns the page title", async () => {
+    const body = await ok("ses_smoke", projectA, "open", { file: smoke })
+    assert.equal(body.result.title, "Visual smoke")
+  })
+
+  await check("act drag on the slider, with the agent cursor visible in the overlay", async () => {
+    await attach("ses_smoke")
+    const [slider] = (await ok("ses_smoke", projectA, "inspect", { selector: "#slider" })).result.elements
+    const box = slider.box
+    const to = { x: box.x + box.width - 2, y: box.y + box.height / 2 }
+    await ok("ses_smoke", projectA, "act", {
+      selector: "#slider",
+      act: { kind: "drag", label: "Drag the slider", to: { point: to } },
+    })
+    const moved = await state("ses_smoke", projectA)
+    assert.ok(moved.slider > 90, `the slider is at ${moved.slider}`)
+    await pause(400)
+    const drawn = await overlay()
+    assert.ok(drawn, "no overlay page")
+    assert.equal(drawn.visible, "true")
+    assert.equal(drawn.opacity, "1")
+    assert.equal(drawn.label, "Drag the slider")
+    // The arrow's tip (2, 2 in its box) sits on the slider's centre, where the drag began.
+    assert.ok(Math.abs(drawn.transform.e + 2 - (box.x + box.width / 2)) < 2, `cursor x ${drawn.transform.e}`)
+    assert.ok(Math.abs(drawn.transform.f + 2 - (box.y + box.height / 2)) < 2, `cursor y ${drawn.transform.f}`)
+    return `slider 50 -> ${moved.slider}; cursor at (${drawn.transform.e + 2}, ${drawn.transform.f + 2})`
+  })
+
+  await check("capture is not blank", async () => {
+    const body = await ok("ses_smoke", projectA, "capture")
+    const info = await notBlank(body.images[0], "capture")
+    return `${info.width}x${info.height}, ${info.colours} colours sampled`
+  })
+
+  await check(
+    "a click on the overlay takes over: the next act is refused with 409 and the sidecar got took_over",
+    async () => {
+      const before = await state("ses_smoke", projectA)
+      await engine(({ webContents }) => {
+        const contents = webContents.getAllWebContents().find((c) => c.getURL().endsWith("/overlay.html"))
+        contents.sendInputEvent({ type: "mouseMove", x: 120, y: 120 })
+        contents.sendInputEvent({ type: "mouseDown", x: 120, y: 120, button: "left", clickCount: 1 })
+        contents.sendInputEvent({ type: "mouseUp", x: 120, y: 120, button: "left", clickCount: 1 })
+      })
+      const settled = Date.now() + 5_000
+      while (
+        (await engine(() => globalThis.__visualSmoke.engine().control.state("ses_smoke").control)) !== "person" &&
+        Date.now() < settled
+      )
+        await pause(50)
+      const refused = await command("ses_smoke", projectA, "act", {
+        selector: "#slider",
+        act: { kind: "click", label: "Click" },
+      })
+      assert.equal(refused.status, 409)
+      assert.deepEqual(refused.body, { ok: false, refused: "person" })
+      const noted = Date.now() + 5_000
+      let notes = []
+      while (Date.now() < noted) {
+        notes = await engine(() => globalThis.__visualSmokeNotes)
+        if (notes.length) break
+        await pause(50)
+      }
+      assert.deepEqual(notes, [{ body: { sessionID: "ses_smoke", note: "took_over" }, status: 204 }])
+      // The click stayed in the overlay, and the overlay left the window.
+      const after = await state("ses_smoke", projectA)
+      assert.equal(after.clicks, before.clicks, "the take-over click reached the page")
+      const children = await engine(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        return window.contentView.children.map((view) => view.webContents?.getURL() ?? "")
+      })
+      assert.ok(!children.some((url) => url.endsWith("/overlay.html")), `the overlay is still shown: ${children}`)
+      return `sidecar answered ${notes[0].status} to took_over`
+    },
+  )
+
+  // (a) Coordinates on a scrolled page.
+  const coords = await page(
+    projectA,
+    "coords",
+    "Coordinates",
+    `<div style="height:2400px;position:relative">
+<button id="target" style="position:absolute;left:300px;top:500px;width:160px;height:60px;border:0;background:#ff0000"></button>
+</div>
+<script>
+const hits = []
+document.addEventListener("click", (event) => hits.push({ id: event.target.id, x: event.clientX, y: event.clientY }))
+addEventListener("load", () => scrollTo(0, 300))
+window.visualState = () => {
+  const r = document.getElementById("target").getBoundingClientRect()
+  return { hits, scrollY, dpr: devicePixelRatio, rect: { x: r.x, y: r.y, width: r.width, height: r.height } }
+}
+</script>`,
+  )
+  await check("(a) act click and capture hit the element on a page scrolled by 300 px", async () => {
+    await ok("ses_coords", projectA, "open", { file: coords })
+    await attach("ses_coords")
+    const settled = Date.now() + 5_000
+    while ((await state("ses_coords", projectA)).scrollY !== 300 && Date.now() < settled) await pause(50)
+    await ok("ses_coords", projectA, "act", { selector: "#target", act: { kind: "click", label: "Click the button" } })
+    const after = await state("ses_coords", projectA)
+    assert.equal(after.scrollY, 300)
+    assert.equal(after.hits.length, 1, `hits: ${JSON.stringify(after.hits)}`)
+    const hit = after.hits[0]
+    const r = after.rect
+    assert.equal(hit.id, "target")
+    assert.ok(
+      hit.x >= r.x && hit.x <= r.x + r.width && hit.y >= r.y && hit.y <= r.y + r.height,
+      JSON.stringify({ hit, r }),
+    )
+    const body = await ok("ses_coords", projectA, "capture", { selector: "#target" })
+    const info = await pixels(body.images[0].data, true)
+    const tolerance = 2 * after.dpr
+    assert.ok(Math.abs(info.width - r.width * after.dpr) <= tolerance, `width ${info.width} vs ${r.width * after.dpr}`)
+    assert.ok(
+      Math.abs(info.height - r.height * after.dpr) <= tolerance,
+      `height ${info.height} vs ${r.height * after.dpr}`,
+    )
+    // The clip is on the button, not offset by the scroll: the image is the button's red.
+    assert.ok(info.red > 0.9, `only ${Math.round(info.red * 100)}% of the capture is the button`)
+    return `click at (${hit.x}, ${hit.y}) in box ${JSON.stringify(r)}; capture ${info.width}x${info.height} at dpr ${after.dpr}, ${Math.round(info.red * 100)}% red`
+  })
+
+  // (b) A page switched away from is parked for rendering.
+  await check("(b) a parked page captures and renders 3 frames, not blank, distinct, under 10 s", async () => {
+    await engine(() => globalThis.__visualSmoke.engine().control.handBack("ses_smoke"))
+    const attached = await engine(() => globalThis.__visualSmoke.engine().pages.isAttached("ses_smoke"))
+    assert.equal(attached, false, "ses_smoke is still attached")
+    // Each DevTools-Protocol call on the page and how long it took, for a failure's message.
+    await engine(({}, id) => {
+      const dbg = globalThis.__visualSmoke.engine().pages.contents(id).debugger
+      const send = dbg.sendCommand.bind(dbg)
+      globalThis.__visualSmokeCalls = []
+      dbg.sendCommand = (method, params) => {
+        const call = { method, at: Date.now() }
+        globalThis.__visualSmokeCalls.push(call)
+        return send(method, params).finally(() => (call.ms = Date.now() - call.at))
+      }
+    }, "ses_smoke")
+    const calls = () =>
+      engine(() => globalThis.__visualSmokeCalls.map((call) => `${call.method}:${call.ms ?? "pending"}`).join(" "))
+    const started = Date.now()
+    const capture = await ok("ses_smoke", projectA, "capture").catch(async (error) => {
+      throw new Error(`${error.message}; calls ${await calls()}`)
+    })
+    const frames = await ok("ses_smoke", projectA, "frames", { positions: [0, 1, 2] }).catch(async (error) => {
+      throw new Error(`${error.message}; calls ${await calls()}`)
+    })
+    const elapsed = Date.now() - started
+    await notBlank(capture.images[0], "parked capture")
+    assert.equal(frames.images.length, 3)
+    for (const image of frames.images) await notBlank(image, image.label)
+    const data = frames.images.map((image) => image.data)
+    assert.equal(new Set(data).size, 3, "frames are not distinct")
+    assert.ok(elapsed < 10_000, `took ${elapsed} ms`)
+    const host = await engine(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.getTitle() === "OpenScience visual host")
+        ?.isVisible(),
+    )
+    assert.equal(host, false, "the host window stayed shown after the renders")
+    return `capture + 3 frames in ${elapsed} ms (${frames.images.map((image) => image.label).join(", ")})`
+  })
+
+  // (c) DevTools opened on the page while a command runs.
+  const slow = await page(
+    projectA,
+    "slow",
+    "Slow state",
+    `<p>slow</p><script>
+window.__boot = Math.random()
+window.visualState = () => new Promise((resolve) => setTimeout(() => resolve({ boot: window.__boot }), 4000))
+</script>`,
+  )
+  await check("(c) DevTools opened mid-command: no 30 s timeout, no crash-reload", async () => {
+    await ok("ses_devtools", projectA, "open", { file: slow })
+    await attach("ses_devtools")
+    const read = () =>
+      engine(
+        ({}, id) => globalThis.__visualSmoke.engine().pages.contents(id).executeJavaScript("window.__boot"),
+        "ses_devtools",
+      )
+    const boot = await read()
+    const started = Date.now()
+    const running = command("ses_devtools", projectA, "inspect", {}, 45_000)
+    await pause(800)
+    const devtools = engine(
+      ({}, id) =>
+        new Promise((resolve) => {
+          const contents = globalThis.__visualSmoke.engine().pages.contents(id)
+          const timer = setTimeout(() => resolve(contents.isDevToolsOpened()), 3_000)
+          contents.once("devtools-opened", () => {
+            clearTimeout(timer)
+            resolve(true)
+          })
+          contents.openDevTools({ mode: "detach", activate: false })
+        }),
+      "ses_devtools",
+    )
+    const reply = await running
+    const elapsed = Date.now() - started
+    const opened = await devtools
+    const next = await command("ses_devtools", projectA, "inspect", {}, 45_000)
+    await engine(({}, id) => globalThis.__visualSmoke.engine().pages.contents(id).closeDevTools(), "ses_devtools")
+    const bootAfter = await read()
+    assert.ok(elapsed < 15_000, `the command took ${elapsed} ms`)
+    assert.equal(bootAfter, boot, "the page was reloaded")
+    if (reply.status !== 200) assert.ok(typeof reply.body.error === "string" && reply.body.error.length > 0)
+    if (!opened)
+      return `SKIP: openDevTools did not open DevTools on the page within 3 s while the engine's debugger was attached, so no command ran under DevTools; the in-flight command answered ${reply.status} after ${elapsed} ms and the page was not reloaded`
+    return `in flight: ${reply.status} ${reply.status === 200 ? JSON.stringify(reply.body.result.state) : reply.body.error} after ${elapsed} ms; DevTools open: ${opened}; next command with DevTools open: ${next.status} ${next.status === 200 ? "ok" : next.body.error}; page not reloaded`
+  })
+
+  // (d) A hung page does not take another conversation's page with it.
+  const hang = await page(
+    projectA,
+    "hang",
+    "Hang",
+    `<button id="hang" style="margin:40px;width:200px;height:60px">hang</button>
+<script>
+window.__boot = Math.random()
+document.getElementById("hang").addEventListener("click", () => { while (true) {} })
+window.visualState = () => ({ alive: true, boot: window.__boot })
+</script>`,
+  )
+  await check("(d) a hang in one conversation leaves the other conversation's page answering", async () => {
+    await ok("ses_hang", projectA, "open", { file: hang })
+    await ok("ses_other", projectA, "open", { file: hang })
+    const processes = await engine(() => {
+      const pages = globalThis.__visualSmoke.engine().pages
+      return [pages.contents("ses_hang").getOSProcessId(), pages.contents("ses_other").getOSProcessId()]
+    })
+    const started = Date.now()
+    const hung = command(
+      "ses_hang",
+      projectA,
+      "act",
+      { selector: "#hang", act: { kind: "click", label: "Hang" } },
+      60_000,
+    )
+    await pause(2_000)
+    const settle = (reply) => reply.catch((error) => ({ status: 0, body: { error: error.message } }))
+    const during = await settle(command("ses_other", projectA, "inspect", {}, 40_000))
+    const duringMs = Date.now() - started
+    const reply = await settle(hung)
+    const timedOut = Date.now() - started
+    const after = await settle(command("ses_other", projectA, "inspect", {}, 40_000))
+    const before = await engine(({}, id) => {
+      const contents = globalThis.__visualSmoke.engine().pages.contents(id)
+      const dbg = contents.debugger
+      const send = dbg.sendCommand.bind(dbg)
+      globalThis.__visualSmokeCalls = []
+      dbg.sendCommand = (method, params) => {
+        const call = { method, at: Date.now() }
+        globalThis.__visualSmokeCalls.push(call)
+        return send(method, params).finally(() => (call.ms = Date.now() - call.at))
+      }
+      return { crashed: contents.isCrashed(), loading: contents.isLoading(), attached: dbg.isAttached() }
+    }, "ses_hang")
+    const recovered = await settle(command("ses_hang", projectA, "inspect", {}, 40_000))
+    const calls = await engine(() =>
+      globalThis.__visualSmokeCalls.map((call) => `${call.method}:${call.ms ?? "pending"}`).join(" "),
+    )
+    const seen = {
+      pids: processes,
+      hang: [reply.status, reply.body.error ?? "ok", timedOut],
+      otherDuring: [during.status, during.body.error ?? "ok", duringMs],
+      otherAfter: [after.status, after.body.error ?? "ok"],
+      hungAfterReload: [recovered.status, recovered.body.error ?? "ok", before, calls],
+    }
+    const summary = JSON.stringify(seen)
+    assert.equal(reply.status, 500, summary)
+    assert.equal(reply.body.error, "The page stopped responding and was reloaded.", summary)
+    assert.equal(during.status, 200, summary)
+    assert.equal(after.status, 200, summary)
+    assert.equal(after.body.result.state.alive, true, summary)
+    assert.equal(recovered.status, 200, summary)
+    return `renderer pids ${processes.join(" / ")}; other answered at ${duringMs} ms during the hang; hang timed out after ${timedOut} ms; hung page answers again after reload`
+  })
+
+  // (e) No network, and storage kept per project.
+  const network = `<p>net</p><script>
+window.visualState = async () => {
+  const fetched = await fetch("http://127.0.0.1:${sidecarPort}/global/health").then((r) => "ok:" + r.status, (e) => "fail:" + e.message)
+  const socket = await new Promise((resolve) => {
+    try {
+      const ws = new WebSocket("ws://127.0.0.1:${sidecarPort}/")
+      ws.onopen = () => resolve("open")
+      ws.onerror = () => resolve("error")
+      setTimeout(() => resolve("timeout"), 3000)
+    } catch (e) { resolve("throw:" + e.message) }
+  })
+  let stored
+  try { stored = localStorage.getItem("smoke-key"); if (!stored) localStorage.setItem("smoke-key", location.host) } catch (e) { stored = "throw:" + e.message }
+  return { fetched, socket, stored, now: localStorage.getItem("smoke-key") }
+}
+</script>`
+  const netA = await page(projectA, "net", "Net A", network)
+  const netB = await page(projectB, "net", "Net B", network)
+  await check("(e) the sidecar is unreachable by fetch and WebSocket; localStorage stays in its project", async () => {
+    await ok("ses_net_a", projectA, "open", { file: netA })
+    const a = await state("ses_net_a", projectA)
+    await ok("ses_net_b", projectB, "open", { file: netB })
+    const b = await state("ses_net_b", projectB)
+    assert.ok(a.fetched.startsWith("fail:"), `fetch: ${a.fetched}`)
+    assert.notEqual(a.socket, "open", "the WebSocket opened")
+    assert.ok(b.fetched.startsWith("fail:"), `fetch from B: ${b.fetched}`)
+    // A wrote its key, so storage works at all; B does not see it.
+    assert.ok(a.now && !a.now.startsWith("throw"), `localStorage in A: ${a.now}`)
+    assert.equal(b.stored, null, `B sees ${b.stored}`)
+    return `fetch ${a.fetched}; WebSocket ${a.socket}; A stored ${a.now}; B saw ${b.stored}`
+  })
+
+  await check("no input reached the workspace and nothing tried to open a browser", async () => {
+    const input = await electron.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        .webContents.executeJavaScript("window.__smokeInput"),
+    )
+    const external = await engine(() => globalThis.__visualSmokeExternal)
+    const launched = await readFile(opened, "utf8").catch(() => "")
+    assert.deepEqual(input, [], `the workspace received ${JSON.stringify(input)}`)
+    assert.deepEqual(external, [], `the shell tried to open ${external}`)
+    assert.equal(launched, "", `xdg-open was asked to open ${launched}`)
+  })
+
+  await check("closing the last workspace window quits the app and its sidecar", async () => {
+    await engine(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        .close(),
+    )
+    const deadline = Date.now() + 20_000
+    while (!exited && Date.now() < deadline) await pause(100)
+    assert.ok(exited, "the app is still running with no workspace window")
+    const gone = Date.now() + 5_000
+    while (alive(sidecar.pid) && Date.now() < gone) await pause(100)
+    assert.equal(alive(sidecar.pid), false, "the sidecar outlived the app")
+  })
+} finally {
+  if (!exited) await electron.close().catch(() => undefined)
+  if (sidecar && alive(sidecar.pid)) process.kill(sidecar.pid, "SIGKILL")
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+
+const failed = results.filter((result) => !result.ok)
+const skipped = results.filter((result) => result.skipped)
+console.log(
+  `\nVisual smoke on ${process.platform}: ${results.length - failed.length - skipped.length}/${results.length} passed, ${skipped.length} not exercised`,
+)
+if (failed.length) {
+  for (const result of failed) console.log(`  failed: ${result.name}: ${result.note}`)
+  process.exitCode = 1
+}

@@ -101,3 +101,98 @@ test("publishes terminal update health only after supervised startup reconciliat
   expect(startup).toContain("await acknowledgeUpdateHealth()")
   expect(startup).not.toContain("await reconcileCurrentUpdate(true)")
 })
+
+const desktopSource = (name: string) =>
+  Bun.file(new URL(`../../../../frontend/desktop/src/${name}`, import.meta.url)).text()
+
+test("the sidecar receives the visual channel variables only when the engine started", async () => {
+  const source = await desktopSource("main.mjs")
+  const start = source.slice(source.indexOf("async function start()"), source.indexOf("function respond("))
+  const startup = source.slice(source.indexOf("app\n  .whenReady()"), source.indexOf('app.on("activate"'))
+
+  // The engine starts in whenReady, before the sidecar it hands its channel to.
+  expect(startup).toContain("state.visual = await startVisualEngine(")
+  expect(startup.indexOf("startVisualEngine(")).toBeLessThan(startup.indexOf("await start()"))
+  // Started: its own URL and token. Not started: none, not even inherited ones.
+  expect(start).toContain(
+    "...(state.visual\n          ? {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,\n            }\n          : { OPENSCIENCE_DESKTOP_VISUAL_URL: undefined, OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined }),",
+  )
+  expect(start.indexOf("...process.env")).toBeLessThan(start.indexOf("OPENSCIENCE_DESKTOP_VISUAL_URL"))
+  // Quitting closes the engine once the sidecar no longer needs it.
+  const stop = source.slice(source.indexOf("function stop()"), source.indexOf("function applicationMenu()"))
+  expect(stop.indexOf("await drainService()")).toBeLessThan(stop.indexOf("state.visual?.stop()"))
+  expect(stop.indexOf("state.visual?.stop()")).toBeLessThan(stop.indexOf("app.exit(0)"))
+})
+
+test("the visual scheme is registered at load, before the app is ready", async () => {
+  const source = await desktopSource("main.mjs")
+  const register = source.indexOf("\nregisterVisualScheme(protocol)\n")
+  expect(register).toBeGreaterThan(-1)
+  expect(register).toBeLessThan(source.indexOf("app\n  .whenReady()"))
+  expect(source).toContain('import { registerVisualScheme } from "./visual/session.mjs"')
+})
+
+test("the engine is gated on Linux, a local window and the renderer sandbox", async () => {
+  const index = await desktopSource("visual/index.mjs")
+  const main = await desktopSource("main.mjs")
+  expect(index).toContain('process.platform === "linux"')
+  expect(index).toContain('process.env.OPENSCIENCE_VISUAL_ENGINE === "1"')
+  expect(index).toContain('app.commandLine.hasSwitch("no-sandbox")')
+  expect(index).toContain("process.env.ELECTRON_DISABLE_SANDBOX")
+  expect(index).toContain("windows.local(window)")
+  expect(main).toContain("local: (window) => windows.has(window) && !remoteWindows.has(window)")
+})
+
+test("the last workspace window closing quits, though the hidden visual host window remains", async () => {
+  const source = await desktopSource("main.mjs")
+  const closed = source.slice(
+    source.indexOf('window.on("closed"'),
+    source.indexOf("window.webContents.setWindowOpenHandler"),
+  )
+  expect(closed).toContain('if (!windows.size && process.platform !== "darwin" && !state.exiting) app.quit()')
+})
+
+test("the overlay preload exposes only onCursor, onMode and takeOver", async () => {
+  const source = await desktopSource("visual/overlay-preload.cjs")
+  const exposed: Record<string, any> = {}
+  const sent: unknown[][] = []
+  const listeners: Record<string, (...args: unknown[]) => void> = {}
+  const electron = {
+    contextBridge: { exposeInMainWorld: (key: string, value: unknown) => (exposed[key] = value) },
+    ipcRenderer: {
+      send: (...args: unknown[]) => sent.push(args),
+      on: (channel: string, listener: (...args: unknown[]) => void) => (listeners[channel] = listener),
+    },
+  }
+  new Function("require", source)((name: string) => {
+    if (name !== "electron") throw new Error(`unexpected require ${name}`)
+    return electron
+  })
+  expect(Object.keys(exposed)).toEqual(["visualOverlay"])
+  expect(Object.keys(exposed.visualOverlay).sort()).toEqual(["onCursor", "onMode", "takeOver"])
+
+  exposed.visualOverlay.takeOver("ignored", "arguments")
+  expect(sent).toEqual([["visual-overlay:take-over"]])
+
+  // The callbacks receive the payload only, never the IPC event (it carries the sender).
+  const cursor: unknown[][] = []
+  const mode: unknown[][] = []
+  exposed.visualOverlay.onCursor((...args: unknown[]) => cursor.push(args))
+  exposed.visualOverlay.onMode((...args: unknown[]) => mode.push(args))
+  listeners["visual-overlay:cursor"]({ sender: "event" }, { label: "x", box: { x: 1, y: 2, width: 3, height: 4 } })
+  listeners["visual-overlay:mode"]({ sender: "event" }, "agent")
+  expect(cursor).toEqual([[{ label: "x", box: { x: 1, y: 2, width: 3, height: 4 } }]])
+  expect(mode).toEqual([["agent"]])
+  expect(Object.keys(listeners).sort()).toEqual(["visual-overlay:cursor", "visual-overlay:mode"])
+})
+
+test("the overlay page loads nothing remote and runs only its own hashed script", async () => {
+  const html = await desktopSource("visual/overlay.html")
+  const csp = html.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)?.[1]
+  expect(csp).toBeDefined()
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
+  expect(scripts).toHaveLength(1)
+  const hash = new Bun.CryptoHasher("sha256").update(scripts[0]).digest("base64")
+  expect(csp).toBe(`default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'`)
+  expect(html).not.toMatch(/\bsrc=|\bhref=|https?:\/\//)
+})

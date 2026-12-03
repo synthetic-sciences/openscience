@@ -1,0 +1,122 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-9AliKb1aD0t020aaBD8ObQDczfG083huC5GekHVcTVg='"
+    />
+    <title>OpenScience visual overlay</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        user-select: none;
+      }
+      #cursor,
+      #ring,
+      #label {
+        position: fixed;
+        left: 0;
+        top: 0;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          transform 300ms ease-out,
+          opacity 150ms ease-out;
+      }
+      #cursor {
+        width: 22px;
+        height: 22px;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+      }
+      #ring {
+        box-sizing: border-box;
+        border: 2px solid #4f8cff;
+        border-radius: 6px;
+        box-shadow: 0 0 0 4px rgba(79, 140, 255, 0.25);
+        transition: opacity 150ms ease-out;
+      }
+      #label {
+        max-width: 320px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: #1f2937;
+        color: #ffffff;
+        font:
+          12px/1.4 system-ui,
+          sans-serif;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      [data-visible="true"] {
+        opacity: 1 !important;
+      }
+    </style>
+  </head>
+  <body>
+    <svg id="cursor" viewBox="0 0 22 22" aria-hidden="true">
+      <path
+        d="M2 2 L2 18 L6.5 13.8 L9.6 20.4 L12.8 19 L9.8 12.4 L16 12.4 Z"
+        fill="#4f8cff"
+        stroke="#ffffff"
+        stroke-width="1.5"
+        stroke-linejoin="round"
+      />
+    </svg>
+    <div id="ring"></div>
+    <div id="label"></div>
+    <script>
+      const overlay = window.visualOverlay
+      const cursor = document.getElementById("cursor")
+      const ring = document.getElementById("ring")
+      const label = document.getElementById("label")
+      let mode = "agent"
+
+      function hide() {
+        for (const element of [cursor, ring, label]) element.dataset.visible = "false"
+      }
+
+      overlay.onCursor((value) => {
+        if (!value || mode !== "agent") return hide()
+        const box = value.box
+        const x = box.x + box.width / 2
+        const y = box.y + box.height / 2
+        // The arrow's tip is at (2, 2) in its box.
+        cursor.style.transform = `translate(${x - 2}px, ${y - 2}px)`
+        ring.style.transform = `translate(${box.x - 4}px, ${box.y - 4}px)`
+        ring.style.width = `${box.width + 8}px`
+        ring.style.height = `${box.height + 8}px`
+        label.textContent = value.label
+        label.style.transform = `translate(${x + 16}px, ${y + 18}px)`
+        cursor.dataset.visible = "true"
+        ring.dataset.visible = "true"
+        label.dataset.visible = value.label ? "true" : "false"
+      })
+
+      overlay.onMode((value) => {
+        mode = value
+        if (mode !== "agent") hide()
+      })
+
+      // The person's first click while the agent drives takes the page over; it never reaches the page.
+      window.addEventListener(
+        "click",
+        (event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          if (mode !== "agent") return
+          mode = "person"
+          hide()
+          overlay.takeOver()
+        },
+        true,
+      )
+    </script>
+  </body>
+</html>

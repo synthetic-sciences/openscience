@@ -6,7 +6,7 @@ import { createServer } from "node:http"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from "electron"
 import {
   apply as applyUpdate,
   current as currentUpdate,
@@ -30,6 +30,8 @@ import { logsDirectory, rotateLogs } from "./log-path.mjs"
 import { readAppearance, resolveAppearance, saveAppearance, splashQuery, sweepAppearance } from "./appearance.mjs"
 
 import { workspaceOrigin, workspaceHealth, workspaceNavigation } from "./remote-workspace.mjs"
+import { startVisualEngine } from "./visual/index.mjs"
+import { registerVisualScheme } from "./visual/session.mjs"
 
 const execute = promisify(execFile)
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
@@ -71,6 +73,8 @@ const state = {
   appearance: undefined,
   /** The tail of the serialized appearance writes, so the quit path can wait for the last one. */
   appearanceTask: undefined,
+  /** The visual engine (built-in browser) and its channel; undefined when it is off. */
+  visual: undefined,
 }
 
 function appearanceFile() {
@@ -435,6 +439,14 @@ async function start() {
               OPENSCIENCE_DESKTOP_UPDATE_TOKEN: state.updateToken,
             }
           : {}),
+        // Undefined values are left out of the child's environment, so with the
+        // engine off a channel inherited from a parent process is not passed on.
+        ...(state.visual
+          ? {
+              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,
+              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,
+            }
+          : { OPENSCIENCE_DESKTOP_VISUAL_URL: undefined, OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined }),
         OPENSCIENCE_DESKTOP_PARENT_PID: String(process.pid),
         OPENSCIENCE_DESKTOP_PARENT_TOKEN: state.desktopParentToken,
         ...(healthRequest
@@ -870,6 +882,8 @@ function stop() {
       new Promise((resolve) => setTimeout(resolve, 3_000)),
     ])
     await drainService()
+    // After the sidecar, so none of its visual commands is cut off mid-flight.
+    await state.visual?.stop().catch((error) => console.warn(error instanceof Error ? error.message : String(error)))
     if (state.updateStartupFailure) {
       await acknowledgeUpdateFailure(state.updateStartupFailure, true)
     }
@@ -1011,6 +1025,8 @@ async function createWindow(remote) {
     windows.delete(window)
     remoteWindows.delete(window)
     if (!state.exiting) dock()
+    // The visual engine's hidden host window would otherwise keep "window-all-closed" from firing.
+    if (!windows.size && process.platform !== "darwin" && !state.exiting) app.quit()
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
     external(url)
@@ -1048,6 +1064,10 @@ async function createWindow(remote) {
   }
   throw new Error("The OpenScience workspace did not finish mounting within 30 seconds.")
 }
+
+// Privileged schemes must be registered before the app is ready. Unconditional:
+// without the engine nothing serves the scheme, so the registration is inert.
+registerVisualScheme(protocol)
 
 const lock = app.requestSingleInstanceLock()
 if (!lock) app.exit(0)
@@ -1147,6 +1167,16 @@ app
           },
         ])
       }
+      // Before the sidecar starts, which receives the engine's channel. The app
+      // still starts without the engine if it fails.
+      state.visual = await startVisualEngine({
+        windows: { local: (window) => windows.has(window) && !remoteWindows.has(window) },
+        sidecar: () => state.address,
+        libDir: fileURLToPath(new URL("./visual/lib/", import.meta.url)),
+      }).catch((error) => {
+        console.warn(`The visual engine did not start: ${error instanceof Error ? error.message : String(error)}`)
+        return undefined
+      })
       await start()
       await createWindow()
       await acknowledgeUpdateHealth()
