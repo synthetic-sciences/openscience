@@ -4,6 +4,7 @@
 // pages, the overlay and the sidecar did. Linux only, like the engine.
 // Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-smoke.mjs
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import os from "node:os"
@@ -25,6 +26,15 @@ if (
   ))
 )
   throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
+
+// The vendored libraries are generated, not committed: build them when absent.
+if (
+  !(await access(path.join(desktop, "src/visual/lib/manifest.json")).then(
+    () => true,
+    () => false,
+  ))
+)
+  execFileSync(process.execPath, [path.join(desktop, "script/build-visual-libs.mjs")], { stdio: "inherit" })
 
 const root = await mkdtemp(path.join(os.tmpdir(), "openscience-visual-smoke-"))
 const packaged = JSON.parse(await readFile(path.join(desktop, "package.json"), "utf8"))
@@ -414,6 +424,29 @@ draw()
   await check("open returns the page title", async () => {
     const body = await ok("ses_smoke", projectA, "open", { file: smoke })
     assert.equal(body.result.title, "Visual smoke")
+  })
+
+  await check("the vendored libraries load from /_openscience/lib/, KaTeX fonts included", async () => {
+    const libs = await page(
+      projectA,
+      "libs",
+      "Vendored libraries",
+      `<link rel="stylesheet" href="/_openscience/lib/katex.min.css"><script src="/_openscience/lib/d3.min.js"></script>
+<span style="font:16px KaTeX_Main">x</span>
+<script>
+const seen = { d3: typeof d3 === "object" ? d3.version : null, font: false }
+document.fonts.load("16px KaTeX_Main").then((faces) => { seen.font = faces.length > 0 && document.fonts.check("16px KaTeX_Main") })
+window.visualState = () => seen
+</script>`,
+    )
+    await ok("ses_smoke", projectA, "open", { file: libs })
+    await pause(500)
+    const seen = await state("ses_smoke", projectA)
+    assert.match(String(seen.d3), /^7\./, `d3 did not load: ${JSON.stringify(seen)}`)
+    assert.equal(seen.font, true, `KaTeX_Main did not load from fonts/: ${JSON.stringify(seen)}`)
+    // Leave the smoke page open for the checks that follow.
+    await ok("ses_smoke", projectA, "open", { file: smoke })
+    return `d3 ${seen.d3}, KaTeX font loaded`
   })
 
   await check(

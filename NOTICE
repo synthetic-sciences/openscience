@@ -176,6 +176,18 @@ are dependencies declared in package.json and retain their own licenses. The CLI
 binary bundles unpdf (MIT) and the build of pdf.js (Apache-2.0) it ships, for PDF
 text extraction; both retain their own licenses.
 
+Visual engine libraries (bundled in the desktop app, frontend/desktop/src/visual/lib)
+-----------------------------------------------------------------------------------
+The desktop app ships these unmodified browser builds so agent-written visual
+pages run offline. Versions and hashes are in the bundle's manifest.json.
+  Mol* 5.13.1 (molstar) - MIT License. Copyright (c) 2017 - now, Mol* contributors
+  plotly.js 4.3.1 (plotly.js-dist-min) - MIT License. Copyright (c) 2016-2024 Plotly Technologies Inc.
+  Mermaid 12.4.1 - MIT License. Copyright (c) 2014 - 2022 Knut Sveidqvist
+  D3 7.9.2 - ISC License. Copyright 2010-2026 Mike Bostock
+  three.js 0.187.0 - MIT License. Copyright (c) 2010-2026 three.js authors
+  KaTeX 0.19.1 (with its fonts) - MIT License. Copyright (c) 2013-2020 Khan Academy and other contributors
+Each package's full licence text is in its npm distribution.
+
 Fonts
 -----
 Computer Modern Unicode (CMU Concrete; frontend/landing/public/fonts,

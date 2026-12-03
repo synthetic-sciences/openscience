@@ -12,6 +12,16 @@ export const VISUAL_SCHEME = "openscience-visual"
 export const VISUAL_CSP = "default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; connect-src 'self'"
 export const LIB_PREFIX = "/_openscience/lib/"
 
+/**
+ * Where a bundled folder can be opened with plain file descriptors. Inside a
+ * packaged app the code sits in app.asar, which only Electron's patched fs can
+ * read; the folder is unpacked beside it (asarUnpack), so point there.
+ * @param {string} dir
+ */
+export function unpackedPath(dir) {
+  return dir.replace(/([\\/])app\.asar(?=[\\/])/, "$1app.asar.unpacked")
+}
+
 export class VisualFileRefused extends Error {
   constructor(reason) {
     super(reason)
@@ -109,7 +119,12 @@ export async function openWithin(rootReal, relative) {
   try {
     const actual = await fs.readlink("/proc/self/fd/" + handle.fd)
     if (!within(rootReal, actual) || actual === rootReal) throw new VisualFileRefused("outside root")
-    if (path.relative(rootReal, actual).split(path.sep).some((seg) => seg.startsWith("."))) {
+    if (
+      path
+        .relative(rootReal, actual)
+        .split(path.sep)
+        .some((seg) => seg.startsWith("."))
+    ) {
       throw new VisualFileRefused("hidden")
     }
     if (!(await handle.stat()).isFile()) throw new VisualFileRefused("not a file")

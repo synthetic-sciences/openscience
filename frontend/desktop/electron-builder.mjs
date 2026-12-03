@@ -20,7 +20,7 @@ export default {
   artifactName: `OpenScience-${name}-\${arch}.\${ext}`,
   extraMetadata: { version },
   directories: { output: "dist" },
-  files: ["src/**/*", "package.json"],
+  files: ["src/**/*", "src/visual/lib/**/*", "package.json"],
   extraResources: [
     {
       from: path.resolve(source),
@@ -28,6 +28,9 @@ export default {
     },
   ],
   asar: true,
+  // The visual engine serves these with plain file descriptors, which cannot
+  // read inside app.asar; main.mjs points libDir at the unpacked copy.
+  asarUnpack: ["src/visual/lib/**"],
   mac: {
     // Keep the CLI/process executable lowercase on every platform, but brand
     // the macOS bundle exactly as the updater's immutable staging contract.

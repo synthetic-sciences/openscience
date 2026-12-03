@@ -31,6 +31,7 @@ import { readAppearance, resolveAppearance, saveAppearance, splashQuery, sweepAp
 
 import { workspaceOrigin, workspaceHealth, workspaceNavigation } from "./remote-workspace.mjs"
 import { localWorkspaceSender } from "./local-sender.mjs"
+import { unpackedPath } from "./visual/files.mjs"
 import { startVisualEngine } from "./visual/index.mjs"
 import { registerVisualScheme } from "./visual/session.mjs"
 
@@ -1223,7 +1224,7 @@ app
       state.visual = await startVisualEngine({
         windows: { local: (window) => windows.has(window) && !remoteWindows.has(window) },
         sidecar: () => state.address,
-        libDir: fileURLToPath(new URL("./visual/lib/", import.meta.url)),
+        libDir: unpackedPath(fileURLToPath(new URL("./visual/lib/", import.meta.url))),
       }).catch((error) => {
         console.warn(`The visual engine did not start: ${error instanceof Error ? error.message : String(error)}`)
         return undefined
