@@ -3,6 +3,7 @@
 // window showing a page, the loopback channel the sidecar calls and the note
 // pusher that tells the sidecar about take-overs.
 import { realpathSync } from "node:fs"
+import path from "node:path"
 import { app, BrowserWindow, ipcMain } from "electron"
 import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
@@ -11,8 +12,11 @@ import { createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode } from "./overlay.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
+import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 
 const HOST_WINDOW_TITLE = "OpenScience visual host"
+/** The workspace's channel for the pane state the shell pushes. */
+export const STATE_CHANNEL = "openscience:visual-state"
 
 /** @type {{ stop(): Promise<void>, engine: object } | undefined} */
 let running
@@ -123,10 +127,31 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     sync(window)
   }
 
+  /** sessionID -> the agent command in flight, if any. */
+  const busy = new Map()
+  const forwarding = new WeakSet()
+
+  // The person's workspace shortcuts keep working while the page has focus; see shortcuts.mjs.
+  function forwardShortcuts(sessionID, contents) {
+    if (forwarding.has(contents)) return
+    forwarding.add(contents)
+    contents.on("before-input-event", (event, input) => {
+      const window = shownIn(sessionID)
+      if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
+      if (!shouldForward(input, { control: control.state(sessionID).control, busy: busy.has(sessionID) })) return
+      event.preventDefault()
+      window.webContents.sendInputEvent(forwardedKey(input))
+    })
+  }
+
   const pages = {
     ...host,
     // Sessions are memoised by the exact project path, so a symlinked path must not make a second one.
-    ensure: (sessionID, projectDir) => host.ensure(sessionID, realpathSync(projectDir)),
+    ensure(sessionID, projectDir) {
+      const view = host.ensure(sessionID, realpathSync(projectDir))
+      forwardShortcuts(sessionID, view.webContents)
+      return view
+    },
     // A page back from the host window is added on top; the overlay goes back above it.
     async withRendering(sessionID, fn) {
       try {
@@ -150,7 +175,29 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     },
   }
 
-  const channel = await startChannel({ control, execute: createExecutor({ pages, control, cursor }) })
+  const execute = createExecutor({ pages, control, cursor })
+  /** sessionID -> the project folder its visuals were last opened from. */
+  const directories = new Map()
+
+  // The agent's commands: the pane shows which one runs, and an open reveals the pane.
+  async function agentExecute(command, signal) {
+    busy.set(command.sessionID, command.action)
+    push(command.sessionID)
+    let opened = false
+    try {
+      const value = await execute(command, signal)
+      if (command.action === "open") {
+        directories.set(command.sessionID, command.directory)
+        opened = true
+      }
+      return value
+    } finally {
+      busy.delete(command.sessionID)
+      push(command.sessionID, opened)
+    }
+  }
+
+  const channel = await startChannel({ control, execute: agentExecute })
   const notes = createNotePusher({ sidecar, token: channel.token })
 
   function takeOver(sessionID) {
@@ -158,6 +205,108 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     cursor.hide(sessionID)
     control.takeOver(sessionID)
     notes.push(sessionID, "took_over")
+  }
+
+  // Control goes back to the agent, which is told; an open it asked for meanwhile runs now.
+  function handBack(sessionID) {
+    if (control.state(sessionID).control !== "person") return
+    const { queuedOpen } = control.handBack(sessionID)
+    notes.push(sessionID, "handed_back")
+    const directory = directories.get(sessionID)
+    if (!queuedOpen || directory === undefined) return
+    const command = { sessionID, directory, action: "open", args: { file: queuedOpen.file } }
+    void control
+      .run(sessionID, "open", command.args, (signal) => agentExecute(command, signal))
+      .catch((error) =>
+        console.warn(`The queued visual open failed: ${error instanceof Error ? error.message : error}`),
+      )
+  }
+
+  // The person opens a file in the page: it runs in turn with the agent's commands,
+  // whoever has control (an action the control lock never queues or refuses).
+  async function personOpen(sessionID, directory, file) {
+    const outcome = await control.run(sessionID, "switch", { file }, (signal) =>
+      execute({ sessionID, directory, action: "open", args: { file } }, signal),
+    )
+    if (outcome.status !== "ran") throw new Error("The visual could not be opened")
+    directories.set(sessionID, directory)
+  }
+
+  /** window -> the pane its workspace last reported: { sessionID, rect, visible, occluded } */
+  const reports = new Map()
+  /** sessionID -> the file a page reload was tried for, so a failing one is not retried on every report. */
+  const restored = new Map()
+
+  function readReport(value) {
+    if (!value || typeof value !== "object") return
+    const sessionID = typeof value.sessionID === "string" && value.sessionID ? value.sessionID : undefined
+    const r = value.rect
+    const rect =
+      r &&
+      typeof r === "object" &&
+      [r.x, r.y, r.width, r.height].every((n) => typeof n === "number" && Number.isFinite(n)) &&
+      r.width >= 1 &&
+      r.height >= 1
+        ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
+        : undefined
+    return { sessionID, rect, visible: value.visible === true, occluded: value.occluded === true }
+  }
+
+  function stateFor(sessionID, window, reveal) {
+    const current = control.state(sessionID)
+    const shown = shownIn(sessionID)
+    return {
+      sessionID,
+      tabs: current.tabs,
+      ...(current.file !== undefined ? { active: current.file } : {}),
+      control: current.control,
+      shownElsewhere: Boolean(shown && shown !== window),
+      ...(busy.has(sessionID) ? { busy: busy.get(sessionID) } : {}),
+      ...(reveal ? { reveal: true } : {}),
+    }
+  }
+
+  /** Tells every window that reports the conversation what its pane shows. */
+  function push(sessionID, reveal = false) {
+    for (const [window, report] of reports) {
+      if (report.sessionID !== sessionID || window.isDestroyed() || window.webContents.isDestroyed()) continue
+      window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, reveal))
+    }
+  }
+
+  // A page evicted while nobody looked at it comes back from its file when the pane shows again.
+  function restore(sessionID) {
+    const { file } = control.state(sessionID)
+    const directory = directories.get(sessionID)
+    if (file === undefined || directory === undefined || restored.get(sessionID) === file) return
+    restored.set(sessionID, file)
+    personOpen(sessionID, directory, file).catch((error) =>
+      console.warn(`The visual could not be reopened: ${error instanceof Error ? error.message : error}`),
+    )
+  }
+
+  // One page, one window: the first window that shows a conversation keeps its page
+  // until it lets go; the native view is out of the window whenever the pane is
+  // hidden or something of the workspace's is drawn over it.
+  function place(window) {
+    const report = reports.get(window)
+    const showing = overlays.get(window)?.sessionID
+    if (showing !== undefined && showing !== report?.sessionID) letGo(showing)
+    const sessionID = report?.sessionID
+    if (sessionID === undefined) return
+    if (!report.visible || report.occluded || !report.rect) {
+      if (shownIn(sessionID) === window) letGo(sessionID)
+    } else if (!shownIn(sessionID) || shownIn(sessionID) === window) {
+      if (pages.contents(sessionID)) engine.attach(sessionID, window, report.rect)
+      else restore(sessionID)
+    }
+    push(sessionID)
+  }
+
+  // A window stops showing the conversation: another window that has it on screen takes it.
+  function letGo(sessionID) {
+    engine.detach(sessionID)
+    for (const [other, report] of reports) if (report.sessionID === sessionID) place(other)
   }
 
   // Only an overlay's own top frame may take over, and only the conversation it covers.
@@ -174,7 +323,33 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
   const unsubscribe = control.onChange((sessionID) => {
     const window = shownIn(sessionID)
     if (window) sync(window)
+    // A page that now exists (or no longer does) goes where its conversation is on screen.
+    for (const [other, report] of reports) if (report.sessionID === sessionID) place(other)
   })
+
+  function forget(sessionID) {
+    lastShown.delete(sessionID)
+    directories.delete(sessionID)
+    restored.delete(sessionID)
+    release(sessionID)
+    host.forget(sessionID)
+    control.forget(sessionID)
+  }
+
+  async function closeTab(sessionID, file) {
+    const before = control.state(sessionID).file
+    control.closeTab(sessionID, file)
+    const { tabs, file: next } = control.state(sessionID)
+    if (tabs.length === 0) {
+      // Nothing left to show: the page and its root ids go; control stays as it was.
+      release(sessionID)
+      host.destroy(sessionID)
+      push(sessionID)
+      return
+    }
+    const directory = directories.get(sessionID)
+    if (next !== before && next !== undefined && directory !== undefined) await personOpen(sessionID, directory, next)
+  }
 
   const engine = {
     control,
@@ -200,11 +375,49 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       host.detach(sessionID)
     },
     /** The conversation is gone: its page, root ids and control state go too. */
-    forget(sessionID) {
-      lastShown.delete(sessionID)
-      release(sessionID)
-      host.forget(sessionID)
-      control.forget(sessionID)
+    forget,
+    handBack,
+    /**
+     * The pane of a local window: which conversation it shows, where, and whether
+     * it can be seen. `rect` is in window DIPs.
+     */
+    report(window, value) {
+      if (!windows.local(window)) return
+      const report = readReport(value)
+      if (!report) return
+      if (!reports.has(window)) {
+        window.once("closed", () => {
+          const last = reports.get(window)
+          reports.delete(window)
+          if (last?.sessionID !== undefined)
+            for (const [other, r] of reports) if (r.sessionID === last.sessionID) place(other)
+        })
+      }
+      reports.set(window, report)
+      place(window)
+    },
+    /** A pane action of the person's, or "forget" when the workspace deleted the conversation. */
+    async act(sessionID, action, file) {
+      if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
+      if (action === "take_over") return takeOver(sessionID)
+      if (action === "hand_back") return handBack(sessionID)
+      if (action === "forget") return forget(sessionID)
+      if (action !== "switch_tab" && action !== "close_tab") throw new Error(`Unknown visual control action: ${action}`)
+      if (typeof file !== "string" || !control.state(sessionID).tabs.includes(file)) {
+        throw new Error(`${file} is not open in this conversation`)
+      }
+      if (action === "close_tab") return closeTab(sessionID, file)
+      const directory = directories.get(sessionID)
+      if (directory === undefined) throw new Error("The visual's project folder is not known")
+      await personOpen(sessionID, directory, file)
+    },
+    /** "Open in Visual": the person opens a project file in the conversation's page. */
+    async open(sessionID, directory, file) {
+      if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
+      if (typeof directory !== "string" || !path.isAbsolute(directory))
+        throw new Error("directory must be an absolute path")
+      if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("file must be an absolute path")
+      await personOpen(sessionID, directory, file)
     },
   }
 

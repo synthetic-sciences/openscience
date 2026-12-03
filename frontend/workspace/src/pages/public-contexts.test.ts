@@ -59,4 +59,24 @@ describe("public workspace contexts", () => {
     expect(state.context()).toBe("files")
     expect(state.open()).toBe(true)
   })
+
+  test("offers the Visual tab only where the desktop visual engine runs", () => {
+    const state = createContextState({ storage: memoryStorage() })
+    state.activateScope("project-a", "session-a")
+    state.openContext("visual")
+    expect(publicContextAvailable("visual")).toBe(false)
+
+    // A layout saved on desktop, restored where there is no engine (web, or the engine off).
+    sanitizePublicContexts(state)
+    expect(state.workTabs().map((tab) => tab.id)).toEqual(["view:files"])
+    expect(state.context()).toBe("files")
+    expect(state.open()).toBe(false)
+
+    window.openscienceDesktop = { openWorkspace: async () => false, visual: {} as never }
+    try {
+      expect(publicContextAvailable("visual")).toBe(true)
+    } finally {
+      delete window.openscienceDesktop
+    }
+  })
 })

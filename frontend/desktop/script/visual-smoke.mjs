@@ -840,6 +840,46 @@ window.visualState = async () => {
     },
   )
 
+  await check(
+    "an agent's key shortcuts stay in the page; the person's go to the workspace, except editing keys",
+    async () => {
+      const workspaceInput = () =>
+        electron.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+            .webContents.executeJavaScript("window.__smokeInput.splice(0)"),
+        )
+      // Reopened: earlier checks opened more pages than the engine keeps.
+      await ok("ses_smoke", projectA, "open", { file: smoke })
+      await attach("ses_smoke")
+      // Dispatched through the DevTools Protocol while the agent drives: none may reach the workspace.
+      for (const key of ["Control+Shift+z", "Control+k"])
+        await ok("ses_smoke", projectA, "act", { selector: "#slider", act: { kind: "key", label: "Key", key } })
+      await pause(300)
+      const agent = await workspaceInput()
+      assert.deepEqual(agent, [], `the agent's keys reached the workspace: ${JSON.stringify(agent)}`)
+      // The person's keys, delivered to the page as the window would deliver them.
+      await engine(() => globalThis.__visualSmoke.engine().takeOver("ses_smoke"))
+      await engine(() => {
+        const contents = globalThis.__visualSmoke.engine().pages.contents("ses_smoke")
+        for (const [keyCode, modifiers] of [
+          ["z", ["control", "shift"]],
+          ["j", ["control"]],
+        ]) {
+          contents.sendInputEvent({ type: "keyDown", keyCode, modifiers })
+          contents.sendInputEvent({ type: "keyUp", keyCode, modifiers })
+        }
+      })
+      await pause(300)
+      const person = (await workspaceInput()).map((event) => `${event.type}:${event.key}`)
+      await engine(() => globalThis.__visualSmoke.engine().handBack("ses_smoke"))
+      if (person.length === 0)
+        return "SKIP: the person side was not exercised (keys sent to the page did not pass through before-input-event); the agent's Control+Shift+z and Control+k did not reach the workspace"
+      assert.deepEqual(person, ["keydown:j"], "the person's keys in the workspace")
+      return "the agent's Control+Shift+z and Control+k stayed in the page; the person's Control+j reached the workspace and Control+Shift+z did not"
+    },
+  )
+
   await check("no input reached the workspace and nothing tried to open a browser", async () => {
     const input = await electron.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()

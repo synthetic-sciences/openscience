@@ -15,7 +15,17 @@ class FakeContents extends EventEmitter {
   closed = false
   mainFrame = { name: "main" }
   openHandler: ((details: unknown) => { action: string }) | undefined
-  debugger = Object.assign(new EventEmitter(), { isAttached: () => false })
+  inputs: unknown[] = []
+  attached = false
+  debugger = Object.assign(new EventEmitter(), {
+    isAttached: () => this.attached,
+    attach: () => void (this.attached = true),
+    detach: () => void (this.attached = false),
+    sendCommand: async () => ({}),
+  })
+  sendInputEvent(input: unknown) {
+    this.inputs.push(input)
+  }
   send(channel: string, value: unknown) {
     this.sent.push([channel, value])
   }
@@ -82,6 +92,7 @@ class FakeWindow extends EventEmitter {
     return focused
   }
   children: any[] = []
+  webContents = new FakeContents()
   destroyed = false
   visible = true
   minimized = false
@@ -630,4 +641,247 @@ test("a project reached through a symlink shares the session of its real folder"
   } finally {
     await fs.rm(dir, { recursive: true, force: true })
   }
+})
+
+const STATE = "openscience:visual-state"
+const pushed = (window: FakeWindow) =>
+  window.webContents.sent.filter(([channel]) => channel === STATE).map(([, value]) => value as any)
+
+async function project() {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "openscience-visual-pane-")))
+  const file = async (name: string) => {
+    const target = path.join(dir, "visuals", name, "index.html")
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.writeFile(target, `<!doctype html><title>${name}</title>`)
+    return target
+  }
+  return { dir, a: await file("a"), b: await file("b"), cleanup: () => fs.rm(dir, { recursive: true, force: true }) }
+}
+
+async function command(started: any, body: unknown) {
+  const response = await fetch(`${started.url}/command`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${started.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  return { status: response.status, body: (await response.json()) as any }
+}
+
+test("a pane report shows the page at its rect, and takes it out while occluded or hidden", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+
+  engine.report(window, { sessionID: "ses_a", rect: { ...RECT, x: 400.4 }, visible: true, occluded: false })
+  expect(window.children[0]).toBe(page)
+  expect(page.bounds).toEqual(RECT)
+  expect(pushed(window).at(-1)).toEqual({ sessionID: "ses_a", tabs: [], control: "agent", shownElsewhere: false })
+
+  // A dialog over the pane: the native view would draw above it, so it leaves the window.
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: true })
+  expect(window.children).not.toContain(page)
+  engine.report(window, { sessionID: "ses_a", rect: { ...RECT, width: 700 }, visible: true, occluded: false })
+  expect(window.children[0]).toBe(page)
+  expect(page.bounds).toEqual({ ...RECT, width: 700 })
+  engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+  expect(window.children).not.toContain(page)
+
+  // Malformed reports change nothing and throw nothing.
+  engine.report(window, { sessionID: "ses_a", rect: { x: "1", y: 0, width: 10, height: 10 }, visible: true })
+  engine.report(window, { sessionID: "ses_a", rect: { x: 0, y: 0, width: -10, height: 10 }, visible: true })
+  engine.report(window, null)
+  expect(window.children).not.toContain(page)
+
+  // The window moving on to another conversation lets this one go.
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  engine.report(window, { sessionID: "ses_b", rect: RECT, visible: true, occluded: false })
+  expect(window.children).not.toContain(page)
+  expect(engine.pages.isAttached("ses_a")).toBe(false)
+})
+
+test("one page, one window: a later window is told it is shown elsewhere, and takes it when the first lets go", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const one = workspaceWindow()
+  const two = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  const shown = { sessionID: "ses_a", rect: RECT, visible: true, occluded: false }
+
+  engine.report(one, shown)
+  engine.report(two, shown)
+  expect(one.children).toContain(page)
+  expect(two.children).not.toContain(page)
+  expect(pushed(two).at(-1).shownElsewhere).toBe(true)
+  expect(pushed(one).at(-1).shownElsewhere).toBe(false)
+
+  // The first window switches tab: the other one gets the page and is told so.
+  engine.report(one, { sessionID: "ses_a", visible: false, occluded: false })
+  expect(two.children).toContain(page)
+  expect(one.children).not.toContain(page)
+  expect(pushed(two).at(-1).shownElsewhere).toBe(false)
+  expect(pushed(one).at(-1).shownElsewhere).toBe(true)
+})
+
+test("Take over from the pane is the overlay click's path, and Hand back tells the sidecar", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  const overlay = window.children[1] as FakeView
+
+  await engine.act("ses_a", "take_over")
+  expect(engine.control.state("ses_a").control).toBe("person")
+  expect(window.children).not.toContain(overlay)
+  await settle(() => overlay.webContents.sent.some(([, value]) => value === null))
+  expect(overlay.webContents.sent).toContainEqual(["visual-overlay:cursor", null])
+  expect(pushed(window).at(-1).control).toBe("person")
+  await engine.act("ses_a", "take_over")
+
+  await engine.act("ses_a", "hand_back")
+  expect(engine.control.state("ses_a").control).toBe("agent")
+  expect(window.children.at(-1)).toBe(overlay)
+  expect(pushed(window).at(-1).control).toBe("agent")
+  // Handing back what the agent already has tells nobody.
+  await engine.act("ses_a", "hand_back")
+  await settle(() => notes.length >= 2)
+  await Bun.sleep(50)
+  expect(notes.map((note: any) => note.body)).toEqual([
+    { sessionID: "ses_a", note: "took_over" },
+    { sessionID: "ses_a", note: "handed_back" },
+  ])
+
+  await expect(engine.act("ses_a", "explode")).rejects.toThrow("Unknown visual control action")
+})
+
+test("the agent's open reveals the pane, and an open queued during a take-over runs at hand-back", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const files = await project()
+  try {
+    // The conversation is on screen, its Visual tab not selected.
+    engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+    const opened = await command(started, {
+      sessionID: "ses_a",
+      directory: files.dir,
+      action: "open",
+      args: { file: files.a },
+    })
+    expect(opened.status).toBe(200)
+    expect(pushed(window).some((state) => state.busy === "open")).toBe(true)
+    expect(pushed(window).at(-1)).toEqual({
+      sessionID: "ses_a",
+      tabs: [files.a],
+      active: files.a,
+      control: "agent",
+      shownElsewhere: false,
+      reveal: true,
+    })
+
+    await engine.act("ses_a", "take_over")
+    const queued = await command(started, {
+      sessionID: "ses_a",
+      directory: files.dir,
+      action: "open",
+      args: { file: files.b },
+    })
+    expect(queued.status).toBe(202)
+    expect(engine.control.state("ses_a").file).toBe(files.a)
+
+    await engine.act("ses_a", "hand_back")
+    await settle(() => engine.control.state("ses_a").file === files.b)
+    expect(engine.control.state("ses_a").file).toBe(files.b)
+    await settle(() => pushed(window).at(-1)?.reveal === true)
+    expect(pushed(window).at(-1)).toMatchObject({ active: files.b, reveal: true, control: "agent" })
+    expect(pushed(window).at(-1).busy).toBeUndefined()
+  } finally {
+    await files.cleanup()
+  }
+})
+
+test("pane tabs switch and close the page's file, and Open in Visual opens a project file", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const files = await project()
+  try {
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+    await engine.open("ses_a", files.dir, files.a)
+    await engine.open("ses_a", files.dir, files.b)
+    expect(engine.control.state("ses_a")).toMatchObject({ tabs: [files.a, files.b], file: files.b })
+    // Opened by the person: shown in the pane they are looking at.
+    expect(window.children[0]).toBe(engine.pages.ensure("ses_a", files.dir))
+
+    // The person's own switch runs while they have control; it is not queued for the agent.
+    await engine.act("ses_a", "take_over")
+    await engine.act("ses_a", "switch_tab", files.a)
+    expect(engine.control.state("ses_a").file).toBe(files.a)
+    await expect(engine.act("ses_a", "switch_tab", path.join(files.dir, "other.html"))).rejects.toThrow(
+      "is not open in this conversation",
+    )
+    await expect(engine.open("ses_a", files.dir, path.join(os.tmpdir(), "outside.html"))).rejects.toThrow()
+
+    await engine.act("ses_a", "close_tab", files.a)
+    expect(engine.control.state("ses_a")).toMatchObject({ tabs: [files.b], file: files.b })
+    await engine.act("ses_a", "close_tab", files.b)
+    expect(engine.control.state("ses_a").tabs).toEqual([])
+    expect(engine.pages.contents("ses_a")).toBeUndefined()
+    expect(pushed(window).at(-1)).toMatchObject({ tabs: [], control: "person" })
+  } finally {
+    await files.cleanup()
+  }
+})
+
+test("forget from the workspace destroys a deleted conversation's page and control state", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  engine.control.setFile("ses_a", path.join(os.tmpdir(), "a.html"))
+  await engine.act("ses_a", "take_over")
+
+  await engine.act("ses_a", "forget")
+  expect(engine.pages.contents("ses_a")).toBeUndefined()
+  expect(page.webContents.closed).toBe(true)
+  expect(engine.control.state("ses_a")).toEqual({ control: "agent", tabs: [] })
+  expect(window.children).not.toContain(page)
+})
+
+test("the person's shortcuts reach the workspace only while they have control", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  const press = (key: string, flags: Record<string, boolean>) => {
+    let prevented = false
+    const input = {
+      type: "keyDown",
+      key,
+      code: `Key${key.toUpperCase()}`,
+      shift: false,
+      alt: false,
+      meta: false,
+      control: false,
+      isAutoRepeat: false,
+      ...flags,
+    }
+    page.webContents.emit("before-input-event", { preventDefault: () => (prevented = true) }, input)
+    return prevented
+  }
+
+  // The agent drives: whatever reaches the page (its own dispatched keys too) stays there.
+  expect(press("k", { control: true })).toBe(false)
+  expect(window.webContents.inputs).toEqual([])
+
+  await engine.act("ses_a", "take_over")
+  expect(press("k", { control: true })).toBe(true)
+  expect(window.webContents.inputs).toEqual([{ type: "keyDown", keyCode: "k", modifiers: ["control"] }])
+  // Copy stays in the page.
+  expect(press("c", { control: true })).toBe(false)
+  expect(window.webContents.inputs).toHaveLength(1)
 })

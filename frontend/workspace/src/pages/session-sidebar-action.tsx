@@ -4,7 +4,7 @@ import { preloadTerminal } from "@/components/terminal"
 import "./session-sidebar.css"
 
 export type SessionContext =
-  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "artifact"
+  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "visual" | "artifact"
 
 export function CompactContextActions(props: {
   context: SessionContext

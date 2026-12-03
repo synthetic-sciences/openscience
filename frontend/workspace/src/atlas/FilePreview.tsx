@@ -41,6 +41,9 @@ import { IconFile } from "@/atlas/shared/Icon"
 import { FileToolbar } from "@/atlas/FileToolbar"
 import { FileChromeProvider } from "@/atlas/file-chrome"
 import { uiStore } from "@/atlas/store/ui"
+import { usePlatform } from "@/context/platform"
+import { isVisualFile } from "@/atlas/visual/bridge"
+import { openInVisual } from "@/atlas/visual/open"
 import {
   describeFile,
   createFileRequestOwner,
@@ -147,6 +150,7 @@ export function FileView(props: {
   const sdk = props.services ?? production!
   const sync = props.services ? undefined : useSync()
   const params = props.services ? undefined : useParams()
+  const platform = props.services ? undefined : usePlatform()
   const directory = () =>
     props.directory || production?.directory || sync?.data.path.directory || sync?.project?.worktree || ""
   const activeSessionID = () => props.sessionID ?? (params?.id && params.id !== "new" ? params.id : undefined)
@@ -851,6 +855,15 @@ export function FileView(props: {
     }
   }
 
+  // An HTML file of the project can open interactive in the Visual pane on desktop.
+  const visualTarget = () => {
+    const visual = platform?.visual
+    const session = activeSessionID()
+    if (!visual || !session || resolvedScope() !== "project" || !projectContains(directory(), requestPath())) return
+    return { visual, session }
+  }
+  const webVisual = () => platform?.platform === "web" && isVisualFile(directory(), requestPath())
+
   const location = () => {
     if (props.subtitle) return props.subtitle
     const path = resolvedPath()
@@ -1103,6 +1116,26 @@ export function FileView(props: {
 
                   {/* HTML documents render fully sandboxed — no scripts, no same-origin access */}
                   <Match when={kind() === "html" && !view.source}>
+                    <Show when={webVisual()}>
+                      <div class="atlas-file-notice" role="note">
+                        Interactive visuals open in the desktop app
+                      </div>
+                    </Show>
+                    <Show when={visualTarget()}>
+                      {(target) => (
+                        <div class="atlas-file-visual-action">
+                          <button
+                            type="button"
+                            class="atlas-file-button"
+                            onClick={() =>
+                              void openInVisual(target().visual, target().session, directory(), requestPath())
+                            }
+                          >
+                            Open in Visual
+                          </button>
+                        </div>
+                      )}
+                    </Show>
                     <div class="atlas-file-html">
                       <iframe class="atlas-file-html-frame" sandbox="" srcdoc={html()} title={name()} />
                     </div>

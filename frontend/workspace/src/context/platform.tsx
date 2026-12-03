@@ -1,5 +1,6 @@
 import { createSimpleContext } from "@synsci/ui/context"
 import { AsyncStorage, SyncStorage } from "@solid-primitives/storage"
+import type { VisualBridge } from "@/atlas/visual/bridge"
 
 export type Platform = {
   /** Platform discriminator */
@@ -65,6 +66,9 @@ export type Platform = {
 
   /** Open an explicitly selected runtime in an isolated desktop window. */
   openWorkspace?(url: string): Promise<boolean>
+
+  /** The desktop shell's visual engine (the Visual pane); absent on web and when the engine is off. */
+  visual?: VisualBridge
 
   /** Fetch override */
   fetch?: typeof fetch

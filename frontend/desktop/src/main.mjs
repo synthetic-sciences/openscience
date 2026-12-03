@@ -30,6 +30,7 @@ import { logsDirectory, rotateLogs } from "./log-path.mjs"
 import { readAppearance, resolveAppearance, saveAppearance, splashQuery, sweepAppearance } from "./appearance.mjs"
 
 import { workspaceOrigin, workspaceHealth, workspaceNavigation } from "./remote-workspace.mjs"
+import { localWorkspaceSender } from "./local-sender.mjs"
 import { startVisualEngine } from "./visual/index.mjs"
 import { registerVisualScheme } from "./visual/session.mjs"
 
@@ -146,6 +147,14 @@ function localNavigation(value) {
   if (!state.address || !URL.canParse(value)) return false
   return new URL(value).origin === new URL(state.address).origin
 }
+
+// The window of a local workspace whose top frame sent this message, on the local origin; otherwise nothing.
+const workspaceSender = (event) =>
+  localWorkspaceSender(event, {
+    windowOf: (contents) => BrowserWindow.fromWebContents(contents),
+    isLocal: (window) => windows.has(window) && !remoteWindows.has(window),
+    isLocalURL: localNavigation,
+  })
 
 function html(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
@@ -927,6 +936,13 @@ function stop() {
   return state.stopTask
 }
 
+// The workspace's own zoom, never the focused webContents: that can be a visual page.
+function zoomWorkspace(window, step) {
+  if (!window || window.isDestroyed() || !windows.has(window)) return
+  const contents = window.webContents
+  contents.setZoomLevel(step === 0 ? 0 : contents.getZoomLevel() + step)
+}
+
 function applicationMenu() {
   const template = [
     ...(process.platform === "darwin"
@@ -967,9 +983,13 @@ function applicationMenu() {
       label: "View",
       submenu: [
         ...(app.isPackaged ? [] : [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }]),
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        { label: "Actual Size", accelerator: "CommandOrControl+0", click: (_item, window) => zoomWorkspace(window, 0) },
+        {
+          label: "Zoom In",
+          accelerator: "CommandOrControl+Plus",
+          click: (_item, window) => zoomWorkspace(window, 0.5),
+        },
+        { label: "Zoom Out", accelerator: "CommandOrControl+-", click: (_item, window) => zoomWorkspace(window, -0.5) },
         { type: "separator" },
         { role: "togglefullscreen" },
       ],
@@ -1002,7 +1022,10 @@ async function createWindow(remote) {
       sandbox: true,
       ...(remoteSession
         ? { session: remoteSession }
-        : { preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)) }),
+        : {
+            preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
+            ...(state.visual ? { additionalArguments: ["--openscience-visual-engine"] } : {}),
+          }),
     },
   })
   windows.add(window)
@@ -1077,16 +1100,8 @@ const lock = app.requestSingleInstanceLock()
 if (!lock) app.exit(0)
 
 ipcMain.handle("openscience:open-workspace", async (event, value) => {
-  const owner = BrowserWindow.fromWebContents(event.sender)
-  if (
-    !owner ||
-    !windows.has(owner) ||
-    remoteWindows.has(owner) ||
-    event.senderFrame !== event.sender.mainFrame ||
-    !localNavigation(event.senderFrame.url)
-  ) {
-    throw new Error("Only the local workspace can open a remote workspace")
-  }
+  const owner = workspaceSender(event)
+  if (!owner) throw new Error("Only the local workspace can open a remote workspace")
   if (connectingWindows.has(owner)) throw new Error("A workspace connection is already being opened")
   connectingWindows.add(owner)
   try {
@@ -1106,6 +1121,34 @@ ipcMain.handle("openscience:open-workspace", async (event, value) => {
   } finally {
     connectingWindows.delete(owner)
   }
+})
+
+// The Visual pane. Each window reports where its pane is; the shell places the
+// conversation's page there and pushes the pane's state back (see visual/index.mjs).
+ipcMain.on("openscience:visual-report", (event, report) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) return
+  state.visual.engine.report(owner, report)
+})
+
+ipcMain.handle("openscience:visual-control", async (event, sessionID, action, file) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can control a visual")
+  return state.visual.engine.act(sessionID, action, file)
+})
+
+ipcMain.handle("openscience:visual-open", async (event, sessionID, directory, file) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can open a visual")
+  await state.visual.engine.open(sessionID, directory, file)
+})
+
+const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline"])
+ipcMain.handle("openscience:visual-export", async (event, sessionID, kind) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can export a visual")
+  if (typeof sessionID !== "string" || !EXPORT_KINDS.has(kind)) throw new Error("Unknown visual export")
+  return { ok: false, error: "not yet available" }
 })
 
 app.on("second-instance", () => {

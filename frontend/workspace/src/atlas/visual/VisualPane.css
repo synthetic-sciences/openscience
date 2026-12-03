@@ -1,0 +1,127 @@
+.visual-pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+}
+
+.visual-pane__tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.visual-pane__tab {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--atlas-radius-xs) var(--atlas-radius-xs) 0 0;
+  color: var(--color-text-muted);
+}
+
+.visual-pane__tab[data-active="true"] {
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+}
+
+.visual-pane__tab-name,
+.visual-pane__tab-close,
+.visual-pane__button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.visual-pane__tab-name {
+  max-width: 180px;
+  padding: 6px 4px 6px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visual-pane__tab-close {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px 4px 4px;
+}
+
+.visual-pane__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.visual-pane__path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visual-pane__label,
+.visual-pane__indicator {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.visual-pane__indicator[data-control="person"] {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.visual-pane__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--atlas-radius-xs);
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.visual-pane__button:hover,
+.visual-pane__tab-name:hover,
+.visual-pane__tab-close:hover {
+  color: var(--color-text);
+}
+
+.visual-pane__message {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+/* The shell draws the page as a native view over this box; nothing here shows while it does. */
+.visual-pane__page {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  padding: 16px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.visual-pane__page p {
+  margin: 0;
+}

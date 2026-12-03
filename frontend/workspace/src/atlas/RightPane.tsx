@@ -21,6 +21,8 @@ import { ExternalFileAccess } from "@/atlas/FileExplorer"
 import { FilesPane } from "@/atlas/FilesPane"
 import { FileView } from "@/atlas/FilePreview"
 import { TerminalSurface } from "@/atlas/TerminalSurface"
+import { VisualPane } from "@/atlas/visual/VisualPane"
+import { usePlatform } from "@/context/platform"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { useSDK } from "@/context/sdk"
@@ -43,6 +45,7 @@ import {
   IconTerminal,
   IconX,
   IconActivity,
+  IconVisual,
 } from "@/atlas/shared/Icon"
 import {
   DEFAULT_PANE_WIDTH,
@@ -68,6 +71,7 @@ const labels: Record<ContextTab, string> = {
   autoresearch: "Autoresearch",
   references: "Browser references",
   trace: "Trace",
+  visual: "Visual",
 }
 
 export function RightPaneGate(props: { children: JSX.Element }): JSX.Element {
@@ -279,6 +283,34 @@ export function RightPane(
     if (terminal()) setTerminalSeen(true)
   })
   const terminalVisible = () => uiStore.rightPaneOpen() && terminal() && context() === "terminal"
+  // The Visual pane: the desktop shell draws the conversation's page over it.
+  const visual = usePlatform().visual
+  const visualSession = () => (session() === "new" ? undefined : session())
+  const [visualSeen, setVisualSeen] = createSignal(context() === "visual")
+  const [visualMounted, setVisualMounted] = createSignal(false)
+  createEffect(() => {
+    if (context() === "visual") setVisualSeen(true)
+  })
+  const visualVisible = () => uiStore.rightPaneOpen() && context() === "visual"
+  if (visual) {
+    // Whatever the pane shows, the shell learns which conversation this window has on
+    // screen, so the agent's next visual there can bring the Visual tab forward.
+    createEffect(() => {
+      if (visualMounted()) return
+      const sessionID = visualSession()
+      visual.report({ ...(sessionID ? { sessionID } : {}), visible: false, occluded: false })
+    })
+    const stop = visual.onState((state) => {
+      if (!state.reveal || state.sessionID !== visualSession()) return
+      // A closed pane in a narrow window would open as a modal over the conversation.
+      if (narrow() && !uiStore.rightPaneOpen()) return
+      uiStore.openContext("visual")
+    })
+    onCleanup(() => {
+      stop()
+      visual.report({ visible: false, occluded: false })
+    })
+  }
   const selectedFile = (tab: Extract<WorkTab, { kind: "file" }>) => {
     const current = uiStore.file()
     return (
@@ -582,6 +614,33 @@ export function RightPane(
                 <TerminalSurface active={terminalVisible()} />
               </div>
             </Show>
+            <Show when={visual && visualSeen() && visualSession()} keyed>
+              {(sessionID) => {
+                setVisualMounted(true)
+                onCleanup(() => setVisualMounted(false))
+                return (
+                  <div
+                    data-component="visual-context"
+                    aria-hidden={visualVisible() ? undefined : "true"}
+                    hidden={!visualVisible()}
+                    style={{
+                      flex: 1,
+                      "min-height": 0,
+                      "min-width": 0,
+                      display: visualVisible() ? "flex" : "none",
+                      "flex-direction": "column",
+                    }}
+                  >
+                    <VisualPane
+                      bridge={visual!}
+                      sessionID={sessionID}
+                      directory={sdk.directory}
+                      active={visualVisible()}
+                    />
+                  </div>
+                )
+              }}
+            </Show>
             <Switch>
               <Match when={context() === "files" && uiStore.saved()}>
                 {(current) => <StoredArtifactView artifact={current()} />}
@@ -631,6 +690,7 @@ function workTabIcon(tab: WorkTab): JSX.Element {
   if (tab.context === "kernels") return <IconCpu size={16} strokeWidth={1.5} />
   if (tab.context === "references") return <IconBookOpen size={16} strokeWidth={1.5} />
   if (tab.context === "autoresearch") return <IconActivity size={16} strokeWidth={1.5} />
+  if (tab.context === "visual") return <IconVisual size={16} strokeWidth={1.5} />
   return <IconArtifact size={16} strokeWidth={1.5} />
 }
 

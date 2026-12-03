@@ -236,6 +236,22 @@ describe("context pane state", () => {
     expect(restored.open()).toBe(true)
   })
 
+  test("the visual tab survives a reload of the saved pane layout", () => {
+    const storage = memoryStorage()
+    const state = createContextState({ storage })
+
+    state.activateScope("project-a", "session-a")
+    state.openFile("/work/a", "notes.md")
+    state.openContext("visual")
+
+    const restored = createContextState({ storage })
+    restored.activateScope("project-a", "session-a")
+    expect(restored.context()).toBe("visual")
+    expect(restored.activeWorkTab()).toBe("view:visual")
+    expect(restored.open()).toBe(true)
+    expect(restored.workTabs().map((tab) => tab.id)).toContain("view:visual")
+  })
+
   test("closeContext closes without discarding the selected context", () => {
     const state = createContextState()
 

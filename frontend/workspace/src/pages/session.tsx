@@ -276,6 +276,8 @@ export default function Page(): JSX.Element {
     const next = sessions().find((s) => s.id !== sessionID)?.id
     try {
       await sync.session.delete(sessionID)
+      // Its visual page and the folders that page could read go with it.
+      void platform.visual?.control(sessionID, "forget").catch(() => undefined)
       const open = sessionTabs.close(sessionID)
       toast.info("Session deleted")
       if (active) {
