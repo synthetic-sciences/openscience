@@ -500,6 +500,105 @@ test("a still covers a shown page: the overlay is put up for it when the person 
   expect(views.flatMap((view) => view.webContents.sent).filter(([c]) => c === "visual-overlay:freeze")).toHaveLength(4)
 })
 
+/** The overlay's still messages: the data of each, null for "take it down". */
+const stillsOf = (view: FakeView) =>
+  view.webContents.sent.filter(([c]) => c === "visual-overlay:freeze").map(([, value]) => (value as any).data)
+
+test("a still never outlives its page: hiding the pane takes it and the overlay down", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1] as FakeView
+  engine.takeOver("ses_a")
+  const hide = await engine.freeze("ses_a", "aW1hZ2U=")
+  expect(window.children.at(-1)).toBe(overlay)
+  engine.detach("ses_a")
+  // No still and no overlay over the workspace where the pane was.
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay)).toEqual(["aW1hZ2U=", null])
+  expect(window.children).not.toContain(overlay)
+  // The operation's own removal is then a no-op.
+  await hide()
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay)).toEqual(["aW1hZ2U=", null])
+  expect(window.children).not.toContain(overlay)
+})
+
+test("a still of one conversation never covers another's page in the same window", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.pages.ensure("ses_b", os.tmpdir())
+  engine.pages.ensure("ses_c", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1] as FakeView
+  engine.takeOver("ses_a")
+  engine.takeOver("ses_b")
+  const hideA = await engine.freeze("ses_a", "aW1hZ2U=")
+  // B is the person's: nothing of A's is left over it, and no overlay that a click could land on.
+  engine.attach("ses_b", window, RECT)
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay)).toEqual(["aW1hZ2U=", null])
+  expect(window.children).not.toContain(overlay)
+  ipcMain.emit("visual-overlay:take-over", { sender: overlay.webContents, senderFrame: overlay.webContents.mainFrame })
+  // Only the two take-overs asked for above reach the sidecar; the click over B is not one.
+  const tookOver = () => notes.filter((n: any) => n.body?.note === "took_over").length
+  await settle(() => tookOver() >= 2)
+  await Bun.sleep(50)
+  expect(tookOver()).toBe(2)
+  await hideA()
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay)).toEqual(["aW1hZ2U=", null])
+  expect(window.children).not.toContain(overlay)
+
+  // C is the agent's: its own overlay is up, in agent mode, without A's still.
+  engine.attach("ses_a", window, RECT)
+  const again = await engine.freeze("ses_a", "c3RpbGw=")
+  engine.attach("ses_c", window, RECT)
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay).slice(-2)).toEqual(["c3RpbGw=", null])
+  expect(window.children.at(-1)).toBe(overlay)
+  await settle(() => overlay.webContents.sent.filter(([c]) => c === "visual-overlay:mode").at(-1)?.[1] === "agent")
+  expect(overlay.webContents.sent.filter(([c]) => c === "visual-overlay:mode").at(-1)?.[1]).toBe("agent")
+  await again()
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay).slice(-2)).toEqual(["c3RpbGw=", null])
+})
+
+test("a take-over takes the still down at once, while the operation is still running", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.pages.ensure("ses_b", os.tmpdir())
+  const other = workspaceWindow()
+  engine.attach("ses_a", window, RECT)
+  engine.attach("ses_b", other, RECT)
+  const overlay = window.children[1] as FakeView
+  const overlayB = other.children[1] as FakeView
+  // The overlay's click.
+  const hide = await engine.freeze("ses_a", "aW1hZ2U=")
+  ipcMain.emit("visual-overlay:take-over", { sender: overlay.webContents, senderFrame: overlay.webContents.mainFrame })
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay)).toEqual(["aW1hZ2U=", null])
+  expect(window.children).not.toContain(overlay)
+  await hide()
+  await settle(() => stillsOf(overlay).at(-1) === null)
+  expect(stillsOf(overlay)).toEqual(["aW1hZ2U=", null])
+  // The pane's Take over.
+  const hideB = await engine.freeze("ses_b", "aW1hZ2U=")
+  engine.takeOver("ses_b")
+  await settle(() => stillsOf(overlayB).at(-1) === null)
+  expect(stillsOf(overlayB)).toEqual(["aW1hZ2U=", null])
+  expect(other.children).not.toContain(overlayB)
+  await hideB()
+  await settle(() => stillsOf(overlayB).at(-1) === null)
+  expect(stillsOf(overlayB)).toEqual(["aW1hZ2U=", null])
+})
+
 test("a page parked for rendering goes back under the overlay", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const engine = (await start()).engine

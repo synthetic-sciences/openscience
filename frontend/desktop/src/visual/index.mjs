@@ -86,6 +86,15 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     for (const [window, entry] of overlays) if (entry.sessionID === sessionID) return window
   }
 
+  // A still belongs to the conversation whose page it shows: once the window
+  // shows another page, or none, it comes down, and that operation's own
+  // removal is a no-op.
+  function clearStill(entry) {
+    if (!entry.still) return
+    entry.still = undefined
+    if (!entry.view.webContents.isDestroyed()) void showStill(entry.view, null)
+  }
+
   // The overlay covers the page while the agent has control and is out of the
   // window while the person has it, except while it shows a still of the page
   // (then in "person" mode: no cursor, no take-over). Adding it again keeps it
@@ -93,8 +102,9 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
   function sync(window) {
     const entry = overlays.get(window)
     if (!entry || window.isDestroyed()) return
+    if (entry.still && entry.still.sessionID !== entry.sessionID) clearStill(entry)
     const agent = entry.sessionID !== undefined && control.state(entry.sessionID).control === "agent"
-    if (agent || entry.frozen > 0) {
+    if (agent || entry.still) {
       window.contentView.addChildView(entry.view)
       entry.view.setBounds(entry.rect)
       const mode = agent ? "agent" : "person"
@@ -112,7 +122,15 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     let entry = overlays.get(window)
     if (entry) return entry
     const view = createOverlayView()
-    entry = { view, cursor: createCursor(view), sessionID: undefined, rect: undefined, on: false, mode: "", frozen: 0 }
+    entry = {
+      view,
+      cursor: createCursor(view),
+      sessionID: undefined,
+      rect: undefined,
+      on: false,
+      mode: "",
+      still: undefined,
+    }
     overlays.set(window, entry)
     // The window's page goes to another window that shows its conversation; when
     // none does, the page goes with the window, and so does the conversation's state.
@@ -140,7 +158,9 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
   function release(sessionID) {
     const window = shownIn(sessionID)
     if (!window) return
-    overlays.get(window).sessionID = undefined
+    const entry = overlays.get(window)
+    clearStill(entry)
+    entry.sessionID = undefined
     sync(window)
   }
 
@@ -200,7 +220,10 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     const window = shownIn(sessionID)
     if (!window || window.isDestroyed() || !pages.isAttached(sessionID)) return async () => {}
     const entry = overlays.get(window)
-    entry.frozen += 1
+    // Counted per conversation: nested operations on one page share one still.
+    if (entry.still?.sessionID !== sessionID) entry.still = { sessionID, count: 0 }
+    const still = entry.still
+    still.count += 1
     entry.cursor.hide()
     sync(window)
     await showStill(entry.view, data)
@@ -208,8 +231,12 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     return async () => {
       if (done) return
       done = true
-      entry.frozen -= 1
-      if (entry.frozen > 0 || entry.view.webContents.isDestroyed()) return
+      // Cleared meanwhile (the pane hidden, another page shown, a take-over): nothing left to do.
+      if (entry.still !== still) return
+      still.count -= 1
+      if (still.count > 0) return
+      entry.still = undefined
+      if (entry.view.webContents.isDestroyed()) return
       await showStill(entry.view, null)
       if (!window.isDestroyed()) sync(window)
     }
@@ -246,6 +273,9 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
 
   function takeOver(sessionID) {
     if (control.state(sessionID).control === "person") return
+    // The person asked for the page: they see it as it is, mid-operation, rather than a still.
+    const window = shownIn(sessionID)
+    if (window) clearStill(overlays.get(window))
     cursor.hide(sessionID)
     control.takeOver(sessionID)
     notes.push(sessionID, "took_over")

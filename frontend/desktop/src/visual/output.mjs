@@ -207,6 +207,12 @@ export async function newFiles(dir, base, exts, root = path.dirname(dir)) {
  * Closes a file this module created and removes it by the path its own
  * descriptor resolves to, never by name: the folder may have been swapped for
  * a link since, and the name would then point at someone else's file.
+ *
+ * Without unlinkat() on a descriptor, the path is read and then unlinked: a
+ * swap between the two can leave our empty or partial file in place (residue,
+ * like outputDir's), or remove whatever was renamed onto that exact path in
+ * that instant. The window is a few microseconds and needs the swap to land
+ * a file at the very path our descriptor names.
  */
 async function removeOwn(handle) {
   const actual = await fdPath(handle).catch(() => undefined)
