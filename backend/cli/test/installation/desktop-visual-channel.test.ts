@@ -45,11 +45,15 @@ test("rejects a missing or wrong token with 401, compared in constant time", asy
 test("only POST /command is routed; anything else is 404", async () => {
   const { channel } = await start(async () => ({ result: {} }))
   expect((await post(channel, command(), channel.token, "/other")).status).toBe(404)
-  expect((await fetch(`${channel.url}/command`, { headers: { Authorization: `Bearer ${channel.token}` } })).status).toBe(404)
+  expect(
+    (await fetch(`${channel.url}/command`, { headers: { Authorization: `Bearer ${channel.token}` } })).status,
+  ).toBe(404)
 })
 
 test("startChannel validates a given token", async () => {
-  expect(startChannel({ control: createControl(), execute: async () => ({ result: {} }), token: "nope" })).rejects.toThrow()
+  expect(
+    startChannel({ control: createControl(), execute: async () => ({ result: {} }), token: "nope" }),
+  ).rejects.toThrow()
   const token = "ab".repeat(32)
   const channel = await startChannel({ control: createControl(), execute: async () => ({ result: {} }), token })
   open.push(channel)
@@ -154,7 +158,13 @@ const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms))
 
 test("a note pushed while the sidecar is down is resent in order once it answers", async () => {
   const { fn, calls } = fakeFetch(2)
-  const pusher = createNotePusher({ sidecar: () => "http://127.0.0.1:9", token: "t".repeat(64), fetch: fn, retryMs: 10, log: () => {} })
+  const pusher = createNotePusher({
+    sidecar: () => "http://127.0.0.1:9",
+    token: "t".repeat(64),
+    fetch: fn,
+    retryMs: 10,
+    log: () => {},
+  })
   pusher.push("ses_1", "took_over")
   pusher.push("ses_1", "handed_back")
   await settle()
@@ -181,7 +191,13 @@ test("a note is dropped and logged after three failed attempts; the next note st
     first = false
     return new Response("{}", { status: 200 })
   }) as unknown as typeof fetch
-  const pusher = createNotePusher({ sidecar: () => "http://x", token: "t", fetch: fn, retryMs: 10, log: (...a) => logs.push(a) })
+  const pusher = createNotePusher({
+    sidecar: () => "http://x",
+    token: "t",
+    fetch: fn,
+    retryMs: 10,
+    log: (...a) => logs.push(a),
+  })
   pusher.push("ses_1", "took_over")
   pusher.push("ses_1", "handed_back")
   await settle()

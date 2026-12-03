@@ -54,7 +54,8 @@ function parseCommand(text) {
     throw new BadRequest("The command body is not valid JSON")
   }
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new BadRequest("The command must be an object")
-  if (typeof input.sessionID !== "string" || !input.sessionID) throw new BadRequest("sessionID must be a non-empty string")
+  if (typeof input.sessionID !== "string" || !input.sessionID)
+    throw new BadRequest("sessionID must be a non-empty string")
   if (typeof input.directory !== "string" || !path.isAbsolute(input.directory))
     throw new BadRequest("directory must be an absolute path")
   if (!ACTIONS.has(input.action)) throw new BadRequest("action is not a known visual action")
@@ -72,7 +73,8 @@ function parseCommand(text) {
  * @returns {Promise<{ url: string, token: string, close(): Promise<void> }>}
  */
 export async function startChannel({ control, execute, token }) {
-  if (token !== undefined && !/^[0-9a-f]{64}$/.test(token)) throw new Error("The visual channel token must be 64 lowercase hex characters")
+  if (token !== undefined && !/^[0-9a-f]{64}$/.test(token))
+    throw new Error("The visual channel token must be 64 lowercase hex characters")
   const secret = token ?? randomBytes(32).toString("hex")
 
   /** @param {import("node:http").IncomingMessage} request @param {import("node:http").ServerResponse} response */
@@ -142,7 +144,13 @@ export async function startChannel({ control, execute, token }) {
  *   log?: (...args: unknown[]) => void,
  * }} options
  */
-export function createNotePusher({ sidecar, token, fetch: fetcher = globalThis.fetch, retryMs = 5_000, log = console.warn }) {
+export function createNotePusher({
+  sidecar,
+  token,
+  fetch: fetcher = globalThis.fetch,
+  retryMs = 5_000,
+  log = console.warn,
+}) {
   /** @type {{ sessionID: string, note: string, attempts: number }[]} */
   const pending = []
   /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -178,7 +186,10 @@ export function createNotePusher({ sidecar, token, fetch: fetcher = globalThis.f
         } catch (error) {
           if (head.attempts >= NOTE_ATTEMPTS) {
             pending.shift()
-            log(`Dropped visual note ${head.note} for ${head.sessionID}:`, error instanceof Error ? error.message : error)
+            log(
+              `Dropped visual note ${head.note} for ${head.sessionID}:`,
+              error instanceof Error ? error.message : error,
+            )
             continue
           }
           if (closed) break

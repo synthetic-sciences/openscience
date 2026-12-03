@@ -129,7 +129,12 @@ test("take-over leaves an in-flight capture or inspect to finish", async () => {
 })
 
 test("take-over aborts an in-flight open", async () => {
-  const p = c.run("s", "open", { file: "a.html" }, (s) => new Promise((_, rej) => s.addEventListener("abort", () => rej(new Error("x")))))
+  const p = c.run(
+    "s",
+    "open",
+    { file: "a.html" },
+    (s) => new Promise((_, rej) => s.addEventListener("abort", () => rej(new Error("x")))),
+  )
   await Promise.resolve()
   c.takeOver("s")
   expect(await p).toEqual({ status: "refused" })

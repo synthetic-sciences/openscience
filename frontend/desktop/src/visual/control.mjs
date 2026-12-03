@@ -32,7 +32,15 @@ export function createControl() {
   const get = (id) => {
     let s = sessions.get(id)
     if (!s) {
-      s = { control: "agent", file: undefined, tabs: [], queuedOpen: undefined, queue: [], current: undefined, pumping: false }
+      s = {
+        control: "agent",
+        file: undefined,
+        tabs: [],
+        queuedOpen: undefined,
+        queue: [],
+        current: undefined,
+        pumping: false,
+      }
       sessions.set(id, s)
     }
     return s
