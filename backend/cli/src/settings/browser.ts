@@ -1,12 +1,9 @@
 import path from "path"
 import fs from "fs/promises"
-import { randomUUID } from "node:crypto"
 import z from "zod"
 import { Global } from "../global"
-import { Lock } from "../util/lock"
 import { Log } from "../util/log"
-import { DataRootBarrier } from "@/global/data-root-barrier"
-import { FileLease } from "@/util/file-lease"
+import { SettingsFile } from "./file"
 
 // The browser's own settings: whether the agent may browse websites and use
 // visuals, the sites the person approved for the browser (separate from web
@@ -46,10 +43,13 @@ export namespace BrowserSettings {
   export type State = z.output<typeof State>
 
   const file = path.join(Global.Path.data, "settings", "browser.json")
-  const lock = "settings:browser"
-  // Outside the relocatable data root, for the reason given in network.ts.
-  const mutationLease = path.join(Global.Path.config, "browser-settings.lock")
   const version = 1
+  const store = SettingsFile.define({
+    file,
+    lock: "settings:browser",
+    lease: path.join(Global.Path.config, "browser-settings.lock"),
+    version,
+  })
 
   export function defaults(): State {
     return { web: true, visuals: true, sites: [], scholarly: false, linkSites: [] }
@@ -90,37 +90,8 @@ export namespace BrowserSettings {
     return parsed.success ? parsed.data : closed(parsed.error.issues)
   }
 
-  async function mutation<T>(action: () => Promise<T>): Promise<T> {
-    return DataRootBarrier.during(file, async () => {
-      using _ = await Lock.write(lock)
-      await using lease = await FileLease.acquire(mutationLease)
-      return await lease.during(action)
-    })
-  }
-
-  async function persist(state: State): Promise<State> {
-    await using operation = await DataRootBarrier.enter(file)
-    await fs.mkdir(path.dirname(file), { recursive: true })
-    const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
-    try {
-      const handle = await fs.open(temporary, "wx", 0o600)
-      await handle
-        .writeFile(JSON.stringify({ version, ...state }, null, 2), "utf8")
-        .then(() => handle.sync())
-        .finally(() => handle.close())
-      await fs.rename(temporary, file)
-      const directory = await fs.open(path.dirname(file), "r").catch(() => undefined)
-      await directory?.sync().catch(() => undefined)
-      await directory?.close().catch(() => undefined)
-      return state
-    } catch (error) {
-      await fs.rm(temporary, { force: true }).catch(() => undefined)
-      throw error
-    }
-  }
-
   async function update(change: (state: State) => State): Promise<State> {
-    return mutation(async () => persist(State.parse(change(await read()))))
+    return store.mutation(async () => store.persist(State.parse(change(await read()))))
   }
 
   export async function get(): Promise<State> {
@@ -129,7 +100,7 @@ export namespace BrowserSettings {
 
   export async function set(input: z.input<typeof State>): Promise<State> {
     const state = State.parse(input)
-    return mutation(() => persist(state))
+    return store.mutation(() => store.persist(state))
   }
 
   /** Approve a site for the browser. For "and its subdomains" pass the origin

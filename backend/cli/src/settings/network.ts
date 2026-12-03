@@ -4,16 +4,13 @@ import { BlockList, isIP } from "net"
 import { lookup } from "node:dns/promises"
 import { request as httpRequest } from "node:http"
 import { request as httpsRequest } from "node:https"
-import { randomUUID } from "node:crypto"
 import { Transform, pipeline } from "node:stream"
 import { createGunzip, createInflate, createBrotliDecompress } from "node:zlib"
 import { domainToASCII } from "url"
 import z from "zod"
 import { Global } from "../global"
-import { Lock } from "../util/lock"
 import { Log } from "../util/log"
-import { DataRootBarrier } from "@/global/data-root-barrier"
-import { FileLease } from "@/util/file-lease"
+import { SettingsFile } from "./file"
 
 // Outbound domain allow-list. A catalog of curated science/package domain
 // sets (each toggleable as a group) plus a validated list of custom domains.
@@ -239,12 +236,13 @@ export namespace Network {
   export type State = z.output<typeof State>
 
   const file = path.join(Global.Path.data, "settings", "network.json")
-  const lock = "settings:network"
-  // Keep the cross-process lease outside the relocatable data root. Holding an
-  // in-root FileLease operation and then entering the barrier again to publish
-  // can deadlock with a relocation intent that lands between those two steps.
-  const mutationLease = path.join(Global.Path.config, "network-settings.lock")
   const version = 3
+  const store = SettingsFile.define({
+    file,
+    lock: "settings:network",
+    lease: path.join(Global.Path.config, "network-settings.lock"),
+    version,
+  })
   const legacyClinicalGroup = "clinical-pharma"
   const legacyClinicalCustom = "go.drugbank.com"
 
@@ -395,17 +393,9 @@ export namespace Network {
     return decoded
   }
 
-  async function mutation<T>(action: () => Promise<T>): Promise<T> {
-    return DataRootBarrier.during(file, async () => {
-      using _ = await Lock.write(lock)
-      await using lease = await FileLease.acquire(mutationLease)
-      return await lease.during(action)
-    })
-  }
-
   async function effectiveStateUnderMutation(): Promise<State> {
     const current = await effectiveState()
-    return current.kind === "migrate" ? persist(current.state) : current.state
+    return current.kind === "migrate" ? store.persist(current.state) : current.state
   }
 
   export async function get(): Promise<State> {
@@ -414,30 +404,7 @@ export namespace Network {
     // Re-read after both the process-local lock and stable cross-process lease.
     // A set/allow from another process may have replaced the legacy state while
     // this caller waited and must never be overwritten by a stale migration.
-    return mutation(effectiveStateUnderMutation)
-  }
-
-  async function persist(state: State): Promise<State> {
-    await using operation = await DataRootBarrier.enter(file)
-    await fs.mkdir(path.dirname(file), { recursive: true })
-    const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
-    try {
-      const handle = await fs.open(temporary, "wx", 0o600)
-      await handle
-        .writeFile(JSON.stringify({ version, ...state }, null, 2), "utf8")
-        .then(() => handle.sync())
-        .finally(() => handle.close())
-      await fs.rename(temporary, file)
-      // The file sync makes its contents durable; syncing the parent also
-      // makes the rename durable where the platform supports directory fsync.
-      const directory = await fs.open(path.dirname(file), "r").catch(() => undefined)
-      await directory?.sync().catch(() => undefined)
-      await directory?.close().catch(() => undefined)
-      return state
-    } catch (error) {
-      await fs.rm(temporary, { force: true }).catch(() => undefined)
-      throw error
-    }
+    return store.mutation(effectiveStateUnderMutation)
   }
 
   /** Save the allow-list settings. The stored blocked list is kept: a
@@ -448,9 +415,9 @@ export namespace Network {
       enabled: input.enabled,
       custom: input.custom,
     })
-    return mutation(async () => {
+    return store.mutation(async () => {
       const current = await effectiveStateUnderMutation()
-      return persist({ ...settings, blocked: current.blocked })
+      return store.persist({ ...settings, blocked: current.blocked })
     })
   }
 
@@ -501,10 +468,10 @@ export namespace Network {
    * one another inside the backend process. */
   export async function allow(domain: string): Promise<State> {
     const host = canonicalDomain(domain)
-    return mutation(async () => {
+    return store.mutation(async () => {
       const state = await effectiveStateUnderMutation()
       if (domains(state).includes(host)) return state
-      return persist(State.parse({ ...state, custom: [...state.custom, host] }))
+      return store.persist(State.parse({ ...state, custom: [...state.custom, host] }))
     })
   }
 
@@ -512,19 +479,19 @@ export namespace Network {
    * policy-aware fetch. Not to be confused with blocked(raw), the allow-list check. */
   export async function block(host: string): Promise<State> {
     const domain = canonicalDomain(host)
-    return mutation(async () => {
+    return store.mutation(async () => {
       const state = await effectiveStateUnderMutation()
       if (state.blocked.includes(domain)) return state
-      return persist({ ...state, blocked: [...state.blocked, domain] })
+      return store.persist({ ...state, blocked: [...state.blocked, domain] })
     })
   }
 
   export async function unblock(host: string): Promise<State> {
     const domain = canonicalDomain(host)
-    return mutation(async () => {
+    return store.mutation(async () => {
       const state = await effectiveStateUnderMutation()
       if (!state.blocked.includes(domain)) return state
-      return persist({ ...state, blocked: state.blocked.filter((value) => value !== domain) })
+      return store.persist({ ...state, blocked: state.blocked.filter((value) => value !== domain) })
     })
   }
 
