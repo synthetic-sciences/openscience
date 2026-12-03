@@ -147,7 +147,7 @@ for (let i = 0; i < n; i++) {
   20000,
 )
 
-test("every response, served or refused, turns DNS prefetching off", async () => {
+test("every response, served or refused, allows connections only to its own origin and turns DNS prefetching off", async () => {
   for (const url of [
     visualURL(id, "sir.html"),
     visualURL(id, "../outside.txt"),
@@ -155,6 +155,8 @@ test("every response, served or refused, turns DNS prefetching off", async () =>
   ]) {
     const res = await serve(roots, lib, url)
     expect(res.headers.get("x-dns-prefetch-control")).toBe("off")
+    // The guard against <link rel=dns-prefetch>: the network service refuses the page's lookups.
+    expect(res.headers.get("connection-allowlist")).toBe("(response-origin)")
   }
 })
 

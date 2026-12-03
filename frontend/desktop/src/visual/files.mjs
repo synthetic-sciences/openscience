@@ -11,6 +11,8 @@ import { Readable } from "node:stream"
 export const VISUAL_SCHEME = "openscience-visual"
 export const VISUAL_CSP = "default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; connect-src 'self'"
 export const LIB_PREFIX = "/_openscience/lib/"
+/** Only the page's own origin: no host is looked up or connected to for it. */
+export const CONNECTION_ALLOWLIST = "(response-origin)"
 
 /**
  * Where a bundled folder can be opened with plain file descriptors. Inside a
@@ -143,9 +145,14 @@ function headers(extra) {
   return {
     "content-security-policy": VISUAL_CSP,
     "x-content-type-options": "nosniff",
-    // Asks Blink not to prefetch DNS for the page. <link rel=dns-prefetch> still
-    // reaches the resolver past the dead proxy (Electron 44: no switch stops it; smoke [4]).
+    // Asks Blink not to prefetch DNS for the page (anchors). It does not stop <link rel=dns-prefetch>.
     "x-dns-prefetch-control": "off",
+    // What does: Chromium's Connection Allowlists (on by default since 152) make the
+    // network service refuse every host lookup for the page and its subframes
+    // (srcdoc, sandboxed, about:blank, its own files), so a <link rel=dns-prefetch>,
+    // static or added by script, never reaches the resolver past the dead proxy.
+    // Its own files are its origin's. Smoke [4] proves it under strace.
+    "connection-allowlist": CONNECTION_ALLOWLIST,
     ...extra,
   }
 }

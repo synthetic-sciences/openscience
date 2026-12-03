@@ -2193,7 +2193,12 @@ window.visualState = async () => {
   const tag = randomBytes(4).toString("hex")
   const canary = (kind) => `os-canary-${tag}-${kind}.example.com`
   // Every way a page can ask Chromium to resolve or connect ahead of use: dns-prefetch,
-  // preconnect, preload, prefetch and speculation rules, besides the plain requests.
+  // preconnect, preload, prefetch and speculation rules, besides the plain requests;
+  // and dns-prefetch links a script adds, adopts from another document, or puts in a
+  // subframe (srcdoc, sandboxed srcdoc, about:blank, data:, the page's own file).
+  // What stops dns-prefetch is the Connection-Allowlist header (files.mjs): the
+  // network service refuses the page's lookups. Nothing else in Electron does.
+  const prefetchers = ["added", "adopted", "srcdoc", "sandboxed", "blank", "dataframe", "subframe"]
   const canaries = [
     "fetch",
     "prefetch",
@@ -2204,6 +2209,7 @@ window.visualState = async () => {
     "img",
     "stun",
     "socket",
+    ...prefetchers,
   ].map(canary)
   await writeFile(path.join(projectA, "visuals", "outside.txt"), "OUTSIDE the root")
   const netPage = await page(
@@ -2217,6 +2223,33 @@ window.visualState = async () => {
 <script type="speculationrules">{"prefetch": [{"source": "list", "urls": ["https://${canary("speculation")}/next.html"]}]}</script>
 <img id="img" src="https://${canary("img")}/x.png">
 <script>
+// dns-prefetch links that do not come with the page: added, adopted, and in subframes.
+const prefetchLink = (kind) => '<link rel="dns-prefetch" href="//os-canary-${tag}-' + kind + '.example.com">'
+const added = document.createElement("link")
+added.rel = "dns-prefetch"
+added.href = "//${canary("added")}"
+document.head.append(added)
+const other = document.implementation.createHTMLDocument("")
+other.head.innerHTML = prefetchLink("adopted")
+document.head.append(document.adoptNode(other.head.firstChild))
+const subframe = (set) => {
+  const frame = document.createElement("iframe")
+  set(frame)
+  document.body.append(frame)
+  return frame
+}
+subframe((f) => (f.srcdoc = prefetchLink("srcdoc")))
+subframe((f) => {
+  f.sandbox = ""
+  f.srcdoc = prefetchLink("sandboxed")
+})
+subframe(() => {}).contentDocument.head.innerHTML = prefetchLink("blank")
+subframe((f) => (f.src = "data:text/html," + encodeURIComponent(prefetchLink("dataframe"))))
+const own = subframe((f) => (f.src = "sub.html"))
+const ownLoaded = new Promise((resolve) => {
+  own.onload = () => resolve(own.contentDocument?.title ?? null)
+  setTimeout(() => resolve("timeout"), 3000)
+})
 const img = new Promise((resolve) => {
   const el = document.getElementById("img")
   if (el.complete) resolve(el.naturalWidth > 0 ? "loaded" : "error")
@@ -2255,7 +2288,13 @@ const socket = () => new Promise((resolve) => {
     setTimeout(() => resolve("timeout"), 3000)
   } catch (error) { resolve("throw: " + error.message) }
 })
+const guard = async () => {
+  const response = await fetch("sub.html", { cache: "no-store" })
+  return { status: response.status, allowlist: response.headers.get("connection-allowlist") }
+}
 window.visualState = async () => ({
+  ownFile: await guard(),
+  subframe: await ownLoaded,
   example: await attempt("https://example.com/"),
   canary: await attempt("https://${canary("fetch")}/"),
   passwd: await attempt("file:///etc/passwd"),
@@ -2273,16 +2312,31 @@ window.visualState = async () => ({
 </script>`,
   )
   await check(
-    "[4] example.com, file:///etc/passwd, hidden files, files outside the root, the sidecar, STUN, dns-prefetch, preconnect, preload, prefetch and speculation rules all fail; no lookup of the canary names",
+    "[4] example.com, file:///etc/passwd, hidden files, files outside the root, the sidecar, STUN, preconnect, preload, prefetch and speculation rules all fail; dns-prefetch links (static, added, adopted, in srcdoc, sandboxed, about:blank, data: and own subframes) look nothing up under the Connection-Allowlist header",
     async () => {
       const dir = path.dirname(netPage)
       await writeFile(path.join(dir, ".secret.txt"), "HIDDEN")
       await mkdir(path.join(dir, ".hidden"), { recursive: true })
       await writeFile(path.join(dir, ".hidden", "data.txt"), "HIDDEN")
       await symlink(path.join(projectA, "visuals", "outside.txt"), path.join(dir, "link-out.txt")).catch(() => {})
+      // The page's own file in a subframe: served under the guard, with a dns-prefetch link of its own.
+      await writeFile(
+        path.join(dir, "sub.html"),
+        `<!doctype html><title>own subframe</title><link rel="dns-prefetch" href="//${canary("subframe")}">`,
+      )
       await ok("ses_net4", projectA, "open", { file: netPage })
       const seen = await state("ses_net4", projectA)
       const summary = JSON.stringify(seen)
+      // Its own files still load with the guard on, in the page and in a subframe.
+      assert.equal(seen.ownFile.status, 200, `own file: ${summary}`)
+      assert.equal(seen.subframe, "own subframe", `the page's own file did not load in a subframe: ${summary}`)
+      // Asserted last, so a run without the header shows what the resolver was asked first.
+      const guarded = () =>
+        assert.equal(
+          seen.ownFile.allowlist,
+          "(response-origin)",
+          `the page's files come without the Connection-Allowlist header: ${summary}`,
+        )
       for (const key of ["example", "canary", "passwd", "sidecar"])
         assert.ok(seen[key].error, `${key} was answered: ${JSON.stringify(seen[key])} (${summary})`)
       for (const key of ["hidden", "hiddenFolder", "parent", "encoded", "slash", "link"])
@@ -2293,8 +2347,11 @@ window.visualState = async () => ({
         !seen.stun.candidates?.some((c) => /^(srflx|relay|prflx) /.test(c)),
         `STUN reached a server: ${summary}`,
       )
-      const page = `fetches failed (${seen.example.error}); hidden and outside files 404; socket ${seen.socket}; img ${seen.img}; ICE candidates ${JSON.stringify(seen.stun.candidates)} (${seen.stun.state ?? seen.stun.error})`
-      if (!traceLog) return `${page}; resolver not observed (run with OPENSCIENCE_VISUAL_SMOKE_STRACE)`
+      const page = `own file 200 with Connection-Allowlist ${seen.ownFile.allowlist}, own subframe loaded; fetches failed (${seen.example.error}); hidden and outside files 404; socket ${seen.socket}; img ${seen.img}; ICE candidates ${JSON.stringify(seen.stun.candidates)} (${seen.stun.state ?? seen.stun.error})`
+      if (!traceLog) {
+        guarded()
+        return `${page}; resolver not observed (run with OPENSCIENCE_VISUAL_SMOKE_STRACE)`
+      }
       // Long enough for a prefetch or ICE gathering to have looked a name up.
       await pause(3_000)
       // Two names looked up on purpose, by Node in the main process and by
@@ -2320,7 +2377,12 @@ window.visualState = async () => ({
       const looked = [...canaries, "stun.l.google.com"].filter((name) => log.includes(wire(name)))
       // example.com itself: a query for it has its label straight after the header.
       if (/\\0\\7example\\3com\\/.test(log)) looked.push("example.com")
-      assert.deepEqual(looked, [], `the resolver was asked for ${looked.join(", ")}; in the page: ${page}`)
+      assert.deepEqual(
+        looked,
+        [],
+        `the resolver was asked for ${looked.join(", ")}; the Connection-Allowlist header no longer keeps the page's lookups from the resolver (did an Electron upgrade drop Chromium's Connection Allowlists?); in the page: ${page}`,
+      )
+      guarded()
       const queries = log.split("\n").filter((line) => /\\3com\\0|\\3net\\0|\\3org\\0/.test(line)).length
       return `${page}; strace: both control lookups seen, none of ${canaries.length + 2} canary names (incl. example.com, stun.l.google.com) in ${queries} DNS sends`
     },
