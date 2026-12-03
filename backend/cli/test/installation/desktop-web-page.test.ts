@@ -213,13 +213,36 @@ test("refusePassword at a point checks the element there, and a label pointing a
   at("#name")
   expect(run(refuseExpression({ point: { x: 10, y: 10 } }))).toBe(false)
   void window
+
+  // The element at the point is often the label's inner text, for a label by `for` or one wrapping the field.
+  const inner = page(`<label for="pw"><span id="s">Password</span></label><input id="pw" type="password">
+    <label><b id="w">Secret</b> <input type="password"></label>`)
+  inner.run(PASSWORD_TRACKER)
+  const point = (selector: string) => {
+    ;(inner.document as unknown as { elementFromPoint: () => unknown }).elementFromPoint = () =>
+      inner.document.querySelector(selector)
+  }
+  point("#s")
+  expect(inner.run(refuseExpression({ point: { x: 10, y: 10 } }))).toBe(true)
+  expect(inner.run(refuseExpression({ selector: "#s" }))).toBe(true)
+  point("#w")
+  expect(inner.run(refuseExpression({ point: { x: 10, y: 10 } }))).toBe(true)
+})
+
+test("a textarea marked for a password is tracked like a password field", () => {
+  const { run } = page(`<textarea id="t" name="secret" autocomplete="current-password">hunter2</textarea>`)
+  run(PASSWORD_TRACKER)
+  expect(run(refuseExpression({ selector: "#t" }))).toBe(true)
+  const result = run(readExpression(READ_CAPS))
+  expect(result.fields).toEqual([{ name: "secret", type: "password", label: "" }])
+  expect(result.signIn.password).toBe(true)
+  expect(JSON.stringify(result)).not.toContain("hunter2")
 })
 
 test("signIn.password counts only visible password fields (a hidden header login does not)", () => {
   const hidden = page(`
     <header><form class="login" style="display:none"><input type="password" name="hp"></form></header>
     <div hidden><input type="password"></div>
-    <div aria-hidden="true"><input type="password"></div>
     <div style="visibility:hidden"><input type="password"></div>
     <div style="opacity:0"><input type="password"></div>
     <main>${words(60, "article")}</main>`)
@@ -234,6 +257,13 @@ test("signIn.password counts only visible password fields (a hidden header login
   // A visible header login is visible: it counts.
   const header = page(`<header><form><input type="password" name="pw"></form></header>`)
   expect(header.run(readExpression(READ_CAPS)).signIn.password).toBe(true)
+
+  // aria-hidden hides text from reading, not a login the person can see.
+  const aria = page(`<div aria-hidden="true">Behind a dialog <form><input type="password" name="apw"></form></div>`)
+  const behind = aria.run(readExpression(READ_CAPS))
+  expect(behind.signIn.password).toBe(true)
+  expect(behind.fields).toEqual([{ name: "apw", type: "password", label: "" }])
+  expect(behind.text).not.toContain("Behind a dialog")
 })
 
 test("signIn.otp detects one-time-code fields", () => {
@@ -245,6 +275,18 @@ test("signIn.otp detects one-time-code fields", () => {
   expect(otp(`<input inputmode="numeric" name="zip">`)).toBe(false)
   expect(otp(`<input name="verification_code">`)).toBe(false)
   expect(otp(`<div style="display:none"><input autocomplete="one-time-code"></div>`)).toBe(false)
+  // Real prompts: Microsoft, Google, Shibboleth, Okta.
+  expect(otp(`<input type="tel" name="otc" id="idTxtBx_SAOTCC_OTC" placeholder="Code">`)).toBe(true)
+  expect(otp(`<input type="tel" name="totpPin" id="totpPin" pattern="[0-9 ]*">`)).toBe(true)
+  expect(otp(`<input type="text" name="j_tokenNumber" maxlength="8">`)).toBe(true)
+  expect(otp(`<input type="text" name="credentials.passcode" maxlength="10">`)).toBe(true)
+  expect(otp(`<input type="number" name="pin">`)).toBe(true)
+  expect(otp(`<input name="security_pin" pattern="\\d{4}">`)).toBe(true)
+  // Not one-time codes: a word that merely contains "pin", a phone number, a long free-text field.
+  expect(otp(`<input type="text" name="shipping" maxlength="10" inputmode="numeric">`)).toBe(false)
+  expect(otp(`<input type="tel" name="spinner">`)).toBe(false)
+  expect(otp(`<input type="tel" name="phone">`)).toBe(false)
+  expect(otp(`<input type="text" name="promo_code" maxlength="40">`)).toBe(false)
 })
 
 test("extract returns tables with headers and rows, capped at 500 rows", () => {
@@ -281,6 +323,13 @@ test("extract returns tables with headers and rows, capped at 500 rows", () => {
   expect(chars).toBeLessThanOrEqual(50_000)
   expect(wide.truncated).toBe(true)
   expect(EXTRACT_CAPS).toEqual({ rows: 500, chars: 50_000 })
+
+  // Once the cap is full, the remaining cells are not mapped to empty strings.
+  const row = page(
+    `<table><tr>${Array.from({ length: 100 }, () => `<td>${"z".repeat(1_000)}</td>`).join("")}</tr></table>`,
+  ).run(extractExpression("table", "table", EXTRACT_CAPS))
+  expect(row.items[0].rows[0].length).toBeLessThanOrEqual(50)
+  expect(row.truncated).toBe(true)
 })
 
 test("extract links resolves relative hrefs and keeps link text", () => {
@@ -302,6 +351,26 @@ test("extract links resolves relative hrefs and keeps link text", () => {
   ])
   expect(run(extractExpression("#o", "list", EXTRACT_CAPS)).items).toEqual([["One", "Two Inner"]])
   expect(run(extractExpression("#o li", "list", EXTRACT_CAPS)).items).toEqual([["One", "Two Inner", "Inner"]])
+
+  // A long link text is clipped to 200 chars; that is not the cap being hit.
+  const long = page(`<a href="/x">${"w".repeat(300)}</a>`).run(extractExpression("a", "links", EXTRACT_CAPS))
+  expect(long.items[0].text).toHaveLength(200)
+  expect(long.truncated).toBe(false)
+})
+
+test("read counts text nodes toward its walk budget and caps aria-labelledby at 16 ids", () => {
+  const { document, run } = page(`<div id="many"></div>`)
+  const many = document.querySelector("#many")!
+  for (let i = 0; i < 110_000; i++) many.appendChild(document.createTextNode(""))
+  expect(run(readExpression(READ_CAPS)).truncated).toBe(true)
+
+  const ids = Array.from({ length: 20 }, (_, i) => `l${i}`)
+  const labelled = page(
+    ids.map((id) => `<span id="${id}">${id.toUpperCase()}</span>`).join("") +
+      `<input name="f" aria-labelledby="${ids.join(" ")}">`,
+  ).run(readExpression(READ_CAPS))
+  expect(labelled.fields[0].label).toContain("L15")
+  expect(labelled.fields[0].label).not.toContain("L16")
 })
 
 test("submitWatch resolves with method, action and password/file flags on submit and can be re-armed", async () => {
@@ -314,7 +383,7 @@ test("submitWatch resolves with method, action and password/file flags on submit
     <form id="search" action="https://search.example.org/find">
       <input name="q"><button id="alt" formmethod="post" formaction="/alt">Alt</button>
     </form>
-    <form id="upload" method="post" action="up"><input type="file" name="f"></form>`)
+    <form id="upload" method="post" action="up"><input id="pick" type="file" name="f"></form>`)
   run(PASSWORD_TRACKER)
   type Form = HTMLFormElement & { requestSubmit(submitter?: unknown): void }
   const forms = new Map(
@@ -329,7 +398,13 @@ test("submitWatch resolves with method, action and password/file flags on submit
   const first = run(SUBMIT_WATCH)
   form("#login").requestSubmit()
   const login = await first
-  expect(login).toEqual({ method: "post", action: "https://example.org/login", password: true, file: false })
+  expect(login).toEqual({
+    method: "post",
+    action: "https://example.org/login",
+    password: true,
+    file: false,
+    at: expect.any(Number),
+  })
   expect(JSON.stringify(login)).not.toContain("hunter2")
 
   // Re-armed: the next submit resolves the next watch.
@@ -340,19 +415,33 @@ test("submitWatch resolves with method, action and password/file flags on submit
     action: "https://search.example.org/find",
     password: false,
     file: false,
+    at: expect.any(Number),
   })
 
   // A submitter's formmethod and formaction win.
   const third = run(SUBMIT_WATCH)
   form("#search").requestSubmit(document.querySelector("#alt"))
-  expect(await third).toEqual({ method: "post", action: "https://example.org/alt", password: false, file: false })
+  expect(await third).toEqual({
+    method: "post",
+    action: "https://example.org/alt",
+    password: false,
+    file: false,
+    at: expect.any(Number),
+  })
+
+  // A file field counts only when a file is chosen.
+  const empty = run(SUBMIT_WATCH)
+  form("#upload").requestSubmit()
+  expect((await empty).file).toBe(false)
 
   // A submit between two watches is not lost.
+  Object.defineProperty(document.querySelector("#pick"), "files", { value: [new File(["x"], "x.txt")] })
   form("#upload").requestSubmit()
   expect(await run(SUBMIT_WATCH)).toEqual({
     method: "post",
     action: "https://example.org/dir/up",
     password: false,
     file: true,
+    at: expect.any(Number),
   })
 })

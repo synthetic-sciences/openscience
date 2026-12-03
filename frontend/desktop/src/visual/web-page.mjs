@@ -23,8 +23,8 @@ export const EXTRACT_CAPS = { rows: 500, chars: 50_000 }
 
 /**
  * Marks every input that is or ever was a password field (type=password, or
- * autocomplete current-password/new-password) in a WeakSet on this world's
- * window. Idempotent; re-observes when the frame's document was replaced.
+ * autocomplete current-password/new-password, which also marks a textarea) in a
+ * WeakSet on this world's window. Idempotent; re-observes when the frame's document was replaced.
  */
 export function passwordTracker() {
   const key = Symbol.for("openscience.web")
@@ -48,14 +48,16 @@ export function passwordTracker() {
       .split(/\s+/)
     return tokens.includes("current-password") || tokens.includes("new-password")
   }
+  const field = (el) => el instanceof window.HTMLInputElement || el instanceof window.HTMLTextAreaElement
   const mark = (el) => {
-    if (el instanceof window.HTMLInputElement && sensitive(attr(el, "type"), attr(el, "autocomplete")))
-      passwords.add(el)
+    if (!field(el)) return
+    const type = el instanceof window.HTMLInputElement ? attr(el, "type") : ""
+    if (sensitive(type, attr(el, "autocomplete"))) passwords.add(el)
   }
   const scan = (root) => {
     mark(root)
     const query = root instanceof window.Element ? element.querySelectorAll : window.Document.prototype.querySelectorAll
-    for (const el of query.call(root, "input")) mark(el)
+    for (const el of query.call(root, "input, textarea")) mark(el)
   }
   const handle = (records) => {
     for (const record of records) {
@@ -65,9 +67,10 @@ export function passwordTracker() {
       }
       mark(record.target)
       // Created as a password and retyped before this callback ran: the old value tells.
-      if (!(record.target instanceof window.HTMLInputElement)) continue
+      if (!field(record.target)) continue
       const old = record.oldValue
-      if (record.attributeName === "type" ? sensitive(old, "") : sensitive("", old)) passwords.add(record.target)
+      const type = record.target instanceof window.HTMLInputElement ? old : ""
+      if (record.attributeName === "type" ? sensitive(type, "") : sensitive("", old)) passwords.add(record.target)
     }
   }
   const observer = new window.MutationObserver(handle)
@@ -121,7 +124,13 @@ export function readPage(caps) {
   const BLOCK =
     /^(address|article|aside|blockquote|br|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/
   const LANDMARK_ROLE = /^(navigation|banner|contentinfo|complementary)$/
-  const OTP = /otp|2fa|code|token|verif/i
+  // Matched on names split into words (camelCase, `_`, `.`), so "pin" is a word,
+  // not part of "shipping" or "spinner".
+  const OTP = /otp|2fa|code|token|verif|passcode|\bpin\b/i
+  const words = (s) =>
+    String(s ?? "")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/[^A-Za-z0-9]+/g, " ")
   const clip = (s, n) =>
     String(s ?? "")
       .replace(/\s+/g, " ")
@@ -136,9 +145,10 @@ export function readPage(caps) {
     }
     return node.childNodes
   }
+  // What the person cannot see. aria-hidden is not here: it hides text from
+  // reading (see `walk`), never a field the person can see.
   const hiddenSelf = (el) => {
     if (attr(el, "hidden") !== null) return true
-    if (String(attr(el, "aria-hidden")).toLowerCase() === "true") return true
     const style = window.getComputedStyle(el)
     return (
       style.display === "none" ||
@@ -149,8 +159,9 @@ export function readPage(caps) {
     )
   }
   const parent = (el) => el.parentElement ?? el.parentNode?.host ?? null
-  const shown = (el) => {
-    for (let n = el; n instanceof window.Element; n = parent(n)) if (hiddenSelf(n)) return false
+  const ariaHidden = (el) => String(attr(el, "aria-hidden")).toLowerCase() === "true"
+  const readable = (el) => {
+    for (let n = el; n instanceof window.Element; n = parent(n)) if (hiddenSelf(n) || ariaHidden(n)) return false
     return true
   }
   // A page cannot scroll above or left of its origin: a box wholly there is never seen.
@@ -182,6 +193,7 @@ export function readPage(caps) {
     if (by) {
       const text = by
         .split(/\s+/)
+        .slice(0, 16)
         .map((id) => document.getElementById(id))
         .filter(Boolean)
         .map((node) => textOf(node, 200))
@@ -258,24 +270,35 @@ export function readPage(caps) {
 
   const fields = []
   const signIn = { password: false, otp: false }
+  // A field that could take a short code: numeric keyboard, tel/number, a
+  // digits-only pattern, or a short text box.
+  const codeShaped = (el) => {
+    if (!(el instanceof window.HTMLInputElement)) return false
+    const type = String(el.type).toLowerCase()
+    if (type === "tel" || type === "number") return true
+    if (String(attr(el, "inputmode") ?? "").toLowerCase() === "numeric") return true
+    const pattern = String(attr(el, "pattern") ?? "").trim()
+    if (pattern && !pattern.replace(/\\d|\[0-9 ?\]|\{\d+(?:,\d*)?\}|[*+?^$()\s]/g, "")) return true
+    const max = Number(attr(el, "maxlength"))
+    return (type === "text" || type === "search") && max > 0 && max <= 10
+  }
   const addField = (el) => {
     if (el instanceof window.HTMLInputElement && String(el.type).toLowerCase() === "hidden") return
     const password = state.tracked(el)
     const name = clip(attr(el, "name") || attr(el, "id") || "", 200)
-    const label = labelOf(el)
     if (password && onScreen(el)) signIn.password = true
-    const autocomplete = String(attr(el, "autocomplete") ?? "")
+    const oneTime = String(attr(el, "autocomplete") ?? "")
       .toLowerCase()
       .split(/\s+/)
-    const numeric = String(attr(el, "inputmode") ?? "").toLowerCase() === "numeric"
-    const otp =
-      autocomplete.includes("one-time-code") || (numeric && OTP.test(`${name} ${attr(el, "id") ?? ""} ${label}`))
+      .includes("one-time-code")
+    const candidate = !oneTime && !signIn.otp && codeShaped(el)
+    const listed = fields.length < caps.fields
+    if (!listed) truncated = true
+    // Labels cost a text walk each: only for fields returned or checked as a code.
+    const label = listed || candidate ? labelOf(el) : ""
+    const otp = oneTime || (candidate && OTP.test(words(`${name} ${attr(el, "id") ?? ""} ${label}`)))
     if (otp && onScreen(el)) signIn.otp = true
-    if (fields.length >= caps.fields) {
-      truncated = true
-      return
-    }
-    fields.push({ name, type: password ? "password" : String(el.type).toLowerCase(), label })
+    if (listed) fields.push({ name, type: password ? "password" : String(el.type).toLowerCase(), label })
   }
 
   const QUIET_END = {}
@@ -290,16 +313,16 @@ export function readPage(caps) {
         continue
       }
       if (node === QUIET_END) continue
+      if (budget-- <= 0) {
+        truncated = true
+        return
+      }
       if (node.nodeType === 3) {
         if (!quiet) addText(node.data)
         continue
       }
       if (node.nodeType !== 1 && node.nodeType !== 11) continue
       if (node === skip) continue
-      if (budget-- <= 0) {
-        truncated = true
-        return
-      }
       if (node.nodeType === 1) {
         const tag = node.localName
         if (/^(script|style|noscript|template|iframe)$/.test(tag)) continue
@@ -315,6 +338,7 @@ export function readPage(caps) {
         if (tag === "a") addLink(node, quiet)
         if (tag === "br" && !quiet) breakLine()
         const landmark =
+          ariaHidden(node) ||
           tag === "nav" ||
           tag === "aside" ||
           LANDMARK_ROLE.test(String(attr(node, "role") ?? "")) ||
@@ -344,7 +368,7 @@ export function readPage(caps) {
     for (const selector of ["main", "[role=main]", "article"]) {
       const found = document.querySelectorAll(selector)
       for (let i = 0; i < found.length && i < 10; i++) {
-        if (shown(found[i]) && textOf(found[i], 200).length >= 200) return found[i]
+        if (readable(found[i]) && textOf(found[i], 200).length >= 200) return found[i]
       }
     }
     return null
@@ -399,7 +423,8 @@ export function extractPage(selector, kind, caps) {
       for (let i = list.length - 1; i >= 0; i--) stack.push(list[i])
     }
     const normal = out.replace(/\s+/g, " ").trim()
-    if (normal.length > room) truncated = true
+    // Clipped by the chars cap, not merely by a per-string limit such as a link's 200.
+    if (normal.length > room && caps.chars - chars <= max) truncated = true
     const kept = normal.slice(0, room)
     chars += kept.length
     return kept
@@ -427,6 +452,17 @@ export function extractPage(selector, kind, caps) {
     return Array.from(seen)
   }
   const children = (el, test) => Array.from(el.children).filter(test)
+  const cells = (tr) => {
+    const out = []
+    for (const cell of children(tr, named("td", "th"))) {
+      if (chars >= caps.chars) {
+        truncated = true
+        break
+      }
+      out.push(text(cell))
+    }
+    return out
+  }
   const named =
     (...names) =>
     (el) =>
@@ -447,12 +483,12 @@ export function extractPage(selector, kind, caps) {
           : first && children(first, named("td", "th")).every(named("th"))
             ? first
             : null
-      const headers = headerRow ? children(headerRow, named("td", "th")).map((cell) => text(cell)) : []
+      const headers = headerRow ? cells(headerRow) : []
       const body = []
       for (const tr of trs) {
         if (tr === headerRow || (head && tr.parentElement === head)) continue
         if (full()) break
-        body.push(children(tr, named("td", "th")).map((cell) => text(cell)))
+        body.push(cells(tr))
         rows++
       }
       items.push({ headers, rows: body })
@@ -511,8 +547,8 @@ export function extractPage(selector, kind, caps) {
 
 /**
  * True when typing at the target would go into a tracked password field: the
- * element there, the element under its centre (where the executor clicks), or a
- * label's control. With no target, the element focused in this frame.
+ * element there, the element under its centre (where the executor clicks), or the
+ * control of a label the element is in (by `for` or by wrapping). With no target, the element focused in this frame.
  * @param {{ selector?: string, point?: { x: number, y: number } }} target
  */
 export function refusePassword(target) {
@@ -531,7 +567,12 @@ export function refusePassword(target) {
   const refused = (el) => {
     if (!(el instanceof window.Element)) return false
     if (state.tracked(el)) return true
-    return el instanceof window.HTMLLabelElement && el.control instanceof window.Element && state.tracked(el.control)
+    const label = element.closest.call(el, "label")
+    return (
+      label instanceof window.HTMLLabelElement &&
+      label.control instanceof window.Element &&
+      state.tracked(label.control)
+    )
   }
   if (typeof target.selector === "string") {
     const el = document.querySelector(target.selector)
@@ -549,8 +590,8 @@ export function refusePassword(target) {
 }
 
 /**
- * Resolves on the next form submission in this frame with where it goes and
- * whether it carries a password or a file field. Submissions made while no
+ * Resolves on the next form submission in this frame with where it goes,
+ * whether it carries a password field or a chosen file, and when (`at`, ms). Submissions made while no
  * watch was armed wait in a short queue, so re-arming loses none.
  * `form.submit()` fires no event: the request gate catches that case.
  */
@@ -588,9 +629,15 @@ export function submitWatch() {
       for (let i = 0; i < list.length; i++) {
         const control = list[i]
         if (state.tracked(control)) password = true
-        if (control instanceof window.HTMLInputElement && String(control.type).toLowerCase() === "file") file = true
+        if (
+          control instanceof window.HTMLInputElement &&
+          String(control.type).toLowerCase() === "file" &&
+          control.files &&
+          control.files.length > 0
+        )
+          file = true
       }
-      return { method: verb === "post" || verb === "dialog" ? verb : "get", action, password, file }
+      return { method: verb === "post" || verb === "dialog" ? verb : "get", action, password, file, at: Date.now() }
     }
     window.addEventListener(
       "submit",
