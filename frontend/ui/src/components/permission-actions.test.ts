@@ -48,6 +48,17 @@ const labels = {
   runCode: (language: string) => `Run ${language} code`,
   runShell: "Run a shell command",
   required: "Approval required",
+  allowTurn: "Allow this turn",
+  allowConversation: "Allow in this conversation",
+  alwaysAllow: "Always allow",
+  block: "Block",
+  confirmAllow: "Allow",
+  openSite: (host: string) => `Open ${host}?`,
+  subdomains: (pattern: string) => `and its subdomains (${pattern})`,
+  reachHost: (host: string) => `Let web fetch reach ${host}?`,
+  sendForm: (host: string) => `Send a form to ${host}?`,
+  download: (name: string) => `Download ${name}?`,
+  upload: (name: string, host: string) => `Upload ${name} to ${host}?`,
 }
 
 const browser = (url: string, subdomains?: string) => {
@@ -213,4 +224,43 @@ describe("browser request cards", () => {
       describeRequest({ url: "https://unlisted.example/", network: { host: "unlisted.example" } }, labels).kind,
     ).toBe("network")
   })
+})
+
+test("the browser cards take their words from the labels", () => {
+  const words = {
+    ...labels,
+    deny: "Verweigern",
+    allowOnce: "Einmal erlauben",
+    allowTurn: "Diesen Zug erlauben",
+    allowConversation: "In dieser Unterhaltung erlauben",
+    alwaysAllow: "Immer erlauben",
+    block: "Sperren",
+    confirmAllow: "Erlauben",
+    openSite: (host: string) => `${host} öffnen?`,
+    subdomains: (pattern: string) => `und Subdomains (${pattern})`,
+    reachHost: (host: string) => `${host} abrufen?`,
+    sendForm: (host: string) => `Formular an ${host} senden?`,
+  }
+  const site = describeRequest(browser("https://www-x.ezproxy.uni.edu/a", "ezproxy.uni.edu"), words)
+  expect(site.title).toBe("www-x.ezproxy.uni.edu öffnen?")
+  expect(site.actions!.map((action) => action.label)).toEqual([
+    "Diesen Zug erlauben",
+    "In dieser Unterhaltung erlauben",
+    "Immer erlauben",
+    "Sperren",
+  ])
+  expect(site.option!.label).toBe("und Subdomains (*.ezproxy.uni.edu)")
+  const confirm = describeRequest({ confirm: { kind: "submit", host: "login.uni.edu" } }, words)
+  expect([confirm.title, ...confirm.actions!.map((action) => action.label)]).toEqual([
+    "Formular an login.uni.edu senden?",
+    "Erlauben",
+    "Verweigern",
+  ])
+  const egress = describeRequest({ url: "https://a.example/", network: { host: "a.example" }, egress: true }, words)
+  expect([egress.title, ...egress.actions!.map((action) => action.label)]).toEqual([
+    "a.example abrufen?",
+    "Einmal erlauben",
+    "In dieser Unterhaltung erlauben",
+    "Verweigern",
+  ])
 })

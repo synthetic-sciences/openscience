@@ -208,7 +208,7 @@ test("without a signed-in read, web fetch is unchanged", async () => {
 function permissions(
   sessionID: string,
   rules: PermissionNext.Ruleset = [],
-  mode: "full" | "approve" = "full",
+  mode: "ask" | "approve" | "full" = "full",
 ): Tool.Context["ask"] {
   return (request) =>
     PermissionNext.ask({
@@ -280,13 +280,56 @@ test("a rejected web_egress refuses its host for the rest of the conversation", 
 
       const fetched = run(worker.id, "https://unlisted.example/data", permissions(worker.id))
       expect((await answer("reject")).permission).toBe("web_egress")
-      await expect(fetched).rejects.toBeInstanceOf(PermissionNext.RejectedError)
+      // Declining refuses the call with the refusal copy; it does not halt the turn.
+      await expect(fetched).rejects.toThrow(DENIED)
+      await expect(fetched).rejects.not.toBeInstanceOf(PermissionNext.RejectedError)
 
       const again = harness()
       await expect(run(lead.id, "https://unlisted.example/other", permissions(lead.id))).rejects.toThrow(DENIED)
       expect(again.fetched).toEqual([])
       expect(await PermissionNext.list()).toEqual([])
       BrowserGuard.clear(lead.id)
+    },
+  })
+})
+
+test("under Ask, web fetch after a signed-in read asks one card per call for a host, even after Allow in this conversation", async () => {
+  await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await Session.create({})
+      await BrowserGuard.markSignedInRead(session.id)
+      harness()
+      const ask = permissions(session.id, [], "ask")
+      const raised: string[] = []
+      const answerAll = async (fetched: Promise<unknown>, reply: PermissionNext.Reply) => {
+        const done = fetched.then(
+          () => true,
+          () => true,
+        )
+        while (true) {
+          const [request] = await PermissionNext.list()
+          if (request) {
+            raised.push(request.permission)
+            await PermissionNext.reply({ requestID: request.id, reply })
+            continue
+          }
+          if (await Promise.race([done, Bun.sleep(20).then(() => false)])) return
+        }
+      }
+      const first = run(session.id, "https://example.net/one", ask)
+      await answerAll(first, "session")
+      expect((await first).output).toBe("fetched")
+      expect(raised.filter((permission) => permission !== "webfetch")).toEqual(["web_egress"])
+
+      raised.length = 0
+      const second = run(session.id, "https://example.net/two", ask)
+      await answerAll(second, "once")
+      expect((await second).output).toBe("fetched")
+      expect(raised.filter((permission) => permission !== "webfetch")).toEqual(["web_egress"])
+      BrowserGuard.clear(session.id)
     },
   })
 })

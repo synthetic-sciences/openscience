@@ -42,7 +42,10 @@ test("both reply routes accept patterns and the new reply values", async () => {
       })
       expect(reply.status).toBe(200)
       await first
-      expect(await PermissionNext.grants(session.id, "browser_site", "msg_1")).toEqual(["https://*.ezproxy.uni.edu"])
+      expect(await PermissionNext.grants(session.id, "browser_site", "msg_1")).toEqual([
+        "https://*.ezproxy.uni.edu",
+        "https://ezproxy.uni.edu",
+      ])
 
       const second = ask("permission_route_respond", "msg_2")
       const invalid = await fetch(
@@ -56,7 +59,10 @@ test("both reply routes accept patterns and the new reply values", async () => {
       )
       expect(respond.status).toBe(200)
       await second
-      expect(await PermissionNext.grants(session.id, "browser_site")).toEqual(["https://*.ezproxy.uni.edu"])
+      expect(await PermissionNext.grants(session.id, "browser_site")).toEqual([
+        "https://*.ezproxy.uni.edu",
+        "https://ezproxy.uni.edu",
+      ])
 
       const fetchAsk = PermissionNext.ask({
         id: "permission_route_block",

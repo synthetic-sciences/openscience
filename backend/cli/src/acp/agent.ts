@@ -188,7 +188,11 @@ export namespace ACP {
                     kind: toToolKind(permission.permission),
                     locations: toLocations(permission.permission, permission.metadata),
                   },
-                  options: this.permissionOptions,
+                  // A browser confirmation is answered once: there is nothing to keep allowing.
+                  options:
+                    permission.permission === "browser_confirm"
+                      ? this.permissionOptions.filter((option) => option.optionId !== "always")
+                      : this.permissionOptions,
                 })
                 .catch(async (error) => {
                   log.error("failed to request permission from ACP", {
@@ -234,9 +238,18 @@ export namespace ACP {
                 }
               }
 
+              const reply = res.outcome.optionId as "once" | "always" | "reject"
+              const browser = permission.metadata?.browser
+              const origin =
+                browser && typeof browser === "object" ? (browser as Record<string, unknown>).origin : undefined
               await this.sdk.permission.reply({
                 requestID: permission.id,
-                reply: res.outcome.optionId as "once" | "always" | "reject",
+                reply,
+                // "Always allow" on a site approves that exact site, never its subdomains.
+                patterns:
+                  permission.permission === "browser_site" && reply === "always" && typeof origin === "string"
+                    ? [origin]
+                    : undefined,
                 directory,
               })
             })

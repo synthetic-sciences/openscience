@@ -19,6 +19,7 @@ import { ShellRisk } from "./shell-risk"
 import { NamedError } from "@synsci/util/error"
 import { BrowserGuard } from "@/browser/guard"
 import { BrowserSettings } from "@/settings/browser"
+import { Sites } from "@/browser/sites"
 
 export namespace PermissionNext {
   const log = Log.create({ service: "permission" })
@@ -153,6 +154,39 @@ export namespace PermissionNext {
     }
     if (input.configured === "ask" && input.granted === "allow") return "allow"
     return input.configured
+  }
+
+  /** One pattern's action under the mode, configured policy and grants. A
+   * kind that implies another (web_egress → network) is refused by a
+   * configured deny of the implied one, and a grant answers it silently only
+   * where the implied question would be answered silently too: under Ask a
+   * new host asks on every call, and the egress card is that call's question. */
+  function decide(input: {
+    mode: ProjectAccess.Mode
+    permission: string
+    pattern: string
+    policy: Ruleset
+    approved: Ruleset
+    metadata?: Record<string, unknown>
+  }): Action {
+    const implied = IMPLIES[input.permission]
+    const configured = (permission: string) => evaluate(permission, input.pattern, input.policy).action
+    const granted = (permission: string) => evaluate(permission, input.pattern, input.approved).action
+    const action = modeAction({
+      mode: input.mode,
+      permission: input.permission,
+      configured: implied && configured(implied) === "deny" ? "deny" : configured(input.permission),
+      granted: granted(input.permission),
+      metadata: input.metadata,
+    })
+    if (action !== "allow" || !implied) return action
+    const answered = modeAction({
+      mode: input.mode,
+      permission: implied,
+      configured: configured(implied),
+      granted: granted(implied),
+    })
+    return answered === "allow" ? "allow" : "ask"
   }
 
   export const Rule = z
@@ -335,14 +369,15 @@ export namespace PermissionNext {
     return browser(request)?.turn
   }
 
-  /** The rule pattern a reply pattern grants. A site's "*.<offer>" entry
+  /** The rule patterns a reply pattern grants. A site's "*.<offer>" entry
    * keeps the request's scheme and port, so approving the subdomains of an
-   * https site never approves them over http. */
-  function rulePattern(request: Pick<Request, "permission" | "metadata">, pattern: string) {
+   * https site never approves them over http, and it covers the offered
+   * domain's own origin too, as the browser's list does. */
+  function rulePatterns(request: Pick<Request, "permission" | "metadata">, pattern: string) {
     const site = request.permission === "browser_site" ? browser(request) : undefined
-    if (!site || !pattern.startsWith("*.")) return pattern
+    if (!site || !pattern.startsWith("*.")) return [pattern]
     const origin = new URL(site.origin)
-    return `${origin.protocol}//${pattern}${origin.port ? `:${origin.port}` : ""}`
+    return [`${origin.protocol}//${pattern}${origin.port ? `:${origin.port}` : ""}`, offerOrigin(site, pattern)]
   }
 
   /** The origin "and its subdomains" is stored under in the browser's list:
@@ -461,6 +496,10 @@ export namespace PermissionNext {
     signal?.throwIfAborted()
     const s = await state()
     const { ruleset, mode, ...request } = input
+    // A site question is decided, answered and settled by its metadata.
+    if (request.permission === "browser_site" && !browser(request)) {
+      throw new Error("A browser_site request needs its browser metadata (url, origin, host, turn)")
+    }
     const filesystemRequest =
       request.permission === "external_directory" ? FilesystemMetadata.safeParse(request.metadata) : undefined
     if (
@@ -496,22 +535,18 @@ export namespace PermissionNext {
         )
       : spendFilter(request.permission, merge(configured, granted))
     const approved = spendFilter(request.permission, granted)
-    const implied = IMPLIES[request.permission]
     const evaluated = (request.patterns ?? []).map((pattern) => {
       const base = evaluate(request.permission, pattern, rules)
-      const configuredAction =
-        implied && evaluate(implied, pattern, policy).action === "deny"
-          ? "deny"
-          : evaluate(request.permission, pattern, policy).action
       const rule = {
         ...base,
         action:
           mode || PERSON.includes(request.permission)
-            ? modeAction({
+            ? decide({
                 mode: mode ?? "full",
                 permission: request.permission,
-                configured: configuredAction,
-                granted: evaluate(request.permission, pattern, approved).action,
+                pattern,
+                policy,
+                approved,
                 metadata: request.metadata,
               })
             : base.action,
@@ -570,7 +605,10 @@ export namespace PermissionNext {
     for (const [id, pending] of Object.entries(s.pending)) {
       // Each confirmation is its own decision.
       if (pending.info.permission === "browser_confirm") continue
-      if (pending.mode === "ask" && !PERSON.includes(pending.info.permission)) continue
+      // Under Ask, a kind that implies another asks on every call (see decide()).
+      if (pending.mode === "ask" && (!PERSON.includes(pending.info.permission) || IMPLIES[pending.info.permission])) {
+        continue
+      }
       if (
         pending.mode === "approve" &&
         pending.info.permission === "bash" &&
@@ -632,11 +670,12 @@ export namespace PermissionNext {
         : spendFilter(permission, configured)
       const approved = spendFilter(permission, granted)
       const actions = pending.info.patterns.map((pattern) =>
-        modeAction({
+        decide({
           mode: input.mode,
           permission,
-          configured: evaluate(permission, pattern, policy).action,
-          granted: evaluate(permission, pattern, approved).action,
+          pattern,
+          policy,
+          approved,
           metadata: pending.info.metadata,
         }),
       )
@@ -657,14 +696,42 @@ export namespace PermissionNext {
     }
   }
 
+  /** Answer the conversation's other site questions that a permanent answer
+   * (Always allow, Block) has just decided. */
+  async function settleSites(
+    s: State,
+    sessionID: string,
+    reply: "always" | "block",
+    covered: (site: z.infer<typeof BrowserMetadata>["browser"]) => boolean,
+  ) {
+    for (const [id, pending] of Object.entries(s.pending)) {
+      if (pending.info.sessionID !== sessionID || pending.info.permission !== "browser_site") continue
+      const site = browser(pending.info)
+      if (!site || !covered(site)) continue
+      delete s.pending[id]
+      pending.cleanup()
+      await answered(pending, reply)
+      if (reply === "block") pending.reject(new BlockedError())
+      else pending.resolve()
+    }
+  }
+
   /** Why a reply cannot answer its request; nothing is decided. */
   function invalid(request: Request, reply: Reply, patterns: string[] | undefined): string | undefined {
     if (reply === "block" && request.permission !== "browser_site") return "Block answers only a site question"
     if (request.permission === "browser_confirm" && reply !== "once" && reply !== "reject") {
       return "A confirmation is answered once: allow or deny"
     }
-    if (request.permission === "browser_site" && reply === "project")
-      return "A site is approved for a turn, the conversation or always"
+    if (request.permission === "browser_site") {
+      const site = browser(request)
+      if (!site) return "A site question needs its browser metadata"
+      if (reply === "project") return "A site is approved for a turn, the conversation or always"
+      // "And its subdomains" only ever names the offer the site may have.
+      const offer = patterns?.find((pattern) => pattern.startsWith("*."))
+      if (offer && (offer !== `*.${site.subdomains}` || Sites.subdomainOffer(site.host) !== site.subdomains)) {
+        return "The subdomain pattern is not the one this site may be offered"
+      }
+    }
     if (reply === "turn" && turnOf(request) === undefined) return "This request has no turn to approve"
     if (patterns && (patterns.length === 0 || patterns.some((pattern) => !request.always.includes(pattern)))) {
       return "Reply patterns must be a non-empty subset of the request's always patterns"
@@ -706,11 +773,22 @@ export namespace PermissionNext {
       existing.cleanup()
       await answered(existing, input.reply)
       const permission = existing.info.permission
-      if (input.reply === "reject") {
-        // The person refused web fetch carrying a signed-in read to this host:
-        // it stays refused for the rest of the conversation, without asking.
+      if (input.reply === "reject" && PERSON.includes(permission)) {
+        // Declining a site, a confirmation or web egress is an answer the
+        // agent works with: the call fails with the refusal copy, the turn
+        // goes on, and the conversation's other questions stay open.
+        existing.reject(new RefusedError(input.message))
+        // A refused egress host stays refused for the rest of the
+        // conversation, without asking.
         const egress = permission === "web_egress" ? NetworkMetadata.safeParse(existing.info.metadata) : undefined
-        if (egress?.success) await BrowserGuard.refuse(existing.info.sessionID, egress.data.network.host)
+        if (egress?.success) {
+          await BrowserGuard.refuse(existing.info.sessionID, egress.data.network.host).catch((error) =>
+            log.error("failed to record a refused host", { error }),
+          )
+        }
+        return true
+      }
+      if (input.reply === "reject") {
         existing.reject(input.message ? new CorrectedError(input.message) : new RejectedError())
         // Reject all other pending permissions for this session
         const sessionID = existing.info.sessionID
@@ -732,6 +810,8 @@ export namespace PermissionNext {
           throw error
         })
         existing.reject(new BlockedError())
+        const host = new URL(site.origin).hostname
+        await settleSites(s, existing.info.sessionID, "block", (other) => new URL(other.origin).hostname === host)
         return true
       }
       if (input.reply === "once") {
@@ -747,11 +827,17 @@ export namespace PermissionNext {
         (permission === "browser_site"
           ? existing.info.always.filter((pattern) => !pattern.startsWith("*."))
           : existing.info.always)
-      const rules = chosen.map((pattern) => ({
-        permission,
-        pattern: rulePattern(existing.info, pattern),
-        action: "allow" as const,
-      }))
+      // An approved kind that implies another approves that one for the same
+      // patterns (an approved web_egress answers the network question).
+      const rules = chosen.flatMap((pattern) =>
+        rulePatterns(existing.info, pattern).flatMap((value) =>
+          [permission, ...(IMPLIES[permission] ? [IMPLIES[permission]] : [])].map((kind) => ({
+            permission: kind,
+            pattern: value,
+            action: "allow" as const,
+          })),
+        ),
+      )
       if (input.reply === "turn") {
         const turn = turnOf(existing.info)!
         const current = s.turn[existing.info.sessionID]
@@ -784,6 +870,15 @@ export namespace PermissionNext {
           throw error
         })
         existing.resolve()
+        const lists = sub
+          ? { origins: [], domains: [offerOrigin(site, sub)], blocked: [] }
+          : { origins: [site.origin], domains: [], blocked: [] }
+        await settleSites(
+          s,
+          existing.info.sessionID,
+          "always",
+          (other) => Sites.matches(other.origin, lists) === "approved",
+        )
         return true
       }
       // "project" persists for this project; "always" persists machine-wide.
@@ -791,7 +886,7 @@ export namespace PermissionNext {
       // A machine-wide network approval lands in the Network allow-list so the
       // settings panel shows exactly what was granted — no shadow store.
       const network = input.reply === "always" ? NetworkMetadata.safeParse(existing.info.metadata) : undefined
-      if (permission === "network" && network?.success) {
+      if ((permission === "network" || IMPLIES[permission] === "network") && network?.success) {
         await Network.allow(network.data.network.host).catch((error) => {
           existing.reject(error)
           throw error
@@ -902,6 +997,14 @@ export namespace PermissionNext {
   export class CorrectedError extends Error {
     constructor(message: string) {
       super(`The user rejected permission to use this specific tool call with the following feedback: ${message}`)
+    }
+  }
+
+  /** The person declined a site, a confirmation or web egress. Not a halt:
+   * the agent gets the refusal copy and carries on. */
+  export class RefusedError extends Error {
+    constructor(note?: string) {
+      super(note ? `${BrowserGuard.Refusal.denied} The person's note: ${note}` : BrowserGuard.Refusal.denied)
     }
   }
 

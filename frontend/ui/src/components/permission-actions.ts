@@ -131,12 +131,12 @@ function confirmRows(confirm: Record<string, any>): string[][] {
   ]
 }
 
-function confirmTitle(confirm: Record<string, any>) {
+function confirmTitle(confirm: Record<string, any>, labels: Labels) {
   const host = String(confirm.host ?? "")
-  const name = String(confirm.file?.name ?? "a file")
-  if (confirm.kind === "download") return `Download ${name}?`
-  if (confirm.kind === "upload") return `Upload ${name} to ${host}?`
-  return `Send a form to ${host}?`
+  const name = String(confirm.file?.name ?? "")
+  if (confirm.kind === "download") return labels.download(name)
+  if (confirm.kind === "upload") return labels.upload(name, host)
+  return labels.sendForm(host)
 }
 
 function endpointHost(value: string) {
@@ -229,6 +229,18 @@ type Labels = {
   runCode: (language: string) => string
   runShell: string
   required: string
+  allowTurn: string
+  allowConversation: string
+  alwaysAllow: string
+  block: string
+  /** The Allow of a confirmation card. */
+  confirmAllow: string
+  openSite: (host: string) => string
+  subdomains: (pattern: string) => string
+  reachHost: (host: string) => string
+  sendForm: (host: string) => string
+  download: (name: string) => string
+  upload: (name: string, host: string) => string
 }
 
 /** The words of one request, from the metadata the tool attached to it. */
@@ -244,21 +256,21 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
     const offer = typeof site.subdomains === "string" && site.subdomains ? site.subdomains : undefined
     return {
       kind: "browser-site",
-      title: `Open ${site.host}?`,
+      title: labels.openSite(site.host),
       subline: site.url,
       highlight: queryRange(site.url),
       rows: [],
       note: "Always allow adds the site to Settings > Browser. Block refuses it in every conversation until you remove it there.",
-      primary: { reply: "session", label: "Allow in this conversation" },
+      primary: { reply: "session", label: labels.allowConversation },
       scopes: [],
       actions: [
-        { reply: "turn", label: "Allow this turn" },
-        { reply: "session", label: "Allow in this conversation" },
-        { reply: "always", label: "Always allow" },
-        { reply: "block", label: "Block" },
+        { reply: "turn", label: labels.allowTurn },
+        { reply: "session", label: labels.allowConversation },
+        { reply: "always", label: labels.alwaysAllow },
+        { reply: "block", label: labels.block },
       ],
       focus: "session",
-      option: offer ? { label: `and its subdomains (*.${offer})`, patterns: [`*.${offer}`] } : undefined,
+      option: offer ? { label: labels.subdomains(`*.${offer}`), patterns: [`*.${offer}`] } : undefined,
     }
   }
 
@@ -266,14 +278,14 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
   if (confirm && typeof confirm === "object") {
     return {
       kind: "browser-confirm",
-      title: confirmTitle(confirm),
+      title: confirmTitle(confirm, labels),
       subline: typeof confirm.url === "string" ? confirm.url : undefined,
       rows: confirmRows(confirm),
-      primary: { reply: "once", label: "Allow" },
+      primary: { reply: "once", label: labels.confirmAllow },
       scopes: [],
       actions: [
-        { reply: "once", label: "Allow" },
-        { reply: "reject", label: "Deny" },
+        { reply: "once", label: labels.confirmAllow },
+        { reply: "reject", label: labels.deny },
       ],
     }
   }
@@ -282,7 +294,7 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
     const url = typeof metadata.url === "string" ? metadata.url.trim() : ""
     return {
       kind: "web-egress",
-      title: `Let web fetch reach ${metadata.network.host}?`,
+      title: labels.reachHost(metadata.network.host),
       subline: url || undefined,
       highlight: url ? queryRange(url) : undefined,
       rows: [],
@@ -290,7 +302,7 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
         "The agent has read a page where you are signed in. A request to this site could carry what it read there.",
       primary: once,
       scopes: [],
-      actions: [once, { reply: "session", label: "Allow in this conversation" }, { reply: "reject", label: "Deny" }],
+      actions: [once, { reply: "session", label: labels.allowConversation }, { reply: "reject", label: labels.deny }],
     }
   }
   const standing = (notes?: Partial<Record<Scope["reply"], string>>): Scope[] => [
@@ -635,6 +647,17 @@ export function PermissionActions(props: {
     runCode: (language) => i18n.t("ui.permission.runCode", { language }),
     runShell: i18n.t("ui.permission.runShell"),
     required: i18n.t("ui.permission.required"),
+    allowTurn: i18n.t("ui.permission.allowTurn"),
+    allowConversation: i18n.t("ui.permission.allowConversation"),
+    alwaysAllow: i18n.t("ui.permission.alwaysAllow"),
+    block: i18n.t("ui.permission.block"),
+    confirmAllow: i18n.t("ui.permission.confirmAllow"),
+    openSite: (host) => i18n.t("ui.permission.openSite", { host }),
+    subdomains: (pattern) => i18n.t("ui.permission.subdomains", { pattern }),
+    reachHost: (host) => i18n.t("ui.permission.reachHost", { host }),
+    sendForm: (host) => i18n.t("ui.permission.sendForm", { host }),
+    download: (name) => i18n.t("ui.permission.download", { name }),
+    upload: (name, host) => i18n.t("ui.permission.upload", { name, host }),
   })
   let scopes = false
   // The option checkbox: its patterns go with an approval while ticked.

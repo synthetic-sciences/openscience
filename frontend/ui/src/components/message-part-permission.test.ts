@@ -270,6 +270,17 @@ describe("request card", () => {
       runCode: (language: string) => `Run ${language} code`,
       runShell: "Run a shell command",
       required: "Approval required",
+      allowTurn: "Allow this turn",
+      allowConversation: "Allow in this conversation",
+      alwaysAllow: "Always allow",
+      block: "Block",
+      confirmAllow: "Allow",
+      openSite: (host: string) => `Open ${host}?`,
+      subdomains: (pattern: string) => `and its subdomains (${pattern})`,
+      reachHost: (host: string) => `Let web fetch reach ${host}?`,
+      sendForm: (host: string) => `Send a form to ${host}?`,
+      download: (name: string) => `Download ${name}?`,
+      upload: (name: string, host: string) => `Upload ${name} to ${host}?`,
     }
     // Running code names what runs; the source itself is the tool row above the card.
     expect(
