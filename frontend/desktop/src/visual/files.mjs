@@ -69,10 +69,18 @@ export function createRoots() {
   }
 }
 
+function real(p) {
+  try {
+    return realpathSync(p)
+  } catch {
+    return path.resolve(p)
+  }
+}
+
 export function assertVisualRoot(dir, home) {
-  const resolved = path.resolve(dir)
+  const resolved = real(dir)
   const isRoot = path.parse(resolved).root === resolved
-  if (isRoot || resolved === path.resolve(home)) {
+  if (isRoot || resolved === real(home)) {
     throw new Error("A visual cannot be opened from the home folder or a filesystem root")
   }
 }
@@ -87,13 +95,23 @@ export async function openWithin(rootReal, relative) {
   }
   let handle
   try {
-    handle = await fs.open(path.join(rootReal, ...segments), constants.O_RDONLY | constants.O_NOFOLLOW)
+    // O_NONBLOCK | O_NOCTTY: a FIFO or device must not block the open (it would
+    // pin a libuv thread); isFile() below then refuses it. Node has no openat2
+    // RESOLVE_BENEATH, so a parent-folder symlink is followed by this open before
+    // the containment check; only O_NONBLOCK keeps that open from blocking.
+    handle = await fs.open(
+      path.join(rootReal, ...segments),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY,
+    )
   } catch {
     throw new VisualFileRefused("cannot open")
   }
   try {
     const actual = await fs.readlink("/proc/self/fd/" + handle.fd)
     if (!within(rootReal, actual) || actual === rootReal) throw new VisualFileRefused("outside root")
+    if (path.relative(rootReal, actual).split(path.sep).some((seg) => seg.startsWith("."))) {
+      throw new VisualFileRefused("hidden")
+    }
     if (!(await handle.stat()).isFile()) throw new VisualFileRefused("not a file")
     return handle
   } catch (err) {
@@ -142,7 +160,9 @@ function parse(url) {
 export async function serve(roots, libDir, url) {
   const parsed = parse(url)
   if (!parsed) return refuse()
-  let base
+  const root = roots.resolve(parsed.id)
+  if (!root) return refuse()
+  let base = root
   let segments = parsed.segments
   if (parsed.raw.startsWith(LIB_PREFIX)) {
     try {
@@ -150,13 +170,7 @@ export async function serve(roots, libDir, url) {
     } catch {
       return refuse()
     }
-    segments = parsed.raw
-      .slice(LIB_PREFIX.length)
-      .split("/")
-      .map((s) => decodeURIComponent(s))
-  } else {
-    base = roots.resolve(parsed.id)
-    if (!base) return refuse()
+    segments = parsed.segments.slice(LIB_PREFIX.split("/").length - 2)
   }
   let handle
   try {

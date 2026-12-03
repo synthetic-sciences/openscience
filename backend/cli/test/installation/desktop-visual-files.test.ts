@@ -214,3 +214,44 @@ test("revokeUnder revokes roots at or beneath the project dir only", async () =>
   r.revokeUnder(project)
   expect(r.resolve(d)).toBe(sib)
 })
+
+test.skipIf(process.platform !== "linux")("a FIFO inside the root is refused without blocking", async () => {
+  const base = path.join(project, "visuals")
+  const mk = Bun.spawnSync(["mkfifo", path.join(base, "pipe.png")])
+  expect(mk.exitCode).toBe(0)
+  const res = await Promise.race([
+    serve(roots, lib, visualURL(id, "pipe.png")),
+    new Promise<null>((r) => setTimeout(() => r(null), 2000)),
+  ])
+  expect(res?.status).toBe(404)
+})
+
+test("a symlink to a hidden folder inside the root is refused on its real path", async () => {
+  const base = path.join(project, "visuals")
+  await fs.mkdir(path.join(base, ".git"), { recursive: true })
+  await fs.writeFile(path.join(base, ".git", "config"), "[core]")
+  await fs.symlink(path.join(base, ".git"), path.join(base, "g"))
+  expect((await serve(roots, lib, visualURL(id, "g/config"))).status).toBe(404)
+})
+
+test("assertVisualRoot resolves symlinks to the home folder and filesystem root", async () => {
+  const fakeHome = path.join(tmp, "fake-home")
+  await fs.mkdir(fakeHome)
+  const viaLink = path.join(tmp, "home-link")
+  await fs.symlink(fakeHome, viaLink)
+  expect(() => assertVisualRoot(viaLink, fakeHome)).toThrow()
+  expect(() => assertVisualRoot(fakeHome, viaLink)).toThrow()
+  const rootLink = path.join(tmp, "root-link")
+  await fs.symlink("/", rootLink)
+  expect(() => assertVisualRoot(rootLink, fakeHome)).toThrow()
+})
+
+test("library paths need a live root id as host", async () => {
+  const url = (h: string) => `openscience-visual://${h}${LIB_PREFIX}plotly/plotly.min.js`
+  expect((await serve(roots, lib, url("0".repeat(32)))).status).toBe(404)
+  const r = createRoots()
+  const rid = r.register(path.join(project, "visuals"))
+  expect((await serve(r, lib, url(rid))).status).toBe(200)
+  r.revoke(rid)
+  expect((await serve(r, lib, url(rid))).status).toBe(404)
+})
