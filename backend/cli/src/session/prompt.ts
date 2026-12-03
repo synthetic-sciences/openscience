@@ -725,7 +725,7 @@ export namespace SessionPrompt {
             state: { ...part.state, ...update },
           } satisfies MessageV2.ToolPart)
         },
-        async ask(req) {
+        async ask(req, options) {
           await PermissionNext.ask(
             {
               ...req,
@@ -733,7 +733,7 @@ export namespace SessionPrompt {
               mode: (await ProjectAccess.status(Instance.project)).mode,
               ruleset: input.agent.permission,
             },
-            input.abort,
+            PermissionNext.cancellation(input.abort, options?.signal),
           )
         },
       }
@@ -1422,7 +1422,7 @@ export namespace SessionPrompt {
               },
             } satisfies MessageV2.ToolPart)
           },
-          async ask(req) {
+          async ask(req, options) {
             await PermissionNext.ask(
               {
                 ...req,
@@ -1430,7 +1430,7 @@ export namespace SessionPrompt {
                 mode: (await ProjectAccess.status(Instance.project)).mode,
                 ruleset: PermissionNext.merge(taskAgent.permission, session.permission ?? []),
               },
-              abort,
+              PermissionNext.cancellation(abort, options?.signal),
             )
           },
         }
@@ -2420,7 +2420,7 @@ export namespace SessionPrompt {
       metadata: (val: { title?: string; metadata?: any }) => {
         input.processor.toolMetadata(options.toolCallId, args, val)
       },
-      async ask(req) {
+      async ask(req, askOptions) {
         const ruleset = await currentPermission()
         await PermissionNext.ask(
           {
@@ -2430,7 +2430,7 @@ export namespace SessionPrompt {
             mode: accessAuthority.mode,
             ruleset,
           },
-          options.abortSignal,
+          PermissionNext.cancellation(options.abortSignal, askOptions?.signal),
         )
       },
     })
@@ -4075,7 +4075,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
                 abort: preparation(input.sessionID)?.signal ?? new AbortController().signal,
                 messages,
                 metadata() {},
-                async ask(req) {
+                async ask(req, options) {
                   await PermissionNext.ask(
                     {
                       ...req,
@@ -4083,7 +4083,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
                       mode: (await ProjectAccess.status(Instance.project)).mode,
                       ruleset: PermissionNext.merge(commandAgent.permission, session.permission ?? []),
                     },
-                    preparation(input.sessionID)?.signal,
+                    PermissionNext.cancellation(preparation(input.sessionID)?.signal, options?.signal),
                   )
                 },
               },

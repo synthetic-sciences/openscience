@@ -245,7 +245,8 @@ export default function Layout(props: ParentProps) {
                 const respond = (input: {
                   sessionID: string
                   permissionID: string
-                  response: "once" | "session" | "project" | "always" | "reject"
+                  response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
+                  patterns?: string[]
                 }) => sdk.client.permission.respond(input)
 
                 const replyToQuestion = (input: { requestID: string; answers: QuestionAnswer[] }) =>

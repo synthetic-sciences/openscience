@@ -1,11 +1,11 @@
 import { iconDefinitions } from "./iconoir-registry"
 import { useI18n } from "../context/i18n"
 
-export type PermissionReply = "once" | "session" | "project" | "always" | "reject"
+export type PermissionReply = "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
 
 type Metadata = Record<string, any> | undefined
 
-type Scope = { reply: Exclude<PermissionReply, "once" | "reject">; label: string; note?: string }
+type Scope = { reply: Exclude<PermissionReply, "once" | "reject" | "block">; label: string; note?: string }
 type Action = { reply: PermissionReply; label: string }
 
 /**
@@ -26,9 +26,14 @@ export type RequestModel = {
     | "study"
     | "hosted-scientific"
     | "code"
+    | "browser-site"
+    | "browser-confirm"
+    | "web-egress"
     | "generic"
   title: string
   subline?: string
+  /** The part of the subline to highlight: an address's query and fragment. */
+  highlight?: [number, number]
   rows: string[][]
   /** What the person should know before allowing (inside Details). */
   warning?: string
@@ -41,6 +46,13 @@ export type RequestModel = {
   scopes: Scope[]
   /** What choosing any scope adds, shown as the eyebrow while choosing. */
   scopeNote?: string
+  /** The whole action row in order, for the browser's questions, which offer
+   * their answers side by side instead of Deny · Allow… · Allow once. */
+  actions?: Action[]
+  /** The action focused when the card appears. */
+  focus?: PermissionReply
+  /** A checkbox whose patterns go with an approval when ticked. */
+  option?: { label: string; patterns: string[] }
 }
 
 function hostedScientificLabel(id: string) {
@@ -82,6 +94,49 @@ function shortBytes(value: number) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
   return `${Number((bytes / (1024 * 1024)).toFixed(1))} MB`
+}
+
+/** Where an address's query and fragment start and end; none when both are empty. */
+function queryRange(url: string): [number, number] | undefined {
+  const parsed = URL.parse(url)
+  if (!parsed || (!parsed.search && !parsed.hash)) return undefined
+  const start = url.search(/[?#]/u)
+  return start < 0 ? undefined : [start, url.length]
+}
+
+function confirmRows(confirm: Record<string, any>): string[][] {
+  const host = String(confirm.host ?? "")
+  const file = confirm.file ?? {}
+  if (confirm.kind === "download") {
+    return [
+      ["Action", "Download a file"],
+      ["File", String(file.name ?? "")],
+      ...(Number.isFinite(file.size) ? [["Size", formatApprovalBytes(file.size)]] : []),
+      ["Source", String(confirm.url ?? host)],
+    ]
+  }
+  if (confirm.kind === "upload") {
+    return [
+      ["Action", "Upload a file"],
+      ["File", String(file.name ?? "")],
+      ["Site", host],
+    ]
+  }
+  const values: Array<Record<string, unknown>> = Array.isArray(confirm.values) ? confirm.values : []
+  return [
+    ["Action", "Send a form"],
+    ["Destination", host],
+    ...(confirm.method ? [["Method", String(confirm.method)]] : []),
+    ...values.map((item) => [String(item.field ?? ""), String(item.value ?? "")]),
+  ]
+}
+
+function confirmTitle(confirm: Record<string, any>) {
+  const host = String(confirm.host ?? "")
+  const name = String(confirm.file?.name ?? "a file")
+  if (confirm.kind === "download") return `Download ${name}?`
+  if (confirm.kind === "upload") return `Upload ${name} to ${host}?`
+  return `Send a form to ${host}?`
 }
 
 function endpointHost(value: string) {
@@ -183,6 +238,61 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
   const mutation = metadata?.environment_mutation
   const hosted = hostedScientific(metadata)
   const once: Action = { reply: "once", label: labels.allowOnce }
+
+  const site = metadata?.browser
+  if (typeof site?.url === "string" && typeof site?.host === "string") {
+    const offer = typeof site.subdomains === "string" && site.subdomains ? site.subdomains : undefined
+    return {
+      kind: "browser-site",
+      title: `Open ${site.host}?`,
+      subline: site.url,
+      highlight: queryRange(site.url),
+      rows: [],
+      note: "Always allow adds the site to Settings > Browser. Block refuses it in every conversation until you remove it there.",
+      primary: { reply: "session", label: "Allow in this conversation" },
+      scopes: [],
+      actions: [
+        { reply: "turn", label: "Allow this turn" },
+        { reply: "session", label: "Allow in this conversation" },
+        { reply: "always", label: "Always allow" },
+        { reply: "block", label: "Block" },
+      ],
+      focus: "session",
+      option: offer ? { label: `and its subdomains (*.${offer})`, patterns: [`*.${offer}`] } : undefined,
+    }
+  }
+
+  const confirm = metadata?.confirm
+  if (confirm && typeof confirm === "object") {
+    return {
+      kind: "browser-confirm",
+      title: confirmTitle(confirm),
+      subline: typeof confirm.url === "string" ? confirm.url : undefined,
+      rows: confirmRows(confirm),
+      primary: { reply: "once", label: "Allow" },
+      scopes: [],
+      actions: [
+        { reply: "once", label: "Allow" },
+        { reply: "reject", label: "Deny" },
+      ],
+    }
+  }
+
+  if (metadata?.egress === true && metadata?.network?.host) {
+    const url = typeof metadata.url === "string" ? metadata.url.trim() : ""
+    return {
+      kind: "web-egress",
+      title: `Let web fetch reach ${metadata.network.host}?`,
+      subline: url || undefined,
+      highlight: url ? queryRange(url) : undefined,
+      rows: [],
+      warning:
+        "The agent has read a page where you are signed in. A request to this site could carry what it read there.",
+      primary: once,
+      scopes: [],
+      actions: [once, { reply: "session", label: "Allow in this conversation" }, { reply: "reject", label: "Deny" }],
+    }
+  }
   const standing = (notes?: Partial<Record<Scope["reply"], string>>): Scope[] => [
     { reply: "session", label: labels.session, note: notes?.session },
     { reply: "project", label: labels.project, note: notes?.project },
@@ -507,7 +617,10 @@ function button(
  * rest behind Details, and Deny · Allow… · Allow once on the right. "Allow…"
  * turns the row into the scopes; Cancel turns it back.
  */
-export function PermissionActions(props: { respond: (response: PermissionReply) => void; metadata?: Metadata }) {
+export function PermissionActions(props: {
+  respond: (response: PermissionReply, patterns?: string[]) => void
+  metadata?: Metadata
+}) {
   const i18n = useI18n()
   const model = describeRequest(props.metadata, {
     deny: i18n.t("ui.permission.deny"),
@@ -524,6 +637,9 @@ export function PermissionActions(props: { respond: (response: PermissionReply) 
     required: i18n.t("ui.permission.required"),
   })
   let scopes = false
+  // The option checkbox: its patterns go with an approval while ticked.
+  let option = false
+  let focused: HTMLButtonElement | undefined
   let scopeTrigger: HTMLButtonElement | undefined
   let scopeBack: HTMLButtonElement | undefined
   const root = el("div") as HTMLDivElement
@@ -541,6 +657,25 @@ export function PermissionActions(props: { respond: (response: PermissionReply) 
       role: "group",
       "aria-label": scopes ? i18n.t("ui.permission.chooseScope") : i18n.t("ui.permission.actions"),
     })
+    if (model.actions) {
+      const approves = (reply: PermissionReply) => reply === "turn" || reply === "session" || reply === "always"
+      append(
+        actions,
+        ...model.actions.map((action) =>
+          button(
+            action.label,
+            action.reply === model.focus
+              ? "primary"
+              : action.reply === "block" || action.reply === "reject"
+                ? "ghost"
+                : "secondary",
+            () => props.respond(action.reply, option && approves(action.reply) ? model.option?.patterns : undefined),
+            { ref: action.reply === model.focus ? (element) => (focused = element) : undefined },
+          ),
+        ),
+      )
+      return actions
+    }
     if (scopes) {
       append(
         actions,
@@ -599,7 +734,19 @@ export function PermissionActions(props: { respond: (response: PermissionReply) 
       ),
     )
     append(copy, el("strong", { "data-slot": "request-title", title: model.title }, model.title))
-    if (model.subline) append(copy, el("span", { "data-slot": "request-subline", title: model.subline }, model.subline))
+    if (model.subline) {
+      const subline = el("span", { "data-slot": "request-subline", title: model.subline })
+      const range = model.highlight
+      if (range) {
+        append(
+          subline,
+          model.subline.slice(0, range[0]),
+          el("mark", { "data-slot": "request-highlight" }, model.subline.slice(range[0], range[1])),
+          model.subline.slice(range[1]),
+        )
+      } else subline.textContent = model.subline
+      append(copy, subline)
+    }
     append(head, shieldIcon(), copy)
 
     const hasDetails = model.rows.length > 0 || !!model.warning || !!model.note
@@ -614,9 +761,28 @@ export function PermissionActions(props: { respond: (response: PermissionReply) 
       if (model.warning) append(details, el("p", { "data-slot": "request-warning" }, model.warning))
       if (model.note) append(details, el("p", { "data-slot": "request-note" }, model.note))
     }
-    root.replaceChildren(head, ...(details ? [details] : []), renderActions())
+    const extra = model.option
+      ? append(
+          el("label", { "data-slot": "request-option" }),
+          (() => {
+            const box = el("input", { type: "checkbox" }) as HTMLInputElement
+            box.checked = option
+            box.addEventListener("change", () => (option = box.checked))
+            return box
+          })(),
+          model.option.label,
+        )
+      : undefined
+    root.replaceChildren(head, ...(details ? [details] : []), ...(extra ? [extra] : []), renderActions())
   }
 
   render()
+  if (focused) {
+    const target = focused
+    queueMicrotask(() => {
+      if (target.isConnected) target.focus()
+      else requestAnimationFrame(() => target.focus())
+    })
+  }
   return root
 }

@@ -6354,7 +6354,8 @@ export class Permission extends HeyApiClient {
       sessionID: string
       permissionID: string
       directory?: string
-      response: "once" | "session" | "project" | "always" | "reject"
+      response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
+      patterns?: Array<string>
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6367,6 +6368,7 @@ export class Permission extends HeyApiClient {
             { in: "path", key: "permissionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "response" },
+            { in: "body", key: "patterns" },
           ],
         },
       ],
@@ -6392,8 +6394,9 @@ export class Permission extends HeyApiClient {
     parameters: {
       requestID: string
       directory?: string
-      reply: "once" | "session" | "project" | "always" | "reject"
+      reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
       message?: string
+      patterns?: Array<string>
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6406,6 +6409,7 @@ export class Permission extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "reply" },
             { in: "body", key: "message" },
+            { in: "body", key: "patterns" },
           ],
         },
       ],

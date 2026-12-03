@@ -691,13 +691,14 @@ PART_MAPPING["tool"] = function ToolPartDisplay(props) {
     if (permission() || questionRequest()) setForceOpen(true)
   })
 
-  const respond = (response: PermissionReply) => {
+  const respond = (response: PermissionReply, patterns?: string[]) => {
     const perm = permission()
     if (!perm || !data.respondToPermission) return
     data.respondToPermission({
       sessionID: perm.sessionID,
       permissionID: perm.id,
       response,
+      patterns,
     })
   }
 
@@ -1598,13 +1599,14 @@ ToolRegistry.register({
       return undefined
     })
 
-    const respond = (response: PermissionReply) => {
+    const respond = (response: PermissionReply, patterns?: string[]) => {
       const perm = childPermission()
       if (!perm || !data.respondToPermission) return
       data.respondToPermission({
         sessionID: perm.sessionID,
         permissionID: perm.id,
         response,
+        patterns,
       })
     }
 

@@ -32,7 +32,12 @@ export namespace Tool {
     extra?: { [key: string]: any }
     messages: MessageV2.WithParts[]
     metadata(input: { title?: string; metadata?: M }): void
-    ask(input: Omit<PermissionNext.Request, "id" | "sessionID" | "tool">): Promise<void>
+    /** Ask the person. `signal` cancels the question (it is withdrawn from
+     * the pending list) as the call's own abort does. */
+    ask(
+      input: Omit<PermissionNext.Request, "id" | "sessionID" | "tool">,
+      options?: { signal?: AbortSignal },
+    ): Promise<void>
   }
   export interface Info<Parameters extends z.ZodType = z.ZodType, M extends Metadata = Metadata> {
     id: string

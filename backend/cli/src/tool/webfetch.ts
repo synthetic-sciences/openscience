@@ -330,6 +330,10 @@ export const WebFetchTool = Tool.define("webfetch", {
         metadata: { url: input.url, network: { host: input.host }, egress: true },
       })
       egressHosts.add(input.host)
+      // One question per site: the person just approved this host, so the
+      // network question for it would ask again. A configured network deny
+      // for the host already refused the web_egress request above.
+      approvedHosts.add(input.host)
     }
     const gate = async (input: { host: string; url: string }) => {
       await refuse(input.host)

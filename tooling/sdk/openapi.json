@@ -34385,9 +34385,11 @@
                             "type": "string",
                             "enum": [
                               "once",
+                              "turn",
                               "session",
                               "project",
                               "always",
+                              "block",
                               "reject"
                             ]
                           },
@@ -38835,11 +38837,19 @@
                     "type": "string",
                     "enum": [
                       "once",
+                      "turn",
                       "session",
                       "project",
                       "always",
+                      "block",
                       "reject"
                     ]
+                  },
+                  "patterns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -40141,14 +40151,22 @@
                     "type": "string",
                     "enum": [
                       "once",
+                      "turn",
                       "session",
                       "project",
                       "always",
+                      "block",
                       "reject"
                     ]
                   },
                   "message": {
                     "type": "string"
+                  },
+                  "patterns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -65849,9 +65867,11 @@
                 "type": "string",
                 "enum": [
                   "once",
+                  "turn",
                   "session",
                   "project",
                   "always",
+                  "block",
                   "reject"
                 ]
               }
@@ -74005,9 +74025,11 @@
                 "type": "string",
                 "enum": [
                   "once",
+                  "turn",
                   "session",
                   "project",
                   "always",
+                  "block",
                   "reject"
                 ]
               },

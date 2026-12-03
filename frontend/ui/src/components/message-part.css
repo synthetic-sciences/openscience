@@ -1703,6 +1703,20 @@
     color: var(--text-base);
   }
 
+  /* Data carried in an address (its query and fragment) is easy to see. */
+  [data-slot="request-highlight"] {
+    color: var(--text-strong);
+    background: var(--surface-warning-weak);
+  }
+
+  [data-slot="request-option"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-weak);
+    font-size: var(--font-size-x-small);
+  }
+
   [data-slot="request-actions"],
   [data-slot="question-actions"] {
     display: flex;

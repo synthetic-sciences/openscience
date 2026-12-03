@@ -799,7 +799,7 @@ export type EventPermissionReplied = {
   properties: {
     sessionID: string
     requestID: string
-    reply: "once" | "session" | "project" | "always" | "reject"
+    reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
   }
 }
 
@@ -3503,7 +3503,7 @@ export type RuntimeDecisionInput =
       sessionID: string
       kind: "permission"
       requestID: string
-      reply: "once" | "session" | "project" | "always" | "reject"
+      reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
       message?: string
     }
   | {
@@ -14456,7 +14456,7 @@ export type SessionTraceResponses = {
         messageID: string
         callID: string
       }
-      reply?: "once" | "session" | "project" | "always" | "reject"
+      reply?: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
       repliedAt?: number
     }>
     external: Array<{
@@ -15836,7 +15836,8 @@ export type SessionUnrevertResponse = SessionUnrevertResponses[keyof SessionUnre
 
 export type PermissionRespondData = {
   body?: {
-    response: "once" | "session" | "project" | "always" | "reject"
+    response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
+    patterns?: Array<string>
   }
   path: {
     sessionID: string
@@ -16466,8 +16467,9 @@ export type SearchQueryResponse = SearchQueryResponses[keyof SearchQueryResponse
 
 export type PermissionReplyData = {
   body?: {
-    reply: "once" | "session" | "project" | "always" | "reject"
+    reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
     message?: string
+    patterns?: Array<string>
   }
   path: {
     requestID: string

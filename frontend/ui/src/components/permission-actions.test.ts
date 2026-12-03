@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { formatApprovalBytes } from "./permission-actions"
+import { describeRequest, formatApprovalBytes, PermissionActions } from "./permission-actions"
 
 describe("formatApprovalBytes", () => {
   test("promotes a rounded KB value instead of labelling it 1024 KB", () => {
@@ -32,5 +32,185 @@ describe("formatApprovalBytes", () => {
 
   test("a negative size is not rendered", () => {
     expect(formatApprovalBytes(-5)).toBe("0 bytes")
+  })
+})
+
+const labels = {
+  deny: "Deny",
+  allow: "Allow…",
+  allowOnce: "Allow once",
+  session: "This conversation",
+  project: "This project",
+  always: "Allow always",
+  grantRead: (path: string) => `Read ${path}`,
+  grantWrite: (path: string) => `Write ${path}`,
+  allowHost: (host: string) => `Allow network access to ${host}`,
+  runCode: (language: string) => `Run ${language} code`,
+  runShell: "Run a shell command",
+  required: "Approval required",
+}
+
+const browser = (url: string, subdomains?: string) => {
+  const parsed = new URL(url)
+  return {
+    browser: {
+      url,
+      origin: parsed.origin,
+      host: parsed.hostname,
+      turn: "msg_1",
+      ...(subdomains ? { subdomains } : {}),
+    },
+  }
+}
+
+function buttons(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLButtonElement>("[data-slot=request-actions] button")]
+}
+
+describe("browser request cards", () => {
+  test("the browser-site card offers turn, conversation (focused), always and block, and highlights the query and fragment", async () => {
+    const url = "https://www-x.ezproxy.uni.edu/login?url=https%3A%2F%2Fnature.com#top"
+    const model = describeRequest(browser(url, "ezproxy.uni.edu"), labels)
+    expect(model.kind).toBe("browser-site")
+    expect(model.title).toBe("Open www-x.ezproxy.uni.edu?")
+    expect(model.subline).toBe(url)
+    expect(model.highlight).toEqual([url.indexOf("?"), url.length])
+    expect(model.subline!.slice(...model.highlight!)).toBe("?url=https%3A%2F%2Fnature.com#top")
+    expect(model.actions!.map((action) => [action.reply, action.label])).toEqual([
+      ["turn", "Allow this turn"],
+      ["session", "Allow in this conversation"],
+      ["always", "Always allow"],
+      ["block", "Block"],
+    ])
+    expect(model.focus).toBe("session")
+    expect(model.option).toEqual({ label: "and its subdomains (*.ezproxy.uni.edu)", patterns: ["*.ezproxy.uni.edu"] })
+
+    // An address with neither a query nor a fragment has nothing to highlight; no offer, no checkbox.
+    const plain = describeRequest(browser("https://www.nature.com/articles/x"), labels)
+    expect(plain.highlight).toBeUndefined()
+    expect(plain.option).toBeUndefined()
+
+    const replies: Array<[string, string[] | undefined]> = []
+    const root = PermissionActions({
+      respond: (reply, patterns) => replies.push([reply, patterns]),
+      metadata: browser(url, "ezproxy.uni.edu"),
+    })
+    document.body.appendChild(root)
+    await Promise.resolve()
+    expect(buttons(root).map((node) => node.textContent)).toEqual([
+      "Allow this turn",
+      "Allow in this conversation",
+      "Always allow",
+      "Block",
+    ])
+    expect(document.activeElement?.textContent).toBe("Allow in this conversation")
+    expect(root.querySelector("mark")?.textContent).toBe("?url=https%3A%2F%2Fnature.com#top")
+
+    buttons(root)[1].click()
+    const box = root.querySelector<HTMLInputElement>("input[type=checkbox]")!
+    box.click()
+    buttons(root)[0].click()
+    buttons(root)[3].click()
+    expect(replies).toEqual([
+      ["session", undefined],
+      ["turn", ["*.ezproxy.uni.edu"]],
+      // Block is for the exact host whatever the checkbox says.
+      ["block", undefined],
+    ])
+    root.remove()
+  })
+
+  test("the browser-confirm card has only Allow and Deny and lists the typed values", () => {
+    const submit = describeRequest(
+      {
+        confirm: {
+          id: "p1",
+          kind: "submit",
+          url: "https://login.uni.edu/idp/profile",
+          host: "login.uni.edu",
+          method: "POST",
+          values: [
+            { field: "username", value: "ada" },
+            { field: "institution", value: "Uni" },
+          ],
+        },
+      },
+      labels,
+    )
+    expect(submit.kind).toBe("browser-confirm")
+    expect(submit.actions!.map((action) => [action.reply, action.label])).toEqual([
+      ["once", "Allow"],
+      ["reject", "Deny"],
+    ])
+    expect(submit.rows).toEqual([
+      ["Action", "Send a form"],
+      ["Destination", "login.uni.edu"],
+      ["Method", "POST"],
+      ["username", "ada"],
+      ["institution", "Uni"],
+    ])
+
+    const download = describeRequest(
+      {
+        confirm: {
+          id: "p2",
+          kind: "download",
+          url: "https://data.example.org/files/table.csv",
+          host: "data.example.org",
+          file: { name: "table.csv", size: 2048 },
+        },
+      },
+      labels,
+    )
+    expect(download.rows).toEqual([
+      ["Action", "Download a file"],
+      ["File", "table.csv"],
+      ["Size", "2 KB (2,048 bytes)"],
+      ["Source", "https://data.example.org/files/table.csv"],
+    ])
+
+    const upload = describeRequest(
+      {
+        confirm: {
+          id: "p3",
+          kind: "upload",
+          url: "https://journal.example.org/submit",
+          host: "journal.example.org",
+          file: { name: "results/figure.png" },
+        },
+      },
+      labels,
+    )
+    expect(upload.rows).toEqual([
+      ["Action", "Upload a file"],
+      ["File", "results/figure.png"],
+      ["Site", "journal.example.org"],
+    ])
+
+    const replies: string[] = []
+    const root = PermissionActions({
+      respond: (reply) => replies.push(reply),
+      metadata: { confirm: { kind: "upload", host: "journal.example.org", file: { name: "a.png" } } },
+    })
+    expect(buttons(root).map((node) => node.textContent)).toEqual(["Allow", "Deny"])
+    buttons(root)[1].click()
+    expect(replies).toEqual(["reject"])
+  })
+
+  test("a web_egress request with metadata.egress renders the web-egress card, not the network card", () => {
+    const model = describeRequest(
+      { url: "https://unlisted.example/data?q=1", network: { host: "unlisted.example" }, egress: true },
+      labels,
+    )
+    expect(model.kind).toBe("web-egress")
+    expect(model.actions!.map((action) => [action.reply, action.label])).toEqual([
+      ["once", "Allow once"],
+      ["session", "Allow in this conversation"],
+      ["reject", "Deny"],
+    ])
+    expect(model.subline).toBe("https://unlisted.example/data?q=1")
+    expect(
+      describeRequest({ url: "https://unlisted.example/", network: { host: "unlisted.example" } }, labels).kind,
+    ).toBe("network")
   })
 })

@@ -1216,13 +1216,15 @@ export const SessionRoutes = lazy(() =>
           permissionID: z.string(),
         }),
       ),
-      validator("json", z.object({ response: PermissionNext.Reply })),
+      validator("json", z.object({ response: PermissionNext.Reply, patterns: z.string().array().optional() })),
       async (c) => {
         const params = c.req.valid("param")
         await Session.assertDirectory(params.sessionID)
-        PermissionNext.reply({
+        const json = c.req.valid("json")
+        await PermissionNext.reply({
           requestID: params.permissionID,
-          reply: c.req.valid("json").response,
+          reply: json.response,
+          patterns: json.patterns,
         })
         return c.json(true)
       },

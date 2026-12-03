@@ -220,7 +220,11 @@ export namespace Server {
             if (err instanceof Storage.NotFoundError) status = 404
             else if (err instanceof Provider.ModelNotFoundError) status = 400
             else if (err.name === "SessionFilesystemDeniedError") status = 403
-            else if (err.name === "SessionFilesystemInvalidPathError" || err.name === "ForeignSessionEmptyError")
+            else if (
+              err.name === "SessionFilesystemInvalidPathError" ||
+              err.name === "ForeignSessionEmptyError" ||
+              err.name === "PermissionInvalidReplyError"
+            )
               status = 400
             else if (
               err.name === "SessionDirectoryMismatchError" ||

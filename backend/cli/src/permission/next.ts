@@ -16,6 +16,9 @@ import { SessionTraceStore } from "@/session/trace-store"
 import { ProjectTrust } from "@/project/trust"
 import { ProjectAccess } from "@/project/access"
 import { ShellRisk } from "./shell-risk"
+import { NamedError } from "@synsci/util/error"
+import { BrowserGuard } from "@/browser/guard"
+import { BrowserSettings } from "@/settings/browser"
 
 export namespace PermissionNext {
   const log = Log.create({ service: "permission" })
@@ -37,6 +40,17 @@ export namespace PermissionNext {
 
   export const Risk = z.enum(["passive", "contained", "risky", "unknown"])
   export type Risk = z.infer<typeof Risk>
+
+  // Questions only the person answers: opening a website, a sensitive browser
+  // action, and web fetch after a signed-in read. The access mode and a
+  // configured allow never answer them; only a configured deny or the person's
+  // own grant does.
+  const PERSON = ["browser_site", "browser_confirm", "web_egress"]
+
+  // A permission whose request also asks for another one: an approved
+  // web_egress answers the network question for its host, so a configured
+  // deny on that one refuses this one too.
+  const IMPLIES: Record<string, string> = { web_egress: "network" }
 
   const PASSIVE = new Set([
     "experiments",
@@ -85,6 +99,7 @@ export namespace PermissionNext {
     "network",
     "provider_compute",
     "remote_compute",
+    ...PERSON,
   ])
 
   const ShellMetadata = z.object({
@@ -123,6 +138,7 @@ export namespace PermissionNext {
     metadata?: Record<string, unknown>
   }): Action {
     if (input.configured === "deny") return "deny"
+    if (PERSON.includes(input.permission)) return input.granted === "allow" ? "allow" : "ask"
     const level = risk(input.permission, input.metadata)
     if (input.mode === "full" && input.permission === "bash") return input.configured
     // Full access already runs `pip install` through the shell without a
@@ -198,7 +214,9 @@ export namespace PermissionNext {
 
   export type Request = z.infer<typeof Request>
 
-  export const Reply = z.enum(["once", "session", "project", "always", "reject"])
+  // "turn" approves until the person's next message; "block" refuses a site
+  // permanently (browser_site only).
+  export const Reply = z.enum(["once", "turn", "session", "project", "always", "block", "reject"])
   export type Reply = z.infer<typeof Reply>
 
   // A standing approval the user granted from a permission card. "project"
@@ -263,6 +281,9 @@ export namespace PermissionNext {
         // "Allow for this conversation" grants, keyed by sessionID. In-memory on
         // purpose: the scope ends with the conversation.
         session: {} as Record<string, Ruleset>,
+        // "Allow this turn" grants: one entry per session, for the turn named
+        // by the requests' metadata.browser.turn. A new turn replaces it.
+        turn: {} as Record<string, { turn: string; rules: Ruleset }>,
       }
     },
     async (current) => {
@@ -284,9 +305,52 @@ export namespace PermissionNext {
   }
 
   /** Every approval rule that applies to one session: global, then project,
-   *  then conversation grants. Later entries win in evaluate(). */
-  function approvals(s: State, sessionID: string): Ruleset {
-    return merge(asRules(s.standing.global), asRules(s.standing.project), s.session[sessionID] ?? [])
+   *  then conversation grants, then this turn's. Later entries win in evaluate(). */
+  function approvals(s: State, sessionID: string, turn?: string): Ruleset {
+    const current = s.turn[sessionID]
+    return merge(
+      asRules(s.standing.global),
+      asRules(s.standing.project),
+      s.session[sessionID] ?? [],
+      turn !== undefined && current?.turn === turn ? current.rules : [],
+    )
+  }
+
+  const BrowserMetadata = z.object({
+    browser: z.object({
+      url: z.string(),
+      origin: z.string(),
+      host: z.string(),
+      turn: z.string(),
+      subdomains: z.string().optional(),
+    }),
+  })
+
+  function browser(request: Pick<Request, "metadata">) {
+    const parsed = BrowserMetadata.safeParse(request.metadata)
+    return parsed.success ? parsed.data.browser : undefined
+  }
+
+  function turnOf(request: Pick<Request, "metadata">) {
+    return browser(request)?.turn
+  }
+
+  /** The rule pattern a reply pattern grants. A site's "*.<offer>" entry
+   * keeps the request's scheme and port, so approving the subdomains of an
+   * https site never approves them over http. */
+  function rulePattern(request: Pick<Request, "permission" | "metadata">, pattern: string) {
+    const site = request.permission === "browser_site" ? browser(request) : undefined
+    if (!site || !pattern.startsWith("*.")) return pattern
+    const origin = new URL(site.origin)
+    return `${origin.protocol}//${pattern}${origin.port ? `:${origin.port}` : ""}`
+  }
+
+  /** The origin "and its subdomains" is stored under in the browser's list:
+   * the offered domain on the request's scheme and port. */
+  function offerOrigin(site: { origin: string }, pattern: string) {
+    const origin = new URL(site.origin)
+    origin.hostname = pattern.slice(2)
+    return origin.origin
   }
 
   // Paid actions and permanent environment mutations never inherit an allow
@@ -421,7 +485,7 @@ export namespace PermissionNext {
       request.permission === "external_directory" && !(await ProjectTrust.allowed(Instance.project))
         ? ruleset.filter((rule) => !(rule.action === "allow" && Wildcard.match(request.permission, rule.permission)))
         : ruleset
-    const granted = approvals(s, request.sessionID)
+    const granted = approvals(s, request.sessionID, turnOf(request))
     const policy = REMOTE_PLAN.has(request.permission)
       ? configured.filter((rule) => rule.action !== "allow")
       : spendFilter(request.permission, configured)
@@ -432,19 +496,25 @@ export namespace PermissionNext {
         )
       : spendFilter(request.permission, merge(configured, granted))
     const approved = spendFilter(request.permission, granted)
+    const implied = IMPLIES[request.permission]
     const evaluated = (request.patterns ?? []).map((pattern) => {
       const base = evaluate(request.permission, pattern, rules)
+      const configuredAction =
+        implied && evaluate(implied, pattern, policy).action === "deny"
+          ? "deny"
+          : evaluate(request.permission, pattern, policy).action
       const rule = {
         ...base,
-        action: mode
-          ? modeAction({
-              mode,
-              permission: request.permission,
-              configured: evaluate(request.permission, pattern, policy).action,
-              granted: evaluate(request.permission, pattern, approved).action,
-              metadata: request.metadata,
-            })
-          : base.action,
+        action:
+          mode || PERSON.includes(request.permission)
+            ? modeAction({
+                mode: mode ?? "full",
+                permission: request.permission,
+                configured: configuredAction,
+                granted: evaluate(request.permission, pattern, approved).action,
+                metadata: request.metadata,
+              })
+            : base.action,
       }
       log.debug("evaluated", { permission: request.permission, pattern, action: rule })
       return rule
@@ -498,7 +568,9 @@ export namespace PermissionNext {
   /** Resolve any other pending request the newly granted approvals now cover. */
   async function settle(s: State, reply: Reply) {
     for (const [id, pending] of Object.entries(s.pending)) {
-      if (pending.mode === "ask") continue
+      // Each confirmation is its own decision.
+      if (pending.info.permission === "browser_confirm") continue
+      if (pending.mode === "ask" && !PERSON.includes(pending.info.permission)) continue
       if (
         pending.mode === "approve" &&
         pending.info.permission === "bash" &&
@@ -514,7 +586,7 @@ export namespace PermissionNext {
               evaluate(
                 pending.info.permission,
                 pattern,
-                spendFilter(pending.info.permission, approvals(s, pending.info.sessionID)),
+                spendFilter(pending.info.permission, approvals(s, pending.info.sessionID, turnOf(pending.info))),
               ).action === "allow",
           ))
       // filesystem() yields: another reply or cancellation may already own it.
@@ -554,7 +626,7 @@ export namespace PermissionNext {
       const permission = pending.info.permission
       const configured = await input.ruleset(pending.info)
       if (!configured || s.pending[id] !== pending) continue
-      const granted = approvals(s, pending.info.sessionID)
+      const granted = approvals(s, pending.info.sessionID, turnOf(pending.info))
       const policy = REMOTE_PLAN.has(permission)
         ? configured.filter((rule) => rule.action !== "allow")
         : spendFilter(permission, configured)
@@ -585,31 +657,60 @@ export namespace PermissionNext {
     }
   }
 
+  /** Why a reply cannot answer its request; nothing is decided. */
+  function invalid(request: Request, reply: Reply, patterns: string[] | undefined): string | undefined {
+    if (reply === "block" && request.permission !== "browser_site") return "Block answers only a site question"
+    if (request.permission === "browser_confirm" && reply !== "once" && reply !== "reject") {
+      return "A confirmation is answered once: allow or deny"
+    }
+    if (request.permission === "browser_site" && reply === "project")
+      return "A site is approved for a turn, the conversation or always"
+    if (reply === "turn" && turnOf(request) === undefined) return "This request has no turn to approve"
+    if (patterns && (patterns.length === 0 || patterns.some((pattern) => !request.always.includes(pattern)))) {
+      return "Reply patterns must be a non-empty subset of the request's always patterns"
+    }
+  }
+
+  async function answered(existing: State["pending"][string], reply: Reply) {
+    await existing.trace
+    await SessionTraceStore.approvalReplied({
+      sessionID: existing.info.sessionID,
+      requestID: existing.info.id,
+      reply,
+    })
+    Bus.publish(Event.Replied, {
+      sessionID: existing.info.sessionID,
+      requestID: existing.info.id,
+      reply,
+    })
+  }
+
   export const reply = fn(
     z.object({
       requestID: Identifier.schema("permission"),
       sessionID: Identifier.schema("session").optional(),
       reply: Reply,
       message: z.string().optional(),
+      /** What a standing reply grants: a subset of the request's `always`.
+       * Default: all of it, except a site question, where it is the exact
+       * origin (its "and its subdomains" entry is the person's explicit extra). */
+      patterns: z.string().array().optional(),
     }),
     async (input) => {
       const s = await state()
       const existing = s.pending[input.requestID]
       if (!existing || (input.sessionID !== undefined && existing.info.sessionID !== input.sessionID)) return false
+      const reason = invalid(existing.info, input.reply, input.patterns)
+      if (reason) throw new InvalidReplyError({ requestID: input.requestID, reply: input.reply, message: reason })
       delete s.pending[input.requestID]
       existing.cleanup()
-      await existing.trace
-      await SessionTraceStore.approvalReplied({
-        sessionID: existing.info.sessionID,
-        requestID: existing.info.id,
-        reply: input.reply,
-      })
-      Bus.publish(Event.Replied, {
-        sessionID: existing.info.sessionID,
-        requestID: existing.info.id,
-        reply: input.reply,
-      })
+      await answered(existing, input.reply)
+      const permission = existing.info.permission
       if (input.reply === "reject") {
+        // The person refused web fetch carrying a signed-in read to this host:
+        // it stays refused for the rest of the conversation, without asking.
+        const egress = permission === "web_egress" ? NetworkMetadata.safeParse(existing.info.metadata) : undefined
+        if (egress?.success) await BrowserGuard.refuse(existing.info.sessionID, egress.data.network.host)
         existing.reject(input.message ? new CorrectedError(input.message) : new RejectedError())
         // Reject all other pending permissions for this session
         const sessionID = existing.info.sessionID
@@ -617,20 +718,20 @@ export namespace PermissionNext {
           if (pending.info.sessionID === sessionID && s.pending[id] === pending) {
             delete s.pending[id]
             pending.cleanup()
-            await pending.trace
-            await SessionTraceStore.approvalReplied({
-              sessionID: pending.info.sessionID,
-              requestID: pending.info.id,
-              reply: "reject",
-            })
-            Bus.publish(Event.Replied, {
-              sessionID: pending.info.sessionID,
-              requestID: pending.info.id,
-              reply: "reject",
-            })
+            await answered(pending, "reject")
             pending.reject(new RejectedError())
           }
         }
+        return true
+      }
+      if (input.reply === "block") {
+        // invalid() admits block only on a site question.
+        const site = browser(existing.info)!
+        await Network.block(site.host).catch((error) => {
+          existing.reject(error)
+          throw error
+        })
+        existing.reject(new BlockedError())
         return true
       }
       if (input.reply === "once") {
@@ -641,13 +742,26 @@ export namespace PermissionNext {
         existing.resolve()
         return true
       }
+      const chosen =
+        input.patterns ??
+        (permission === "browser_site"
+          ? existing.info.always.filter((pattern) => !pattern.startsWith("*."))
+          : existing.info.always)
+      const rules = chosen.map((pattern) => ({
+        permission,
+        pattern: rulePattern(existing.info, pattern),
+        action: "allow" as const,
+      }))
+      if (input.reply === "turn") {
+        const turn = turnOf(existing.info)!
+        const current = s.turn[existing.info.sessionID]
+        s.turn[existing.info.sessionID] = { turn, rules: current?.turn === turn ? merge(current.rules, rules) : rules }
+        existing.resolve()
+        await settle(s, input.reply)
+        return true
+      }
       if (input.reply === "session") {
-        if (existing.info.permission !== "external_directory") {
-          const rules = existing.info.always.map((pattern) => ({
-            permission: existing.info.permission,
-            pattern,
-            action: "allow" as const,
-          }))
+        if (permission !== "external_directory") {
           s.session[existing.info.sessionID] = merge(s.session[existing.info.sessionID] ?? [], rules)
         }
         await materialize(existing.info, "session").catch((error) => {
@@ -658,22 +772,36 @@ export namespace PermissionNext {
         await settle(s, input.reply)
         return true
       }
+      // "always" on a site lands in the browser's own approved list (Settings >
+      // Browser), never in the standing approvals or web fetch's Network list.
+      const site = permission === "browser_site" ? browser(existing.info) : undefined
+      if (site) {
+        const sub = chosen.find((pattern) => pattern.startsWith("*."))
+        await (
+          sub ? BrowserSettings.allowSite(offerOrigin(site, sub), true) : BrowserSettings.allowSite(site.origin, false)
+        ).catch((error) => {
+          existing.reject(error)
+          throw error
+        })
+        existing.resolve()
+        return true
+      }
       // "project" persists for this project; "always" persists machine-wide.
       const scope: StandingScope = input.reply === "always" ? "global" : "project"
       // A machine-wide network approval lands in the Network allow-list so the
       // settings panel shows exactly what was granted — no shadow store.
       const network = input.reply === "always" ? NetworkMetadata.safeParse(existing.info.metadata) : undefined
-      if (existing.info.permission === "network" && network?.success) {
+      if (permission === "network" && network?.success) {
         await Network.allow(network.data.network.host).catch((error) => {
           existing.reject(error)
           throw error
         })
-      } else if (existing.info.permission !== "external_directory") {
-        for (const pattern of existing.info.always) {
+      } else if (permission !== "external_directory") {
+        for (const rule of rules) {
           const entry: Standing = {
             id: Identifier.ascending("permission"),
-            permission: existing.info.permission,
-            pattern,
+            permission,
+            pattern: rule.pattern,
             scope,
             created: Date.now(),
           }
@@ -694,6 +822,35 @@ export namespace PermissionNext {
       return true
     },
   )
+
+  /** The allow patterns this conversation granted for one permission, plus
+   * the given turn's when it is the current one. A site's "and its
+   * subdomains" grant reads `<scheme>://*.<offer>[:port]`. */
+  export async function grants(sessionID: string, permission: string, turn?: string): Promise<string[]> {
+    const s = await state()
+    const current = s.turn[sessionID]
+    return [...(s.session[sessionID] ?? []), ...(turn !== undefined && current?.turn === turn ? current.rules : [])]
+      .filter((rule) => rule.permission === permission && rule.action === "allow")
+      .map((rule) => rule.pattern)
+  }
+
+  /** Grant patterns for the rest of the conversation without a request (a
+   * hand-back on the site the agent asked the person to sign in to). */
+  export async function grant(sessionID: string, permission: string, patterns: string[]): Promise<void> {
+    const s = await state()
+    s.session[sessionID] = merge(
+      s.session[sessionID] ?? [],
+      patterns.map((pattern) => ({ permission, pattern, action: "allow" as const })),
+    )
+  }
+
+  /** The signal an ask is cancelled by: the tool call's own, joined with the
+   * caller's (an answer deadline, an engine that stopped). */
+  export function cancellation(...signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
+    const live = signals.filter((signal): signal is AbortSignal => signal !== undefined)
+    if (live.length <= 1) return live[0]
+    return AbortSignal.any(live)
+  }
 
   /** Standing approvals for the current project plus the machine-wide ones. */
   export async function standing(): Promise<Standing[]> {
@@ -747,6 +904,20 @@ export namespace PermissionNext {
       super(`The user rejected permission to use this specific tool call with the following feedback: ${message}`)
     }
   }
+
+  /** The person blocked the site: refused now and in every conversation. */
+  export class BlockedError extends Error {
+    constructor() {
+      super(BrowserGuard.Refusal.blocked)
+    }
+  }
+
+  /** A reply that cannot answer its request (a Block on anything but a site,
+   * patterns outside the request's own). The request stays pending. */
+  export const InvalidReplyError = NamedError.create(
+    "PermissionInvalidReplyError",
+    z.object({ requestID: z.string(), reply: z.string(), message: z.string() }),
+  )
 
   /** A genuine server/project shutdown ended an unresolved approval. */
   export class InstanceDisposedError extends Error {

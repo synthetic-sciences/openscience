@@ -10,6 +10,7 @@ import type { Tool } from "../../src/tool/tool"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { tmpdir } from "../fixture/fixture"
+import { PermissionNext } from "../../src/permission/next"
 
 const realFetch = globalThis.fetch
 const REFRAIN =
@@ -126,14 +127,19 @@ test("after a signed-in read, web fetch asks web_egress for an unlisted host, no
   expect((await run("ses_web_a", "https://example.com/paper", listed.ask)).output).toBe("fetched")
   expect(listed.asked.map((request) => request.permission)).toEqual(["webfetch"])
 
-  // A redirect out of a listed host asks at that hop, once per host.
+  // A redirect out of a listed host asks at that hop, once per host: the
+  // approved web_egress question also answers the network one for that host.
   const hop = harness()
   expect((await run("ses_web_a", "https://example.com/hop-out", hop.ask)).output).toBe("fetched")
   expect(hop.asked.map((request) => [request.permission, request.patterns])).toEqual([
     ["webfetch", ["https://example.com/hop-out"]],
     ["web_egress", ["example.org"]],
-    ["network", ["example.org"]],
   ])
+
+  // Likewise for the first host of the call.
+  const first = harness()
+  expect((await run("ses_web_a", "https://example.net/data", first.ask)).output).toBe("fetched")
+  expect(first.asked.map((request) => request.permission)).toEqual(["web_egress", "webfetch"])
 
   // Another conversation without a signed-in read is unaffected.
   const other = harness(["network"])
@@ -195,4 +201,92 @@ test("without a signed-in read, web fetch is unchanged", async () => {
   const hop = harness()
   expect((await run("ses_web_a", "https://example.com/hop-out", hop.ask)).output).toBe("fetched")
   expect(hop.asked.map((request) => request.permission)).toEqual(["webfetch", "network"])
+})
+
+// The real permission service behind ctx.ask, with everything allowed by
+// configuration plus whatever the test adds.
+function permissions(
+  sessionID: string,
+  rules: PermissionNext.Ruleset = [],
+  mode: "full" | "approve" = "full",
+): Tool.Context["ask"] {
+  return (request) =>
+    PermissionNext.ask({
+      ...request,
+      sessionID,
+      mode,
+      ruleset: [{ permission: "*", pattern: "*", action: "allow" }, ...rules],
+    })
+}
+
+async function answer(reply: PermissionNext.Reply) {
+  for (let tries = 0; tries < 200; tries++) {
+    const [request] = await PermissionNext.list()
+    if (request) {
+      await PermissionNext.reply({ requestID: request.id, reply })
+      return request
+    }
+    await Bun.sleep(5)
+  }
+  throw new Error("no permission request was raised")
+}
+
+test("an approved web_egress answers the network question for its host, but a configured network deny still refuses", async () => {
+  await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await Session.create({})
+      await BrowserGuard.markSignedInRead(session.id)
+      harness()
+
+      // Full access with a wildcard allow still asks web_egress; under Approve,
+      // where a new network host asks too, the one answer covers both.
+      for (const [mode, url] of [
+        ["full", "https://example.net/data"],
+        ["approve", "https://example.net/more"],
+      ] as const) {
+        const fetched = run(session.id, url, permissions(session.id, [], mode))
+        expect((await answer("once")).permission, mode).toBe("web_egress")
+        expect((await fetched).output, mode).toBe("fetched")
+        expect(await PermissionNext.list(), mode).toEqual([])
+      }
+
+      // A configured network deny for the host refuses without a card.
+      await expect(
+        run(
+          session.id,
+          "https://denied.example/data",
+          permissions(session.id, [{ permission: "network", pattern: "denied.example", action: "deny" }]),
+        ),
+      ).rejects.toBeInstanceOf(PermissionNext.DeniedError)
+      expect(await PermissionNext.list()).toEqual([])
+      BrowserGuard.clear(session.id)
+    },
+  })
+})
+
+test("a rejected web_egress refuses its host for the rest of the conversation", async () => {
+  await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const lead = await Session.create({})
+      const worker = await Session.create({ parentID: lead.id })
+      await BrowserGuard.markSignedInRead(lead.id)
+      harness()
+
+      const fetched = run(worker.id, "https://unlisted.example/data", permissions(worker.id))
+      expect((await answer("reject")).permission).toBe("web_egress")
+      await expect(fetched).rejects.toBeInstanceOf(PermissionNext.RejectedError)
+
+      const again = harness()
+      await expect(run(lead.id, "https://unlisted.example/other", permissions(lead.id))).rejects.toThrow(DENIED)
+      expect(again.fetched).toEqual([])
+      expect(await PermissionNext.list()).toEqual([])
+      BrowserGuard.clear(lead.id)
+    },
+  })
 })
