@@ -43,10 +43,12 @@ the standards, score it, and re-render once from the critique.
   is too large for the Ace gateway (images over 2 MB are not sent on that route at all). Pass `reference_paths` when the paper's earlier figures or a
   cited paper's diagram set the style (up to 14 on a Gemini or OpenAI key; Ace takes one
   image per request). Output is raster at print resolution; `\includegraphics` takes the PNG.
-- Do not hand-draw a schematic as TikZ, SVG, Graphviz, Mermaid or matplotlib shapes, and do
-  not offer that as a fallback: language models draw these badly and the result reads as an
-  unfinished figure. Exact labels are handled by giving the model the exact labels and
-  checking them, not by switching medium.
+- Do not hand-draw a schematic for a figure as TikZ, SVG, Graphviz, Mermaid or matplotlib
+  shapes, and do not offer that as a fallback: language models draw these badly and the
+  result reads as an unfinished figure. Exact labels are handled by giving the model the
+  exact labels and checking them, not by switching medium. The one exception: a diagram
+  first built as a live visual and approved by the user may become a figure through the
+  visual-engine skill's route.
 - Plots of numbers are never image-generated (hallucinated values, repeated elements). Load
   the figures skill for data.
 - If the environment says image generation is unavailable, stop before drawing: tell the

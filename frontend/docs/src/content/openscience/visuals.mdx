@@ -1,0 +1,85 @@
+---
+title: "Visuals"
+description: "Let the agent show you things with live visuals in the desktop app, take them over, export them, and turn one into a paper figure."
+---
+
+In the desktop app on Linux, the agent can show you things instead of only describing them: an algorithm running step by step, a protein with a binding site highlighted, a simulation you can change with a slider, an interactive chart. It writes the visual as a page in your project, opens it in the **Visual** tab beside **Files**, looks at the result itself to check it, and hands you something you can rotate, scrub and play with.
+
+## What you need
+
+- **The desktop app on Linux.** macOS and Windows will follow. See [Installation](/openscience/installation#desktop-app).
+- **A model that can read images.** The agent checks a visual by looking at pictures of it. See [Models](/openscience/models).
+
+Without these (in the browser workspace, a remote workspace, on macOS or Windows for now, or with a text-only model), the agent can still write a visual into your project when it helps, but it tells you it could not check it. **Files** shows it as a static preview, and it runs live when you open the project in the desktop app on Linux.
+
+## Ask for a visual
+
+```text
+Show me how the SIR model behaves as the infection rate changes.
+```
+
+```text
+Show the binding pocket of structures/1hsg.cif with the ligand and the
+residues within 4 Å highlighted.
+```
+
+The agent may also offer a visual on its own when a picture, animation or simulation would explain something better than text. It says in the conversation what the visual shows and what to try.
+
+To open a visual again, choose it in **Files**: an HTML file under `visuals/` opens in the **Visual** tab, and any other HTML file in the project has an **Open in Visual** button.
+
+## Watch, take over, hand back
+
+When the agent works on the page, the bar reads **Agent driving**, and a cursor moves to each control and names the action before it happens, such as "Setting β = 0.40".
+
+- **Take over** (or click the page) to explore it yourself. The bar reads **You're in control**, and the agent stops acting on the page at once. It carries on with the rest of its work and can still look at the page.
+- **Hand back** returns the page to the agent. It is told, and looks again before relying on what the page shows.
+
+Taking over does not stop the agent's reply, and handing back does not start a new one.
+
+## Ask for changes
+
+Type changes in the conversation: "make the arrows thicker", "add a second strain". The agent first reads the view you left (rotation, zoom, slider values, the frame of an animation) and keeps it when it updates the visual.
+
+## Export
+
+The **Export** menu saves a new file each time, in an `exports/` folder next to the visual:
+
+| Export | What you get |
+| --- | --- |
+| PNG | The current view as an image. |
+| SVG | The visual as a vector drawing, when it is drawn in SVG. |
+| WebM video | Ten seconds of the page as it plays. |
+| Offline copy | A single HTML file with everything the visual needs, up to 50 MB, that opens in any browser. |
+
+The agent can also record a video of up to 60 seconds when you ask.
+
+## Turn a visual into a paper figure
+
+When you are happy with a visual, ask for it as a figure:
+
+```text
+Make this a figure for a single-column journal layout.
+```
+
+The agent takes the view as it is now, lays the visual out at the journal's width without controls and with print-size text, and saves PDF and PNG files (600 dpi unless you ask otherwise), plus SVG for visuals drawn in SVG, in `figures/`. A `.state.json` file beside them records the exact view, so the figure can be rendered again later. It checks the result for text size, overlaps and legibility at print size.
+
+- A revised figure is saved under a new name; the earlier files are kept.
+- TIFF is not produced directly; ask the agent to convert the PNG if a journal requires it.
+- If a visual does not work as a static figure (a dense animation, say), the agent recreates it as a plot or a diagram, using the visual as the reference. See [Figures](/openscience/figures).
+
+## Where files go
+
+| Path | Contents |
+| --- | --- |
+| `visuals/<name>.html` or `visuals/<name>/index.html` | The visual |
+| `visuals/<name>/` | Its data: tables, precomputed frames, structures |
+| `exports/` next to the visual | Exports and recordings |
+| `figures/` | Paper figures and their `.state.json` files |
+
+Visuals are ordinary project files: you can keep them under version control, edit them, and ask the agent to change them later. See [Files and storage](/openscience/files).
+
+## Privacy and safety
+
+- Visual pages run offline. They cannot reach the network, and cannot read files outside their own folder in the project, including the rest of the project, your home folder and hidden files. The charting and molecular libraries they use come with the app.
+- The bar labels each page **Page written by the agent**. Text a page displays is never treated as your instructions to the agent.
+- The pictures the agent takes to check a visual are sent to your model provider, like other images in the conversation.
