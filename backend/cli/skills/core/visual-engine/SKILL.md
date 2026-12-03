@@ -18,11 +18,14 @@ Some things are understood by seeing them: how an algorithm proceeds step by ste
 ligand sits in a pocket, how an epidemic curve moves when β changes. For those, write a web
 page, open it in the person's Visual pane, look at it yourself, fix what is wrong, and hand
 over something they can rotate, scrub and play with. Then say in the chat what it shows.
+The `visual` tool calls this the person's built-in browser; it is the Visual pane beside
+Files in the desktop app.
 
 ## When to show
 
 - The person asks to see, explore, animate or play with something.
-- Unasked, when the point is one of these and a few sentences would not land it:
+- Unasked, only when the `visual` tool is offered, and when the point is one of these and a
+  few sentences would not land it:
   - a process over time: an algorithm's steps, dynamics, training, a reaction;
   - spatial structure: a protein site, an architecture, a pathway, a geometry;
   - how outputs depend on inputs: a parameter the person can drag;
@@ -36,7 +39,7 @@ It is offered on the Linux desktop app, with a model that reads images, to the m
 only. When it is not offered (the web app, macOS or Windows for now, a remote workspace,
 a model without image input, a worker):
 
-- Write the visual anyway if it still helps, following this skill.
+- Write a visual only if the person asked for one, following this skill.
 - Say plainly that you could not open or check it. In Files it shows as a static preview
   with scripts off; it runs live in the desktop app on Linux.
 - Never describe how it looks as if you had seen it.
@@ -138,7 +141,9 @@ Keep the view they chose:
 2. Edit the page. Write that state into the page's initial-state block (see the page
    contract) so it opens where they left it, and adapt it if the change renamed a
    parameter.
-3. `open` the file again, capture, compare with what they had, and say what changed.
+3. `open` the file again (opening the open file reloads it, even while the person has
+   control, so it comes back in the view you wrote), capture, compare with what they had,
+   and say what changed.
 
 ## From visual to paper figure
 
@@ -152,7 +157,8 @@ from schematics.
          first (inspect to confirm), and make sure the page has a paper mode.
 - [ ] 2. Render: figure with a new name, width_mm from the journal (89 single column,
          183 double column are common; check the target), formats pdf and png (svg only
-         when the whole figure is one SVG, as D3 and Mermaid draw it), dpi 600 unless the
+         when the figure is one `<svg>`, as D3 and Mermaid draw it, marked
+         `data-visual-figure`), dpi 600 unless the
          journal says otherwise.
 - [ ] 3. Check: read the preview and the result against the figures skill's bar; fix the
          paper mode and render again under a new name.
@@ -163,9 +169,10 @@ from schematics.
   information, white background, one sans-serif face, text 7–9 pt at print size, axes and
   legends readable, the animation stopped at the frozen frame.
 - **Output.** `figures/<name>.pdf`, `.png` and `.svg`, with `figures/<name>.state.json`
-  beside them: the visual's path, the state, width, dpi and formats. The SVG is the page's
-  largest top-level `<svg>` element, so it is wrong for canvas, WebGL (Mol*, three.js) and
-  Plotly pages; check it before you hand it over. The page is given back to the person as
+  beside them: the visual's path, the state, width, dpi and formats. The SVG is the `<svg>`
+  the page marks with `data-visual-figure`, else its largest visible `<svg>` of at least
+  64 × 64 px; canvas and WebGL pages (Mol*, three.js) have none, and Plotly splits a chart
+  over several, so ask those for pdf and png only. The page is given back to the person as
   it was afterwards.
 - **Names.** Lowercase letters, digits and hyphens, at most 64 characters, starting with a
   letter or digit. A name is never reused: if any `figures/<name>.*` exists the figure is

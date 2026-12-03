@@ -15,7 +15,7 @@ import {
   queryExpression,
   setTimeExpression,
 } from "./cdp-page.mjs"
-import { figureVisual } from "./figure.mjs"
+import { HOOK_WAIT_MS, figureVisual } from "./figure.mjs"
 import { exportVisual, recordVisual } from "./output.mjs"
 
 export { inputEvents, releaseFor } from "./cdp-input.mjs"
@@ -161,6 +161,7 @@ async function checkFile(file, directory) {
  *   libDir?: string,
  *   freeze?: (sessionID: string, pngBase64: string) => Promise<() => Promise<void>>,
  *   figureTimeoutMs?: number,
+ *   hookWaitMs?: number,
  * }} options
  * @returns {(command: { sessionID: string, directory: string, action: string, args: Record<string, any> },
  *   signal?: AbortSignal) => Promise<{ result: any, images?: { mime: string, data: string, label?: string }[] }>}
@@ -177,6 +178,7 @@ export function createExecutor({
   libDir,
   freeze,
   figureTimeoutMs,
+  hookWaitMs,
 }) {
   /** Per webContents: debugger attachment, console errors, isolated world. */
   const states = new WeakMap()
@@ -524,6 +526,7 @@ export function createExecutor({
       recorder,
       libDir,
       figureTimeoutMs,
+      hookWaitMs,
       /** A still over the page while it is distorted; see freezeView. */
       freeze: () => freezeView(ctx, command.sessionID),
       /** The file named (opened when it is not the page's), else the page as it is. */
@@ -759,7 +762,9 @@ export function createExecutor({
         if (outcome === "late" && !contents.isDestroyed()) contents.stop()
         else if (!contents.isDestroyed()) {
           // The page's state as the action found it, then one frame drawn, before the still comes down.
-          if (recovery?.restore) await settle(contents.executeJavaScript(recovery.restore), RECOVER_STEP_MS)
+          // The restore may first wait for the page to define its hooks.
+          if (recovery?.restore)
+            await settle(contents.executeJavaScript(recovery.restore), (hookWaitMs ?? HOOK_WAIT_MS) + RECOVER_STEP_MS)
           await settle(contents.executeJavaScript(TWO_FRAMES), RECOVER_STEP_MS)
         }
       })

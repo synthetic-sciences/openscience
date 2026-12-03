@@ -157,6 +157,47 @@ describe("visual tool", () => {
     expect(result.output.length).toBeLessThan(4300)
   })
 
+  test("inspect shows the whole state first, then the last 10 console errors, before the rest is capped", async () => {
+    fake()
+    const state = { camera: { position: Array.from({ length: 200 }, (_, i) => i / 7) } }
+    const text = JSON.stringify(state)
+    expect(text.length).toBeGreaterThan(2000)
+    expect(text.length).toBeLessThan(4000)
+    reply = {
+      kind: "ok",
+      result: {
+        consoleErrors: Array.from({ length: 25 }, (_, i) => `error ${i} ${"e".repeat(1000)}`),
+        state,
+        elements: Array.from({ length: 50 }, () => ({ tag: "div", text: "t".repeat(200) })),
+      },
+      images: [],
+    }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "inspect", selector: "div" }, tmp.path)
+    const line = result.output.split("\n").find((l) => l.startsWith("state: "))!
+    expect(JSON.parse(line.slice("state: ".length))).toEqual(state)
+    expect(result.output).toContain("console errors: 25, the last 10 shown")
+    expect(result.output).not.toContain("error 14 ")
+    expect(result.output).toContain("error 15 ")
+    expect(result.output).toContain("error 24 ")
+    const errors = result.output.split("\n").filter((l) => l.startsWith("- error "))
+    expect(errors).toHaveLength(10)
+    for (const error of errors) expect(error.length).toBeLessThanOrEqual(2 + 301)
+    expect(result.output).toContain("[truncated]")
+    expect(result.output.length).toBeLessThan(4000 + 10 * 310 + 1000)
+  })
+
+  test("a state too large to show is named with its size, never cut mid-JSON", async () => {
+    fake()
+    const state = { data: "x".repeat(5000) }
+    reply = { kind: "ok", result: { consoleErrors: [], state, elements: [] }, images: [] }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "inspect" }, tmp.path)
+    const size = JSON.stringify(state).length
+    expect(result.output).toContain(`state is ${size} characters; too large to show. Keep visualState() small`)
+    expect(result.output).not.toContain("xxxxxxxxxx")
+  })
+
   test("record and figure ask for the edit permission on their targets first", async () => {
     fake()
     await using tmp = await tmpdir({ git: true })

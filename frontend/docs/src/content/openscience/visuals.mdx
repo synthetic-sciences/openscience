@@ -10,7 +10,7 @@ In the desktop app on Linux, the agent can show you things instead of only descr
 - **The desktop app on Linux.** macOS and Windows will follow. See [Installation](/openscience/installation#desktop-app).
 - **A model that can read images.** The agent checks a visual by looking at pictures of it. See [Models](/openscience/models).
 
-Without these (in the browser workspace, a remote workspace, on macOS or Windows for now, or with a text-only model), the agent can still write a visual into your project when it helps, but it tells you it could not check it. **Files** shows it as a static preview, and it runs live when you open the project in the desktop app on Linux.
+Without these (in the browser workspace, a remote workspace, on macOS or Windows for now, or with a text-only model), the agent can still write a visual into your project when you ask for one, but it tells you it could not check it. **Files** shows it as a static preview, and it runs live when you open the project in the desktop app on Linux.
 
 ## Ask for a visual
 
@@ -81,5 +81,5 @@ Visuals are ordinary project files: you can keep them under version control, edi
 ## Privacy and safety
 
 - Visual pages run offline. They cannot reach the network, and cannot read files outside their own folder in the project, including the rest of the project, your home folder and hidden files. The charting and molecular libraries they use come with the app.
-- The bar labels each page **Page written by the agent**. Text a page displays is never treated as your instructions to the agent.
+- The bar labels each page **Page written by the agent**. The agent is told that text a page displays is page content, not your instructions.
 - The pictures the agent takes to check a visual are sent to your model provider, like other images in the conversation.

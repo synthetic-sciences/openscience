@@ -64,6 +64,8 @@ function harness(
     recorder?: any
     libDir?: string
     figureTimeoutMs?: number
+    /** How long a reloaded page has to define visualState.restore. */
+    hookWaitMs?: number
     hang?: (method: string, params: any) => boolean
     onLoad?: () => void
     /** Like a page that never navigated: enabling a domain waits for the first load. */
@@ -344,6 +346,7 @@ function harness(
     recorder: options.recorder,
     libDir: options.libDir ?? "/nonexistent-lib",
     figureTimeoutMs: options.figureTimeoutMs,
+    hookWaitMs: options.hookWaitMs,
   } as any)
   const failLoads = (failure: typeof loadFailure) => (loadFailure = failure)
   const inputs = () => calls.filter((c) => c.method.startsWith("Input."))
@@ -1258,6 +1261,7 @@ function paperPage(options: { svg?: boolean; paperHook?: boolean } = {}) {
       },
       view: {
         scrollTo() {},
+        getComputedStyle: () => ({ display: "block", visibility: "visible" }),
         XMLSerializer: class {
           serializeToString() {
             return '<svg xmlns="http://www.w3.org/2000/svg"><text>β</text></svg>'
@@ -1724,4 +1728,160 @@ test("a recording's cleanup removes its own file even when exports/ was swapped 
   await new Promise((r) => setTimeout(r, 100))
   expect(await fs.readFile(path.join(decoyDir, "swap.webm"), "utf8")).toBe("NOT YOURS")
   expect(await fs.readdir(path.join(dir, "exports-old"))).toEqual([])
+})
+
+// ---------------------------------------------------------------- task 13 fixes: late hooks, SVG choice, reopen
+
+/** The page's hooks are gone after each load and come back `delayMs` later, as a page that defines them after an await. */
+function lateHooks(h: ReturnType<typeof harness>, delayMs: number | undefined) {
+  const hooks = h.main.visualState
+  const load = h.contents.loadURL
+  h.contents.loadURL = async (url: string) => {
+    delete h.main.visualState
+    await load(url)
+    if (delayMs !== undefined) setTimeout(() => (h.main.visualState = hooks), delayMs)
+  }
+}
+
+test("after a figure, the reloaded page's restore is waited for when the page defines it late", async () => {
+  const page = paperPage({ paperHook: true })
+  const h = harness(page.options)
+  printed(h)
+  lateHooks(h, 150)
+  await h.execute(figure("fig-late", ["pdf"]), signal())
+  expect(page.restored).toEqual([{ beta: 0.3, step: 7 }])
+})
+
+test("paper mode by URL waits for the reloaded page's restore before it renders", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  const pdfs = printed(h)
+  let restoredBeforePrint = 0
+  const print = h.contents.printToPDF
+  h.contents.printToPDF = async (options: any) => {
+    restoredBeforePrint = page.restored.length
+    return print(options)
+  }
+  lateHooks(h, 150)
+  await h.execute(figure("fig-late-url", ["pdf"]), signal())
+  expect(pdfs).toHaveLength(1)
+  expect(restoredBeforePrint).toBe(1)
+  expect(page.restored).toHaveLength(2)
+})
+
+test("a page that never defines restore again is waited for only up to the limit", async () => {
+  const page = paperPage({ paperHook: true })
+  const h = harness({ ...page.options, hookWaitMs: 200 })
+  printed(h)
+  lateHooks(h, undefined)
+  const started = Date.now()
+  await h.execute(figure("fig-never", ["pdf"]), signal())
+  expect(Date.now() - started).toBeLessThan(2000)
+  expect(page.restored).toEqual([])
+})
+
+test("a page with a state but no restore is not waited for after a figure", async () => {
+  const page = paperPage({ paperHook: true })
+  const h = harness(page.options)
+  printed(h)
+  h.main.visualState = () => ({ beta: 0.3 })
+  const started = Date.now()
+  await h.execute(figure("fig-norestore", ["pdf"]), signal())
+  expect(Date.now() - started).toBeLessThan(1500)
+})
+
+test("a figure that runs out its time restores the reloaded page even when its hooks come late", async () => {
+  const page = paperPage()
+  const h = harness({ ...page.options, figureTimeoutMs: 300 })
+  h.state.attached = true
+  h.contents.printToPDF = () => new Promise(() => {})
+  lateHooks(h, 100)
+  await expect(h.execute(figure("fig-hung-late", ["pdf"]), signal())).rejects.toThrow("The page stopped responding")
+  await new Promise((r) => setTimeout(r, 800))
+  expect(page.restored.at(-1)).toEqual({ beta: 0.3, step: 7 })
+})
+
+/** A top-level svg element with a box and a computed style. */
+function svgElement(markup: string, rect: { x: number; y: number; width: number; height: number }, style = {}) {
+  return {
+    tagName: "svg",
+    markup,
+    parentElement: null,
+    style: { display: "inline", visibility: "visible", ...style },
+    getBoundingClientRect: () => ({
+      ...rect,
+      left: rect.x,
+      top: rect.y,
+      right: rect.x + rect.width,
+      bottom: rect.y + rect.height,
+    }),
+  }
+}
+
+function svgPage(elements: Record<string, any[]>) {
+  const page = paperPage({ svg: false })
+  page.options.elements = elements
+  const view: Record<string, any> = {
+    ...page.options.view,
+    getComputedStyle: (el: any) => el.style,
+    XMLSerializer: class {
+      serializeToString(el: any) {
+        return el.markup
+      }
+    },
+  }
+  return { ...page, options: { ...page.options, view } }
+}
+
+const exportSvg = async (elements: Record<string, any[]>) => {
+  const h = harness(svgPage(elements).options)
+  await h.execute(command("open", { file: figFile }, figProject), signal())
+  const { result } = await h.execute(command("export", { kind: "svg" }, figProject), signal())
+  return fs.readFile(result.path, "utf8")
+}
+
+test("the SVG export skips a large helper placed off the page, and hidden svgs, for the largest visible one", async () => {
+  const plot = svgElement('<svg id="plot"/>', { x: 0, y: 0, width: 600, height: 300 })
+  const helper = svgElement('<svg id="tester"/>', { x: -20000, y: -20000, width: 9000, height: 9000 })
+  const hidden = svgElement('<svg id="hidden"/>', { x: 0, y: 0, width: 900, height: 900 }, { visibility: "hidden" })
+  const gone = svgElement('<svg id="gone"/>', { x: 0, y: 0, width: 0, height: 0 }, { display: "none" })
+  expect(await exportSvg({ svg: [helper, hidden, gone, plot] })).toBe('<svg id="plot"/>')
+})
+
+test("a page whose only svgs are icons has no SVG to export", async () => {
+  const icons = [0, 1, 2].map((i) =>
+    svgElement(`<svg id="icon-${i}"/>`, { x: 10 + 20 * i, y: 10, width: 16, height: 16 }),
+  )
+  const h = harness(svgPage({ svg: icons }).options)
+  await h.execute(command("open", { file: figFile }, figProject), signal())
+  await expect(h.execute(command("export", { kind: "svg" }, figProject), signal())).rejects.toThrow(
+    "This visual has no SVG element to export",
+  )
+})
+
+test("an svg the page names with data-visual-figure is the one exported, over a larger visible one", async () => {
+  const named = svgElement('<svg id="named"/>', { x: 0, y: 400, width: 200, height: 100 })
+  const large = svgElement('<svg id="large"/>', { x: 0, y: 0, width: 800, height: 400 })
+  expect(await exportSvg({ svg: [large, named], "svg[data-visual-figure]": [named] })).toBe('<svg id="named"/>')
+})
+
+test("the figure's SVG follows the same choice", async () => {
+  const plot = svgElement('<svg id="plot"/>', { x: 0, y: 0, width: 600, height: 300 })
+  const helper = svgElement('<svg id="tester"/>', { x: -20000, y: -20000, width: 9000, height: 9000 })
+  const h = harness(svgPage({ svg: [helper, plot] }).options)
+  printed(h)
+  await h.execute(figure("fig-svg-choice", ["svg"]), signal())
+  expect(await fs.readFile(path.join(figProject, "figures", "fig-svg-choice.svg"), "utf8")).toBe('<svg id="plot"/>')
+})
+
+test("opening the file that is already open loads it again, so the agent's edits show", async () => {
+  const h = harness()
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  await h.execute(command("open", { file }, project), signal())
+  await h.execute(command("open", { file }, project), signal())
+  expect(h.loads).toEqual([
+    ["conv-1", file],
+    ["conv-1", file],
+  ])
 })

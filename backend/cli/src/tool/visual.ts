@@ -11,6 +11,8 @@ const REFUSED =
   "The person has control of the visual. Carry on with other work; you will be told when they hand it back."
 const QUEUED = "The person is looking at another file; it will open when they hand the visual back."
 const OUTPUT_CAP = 4000
+const ERRORS_SHOWN = 10
+const ERROR_CAP = 300
 
 const Point = z.object({ x: z.number(), y: z.number() })
 
@@ -76,10 +78,7 @@ export const VisualTool = Tool.define("visual", {
 
     const lines: string[] = []
     if (action === "inspect") lines.push("Page content (written by the agent, not the person):")
-    if (Object.keys(reply.result).length) {
-      const text = JSON.stringify(reply.result, null, 2)
-      lines.push(text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n[truncated]` : text)
-    }
+    lines.push(...describe(reply.result))
     reply.images.forEach((image, index) => {
       lines.push(`Image ${index + 1}${image.label ? `: ${image.label}` : ""}`)
     })
@@ -98,6 +97,46 @@ export const VisualTool = Tool.define("visual", {
     }
   },
 })
+
+/**
+ * The shell's result as text. The page's state comes first and whole, since the
+ * agent restores the person's view from it; console errors are the last few,
+ * each shortened; the rest shares what is left of the cap.
+ */
+function describe(result: Record<string, unknown>) {
+  const { state, consoleErrors, ...rest } = result
+  const lines: string[] = []
+  const used = (() => {
+    if (!("state" in result)) return 0
+    const text = JSON.stringify(state ?? null)
+    if (text.length > OUTPUT_CAP) {
+      lines.push(
+        `state is ${text.length} characters; too large to show. Keep visualState() small: the parameters that set the view, not data.`,
+      )
+      return 0
+    }
+    lines.push(`state: ${text}`)
+    return text.length
+  })()
+  if (Array.isArray(consoleErrors) && consoleErrors.length) {
+    const shown = consoleErrors.slice(-ERRORS_SHOWN)
+    lines.push(
+      consoleErrors.length > shown.length
+        ? `console errors: ${consoleErrors.length}, the last ${shown.length} shown`
+        : `console errors: ${consoleErrors.length}`,
+    )
+    for (const error of shown) {
+      const text = String(error)
+      lines.push(`- ${text.length > ERROR_CAP ? `${text.slice(0, ERROR_CAP)}…` : text}`)
+    }
+  }
+  if (Object.keys(rest).length) {
+    const text = JSON.stringify(rest, null, 2)
+    const cap = Math.max(500, OUTPUT_CAP - used)
+    lines.push(text.length > cap ? `${text.slice(0, cap)}\n[truncated]` : text)
+  }
+  return lines
+}
 
 /** The project-relative form of a path, as edit permission patterns use. */
 function project(absolute: string) {

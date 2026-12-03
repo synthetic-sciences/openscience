@@ -86,8 +86,26 @@ export function figureSpec(input) {
 const HAS_PAPER = `typeof window.visualPaper?.enter === "function"`
 const HAS_RASTER = `typeof window.visualFigure?.raster === "function"`
 const STATE = `typeof window.visualState === "function" ? window.visualState() : null`
-const restoreExpression = (state) =>
-  `typeof window.visualState?.restore === "function" ? Promise.resolve(window.visualState.restore(${JSON.stringify(state)})).then(() => true) : false`
+const HAS_RESTORE = `typeof window.visualState?.restore === "function"`
+/** How long a reloaded page has to define `visualState.restore` (a page may define it after an await). */
+export const HOOK_WAIT_MS = 5_000
+/**
+ * Gives the page its state back once it has `visualState.restore`, waiting up
+ * to `waitMs` for it (0: only if it is there now). Only a page that had a
+ * restore before the figure is waited for, so others are not held up.
+ */
+const restoreExpression = (state, waitMs) =>
+  state === null
+    ? "false"
+    : `new Promise((resolve) => {
+  const until = Date.now() + ${waitMs}
+  const check = () => {
+    if (typeof window.visualState?.restore === "function") resolve(true)
+    else if (Date.now() >= until) resolve(false)
+    else setTimeout(check, 50)
+  }
+  check()
+}).then((ready) => ready && Promise.resolve(window.visualState.restore(${JSON.stringify(state)})).then(() => true))`
 const enterExpression = (widthMm, state) =>
   `Promise.resolve(window.visualPaper.enter(${JSON.stringify({ widthMm, state })})).then(() => undefined)`
 const rasterExpression = (dpi, widthMm) =>
@@ -146,15 +164,16 @@ async function render(page, spec) {
   const errors = {}
   let preview
   const state = checkedState(await page.main(STATE))
+  const wait = (await page.main(HAS_RESTORE)) === true ? (page.hookWaitMs ?? HOOK_WAIT_MS) : 0
   // A crash-and-reload after the figure runs out its time brings back this page, not paper mode.
-  page.ctx.recovery = { url, restore: restoreExpression(state) }
+  page.ctx.recovery = { url, restore: restoreExpression(state, wait) }
   // The person sees the page as it was, not paper mode, until it is given back.
   const unfreeze = await page.freeze()
   try {
     if ((await page.main(HAS_PAPER)) === true) await page.main(enterExpression(widthMm, state))
     else {
       await page.load(paperURL(url, widthMm))
-      await page.main(restoreExpression(state))
+      await page.main(restoreExpression(state, wait))
     }
     const { layoutWidth } = paperLayout(widthMm, dpi)
     const viewport = async (height, deviceScaleFactor) => {
@@ -236,7 +255,7 @@ async function render(page, spec) {
       ).data
     }
   } finally {
-    await giveBack(page, url, state)
+    await giveBack(page, url, state, wait)
     // Down once the page is back and has drawn (left to the reload when the figure ran out its time).
     await unfreeze()
   }
@@ -246,12 +265,12 @@ async function render(page, spec) {
 // The person sees the visual as before: no override, the normal page, its state.
 // Run even when the command stopped (a take-over aborts a figure), so these
 // calls bypass the command's own race, each step bounded and best effort.
-async function giveBack(page, url, state) {
+async function giveBack(page, url, state, wait) {
   const raw = page.raw()
   const step = (fn) => bounded(Promise.resolve().then(fn), RESTORE_STEP_MS).catch(() => undefined)
   await step(() => raw.call("Emulation.clearDeviceMetricsOverride"))
   await step(() => raw.load(url))
-  await step(() => raw.main(restoreExpression(state)))
+  await step(() => raw.main(restoreExpression(state, wait)))
   await step(() => raw.frame())
 }
 

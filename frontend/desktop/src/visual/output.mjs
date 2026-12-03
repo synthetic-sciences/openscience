@@ -556,12 +556,29 @@ export async function recordVisual(page, command) {
   return { result: { path: projectRelative(page.directory, written), duration: seconds, size } }
 }
 
-/** The SVG serialised from the page's main (largest top-level) svg element, run in the isolated world. */
+/**
+ * The SVG serialised from the page's figure, run in the isolated world: the svg
+ * the page names with data-visual-figure, else the largest visible top-level
+ * svg of at least 64 x 64 CSS px. Off-page helpers (Plotly's text measurer),
+ * hidden svgs and toolbar icons are never taken for the figure.
+ */
 export const SVG_EXPRESSION = `(() => {
-  const all = Array.from(document.querySelectorAll("svg")).filter((s) => !(s.parentElement && s.parentElement.closest && s.parentElement.closest("svg")))
-  if (all.length === 0) return null
+  const named = document.querySelector("svg[data-visual-figure]")
+  const width = Math.max(window.innerWidth, (document.documentElement && document.documentElement.scrollWidth) || 0)
+  const height = Math.max(window.innerHeight, (document.documentElement && document.documentElement.scrollHeight) || 0)
+  const visible = (s) => {
+    if (s.parentElement && s.parentElement.closest && s.parentElement.closest("svg")) return false
+    const r = s.getBoundingClientRect()
+    const x = r.x + (window.scrollX || 0)
+    const y = r.y + (window.scrollY || 0)
+    if (!(r.width >= 64 && r.height >= 64 && x + r.width > 0 && y + r.height > 0 && x < width && y < height)) return false
+    const style = window.getComputedStyle(s)
+    return style.display !== "none" && style.visibility !== "hidden"
+  }
+  const shown = Array.from(document.querySelectorAll("svg")).filter(visible)
   const area = (s) => { const r = s.getBoundingClientRect(); return r.width * r.height }
-  const main = all.reduce((a, b) => (area(b) > area(a) ? b : a))
+  const main = named || (shown.length ? shown.reduce((a, b) => (area(b) > area(a) ? b : a)) : null)
+  if (!main) return null
   const text = new window.XMLSerializer().serializeToString(main)
   return text.length > ${OUTPUT_LIMIT} ? { tooLarge: text.length } : text
 })()`

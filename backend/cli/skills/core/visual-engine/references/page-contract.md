@@ -12,6 +12,7 @@ Contents:
 - Paper mode: `visualPaper.enter` or the URL flag
 - `visualFigure.raster`
 - What the app does with them
+- The SVG export
 
 ## Layout and files
 
@@ -69,6 +70,10 @@ window.visualState.restore = async (state) => {
   shown, the selection, and `scrollX`/`scrollY` if the page scrolls. Pause on restore.
 - Parameters, not data. `inspect` shows the first 4000 characters of its output, and a
   figure refuses a state over 1 MB; keep it to a few hundred bytes.
+- Define every hook synchronously, before any `await`, as the templates do: the app reads
+  and restores state right after a load, and waits at most 5 s for `visualState.restore` to
+  appear. Apply the initial-state block inside start-up, before `ready` resolves, so it
+  never overwrites a state the app restores.
 - `restore(state)` accepts anything `visualState()` returned, waits until the page is ready,
   applies it, redraws, and resolves after drawing. Missing or unknown keys keep their
   defaults, so an older state still loads after an edit.
@@ -153,8 +158,16 @@ own image export here (see templates.md); other pages leave it out.
 - `frames` calls `visualTime.set(t)` (or moves the scrubber) for each position.
 - `figure` reads `visualState()`, enters paper mode (`visualPaper.enter`, else the URL flag
   and `visualState.restore`), measures the page, prints the PDF, serialises the largest
-  top-level `<svg>` for SVG, captures the PNG at the dpi (or calls `visualFigure.raster`),
+  `<svg>` for SVG (see below), captures the PNG at the dpi (or calls `visualFigure.raster`),
   writes `figures/<name>.state.json`, then reloads the page normally and calls
   `visualState.restore(state)`, so the person's view comes back.
 - A page that hangs is reloaded ("The page stopped responding and was reloaded"); it comes
   back in its initial state, except during a figure, when the state is restored too.
+
+## The SVG export
+
+The figure's `svg` format and the pane's SVG export take the `<svg>` element marked
+`data-visual-figure`. Without one they take the largest visible top-level `<svg>` of at least
+64 × 64 CSS px, and fail with "This visual has no SVG element to export" when there is none.
+Mark the figure's own `<svg>` (`<svg data-visual-figure>`), so a toolbar icon or a library's
+hidden helper is never exported in its place.

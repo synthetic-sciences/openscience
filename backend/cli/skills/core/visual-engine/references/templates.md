@@ -37,7 +37,7 @@ figure is vector and exports as SVG too.
 </style>
 </head>
 <body>
-<div id="figure"><svg></svg></div>
+<div id="figure"><svg data-visual-figure></svg></div>
 <div class="controls">
   <label>β <input id="beta" type="range" min="0.1" max="0.8" step="0.01"> <output id="beta-out"></output></label>
   <button id="play">Play</button>
@@ -267,9 +267,10 @@ classDef active fill:#E69F00,stroke:#333333
 class ${STEPS[view.step]} active`
   const { svg } = await mermaid.render(`diagram-${++renders}`, source)
   figure.innerHTML = svg
+  const el = figure.querySelector("svg")
+  el.setAttribute("data-visual-figure", "") // the svg the SVG export takes
   if (paper) {
     // Natural size, shrunk only if wider than the column: text stays near 8 pt.
-    const el = figure.querySelector("svg")
     const [, , width, height] = el.getAttribute("viewBox").split(/\s+/).map(Number)
     el.setAttribute("width", width)
     el.setAttribute("height", height)
@@ -316,49 +317,38 @@ ships inside `molstar.js`.
   html, body { margin: 0; background: #fff; }
   #viewer { position: relative; width: 100vw; height: 100vh; }
   body.paper #viewer { width: var(--paper-width); height: calc(var(--paper-width) * 0.75); }
+  .msp-state-snapshot-viewport-controls { display: none; }
+  body.paper .msp-viewport-controls { display: none; }
+  body.paper .msp-plugin .msp-layout-standard { border: 0; }
 </style>
 <div id="viewer"></div>
 <script type="application/json" id="visual-state">{"camera": null}</script>
 <script type="module">
-const initial = JSON.parse(document.getElementById("visual-state").textContent)
-const viewer = await molstar.Viewer.create("viewer", {
-  layoutIsExpanded: false,
-  layoutShowControls: false,
-  layoutShowSequence: false,
-  layoutShowLog: false,
-  layoutShowLeftPanel: false,
-  viewportShowExpand: false,
-  viewportShowSelectionMode: false,
-  viewportShowAnimation: false,
-})
-const plugin = viewer.plugin
-const mvs = molstar.PluginExtensions.mvs
+// The hooks exist before anything is awaited; they wait for the structure themselves.
+const view = { camera: null, ...JSON.parse(document.getElementById("visual-state").textContent) }
+let plugin
+const ready = start()
 
-const builder = mvs.createBuilder()
-const structure = builder.download({ url: "1hsg.cif" }).parse({ format: "mmcif" }).modelStructure({})
-structure.component({ selector: "polymer" }).representation({ type: "cartoon" }).color({ color: "#BBBBBB" })
-structure
-  .component({ selector: { label_asym_id: "A", beg_label_seq_id: 25, end_label_seq_id: 27 } })
-  .representation({ type: "ball_and_stick" })
-  .color({ color: "#D55E00" })
-structure.component({ selector: "ligand" }).representation({ type: "ball_and_stick" }).color({ color: "#0072B2" })
-const ready = mvs.loadMVS(plugin, builder.getState(), { sourceUrl: location.href, replaceExisting: true })
-
-window.visualState = () => ({ camera: plugin.canvas3d?.camera.getSnapshot() ?? null })
+window.visualState = () => ({ camera: plugin?.canvas3d?.camera.getSnapshot() ?? view.camera })
 window.visualState.restore = async (state) => {
   await ready
   if (state?.camera) plugin.canvas3d?.requestCameraReset({ snapshot: state.camera, durationMs: 0 })
 }
 window.visualPaper = {
   async enter({ widthMm, state }) {
+    await ready
     document.body.classList.add("paper")
     document.body.style.setProperty("--paper-width", `${widthMm}mm`)
-    plugin.layout.events.updated.next(undefined)
+    // Print resolution: the PDF holds the canvas at its own size.
+    plugin.canvas3dContext?.setProps({ resolutionMode: "native", pixelScale: Math.max(1, 600 / 96 / devicePixelRatio) })
+    plugin.canvas3d?.setProps({ camera: { helper: { axes: { name: "off", params: {} } } } })
+    plugin.canvas3d?.handleResize()
     await window.visualState.restore(state)
   },
 }
 window.visualFigure = {
   async raster({ dpi, widthMm }) {
+    await ready
     const helper = plugin.helpers.viewportScreenshot
     const box = document.getElementById("viewer").getBoundingClientRect()
     const width = Math.round((widthMm / 25.4) * dpi)
@@ -367,7 +357,36 @@ window.visualFigure = {
     return helper.getImageDataUri()
   },
 }
-await window.visualState.restore(initial)
+
+async function start() {
+  const viewer = await molstar.Viewer.create("viewer", {
+    layoutIsExpanded: false,
+    layoutShowControls: false,
+    layoutShowSequence: false,
+    layoutShowLog: false,
+    layoutShowLeftPanel: false,
+    viewportShowExpand: false,
+    viewportShowSelectionMode: false,
+    viewportShowAnimation: false,
+    viewportShowTrajectoryControls: false,
+    viewportShowToggleFullscreen: false,
+    viewportShowScreenshotControls: false,
+    viewportShowSettings: false,
+  })
+  plugin = viewer.plugin
+  const mvs = molstar.PluginExtensions.mvs
+  const builder = mvs.createBuilder()
+  const structure = builder.download({ url: "1hsg.cif" }).parse({ format: "mmcif" }).modelStructure({})
+  structure.component({ selector: "polymer" }).representation({ type: "cartoon" }).color({ color: "#BBBBBB" })
+  structure
+    .component({ selector: { label_asym_id: "A", beg_label_seq_id: 25, end_label_seq_id: 27 } })
+    .representation({ type: "ball_and_stick" })
+    .color({ color: "#D55E00" })
+  structure.component({ selector: "ligand" }).representation({ type: "ball_and_stick" }).color({ color: "#0072B2" })
+  await mvs.loadMVS(plugin, builder.getState(), { sourceUrl: location.href, replaceExisting: true })
+  // The view the page opens in, applied before the hooks report ready.
+  if (view.camera) plugin.canvas3d?.requestCameraReset({ snapshot: view.camera, durationMs: 0 })
+}
 </script>
 ```
 
