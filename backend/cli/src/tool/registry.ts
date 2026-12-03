@@ -50,6 +50,8 @@ import { ProviderComputeTool } from "./provider-compute"
 import { Identifier } from "../id/id"
 import { RecallTool } from "./recall"
 import { NotebookRunsTool } from "./notebook-runs"
+import { WorkerStatusTool } from "./worker-status"
+import { WorkerSettings } from "@/config/worker-settings"
 import { ToolVisibility } from "./visibility"
 import { researchSearchConfigured } from "./research-search"
 
@@ -206,6 +208,7 @@ export namespace ToolRegistry {
       ApplyPatchTool,
       RecallTool,
       NotebookRunsTool,
+      WorkerStatusTool,
       ...(Flag.OPENSCIENCE_EXPERIMENTAL_LSP_TOOL ? [LspTool] : []),
       ...(Flag.OPENSCIENCE_EXPERIMENTAL_PLAN_MODE && Flag.OPENSCIENCE_CLIENT === "cli"
         ? [PlanExitTool, PlanEnterTool]
@@ -285,18 +288,23 @@ export namespace ToolRegistry {
      * makes its query tools callable without switching agents. */
     unlocked: ReadonlySet<string> = new Set(),
   ) {
-    const [tools, extensions, searchable, imageRoute, hasDriveFiles, hasGitHubFiles] = await Promise.all([
-      all(),
-      customIDs(),
-      researchSearchConfigured(),
-      ImageRoute.resolve().catch(() => undefined),
-      Drive.list()
-        .then((files) => files.length > 0)
-        .catch(() => false),
-      GitHubFiles.list()
-        .then((files) => files.length > 0)
-        .catch(() => false),
-    ])
+    const [tools, extensions, searchable, imageRoute, hasDriveFiles, hasGitHubFiles, hasWorkerList] = await Promise.all(
+      [
+        all(),
+        customIDs(),
+        researchSearchConfigured(),
+        ImageRoute.resolve().catch(() => undefined),
+        Drive.list()
+          .then((files) => files.length > 0)
+          .catch(() => false),
+        GitHubFiles.list()
+          .then((files) => files.length > 0)
+          .catch(() => false),
+        WorkerSettings.read()
+          .then(({ settings }) => (settings?.deep?.length ?? 0) + (settings?.fast?.length ?? 0) > 0)
+          .catch(() => false),
+      ],
+    )
     const usePatch = usesPatch(model.modelID)
     const result = await Promise.all(
       tools
@@ -312,6 +320,8 @@ export namespace ToolRegistry {
           if (t.id === "research_search") return searchable
           if (t.id === "drive_source") return hasDriveFiles
           if (t.id === "github_source") return hasGitHubFiles
+          // The readout is about the person's Deep/Fast lists: no list, no tool.
+          if (t.id === "worker_status") return hasWorkerList
           // Likewise without an image account: the environment already says
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.

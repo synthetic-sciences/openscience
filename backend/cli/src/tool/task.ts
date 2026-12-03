@@ -29,6 +29,10 @@ import { Question } from "@/question"
 import { headless } from "./question"
 import { Flag } from "@/flag/flag"
 import { formatUsd } from "@synsci/util/money"
+import { WorkerSettings } from "@/config/worker-settings"
+import { WorkerSelect } from "@/session/worker-select"
+import { WorkerRecord } from "@/session/worker-record"
+import { Token } from "@/util/token"
 
 const log = Log.create({ service: "tool.task" })
 
@@ -70,10 +74,25 @@ export namespace TaskLimit {
     `${why} Do not wait for the user, start a replacement worker or continue this task_id. Build on the saved partial result, finish the remaining work yourself, and say in your final answer that the worker stopped early and which part you completed instead.`
   const stopped = (reason: string) => reason === "budget_limit" || reason === "token_limit" || reason === "deadline"
 
-  export function guidance(reason: string, autonomy?: MessageV2.DelegationSettings["autonomy"]) {
+  const more = (wallet?: boolean) => (wallet ? "raise the Wallet cap and continue it" : "add budget and continue it")
+
+  /** What a "more" answer raises: the Wallet cap when it is the only limit (bounded runs off) or the one
+   * that refused the worker; otherwise the pool unit the worker drew from. */
+  export function unit(input: {
+    unit: SubagentBudget.Unit
+    pool?: { enabled: boolean; capOnly?: boolean }
+    error?: unknown
+  }): SubagentBudget.IncreaseUnit {
+    if (input.pool?.capOnly && !input.pool.enabled) return "wallet"
+    if (input.error instanceof SubagentBudget.LimitError && input.error.message === SubagentBudget.WALLET_CAP_REACHED)
+      return "wallet"
+    return input.unit
+  }
+
+  export function guidance(reason: string, autonomy?: MessageV2.DelegationSettings["autonomy"], wallet?: boolean) {
     if (stopped(reason) && autonomy === "autonomous")
       return proceed("Independence is autonomous, so no one is available to extend this worker.")
-    if (reason === "budget_limit" || reason === "token_limit") return ask("add budget and continue it")
+    if (reason === "budget_limit" || reason === "token_limit") return ask(more(wallet))
     if (reason === "deadline") return ask("continue it with a new deadline")
     if (reason === "deadline_wrapup")
       return "Continue with this task_id under a new assignment deadline if more work is needed."
@@ -89,15 +108,18 @@ export namespace TaskLimit {
     attended: boolean
     /** The amount the pool can still grant this worker without a user increase, formatted, when that covers more work. */
     remaining?: string
+    /** The increase raises the Wallet cap rather than the subagent budget. */
+    wallet?: boolean
     ask: () => Promise<Choice>
-    /** Raise the conversation's subagent budget; resolves to the amount added, for the lead. */
+    /** Raise the conversation's subagent budget or Wallet cap; resolves to the amount added, for the lead. */
     raise: () => Promise<string>
   }) {
     const next =
       "Continue this worker with this task_id if the remaining work still needs it; otherwise finish it yourself from the saved partial result. Do not start a replacement worker."
     if (input.remaining && (input.reason === "budget_limit" || input.reason === "token_limit"))
       return `The worker used its own share, but the conversation's subagent budget still has ${input.remaining} available, so no approval is needed. ${next}`
-    if (!stopped(input.reason) || input.autonomy === "autonomous") return guidance(input.reason, input.autonomy)
+    if (!stopped(input.reason) || input.autonomy === "autonomous")
+      return guidance(input.reason, input.autonomy, input.wallet)
     if (!input.attended) return proceed("No one is available to answer in this run.")
     const choice = await input.ask()
     if (choice === "timeout")
@@ -105,13 +127,42 @@ export namespace TaskLimit {
         `No one answered within ${ASK_TIMEOUT_MS / 60_000} minutes, so the run continues without this worker.`,
       )
     if (choice === "finish") return proceed("The user chose to finish without this worker.")
-    if (choice === "dismissed") return guidance(input.reason, input.autonomy)
+    if (choice === "dismissed") return guidance(input.reason, input.autonomy, input.wallet)
     if (input.reason === "deadline") return `The user allowed this worker more time. ${next}`
     return input.raise().then(
-      (amount) => `The user added ${amount} to the subagent budget. ${next}`,
+      (amount) =>
+        input.wallet
+          ? `The user raised the Wallet cap by ${amount}. ${next}`
+          : `The user added ${amount} to the subagent budget. ${next}`,
       (error: unknown) =>
-        `The user approved more budget, but the increase failed: ${error instanceof Error ? error.message : String(error)}. ${ask("add budget and continue it")}`,
+        `The user approved more budget, but the increase failed: ${error instanceof Error ? error.message : String(error)}. ${ask(more(input.wallet))}`,
     )
+  }
+}
+
+/** What a list worker's resume onto another entry tells the lead and the worker card. */
+export namespace WorkerResume {
+  /** Dollars to read the whole history again on a Wallet resume: the new model has no prompt cache. */
+  export function rereadUsd(input: { route: string; history: number; inputPrice?: number }): number | undefined {
+    if (input.route !== SubagentBudget.WALLET || !input.inputPrice) return undefined
+    return (input.history * input.inputPrice) / 1_000_000
+  }
+
+  export function lines(input: {
+    route: string
+    skipped: { label: string; reason: string }[]
+    resumed?: { label: string; reason: string }
+    rereadUsd?: number
+  }): string[] {
+    const wallet = input.route === SubagentBudget.WALLET
+    const why = input.skipped[0] ? `${input.skipped[0].label}: ${input.skipped[0].reason}` : input.resumed?.reason
+    return [
+      ...(input.resumed ? [`Resumed on ${input.resumed.label} (${input.resumed.reason})`] : []),
+      ...(wallet && why ? [`Running on Wallet because ${why}`] : []),
+      ...(wallet && input.resumed && input.rereadUsd
+        ? [`Resuming on Wallet: about ${formatUsd(input.rereadUsd)} to re-read the history`]
+        : []),
+    ]
   }
 }
 
@@ -203,6 +254,61 @@ const parameters = z.object({
     .describe("Allocation from the approved shared pool; cannot raise its total"),
   background: z.boolean().optional().describe("Return immediately; completion notifies you. Do not poll or sleep."),
 })
+
+const ROLE_LINE =
+  "deep for hard reasoning, code and careful checks; fast for search, reading and extraction. The app chooses the model from the person's list."
+/** Offered only when the person has a Deep or Fast list, so a project without
+ * lists keeps today's schema and description byte for byte. */
+const roleParameters = parameters.extend({
+  role: z.enum(["deep", "fast"]).optional().describe(ROLE_LINE),
+  role_reason: z.string().max(200).optional().describe("One line on why this role"),
+})
+const KEEP_LINE = "Stopped workers keep model/route."
+const RESUME_LINE =
+  "After a limit stop, continuing the worker resumes it on the next model in the person's list; other stopped workers keep model/route."
+const ROLE_LINES = [
+  `role: ${ROLE_LINE}`,
+  "Leave allocation out for a normal job; set it only to give a big job more.",
+].join("\n")
+
+/** What a worker's history costs to send again, conservatively: the larger of
+ * its last recorded request and an estimate over its text and tool traffic. */
+async function historyTokens(sessionID: string) {
+  const messages = await Session.messages({ sessionID }).catch(() => [])
+  const last = messages.findLast((message) => message.info.role === "assistant" && message.info.tokens.input > 0)
+  const counted =
+    last?.info.role === "assistant"
+      ? last.info.tokens.input + last.info.tokens.cache.read + last.info.tokens.cache.write + last.info.tokens.output
+      : 0
+  const text = messages
+    .flatMap((message) => message.parts)
+    .map((part) =>
+      part.type === "text" || part.type === "reasoning"
+        ? part.text
+        : part.type === "tool"
+          ? JSON.stringify(part.state.input ?? {}) + (part.state.status === "completed" ? part.state.output : "")
+          : "",
+    )
+    .join("\n")
+  return Math.max(counted, Token.estimate(text))
+}
+
+/** The access route a child's last request used. */
+async function childRoute(sessionID: string) {
+  const last = (await Session.messages({ sessionID }).catch(() => []))
+    .map((message) => message.info)
+    .findLast((info): info is MessageV2.Assistant => info.role === "assistant")
+  return last ? resolveAccessRoute(last.providerID, last.modelID) : undefined
+}
+
+/** "rate limited until 14:30" from a child's route-limit stop, when it recorded one. */
+function limitStop(messages: MessageV2.WithParts[]) {
+  const error = messages
+    .map((message) => message.info)
+    .findLast((info): info is MessageV2.Assistant => info.role === "assistant" && !!info.error)?.error
+  if (!MessageV2.APIError.isInstance(error) || error.data.metadata?.code !== "route_limit") return undefined
+  return error.data.message
+}
 
 /** Canonicalize model-supplied continuation placeholders before a Task attempt
  * is fingerprinted. Execution and restart recovery must use the same input or
@@ -465,6 +571,18 @@ function join(entry: Background, abort: AbortSignal) {
   })
 }
 
+/** worker.json read fresh, as the tool registry and the worker status read it, so all three agree on
+ * whether lists are configured. A legacy block not yet moved to worker.json still sets the limits. */
+async function workerSettings() {
+  const fresh = (await WorkerSettings.read().catch(() => undefined))?.settings
+  return SubagentBudget.settings(fresh ?? (await Config.getGlobal()).subagents)
+}
+
+async function listsConfigured() {
+  const settings = (await WorkerSettings.read().catch(() => undefined))?.settings
+  return (settings?.deep?.length ?? 0) + (settings?.fast?.length ?? 0) > 0
+}
+
 export const TaskTool = Tool.define("task", async (ctx) => {
   const agents = (await Agent.list()).filter((agent) => agent.mode !== "primary")
   // A caller's ruleset can forbid specific subagents.
@@ -473,7 +591,8 @@ export const TaskTool = Tool.define("task", async (ctx) => {
     ? agents.filter((a) => PermissionNext.evaluate("task", a.name, caller.permission).action !== "deny")
     : agents
 
-  const description = DESCRIPTION.replace(
+  const listed = await listsConfigured()
+  const description = (listed ? DESCRIPTION.replace(KEEP_LINE, RESUME_LINE) + ROLE_LINES + "\n" : DESCRIPTION).replace(
     "{agents}",
     accessible
       .map((a) => `- ${a.name}: ${a.description ?? "This subagent should only be called manually by the user."}`)
@@ -481,7 +600,8 @@ export const TaskTool = Tool.define("task", async (ctx) => {
   )
   return {
     description,
-    parameters,
+    // The role fields are optional, so the base schema is the same shape without them.
+    parameters: (listed ? roleParameters : parameters) as typeof roleParameters,
     // Older callers named the continuation `session_id`; keep honouring it so
     // an invented id under the old name is refused rather than ignored.
     normalizeInput(args: unknown) {
@@ -491,7 +611,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
       const { session_id, ...rest } = record
       return { ...rest, task_id: rest.task_id ?? session_id }
     },
-    async execute(params: z.infer<typeof parameters>, ctx) {
+    async execute(params: z.infer<typeof roleParameters>, ctx) {
       const entered = Date.now()
       if (publishingBrief(`${params.description}\n${params.prompt}`)) {
         throw new Error(
@@ -574,7 +694,14 @@ export const TaskTool = Tool.define("task", async (ctx) => {
       const effort = MessageV2.resolveResearchEffort(ctx.extra?.effort)
       const settings = MessageV2.resolveDelegationSettings(ctx.extra?.delegationSettings, { effort })
       const leadModel = { modelID: assistant.modelID, providerID: assistant.providerID }
-      const userLimits = SubagentBudget.settings((await Config.getGlobal()).subagents)
+      const userLimits = await workerSettings()
+      const listed = userLimits.deep.length + userLimits.fast.length > 0
+      const allocationFor = (unit: SubagentBudget.Unit) =>
+        unit === "usd"
+          ? params.allocation?.usd === undefined
+            ? undefined
+            : SubagentBudget.dollars(params.allocation.usd)
+          : params.allocation?.tokens
       const reserved = await TaskAttempt.reserve({
         ...identity,
         fingerprint: TaskAttempt.fingerprint(attachments.length ? { ...attemptInput, attachments } : attemptInput),
@@ -597,23 +724,214 @@ export const TaskTool = Tool.define("task", async (ctx) => {
           pinned.worker.assignmentID === identity.callID)
           ? pinned.worker
           : undefined
-      const model =
-        contract?.model ??
-        (settings.workerModelOverride && settings.workerModel
-          ? settings.workerModel
-          : userLimits.model
-            ? Provider.parseModel(userLimits.model)
-            : leadModel)
-      const variant = contract
-        ? (contract.variant ??
-          (await Session.messages({ sessionID: reserved.childSessionID }))
-            .map((message) => message.info)
-            .findLast((message): message is MessageV2.User => message.role === "user")?.variant)
-        : model.providerID === leadModel.providerID && model.modelID === leadModel.modelID
-          ? typeof ctx.extra?.variant === "string"
-            ? ctx.extra.variant
-            : undefined
-          : agent.variant
+      const override = settings.workerModelOverride && settings.workerModel ? settings.workerModel : undefined
+      const assignment = await assign()
+      /** The worker's entry from the person's Deep/Fast lists: a limit-stopped worker resumes on the next
+       * entry, a continuation keeps its entry while it is still listed and available, and a new worker (or
+       * one started before the lists) selects. Precedence: a pinned contract, then --worker-model, then lists. */
+      async function assign(): Promise<
+        | {
+            record: WorkerRecord.Info
+            entry: WorkerSelect.Entry & { route: WorkerSelect.Route }
+            skipped: (WorkerSelect.Skip & { label: string })[]
+            resume: boolean
+            history: number
+            resumed?: { label: string; reason: string }
+            rereadUsd?: number
+            /** Writes the resumed stretch once this call's allowance has opened on it. */
+            commit?: () => Promise<WorkerRecord.Info>
+          }
+        | undefined
+      > {
+        // A completed attempt returns its saved result; nothing is selected again.
+        if (reserved.status === "completed") return undefined
+        const record = await WorkerRecord.read(reserved.childSessionID)
+        if (!record && (contract || override || !listed)) return undefined
+        const root = await rootSession(ctx.sessionID)
+        const hasImages = attachments.some((attachment) => attachment.mime.startsWith("image/"))
+        const promptTokens = Token.estimate(params.prompt)
+        const pool = await SubagentBudget.inspect(root)
+        const bounded = pool ? pool.enabled : userLimits.enabled
+        const admit =
+          (resume: boolean, inputTokens: number, route?: string): WorkerSelect.Admit =>
+          async (entry) => {
+            if (route !== undefined && entry.route !== route)
+              return { ok: false, reason: "different route than this worker" }
+            if (!bounded && entry.route !== SubagentBudget.WALLET) return { ok: true }
+            const info = await Provider.getModel(entry.providerID, entry.modelID)
+            const unit = SubagentDispatch.unit(info, entry.route)
+            return SubagentBudget.admits({
+              rootSessionID: root,
+              parentSessionID: ctx.sessionID,
+              sessionID: reserved.childSessionID,
+              assignmentID: identity.callID,
+              objective: params.prompt,
+              expectedOutput: params.expected_output ?? "",
+              model: { providerID: entry.providerID, modelID: entry.modelID },
+              route: entry.route,
+              unit,
+              settings: userLimits,
+              allocation: allocationFor(unit),
+              floor: SubagentBudget.floor({ model: info, unit, inputTokens }),
+              resume,
+              walletCap: userLimits.walletCap,
+              capOnly: entry.route === SubagentBudget.WALLET,
+            })
+          }
+        const choose = (input: {
+          role: WorkerSelect.Role
+          /** What the context check counts. */
+          contextTokens: number
+          /** The job's starting size for the grant floor. */
+          inputTokens: number
+          resume: boolean
+          exclude?: WorkerSelect.Entry[]
+          route?: string
+        }) =>
+          WorkerSelect.select({
+            role: input.role,
+            job: { contextTokens: input.contextTokens, hasImages },
+            settings: userLimits,
+            exclude: input.exclude,
+            admit: admit(input.resume, input.inputTokens, input.route),
+          }).catch((error: unknown) => {
+            // The refusal is written for the model; no child starts.
+            if (error instanceof WorkerSelect.NoModel) throw new Error(error.message)
+            throw error
+          })
+        const labelled = (skipped: WorkerSelect.Skip[]) =>
+          Promise.all(skipped.map(async (skip) => ({ ...skip, label: await WorkerSelect.label(skip.entry) })))
+
+        if (!record) {
+          const history = continuation ? await historyTokens(continuation.id) : 0
+          const inputTokens = promptTokens + history
+          const role = params.role ?? "deep"
+          // A child started before the lists keeps its route: the budget's guard refuses a route change.
+          const route = continuation ? (pinned?.worker.route ?? (await childRoute(continuation.id))) : undefined
+          const chosen = await choose({ role, contextTokens: inputTokens, inputTokens, resume: false, route })
+          const started = await WorkerRecord.start({
+            sessionID: reserved.childSessionID,
+            rootSessionID: root,
+            role,
+            listRole: userLimits[role].length > 0 ? role : role === "deep" ? "fast" : "deep",
+            reason: params.role_reason,
+            skipped: chosen.skipped,
+            stretch: {
+              entry: chosen.entry,
+              startedAt: Date.now(),
+              reason: chosen.skipped.length ? "earlier entries skipped" : "first in list",
+            },
+          })
+          return {
+            record: started,
+            entry: chosen.entry,
+            skipped: await labelled(chosen.skipped),
+            resume: false,
+            history,
+          }
+        }
+
+        const current = WorkerRecord.current(record)
+        // Only a new call on the same child is a continuation; a replay of this call keeps its stretch.
+        const fresh = !!continuation && contract?.assignmentID !== identity.callID
+        /** Resume onto `entry`. The record moves only once this call's allowance has opened on it
+         * (`commit`), so a refused allowance leaves the worker on its stopped entry. */
+        const resumeOn = async (
+          entry: WorkerSelect.Entry & { route: WorkerSelect.Route },
+          skipped: WorkerSelect.Skip[],
+        ) => {
+          const messages = await Session.messages({ sessionID: reserved.childSessionID })
+          const history = await historyTokens(reserved.childSessionID)
+          const stopped = (limitStop(messages) ?? "Worker stopped: route limit.")
+            .replace(/^Worker stopped: /, "")
+            .replace(/\.$/, "")
+          const stretch = { entry, startedAt: Date.now(), reason: `resumed after ${stopped}` }
+          const info = await Provider.getModel(entry.providerID, entry.modelID).catch(() => undefined)
+          return {
+            record: { ...record, stretches: [...record.stretches, stretch], resumes: record.resumes + 1 },
+            commit: () => WorkerRecord.resume(reserved.childSessionID, stretch),
+            entry,
+            skipped: await labelled(skipped),
+            resume: true,
+            history,
+            resumed: { label: await WorkerSelect.label(entry), reason: stopped },
+            // The new model has no prompt cache: the whole history is read again at the input price.
+            rereadUsd: WorkerResume.rereadUsd({ route: entry.route, history, inputPrice: info?.cost?.input }),
+          }
+        }
+        if (fresh && current.stopReason === "route_limit") {
+          if (record.resumes >= WorkerRecord.MAX_RESUMES) throw new WorkerRecord.ResumeLimitError()
+          const history = await historyTokens(reserved.childSessionID)
+          // Only the new prompt is checked against the next model's window: a history too large for it
+          // is compacted by the loop's overflow compaction on the new stretch's first turn.
+          const chosen = await choose({
+            role: record.role,
+            contextTokens: promptTokens,
+            inputTokens: history + promptTokens,
+            resume: true,
+            exclude: record.stretches.map((stretch) => stretch.entry),
+          })
+          return resumeOn(chosen.entry, chosen.skipped)
+        }
+        // A replay of a resume whose allowance opened before the record moved: finish moving it.
+        const opened =
+          contract?.assignmentID === identity.callID ? WorkerSettings.Route.safeParse(contract.route) : undefined
+        if (
+          !fresh &&
+          current.stopReason === "route_limit" &&
+          contract &&
+          opened?.success &&
+          (contract.model.providerID !== current.entry.providerID ||
+            contract.model.modelID !== current.entry.modelID ||
+            opened.data !== current.entry.route)
+        )
+          return resumeOn(
+            { providerID: contract.model.providerID, modelID: contract.model.modelID, route: opened.data },
+            [],
+          )
+        if (fresh) {
+          const listedNow = [...userLimits.deep, ...userLimits.fast].some(
+            (entry) =>
+              entry.providerID === current.entry.providerID &&
+              entry.modelID === current.entry.modelID &&
+              (entry.route === null || entry.route === current.entry.route),
+          )
+          const reason = listedNow
+            ? await WorkerSelect.reject(current.entry, { contextTokens: promptTokens, hasImages }, "availability")
+            : "removed from your worker lists"
+          if (reason)
+            throw new Error(
+              `This worker's model is no longer in your worker lists or not available (${reason}). Finish the work yourself or start a new worker.`,
+            )
+        }
+        return { record, entry: current.entry, skipped: [], resume: false, history: 0 }
+      }
+      // Once a worker has a record its current stretch names the model it runs on, ahead of --worker-model.
+      const model = assignment
+        ? { providerID: assignment.entry.providerID, modelID: assignment.entry.modelID }
+        : (contract?.model ?? override ?? leadModel)
+      /** What the worker card and the Wallet notice read; `wallet` is loud on purpose. */
+      function workerMetadata(record: WorkerRecord.Info) {
+        return {
+          role: record.role,
+          reason: record.reason,
+          stretches: record.stretches,
+          skipped: assignment!.skipped.map((skip) => ({ entry: skip.entry, label: skip.label, reason: skip.reason })),
+          wallet: WorkerRecord.current(record).entry.route === SubagentBudget.WALLET,
+          ...(assignment!.rereadUsd ? { rereadUsd: assignment!.rereadUsd } : {}),
+        }
+      }
+      const variant =
+        contract && !assignment?.resume
+          ? (contract.variant ??
+            (await Session.messages({ sessionID: reserved.childSessionID }))
+              .map((message) => message.info)
+              .findLast((message): message is MessageV2.User => message.role === "user")?.variant)
+          : model.providerID === leadModel.providerID && model.modelID === leadModel.modelID
+            ? typeof ctx.extra?.variant === "string"
+              ? ctx.extra.variant
+              : undefined
+            : agent.variant
 
       const existing =
         continuation ??
@@ -656,22 +974,24 @@ export const TaskTool = Tool.define("task", async (ctx) => {
         effort,
         delegation: settings,
         ...(params.background ? { background: true } : {}),
+        ...(assignment ? { worker: workerMetadata(assignment.record) } : {}),
       }
       await ctx.metadata({ title: params.description, metadata })
 
-      const increaseLabel = (unit: SubagentBudget.Unit) =>
-        unit === "usd"
-          ? formatUsd(userLimits.usdIncrease)
-          : `${userLimits.tokenIncrease.toLocaleString("en-US")} tokens`
+      const increaseLabel = (unit: SubagentBudget.IncreaseUnit) =>
+        unit === "tokens"
+          ? `${userLimits.tokenIncrease.toLocaleString("en-US")} tokens`
+          : formatUsd(userLimits.usdIncrease)
       /** One question to the user at a limit stop, withdrawn after `TaskLimit.ASK_TIMEOUT_MS`. */
       const askAtLimit = async (input: {
         limitReason: string
-        unit: SubagentBudget.Unit
+        unit: SubagentBudget.IncreaseUnit
         live: boolean
         signal: AbortSignal
       }): Promise<TaskLimit.Choice> => {
         const deadline = input.limitReason === "deadline"
-        const more = deadline ? "Allow more time" : `Add ${increaseLabel(input.unit)}`
+        const wallet = !deadline && input.unit === "wallet"
+        const more = deadline ? "Allow more time" : wallet ? "Raise Wallet cap" : `Add ${increaseLabel(input.unit)}`
         const finish = "Finish without it"
         const minutes = TaskLimit.ASK_TIMEOUT_MS / 60_000
         const answers = await Question.ask(
@@ -680,13 +1000,15 @@ export const TaskTool = Tool.define("task", async (ctx) => {
             questions: [
               {
                 header: deadline ? "Subagent out of time" : "Subagent limit reached",
-                question: `The worker "${params.description}" ${deadline ? "ran out of time" : "reached its limit"} before finishing. ${deadline ? "Let it continue with a new deadline?" : "Add to the subagent budget so it can continue?"} If no one answers within ${minutes} minutes, the main agent finishes from the worker's saved result.`,
+                question: `The worker "${params.description}" ${deadline ? "ran out of time" : wallet ? "reached this conversation's Wallet cap" : "reached its limit"} before finishing. ${deadline ? "Let it continue with a new deadline?" : wallet ? `Raise the Wallet cap by ${increaseLabel("wallet")} so it can continue?` : "Add to the subagent budget so it can continue?"} If no one answers within ${minutes} minutes, the main agent finishes from the worker's saved result.`,
                 options: [
                   {
                     label: more,
                     description: deadline
                       ? "The main agent may continue this worker with a new deadline."
-                      : "Raises the conversation's subagent budget; the main agent decides whether to continue this worker.",
+                      : wallet
+                        ? `Adds ${increaseLabel("wallet")} to this conversation's Wallet cap; the main agent decides whether to continue this worker.`
+                        : "Raises the conversation's subagent budget; the main agent decides whether to continue this worker.",
                   },
                   { label: finish, description: "The main agent builds on the worker's saved result." },
                 ],
@@ -819,12 +1141,25 @@ export const TaskTool = Tool.define("task", async (ctx) => {
                 try {
                   // Keep progress and cancellation connected until the child settles.
                   const root = await rootSession(ctx.sessionID)
-                  const bounded = await SubagentBudget.initialize(root, userLimits)
-                  if (!bounded)
-                    return await SessionPrompt.withCancellation(session.id, () => dispatch(signal), signal).then(
+                  const wallet = assignment?.entry.route === SubagentBudget.WALLET
+                  const bounded = await SubagentBudget.initialize(root, userLimits, { capOnly: wallet })
+                  const unbounded = () =>
+                    SessionPrompt.withCancellation(session.id, () => dispatch(signal), signal).then(
                       (result) => ({ result, error: undefined }),
                       (error: unknown) => ({ result: undefined, error }),
                     )
+                  // With bounded runs off only a Wallet list worker is held (against the Wallet cap); a
+                  // resume off the Wallet still closes the held Wallet stretch.
+                  const capped = bounded ? undefined : await SubagentBudget.inspect(root)
+                  const held =
+                    bounded ||
+                    (!!assignment &&
+                      !!capped?.capOnly &&
+                      (wallet || (assignment.resume && !!capped.workers[session.id])))
+                  if (!held) {
+                    await assignment?.commit?.()
+                    return await unbounded()
+                  }
                   const route = await resolveAccessRoute(model.providerID, model.modelID)
                   const unit = SubagentDispatch.unit(await Provider.getModel(model.providerID, model.modelID), route)
                   const stored = await SubagentBudget.read(session.id)
@@ -842,18 +1177,27 @@ export const TaskTool = Tool.define("task", async (ctx) => {
                     route,
                     unit,
                     settings: userLimits,
-                    allocation:
-                      unit === "usd"
-                        ? params.allocation?.usd === undefined
-                          ? undefined
-                          : SubagentBudget.dollars(params.allocation.usd)
-                        : params.allocation?.tokens,
+                    allocation: allocationFor(unit),
                     acceptedAt: started,
                     deadline:
                       stored?.worker.assignmentID === identity.callID
                         ? stored.worker.deadline
                         : started + (userLimits.deadlineMs ?? 600000),
+                    ...(assignment
+                      ? {
+                          floor: SubagentBudget.floor({
+                            model: await Provider.getModel(model.providerID, model.modelID),
+                            unit,
+                            inputTokens: Token.estimate(params.prompt) + assignment.history,
+                          }),
+                          resume: assignment.resume,
+                          walletCap: userLimits.walletCap,
+                        }
+                      : {}),
                   })
+                  await assignment?.commit?.()
+                  // A resume off the Wallet in a cap-only pool closes the Wallet stretch and holds nothing.
+                  if (assignment && !contract.active) return await unbounded()
                   await using allowance = await SubagentBudget.watch(contract, signal)
                   return await SessionPrompt.withCancellation(
                     session.id,
@@ -897,9 +1241,13 @@ export const TaskTool = Tool.define("task", async (ctx) => {
             partialToolCalls,
           })
           const reportedIncomplete = /^\s*(?:\*\*)?Outcome:\s*(?:\*\*)?\s*Incomplete\b/im.test(text)
-          const limitReason =
+          const listRecord = assignment ? await WorkerRecord.read(session.id) : undefined
+          const stopped =
             budget?.worker.stopReason ??
-            (execution.error instanceof SubagentBudget.LimitError ? execution.error.reason : undefined)
+            (execution.error instanceof SubagentBudget.LimitError ? execution.error.reason : undefined) ??
+            (listRecord && WorkerRecord.current(listRecord).stopReason === "route_limit" ? "route_limit" : undefined)
+          // A sibling's limit can mark a worker whose step had already finished: the stop only labels it then.
+          const limitReason = stopped === "route_limit" && observed.outcome === "completed" ? undefined : stopped
           const taskOutcome: TaskOutcome = limitReason
             ? { outcome: "partial", stopReason: limitReason }
             : reportedIncomplete
@@ -923,61 +1271,118 @@ export const TaskTool = Tool.define("task", async (ctx) => {
               : undefined
           const increase = (unit: SubagentBudget.Unit) =>
             unit === "usd" ? SubagentBudget.dollars(userLimits.usdIncrease) : userLimits.tokenIncrease
-          const headroom = target ? await SubagentBudget.headroom(target.root, target.unit, ctx.sessionID) : 0
-          const next = limitReason
-            ? await TaskLimit.resolve({
-                reason: limitReason,
-                autonomy: settings.autonomy,
-                attended: target !== undefined && (await answerable(ctx.sessionID)),
-                remaining:
-                  target && headroom >= increase(target.unit)
-                    ? target.unit === "usd"
-                      ? formatUsd(SubagentBudget.usd(headroom))
-                      : `${headroom.toLocaleString("en-US")} tokens`
-                    : undefined,
-                ask: () => askAtLimit({ limitReason, unit: target!.unit, live, signal }),
-                raise: async () => {
-                  const current = await SubagentBudget.inspect(target!.root)
-                  if (!current) throw new Error("Subagent allowance not found")
-                  await SubagentBudget.increase(target!.root, {
-                    unit: target!.unit,
-                    amount: increase(target!.unit),
-                    revision: current.revision,
-                    key: `limit:${identity.callID}`,
-                  })
-                  return increaseLabel(target!.unit)
-                },
-              })
+          // A Wallet cap refusal binds below the pool, so pool headroom does not cover the worker then.
+          const walletRefused = TaskLimit.unit({ unit: "usd", error: execution.error }) === "wallet"
+          const onWallet = budget?.worker.route === SubagentBudget.WALLET
+          const headroom =
+            target && !walletRefused
+              ? await SubagentBudget.headroom(target.root, target.unit, ctx.sessionID, onWallet)
+              : 0
+          // The pool may still cover a Wallet worker while the Wallet cap does not: the cap is what to raise then.
+          const capBinds =
+            !!target &&
+            onWallet &&
+            target.unit === "usd" &&
+            headroom < increase("usd") &&
+            (await SubagentBudget.headroom(target.root, "usd", ctx.sessionID)) >= increase("usd")
+          const raised = target
+            ? capBinds
+              ? ("wallet" as const)
+              : TaskLimit.unit({
+                  unit: target.unit,
+                  pool: budget?.pool ?? (await SubagentBudget.inspect(target.root)),
+                  error: execution.error,
+                })
             : undefined
-          const note = limitReason
-            ? `Runtime: subagent incomplete — ${limitReason.replaceAll("_", " ")}. ${execution.error instanceof SubagentBudget.LimitError ? execution.error.message : "Saved partial results follow."} ${next}`
-            : taskOutcome.stopReason === "max_steps"
-              ? "The subagent reached its step limit; partial result follows."
-              : taskOutcome.stopReason === "tool_failures"
-                ? "Every subagent tool call failed; treat this as a blocked partial result."
-                : taskOutcome.stopReason === "tool_partial"
-                  ? "One or more subagent operations remain partial or unsettled; treat this as a partial result."
-                  : taskOutcome.stopReason === "provider_error"
-                    ? "The subagent stopped on a provider error; its partial result follows. Finish this step yourself rather than re-sending the same brief."
-                    : taskOutcome.stopReason === "cancelled"
-                      ? "The subagent was cancelled; completed actions and partial evidence follow."
-                      : taskOutcome.stopReason === "empty_handoff"
-                        ? "The subagent ended without a textual handoff; treat this result as incomplete."
-                        : failedToolCalls > 0
-                          ? `${failedToolCalls} of ${summary.length} tool calls failed along the way; the report is the worker's own account.`
-                          : undefined
+          const next =
+            limitReason && limitReason !== "route_limit"
+              ? await TaskLimit.resolve({
+                  reason: limitReason,
+                  autonomy: settings.autonomy,
+                  attended: target !== undefined && (await answerable(ctx.sessionID)),
+                  remaining:
+                    target && headroom >= increase(target.unit)
+                      ? target.unit === "usd"
+                        ? formatUsd(SubagentBudget.usd(headroom))
+                        : `${headroom.toLocaleString("en-US")} tokens`
+                      : undefined,
+                  wallet: raised === "wallet",
+                  ask: () => askAtLimit({ limitReason, unit: raised!, live, signal }),
+                  raise: async () => {
+                    const current = await SubagentBudget.inspect(target!.root)
+                    if (!current) throw new Error("Subagent allowance not found")
+                    await SubagentBudget.increase(target!.root, {
+                      unit: raised!,
+                      amount: increase(raised === "tokens" ? "tokens" : "usd"),
+                      revision: current.revision,
+                      key: `limit:${identity.callID}`,
+                    })
+                    return increaseLabel(raised!)
+                  },
+                })
+              : undefined
+          const routeStop =
+            limitReason === "route_limit"
+              ? (limitStop(complete) ??
+                (execution.error instanceof SubagentBudget.LimitError ? execution.error.message : undefined) ??
+                "Worker stopped: route limit.")
+              : undefined
+          const note = routeStop
+            ? `${routeStop} ${
+                listRecord && listRecord.resumes >= WorkerRecord.MAX_RESUMES
+                  ? new WorkerRecord.ResumeLimitError().message
+                  : "Continue this task_id to resume on the next model in the person's list, or finish the work yourself."
+              }`
+            : limitReason
+              ? `Runtime: subagent incomplete — ${limitReason.replaceAll("_", " ")}. ${execution.error instanceof SubagentBudget.LimitError ? execution.error.message : "Saved partial results follow."} ${next}`
+              : taskOutcome.stopReason === "max_steps"
+                ? "The subagent reached its step limit; partial result follows."
+                : taskOutcome.stopReason === "tool_failures"
+                  ? "Every subagent tool call failed; treat this as a blocked partial result."
+                  : taskOutcome.stopReason === "tool_partial"
+                    ? "One or more subagent operations remain partial or unsettled; treat this as a partial result."
+                    : taskOutcome.stopReason === "provider_error"
+                      ? "The subagent stopped on a provider error; its partial result follows. Finish this step yourself rather than re-sending the same brief."
+                      : taskOutcome.stopReason === "cancelled"
+                        ? "The subagent was cancelled; completed actions and partial evidence follow."
+                        : taskOutcome.stopReason === "empty_handoff"
+                          ? "The subagent ended without a textual handoff; treat this result as incomplete."
+                          : failedToolCalls > 0
+                            ? `${failedToolCalls} of ${summary.length} tool calls failed along the way; the report is the worker's own account.`
+                            : undefined
           const accounting = budget
             ? (() => {
                 const w = budget.worker
                 const details = SubagentBudget.summary(budget.pool, w)
                 const format = (value: number) =>
                   w.unit === "usd" ? `USD ${SubagentBudget.usd(value)}` : `${value} tokens`
-                return `Runtime accounting: model=${w.model.providerID}/${w.model.modelID}; route=${w.route}; grant=${format(w.limit)}; ${format(w.spent)} used; ${format(details.remaining)} assignment remaining; ${format(details.pending)} pending; ${format(SubagentBudget.available(budget.pool, w.unit))} shared pool available. ${w.unit === "usd" ? "Calculated allowance use, not a settled Wallet charge." : "Provider token use, not account quota."}`
+                return `Runtime accounting: model=${w.model.providerID}/${w.model.modelID}; route=${w.route}${listRecord ? `; role=${listRecord.role}` : ""}; grant=${format(w.limit)}; ${format(w.spent)} used; ${format(details.remaining)} assignment remaining; ${format(details.pending)} pending; ${format(SubagentBudget.available(budget.pool, w.unit))} shared pool available. ${w.unit === "usd" ? "Calculated allowance use, not a settled Wallet charge." : "Provider token use, not account quota."}`
               })()
             : undefined
+          const stretch = listRecord ? WorkerRecord.current(listRecord) : undefined
+          const selection =
+            listRecord && stretch && assignment
+              ? [
+                  ...(accounting
+                    ? []
+                    : [
+                        `Runtime: model=${stretch.entry.providerID}/${stretch.entry.modelID} route=${stretch.entry.route} role=${listRecord.role}`,
+                      ]),
+                  ...(assignment.skipped.length
+                    ? [`skipped: ${assignment.skipped.map((skip) => `${skip.label} (${skip.reason})`).join("; ")}`]
+                    : []),
+                  ...WorkerResume.lines({
+                    route: stretch.entry.route,
+                    skipped: assignment.skipped,
+                    resumed: assignment.resumed,
+                    rereadUsd: assignment.rereadUsd,
+                  }),
+                ].join("\n")
+              : undefined
           const body = [
             SubagentResult.describe(taskOutcome.outcome, taskOutcome.stopReason),
             accounting,
+            selection,
             text || `(no text; ${summary.length} tool calls in this turn)`,
             TaskEvidence.describe(evidence),
             `task_id: ${session.id}`,
@@ -997,6 +1402,7 @@ export const TaskTool = Tool.define("task", async (ctx) => {
               partialToolCalls,
               usage,
               ...(accounting ? { accounting } : {}),
+              ...(listRecord && assignment ? { worker: workerMetadata(listRecord) } : {}),
               ...(budget ? { budget: SubagentBudget.summary(budget.pool, budget.worker) } : {}),
               outcome: taskOutcome.outcome,
               stopReason: taskOutcome.stopReason,

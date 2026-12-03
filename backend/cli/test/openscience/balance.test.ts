@@ -156,3 +156,32 @@ test("a refused managed request forgets the balance, so the next check reads it 
   release()
   expect(await pending).toBe(0)
 })
+
+test("funds arriving end the Wallet route cooldown; a falling balance keeps it", async () => {
+  const { RouteState } = await import("../../src/session/route-state")
+  const cool = () =>
+    RouteState.cool({ key: RouteState.WALLET, until: Date.now() + 600_000, reason: "Wallet empty", source: "wallet" })
+  const snapshot = funding("cooldown")
+  await RouteState.clear(RouteState.WALLET)
+  await cool()
+  fixture.balance = 0
+  expect(await OpenScience.getBalance(snapshot)).toBe(0)
+  await sleep(50)
+  expect(await RouteState.cooling(RouteState.WALLET)).toBeDefined()
+
+  // A top-up: the next read sees funds and the cooldown ends.
+  OpenScience.forgetBalance()
+  fixture.balance = 5
+  expect(await OpenScience.getBalance(snapshot)).toBe(5)
+  await until(async () => (await RouteState.cooling(RouteState.WALLET)) === undefined, "the cleared cooldown")
+
+  // Spend or funds held in flight: the balance only fell, so a new cooldown stays,
+  // even after a refusal forgot the cached value.
+  await cool()
+  OpenScience.forgetBalance()
+  fixture.balance = 4
+  expect(await OpenScience.getBalance(snapshot)).toBe(4)
+  await sleep(50)
+  expect(await RouteState.cooling(RouteState.WALLET)).toBeDefined()
+  await RouteState.clear(RouteState.WALLET)
+})

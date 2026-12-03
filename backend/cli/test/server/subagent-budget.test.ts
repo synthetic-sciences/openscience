@@ -177,6 +177,43 @@ test("disabled conversations expose no approved funds and reject increases", asy
   })
 })
 
+test("a Wallet cap approval raises the cap of a conversation with bounded runs off", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const parent = await Session.create({})
+      await SubagentBudget.initialize(parent.id, { enabled: false, walletCap: 5 }, { capOnly: true })
+      const internal = Server.internalFetch()
+      const headers = {
+        "x-openscience-project": Instance.project.id,
+        "x-openscience-directory": tmp.path,
+        "content-type": "application/json",
+      }
+      const endpoint = `http://openscience.internal/session/${parent.id}/subagents/budget`
+      const snapshot = await (await internal(endpoint, { headers })).json()
+      expect(snapshot.capOnly).toBe(true)
+      expect(snapshot.enabled).toBe(false)
+      expect(snapshot.walletAvailable).toBe(SubagentBudget.dollars(5))
+      const before = snapshot.walletCap
+      const body = { unit: "wallet", amount: 5, revision: snapshot.revision, key: crypto.randomUUID() }
+      const response = await internal(endpoint + "/increase", { method: "POST", headers, body: JSON.stringify(body) })
+      expect(response.status).toBe(200)
+      const raised = await response.json()
+      expect(raised.walletCap).toBe(before + SubagentBudget.dollars(5))
+      expect(raised.limits.usd).toBe(raised.walletCap)
+      expect(raised.walletAvailable).toBe(SubagentBudget.dollars(10))
+      // A dollar increase still refuses here: bounded runs are off.
+      const usd = await internal(endpoint + "/increase", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...body, unit: "usd", revision: raised.revision, key: crypto.randomUUID() }),
+      })
+      expect(usd.status).toBe(409)
+    },
+  })
+})
+
 test("subagent routes document their conflict responses", async () => {
   const { errors } = await import("../../src/server/error")
   expect(Object.keys(errors(400, 404, 409))).toEqual(["400", "404", "409"])

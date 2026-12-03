@@ -30315,6 +30315,219 @@
                           "default": true,
                           "type": "boolean"
                         },
+                        "capOnly": {
+                          "type": "boolean"
+                        },
+                        "walletSpent": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "walletCap": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unheld": {
+                          "default": {},
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "sessionID": {
+                                "type": "string"
+                              },
+                              "parentSessionID": {
+                                "type": "string"
+                              },
+                              "rootSessionID": {
+                                "type": "string"
+                              },
+                              "assignmentID": {
+                                "type": "string"
+                              },
+                              "objective": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "expectedOutput": {
+                                "type": "string"
+                              },
+                              "model": {
+                                "type": "object",
+                                "properties": {
+                                  "providerID": {
+                                    "type": "string"
+                                  },
+                                  "modelID": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "providerID",
+                                  "modelID"
+                                ]
+                              },
+                              "variant": {
+                                "type": "string"
+                              },
+                              "route": {
+                                "type": "string"
+                              },
+                              "unit": {
+                                "type": "string",
+                                "enum": [
+                                  "usd",
+                                  "tokens"
+                                ]
+                              },
+                              "limit": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "spent": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "acceptedAt": {
+                                "type": "number"
+                              },
+                              "deadline": {
+                                "type": "number"
+                              },
+                              "stopReason": {
+                                "type": "string",
+                                "enum": [
+                                  "budget_limit",
+                                  "token_limit",
+                                  "deadline",
+                                  "route_changed",
+                                  "pricing_unavailable",
+                                  "setup_required",
+                                  "budget_wrapup",
+                                  "deadline_wrapup",
+                                  "cancelled",
+                                  "route_limit"
+                                ]
+                              },
+                              "wrapup": {
+                                "type": "boolean"
+                              },
+                              "wrapupReason": {
+                                "type": "string",
+                                "enum": [
+                                  "budget_wrapup",
+                                  "deadline_wrapup"
+                                ]
+                              },
+                              "handoffCallID": {
+                                "type": "string"
+                              },
+                              "handoff": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "completed",
+                                  "partial",
+                                  "error"
+                                ]
+                              },
+                              "reportReason": {
+                                "type": "string"
+                              },
+                              "agent": {
+                                "type": "string"
+                              },
+                              "deleted": {
+                                "type": "boolean"
+                              },
+                              "calls": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "amount": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "pending",
+                                        "settled"
+                                      ]
+                                    },
+                                    "consumed": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "amount",
+                                    "state"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "sessionID",
+                              "parentSessionID",
+                              "rootSessionID",
+                              "assignmentID",
+                              "objective",
+                              "expectedOutput",
+                              "model",
+                              "route",
+                              "unit",
+                              "limit",
+                              "spent",
+                              "active",
+                              "deadline",
+                              "calls"
+                            ]
+                          }
+                        },
+                        "retired": {
+                          "default": {
+                            "usd": 0,
+                            "tokens": 0
+                          },
+                          "type": "object",
+                          "properties": {
+                            "usd": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "tokens": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "usd",
+                            "tokens"
+                          ]
+                        },
                         "version": {
                           "type": "number",
                           "const": 1
@@ -30436,7 +30649,8 @@
                                   "setup_required",
                                   "budget_wrapup",
                                   "deadline_wrapup",
-                                  "cancelled"
+                                  "cancelled",
+                                  "route_limit"
                                 ]
                               },
                               "wrapup": {
@@ -30535,7 +30749,8 @@
                                 "type": "string",
                                 "enum": [
                                   "usd",
-                                  "tokens"
+                                  "tokens",
+                                  "wallet"
                                 ]
                               },
                               "amount": {
@@ -30618,6 +30833,11 @@
                             "usd",
                             "tokens"
                           ]
+                        },
+                        "walletAvailable": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
                         },
                         "continuationCapacity": {
                           "type": "object",
@@ -30821,6 +31041,219 @@
                       "default": true,
                       "type": "boolean"
                     },
+                    "capOnly": {
+                      "type": "boolean"
+                    },
+                    "walletSpent": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "walletCap": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unheld": {
+                      "default": {},
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "sessionID": {
+                            "type": "string"
+                          },
+                          "parentSessionID": {
+                            "type": "string"
+                          },
+                          "rootSessionID": {
+                            "type": "string"
+                          },
+                          "assignmentID": {
+                            "type": "string"
+                          },
+                          "objective": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "expectedOutput": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "object",
+                            "properties": {
+                              "providerID": {
+                                "type": "string"
+                              },
+                              "modelID": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "providerID",
+                              "modelID"
+                            ]
+                          },
+                          "variant": {
+                            "type": "string"
+                          },
+                          "route": {
+                            "type": "string"
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": [
+                              "usd",
+                              "tokens"
+                            ]
+                          },
+                          "limit": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "spent": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "acceptedAt": {
+                            "type": "number"
+                          },
+                          "deadline": {
+                            "type": "number"
+                          },
+                          "stopReason": {
+                            "type": "string",
+                            "enum": [
+                              "budget_limit",
+                              "token_limit",
+                              "deadline",
+                              "route_changed",
+                              "pricing_unavailable",
+                              "setup_required",
+                              "budget_wrapup",
+                              "deadline_wrapup",
+                              "cancelled",
+                              "route_limit"
+                            ]
+                          },
+                          "wrapup": {
+                            "type": "boolean"
+                          },
+                          "wrapupReason": {
+                            "type": "string",
+                            "enum": [
+                              "budget_wrapup",
+                              "deadline_wrapup"
+                            ]
+                          },
+                          "handoffCallID": {
+                            "type": "string"
+                          },
+                          "handoff": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "completed",
+                              "partial",
+                              "error"
+                            ]
+                          },
+                          "reportReason": {
+                            "type": "string"
+                          },
+                          "agent": {
+                            "type": "string"
+                          },
+                          "deleted": {
+                            "type": "boolean"
+                          },
+                          "calls": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "object",
+                              "properties": {
+                                "amount": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pending",
+                                    "settled"
+                                  ]
+                                },
+                                "consumed": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "amount",
+                                "state"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "sessionID",
+                          "parentSessionID",
+                          "rootSessionID",
+                          "assignmentID",
+                          "objective",
+                          "expectedOutput",
+                          "model",
+                          "route",
+                          "unit",
+                          "limit",
+                          "spent",
+                          "active",
+                          "deadline",
+                          "calls"
+                        ]
+                      }
+                    },
+                    "retired": {
+                      "default": {
+                        "usd": 0,
+                        "tokens": 0
+                      },
+                      "type": "object",
+                      "properties": {
+                        "usd": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "tokens": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "usd",
+                        "tokens"
+                      ]
+                    },
                     "version": {
                       "type": "number",
                       "const": 1
@@ -30942,7 +31375,8 @@
                               "setup_required",
                               "budget_wrapup",
                               "deadline_wrapup",
-                              "cancelled"
+                              "cancelled",
+                              "route_limit"
                             ]
                           },
                           "wrapup": {
@@ -31041,7 +31475,8 @@
                             "type": "string",
                             "enum": [
                               "usd",
-                              "tokens"
+                              "tokens",
+                              "wallet"
                             ]
                           },
                           "amount": {
@@ -31125,6 +31560,11 @@
                         "tokens"
                       ]
                     },
+                    "walletAvailable": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "continuationCapacity": {
                       "type": "object",
                       "propertyNames": {
@@ -31199,6 +31639,36 @@
                       "unit": {
                         "type": "string",
                         "const": "usd"
+                      },
+                      "amount": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000000
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "key": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "unit",
+                      "amount",
+                      "revision",
+                      "key"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "type": "string",
+                        "const": "wallet"
                       },
                       "amount": {
                         "type": "number",
@@ -61117,6 +61587,40 @@
         ]
       }
     },
+    "/worker/status": {
+      "get": {
+        "operationId": "worker.status",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Get worker status",
+        "description": "Which model each worker role would use now, its price or subscription usage, the default grant, the pools, the Wallet cap and what is cooling.",
+        "responses": {
+          "200": {
+            "description": "Worker status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerStatus"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.worker.status({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/instance/dispose": {
       "post": {
         "operationId": "instance.dispose",
@@ -70264,13 +70768,14 @@
             "description": "User-approved limits and model policy for bounded Task subagents; main-agent calls are excluded",
             "type": "object",
             "properties": {
+              "version": {
+                "default": 1,
+                "type": "number",
+                "const": 1
+              },
               "enabled": {
                 "default": false,
                 "type": "boolean"
-              },
-              "model": {
-                "type": "string",
-                "minLength": 1
               },
               "usd": {
                 "type": "number",
@@ -70297,6 +70802,90 @@
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991
+              },
+              "deep": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "providerID": {
+                      "type": "string"
+                    },
+                    "modelID": {
+                      "type": "string"
+                    },
+                    "route": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chatgpt",
+                            "subscription",
+                            "byok",
+                            "managed",
+                            "local",
+                            "custom"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "providerID",
+                    "modelID",
+                    "route"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "fast": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "providerID": {
+                      "type": "string"
+                    },
+                    "modelID": {
+                      "type": "string"
+                    },
+                    "route": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "chatgpt",
+                            "subscription",
+                            "byok",
+                            "managed",
+                            "local",
+                            "custom"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "providerID",
+                    "modelID",
+                    "route"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "walletCap": {
+                "default": 5,
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000000
               }
             }
           },
@@ -73946,6 +74535,195 @@
           "roots",
           "shadowed",
           "revision"
+        ]
+      },
+      "WorkerStatus": {
+        "type": "object",
+        "properties": {
+          "newer": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "deep",
+                    "fast"
+                  ]
+                },
+                "entries": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "route": {
+                        "type": "string",
+                        "enum": [
+                          "chatgpt",
+                          "subscription",
+                          "byok",
+                          "managed",
+                          "local",
+                          "custom"
+                        ]
+                      },
+                      "price": {
+                        "type": "object",
+                        "properties": {
+                          "input": {
+                            "type": "number"
+                          },
+                          "output": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "input",
+                          "output"
+                        ]
+                      },
+                      "usage": {
+                        "type": "object",
+                        "properties": {
+                          "usedPercent": {
+                            "type": "number"
+                          },
+                          "windowMinutes": {
+                            "type": "number"
+                          },
+                          "resetAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "usedPercent",
+                          "windowMinutes",
+                          "resetAt"
+                        ]
+                      },
+                      "cooling": {
+                        "type": "object",
+                        "properties": {
+                          "until": {
+                            "type": "number"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "until",
+                          "reason"
+                        ]
+                      },
+                      "skipped": {
+                        "type": "string"
+                      },
+                      "next": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "route",
+                      "next"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "role",
+                "entries"
+              ]
+            }
+          },
+          "grants": {
+            "type": "object",
+            "properties": {
+              "defaultUsd": {
+                "type": "string"
+              },
+              "floorUsd": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "model"
+            ]
+          },
+          "pools": {
+            "type": "object",
+            "properties": {
+              "usdLeft": {
+                "type": "string"
+              },
+              "usdLimit": {
+                "type": "string"
+              },
+              "tokensLeft": {
+                "type": "number"
+              },
+              "tokensLimit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "usdLeft",
+              "usdLimit",
+              "tokensLeft",
+              "tokensLimit"
+            ]
+          },
+          "walletCapLeft": {
+            "type": "string"
+          },
+          "walletBalance": {
+            "type": "string"
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "providerID": {
+                  "type": "string"
+                },
+                "modelID": {
+                  "type": "string"
+                },
+                "route": {
+                  "type": "string",
+                  "enum": [
+                    "chatgpt",
+                    "subscription",
+                    "byok",
+                    "managed",
+                    "local",
+                    "custom"
+                  ]
+                }
+              },
+              "required": [
+                "providerID",
+                "modelID",
+                "route"
+              ]
+            }
+          }
+        },
+        "required": [
+          "newer",
+          "roles"
         ]
       },
       "Path": {

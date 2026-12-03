@@ -4,7 +4,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { MessageV2 } from "../../src/session/message-v2"
 import { Identifier } from "../../src/id/id"
-import { TaskLimit, TaskTool } from "../../src/tool/task"
+import { TaskLimit, TaskTool, WorkerResume } from "../../src/tool/task"
 import { Question } from "../../src/question"
 import { HarnessState } from "../../src/harness/state"
 import { SessionPrompt } from "../../src/session/prompt"
@@ -336,7 +336,13 @@ test("a saved legacy allowance handoff keeps its model when the global policy ch
       const messages = await Session.messages({ sessionID: childID })
       const calls = Object.keys(before.worker.calls)
       await Config.updateGlobal(
-        { subagents: { enabled: true, deadlineMs: 600000, model: `${STRESS_PROVIDER_ID}/fixture-model-compact` } },
+        {
+          subagents: {
+            enabled: true,
+            deadlineMs: 600000,
+            deep: [{ providerID: STRESS_PROVIDER_ID, modelID: "fixture-model-compact", route: null }],
+          },
+        },
         { preserveInstances: true },
       )
       const resumed = await execute(childID)
@@ -381,7 +387,13 @@ for (const legacy of [false, true]) {
         })
         selection.variant = "high"
         await Config.updateGlobal(
-          { subagents: { enabled: true, deadlineMs: 600000, model: `${STRESS_PROVIDER_ID}/fixture-model-compact` } },
+          {
+            subagents: {
+              enabled: true,
+              deadlineMs: 600000,
+              deep: [{ providerID: STRESS_PROVIDER_ID, modelID: "fixture-model-compact", route: null }],
+            },
+          },
           { preserveInstances: true },
         )
         const resumed = await execute(childID)
@@ -426,7 +438,13 @@ test("a deadline continuation keeps its model when the global policy changes", a
     const first = await execute()
     expect(first.metadata.stopReason).toBe("deadline")
     await Config.updateGlobal(
-      { subagents: { enabled: true, deadlineMs: 600000, model: `${STRESS_PROVIDER_ID}/fixture-model-compact` } },
+      {
+        subagents: {
+          enabled: true,
+          deadlineMs: 600000,
+          deep: [{ providerID: STRESS_PROVIDER_ID, modelID: "fixture-model-compact", route: null }],
+        },
+      },
       { preserveInstances: true },
     )
     const resumed = await execute(first.metadata.sessionId as string)
@@ -443,7 +461,13 @@ test("a deliberate completed follow-up can select a new model on the same route 
     const childID = first.metadata.sessionId as string
     const before = (await SubagentBudget.read(childID))!
     await Config.updateGlobal(
-      { subagents: { enabled: true, deadlineMs: 600000, model: `${STRESS_PROVIDER_ID}/fixture-model-compact` } },
+      {
+        subagents: {
+          enabled: true,
+          deadlineMs: 600000,
+          deep: [{ providerID: STRESS_PROVIDER_ID, modelID: "fixture-model-compact", route: null }],
+        },
+      },
       { preserveInstances: true },
     )
     const resumed = await execute(childID)
@@ -765,7 +789,7 @@ test("explicit user model overrides both caller and specialist profile", async (
           enabled: true,
           deadlineMs: 600000,
           tokens: 200000,
-          model: `${STRESS_PROVIDER_ID}/fixture-model-compact`,
+          deep: [{ providerID: STRESS_PROVIDER_ID, modelID: "fixture-model-compact", route: null }],
         },
       },
       { preserveInstances: true },
@@ -1333,4 +1357,62 @@ test("autonomous limit stops tell the lead to finish the work instead of waiting
     expect(TaskLimit.guidance("budget_limit", autonomy)).toContain("end your turn")
   }
   expect(TaskLimit.guidance("cancelled", "autonomous")).toContain("only if the stopped work is requested again")
+})
+
+describe("TaskLimit Wallet cap", () => {
+  const capped = new SubagentBudget.LimitError("budget_limit", SubagentBudget.WALLET_CAP_REACHED)
+
+  test("a Wallet-only pool or a Wallet cap refusal raises the Wallet cap", () => {
+    expect(TaskLimit.unit({ unit: "usd", pool: { enabled: false, capOnly: true } })).toBe("wallet")
+    expect(TaskLimit.unit({ unit: "usd", pool: { enabled: true }, error: capped })).toBe("wallet")
+    expect(TaskLimit.unit({ unit: "usd", pool: { enabled: true } })).toBe("usd")
+    expect(TaskLimit.unit({ unit: "tokens", pool: { enabled: true } })).toBe("tokens")
+    expect(TaskLimit.unit({ unit: "usd", pool: undefined, error: new Error("other") })).toBe("usd")
+  })
+
+  test("approval on the Wallet cap is worded as raising it", async () => {
+    const text = await TaskLimit.resolve({
+      reason: "budget_limit",
+      autonomy: "balanced",
+      attended: true,
+      wallet: true,
+      ask: async () => "more",
+      raise: async () => "$1.00",
+    })
+    expect(text).toContain("The user raised the Wallet cap by $1.00")
+    const dismissed = await TaskLimit.resolve({
+      reason: "budget_limit",
+      autonomy: "balanced",
+      attended: true,
+      wallet: true,
+      ask: async () => "dismissed",
+      raise: async () => "$1.00",
+    })
+    expect(dismissed).toContain("raise the Wallet cap and continue it")
+  })
+})
+
+describe("WorkerResume", () => {
+  test("the re-read cost of a Wallet resume is a number, and none off the Wallet", () => {
+    expect(WorkerResume.rereadUsd({ route: "managed", history: 200_000, inputPrice: 2 })).toBe(0.4)
+    expect(WorkerResume.rereadUsd({ route: "byok", history: 200_000, inputPrice: 2 })).toBeUndefined()
+    expect(WorkerResume.rereadUsd({ route: "managed", history: 200_000 })).toBeUndefined()
+  })
+
+  test("the lead's selection text names the re-read cost of a Wallet resume", () => {
+    const lines = WorkerResume.lines({
+      route: "managed",
+      skipped: [],
+      resumed: { label: "Kimi K3 · Wallet", reason: "ChatGPT usage limit" },
+      rereadUsd: 0.4,
+    })
+    expect(lines).toEqual([
+      "Resumed on Kimi K3 · Wallet (ChatGPT usage limit)",
+      "Running on Wallet because ChatGPT usage limit",
+      "Resuming on Wallet: about $0.40 to re-read the history",
+    ])
+    expect(
+      WorkerResume.lines({ route: "byok", skipped: [], resumed: { label: "GLM · Your key", reason: "429" } }),
+    ).toEqual(["Resumed on GLM · Your key (429)"])
+  })
 })

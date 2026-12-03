@@ -19,6 +19,12 @@ const increase = z.discriminatedUnion("unit", [
     key: z.string().uuid(),
   }),
   z.object({
+    unit: z.literal("wallet"),
+    amount: z.number().positive().max(1000000),
+    revision: z.number().int().nonnegative(),
+    key: z.string().uuid(),
+  }),
+  z.object({
     unit: z.literal("tokens"),
     amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     revision: z.number().int().nonnegative(),
@@ -101,7 +107,7 @@ export const SubagentRoutes = lazy(() =>
         const input = c.req.valid("json")
         await SubagentBudget.increase(pool.rootSessionID, {
           ...input,
-          amount: input.unit === "usd" ? SubagentBudget.dollars(input.amount) : input.amount,
+          amount: input.unit === "tokens" ? input.amount : SubagentBudget.dollars(input.amount),
         }).catch((error) => {
           if (error instanceof SubagentBudget.ConflictError) throw new HTTPException(409, { message: error.message })
           throw error

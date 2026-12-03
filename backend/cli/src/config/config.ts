@@ -34,6 +34,7 @@ import { State } from "../project/state"
 import { McpSecretStorage } from "../mcp/secret-storage"
 import { McpRemoteUrl } from "../mcp/remote-url"
 import { CredentialLifecycle } from "../credentials/lifecycle"
+import { WorkerSettings } from "./worker-settings"
 import { SubagentBudget } from "../session/subagent-budget"
 
 export namespace Config {
@@ -1320,9 +1321,9 @@ export namespace Config {
         .describe(
           "Default agent to use when none is specified. Must be a primary agent. Falls back to 'research' if not set or if the specified agent is invalid.",
         ),
-      subagents: SubagentBudget.Settings.optional().describe(
-        "User-approved limits and model policy for bounded Task subagents; main-agent calls are excluded",
-      ),
+      subagents: (SubagentBudget.Settings as unknown as z.ZodType<SubagentBudget.Settings>)
+        .optional()
+        .describe("User-approved limits and model policy for bounded Task subagents; main-agent calls are excluded"),
       subagent_depth: z
         .number()
         .int()
@@ -1561,8 +1562,10 @@ export namespace Config {
       mergeDeep(await loadFile(path.join(Global.Path.config, "openscience.jsonc"))),
       mergeDeep(await loadFile(path.join(Global.Path.config, "openscience.json"))),
     )
-    const subagents = await readSubagents()
-    if (subagents) result.subagents = subagents
+    const worker = await WorkerSettings.read()
+    if (worker.error)
+      log.warn("worker.json is unreadable; using defaults", { path: WorkerSettings.file(), error: worker.error })
+    if (worker.settings) result.subagents = worker.settings
 
     const legacy = path.join(Global.Path.config, "config")
     if (existsSync(legacy)) {
@@ -1922,41 +1925,6 @@ export namespace Config {
   // Both writers pick the plain json file over its jsonc sibling because the
   // loaders merge json last: a save into the jsonc while both exist would be
   // shadowed on the next read. A fresh config is still created as jsonc.
-  /**
-   * Bounded-run settings live in their own file beside the global config.
-   * Released clients validate openscience.json(c) strictly and refuse to start
-   * on a top-level key they do not know, so a key written there by a newer
-   * client would lock older desktop apps and CLIs sharing the folder out.
-   */
-  function subagentsFile() {
-    return path.join(Global.Path.config, "subagents.json")
-  }
-
-  async function readSubagents(): Promise<Info["subagents"]> {
-    const filepath = subagentsFile()
-    const text = await Bun.file(filepath)
-      .text()
-      .catch((err) => {
-        if (err.code === "ENOENT") return undefined
-        throw new JsonError({ path: filepath }, { cause: err })
-      })
-    if (text === undefined) return undefined
-    const parsed = SubagentBudget.Settings.safeParse(parseJsonc(text, [], { allowTrailingComma: true }))
-    if (parsed.success) return parsed.data
-    throw new InvalidError({ path: filepath, issues: parsed.error.issues })
-  }
-
-  async function writeSubagents(value: SubagentBudget.Settings | undefined) {
-    const filepath = subagentsFile()
-    if (value === undefined) return fs.rm(filepath, { force: true })
-    const parsed = SubagentBudget.Settings.safeParse(value)
-    if (!parsed.success) throw new InvalidError({ path: filepath, issues: parsed.error.issues })
-    await fs.mkdir(path.dirname(filepath), { recursive: true })
-    const temp = `${filepath}.${process.pid}.tmp`
-    await Bun.write(temp, JSON.stringify(value, null, 2) + "\n")
-    await fs.rename(temp, filepath)
-  }
-
   function globalConfigFile() {
     const candidates = ["openscience.json", "openscience.jsonc", "config.json"].map((file) =>
       path.join(Global.Path.config, file),
@@ -2273,10 +2241,13 @@ export namespace Config {
       const config: Info = { ...input }
       delete config.subagents
       const legacy = (rawConfig(original, filepath) as Info).subagents
-      if (Object.hasOwn(input, "subagents")) await writeSubagents(input.subagents)
+      if (Object.hasOwn(input, "subagents")) await WorkerSettings.write(input.subagents)
       // Carry a bounded-run block written into the shared file by an earlier
       // build over to its own file, then drop it so older clients can start.
-      else if (legacy !== undefined && (await readSubagents()) === undefined) await writeSubagents(legacy)
+      else if (legacy !== undefined && (await WorkerSettings.read()).settings === undefined)
+        await WorkerSettings.write(
+          WorkerSettings.fromLegacy(legacy as Record<string, unknown>) as SubagentBudget.Settings,
+        )
       const before =
         legacy === undefined
           ? original
@@ -2318,7 +2289,7 @@ export namespace Config {
       }
 
       const revealed = await McpSecretStorage.reveal(next)
-      const subagents = await readSubagents()
+      const subagents = (await WorkerSettings.read()).settings
       return subagents ? { ...revealed, subagents } : revealed
     }
     if (input.mcp === undefined) return CredentialLifecycle.serialized(write)

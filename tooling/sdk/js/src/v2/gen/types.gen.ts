@@ -2746,13 +2746,26 @@ export type Config = {
    * User-approved limits and model policy for bounded Task subagents; main-agent calls are excluded
    */
   subagents?: {
+    version?: 1
     enabled?: boolean
-    model?: string
     usd?: number
     tokens?: number
     deadlineMs?: number
     usdIncrease?: number
     tokenIncrease?: number
+    deep?: Array<{
+      providerID: string
+      modelID: string
+      route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom" | null
+      [key: string]: unknown
+    }>
+    fast?: Array<{
+      providerID: string
+      modelID: string
+      route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom" | null
+      [key: string]: unknown
+    }>
+    walletCap?: number
   }
   /**
    * How many levels of subagents a session may nest (default 1: only the lead dispatches workers)
@@ -3728,6 +3741,50 @@ export type SkillRoots = {
   roots: Array<SkillRoot>
   shadowed: Array<ShadowedSkill>
   revision: number
+}
+
+export type WorkerStatus = {
+  newer: boolean
+  roles: Array<{
+    role: "deep" | "fast"
+    entries: Array<{
+      label: string
+      route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom"
+      price?: {
+        input: number
+        output: number
+      }
+      usage?: {
+        usedPercent: number
+        windowMinutes: number
+        resetAt: number
+      }
+      cooling?: {
+        until: number
+        reason: string
+      }
+      skipped?: string
+      next: boolean
+    }>
+  }>
+  grants?: {
+    defaultUsd?: string
+    floorUsd?: string
+    model: string
+  }
+  pools?: {
+    usdLeft: string
+    usdLimit: string
+    tokensLeft: number
+    tokensLimit: number
+  }
+  walletCapLeft?: string
+  walletBalance?: string
+  routes?: Array<{
+    providerID: string
+    modelID: string
+    route: "chatgpt" | "subscription" | "byok" | "managed" | "local" | "custom"
+  }>
 }
 
 export type Path = {
@@ -13068,6 +13125,62 @@ export type SessionSubagentBudgetResponses = {
    */
   200: {
     enabled?: boolean
+    capOnly?: boolean
+    walletSpent?: number
+    walletCap?: number
+    unheld?: {
+      [key: string]: {
+        sessionID: string
+        parentSessionID: string
+        rootSessionID: string
+        assignmentID: string
+        objective: string
+        description?: string
+        expectedOutput: string
+        model: {
+          providerID: string
+          modelID: string
+        }
+        variant?: string
+        route: string
+        unit: "usd" | "tokens"
+        limit: number
+        spent: number
+        active: boolean
+        acceptedAt?: number
+        deadline: number
+        stopReason?:
+          | "budget_limit"
+          | "token_limit"
+          | "deadline"
+          | "route_changed"
+          | "pricing_unavailable"
+          | "setup_required"
+          | "budget_wrapup"
+          | "deadline_wrapup"
+          | "cancelled"
+          | "route_limit"
+        wrapup?: boolean
+        wrapupReason?: "budget_wrapup" | "deadline_wrapup"
+        handoffCallID?: string
+        handoff?: string
+        outcome?: "completed" | "partial" | "error"
+        reportReason?: string
+        agent?: string
+        deleted?: boolean
+        calls: {
+          [key: string]: {
+            amount: number
+            state: "pending" | "settled"
+            consumed?: number
+          }
+        }
+      }
+    }
+    retired?: {
+      usd: number
+      tokens: number
+    }
     version: 1
     projectID: string
     rootSessionID: string
@@ -13107,6 +13220,7 @@ export type SessionSubagentBudgetResponses = {
           | "budget_wrapup"
           | "deadline_wrapup"
           | "cancelled"
+          | "route_limit"
         wrapup?: boolean
         wrapupReason?: "budget_wrapup" | "deadline_wrapup"
         handoffCallID?: string
@@ -13126,7 +13240,7 @@ export type SessionSubagentBudgetResponses = {
     }
     approvals: {
       [key: string]: {
-        unit: "usd" | "tokens"
+        unit: "usd" | "tokens" | "wallet"
         amount: number
         revision: number
       }
@@ -13146,6 +13260,7 @@ export type SessionSubagentBudgetResponses = {
       usd: number
       tokens: number
     }
+    walletAvailable?: number
     continuationCapacity: {
       [key: string]: {
         available: number
@@ -13209,6 +13324,12 @@ export type SessionIncreaseSubagentBudgetData = {
         key: string
       }
     | {
+        unit: "wallet"
+        amount: number
+        revision: number
+        key: string
+      }
+    | {
         unit: "tokens"
         amount: number
         revision: number
@@ -13247,6 +13368,62 @@ export type SessionIncreaseSubagentBudgetResponses = {
    */
   200: {
     enabled?: boolean
+    capOnly?: boolean
+    walletSpent?: number
+    walletCap?: number
+    unheld?: {
+      [key: string]: {
+        sessionID: string
+        parentSessionID: string
+        rootSessionID: string
+        assignmentID: string
+        objective: string
+        description?: string
+        expectedOutput: string
+        model: {
+          providerID: string
+          modelID: string
+        }
+        variant?: string
+        route: string
+        unit: "usd" | "tokens"
+        limit: number
+        spent: number
+        active: boolean
+        acceptedAt?: number
+        deadline: number
+        stopReason?:
+          | "budget_limit"
+          | "token_limit"
+          | "deadline"
+          | "route_changed"
+          | "pricing_unavailable"
+          | "setup_required"
+          | "budget_wrapup"
+          | "deadline_wrapup"
+          | "cancelled"
+          | "route_limit"
+        wrapup?: boolean
+        wrapupReason?: "budget_wrapup" | "deadline_wrapup"
+        handoffCallID?: string
+        handoff?: string
+        outcome?: "completed" | "partial" | "error"
+        reportReason?: string
+        agent?: string
+        deleted?: boolean
+        calls: {
+          [key: string]: {
+            amount: number
+            state: "pending" | "settled"
+            consumed?: number
+          }
+        }
+      }
+    }
+    retired?: {
+      usd: number
+      tokens: number
+    }
     version: 1
     projectID: string
     rootSessionID: string
@@ -13286,6 +13463,7 @@ export type SessionIncreaseSubagentBudgetResponses = {
           | "budget_wrapup"
           | "deadline_wrapup"
           | "cancelled"
+          | "route_limit"
         wrapup?: boolean
         wrapupReason?: "budget_wrapup" | "deadline_wrapup"
         handoffCallID?: string
@@ -13305,7 +13483,7 @@ export type SessionIncreaseSubagentBudgetResponses = {
     }
     approvals: {
       [key: string]: {
-        unit: "usd" | "tokens"
+        unit: "usd" | "tokens" | "wallet"
         amount: number
         revision: number
       }
@@ -13325,6 +13503,7 @@ export type SessionIncreaseSubagentBudgetResponses = {
       usd: number
       tokens: number
     }
+    walletAvailable?: number
     continuationCapacity: {
       [key: string]: {
         available: number
@@ -22179,6 +22358,24 @@ export type SettingsNetworkSetResponses = {
 }
 
 export type SettingsNetworkSetResponse = SettingsNetworkSetResponses[keyof SettingsNetworkSetResponses]
+
+export type WorkerStatusData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+  }
+  url: "/worker/status"
+}
+
+export type WorkerStatusResponses = {
+  /**
+   * Worker status
+   */
+  200: WorkerStatus
+}
+
+export type WorkerStatusResponse = WorkerStatusResponses[keyof WorkerStatusResponses]
 
 export type InstanceDisposeData = {
   body?: never

@@ -923,17 +923,54 @@
     color: var(--text-base);
   }
 
-  [data-slot="delegation-report-details"] {
-    margin-top: 4px;
-    summary {
-      cursor: pointer;
-    }
+  /* The worker's own summary, at most two lines. */
+  [data-slot="delegation-findings"] {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-width: 0;
+    max-width: 100%;
+    margin: 4px 0;
+    color: var(--text-base);
   }
 
   [data-slot="delegation-report-text"] {
     max-height: 24rem;
     overflow: auto;
-    white-space: pre-wrap;
+    margin-top: 4px;
+    padding-left: 10px;
+    border-left: 2px solid var(--border-weak-base, var(--border-base));
+  }
+
+  [data-slot="delegation-report-text"] [data-component="markdown"] {
+    margin-top: 0;
+    color: var(--text-base);
+    font-size: var(--font-size-small);
+    line-height: 18px;
+
+    > :first-child {
+      margin-top: 0;
+    }
+    > :last-child {
+      margin-bottom: 0;
+    }
+    p,
+    ul,
+    ol {
+      margin: 4px 0;
+    }
+    li {
+      margin: 1px 0;
+    }
+    :is(h1, h2, h3, h4) {
+      margin: 8px 0 2px;
+      font-size: var(--font-size-small);
+      font-weight: var(--font-weight-medium);
+    }
+    code {
+      font-size: 0.92em;
+    }
   }
 
   /* The body hangs from a rail aligned under the mark. */
@@ -2151,4 +2188,169 @@
   p {
     margin-block: 4px;
   }
+}
+
+/* A worker started from the Deep or Fast list reads as one contained card: what ran
+   (title, model, route, role, spend) above a hairline, what it found below it. */
+[data-component="delegation-card"][data-worker] {
+  margin: 4px 0;
+  border: 1px solid var(--border-weak-base, var(--border-base));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--surface-raised-base) 45%, transparent);
+  overflow: hidden;
+
+  [data-slot="delegation-summary"] {
+    padding: 8px 12px;
+    border-radius: 0;
+  }
+
+  [data-slot="delegation-title"] {
+    color: var(--text-strong);
+    font-weight: var(--font-weight-medium);
+  }
+
+  [data-slot="delegation-subline"] {
+    gap: 6px;
+  }
+
+  [data-slot="delegation-model"] {
+    color: var(--text-base);
+  }
+
+  [data-slot="delegation-route"] {
+    padding: 0 6px;
+    border: 1px solid var(--border-weak-base, var(--border-base));
+    border-radius: var(--radius-xs);
+    color: var(--text-weak);
+    font-size: var(--font-size-x-small, 11px);
+    line-height: 16px;
+  }
+
+  [data-slot="delegation-route"][data-wallet] {
+    border-color: var(--border-warning-base);
+    color: var(--text-warning-base);
+  }
+
+  [data-slot="delegation-side"] {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+
+  [data-slot="delegation-agent"] {
+    padding: 0 7px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-raised-base);
+    color: var(--text-base);
+    font-size: var(--font-size-x-small, 11px);
+    font-weight: var(--font-weight-medium);
+    line-height: 18px;
+  }
+
+  [data-slot="delegation-budget"] {
+    color: var(--text-weak);
+    font-size: var(--font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-slot="delegation-report"] {
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--border-weak-base, var(--border-base));
+  }
+
+  [data-slot="delegation-worker-skipped"] {
+    color: var(--text-weak);
+  }
+
+  [data-slot="delegation-worker-skipped"]::before {
+    content: "↷ ";
+    color: var(--text-weaker);
+  }
+}
+
+/* Assignment stats in the Report: labels in a narrow column, values beside them. */
+[data-component="delegation-card"] [data-slot="delegation-stats"] {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0 0 8px;
+  font-size: var(--font-size-small);
+  line-height: 18px;
+
+  dt {
+    color: var(--text-weaker);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-base);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+[data-component="delegation-card"] [data-slot="delegation-stats"]:empty {
+  display: none;
+}
+
+/* Report (the worker's own account) and Stats (what the runtime recorded) open separately. */
+[data-component="delegation-card"] [data-slot="delegation-tabs"] {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-weak);
+  font: inherit;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
+  line-height: 20px;
+  cursor: pointer;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"]::before {
+  content: "▸";
+  font-size: 9px;
+  transition: transform 120ms ease;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"][aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"]:hover,
+[data-component="delegation-card"] [data-slot="delegation-tab"][aria-expanded="true"] {
+  background: var(--surface-raised-base);
+  color: var(--text-base);
+}
+
+[data-component="delegation-card"] [data-slot="delegation-tab"]:focus-visible {
+  outline: 1px solid var(--color-focus);
+}
+
+[data-component="delegation-card"] [data-slot="delegation-panel"] {
+  margin-top: 6px;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-panel"][hidden] {
+  display: none;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-panel-note"] {
+  margin: 0 0 6px;
+  color: var(--text-weaker);
+  font-size: var(--font-size-x-small, 11px);
+  line-height: 16px;
+}
+
+[data-component="delegation-card"] [data-slot="delegation-stats"] + [data-slot="delegation-panel-note"] {
+  margin: 6px 0 0;
 }

@@ -537,6 +537,7 @@ import type {
   ToolListErrors,
   ToolListResponses,
   VcsGetResponses,
+  WorkerStatusResponses,
   WorktreeCreateErrors,
   WorktreeCreateInput,
   WorktreeCreateResponses,
@@ -4869,6 +4870,12 @@ export class Session extends HeyApiClient {
       body?:
         | {
             unit: "usd"
+            amount: number
+            revision: number
+            key: string
+          }
+        | {
+            unit: "wallet"
             amount: number
             revision: number
             key: string
@@ -10768,6 +10775,27 @@ export class Mcp extends HeyApiClient {
   }
 }
 
+export class Worker extends HeyApiClient {
+  /**
+   * Get worker status
+   *
+   * Which model each worker role would use now, its price or subscription usage, the default grant, the pools, the Wallet cap and what is cooling.
+   */
+  public status<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<WorkerStatusResponses, unknown, ThrowOnError>({
+      url: "/worker/status",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Instance extends HeyApiClient {
   /**
    * Dispose instance
@@ -11436,6 +11464,11 @@ export class OpenScienceClient extends HeyApiClient {
   private _mcp?: Mcp
   get mcp(): Mcp {
     return (this._mcp ??= new Mcp({ client: this.client }))
+  }
+
+  private _worker?: Worker
+  get worker(): Worker {
+    return (this._worker ??= new Worker({ client: this.client }))
   }
 
   private _instance?: Instance

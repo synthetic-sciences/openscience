@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   Match,
   Show,
@@ -48,6 +49,8 @@ import { Markdown } from "./markdown"
 import { ImagePreview } from "./image-preview"
 import { PermissionActions, type PermissionReply } from "./permission-actions"
 import { useClock } from "./clock"
+import { showToast } from "./toast"
+import { STOP_REASON_LABELS, walletNotice, workerView } from "./worker-card"
 import { findLast } from "@synsci/util/array"
 import { exactUsd, formatUsd } from "@synsci/util/money"
 import { getDirectory as _getDirectory, getFilename } from "@synsci/util/path"
@@ -1395,17 +1398,21 @@ function isTaskBudget(value: unknown): value is TaskBudget {
   )
 }
 
-const taskReasons: Record<string, string> = {
-  budget_limit: "Reached its limit",
-  token_limit: "Reached its limit",
-  budget_wrapup: "Budget wrap-up",
-  deadline_wrapup: "Deadline wrap-up",
-  deadline: "Ran out of time",
-  cancelled: "Cancelled",
-  route_changed: "Access route changed",
-  pricing_unavailable: "Pricing unavailable",
-  setup_required: "Allowance setup required",
+const taskReasons = STOP_REASON_LABELS
+
+/** "6:20 PM" today, "Dec 3, 6:20 PM" otherwise. */
+function deadlineLabel(at: number, locale: string) {
+  const when = new Date(at)
+  const today = new Date().toDateString() === when.toDateString()
+  return when.toLocaleString(
+    locale,
+    today
+      ? { hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  )
 }
+
+const announcedWallet = new Set<string>()
 
 ToolRegistry.register({
   name: "task",
@@ -1430,6 +1437,9 @@ ToolRegistry.register({
         return `${record.providerID}/${record.modelID}`
       }
     }
+    const worker = createMemo(() => workerView(props.metadata.worker))
+    const [panel, setPanel] = createSignal<"stats" | "report" | undefined>()
+    const panelId = createUniqueId()
     const report = () => (typeof props.metadata.handoff === "string" ? props.metadata.handoff.trim() : "")
     const findings = () =>
       report()
@@ -1437,7 +1447,10 @@ ToolRegistry.register({
         .map((line) => line.trim())
         .filter((line) => line && !/^[#*\s]*(?:Outcome:|Runtime:)/i.test(line))
         .join(" ")
-        .slice(0, 220)
+        .replace(/\*\*|__|`/g, "")
+        .replace(/(^|\s)[-*] /g, "$1")
+        .replace(/^(.{0,220})(?:\s.*|$)/s, (all, head: string) => (all.length > head.length ? `${head}…` : head))
+        .replace(/^(.{220}).+$/s, "$1…")
     const runtimeReason = () =>
       budget()?.stopReason ?? (typeof props.metadata.stopReason === "string" ? props.metadata.stopReason : undefined)
     const interrupted = () => {
@@ -1449,7 +1462,8 @@ ToolRegistry.register({
       !live() && ["budget_limit", "token_limit", "deadline"].includes(runtimeReason() ?? "") && !!childSessionId()
     const reason = () => {
       const value = runtimeReason()
-      return value ? (taskReasons[value] ?? value.replaceAll("_", " ")) : undefined
+      if (!value || value === "completed") return undefined
+      return taskReasons[value] ?? value.replaceAll("_", " ")
     }
     const child = () => {
       const id = childSessionId()
@@ -1465,6 +1479,14 @@ ToolRegistry.register({
     const background = () =>
       props.status === "completed" && props.metadata.background === true && props.metadata.outcome === undefined
     const live = () => props.status === "running" || props.status === "pending" || (background() && childBusy())
+    // A Wallet stretch costs the person money: say so once per stretch, when it is live.
+    createEffect(() => {
+      const id = childSessionId()
+      const notice = id && live() ? walletNotice(id, props.metadata.worker) : undefined
+      if (!notice || announcedWallet.has(notice.key)) return
+      announcedWallet.add(notice.key)
+      showToast({ variant: "default", icon: "alert-circle", title: notice.title, description: notice.description })
+    })
     const now = useClock(() => live() && !!props.time?.start)
     const duration = () => {
       if (live() && props.time?.start) return elapsedLabel(now() - props.time.start)
@@ -1620,6 +1642,7 @@ ToolRegistry.register({
       <div data-component="tool-part-wrapper" data-permission={!!childPermission()} data-question={!!childQuestion()}>
         <div
           data-component="delegation-card"
+          data-worker={worker() ? "" : undefined}
           data-outcome={outcome()}
           data-phase={phase()}
           data-attention={attention()}
@@ -1640,14 +1663,43 @@ ToolRegistry.register({
               <span data-slot="delegation-title">{String(props.input.description || agentLabel())}</span>
               <span data-slot="delegation-subline">
                 <span data-slot="delegation-status">{statusLabel()}</span>
-                <Show when={model()}>{(value) => <span>{value()}</span>}</Show>
+                <Show when={!worker() && model()}>{(value) => <span>{value()}</span>}</Show>
+                <Show when={worker()}>
+                  {(view) => (
+                    <>
+                      <span data-slot="delegation-model" title={model()}>
+                        {view().model}
+                      </span>
+                      <span data-slot="delegation-route" data-wallet={view().wallet ? "" : undefined}>
+                        {view().wallet ? "Wallet · costs you" : view().route}
+                      </span>
+                    </>
+                  )}
+                </Show>
                 <Show when={duration()}>{(value) => <span>{value()}</span>}</Show>
                 <Show when={activity()}>{(value) => <span data-slot="delegation-activity">{value()}</span>}</Show>
               </span>
             </span>
             <span data-slot="delegation-summary-meta">
-              <Show when={props.input.description}>
+              <Show when={props.input.description && !worker()}>
                 <span data-slot="delegation-agent">{agentLabel()}</span>
+              </Show>
+              <Show when={worker()}>
+                {(view) => (
+                  <span data-slot="delegation-side">
+                    <span data-slot="delegation-agent">{view().role.replace(" worker", "")}</span>
+                    <Show when={budget()}>
+                      {(value) => (
+                        <span
+                          data-slot="delegation-budget"
+                          title={`${exact(value().spent)} used of ${exact(value().limit)} · ${exact(value().remaining)} remaining`}
+                        >
+                          {amount(value().spent)} / {amount(value().limit)}
+                        </span>
+                      )}
+                    </Show>
+                  </span>
+                )}
               </Show>
               <Show when={canOpen()}>
                 <Icon name="chevron-right" size="small" />
@@ -1655,9 +1707,14 @@ ToolRegistry.register({
             </span>
           </button>
 
-          <Show when={budget() || report() || interrupted()}>
+          <Show
+            when={
+              (budget() || report() || interrupted() || worker()) &&
+              !(worker() && live() && !worker()?.skipped && !worker()?.stretches.length)
+            }
+          >
             <div data-slot="delegation-report">
-              <Show when={budget()}>
+              <Show when={!worker() && budget()}>
                 {(value) => (
                   <p
                     data-slot="delegation-budget"
@@ -1665,6 +1722,15 @@ ToolRegistry.register({
                   >
                     {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)} remaining
                   </p>
+                )}
+              </Show>
+              <Show when={worker()?.skipped}>{(line) => <p data-slot="delegation-worker-skipped">{line()}</p>}</Show>
+              <Show when={worker()}>
+                {(view) => (
+                  <>
+                    <For each={view().stretches}>{(line) => <p data-slot="delegation-worker-stretch">{line}</p>}</For>
+                    <Show when={view().reread}>{(line) => <p data-slot="delegation-worker-reread">{line()}</p>}</Show>
+                  </>
                 )}
               </Show>
               <Show when={reason()}>{(value) => <p data-slot="delegation-stop-reason">{value()}</p>}</Show>
@@ -1676,29 +1742,85 @@ ToolRegistry.register({
                 )}
               </Show>
               <Show when={findings()}>{(value) => <p data-slot="delegation-findings">{value()}</p>}</Show>
-              <details data-slot="delegation-report-details">
-                <summary>Assignment details</summary>
-                <Show when={budget()}>
-                  {(value) => (
-                    <>
-                      <p>
-                        {amount(value().pending)} pending · Deadline{" "}
-                        {new Date(value().deadline).toLocaleString(i18n.locale())}
-                      </p>
-                      <p>
-                        {value().unit === "usd"
-                          ? "Allowance use, not a settled Wallet charge."
-                          : "Model tokens, not account quota or cash charges."}
-                      </p>
-                      <p>Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation.</p>
-                    </>
-                  )}
+              <Show when={budget() || worker()?.reason || report()}>
+                <div data-slot="delegation-tabs">
+                  <Show when={report()}>
+                    <button
+                      type="button"
+                      data-slot="delegation-tab"
+                      data-tab="report"
+                      aria-controls={`${panelId}-report`}
+                      aria-expanded={panel() === "report"}
+                      onClick={() => setPanel(panel() === "report" ? undefined : "report")}
+                    >
+                      Report
+                    </button>
+                  </Show>
+                  <Show when={budget() || worker()?.reason}>
+                    <button
+                      type="button"
+                      data-slot="delegation-tab"
+                      data-tab="stats"
+                      aria-controls={`${panelId}-stats`}
+                      aria-expanded={panel() === "stats"}
+                      onClick={() => setPanel(panel() === "stats" ? undefined : "stats")}
+                    >
+                      Stats
+                    </button>
+                  </Show>
+                </div>
+                <Show when={panel() === "stats"}>
+                  <div id={`${panelId}-stats`} data-slot="delegation-panel" data-panel="stats">
+                    <dl data-slot="delegation-stats">
+                      <Show when={budget()}>
+                        {(value) => (
+                          <>
+                            <dt>Spent</dt>
+                            <dd>
+                              {amount(value().spent)} used of {amount(value().limit)} · {amount(value().remaining)}{" "}
+                              remaining
+                            </dd>
+                            <Show when={value().pending > 0}>
+                              <dt>Pending</dt>
+                              <dd>{amount(value().pending)}</dd>
+                            </Show>
+                            <dt>Deadline</dt>
+                            <dd>{deadlineLabel(value().deadline, i18n.locale())}</dd>
+                          </>
+                        )}
+                      </Show>
+                      <Show when={worker()?.reason}>
+                        {(why) => (
+                          <>
+                            <dt>Why</dt>
+                            <dd>{why()}</dd>
+                          </>
+                        )}
+                      </Show>
+                    </dl>
+                    <Show when={budget()}>
+                      {(value) => (
+                        <p data-slot="delegation-panel-note">
+                          {value().unit === "usd"
+                            ? "Allowance use, not a settled Wallet charge."
+                            : "Model tokens, not account quota or cash charges."}{" "}
+                          Calls are checked at dispatch boundaries; in-flight usage may exceed a reservation.
+                        </p>
+                      )}
+                    </Show>
+                  </div>
                 </Show>
-                <Show when={report()}>
-                  <p>Worker report (completion claims are separate from the runtime outcome)</p>
-                  <p data-slot="delegation-report-text">{report()}</p>
+                <Show when={report() && panel() === "report"}>
+                  <div id={`${panelId}-report`} data-slot="delegation-panel" data-panel="report">
+                    <p data-slot="delegation-panel-note">
+                      The worker's own account. Stats is what the runtime recorded.
+                    </p>
+                    <div data-slot="delegation-report-text">
+                      <Markdown text={report().replace(/^\s*\**Outcome:[^\n]*\n+/i, "")} />
+                    </div>
+                  </div>
                 </Show>
-              </details>
+              </Show>
             </div>
           </Show>
 

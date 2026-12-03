@@ -29,6 +29,7 @@ export namespace ToolVisibility {
     "github_source",
     "recall",
     "notebook_runs",
+    "worker_status",
     "todowrite",
     "task",
     "skill",

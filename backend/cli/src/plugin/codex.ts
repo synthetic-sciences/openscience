@@ -6,6 +6,8 @@ import { Auth, OAUTH_DUMMY_KEY } from "../auth"
 import os from "os"
 import { Provider } from "../provider/provider"
 import { CodexReplay } from "../session/foreign/codex-replay"
+import { CodexUsage } from "./codex-usage"
+import { RouteState } from "../session/route-state"
 
 const log = Log.create({ service: "plugin.codex" })
 
@@ -647,6 +649,23 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
                 ? sendWithCodex401Retry(send, currentAuth.access, forceRefreshOn401)
                 : send(currentAuth.access)
             }
+            // Usage rides on every response; persist it off the response path.
+            const recordUsage = (result: Response) => {
+              if (!isCodexRoute) return
+              try {
+                const info = CodexUsage.parse(result.headers)
+                if (!info) return
+                RouteState.recordUsage(
+                  RouteState.accountKey(
+                    "openai-codex",
+                    (currentAuth.type === "oauth" ? currentAuth.accountId : undefined) ?? "default",
+                  ),
+                  info,
+                ).catch((error) => log.warn("codex usage not recorded", { error: String(error) }))
+              } catch (error) {
+                log.warn("codex usage not recorded", { error: String(error) })
+              }
+            }
             const response = await attempt()
             if (
               withoutReplay !== undefined &&
@@ -659,8 +678,11 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
               })
               await response.body?.cancel().catch(() => undefined)
               bodyForRequest = withoutReplay
-              return await attempt()
+              const retried = await attempt()
+              recordUsage(retried)
+              return retried
             }
+            recordUsage(response)
             return response
           },
         }

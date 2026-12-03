@@ -5,18 +5,29 @@ import { Instance } from "@/project/instance"
 import { Identifier } from "@/id/id"
 import { Context } from "@/util/context"
 import { SubagentDefaults } from "@synsci/util/subagents"
+import type { Provider } from "@/provider/provider"
 
 /** One transaction owns all grants and physical-call reservations for a root. */
 export namespace SubagentBudget {
   const Amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+  const Entry = z
+    .object({
+      providerID: z.string(),
+      modelID: z.string(),
+      route: z.enum(["chatgpt", "subscription", "byok", "managed", "local", "custom"]).nullable(),
+    })
+    .passthrough()
   export const Settings = z.object({
+    version: z.literal(1).default(1),
     enabled: z.boolean().default(SubagentDefaults.enabled),
-    model: z.string().min(1).optional(),
     usd: z.number().positive().max(1_000_000).optional(),
     tokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
     deadlineMs: z.number().int().positive().max(86_400_000).default(SubagentDefaults.deadlineMs),
     usdIncrease: z.number().positive().max(1_000_000).optional(),
     tokenIncrease: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+    deep: z.array(Entry).default([]),
+    fast: z.array(Entry).default([]),
+    walletCap: z.number().positive().max(1_000_000).default(5),
   })
   export type Settings = z.input<typeof Settings>
   export function settings(input: Settings = {}) {
@@ -41,6 +52,7 @@ export namespace SubagentBudget {
     "budget_wrapup",
     "deadline_wrapup",
     "cancelled",
+    "route_limit",
   ])
   export type Reason = z.infer<typeof Reason>
   export class LimitError extends DOMException {
@@ -51,6 +63,8 @@ export namespace SubagentBudget {
       super(message, "AbortError")
     }
   }
+  /** Why `open` refuses a Wallet worker once the conversation's Wallet cap is spent or held. */
+  export const WALLET_CAP_REACHED = "Wallet cap reached for this conversation"
   /** A stale or conflicting allowance request; the caller should refresh and decide again. */
   export class ConflictError extends Error {}
   const Call = z.object({ amount: Amount, state: z.enum(["pending", "settled"]), consumed: Amount.optional() })
@@ -84,15 +98,28 @@ export namespace SubagentBudget {
     calls: z.record(z.string(), Call),
   })
   export type Worker = z.infer<typeof Worker>
+  /** An approval raises a unit's pool, or (`wallet`) the conversation's Wallet cap. */
+  export const IncreaseUnit = z.enum(["usd", "tokens", "wallet"])
+  export type IncreaseUnit = z.infer<typeof IncreaseUnit>
   export const Pool = z.object({
     enabled: z.boolean().default(true),
+    /** Bounded runs off, but a Wallet list worker started: the Wallet cap is the only limit. */
+    capOnly: z.boolean().optional(),
+    /** Wallet-route spend in this root conversation, held against the Wallet cap. */
+    walletSpent: Amount.default(0),
+    /** The admitted Wallet cap (amount units): seeded by the first list Wallet worker, raised only by approval. */
+    walletCap: Amount.optional(),
+    /** Non-Wallet stretches of a capOnly pool's workers: not held, kept so a retried resume returns the same result. */
+    unheld: z.record(z.string(), Worker).default({}),
+    /** Spend of stretches a resume closed; it stays counted in its unit after the worker moves on. */
+    retired: z.object({ usd: Amount, tokens: Amount }).default({ usd: 0, tokens: 0 }),
     version: z.literal(1),
     projectID: z.string(),
     rootSessionID: z.string(),
     revision: Amount,
     limits: z.object({ usd: Amount, tokens: Amount }),
     workers: z.record(z.string(), Worker),
-    approvals: z.record(z.string(), z.object({ unit: Unit, amount: Amount, revision: Amount })),
+    approvals: z.record(z.string(), z.object({ unit: IncreaseUnit, amount: Amount, revision: Amount })),
     continuations: z
       .record(
         z.string(),
@@ -111,6 +138,8 @@ export namespace SubagentBudget {
   export type Pool = z.infer<typeof Pool>
   export const Snapshot = Pool.extend({
     available: z.object({ usd: Amount, tokens: Amount }),
+    /** What the Wallet cap still lets a new Wallet stretch hold; absent while no cap is set. */
+    walletAvailable: Amount.optional(),
     continuationCapacity: z.record(z.string(), z.object({ available: Amount, ancestorLimited: z.boolean() })),
   })
   const running = new Map<string, { parentID: string; controller: AbortController }>()
@@ -205,6 +234,41 @@ export namespace SubagentBudget {
   export function usd(amount: number) {
     return new Decimal(amount).div(1_000_000_000).toNumber()
   }
+  /** Enough for three requests of the job's starting size: the input plus an 8K answer
+   * (or the model's maximum output, if smaller). */
+  export function floor(input: { model: Provider.Model; unit: Unit; inputTokens: number }) {
+    const output = Math.min(8000, input.model.limit?.output || 8000)
+    if (input.unit === "tokens") return Amount.parse(3 * (input.inputTokens + output))
+    // Prices are per 1M tokens; one dollar is 1e9 amount units.
+    const price = (value: number | undefined) => new Decimal(value ?? 0).mul(1000)
+    return Amount.parse(
+      price(input.model.cost?.input)
+        .mul(input.inputTokens)
+        .plus(price(input.model.cost?.output).mul(output))
+        .mul(3)
+        .ceil()
+        .toNumber(),
+    )
+  }
+  /** The access route that spends the person's Wallet. */
+  export const WALLET = "managed"
+  /** A grant opened under an active Wallet worker comes out of that worker's grant, already held against the cap. */
+  function underWallet(pool: Pool, sessionID: string): boolean {
+    const w = pool.workers[sessionID]
+    return !!w && ((w.route === WALLET && w.active) || underWallet(pool, w.parentSessionID))
+  }
+  function walletHeld(pool: Pool) {
+    return Object.values(pool.workers)
+      .filter((w) => w.route === WALLET && !underWallet(pool, w.parentSessionID))
+      .reduce((sum, w) => sum + (w.active ? held(pool, w) : pending(w)), 0)
+  }
+  /** Close a stretch: its spend (and calls whose cost is unknown) stays counted in its unit; the rest returns. */
+  function retire(pool: Pool, worker: Worker) {
+    const unsettled = pending(worker)
+    pool.retired[worker.unit] = Amount.parse(pool.retired[worker.unit] + worker.spent + unsettled)
+    if (worker.route === WALLET) pool.walletSpent = Amount.parse(pool.walletSpent + unsettled)
+    delete pool.workers[worker.sessionID]
+  }
   const pending = (worker: Worker) =>
     Object.values(worker.calls).reduce((sum, call) => sum + (call.state === "pending" ? call.amount : 0), 0)
   function ancestor(pool: Pool, id: string, unit: Unit): Worker | undefined {
@@ -242,6 +306,7 @@ export namespace SubagentBudget {
     return Math.max(
       0,
       pool.limits[unit] -
+        pool.retired[unit] -
         workers.reduce((sum, w) => sum + w.spent, 0) -
         workers.filter((w) => !ancestor(pool, w.parentSessionID, unit)).reduce((sum, w) => sum + held(pool, w), 0),
     )
@@ -261,7 +326,7 @@ export namespace SubagentBudget {
         available(pool, w.unit, sessionID),
         capacity(
           Object.values(pool.workers).filter((child) => child.unit === w.unit),
-          pool.limits[w.unit],
+          pool.limits[w.unit] - pool.retired[w.unit],
         ),
         ...ancestors(w),
       ),
@@ -279,10 +344,14 @@ export namespace SubagentBudget {
       ancestorLimited: free === 0 || (!parent.active && prior.ancestorLimited),
     }
   }
-  /** What a stopped direct child of `parentSessionID` could still be granted from the pool without a user increase. */
-  export async function headroom(rootSessionID: string, unit: Unit, parentSessionID: string) {
+  /** What a stopped direct child of `parentSessionID` could still be granted from the pool without a user increase.
+   * A Wallet worker's continuation must also fit what is left of the conversation's Wallet cap. */
+  export async function headroom(rootSessionID: string, unit: Unit, parentSessionID: string, wallet = false) {
     const pool = await inspect(rootSessionID)
-    return pool ? capacity(pool, unit, parentSessionID).available : 0
+    if (!pool) return 0
+    const free = capacity(pool, unit, parentSessionID).available
+    if (!wallet || unit !== "usd" || pool.walletCap === undefined) return free
+    return Math.min(free, Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool)))
   }
   async function root(sessionID: string) {
     const projectID = await Promise.resolve()
@@ -356,6 +425,9 @@ export namespace SubagentBudget {
       ? {
           ...pool,
           available: { usd: available(pool, "usd"), tokens: available(pool, "tokens") },
+          ...(pool.walletCap !== undefined
+            ? { walletAvailable: Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool)) }
+            : {}),
           continuationCapacity: Object.fromEntries(
             Object.values(pool.workers).map((worker) => [
               worker.sessionID,
@@ -400,6 +472,9 @@ export namespace SubagentBudget {
   function create(rootSessionID: string, settings: Settings, enabled: boolean): Pool {
     return {
       enabled,
+      walletSpent: 0,
+      retired: { usd: 0, tokens: 0 },
+      unheld: {},
       version: 1,
       projectID: Instance.project.id,
       rootSessionID,
@@ -410,15 +485,21 @@ export namespace SubagentBudget {
       continuations: {},
     }
   }
-  /** Saving defaults must not change an admitted conversation's spending policy. */
-  export async function initialize(rootSessionID: string, input: Settings) {
+  /** Saving defaults must not change an admitted conversation's spending policy. With bounded runs off, a
+   * Wallet list worker (`capOnly`) still needs a pool, whose only limit is the Wallet cap. */
+  export async function initialize(rootSessionID: string, input: Settings, options: { capOnly?: boolean } = {}) {
     const value = settings(input)
     return mutate(rootSessionID, (current) => {
       const pool = current ?? create(rootSessionID, value, value.enabled)
+      if (options.capOnly && !pool.enabled && !pool.capOnly) {
+        pool.capOnly = true
+        pool.walletCap ??= dollars(value.walletCap)
+        pool.limits = { usd: pool.walletCap, tokens: 0 }
+      }
       return { pool, result: pool.enabled }
     })
   }
-  export async function open(input: {
+  export type OpenInput = {
     rootSessionID: string
     parentSessionID: string
     sessionID: string
@@ -435,55 +516,143 @@ export namespace SubagentBudget {
     acceptedAt?: number
     deadline?: number
     agent?: string
-  }): Promise<Worker> {
-    const settings = Settings.parse(input.settings)
-    const existing = await inspect(input.rootSessionID)
+    /** `floor()` for this job: a smaller allocation is raised to it, up to the default grant. */
+    floor?: number
+    /** A new stretch after a limit stop: the prior grant closes and a new one opens on this route and unit. */
+    resume?: boolean
+    /** The conversation's Wallet cap in dollars; a Wallet-route grant must also fit what is left of it. */
+    walletCap?: number
+  }
+  /** The pool's limit for the unit, or a refusal when the conversation has no budget for it. */
+  function limitOf(existing: Pool | undefined, input: OpenInput, settings: z.infer<typeof Settings>) {
     const limit =
       existing?.limits[input.unit] ?? (input.unit === "usd" ? dollars(settings.usd ?? 0) : (settings.tokens ?? 0))
-    if (!limit)
+    const capOnly = !!existing?.capOnly && !existing.enabled
+    if (!limit && !capOnly)
       throw new LimitError(
         "setup_required",
         `This conversation has no ${input.unit === "usd" ? "USD" : "token"} budget for subagents. Set a ${input.unit === "usd" ? "USD" : "token"} limit under Settings → General → Subagents, then start the worker again.`,
       )
-    return mutate(input.rootSessionID, (current) => {
-      const pool = current ?? create(input.rootSessionID, settings, true)
-      if (!pool.enabled) throw new LimitError("setup_required", "Bounded runs are off for this conversation")
-      const prior = pool.workers[input.sessionID]
-      if (prior?.deleted) throw new LimitError("cancelled", "The subagent session was deleted")
-      if (prior?.parentSessionID !== undefined && prior.parentSessionID !== input.parentSessionID)
-        throw new Error("Subagent parent changed")
-      if (prior?.assignmentID === input.assignmentID) return { pool, result: prior }
-      if (prior?.active) throw new Error("Subagent is still running; wait for its current assignment to stop")
-      if (prior && (prior.unit !== input.unit || prior.route !== input.route))
-        throw new LimitError("route_changed", "Continue this child on its original access route or start a new child.")
-      const free = capacity(pool, input.unit, input.parentSessionID).available
-      const amount =
-        input.allocation === undefined ? Math.min(Math.floor(limit / 4), free) : Amount.parse(input.allocation)
-      if (amount <= 0 || amount > free)
-        throw new LimitError(
-          input.unit === "usd" ? "budget_limit" : "token_limit",
-          "Subagent allowance limit reached; allocate remaining funds or ask the user to increase the limit.",
-        )
-      const worker = Worker.parse({
-        ...input,
-        // The objective labels the child; a follow-up prompt continues that task, it does not rename it.
-        objective: prior?.objective || input.objective,
-        description: prior?.description || input.description,
-        limit:
-          (prior
-            ? consumed(pool, prior.sessionID) +
-              pending(prior) +
-              children(pool, prior.sessionID).reduce((sum, w) => sum + held(pool, w), 0)
-            : 0) + amount,
-        spent: prior?.spent ?? 0,
-        calls: prior?.calls ?? {},
-        active: true,
-        acceptedAt: input.acceptedAt ?? Date.now(),
-        deadline: input.deadline ?? Date.now() + settings.deadlineMs,
+    return limit
+  }
+  export async function open(input: OpenInput): Promise<Worker> {
+    const settings = Settings.parse(input.settings)
+    const limit = limitOf(await inspect(input.rootSessionID), input, settings)
+    return mutate(input.rootSessionID, (current) => grant(current, input, settings, limit))
+  }
+  /** Whether `open` would grant this worker now, as `initialize` (with `capOnly`) then `open` would. Writes nothing. */
+  export async function admits(
+    input: OpenInput & { capOnly?: boolean },
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const value = settings(input.settings)
+    const stored = await inspect(input.rootSessionID)
+    return Promise.resolve()
+      .then(() => {
+        const pool = stored ? Pool.parse(structuredClone(stored)) : create(input.rootSessionID, value, value.enabled)
+        if (input.capOnly && !pool.enabled && !pool.capOnly) {
+          pool.capOnly = true
+          pool.walletCap ??= dollars(value.walletCap)
+          pool.limits = { usd: pool.walletCap, tokens: 0 }
+        }
+        const parsed = Settings.parse(input.settings)
+        grant(pool, input, parsed, limitOf(pool, input, parsed))
       })
-      pool.workers[input.sessionID] = worker
-      return { pool, result: worker, binding: input.sessionID }
+      .then(
+        () => ({ ok: true as const }),
+        // Only the budget's own refusals are skip reasons; anything else is a fault for the caller.
+        (error: unknown) => {
+          if (error instanceof LimitError) return { ok: false as const, reason: error.message }
+          throw error
+        },
+      )
+  }
+  function grant(
+    current: Pool | undefined,
+    input: OpenInput,
+    settings: z.infer<typeof Settings>,
+    limit: number,
+  ): { pool: Pool; result: Worker; binding?: string } {
+    const pool = current ?? create(input.rootSessionID, settings, true)
+    const off = () => new LimitError("setup_required", "Bounded runs are off for this conversation")
+    if (!pool.enabled && !pool.capOnly) throw off()
+    const unheld = pool.unheld[input.sessionID]
+    if (unheld?.assignmentID === input.assignmentID) return { pool, result: unheld }
+    const prior = pool.workers[input.sessionID]
+    if (prior?.deleted) throw new LimitError("cancelled", "The subagent session was deleted")
+    if (prior?.parentSessionID !== undefined && prior.parentSessionID !== input.parentSessionID)
+      throw new Error("Subagent parent changed")
+    if (prior?.assignmentID === input.assignmentID) return { pool, result: prior }
+    if (prior?.active) throw new Error("Subagent is still running; wait for its current assignment to stop")
+    if (prior && !input.resume && (prior.unit !== input.unit || prior.route !== input.route))
+      throw new LimitError("route_changed", "Continue this child on its original access route or start a new child.")
+    if (prior && input.resume) retire(pool, prior)
+    // With bounded runs off only Wallet workers are held; a resume onto another route just closes the Wallet stretch.
+    if (!pool.enabled && input.route !== WALLET) {
+      if (!input.resume || !prior) throw off()
+      const stretch = Worker.parse({
+        ...prior,
+        assignmentID: input.assignmentID,
+        model: input.model,
+        variant: input.variant,
+        route: input.route,
+        unit: input.unit,
+        limit: 0,
+        spent: 0,
+        calls: {},
+        active: false,
+        stopReason: undefined,
+        wrapup: undefined,
+        wrapupReason: undefined,
+        handoffCallID: undefined,
+      })
+      pool.unheld[input.sessionID] = stretch
+      return { pool, result: stretch }
+    }
+    delete pool.unheld[input.sessionID]
+    const base = input.resume ? undefined : prior
+    // Only list workers pass a cap. The first one seeds the stored cap; later Settings changes do not move it.
+    if (input.route === WALLET && input.walletCap !== undefined) pool.walletCap ??= dollars(input.walletCap)
+    const wallet =
+      input.route === WALLET &&
+      input.walletCap !== undefined &&
+      pool.walletCap !== undefined &&
+      !underWallet(pool, input.parentSessionID)
+        ? Math.max(0, pool.walletCap - pool.walletSpent - walletHeld(pool))
+        : Number.MAX_SAFE_INTEGER
+    const capped = () => new LimitError("budget_limit", WALLET_CAP_REACHED)
+    if (wallet <= 0) throw capped()
+    const free = Math.min(capacity(pool, input.unit, input.parentSessionID).available, wallet)
+    const standard = Math.min(Math.floor(limit / 4), free)
+    // The floor lets a worker do real work, but never asks for more than the default grant.
+    const amount =
+      input.allocation === undefined
+        ? standard
+        : Math.max(Amount.parse(input.allocation), Math.min(input.floor ?? 0, standard))
+    if (amount > wallet) throw capped()
+    if (amount <= 0 || amount > free)
+      throw new LimitError(
+        input.unit === "usd" ? "budget_limit" : "token_limit",
+        "Subagent allowance limit reached; allocate remaining funds or ask the user to increase the limit.",
+      )
+    const worker = Worker.parse({
+      ...input,
+      // The objective labels the child; a follow-up prompt continues that task, it does not rename it.
+      objective: prior?.objective || input.objective,
+      description: prior?.description || input.description,
+      limit:
+        (base
+          ? consumed(pool, base.sessionID) +
+            pending(base) +
+            children(pool, base.sessionID).reduce((sum, w) => sum + held(pool, w), 0)
+          : 0) + amount,
+      spent: base?.spent ?? 0,
+      calls: base?.calls ?? {},
+      active: true,
+      acceptedAt: input.acceptedAt ?? Date.now(),
+      deadline: input.deadline ?? Date.now() + settings.deadlineMs,
     })
+    pool.workers[input.sessionID] = worker
+    return { pool, result: worker, binding: input.sessionID }
   }
   export async function reserve(sessionID: string, callID: string, amount: number, handoff = false, internal = false) {
     const id = await root(sessionID)
@@ -491,7 +660,8 @@ export namespace SubagentBudget {
     const failure = await mutate<Reason | undefined>(id, (current) => {
       const pool = current!
       const w = pool.workers[sessionID]
-      if (w.calls[callID]) return { pool, result: undefined }
+      // Bound but not held: a non-Wallet stretch of a worker in a Wallet-cap-only pool is unbounded.
+      if (!w || w.calls[callID]) return { pool, result: undefined }
       if (w.stopReason === "cancelled") return { pool, result: "cancelled" }
       const reason =
         w.deadline <= Date.now()
@@ -523,11 +693,12 @@ export namespace SubagentBudget {
     await mutate(id, (current) => {
       const pool = current!
       const w = pool.workers[sessionID]
-      const call = w.calls[callID]
-      if (!call || call.state === "settled" || amount === undefined) return { pool, result: undefined }
+      const call = w?.calls[callID]
+      if (!w || !call || call.state === "settled" || amount === undefined) return { pool, result: undefined }
       call.consumed = Amount.parse(amount)
       call.state = "settled"
       w.spent += amount
+      if (w.route === WALLET) pool.walletSpent = Amount.parse(pool.walletSpent + amount)
       if (consumed(pool, sessionID) >= w.limit) halt(w, w.unit === "usd" ? "budget_limit" : "token_limit")
       return { pool, result: undefined }
     })
@@ -537,7 +708,8 @@ export namespace SubagentBudget {
     if (!id) return
     await mutate(id, (current) => {
       const pool = current!
-      if (!assignmentID || pool.workers[sessionID].assignmentID === assignmentID) pool.workers[sessionID].active = false
+      const w = pool.workers[sessionID]
+      if (w && (!assignmentID || w.assignmentID === assignmentID)) w.active = false
       return { pool, result: undefined }
     })
   }
@@ -546,7 +718,7 @@ export namespace SubagentBudget {
     if (!id) return
     await mutate(id, (current) => {
       const pool = current!
-      halt(pool.workers[sessionID], reason)
+      if (pool.workers[sessionID]) halt(pool.workers[sessionID], reason)
       return { pool, result: undefined }
     })
   }
@@ -556,6 +728,7 @@ export namespace SubagentBudget {
     await mutate(id, (current) => {
       const pool = current!
       const worker = pool.workers[sessionID]
+      if (!worker) return { pool, result: undefined }
       worker.wrapupReason ??= worker.wrapup ? "budget_wrapup" : reason
       worker.wrapup = true
       return { pool, result: undefined }
@@ -570,7 +743,7 @@ export namespace SubagentBudget {
     await mutate(id, (current) => {
       const pool = current!
       const w = pool.workers[sessionID]
-      if (w.deleted) return { pool, result: undefined }
+      if (!w || w.deleted) return { pool, result: undefined }
       w.handoff = input.handoff.slice(0, 4000)
       w.outcome = input.outcome
       w.reportReason = input.reason
@@ -624,12 +797,17 @@ export namespace SubagentBudget {
   }
   export async function increase(
     rootSessionID: string,
-    input: { unit: Unit; amount: number; revision: number; key: string },
+    input: { unit: IncreaseUnit; amount: number; revision: number; key: string },
   ) {
     return mutate(rootSessionID, (current) => {
       if (!current) throw new Error("Subagent allowance not found")
       const pool = current
-      if (!pool.enabled) throw new ConflictError("Bounded runs are off for this conversation")
+      if (input.unit === "wallet" ? pool.walletCap === undefined : !pool.enabled)
+        throw new ConflictError(
+          input.unit === "wallet"
+            ? "No Wallet cap is set for this conversation"
+            : "Bounded runs are off for this conversation",
+        )
       const previous = pool.approvals[input.key]
       if (previous) {
         if (previous.unit !== input.unit || previous.amount !== input.amount || previous.revision !== input.revision)
@@ -639,7 +817,12 @@ export namespace SubagentBudget {
       if (pool.revision !== input.revision)
         throw new ConflictError("Subagent allowance revision changed; refresh before approving")
       if (input.amount <= 0) throw new Error("Increase must be positive")
-      pool.limits[input.unit] = Amount.parse(pool.limits[input.unit] + Amount.parse(input.amount))
+      const amount = Amount.parse(input.amount)
+      if (input.unit === "wallet") {
+        pool.walletCap = Amount.parse(pool.walletCap! + amount)
+        // A capOnly pool's dollar limit is the cap itself.
+        if (!pool.enabled) pool.limits.usd = pool.walletCap
+      } else pool.limits[input.unit] = Amount.parse(pool.limits[input.unit] + amount)
       pool.approvals[input.key] = { unit: input.unit, amount: input.amount, revision: input.revision }
       return { pool, result: pool }
     })

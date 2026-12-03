@@ -1,0 +1,79 @@
+/* Deep and Fast worker lists. Each list is one card; its rows are separated by
+   hairlines, as in Models. `.settings-card` sets a padding-free column, so the
+   row layout lives here rather than in utility classes it would override. */
+.worker-list {
+  list-style: none;
+  margin: 0;
+  text-align: left;
+}
+.worker-list__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.worker-list__row + .worker-list__row {
+  border-top: 1px solid var(--settings-border);
+}
+.worker-list__position {
+  width: 20px;
+  flex-shrink: 0;
+  text-align: right;
+}
+.worker-list__text {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.worker-list__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.worker-list__picker {
+  gap: 8px;
+  padding: 12px;
+  text-align: left;
+}
+
+/* The picker reuses the chat model picker's rows: provider mark, name, route line, check. */
+.worker-list__picker[data-model-control-group] {
+  box-shadow: none;
+}
+.worker-list__menu {
+  max-height: 22rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.worker-list__section {
+  margin: 0;
+  padding: 8px 9px 2px;
+  color: var(--model-control-faint);
+  font-size: var(--font-size-small);
+  line-height: 16px;
+}
+.worker-list__menu .model-settings-row {
+  min-height: 42px;
+  gap: 10px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  color: var(--model-control-text);
+  font-size: var(--font-size-medium);
+  line-height: 18px;
+}
+.worker-list__menu .model-settings-row:hover:not([aria-disabled="true"]),
+.worker-list__menu .model-settings-row:focus-visible {
+  background: var(--model-control-hover);
+}
+.worker-list__menu .model-settings-row:focus-visible {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+.worker-list__menu .model-settings-row[aria-disabled="true"] {
+  cursor: default;
+}
+.worker-list__menu .model-settings-row[aria-disabled="true"]:not([data-listed]) {
+  opacity: 0.5;
+}

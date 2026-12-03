@@ -150,7 +150,9 @@ overrides: `research` (primary, default), `plan` (primary, hidden), `explore`
 internal `compaction`, `title`, `summary`. No built-in agent carries a model;
 `agent.<name>.model`, `.variant` and `.skills` in `openscience.json` configure
 one, and a configured `permission` rule that names a tool unlocks it for that
-agent. Recommended models live in the documentation.
+agent. A worker started by the task tool ignores its agent's `model`: the
+person's Deep and Fast lists (`worker.json`) pick it, else the calling agent's
+model, and `--worker-model` overrides both. Recommended models live in the documentation.
 
 ## Trace a behavior problem
 
