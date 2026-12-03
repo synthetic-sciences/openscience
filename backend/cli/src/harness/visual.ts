@@ -1,5 +1,6 @@
 import type { Hooks, Plugin } from "@synsci/plugin"
 import { VisualNotes } from "@/visual/notes"
+import { BrowserGuard } from "@/browser/guard"
 
 /**
  * Tells the model when the person takes over or hands back the visual: the
@@ -15,7 +16,9 @@ export const VisualUnit: Plugin = async () => {
       if (taken) output.status.push(VisualNotes.render(taken.notes, taken.at))
     },
     async event({ event }) {
-      if (event.type === "session.deleted") VisualNotes.clear(event.properties.info.id)
+      if (event.type !== "session.deleted") return
+      VisualNotes.clear(event.properties.info.id)
+      BrowserGuard.clear(event.properties.info.id)
     },
   }
   return hooks

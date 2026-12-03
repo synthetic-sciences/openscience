@@ -4,6 +4,7 @@ import z from "zod"
 import { lazy } from "@synsci/util/lazy"
 import { BrowserSettings } from "@/settings/browser"
 import { Network } from "@/settings/network"
+import { Sites } from "@/browser/sites"
 import { errors } from "../../error"
 
 const Payload = z.object({
@@ -12,15 +13,11 @@ const Payload = z.object({
   scholarly: z.array(z.string()).describe("Domains of the opt-in scholarly publishers and university sign-in group"),
 })
 
-// The scholarly group's domains are defined with the site rules; until they
-// land the group is listed empty.
-const scholarly: string[] = []
-
 async function payload(blocked?: string[]): Promise<z.input<typeof Payload>> {
   return {
     state: await BrowserSettings.get(),
     blocked: blocked ?? (await Network.get()).blocked,
-    scholarly,
+    scholarly: Sites.SCHOLARLY,
   }
 }
 

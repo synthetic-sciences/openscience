@@ -510,6 +510,10 @@ export namespace Network {
   }
 
   export interface FetchPolicy {
+    /** Called on every hop, the first included, before the blocked-host check
+     * and authorize. Throwing refuses the request (the caller's own refusal
+     * text); resolving lets the remaining checks run. */
+    gate?: (input: { host: string; url: string }) => Promise<void>
     /** Called for a blocked host. Resolving authorizes this request only; an
      * "always" permission reply separately persists through Network.allow(). */
     authorize?: (input: { host: string; url: string }) => Promise<void>
@@ -855,6 +859,7 @@ export namespace Network {
 
     for (let redirects = 0; ; redirects++) {
       init.signal?.throwIfAborted()
+      await policy.gate?.({ host: canonicalDomain(target.hostname), url: target.href })
       if (await isBlocked(target.hostname)) {
         throw new PolicyError(`${canonicalDomain(target.hostname)} is blocked in Settings > Browser`)
       }

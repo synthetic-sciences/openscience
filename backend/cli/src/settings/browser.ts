@@ -4,6 +4,7 @@ import z from "zod"
 import { Global } from "../global"
 import { Log } from "../util/log"
 import { SettingsFile } from "./file"
+import { Sites } from "@/browser/sites"
 
 // The browser's own settings: whether the agent may browse websites and use
 // visuals, the sites the person approved for the browser (separate from web
@@ -14,12 +15,14 @@ import { SettingsFile } from "./file"
 export namespace BrowserSettings {
   const log = Log.create({ service: "settings.browser" })
 
-  /** A canonical `scheme://host[:port]` origin. */
+  /** A canonical `scheme://host[:port]` origin on a public DNS name. */
   export const Origin = z.string().refine((value) => {
-    const parsed = URL.parse(value)
-    if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) return false
-    return parsed.origin === value
-  }, "Expected a canonical http(s) origin such as https://example.org")
+    try {
+      return Sites.storable(value) === value
+    } catch {
+      return false
+    }
+  }, "Expected a canonical http(s) origin on a public host name, such as https://example.org")
 
   // For subdomains: true the origin is the offered parent domain's, so the
   // entry approves that host and every host under it.
@@ -103,10 +106,11 @@ export namespace BrowserSettings {
     return store.mutation(() => store.persist(state))
   }
 
-  /** Approve a site for the browser. For "and its subdomains" pass the origin
-   * of the offered parent domain, not the requested host's origin. */
+  /** Approve a site for the browser, stored as its canonical origin. For "and
+   * its subdomains" pass the origin of the offered parent domain, not the
+   * requested host's origin. */
   export async function allowSite(origin: string, subdomains: boolean): Promise<State> {
-    const site = Site.parse({ origin, subdomains })
+    const site = Site.parse({ origin: Sites.storable(origin), subdomains })
     return update((state) => ({ ...state, sites: [...state.sites, site] }))
   }
 
@@ -115,7 +119,7 @@ export namespace BrowserSettings {
   }
 
   export async function allowLinkSite(origin: string): Promise<State> {
-    const value = Origin.parse(origin)
+    const value = Origin.parse(Sites.storable(origin))
     return update((state) => ({ ...state, linkSites: [...state.linkSites, value] }))
   }
 }

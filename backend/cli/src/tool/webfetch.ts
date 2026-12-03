@@ -13,6 +13,9 @@ import os from "node:os"
 import path from "node:path"
 import { ToolRetryGuard } from "@/session/tool-retry-guard"
 import { AuthoritySignal } from "@/project/authority-signal"
+import { BrowserGuard } from "@/browser/guard"
+import { BrowserSettings } from "@/settings/browser"
+import { Sites } from "@/browser/sites"
 
 export const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5 MiB
 const DEFAULT_TIMEOUT = 30 * 1000 // 30 seconds
@@ -272,6 +275,21 @@ export const WebFetchTool = Tool.define("webfetch", {
     if (!params.url.startsWith("http://") && !params.url.startsWith("https://")) {
       throw new Error("URL must start with http:// or https://")
     }
+    // A host the person blocked, or refused in this conversation, is refused
+    // before any prompt. Network.fetch's gate repeats this on every redirect.
+    const refuse = async (host: string) => {
+      if (await Network.isBlocked(host)) throw new Error(BrowserGuard.Refusal.blocked)
+      if (BrowserGuard.refused(ctx.sessionID, host)) throw new Error(BrowserGuard.Refusal.denied)
+    }
+    const start = (() => {
+      try {
+        const parsed = new URL(params.url)
+        return { host: Network.canonicalDomain(parsed.hostname), url: parsed.href }
+      } catch {
+        return undefined
+      }
+    })()
+    if (start) await refuse(start.host)
     // Resolve the complete local write contract before asking for network or
     // tool permission. Invalid destinations must never create approval noise.
     using download =
@@ -295,6 +313,29 @@ export const WebFetchTool = Tool.define("webfetch", {
       })
       approvedHosts.add(input.host)
     }
+    // After the agent read a page where the person is signed in, a host on
+    // neither the browser's approved sites nor web fetch's Network list could
+    // receive what it read: ask first, in every access mode.
+    const egressHosts = new Set<string>()
+    const egress = async (input: { host: string; url: string }) => {
+      if (!BrowserGuard.signedInRead(ctx.sessionID) || egressHosts.has(input.host)) return
+      const network = await Network.get()
+      const sites = Sites.fromSettings(await BrowserSettings.get(), network.blocked)
+      if (Sites.matches(input.url, sites) === "approved") return
+      if (Network.domainAllowed(input.host, await Network.allowlist())) return
+      await ctx.ask({
+        permission: "web_egress",
+        patterns: [input.host],
+        always: [input.host],
+        metadata: { url: input.url, network: { host: input.host }, egress: true },
+      })
+      egressHosts.add(input.host)
+    }
+    const gate = async (input: { host: string; url: string }) => {
+      await refuse(input.host)
+      await egress(input)
+    }
+    if (start) await egress(start)
     const host = await Network.blocked(params.url)
     if (host) {
       await authorize({ host, url: params.url })
@@ -375,8 +416,8 @@ export const WebFetchTool = Tool.define("webfetch", {
           params.url,
           { signal, headers },
           download
-            ? { authorize, streamResponse: true, maxResponseBytes: downloadCapacity! }
-            : { authorize, streamResponse: true },
+            ? { gate, authorize, streamResponse: true, maxResponseBytes: downloadCapacity! }
+            : { gate, authorize, streamResponse: true },
         ),
       )
 
@@ -389,8 +430,8 @@ export const WebFetchTool = Tool.define("webfetch", {
             params.url,
             { signal, headers: { ...headers, "User-Agent": "openscience" } },
             download
-              ? { authorize, streamResponse: true, maxResponseBytes: downloadCapacity! }
-              : { authorize, streamResponse: true },
+              ? { gate, authorize, streamResponse: true, maxResponseBytes: downloadCapacity! }
+              : { gate, authorize, streamResponse: true },
           ),
         )
       }

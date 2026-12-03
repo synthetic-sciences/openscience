@@ -86,15 +86,23 @@ test("allowSite stores the canonical origin once and keeps the subdomains flag",
   ])
 
   for (const invalid of [
-    "https://Proxy.uni.edu",
-    "https://proxy.uni.edu/",
     "https://proxy.uni.edu/path",
-    "https://proxy.uni.edu:443",
+    "https://proxy.uni.edu?x=1",
+    "https://accounts.google.com@evil.com",
     "file:///etc/passwd",
     "javascript:alert(1)",
     "proxy.uni.edu",
+    "http://127.0.0.1",
+    "http://localhost:3000",
+    "https://[::1]",
+    "http://192.168.0.10",
+    "http://10.1.2.3",
+    "http://172.20.0.1",
+    "http://169.254.169.254",
+    "https://93.184.216.34",
   ]) {
     await expect(BrowserSettings.allowSite(invalid, false), invalid).rejects.toThrow()
+    await expect(BrowserSettings.allowLinkSite(invalid), invalid).rejects.toThrow()
   }
 
   expect((await BrowserSettings.removeSite("https://login.uni.edu")).sites).toEqual([
@@ -114,4 +122,33 @@ test("allowLinkSite adds a canonical origin once", async () => {
   const state = await BrowserSettings.allowLinkSite("https://arxiv.org")
   expect(state.linkSites).toEqual(["https://arxiv.org"])
   await expect(BrowserSettings.allowLinkSite("https://arxiv.org/abs/1")).rejects.toThrow()
+})
+
+test("allowSite and allowLinkSite store the canonical origin of a look-alike spelling", async () => {
+  await BrowserSettings.allowSite("https://Proxy.Uni.edu.:443/", true)
+  await BrowserSettings.allowSite("https://bücher.example", false)
+  await BrowserSettings.allowLinkSite("HTTPS://ArXiv.org.")
+  const state = await BrowserSettings.get()
+  expect(state.sites).toEqual([
+    { origin: "https://proxy.uni.edu", subdomains: true },
+    { origin: "https://xn--bcher-kva.example", subdomains: false },
+  ])
+  expect(state.linkSites).toEqual(["https://arxiv.org"])
+})
+
+test("set refuses a non-canonical, local, private or IP-literal origin", async () => {
+  const state = { web: true, visuals: true, sites: [], scholarly: false, linkSites: [] }
+  for (const origin of [
+    "https://Proxy.uni.edu",
+    "https://proxy.uni.edu:443",
+    "https://proxy.uni.edu.",
+    "http://127.0.0.1",
+    "http://localhost:3000",
+    "https://[::1]",
+    "http://192.168.1.1",
+    "https://93.184.216.34",
+  ]) {
+    await expect(BrowserSettings.set({ ...state, sites: [{ origin, subdomains: false }] }), origin).rejects.toThrow()
+    await expect(BrowserSettings.set({ ...state, linkSites: [origin] }), origin).rejects.toThrow()
+  }
 })
