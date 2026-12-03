@@ -15,6 +15,8 @@ import {
   queryExpression,
   setTimeExpression,
 } from "./cdp-page.mjs"
+import { figureVisual } from "./figure.mjs"
+import { exportVisual, recordVisual } from "./output.mjs"
 
 export { inputEvents, releaseFor } from "./cdp-input.mjs"
 export { describeElements } from "./cdp-page.mjs"
@@ -126,6 +128,9 @@ async function checkFile(file, directory) {
  *   cursor: { show(label: string, box: object, sessionID: string): Promise<void> },
  *   sleep?: (ms: number) => Promise<void>,
  *   timeoutMs?: number,
+ *   recorder?: { record(view: any, options: { durationMs: number, signal: AbortSignal },
+ *     sink: (chunk: Buffer) => Promise<void>): Promise<{ elapsedMs: number }> },
+ *   libDir?: string,
  * }} options
  * @returns {(command: { sessionID: string, directory: string, action: string, args: Record<string, any> },
  *   signal?: AbortSignal) => Promise<{ result: any, images?: { mime: string, data: string, label?: string }[] }>}
@@ -137,6 +142,8 @@ export function createExecutor({
   sleep = delay,
   timeoutMs = ACTION_TIMEOUT_MS,
   kill = killProcess,
+  recorder,
+  libDir,
 }) {
   /** Per webContents: debugger attachment, console errors, isolated world. */
   const states = new WeakMap()
@@ -401,6 +408,42 @@ export function createExecutor({
 
   const rendering = (ctx, command, fn) => ctx.race(pages.withRendering(command.sessionID, fn))
 
+  /** What record, figure and export (output.mjs, figure.mjs) drive the page with. */
+  function driver(ctx, command) {
+    const loadURL = async (url, race) => {
+      await race(ctx.contents.loadURL(url))
+      ctx.state.world = undefined
+    }
+    return {
+      ctx,
+      directory: command.directory,
+      recorder,
+      libDir,
+      /** The file named (opened when it is not the page's), else the page as it is. */
+      async open() {
+        const file = command.args.file
+        const current = control.state(command.sessionID).file
+        if (file !== undefined && (file !== current || !pages.contents(command.sessionID)))
+          await openFile(ctx, command, file)
+        else await bindPage(ctx, command)
+      },
+      file: () => control.state(command.sessionID).file,
+      contents: () => ctx.contents,
+      rendering: (fn) => rendering(ctx, command, fn),
+      call: (method, params) => ctx.call(method, params),
+      main: (expression) => mainWorld(ctx, expression),
+      isolated: (expression) => isolated(ctx, expression),
+      load: (url) => loadURL(url, ctx.race),
+      /** Calls outside the command's race, for giving the page back after it stopped. */
+      raw: () => ({
+        call: (method, params) => ctx.dbg.sendCommand(method, params),
+        load: (url) => loadURL(url, (p) => p),
+        main: (expression) =>
+          ctx.dbg.sendCommand("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }),
+      }),
+    }
+  }
+
   /** @type {Record<string, (ctx: ReturnType<typeof createContext>, command: any) => Promise<{ result: any, images?: any[] }>>} */
   const actions = {
     async open(ctx, command) {
@@ -491,9 +534,14 @@ export function createExecutor({
         return { result: { positions }, images }
       })
     },
+
+    record: (ctx, command) => recordVisual(driver(ctx, command), command),
+    figure: (ctx, command) => figureVisual(driver(ctx, command), command),
+    // The pane's Export menu, never the agent's (the channel does not pass it on).
+    export: (ctx, command) => exportVisual(driver(ctx, command), command),
   }
 
-  /** Runs one command against a 30 s timer (a page load: its own 30 s and a grace) and the abort signal. */
+  /** Runs one command against a 30 s timer (a load, record or figure re-arms it) and the abort signal. */
   async function guarded(command, signal, run) {
     if (signal?.aborted) throw new Error("cancelled")
     const ctx = createContext()
@@ -588,9 +636,6 @@ export function createExecutor({
   }
 
   return function execute(command, signal) {
-    if (command.action === "record" || command.action === "figure") {
-      return Promise.reject(new Error(`${command.action} is not available yet`))
-    }
     const action = actions[command.action]
     if (!action) return Promise.reject(new Error(`Unknown visual action: ${command.action}`))
     // A reload after a crash is bounded by its own limits, so it is waited for

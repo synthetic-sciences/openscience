@@ -58,7 +58,11 @@ function harness(
   options: {
     elements?: Record<string, any[]>
     main?: Record<string, any>
-    view?: Record<string, number>
+    view?: Record<string, any>
+    /** More of the isolated world's document (documentElement, body…). */
+    document?: Record<string, any>
+    recorder?: any
+    libDir?: string
     hang?: (method: string, params: any) => boolean
     onLoad?: () => void
     /** Like a page that never navigated: enabling a domain waits for the first load. */
@@ -89,6 +93,7 @@ function harness(
   const isolatedDocument = {
     querySelector: (s: string) => lookup(s)[0] ?? null,
     querySelectorAll: (s: string) => lookup(s),
+    ...options.document,
   }
   const mainDocument = new Proxy(
     {},
@@ -305,7 +310,16 @@ function harness(
         contents.emit("render-process-gone", {}, { reason: "killed" })
       }, 5)
   }
-  const execute = createExecutor({ pages, control, cursor, sleep, kill, timeoutMs: options.timeoutMs ?? 200 } as any)
+  const execute = createExecutor({
+    pages,
+    control,
+    cursor,
+    sleep,
+    kill,
+    timeoutMs: options.timeoutMs ?? 200,
+    recorder: options.recorder,
+    libDir: options.libDir ?? "/nonexistent-lib",
+  } as any)
   const failLoads = (failure: typeof loadFailure) => (loadFailure = failure)
   const inputs = () => calls.filter((c) => c.method.startsWith("Input."))
   return {
@@ -807,16 +821,6 @@ test("frames takes at most 8 positions", async () => {
   await expect(h.execute(command("frames", { positions: [1, 2, 3, 4, 5, 6, 7, 8, 9] }), signal())).rejects.toThrow(/8/)
 })
 
-test("record and figure are not available yet", async () => {
-  const h = harness()
-  await expect(h.execute(command("record", { file: "/x.html", duration: 2 }), signal())).rejects.toThrow(
-    "record is not available yet",
-  )
-  await expect(h.execute(command("figure", { file: "/x.html" }), signal())).rejects.toThrow(
-    "figure is not available yet",
-  )
-})
-
 test("a command that never resolves times out, releases input and reports a reload", async () => {
   // The renderer stops answering after the button goes down (Review Focus 1).
   let pressed = false
@@ -1178,4 +1182,264 @@ test("a page destroyed while idle is reopened from its file on demand", async ()
   await h.execute(command("capture", {}, project), signal())
   expect(h.loads).toHaveLength(2)
   expect(h.calls.some((c) => c.method === "Page.captureScreenshot")).toBe(true)
+})
+
+// ---------------------------------------------------------------- record, figure, export
+
+let figProject: string
+let figFile: string
+beforeAll(async () => {
+  figProject = path.join(tmp, "fig-project")
+  figFile = path.join(figProject, "visuals", "sweep", "index.html")
+  await fs.mkdir(path.dirname(figFile), { recursive: true })
+  await fs.writeFile(figFile, "<title>sweep</title>")
+})
+
+/** A page in paper mode: its document, one SVG, and a state it can restore. */
+function paperPage(options: { svg?: boolean; paperHook?: boolean } = {}) {
+  const restored: any[] = []
+  const entered: any[] = []
+  const svg = {
+    tagName: "svg",
+    parentElement: null,
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: 600, height: 300, bottom: 300 }),
+  }
+  const visualState: any = () => ({ beta: 0.3, step: 7 })
+  visualState.restore = (state: any) => {
+    restored.push(state)
+  }
+  const main: Record<string, any> = { visualState }
+  if (options.paperHook) main.visualPaper = { enter: (input: any) => void entered.push(input) }
+  return {
+    restored,
+    entered,
+    options: {
+      main,
+      elements: (options.svg === false ? {} : { svg: [svg] }) as Record<string, any[]>,
+      document: {
+        documentElement: { getBoundingClientRect: () => ({ x: 0, y: 0, width: 692, height: 400, bottom: 400 }) },
+        body: { getBoundingClientRect: () => ({ x: 0, y: 0, width: 692, height: 380, bottom: 380 }) },
+      },
+      view: {
+        scrollTo() {},
+        XMLSerializer: class {
+          serializeToString() {
+            return '<svg xmlns="http://www.w3.org/2000/svg"><text>β</text></svg>'
+          }
+        },
+      },
+    },
+  }
+}
+
+const figure = (name: string, formats: string[], extra: Record<string, any> = {}) =>
+  command("figure", { file: figFile, figure: { name, width_mm: 90, formats, dpi: 300, ...extra } }, figProject)
+
+const printed = (h: any, delayMs = 0) => {
+  const pdfs: any[] = []
+  h.contents.printToPDF = async (options: any) => {
+    h.log.push("printToPDF")
+    pdfs.push(options)
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs))
+    return Buffer.from("%PDF-1.7 fake")
+  }
+  return pdfs
+}
+
+test("figure freezes the state, renders in paper mode, writes every format and its state, and restores the page", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  const pdfs = printed(h)
+  const { result, images } = await h.execute(figure("fig-a", ["pdf", "png", "svg"]), signal())
+  const dir = path.join(figProject, "figures")
+  expect(result.files).toEqual(["figures/fig-a.pdf", "figures/fig-a.png", "figures/fig-a.svg"])
+  expect(result.state).toBe("figures/fig-a.state.json")
+  expect(await fs.readFile(path.join(dir, "fig-a.pdf"), "utf8")).toBe("%PDF-1.7 fake")
+  expect(await fs.readFile(path.join(dir, "fig-a.png"))).toEqual(Buffer.from("image"))
+  expect(await fs.readFile(path.join(dir, "fig-a.svg"), "utf8")).toContain("<text>β</text>")
+  const saved = JSON.parse(await fs.readFile(path.join(dir, "fig-a.state.json"), "utf8"))
+  expect(saved).toMatchObject({
+    visual: "visuals/sweep/index.html",
+    state: { beta: 0.3, step: 7 },
+    width_mm: 90,
+    dpi: 300,
+    formats: ["pdf", "png", "svg"],
+  })
+  expect(Number.isNaN(Date.parse(saved.created))).toBe(false)
+  // Paper mode: the same page with paper=1 and the width, given back its state.
+  const paper = `loadURL:${PAGE_URL}?paper=1&width_mm=90`
+  expect(h.log).toContain(paper)
+  expect(page.restored[0]).toEqual({ beta: 0.3, step: 7 })
+  // The PDF is one page the width of the figure and the height of its content.
+  expect(pdfs[0]).toMatchObject({ printBackground: true, pageRanges: "1" })
+  expect(pdfs[0].pageSize.width).toBeCloseTo(90 / 25.4, 6)
+  expect(pdfs[0].pageSize.height).toBeCloseTo(401 / 96, 6)
+  // The PNG: laid out at the paper width, captured beyond the viewport at dpi / 96.
+  const metrics = h.calls.filter((c) => c.method === "Emulation.setDeviceMetricsOverride").map((c) => c.params)
+  expect(metrics[0]).toMatchObject({ width: 341, deviceScaleFactor: 1, mobile: false })
+  const raster = metrics.find((m) => m.deviceScaleFactor !== 1)
+  expect(raster.width).toBe(341)
+  expect(raster.deviceScaleFactor).toBeCloseTo(300 / 96, 1)
+  const shots = h.calls.filter((c) => c.method === "Page.captureScreenshot").map((c) => c.params)
+  expect(shots[0]).toMatchObject({ format: "png", captureBeyondViewport: true })
+  expect(Math.round(shots[0].clip.width * raster.deviceScaleFactor)).toBe(Math.round((90 / 25.4) * 300))
+  // One preview for the model, at most 2000 px on its longest side.
+  expect(images).toHaveLength(1)
+  const preview = shots.at(-1)
+  expect(preview.clip.width * preview.clip.scale * raster.deviceScaleFactor).toBeLessThanOrEqual(2000)
+  // Restored afterwards: no override, the normal page, the state given back.
+  const after = h.log.slice(h.log.lastIndexOf(paper))
+  expect(after).toContain("Emulation.clearDeviceMetricsOverride")
+  expect(after).toContain(`loadURL:${PAGE_URL}`)
+  expect(page.restored).toHaveLength(2)
+  expect(page.restored[1]).toEqual({ beta: 0.3, step: 7 })
+})
+
+test("figure uses the page's own paper hook when it has one, and still reloads the normal page after", async () => {
+  const page = paperPage({ paperHook: true })
+  const h = harness(page.options)
+  printed(h)
+  await h.execute(figure("fig-hook", ["pdf"]), signal())
+  expect(page.entered).toEqual([{ widthMm: 90, state: { beta: 0.3, step: 7 } }])
+  expect(h.log.some((line) => line.includes("paper=1"))).toBe(false)
+  expect(h.log).toContain(`loadURL:${PAGE_URL}`)
+  expect(page.restored).toEqual([{ beta: 0.3, step: 7 }])
+})
+
+test("a figure that fails still restores the page, and writes nothing", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  h.contents.printToPDF = async () => {
+    throw new Error("printing failed")
+  }
+  await expect(h.execute(figure("fig-fail", ["pdf"]), signal())).rejects.toThrow("printing failed")
+  expect(h.log).toContain("Emulation.clearDeviceMetricsOverride")
+  expect(h.log.at(-1) === `loadURL:${PAGE_URL}` || h.log.includes(`loadURL:${PAGE_URL}`)).toBe(true)
+  expect(page.restored.at(-1)).toEqual({ beta: 0.3, step: 7 })
+  await expect(fs.access(path.join(figProject, "figures", "fig-fail.state.json"))).rejects.toThrow()
+})
+
+test("a visual without an SVG fails only that format, with a clear message", async () => {
+  const page = paperPage({ svg: false })
+  const h = harness(page.options)
+  printed(h)
+  const { result } = await h.execute(figure("fig-nosvg", ["pdf", "svg"]), signal())
+  expect(result.files).toEqual(["figures/fig-nosvg.pdf"])
+  expect(result.errors).toEqual({ svg: "This visual has no SVG element to export" })
+  await expect(fs.access(path.join(figProject, "figures", "fig-nosvg.svg"))).rejects.toThrow()
+})
+
+test("a second figure of the same name writes name-2 for every file", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  printed(h)
+  await h.execute(figure("fig-twice", ["pdf", "png"]), signal())
+  const { result } = await h.execute(figure("fig-twice", ["pdf", "png"]), signal())
+  expect(result.files).toEqual(["figures/fig-twice-2.pdf", "figures/fig-twice-2.png"])
+  expect(result.state).toBe("figures/fig-twice-2.state.json")
+  const names = (await fs.readdir(path.join(figProject, "figures"))).filter((n) => n.startsWith("fig-twice")).sort()
+  expect(names).toEqual([
+    "fig-twice-2.pdf",
+    "fig-twice-2.png",
+    "fig-twice-2.state.json",
+    "fig-twice.pdf",
+    "fig-twice.png",
+    "fig-twice.state.json",
+  ])
+})
+
+test("figure runs under its own 60 s limit, not the action timeout, and refuses a PNG over 16384 px", async () => {
+  const page = paperPage()
+  // The action timeout is 200 ms here; the PDF takes 400 ms.
+  const h = harness(page.options)
+  printed(h, 400)
+  const { result } = await h.execute(figure("fig-slow", ["pdf"]), signal())
+  expect(result.files).toEqual(["figures/fig-slow.pdf"])
+  expect(h.log).not.toContain("crash")
+
+  const tall = paperPage()
+  tall.options.document.documentElement.getBoundingClientRect = () =>
+    ({ x: 0, y: 0, width: 692, height: 5000, bottom: 5000 }) as any
+  const t = harness(tall.options)
+  printed(t)
+  const { result: refused } = await t.execute(figure("fig-tall", ["pdf", "png"], { dpi: 1200 }), signal())
+  expect(refused.files).toEqual(["figures/fig-tall.pdf"])
+  expect(refused.errors.png).toMatch(/16384.*dpi/)
+})
+
+test("figure validates its name and formats and never makes a TIFF", async () => {
+  const h = harness(paperPage().options)
+  printed(h)
+  await expect(h.execute(figure("../x", ["pdf"]), signal())).rejects.toThrow(/name/)
+  await expect(h.execute(figure("ok", ["tiff"]), signal())).rejects.toThrow(/TIFF/)
+  await expect(h.execute(figure("ok", []), signal())).rejects.toThrow(/formats/)
+})
+
+/** A recorder that streams `chunks` and finishes after `ms`. */
+function fakeRecorder(ms: number, chunks = [Buffer.from("chunk-1"), Buffer.from("chunk-2")]) {
+  const runs: any[] = []
+  return {
+    runs,
+    async record(view: any, options: { durationMs: number; signal: AbortSignal }, sink: (b: Buffer) => Promise<void>) {
+      runs.push({ view, options })
+      for (const chunk of chunks) await sink(chunk)
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, ms)
+        options.signal.addEventListener("abort", () => {
+          clearTimeout(timer)
+          reject(new Error("recording stopped"))
+        })
+      })
+      return { elapsedMs: options.durationMs }
+    },
+  }
+}
+
+test("record films the page into the visual's exports folder under duration + 15 s, never the action timeout", async () => {
+  const recorder = fakeRecorder(400)
+  const h = harness({ recorder })
+  const { result } = await h.execute(command("record", { file: figFile, duration: 0.3 }, figProject), signal())
+  expect(result).toEqual({ path: "visuals/sweep/exports/sweep.webm", duration: 0.3, size: 14 })
+  expect(recorder.runs[0].options.durationMs).toBe(300)
+  expect(h.renderingAtCapture).toEqual([])
+  expect(await fs.readFile(path.join(figProject, "visuals", "sweep", "exports", "sweep.webm"), "utf8")).toBe(
+    "chunk-1chunk-2",
+  )
+  expect(h.log).not.toContain("crash")
+  const again = await h.execute(command("record", { file: figFile, duration: 0.3 }, figProject), signal())
+  expect(again.result.path).toBe("visuals/sweep/exports/sweep-2.webm")
+})
+
+test("record refuses a duration over 60 s, and a cancelled recording leaves no file", async () => {
+  const recorder = fakeRecorder(5_000)
+  const h = harness({ recorder })
+  await expect(h.execute(command("record", { file: figFile, duration: 61 }, figProject), signal())).rejects.toThrow(
+    /60/,
+  )
+  const controller = new AbortController()
+  const running = h.execute(command("record", { file: figFile, duration: 3 }, figProject), controller.signal)
+  await new Promise((r) => setTimeout(r, 100))
+  controller.abort()
+  await expect(running).rejects.toThrow("cancelled")
+  await new Promise((r) => setTimeout(r, 50))
+  expect(recorder.runs.at(-1).options.signal.aborted).toBe(true)
+  const left = await fs.readdir(path.join(figProject, "visuals", "sweep", "exports"))
+  expect(left.filter((n) => n.startsWith("sweep-3"))).toEqual([])
+})
+
+test("the pane's exports write new files beside the visual and return their path", async () => {
+  const page = paperPage({ svg: false })
+  const h = harness(page.options)
+  h.files.length = 0
+  await h.execute(command("open", { file: figFile }, figProject), signal())
+  const png = await h.execute(command("export", { kind: "png" }, figProject), signal())
+  expect(png.result.path).toBe(path.join(figProject, "visuals", "sweep", "exports", "sweep.png"))
+  expect(await fs.readFile(png.result.path)).toEqual(Buffer.from("image"))
+  await expect(h.execute(command("export", { kind: "svg" }, figProject), signal())).rejects.toThrow(
+    "This visual has no SVG element to export",
+  )
+  const offline = await h.execute(command("export", { kind: "offline" }, figProject), signal())
+  expect(offline.result.path).toBe(path.join(figProject, "visuals", "sweep", "exports", "sweep.html"))
+  expect(await fs.readFile(offline.result.path, "utf8")).toContain("<title>sweep</title>")
+  await expect(h.execute(command("export", { kind: "tiff" }, figProject), signal())).rejects.toThrow()
 })

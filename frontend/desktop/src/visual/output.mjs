@@ -1,0 +1,522 @@
+// What the visual engine writes: recordings and the pane's exports (always new
+// files, beside the visual in its exports/ folder), figure files, and the
+// offline copy of a visual. Every file is created exclusively (never over an
+// existing one) in a folder checked by its descriptor, like files.mjs serves.
+// No "electron" import: the recorder is passed in, so this is tested from bun.
+import { constants } from "node:fs"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { LIB_PREFIX, openWithin } from "./files.mjs"
+import { withWebmDuration } from "./webm.mjs"
+
+export const RECORD_MAX_S = 60
+export const RECORD_GRACE_MS = 15_000
+export const OFFLINE_LIMIT = 50 * 1024 * 1024
+export const FIGURE_FORMATS = ["pdf", "svg", "png"]
+const MAX_SUFFIX = 99
+const PANE_RECORD_S = 10
+const MB = 1024 * 1024
+
+const within = (parent, child) => child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep)
+const hidden = (relative) => relative.split(path.sep).some((segment) => segment.startsWith("."))
+const fdPath = (handle) => fs.readlink("/proc/self/fd/" + handle.fd)
+const code = (error) => (error && typeof error === "object" && "code" in error ? error.code : undefined)
+
+/** Lowercase letters, digits and single dashes, at most 64 characters. */
+function slug(text) {
+  return String(text)
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/, "")
+}
+
+/** An export's name: the visual's folder for an index.html, else the file's name. */
+export function exportStem(file) {
+  const name = path.basename(file).replace(/\.html?$/i, "")
+  const base = /^index$/i.test(name) ? path.basename(path.dirname(file)) : name
+  return slug(base) || "visual"
+}
+
+/** A figure's name as the backend allows it (`[a-z0-9][a-z0-9-]{0,63}`), whatever was given. */
+export function figureName(name) {
+  return slug(name) || "figure"
+}
+
+/** @param {unknown[]} formats */
+export function checkFormats(formats) {
+  if (!Array.isArray(formats) || formats.length === 0) throw new Error("figure needs `formats`: pdf, svg or png")
+  for (const format of formats) {
+    if (String(format).toLowerCase().startsWith("tif"))
+      throw new Error("TIFF is not produced: write a PNG and convert it in Python if a journal needs TIFF")
+    if (!FIGURE_FORMATS.includes(format)) throw new Error(`Unknown figure format ${format}: use pdf, svg or png`)
+  }
+  return [...new Set(formats)]
+}
+
+/** The files a figure writes: `figures/<name>.<ext>` and `figures/<name>.state.json`. */
+export function figureTargets(projectDir, name, formats) {
+  const base = figureName(name)
+  const dir = path.join(projectDir, "figures")
+  return [...checkFormats(formats).map((ext) => path.join(dir, `${base}.${ext}`)), path.join(dir, `${base}.state.json`)]
+}
+
+async function checkedDir(dirFd, expected, what) {
+  const actual = await fdPath(dirFd).catch(() => undefined)
+  if (actual !== expected) throw new Error(`The ${what} is a link or lies outside the project; nothing was written`)
+}
+
+/** Opens a folder without following a link, and checks it is the one named. */
+async function openDir(dir, what) {
+  let handle
+  try {
+    handle = await fs.open(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+  } catch (error) {
+    if (code(error) === "ELOOP" || code(error) === "ENOTDIR")
+      throw new Error(`The ${what} is a link or lies outside the project; nothing was written`)
+    throw new Error(`The ${what} does not exist: ${dir}`)
+  }
+  try {
+    await checkedDir(handle, dir, what)
+  } finally {
+    await handle.close().catch(() => {})
+  }
+}
+
+/**
+ * Creates `<base>.<ext>` for every ext in `dir` (a folder under `root`, its last
+ * segment made when missing), all with the same stem: `<base>`, else
+ * `<base>-2` … `<base>-99`, whichever is free for all of them. Exclusive
+ * creates: an existing file is never written. A folder reached through a link,
+ * outside the root or hidden is refused, by the real path of its descriptor.
+ * @param {string} dir @param {string} base @param {string[]} exts @param {string} [root]
+ * @returns {Promise<{ stem: string, files: { ext: string, path: string, handle: import("node:fs/promises").FileHandle }[] }>}
+ */
+export async function newFiles(dir, base, exts, root = path.dirname(dir)) {
+  if (process.platform !== "linux") throw new Error("Exports are written on Linux only for now")
+  for (const part of [base, ...exts]) {
+    if (typeof part !== "string" || !part || part.startsWith(".") || /[/\\\0]/.test(part))
+      throw new Error(`Not a file name: ${part}`)
+  }
+  const relative = path.relative(path.resolve(root), path.resolve(dir))
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
+    throw new Error("The output folder lies outside the project; nothing was written")
+  if (hidden(relative)) throw new Error("The output folder is in or under a hidden (dot) folder; nothing was written")
+  let realRoot
+  try {
+    realRoot = await fs.realpath(root)
+  } catch {
+    throw new Error("The project folder does not exist")
+  }
+  const target = path.join(realRoot, relative)
+  const what = `${path.basename(target)} folder`
+  // The parent first, so the folder is never made through a link out of the project.
+  await openDir(path.dirname(target), `folder of ${path.basename(target)}`)
+  await fs.mkdir(target).catch((error) => {
+    if (code(error) !== "EEXIST") throw new Error(`Could not make the ${what}: ${error.message}`)
+  })
+  await openDir(target, what)
+
+  const flags = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
+  for (let n = 1; n <= MAX_SUFFIX; n++) {
+    const stem = n === 1 ? base : `${base}-${n}`
+    /** @type {{ ext: string, path: string, handle: import("node:fs/promises").FileHandle }[]} */
+    const files = []
+    try {
+      for (const ext of exts) {
+        const file = path.join(target, `${stem}.${ext}`)
+        files.push({ ext, path: path.join(dir, `${stem}.${ext}`), handle: await fs.open(file, flags, 0o644) })
+      }
+    } catch (error) {
+      await discard(files)
+      if (code(error) === "EEXIST") continue
+      throw error
+    }
+    // The folder could have been swapped for a link meanwhile: each file must be where it was asked for.
+    for (const file of files) {
+      const actual = await fdPath(file.handle).catch(() => undefined)
+      if (actual !== path.join(target, path.basename(file.path))) {
+        await discard(files)
+        throw new Error(`The ${what} is a link or lies outside the project; nothing was written`)
+      }
+    }
+    return { stem, files }
+  }
+  throw new Error(`${base} already has 99 numbered copies in ${dir}; nothing was written`)
+}
+
+/** Closes and removes files this module created (never anything else). */
+async function discard(files) {
+  for (const file of files) {
+    const actual = await fdPath(file.handle).catch(() => undefined)
+    await file.handle.close().catch(() => {})
+    if (actual) await fs.unlink(actual).catch(() => {})
+  }
+}
+
+/**
+ * Creates `<base>.<ext>` in `dir`, or `<base>-2.<ext>` … when it exists; see newFiles.
+ * @returns {Promise<import("node:fs/promises").FileHandle & { path: string }>}
+ */
+export async function newFile(dir, base, ext, root = path.dirname(dir)) {
+  const { files } = await newFiles(dir, base, [ext], root)
+  return Object.assign(files[0].handle, { path: files[0].path })
+}
+
+export { webmDuration, webmLastTimestamp, withWebmDuration } from "./webm.mjs"
+
+/** Width and height from a PNG's header, or undefined when it is not a PNG. */
+export function pngSize(buf) {
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  if (buf.length < 24 || signature.some((byte, i) => buf[i] !== byte) || buf.toString("latin1", 12, 16) !== "IHDR")
+    return undefined
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
+}
+
+// ---------------------------------------------------------------- offline copy
+
+const TYPES = {
+  ".html": "text/html",
+  ".htm": "text/html",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
+  ".txt": "text/plain",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".wasm": "application/wasm",
+  ".pdb": "chemical/x-pdb",
+  ".cif": "chemical/x-cif",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".woff2": "font/woff2",
+}
+
+/**
+ * Runs first in the offline copy: fetch and XMLHttpRequest of a file that was
+ * beside the visual are answered from the copy inlined in the page. Its source
+ * is embedded, so it must be self-contained.
+ * @param {any} window @param {Record<string, { type: string, data: string }>} files
+ */
+export function installOfflineShim(window, files) {
+  const base = () => new URL(".", window.location.href).href
+  const find = (input) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input && input.url
+    if (typeof raw !== "string") return undefined
+    let href
+    try {
+      href = new URL(raw, window.location.href).href
+    } catch {
+      return undefined
+    }
+    const dir = base()
+    if (!href.startsWith(dir)) return undefined
+    let key
+    try {
+      key = decodeURIComponent(href.slice(dir.length).split(/[?#]/)[0])
+    } catch {
+      return undefined
+    }
+    return Object.prototype.hasOwnProperty.call(files, key) ? files[key] : undefined
+  }
+  const bytes = (data) => {
+    const text = atob(data)
+    const out = new Uint8Array(text.length)
+    for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i)
+    return out
+  }
+  const fetch = window.fetch
+  window.fetch = function (input, init) {
+    const file = find(input)
+    if (file)
+      return Promise.resolve(new Response(bytes(file.data), { status: 200, headers: { "content-type": file.type } }))
+    return fetch.call(this, input, init)
+  }
+  const XHR = window.XMLHttpRequest
+  if (XHR && XHR.prototype && XHR.prototype.open) {
+    const open = XHR.prototype.open
+    XHR.prototype.open = function (method, url, ...rest) {
+      const file = find(url)
+      return open.call(this, method, file ? `data:${file.type};base64,${file.data}` : url, ...rest)
+    }
+  }
+}
+
+/** JSON or code inside a <script> or <style> element: no closing tag can end it early. */
+const scriptSafe = (text) => text.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--")
+const styleSafe = (text) => text.replace(/<\/(style)/gi, "<\\/$1")
+
+/** A relative URL of the page, as a path under its folder, or undefined. */
+function localPath(url) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("/") || url.startsWith("#")) return undefined
+  const clean = url.split(/[?#]/)[0]
+  let decoded
+  try {
+    decoded = decodeURIComponent(clean)
+  } catch {
+    return undefined
+  }
+  const normal = path.posix.normalize(decoded)
+  if (normal.startsWith("..") || normal === ".") return undefined
+  return normal
+}
+
+const libPath = (url) => (url.startsWith(LIB_PREFIX) ? url.slice(LIB_PREFIX.length).split(/[?#]/)[0] : undefined)
+
+async function readWithin(base, relative) {
+  const handle = await openWithin(base, relative)
+  try {
+    return await handle.readFile()
+  } finally {
+    await handle.close().catch(() => {})
+  }
+}
+
+/** Every regular file under `dir`, but no hidden or linked entry and not the visual's own exports. */
+async function walk(dir, relative = "") {
+  /** @type {string[]} */
+  const out = []
+  for (const entry of await fs.readdir(path.join(dir, relative), { withFileTypes: true })) {
+    if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue
+    const child = relative ? `${relative}/${entry.name}` : entry.name
+    if (!relative && entry.name === "exports") continue
+    if (entry.isDirectory()) out.push(...(await walk(dir, child)))
+    else if (entry.isFile()) out.push(child)
+  }
+  return out
+}
+
+/**
+ * One self-contained HTML file for the visual `file`: the vendored libraries it
+ * loads from /_openscience/lib/ and its own scripts and styles inlined, and every
+ * file beside it inlined into a shim that answers fetch and XMLHttpRequest.
+ * Refused above `limit` bytes.
+ * @param {{ file: string, libDir: string, limit?: number }} options
+ */
+export async function collectOffline({ file, libDir, limit = OFFLINE_LIMIT }) {
+  const dir = await fs.realpath(path.dirname(file))
+  const page = path.basename(file)
+  const tooLarge = () =>
+    new Error(
+      `The offline copy would be larger than ${Math.round(limit / MB)} MB; remove large files beside the visual`,
+    )
+  let total = 0
+  const add = (bytes) => {
+    total += bytes
+    if (total > limit) throw tooLarge()
+  }
+  let html = (await readWithin(dir, page)).toString("utf8")
+  add(html.length)
+
+  /** @type {Map<string, string>} */
+  const libs = new Map()
+  const lib = async (relative) => {
+    if (!libs.has(relative)) {
+      let text
+      try {
+        const real = await fs.realpath(libDir)
+        text = (await readWithin(real, relative)).toString("utf8")
+      } catch {
+        throw new Error(
+          `The offline copy needs the library ${LIB_PREFIX}${relative}, which is not installed in this app`,
+        )
+      }
+      add(text.length)
+      libs.set(relative, text)
+    }
+    return libs.get(relative)
+  }
+  /** @type {Record<string, { type: string, data: string }>} */
+  const files = {}
+  const texts = new Map()
+  for (const relative of await walk(dir)) {
+    if (relative === page) continue
+    const { size } = await fs.lstat(path.join(dir, relative))
+    add(Math.ceil(size / 3) * 4)
+    const bytes = await readWithin(dir, relative)
+    const type = TYPES[path.extname(relative).toLowerCase()] ?? "application/octet-stream"
+    files[relative] = { type, data: bytes.toString("base64") }
+    texts.set(relative, bytes)
+  }
+  const local = (url) => {
+    const relative = localPath(url)
+    return relative === undefined ? undefined : texts.get(relative)?.toString("utf8")
+  }
+
+  const scripts = /<script\b([^>]*?)\bsrc\s*=\s*(["'])([^"']*)\2([^>]*)>\s*<\/script\s*>/gi
+  const links = /<link\b[^>]*>/gi
+  /** @type {string[]} */
+  const replacements = []
+  for (const match of html.matchAll(scripts)) {
+    const url = match[3]
+    const relative = libPath(url)
+    const code = relative !== undefined ? await lib(relative) : local(url)
+    replacements.push(code === undefined ? match[0] : `<script${match[1]}${match[4]}>${scriptSafe(code)}</script>`)
+  }
+  let i = 0
+  html = html.replace(scripts, () => replacements[i++])
+  const styles = []
+  for (const match of html.matchAll(links)) {
+    const tag = match[0]
+    const href = /\bhref\s*=\s*(["'])([^"']*)\1/i.exec(tag)?.[2]
+    const stylesheet = /\brel\s*=\s*(["'])?stylesheet\1?/i.test(tag)
+    if (!href || !stylesheet) {
+      styles.push(tag)
+      continue
+    }
+    const relative = libPath(href)
+    const css = relative !== undefined ? await lib(relative) : local(href)
+    styles.push(css === undefined ? tag : `<style>${styleSafe(css)}</style>`)
+  }
+  i = 0
+  html = html.replace(links, () => styles[i++])
+
+  const shim = `<script>(${installOfflineShim})(window, ${scriptSafe(JSON.stringify(files))})</script>`
+  const head = /<head\b[^>]*>/i.exec(html)
+  html = head
+    ? html.slice(0, head.index + head[0].length) + shim + html.slice(head.index + head[0].length)
+    : shim + html
+  if (Buffer.byteLength(html) > limit) throw tooLarge()
+  return html
+}
+
+// ---------------------------------------------------------------- record and pane exports
+
+const projectRelative = (directory, file) => path.relative(directory, file).split(path.sep).join("/")
+
+/**
+ * Films the conversation's page for `seconds` into `<visual folder>/exports/`.
+ * @param {any} page the executor's page driver (see cdp.mjs) @param {number} seconds
+ * @returns {Promise<{ path: string, seconds: number, size: number }>}
+ */
+async function film(page, seconds) {
+  if (!page.recorder) throw new Error("Recording is not available in this app")
+  if (typeof seconds !== "number" || !(seconds > 0) || seconds > RECORD_MAX_S)
+    throw new Error(`record needs \`duration\` in seconds, more than 0 and at most ${RECORD_MAX_S}`)
+  const file = page.file()
+  page.ctx.deadline(seconds * 1000 + RECORD_GRACE_MS)
+  return page.rendering(async (view) => {
+    const handle = await newFile(path.join(path.dirname(file), "exports"), exportStem(file), "webm", page.directory)
+    const controller = new AbortController()
+    let size = 0
+    let written = Promise.resolve()
+    let kept = false
+    try {
+      const sink = (chunk) => {
+        size += chunk.length
+        written = written.then(() => handle.write(chunk).then(() => undefined))
+        return written
+      }
+      const { elapsedMs } = await page.ctx.race(
+        page.recorder.record(view, { durationMs: Math.round(seconds * 1000), signal: controller.signal }, sink),
+      )
+      await written
+      // Players need the Duration Chromium leaves out.
+      const recorded = await readAll(handle, size)
+      const fixed = withWebmDuration(recorded, elapsedMs)
+      if (fixed !== recorded) {
+        await handle.write(fixed, 0, fixed.length, 0)
+        size = fixed.length
+      }
+      kept = true
+      return { path: handle.path, seconds: Math.round(elapsedMs / 100) / 10, size }
+    } finally {
+      if (!kept) controller.abort()
+      await written.catch(() => {})
+      await handle.close().catch(() => {})
+      if (!kept) await fs.unlink(handle.path).catch(() => {})
+    }
+  })
+}
+
+async function readAll(handle, size) {
+  const buffer = Buffer.alloc(size)
+  let at = 0
+  while (at < size) {
+    const { bytesRead } = await handle.read(buffer, at, size - at, at)
+    if (!bytesRead) break
+    at += bytesRead
+  }
+  return buffer.subarray(0, at)
+}
+
+/** The agent's `record`: the path (project-relative), the duration and the size in bytes. */
+export async function recordVisual(page, command) {
+  await page.open()
+  const { path: written, seconds, size } = await film(page, command.args.duration)
+  return { result: { path: projectRelative(page.directory, written), duration: seconds, size } }
+}
+
+/** The SVG serialised from the page's main (largest top-level) svg element, run in the isolated world. */
+export const SVG_EXPRESSION = `(() => {
+  const all = Array.from(document.querySelectorAll("svg")).filter((s) => !(s.parentElement && s.parentElement.closest && s.parentElement.closest("svg")))
+  if (all.length === 0) return null
+  const area = (s) => { const r = s.getBoundingClientRect(); return r.width * r.height }
+  const main = all.reduce((a, b) => (area(b) > area(a) ? b : a))
+  return new window.XMLSerializer().serializeToString(main)
+})()`
+export const NO_SVG = "This visual has no SVG element to export"
+
+/** The pane's Export menu: png, svg, webm or offline, written beside the visual; the absolute path. */
+export async function exportVisual(page, command) {
+  const kind = command.args.kind
+  if (!["png", "svg", "webm", "offline"].includes(kind)) throw new Error(`Unknown export: ${kind}`)
+  await page.open()
+  const file = page.file()
+  const dir = path.join(path.dirname(file), "exports")
+  const stem = exportStem(file)
+  const save = async (ext, data) => {
+    const handle = await newFile(dir, stem, ext, page.directory)
+    try {
+      await handle.writeFile(data)
+    } catch (error) {
+      await handle.close().catch(() => {})
+      await fs.unlink(handle.path).catch(() => {})
+      throw error
+    }
+    await handle.close()
+    return { result: { path: handle.path } }
+  }
+  if (kind === "png") {
+    const { data } = await page.rendering(() => page.call("Page.captureScreenshot", { format: "png" }))
+    return save("png", Buffer.from(data, "base64"))
+  }
+  if (kind === "svg") {
+    const svg = await page.rendering(() => page.isolated(SVG_EXPRESSION))
+    if (typeof svg !== "string") throw new Error(NO_SVG)
+    return save("svg", svg)
+  }
+  if (kind === "webm") {
+    const seconds = command.args.duration ?? PANE_RECORD_S
+    return { result: { path: (await film(page, seconds)).path } }
+  }
+  return save("html", await collectOffline({ file, libDir: page.libDir }))
+}
+
+/**
+ * Writes a figure's files with one stem for all of them (`<name>`, else `<name>-2` …).
+ * @param {string} directory the project folder @param {string} name
+ * @param {{ ext: string, data: Buffer | string }[]} outputs @param {object} state the state file's content
+ */
+export async function writeFigure(directory, name, outputs, state) {
+  const exts = [...outputs.map((o) => o.ext), "state.json"]
+  const { stem, files } = await newFiles(path.join(directory, "figures"), figureName(name), exts, directory)
+  try {
+    for (const [i, output] of outputs.entries()) await files[i].handle.writeFile(output.data)
+    await files.at(-1).handle.writeFile(JSON.stringify(state, null, 2) + "\n")
+  } catch (error) {
+    await discard(files)
+    throw error
+  }
+  for (const file of files) await file.handle.close()
+  return { stem, paths: files.map((f) => projectRelative(directory, f.path)) }
+}

@@ -964,6 +964,213 @@ window.visualState = async () => {
     },
   )
 
+  // Task 11: record, figure and the pane's exports.
+  const output = await import(new URL("../src/visual/output.mjs", import.meta.url).href)
+  const { execFile } = await import("node:child_process")
+  const run = (file, args) =>
+    new Promise((resolve) =>
+      execFile(file, args, { encoding: "utf8", timeout: 30_000 }, (error, stdout, stderr) =>
+        resolve({ missing: error?.code === "ENOENT", code: error ? (error.code ?? 1) : 0, stdout, stderr }),
+      ),
+    )
+  /** ffprobe's duration and decoded frame count, when ffprobe is installed. */
+  const probe = async (file) => {
+    const result = await run("ffprobe", [
+      "-v",
+      "error",
+      "-count_frames",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "format=duration:stream=nb_read_frames,codec_name,width,height",
+      "-of",
+      "json",
+      file,
+    ])
+    if (result.missing) return undefined
+    assert.equal(result.code, 0, `ffprobe failed: ${result.stderr}`)
+    const json = JSON.parse(result.stdout)
+    return {
+      duration: Number(json.format.duration),
+      frames: Number(json.streams[0].nb_read_frames),
+      stream: json.streams[0],
+    }
+  }
+  const within10 = (seconds, label) =>
+    assert.ok(Math.abs(seconds - 10) <= 1, `${label}: ${seconds} s is not within 10% of 10 s`)
+  /** Records 10 s of `sessionID`'s page and checks the file plays back for that long. */
+  const recordTen = async (sessionID, file) => {
+    const body = await ok(sessionID, projectA, "record", { file, duration: 10 }, 90_000)
+    const name = path.basename(path.dirname(file))
+    assert.equal(body.result.path, `visuals/${name}/exports/${name}.webm`)
+    const written = path.join(projectA, body.result.path)
+    const bytes = await readFile(written)
+    assert.equal(bytes.length, body.result.size)
+    within10(body.result.duration, "reported duration")
+    within10(output.webmDuration(bytes) / 1000, "declared Duration")
+    // The last frame's timestamp: how long it really plays.
+    within10(output.webmLastTimestamp(bytes) / 1000, "last frame")
+    const probed = await probe(written)
+    if (probed) {
+      within10(probed.duration, "ffprobe duration")
+      assert.ok(probed.frames >= 50, `ffprobe decoded only ${probed.frames} frames`)
+    } else console.log("SKIP ffprobe is not installed; the WebM was checked by its own timestamps only")
+    return { ...body.result, ffprobe: probed }
+  }
+  const canvasPage = await page(
+    projectA,
+    "rec-canvas",
+    "Recorded canvas",
+    `<canvas id="c" width="480" height="270"></canvas><script>
+const ctx = document.getElementById("c").getContext("2d")
+function frame(now) {
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 480, 270)
+  ctx.fillStyle = "hsl(" + ((now / 20) % 360) + ", 80%, 50%)"
+  ctx.beginPath(); ctx.arc(40 + ((now / 10) % 400), 135, 30, 0, Math.PI * 2); ctx.fill()
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>`,
+  )
+  const svgPage = await page(
+    projectA,
+    "rec-svg",
+    "Recorded SVG",
+    `<svg id="s" width="480" height="270" viewBox="0 0 480 270"><rect width="480" height="270" fill="#fff"/>
+<circle id="dot" cx="40" cy="135" r="30" fill="#c33"/><text x="10" y="30" font-size="20">SVG</text></svg><script>
+const dot = document.getElementById("dot")
+function frame(now) { dot.setAttribute("cx", String(40 + ((now / 10) % 400))); requestAnimationFrame(frame) }
+requestAnimationFrame(frame)
+</script>`,
+  )
+
+  await check(
+    "record: 10 s WebMs of a parked canvas page and a shown SVG page play back for 10 s (within 10%)",
+    async () => {
+      await ok("ses_rec_canvas", projectA, "open", { file: canvasPage })
+      const parked = await engine(() => globalThis.__visualSmoke.engine().pages.isAttached("ses_rec_canvas"))
+      assert.equal(parked, false, "the canvas page should be parked, not shown")
+      const canvas = await recordTen("ses_rec_canvas", canvasPage)
+      await ok("ses_rec_svg", projectA, "open", { file: svgPage })
+      await attach("ses_rec_svg")
+      const svg = await recordTen("ses_rec_svg", svgPage)
+      // No recorder window is left behind.
+      const left = await engine(
+        ({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().filter((w) => w.getTitle() === "OpenScience visual recorder").length,
+      )
+      assert.equal(left, 0, "a recorder window outlived its recording")
+      const describe = (r) =>
+        `${r.path} ${r.size} B, ${r.duration} s${r.ffprobe ? `, ffprobe ${r.ffprobe.duration.toFixed(2)} s ${r.ffprobe.frames} frames ${r.ffprobe.stream.codec_name} ${r.ffprobe.stream.width}x${r.ffprobe.stream.height}` : ""}`
+      return `parked canvas: ${describe(canvas)}; shown SVG: ${describe(svg)}`
+    },
+  )
+
+  const paperPage = await page(
+    projectA,
+    "paper",
+    "Paper figure",
+    `<h1 style="font:600 18px serif;margin:8px">Infection curve, β sweep</h1>
+<svg id="chart" width="100%" viewBox="0 0 600 260" style="display:block">
+  <rect width="600" height="260" fill="#fff"/><polyline id="line" fill="none" stroke="#264" stroke-width="3" points=""/>
+  <text x="300" y="250" text-anchor="middle" font-family="sans-serif" font-size="14">time (days)</text>
+</svg>
+<input id="beta" type="range" min="1" max="100" value="30" style="width:300px;margin:8px">
+<script>
+const beta = document.getElementById("beta")
+function draw() {
+  const b = Number(beta.value) / 100
+  const points = Array.from({ length: 60 }, (_, i) => [i * 10, 230 - 200 / (1 + Math.exp(-b * (i - 30)))])
+  document.getElementById("line").setAttribute("points", points.map((p) => p.join(",")).join(" "))
+}
+beta.addEventListener("input", draw)
+window.visualState = () => ({ beta: Number(beta.value) })
+window.visualState.restore = (state) => { beta.value = String(state.beta); draw() }
+draw()
+</script>`,
+  )
+
+  await check(
+    "figure at 183 mm: a PDF with embedded fonts, a 4323 px PNG, an SVG; the page comes back as it was; a second is -2",
+    async () => {
+      await ok("ses_paper", projectA, "open", { file: paperPage })
+      await ok("ses_paper", projectA, "act", { selector: "#beta", act: { kind: "set", label: "β", value: "72" } })
+      const before = await state("ses_paper", projectA)
+      assert.equal(before.beta, 72)
+      const spec = { name: "fig-sweep", width_mm: 183, formats: ["pdf", "png", "svg"] }
+      const body = await ok("ses_paper", projectA, "figure", { file: paperPage, figure: spec }, 90_000)
+      assert.deepEqual(body.result.files, ["figures/fig-sweep.pdf", "figures/fig-sweep.png", "figures/fig-sweep.svg"])
+      assert.equal(body.result.state, "figures/fig-sweep.state.json")
+      assert.equal(body.result.dpi, 600)
+      const png = output.pngSize(await readFile(path.join(projectA, "figures", "fig-sweep.png")))
+      assert.equal(png.width, 4323, `PNG ${png.width}x${png.height}`)
+      const svg = await readFile(path.join(projectA, "figures", "fig-sweep.svg"), "utf8")
+      assert.match(svg, /^<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
+      const saved = JSON.parse(await readFile(path.join(projectA, "figures", "fig-sweep.state.json"), "utf8"))
+      assert.deepEqual(saved.state, before)
+      assert.equal(body.images.length, 1)
+      const preview = await notBlank(body.images[0], "figure preview")
+      assert.ok(Math.max(preview.width, preview.height) <= 2000, `preview ${preview.width}x${preview.height}`)
+      let fonts = "pdffonts not installed"
+      const listed = await run("pdffonts", [path.join(projectA, "figures", "fig-sweep.pdf")])
+      if (listed.missing) console.log("SKIP pdffonts is not installed; the PDF's fonts were not checked")
+      else {
+        assert.equal(listed.code, 0, `pdffonts failed: ${listed.stderr}`)
+        const rows = listed.stdout
+          .split("\n")
+          .slice(2)
+          .filter((line) => line.trim())
+        assert.ok(rows.length > 0, `the PDF has no fonts:\n${listed.stdout}`)
+        for (const row of rows) assert.equal(row.trim().split(/\s+/).at(-5), "yes", `a font is not embedded: ${row}`)
+        fonts = `${rows.length} font(s), all embedded: ${rows.map((r) => r.trim().split(/\s+/)[0]).join(", ")}`
+      }
+      // The person sees the visual as before: the normal URL, the same state.
+      const after = await state("ses_paper", projectA)
+      assert.deepEqual(after, before)
+      const url = await engine(() => globalThis.__visualSmoke.engine().pages.contents("ses_paper").getURL())
+      assert.ok(!url.includes("paper=1"), url)
+      const second = await ok("ses_paper", projectA, "figure", { file: paperPage, figure: spec }, 90_000)
+      assert.deepEqual(second.result.files, [
+        "figures/fig-sweep-2.pdf",
+        "figures/fig-sweep-2.png",
+        "figures/fig-sweep-2.svg",
+      ])
+      assert.equal(second.result.state, "figures/fig-sweep-2.state.json")
+      assert.deepEqual(await state("ses_paper", projectA), before)
+      return `PNG ${png.width}x${png.height}; preview ${preview.width}x${preview.height}; ${fonts}; state ${JSON.stringify(after)} kept; second figure wrote -2 for all four files`
+    },
+  )
+
+  await check(
+    "the pane's exports: png, svg and an offline copy beside the visual; svg of a canvas page says why not",
+    async () => {
+      const exportAs = (sessionID, kind) =>
+        engine(
+          async (_electron, input) => {
+            try {
+              return { path: await globalThis.__visualSmoke.engine().exportAs(input.sessionID, input.kind) }
+            } catch (error) {
+              return { error: error.message }
+            }
+          },
+          { sessionID, kind },
+        )
+      const exportsOf = (name) => path.join(projectA, "visuals", name, "exports")
+      const png = await exportAs("ses_rec_svg", "png")
+      assert.equal(png.path, path.join(exportsOf("rec-svg"), "rec-svg.png"), JSON.stringify(png))
+      const svg = await exportAs("ses_rec_svg", "svg")
+      assert.equal(svg.path, path.join(exportsOf("rec-svg"), "rec-svg.svg"), JSON.stringify(svg))
+      const offline = await exportAs("ses_rec_svg", "offline")
+      assert.equal(offline.path, path.join(exportsOf("rec-svg"), "rec-svg.html"), JSON.stringify(offline))
+      assert.match(await readFile(offline.path, "utf8"), /<circle id="dot"/)
+      const none = await exportAs("ses_rec_canvas", "svg")
+      assert.equal(none.error, "This visual has no SVG element to export")
+      const info = await pixels((await readFile(png.path)).toString("base64"))
+      assert.ok(info.colours >= 4, "the exported PNG is blank")
+      return `wrote ${[png, svg, offline].map((r) => path.relative(projectA, r.path)).join(", ")}; PNG ${info.width}x${info.height}`
+    },
+  )
+
   await check("no input reached the workspace and nothing tried to open a browser", async () => {
     const input = await electron.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()

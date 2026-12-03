@@ -45,6 +45,20 @@ export function pageOnScreen({ window, rendering }) {
 
 const ALLOWED_SCHEMES = new Set([VISUAL_SCHEME + ":", "blob:", "data:"])
 
+// The one permission a visual page ever gives: Chromium asks the filmed page's
+// session for "media", with no media types and the recorder's file origin, when
+// the recorder (recorder.mjs) tab-captures it. Only while that page is being
+// recorded; a page's own request for a camera or microphone names its type.
+export function tabCaptureAllowed(permission, details, recording) {
+  return (
+    permission === "media" &&
+    recording === true &&
+    details?.securityOrigin === "file:///" &&
+    Array.isArray(details.mediaTypes) &&
+    details.mediaTypes.length === 0
+  )
+}
+
 // Every request of a visual session passes through this; anything that could
 // reach the network or the disk outside the protocol handler is cancelled.
 export function allowedVisualURL(url) {

@@ -232,12 +232,12 @@ test("the visual scheme is privileged before ready without CORS, CSP bypass or s
   }
 })
 
-test("visual sessions use a non-persistent partition per project and deny every permission", async () => {
+test("visual sessions use a non-persistent partition per project and deny every permission but the recorder's capture", async () => {
   const src = await source("session.mjs")
   expect(src).toContain("fromPartition(`visual-")
   expect(src).toContain('createHash("sha256").update(projectDir).digest("hex").slice(0, 32)')
   expect(src).not.toContain("persist:")
-  expect(src).toContain("setPermissionRequestHandler((_contents, _permission, callback) => callback(false))")
+  expect(src).toContain("callback(tabCaptureAllowed(permission, details, recording.has(contents)))")
   expect(src).toContain("setPermissionCheckHandler(() => false)")
   expect(src).toContain("setDevicePermissionHandler(() => false)")
   expect(src).toContain("setSpellCheckerEnabled(false)")

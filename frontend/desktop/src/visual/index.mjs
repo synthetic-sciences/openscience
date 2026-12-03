@@ -14,11 +14,13 @@ import { assertVisualRoot, createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode } from "./overlay.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
+import { createRecorder } from "./recorder.mjs"
 import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 
 const HOST_WINDOW_TITLE = "OpenScience visual host"
 /** The workspace's channel for the pane state the shell pushes. */
 export const STATE_CHANNEL = "openscience:visual-state"
+const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline"])
 
 /** @type {{ stop(): Promise<void>, engine: object } | undefined} */
 let running
@@ -185,7 +187,8 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     },
   }
 
-  const execute = createExecutor({ pages, control, cursor })
+  const recorder = createRecorder()
+  const execute = createExecutor({ pages, control, cursor, recorder, libDir })
   /** sessionID -> the project folder the agent's commands named: only the agent sets it. */
   const directories = new Map()
   /** sessionID -> the folder the person opened from, checked, while the agent has named none. */
@@ -461,6 +464,25 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       await personOpen(sessionID, folder, file)
       if (!directories.has(sessionID)) personDirectories.set(sessionID, folder)
     },
+    /**
+     * The pane's Export menu: a new file beside the visual, in its exports/
+     * folder. In turn with the agent's commands, whoever has control.
+     * @returns {Promise<string>} the file's absolute path
+     */
+    async exportAs(sessionID, kind, options) {
+      if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
+      if (!EXPORT_KINDS.has(kind)) throw new Error("Unknown visual export")
+      const directory = directoryOf(sessionID)
+      if (directory === undefined || control.state(sessionID).file === undefined)
+        throw new Error("No visual is open in this conversation")
+      const duration = typeof options?.duration === "number" ? options.duration : undefined
+      const args = { kind, ...(duration !== undefined ? { duration } : {}) }
+      const outcome = await control.run(sessionID, "export", args, (signal) =>
+        execute({ sessionID, directory, action: "export", args }, signal),
+      )
+      if (outcome.status !== "ran") throw new Error("The visual could not be exported")
+      return outcome.value.result.path
+    },
   }
 
   let stopping
@@ -472,6 +494,7 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
         unsubscribe()
         notes.close()
         await channel.close()
+        recorder.stop()
         host.stop()
         for (const [window, entry] of overlays) {
           if (!window.isDestroyed() && entry.on) window.contentView.removeChildView(entry.view)

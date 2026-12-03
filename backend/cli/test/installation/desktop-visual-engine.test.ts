@@ -168,6 +168,7 @@ mock.module("electron", () => ({
   WebContentsView: FakeView,
   View: FakePlainView,
   ipcMain,
+  screen: { getDisplayMatching: () => ({ scaleFactor: 1 }) },
   session: {
     fromPartition(name: string) {
       partitions.push(name)
@@ -1093,4 +1094,44 @@ test("forget is harmless when repeated or for a conversation the engine never sa
   await engine.act("ses_never", "forget")
   expect(page.webContents.closed).toBe(true)
   expect(engine.control.state("ses_a")).toEqual({ control: "agent", tabs: [] })
+})
+
+test("the pane's exports run under either control, in turn with the agent's commands, and never overwrite", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const files = await project()
+  try {
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+    await expect(engine.exportAs("ses_a", "offline")).rejects.toThrow("No visual is open")
+    await engine.open("ses_a", files.dir, files.a)
+    await expect(engine.exportAs("ses_a", "tiff")).rejects.toThrow("Unknown visual export")
+    const exports = path.join(files.dir, "visuals", "a", "exports")
+
+    // An agent command in flight: the export waits for it.
+    const order: string[] = []
+    let finish!: () => void
+    const agent = engine.control.run("ses_a", "inspect", {}, async () => {
+      order.push("agent start")
+      await new Promise<void>((resolve) => (finish = resolve))
+      order.push("agent end")
+      return { result: {} }
+    })
+    const first = engine.exportAs("ses_a", "offline").then((file: string) => {
+      order.push("export")
+      return file
+    })
+    await Bun.sleep(30)
+    finish()
+    await agent
+    expect(await first).toBe(path.join(exports, "a.html"))
+    expect(order).toEqual(["agent start", "agent end", "export"])
+
+    // Under the person's control too, as a new file each time.
+    await engine.act("ses_a", "take_over")
+    expect(await engine.exportAs("ses_a", "offline")).toBe(path.join(exports, "a-2.html"))
+    expect(await fs.readFile(path.join(exports, "a.html"), "utf8")).toContain("<title>a</title>")
+  } finally {
+    await files.cleanup()
+  }
 })

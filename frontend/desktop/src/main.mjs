@@ -1144,11 +1144,15 @@ ipcMain.handle("openscience:visual-open", async (event, sessionID, directory, fi
 })
 
 const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline"])
-ipcMain.handle("openscience:visual-export", async (event, sessionID, kind) => {
+ipcMain.handle("openscience:visual-export", async (event, sessionID, kind, options) => {
   const owner = workspaceSender(event)
   if (!owner || !state.visual) throw new Error("Only the local workspace can export a visual")
   if (typeof sessionID !== "string" || !EXPORT_KINDS.has(kind)) throw new Error("Unknown visual export")
-  return { ok: false, error: "not yet available" }
+  try {
+    return { ok: true, path: await state.visual.engine.exportAs(sessionID, kind, options) }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
 })
 
 app.on("second-instance", () => {
