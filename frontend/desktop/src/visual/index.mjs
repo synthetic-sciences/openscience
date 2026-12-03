@@ -21,7 +21,8 @@ let running
 // renderer sandbox: the pages run code the agent wrote.
 function enabled() {
   const platform = process.platform === "linux" || process.env.OPENSCIENCE_VISUAL_ENGINE === "1"
-  const sandbox = !app.commandLine.hasSwitch("no-sandbox") && !process.env.ELECTRON_DISABLE_SANDBOX
+  // Electron disables the sandbox when the variable is set at all, even empty.
+  const sandbox = !app.commandLine.hasSwitch("no-sandbox") && process.env.ELECTRON_DISABLE_SANDBOX === undefined
   return platform && sandbox
 }
 
@@ -43,8 +44,9 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
 
   const roots = createRoots()
   const control = createControl()
-  // A page nobody is looking at is parked off the edge of a visible workspace
-  // window while the agent renders it; only when there is none, here. Hidden,
+  // A page nobody is looking at is parked in a visible workspace window while
+  // the agent renders it, overlapping its corner by one pixel under a shield
+  // (see pages.mjs); only when there is no such window, here. Hidden,
   // this window paints a page once and then no more (measured on Wayland), so
   // the page host shows it, inactive and unfocusable, while it holds a page, at
   // a position off every screen (a Wayland compositor places it itself).

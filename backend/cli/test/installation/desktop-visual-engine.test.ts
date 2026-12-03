@@ -244,6 +244,9 @@ test("the engine is gated on Linux, a local window and the renderer sandbox", as
 
   process.env.ELECTRON_DISABLE_SANDBOX = "1"
   expect(await start()).toBeUndefined()
+  // Set at all, even empty, Electron runs without the sandbox.
+  process.env.ELECTRON_DISABLE_SANDBOX = ""
+  expect(await start()).toBeUndefined()
   delete process.env.ELECTRON_DISABLE_SANDBOX
   expect(windows).toHaveLength(0)
 
@@ -326,6 +329,8 @@ test("the overlay sits above the page, sandboxed, transparent, from its own file
   expect(prefs.sandbox).toBe(true)
   expect(prefs.contextIsolation).toBe(true)
   expect(prefs.nodeIntegration).toBe(false)
+  // Its load would take the keyboard from the workspace.
+  expect(prefs.focusOnNavigation).toBe(false)
   expect(path.basename(prefs.preload)).toBe("overlay-preload.cjs")
   expect(overlay.webContents.files.map((file) => path.basename(file))).toEqual(["overlay.html"])
   expect(overlay.webContents.openHandler?.({ url: "https://example.com" })).toEqual({ action: "deny" })

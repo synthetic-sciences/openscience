@@ -258,7 +258,7 @@ try {
         window.__smokeInput = []
         for (const type of ["pointerdown", "mousedown", "click", "keydown"])
           addEventListener(type, (event) => window.__smokeInput.push({
-            type, x: event.clientX, y: event.clientY, key: event.key, trusted: event.isTrusted,
+            type, x: event.clientX, y: event.clientY, key: event.key, trusted: event.isTrusted, id: event.target?.id,
             target: String(event.target?.textContent ?? "").trim().slice(0, 60),
           }), true)
       })()`),
@@ -287,6 +287,104 @@ try {
         }
       })()`)
     })
+
+  // (g) Agent pages never take the keyboard from the workspace. It runs first:
+  // the overlay is created at the first attach, which is when it took focus.
+  const grab = await page(
+    projectA,
+    "grab",
+    "Grab",
+    `<input id="field" style="width:300px;height:40px"><button id="button" style="width:200px;height:60px">b</button>
+<script>
+let clicks = 0
+document.getElementById("button").onclick = () => clicks++
+addEventListener("load", () => { window.focus(); document.getElementById("field").focus() })
+window.visualState = () => ({ clicks, value: document.getElementById("field").value, active: document.activeElement?.id ?? null })
+</script>`,
+  )
+  await check(
+    "(g) parked and attached acts leave the keyboard with the workspace, and its keys land there",
+    async () => {
+      const focus = () =>
+        engine(async ({ BrowserWindow, webContents }) => {
+          const window = BrowserWindow.getAllWindows().find((w) =>
+            w.webContents.getURL().startsWith("http://127.0.0.1:"),
+          )
+          const focused = webContents.getFocusedWebContents()
+          return {
+            window: window.isFocused(),
+            contents: window.webContents.isFocused(),
+            holder:
+              focused === window.webContents ? "workspace" : (focused?.getURL().split("/").slice(-2).join("/") ?? null),
+            active: await window.webContents.executeJavaScript("document.activeElement?.id ?? null"),
+          }
+        })
+      await engine(async ({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        window.webContents.focus()
+        await window.webContents.executeJavaScript(`(() => {
+        const input = document.createElement("input")
+        input.id = "__smokeFocus"
+        input.style = "position:fixed;left:0;top:0;width:40px;z-index:2147483647"
+        document.body.append(input)
+        input.focus()
+      })()`)
+      })
+      const before = await focus()
+      if (!before.window)
+        return "SKIP: the workspace window does not have the compositor's focus, so keyboard focus cannot be observed"
+      const expected = { window: true, contents: true, holder: "workspace", active: "__smokeFocus" }
+      assert.deepEqual(before, expected, "before")
+      await ok("ses_grab_parked", projectA, "open", { file: grab })
+      await ok("ses_grab_parked", projectA, "act", { selector: "#button", act: { kind: "click", label: "Click" } })
+      await ok("ses_grab_parked", projectA, "act", {
+        selector: "#field",
+        act: { kind: "type", label: "Type", text: "abc" },
+      })
+      await pause(300)
+      assert.deepEqual(await focus(), expected, "after the parked acts")
+      await ok("ses_grab_shown", projectA, "open", { file: grab })
+      await attach("ses_grab_shown")
+      await pause(300)
+      assert.deepEqual(await focus(), expected, "after the attach, which creates the overlay")
+      await ok("ses_grab_shown", projectA, "act", { selector: "#button", act: { kind: "click", label: "Click" } })
+      await ok("ses_grab_shown", projectA, "act", {
+        selector: "#field",
+        act: { kind: "type", label: "Type", text: "xyz" },
+      })
+      await pause(300)
+      assert.deepEqual(await focus(), expected, "after the attached acts")
+      // The acts did happen, in the pages.
+      const parked = await state("ses_grab_parked", projectA)
+      const shown = await state("ses_grab_shown", projectA)
+      assert.deepEqual([parked.clicks, parked.value, shown.clicks, shown.value], [1, "abc", 1, "xyz"])
+      await engine(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        for (const keyCode of "qw") {
+          window.webContents.sendInputEvent({ type: "keyDown", keyCode })
+          window.webContents.sendInputEvent({ type: "char", keyCode })
+          window.webContents.sendInputEvent({ type: "keyUp", keyCode })
+        }
+      })
+      await pause(300)
+      const typed = await engine(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:")).webContents
+          .executeJavaScript(`(() => {
+          const result = { value: document.getElementById("__smokeFocus").value, input: window.__smokeInput.splice(0) }
+          document.getElementById("__smokeFocus").remove()
+          return result
+        })()`),
+      )
+      assert.equal(typed.value, "qw", "the workspace input")
+      // The only input the workspace got is those two keys (the log is cleared for the later check).
+      assert.deepEqual(
+        typed.input.map((event) => `${event.type}:${event.key}:${event.id}`),
+        ["keydown:q:__smokeFocus", "keydown:w:__smokeFocus"],
+      )
+      assert.equal((await state("ses_grab_shown", projectA)).value, "xyz", "keys leaked into the attached page")
+      return "the workspace kept focus through 2 parked and 2 attached acts and the overlay's creation; its keys landed in its own input"
+    },
+  )
 
   const smoke = await page(
     projectA,
@@ -677,6 +775,70 @@ window.visualState = async () => {
     assert.equal(b.stored, null, `B sees ${b.stored}`)
     return `fetch ${a.fetched}; WebSocket ${a.socket}; A stored ${a.now}; B saw ${b.stored}`
   })
+
+  // (f) A workspace window on a Hyprland workspace nobody is looking at.
+  await check(
+    "(f) on an inactive Hyprland workspace a parked page captures and renders frames, and an attached page captures and acts",
+    async () => {
+      const { execFileSync } = await import("node:child_process")
+      const hypr = (...args) => execFileSync("hyprctl", args, { encoding: "utf8" })
+      if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return "SKIP: not running on Hyprland"
+      try {
+        hypr("version")
+      } catch {
+        return "SKIP: hyprctl is not available"
+      }
+      const pid = electron.process().pid
+      const client = () => JSON.parse(hypr("clients", "-j")).find((c) => c.pid === pid && c.title === "OpenScience")
+      const shown = () => JSON.parse(hypr("monitors", "-j")).map((m) => m.activeWorkspace.id)
+      const own = client()
+      assert.ok(own, "the smoke's workspace window is not among Hyprland's clients")
+      const taken = new Set(JSON.parse(hypr("workspaces", "-j")).map((w) => w.id))
+      const target = [91, 92, 93, 94, 95, 96, 97, 98, 99].find((id) => !taken.has(id))
+      assert.ok(target, "no free workspace")
+      await ok("ses_away_parked", projectA, "open", { file: smoke })
+      await ok("ses_away_shown", projectA, "open", { file: smoke })
+      await attach("ses_away_shown")
+      hypr("dispatch", "movetoworkspacesilent", `${target},address:${own.address}`)
+      try {
+        await pause(500)
+        const moved = client()
+        assert.equal(moved.workspace.id, target)
+        assert.ok(!shown().includes(target), "the workspace is on screen")
+        // Electron cannot tell: the window still counts as visible.
+        const seen = await engine(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "OpenScience")
+          return { visible: window.isVisible(), minimized: window.isMinimized() }
+        })
+        assert.deepEqual(seen, { visible: true, minimized: false })
+        // Long enough for a compositor to stop sending frames to a window out of sight.
+        await pause(5_000)
+        const timed = async (run) => {
+          const started = Date.now()
+          const body = await run()
+          return [body, Date.now() - started]
+        }
+        const [capture, captureMs] = await timed(() => ok("ses_away_parked", projectA, "capture", {}))
+        const [frames, framesMs] = await timed(() =>
+          ok("ses_away_parked", projectA, "frames", { positions: [0, 1, 2] }),
+        )
+        await notBlank(capture.images[0], "parked capture")
+        for (const image of frames.images) await notBlank(image, image.label)
+        assert.equal(new Set(frames.images.map((image) => image.data)).size, 3, "frames are not distinct")
+        const [shot, shotMs] = await timed(() => ok("ses_away_shown", projectA, "capture", {}))
+        await notBlank(shot.images[0], "attached capture")
+        const [, actMs] = await timed(() =>
+          ok("ses_away_shown", projectA, "act", { selector: "#slider", act: { kind: "click", label: "Click" } }),
+        )
+        const times = { captureMs, framesMs, shotMs, actMs }
+        for (const [name, ms] of Object.entries(times)) assert.ok(ms < 5_000, `${name} ${ms}`)
+        return `window on workspace ${target} (on screen: ${shown().join(", ")}); parked capture ${captureMs} ms, 3 frames ${framesMs} ms; attached capture ${shotMs} ms, act ${actMs} ms`
+      } finally {
+        hypr("dispatch", "movetoworkspacesilent", `${own.workspace.id},address:${own.address}`)
+        await pause(300)
+      }
+    },
+  )
 
   await check("no input reached the workspace and nothing tried to open a browser", async () => {
     const input = await electron.evaluate(({ BrowserWindow }) =>

@@ -60,6 +60,8 @@ const state = {
   updateRuntimeDisposed: false,
   updateMigrationRequired: false,
   runtimeLifecycle: "never_started",
+  /** Startup finished: the first workspace window loaded and the splash is gone. */
+  started: false,
   updateHelperLaunched: false,
   desktopParentToken: randomBytes(24).toString("hex"),
   updateTrusted: false,
@@ -1025,8 +1027,10 @@ async function createWindow(remote) {
     windows.delete(window)
     remoteWindows.delete(window)
     if (!state.exiting) dock()
-    // The visual engine's hidden host window would otherwise keep "window-all-closed" from firing.
-    if (!windows.size && process.platform !== "darwin" && !state.exiting) app.quit()
+    // The visual engine's hidden host window would otherwise keep "window-all-closed"
+    // from firing. Only once startup has finished: a first load that fails keeps
+    // its own error box and exit code.
+    if (!windows.size && process.platform !== "darwin" && !state.exiting && state.visual && state.started) app.quit()
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
     external(url)
@@ -1181,6 +1185,7 @@ app
       await createWindow()
       await acknowledgeUpdateHealth()
       splash.destroy()
+      state.started = true
     } catch (error) {
       if (state.updateRelaunch) {
         relaunchAfterExit(state.updateRelaunch)

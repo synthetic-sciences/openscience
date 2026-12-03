@@ -2,9 +2,10 @@
 // project's isolated session. Pages off screen stay out of every window, so
 // Chromium freezes them; withRendering() parks one while the agent needs it
 // painted. A hidden window stops painting after its first frame, so a parked
-// page goes just beyond the corner of a visible workspace window (painted,
-// never seen, out of reach of input), and only when none is visible into the
-// host window, which is shown, inactive, while it holds one.
+// page goes into a visible workspace window, all but one pixel beyond its
+// bottom-right corner; a one-pixel shield in the window's background colour
+// covers that pixel and takes its input. Only when no workspace window is
+// visible does it go into the host window, shown, inactive, while it holds one.
 import os from "node:os"
 import path from "node:path"
 import { View, WebContentsView } from "electron"
@@ -116,6 +117,8 @@ export function createPages({ policy, roots, libDir, hostWindow, parking = () =>
         webviewTag: false,
         backgroundThrottling: true,
         spellcheck: false,
+        // The agent's loads never take the keyboard from the workspace.
+        focusOnNavigation: false,
         session: visualSession(projectDir, roots, libDir),
       },
     })

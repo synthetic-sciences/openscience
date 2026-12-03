@@ -544,7 +544,8 @@ export function createExecutor({
     const gone = new Promise((resolve) => {
       const timers = [
         setTimeout(() => {
-          if (isGone || !pid) return
+          // Never a process that is no longer this page's renderer.
+          if (isGone || !pid || contents.isDestroyed() || contents.getOSProcessId() !== pid) return
           try {
             kill(pid)
           } catch {}

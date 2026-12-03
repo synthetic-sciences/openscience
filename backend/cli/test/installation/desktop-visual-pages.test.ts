@@ -271,6 +271,7 @@ test("visual pages get no preload and keep the renderer sandbox", async () => {
     "webviewTag: false",
     "backgroundThrottling: true",
     "spellcheck: false",
+    "focusOnNavigation: false",
     "session: visualSession(projectDir, roots, libDir)",
   ]) {
     expect(src).toContain(pref)

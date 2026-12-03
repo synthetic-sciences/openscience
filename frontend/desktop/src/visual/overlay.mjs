@@ -21,6 +21,8 @@ export function createOverlayView() {
       nodeIntegrationInSubFrames: false,
       webviewTag: false,
       spellcheck: false,
+      // Loading it would otherwise take the keyboard from the workspace (measured).
+      focusOnNavigation: false,
       preload,
     },
   })

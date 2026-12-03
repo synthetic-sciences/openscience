@@ -138,7 +138,7 @@ test("the engine is gated on Linux, a local window and the renderer sandbox", as
   expect(index).toContain('process.platform === "linux"')
   expect(index).toContain('process.env.OPENSCIENCE_VISUAL_ENGINE === "1"')
   expect(index).toContain('app.commandLine.hasSwitch("no-sandbox")')
-  expect(index).toContain("process.env.ELECTRON_DISABLE_SANDBOX")
+  expect(index).toContain("process.env.ELECTRON_DISABLE_SANDBOX === undefined")
   expect(index).toContain("windows.local(window)")
   expect(main).toContain("local: (window) => windows.has(window) && !remoteWindows.has(window)")
 })
@@ -149,7 +149,25 @@ test("the last workspace window closing quits, though the hidden visual host win
     source.indexOf('window.on("closed"'),
     source.indexOf("window.webContents.setWindowOpenHandler"),
   )
-  expect(closed).toContain('if (!windows.size && process.platform !== "darwin" && !state.exiting) app.quit()')
+  expect(closed).toContain(
+    'if (!windows.size && process.platform !== "darwin" && !state.exiting && state.visual && state.started) app.quit()',
+  )
+})
+
+test("a first load that fails keeps its error box: closing quits only once the engine runs and startup has finished", async () => {
+  const source = await desktopSource("main.mjs")
+  expect(source).toContain("  started: false,")
+  const ready = source.slice(
+    source.indexOf("state.visual = await startVisualEngine("),
+    source.indexOf("} catch (error) {", source.indexOf("state.visual = await startVisualEngine(")),
+  )
+  // Set last, after the window loaded and the splash is gone, and nowhere else.
+  expect(ready.trimEnd().endsWith("splash.destroy()\n      state.started = true")).toBe(true)
+  expect(source.match(/state\.started = /g)).toHaveLength(1)
+  // The failure path still shows the error box and exits 1.
+  const failure = source.slice(source.indexOf("state.started = true"))
+  expect(failure.indexOf('dialog.showErrorBox("OpenScience could not start", message)')).toBeGreaterThan(-1)
+  expect(failure.indexOf("app.exit(1)")).toBeGreaterThan(-1)
 })
 
 test("the overlay preload exposes only onCursor, onMode and takeOver", async () => {

@@ -903,6 +903,19 @@ test("a renderer still there 2 s after the crash is killed by its process id, th
   await expectRecovered(h.log)
 })
 
+test("a page destroyed, or whose renderer changed, after the crash is not killed", async () => {
+  for (const change of ["destroyed", "pid"] as const) {
+    const h = harness({ hang: (method) => method === "Runtime.evaluate", neverGone: true, killWorks: true })
+    await expect(h.execute(command("inspect"), signal())).rejects.toThrow(
+      "The page stopped responding and was reloaded.",
+    )
+    if (change === "destroyed") h.contents.destroyed = true
+    else h.contents.getOSProcessId = () => RENDERER_PID + 1
+    await new Promise((r) => setTimeout(r, 2_200))
+    expect(h.log.some((line) => line.startsWith("kill:"))).toBe(false)
+  }
+})
+
 test("a renderer that is gone after the crash is not killed", async () => {
   const h = harness({ hang: (method) => method === "Runtime.evaluate" })
   await expect(h.execute(command("inspect"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
