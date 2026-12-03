@@ -26,8 +26,12 @@ class FakeContents extends EventEmitter {
   sendInputEvent(input: unknown) {
     this.inputs.push(input)
   }
-  send(channel: string, value: unknown) {
+  /** The overlay page reports a still drawn on this channel; here at once, as a drawn page would. */
+  ipc = new EventEmitter()
+  send(channel: string, value: any) {
     this.sent.push([channel, value])
+    if (channel === "visual-overlay:freeze")
+      queueMicrotask(() => this.ipc.emit("visual-overlay:still", { senderFrame: this.mainFrame }, value.token))
   }
   loadFile(file: string) {
     this.files.push(file)
@@ -451,6 +455,49 @@ test("a window switched to another conversation no longer shows the last one's c
   expect(window.children.at(-1)).toBe(overlay)
   await settle(() => cursorOf().at(-1)?.[1] === null)
   expect(cursorOf().at(-1)).toEqual(["visual-overlay:cursor", null])
+})
+
+test("a still covers a shown page: the overlay is put up for it when the person has control, and taken down after", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1] as FakeView
+  const of = (channel: string) =>
+    overlay.webContents.sent.filter(([c]) => c === channel).map(([, value]) => value as any)
+  engine.takeOver("ses_a")
+  expect(window.children).not.toContain(overlay)
+
+  const hide = await engine.freeze("ses_a", "aW1hZ2U=")
+  // Above the page, at its rect, in "person" mode: no cursor drawn and no click taken as a take-over.
+  expect(window.children.at(-1)).toBe(overlay)
+  expect(overlay.bounds).toEqual(RECT)
+  await settle(() => of("visual-overlay:mode").at(-1) === "person")
+  expect(of("visual-overlay:mode").at(-1)).toBe("person")
+  expect(of("visual-overlay:freeze").map((v) => v.data)).toEqual(["aW1hZ2U="])
+  expect(of("visual-overlay:cursor").at(-1)).toBeNull()
+  // The still is down before the overlay leaves the window.
+  await hide()
+  expect(of("visual-overlay:freeze").map((v) => v.data)).toEqual(["aW1hZ2U=", null])
+  expect(window.children).not.toContain(overlay)
+  await hide()
+  expect(of("visual-overlay:freeze")).toHaveLength(2)
+
+  // Under the agent's control the overlay stays, in agent mode, after the still comes down.
+  engine.handBack("ses_a")
+  expect(window.children.at(-1)).toBe(overlay)
+  const again = await engine.freeze("ses_a", "aW1hZ2U=")
+  await again()
+  expect(window.children.at(-1)).toBe(overlay)
+  await settle(() => of("visual-overlay:mode").at(-1) === "agent")
+  expect(of("visual-overlay:mode").at(-1)).toBe("agent")
+
+  // A page nobody sees is not frozen.
+  engine.pages.ensure("ses_parked", os.tmpdir())
+  const none = await engine.freeze("ses_parked", "aW1hZ2U=")
+  await none()
+  expect(views.flatMap((view) => view.webContents.sent).filter(([c]) => c === "visual-overlay:freeze")).toHaveLength(4)
 })
 
 test("a page parked for rendering goes back under the overlay", async () => {

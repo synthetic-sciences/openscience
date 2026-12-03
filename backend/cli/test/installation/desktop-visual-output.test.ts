@@ -9,11 +9,11 @@ import {
   figureTargets,
   installOfflineShim,
   newFile,
-  newFiles,
   pngSize,
   webmDuration,
   webmLastTimestamp,
   withWebmDuration,
+  writeFigure,
 } from "../../../../frontend/desktop/src/visual/output.mjs"
 import { MAX_RASTER, paperLayout, paperURL, rasterPlan } from "../../../../frontend/desktop/src/visual/figure.mjs"
 
@@ -109,32 +109,55 @@ test("newFile gives up after name-99", async () => {
   await expect(newFile(dir, "full", "txt", project)).rejects.toThrow(/99/)
 })
 
-test("newFiles moves every file of a figure to name-2 when any of them exists", async () => {
+test("a figure whose name already has a file in figures/ is refused and writes nothing", async () => {
   const dir = path.join(project, "figures")
   await fs.writeFile(path.join(dir, "sweep.pdf"), "EARLIER")
-  const { stem, files } = await newFiles(dir, "sweep", ["pdf", "png", "state.json"], project)
-  for (const file of files) await file.handle.close()
-  expect(stem).toBe("sweep-2")
-  expect(files.map((f: any) => path.basename(f.path))).toEqual(["sweep-2.pdf", "sweep-2.png", "sweep-2.state.json"])
+  const outputs = [
+    { ext: "png", data: Buffer.from("png") },
+    { ext: "svg", data: "<svg/>" },
+  ]
+  await expect(writeFigure(project, "sweep", outputs, { state: 1 })).rejects.toThrow(
+    "figures/sweep.pdf already exists; choose another name for the figure",
+  )
+  expect((await fs.readdir(dir)).filter((name) => name.startsWith("sweep")).sort()).toEqual(["sweep.pdf"])
   expect(await fs.readFile(path.join(dir, "sweep.pdf"), "utf8")).toBe("EARLIER")
-  await expect(fs.access(path.join(dir, "sweep.png"))).rejects.toThrow()
+  // Any file of that name counts, whatever its extension (a TIFF converted from an earlier PNG).
+  await fs.writeFile(path.join(dir, "other.tiff"), "")
+  await expect(writeFigure(project, "other", outputs, {})).rejects.toThrow("figures/other.tiff already exists")
 })
 
 // ---------------------------------------------------------------- names
 
-test("figure targets stay under figures/ with the sanitised name and a state file", () => {
+test("a figure is written under exactly the name the agent gave, which must be a valid one", async () => {
   expect(figureTargets("/p", "fig-1", ["pdf", "png"])).toEqual([
     "/p/figures/fig-1.pdf",
     "/p/figures/fig-1.png",
     "/p/figures/fig-1.state.json",
   ])
-  for (const name of ["../../etc/passwd", ".hidden", "A B/C", "", "-x"]) {
-    for (const target of figureTargets("/p", name, ["svg"])) {
-      expect(path.dirname(target)).toBe("/p/figures")
-      expect(path.basename(target)).toMatch(/^[a-z0-9][a-z0-9-]*\.(svg|state\.json)$/)
-    }
-  }
-  expect(() => figureTargets("/p", "x", ["tiff"])).toThrow(/TIFF|tiff/)
+  // The backend allows these; a slug would change them, out of the approved figures/<name>.*.
+  expect(figureTargets("/p", "fig-", ["svg"])).toEqual(["/p/figures/fig-.svg", "/p/figures/fig-.state.json"])
+  expect(figureTargets("/p", "a--b", ["svg"])).toEqual(["/p/figures/a--b.svg", "/p/figures/a--b.state.json"])
+  for (const name of ["../../etc/passwd", ".hidden", "A B/C", "", "-x", "Fig", "a".repeat(65)])
+    expect(() => figureTargets("/p", name, ["svg"])).toThrow(/figure name/)
+  expect(() => figureTargets("/p", "x", ["tiff"])).toThrow(/TIFF/)
+
+  const outputs = [{ ext: "svg", data: "<svg/>" }]
+  const written = await writeFigure(project, "fig-", outputs, {})
+  expect(written.paths).toEqual(["figures/fig-.svg", "figures/fig-.state.json"])
+  expect((await writeFigure(project, "a--b", outputs, {})).paths).toEqual([
+    "figures/a--b.svg",
+    "figures/a--b.state.json",
+  ])
+  expect(await fs.readFile(path.join(project, "figures", "a--b.svg"), "utf8")).toBe("<svg/>")
+})
+
+test("a figure write that the command stopped during is removed, and reported as cancelled", async () => {
+  let stopped = false
+  const outputs = [{ ext: "svg", data: "<svg/>" }]
+  const writing = writeFigure(project, "late", outputs, {}, { stopped: () => stopped })
+  stopped = true
+  await expect(writing).rejects.toThrow("cancelled")
+  expect((await fs.readdir(path.join(project, "figures"))).filter((n) => n.startsWith("late"))).toEqual([])
 })
 
 test("an export is named after its visual: the folder of an index.html, else the file", () => {
@@ -201,6 +224,23 @@ test("the offline export inlines the libraries and the page's own scripts and st
   }
 })
 
+test("the offline export never rewrites tags inside code it already inlined", async () => {
+  const dir = path.join(project, "visuals", "tags")
+  await fs.mkdir(dir, { recursive: true })
+  const code = `document.head.insertAdjacentHTML("beforeend", '<link rel="stylesheet" href="style.css">'); /* <head> */`
+  await fs.writeFile(path.join(lib, "tags.js"), code)
+  await fs.writeFile(path.join(dir, "style.css"), "body { color: blue }")
+  await fs.writeFile(
+    path.join(dir, "index.html"),
+    `<!doctype html><html><head><title>t</title><script src="/_openscience/lib/tags.js"></script></head><body></body></html>`,
+  )
+  const html = await collectOffline({ file: path.join(dir, "index.html"), libDir: lib })
+  expect(html).toContain(code)
+  // The shim goes into the page's own head, before the library.
+  expect(html.indexOf("<script>(function installOfflineShim")).toBeLessThan(html.indexOf(code))
+  expect(html.indexOf("<head>")).toBeLessThan(html.indexOf("<script>(function installOfflineShim"))
+})
+
 test("the offline export refuses a missing library and a folder over the limit", async () => {
   await expect(
     collectOffline({ file: path.join(project, "visuals", "plot", "index.html"), libDir: path.join(tmp, "nolib") }),
@@ -208,6 +248,15 @@ test("the offline export refuses a missing library and a folder over the limit",
   await expect(
     collectOffline({ file: path.join(project, "visuals", "plot", "index.html"), libDir: lib, limit: 40 }),
   ).rejects.toThrow(/larger than/)
+  // A file is read up to the budget left, by its open handle's own size.
+  const big = path.join(project, "visuals", "big")
+  await fs.mkdir(big, { recursive: true })
+  await fs.writeFile(path.join(big, "index.html"), "<html></html>")
+  await fs.writeFile(path.join(big, "data.bin"), Buffer.alloc(3000))
+  await expect(collectOffline({ file: path.join(big, "index.html"), libDir: lib, limit: 3000 })).rejects.toThrow(
+    /larger than/,
+  )
+  expect(await collectOffline({ file: path.join(big, "index.html"), libDir: lib, limit: 10000 })).toContain("AAAA")
   expect(OFFLINE_LIMIT).toBe(50 * 1024 * 1024)
 })
 

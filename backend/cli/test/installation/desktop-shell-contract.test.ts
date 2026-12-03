@@ -170,7 +170,7 @@ test("a first load that fails keeps its error box: closing quits only once the e
   expect(failure.indexOf("app.exit(1)")).toBeGreaterThan(-1)
 })
 
-test("the overlay preload exposes only onCursor, onMode and takeOver", async () => {
+test("the overlay preload exposes only onCursor, onMode, onFreeze, stillShown and takeOver", async () => {
   const source = await desktopSource("visual/overlay-preload.cjs")
   const exposed: Record<string, any> = {}
   const sent: unknown[][] = []
@@ -187,7 +187,13 @@ test("the overlay preload exposes only onCursor, onMode and takeOver", async () 
     return electron
   })
   expect(Object.keys(exposed)).toEqual(["visualOverlay"])
-  expect(Object.keys(exposed.visualOverlay).sort()).toEqual(["onCursor", "onMode", "takeOver"])
+  expect(Object.keys(exposed.visualOverlay).sort()).toEqual([
+    "onCursor",
+    "onFreeze",
+    "onMode",
+    "stillShown",
+    "takeOver",
+  ])
 
   exposed.visualOverlay.takeOver("ignored", "arguments")
   expect(sent).toEqual([["visual-overlay:take-over"]])
@@ -201,7 +207,18 @@ test("the overlay preload exposes only onCursor, onMode and takeOver", async () 
   listeners["visual-overlay:mode"]({ sender: "event" }, "agent")
   expect(cursor).toEqual([[{ label: "x", box: { x: 1, y: 2, width: 3, height: 4 } }]])
   expect(mode).toEqual([["agent"]])
-  expect(Object.keys(listeners).sort()).toEqual(["visual-overlay:cursor", "visual-overlay:mode"])
+  const freeze: unknown[][] = []
+  exposed.visualOverlay.onFreeze((...args: unknown[]) => freeze.push(args))
+  listeners["visual-overlay:freeze"]({ sender: "event" }, { token: 3, data: "aW1hZ2U=" })
+  expect(freeze).toEqual([[{ token: 3, data: "aW1hZ2U=" }]])
+  // The still is reported drawn by its token only.
+  exposed.visualOverlay.stillShown(3, "ignored")
+  expect(sent.at(-1)).toEqual(["visual-overlay:still", 3])
+  expect(Object.keys(listeners).sort()).toEqual([
+    "visual-overlay:cursor",
+    "visual-overlay:freeze",
+    "visual-overlay:mode",
+  ])
 })
 
 test("the overlay page loads nothing remote and runs only its own hashed script", async () => {
@@ -211,7 +228,8 @@ test("the overlay page loads nothing remote and runs only its own hashed script"
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
   expect(scripts).toHaveLength(1)
   const hash = new Bun.CryptoHasher("sha256").update(scripts[0]).digest("base64")
-  expect(csp).toBe(`default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'`)
+  // Images from data: only, for the still of the page (a screenshot the shell sends).
+  expect(csp).toBe(`default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-${hash}'`)
   expect(html).not.toMatch(/\bsrc=|\bhref=|https?:\/\//)
 })
 

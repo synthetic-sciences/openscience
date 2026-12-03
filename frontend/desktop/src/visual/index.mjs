@@ -11,7 +11,7 @@ import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
 import { createControl } from "./control.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
-import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode } from "./overlay.mjs"
+import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode, showStill } from "./overlay.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
@@ -87,14 +87,19 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
   }
 
   // The overlay covers the page while the agent has control and is out of the
-  // window while the person has it. Adding it again keeps it above the page.
+  // window while the person has it, except while it shows a still of the page
+  // (then in "person" mode: no cursor, no take-over). Adding it again keeps it
+  // above the page.
   function sync(window) {
     const entry = overlays.get(window)
     if (!entry || window.isDestroyed()) return
-    if (entry.sessionID !== undefined && control.state(entry.sessionID).control === "agent") {
+    const agent = entry.sessionID !== undefined && control.state(entry.sessionID).control === "agent"
+    if (agent || entry.frozen > 0) {
       window.contentView.addChildView(entry.view)
       entry.view.setBounds(entry.rect)
-      if (!entry.on) void setOverlayMode(entry.view, "agent")
+      const mode = agent ? "agent" : "person"
+      if (!entry.on || entry.mode !== mode) void setOverlayMode(entry.view, mode)
+      entry.mode = mode
       entry.on = true
     } else if (entry.on) {
       window.contentView.removeChildView(entry.view)
@@ -107,7 +112,7 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     let entry = overlays.get(window)
     if (entry) return entry
     const view = createOverlayView()
-    entry = { view, cursor: createCursor(view), sessionID: undefined, rect: undefined, on: false }
+    entry = { view, cursor: createCursor(view), sessionID: undefined, rect: undefined, on: false, mode: "", frozen: 0 }
     overlays.set(window, entry)
     // The window's page goes to another window that shows its conversation; when
     // none does, the page goes with the window, and so does the conversation's state.
@@ -187,8 +192,31 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     },
   }
 
+  /**
+   * A still of the page (`data`, a PNG screenshot of it as drawn) over it in
+   * the window that shows it, until the returned function is called.
+   */
+  async function freeze(sessionID, data) {
+    const window = shownIn(sessionID)
+    if (!window || window.isDestroyed() || !pages.isAttached(sessionID)) return async () => {}
+    const entry = overlays.get(window)
+    entry.frozen += 1
+    entry.cursor.hide()
+    sync(window)
+    await showStill(entry.view, data)
+    let done = false
+    return async () => {
+      if (done) return
+      done = true
+      entry.frozen -= 1
+      if (entry.frozen > 0 || entry.view.webContents.isDestroyed()) return
+      await showStill(entry.view, null)
+      if (!window.isDestroyed()) sync(window)
+    }
+  }
+
   const recorder = createRecorder()
-  const execute = createExecutor({ pages, control, cursor, recorder, libDir })
+  const execute = createExecutor({ pages, control, cursor, recorder, libDir, freeze })
   /** sessionID -> the project folder the agent's commands named: only the agent sets it. */
   const directories = new Map()
   /** sessionID -> the folder the person opened from, checked, while the agent has named none. */
@@ -397,6 +425,8 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     roots,
     cursor,
     takeOver,
+    /** The executor's freeze-frame (see freeze above); here for tests and the smoke. */
+    freeze,
     /** Shows the conversation's page in a local window at `rect`, under its overlay. */
     attach(sessionID, window, rect) {
       if (!windows.local(window)) throw new Error("Visual pages are shown only in a local workspace window")

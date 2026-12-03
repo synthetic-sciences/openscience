@@ -63,6 +63,7 @@ function harness(
     document?: Record<string, any>
     recorder?: any
     libDir?: string
+    figureTimeoutMs?: number
     hang?: (method: string, params: any) => boolean
     onLoad?: () => void
     /** Like a page that never navigated: enabling a domain waits for the first load. */
@@ -221,14 +222,21 @@ function harness(
     reload() {
       log.push("reload")
     },
-    getURL: () => PAGE_URL,
+    url: PAGE_URL,
+    getURL: () => contents.url,
     getOSProcessId: () => RENDERER_PID,
     async loadURL(url: string) {
       log.push(`loadURL:${url}`)
+      contents.url = url
       if (options.reloadMs) await new Promise((r) => setTimeout(r, options.reloadMs))
       log.push("reloaded")
     },
     isDestroyed: () => contents.destroyed,
+    /** The main world, as Runtime.evaluate's without a context. */
+    async executeJavaScript(code: string) {
+      log.push("executeJavaScript")
+      return new Function("window", "document", `return (${code})`)(main, mainDocument)
+    },
     on(event: string, fn: (...args: any[]) => void) {
       ;(contentsListeners[event] ??= []).push(fn)
       return contents
@@ -317,8 +325,16 @@ function harness(
     log.push("crop")
     return data
   }
+  // The still shown over a page the person sees while a capture or figure would distort it.
+  const freeze = async (_id: string, data: string) => {
+    log.push(`freeze:show:${data}`)
+    return async () => {
+      log.push("freeze:hide")
+    }
+  }
   const execute = createExecutor({
     pages,
+    freeze,
     control,
     cursor,
     sleep,
@@ -327,6 +343,7 @@ function harness(
     timeoutMs: options.timeoutMs ?? 200,
     recorder: options.recorder,
     libDir: options.libDir ?? "/nonexistent-lib",
+    figureTimeoutMs: options.figureTimeoutMs,
   } as any)
   const failLoads = (failure: typeof loadFailure) => (loadFailure = failure)
   const inputs = () => calls.filter((c) => c.method.startsWith("Input."))
@@ -1333,7 +1350,8 @@ test("a figure that fails still restores the page, and writes nothing", async ()
   }
   await expect(h.execute(figure("fig-fail", ["pdf"]), signal())).rejects.toThrow("printing failed")
   expect(h.log).toContain("Emulation.clearDeviceMetricsOverride")
-  expect(h.log.at(-1) === `loadURL:${PAGE_URL}` || h.log.includes(`loadURL:${PAGE_URL}`)).toBe(true)
+  const loads = h.log.filter((line) => line.startsWith("loadURL:"))
+  expect(loads.at(-1)).toBe(`loadURL:${PAGE_URL}`)
   expect(page.restored.at(-1)).toEqual({ beta: 0.3, step: 7 })
   await expect(fs.access(path.join(figProject, "figures", "fig-fail.state.json"))).rejects.toThrow()
 })
@@ -1348,23 +1366,30 @@ test("a visual without an SVG fails only that format, with a clear message", asy
   await expect(fs.access(path.join(figProject, "figures", "fig-nosvg.svg"))).rejects.toThrow()
 })
 
-test("a second figure of the same name writes name-2 for every file", async () => {
+test("a second figure of the same name is refused before it renders, and writes nothing", async () => {
   const page = paperPage()
   const h = harness(page.options)
   printed(h)
   await h.execute(figure("fig-twice", ["pdf", "png"]), signal())
-  const { result } = await h.execute(figure("fig-twice", ["pdf", "png"]), signal())
-  expect(result.files).toEqual(["figures/fig-twice-2.pdf", "figures/fig-twice-2.png"])
-  expect(result.state).toBe("figures/fig-twice-2.state.json")
-  const names = (await fs.readdir(path.join(figProject, "figures"))).filter((n) => n.startsWith("fig-twice")).sort()
-  expect(names).toEqual([
-    "fig-twice-2.pdf",
-    "fig-twice-2.png",
-    "fig-twice-2.state.json",
-    "fig-twice.pdf",
-    "fig-twice.png",
-    "fig-twice.state.json",
-  ])
+  const before = (await fs.readdir(path.join(figProject, "figures"))).filter((n) => n.startsWith("fig-twice")).sort()
+  expect(before).toEqual(["fig-twice.pdf", "fig-twice.png", "fig-twice.state.json"])
+  h.log.length = 0
+  await expect(h.execute(figure("fig-twice", ["svg"]), signal())).rejects.toThrow(
+    "figures/fig-twice.pdf already exists; choose another name for the figure",
+  )
+  // Not rendered: the page never left the person's view of it.
+  expect(h.log.some((line) => line.includes("paper=1"))).toBe(false)
+  const after = (await fs.readdir(path.join(figProject, "figures"))).filter((n) => n.startsWith("fig-twice")).sort()
+  expect(after).toEqual(before)
+})
+
+test("a figure is written under exactly the name given: fig- and a--b", async () => {
+  const h = harness(paperPage().options)
+  printed(h)
+  expect((await h.execute(figure("fig-", ["pdf"]), signal())).result.files).toEqual(["figures/fig-.pdf"])
+  expect((await h.execute(figure("a--b", ["pdf"]), signal())).result.files).toEqual(["figures/a--b.pdf"])
+  await fs.access(path.join(figProject, "figures", "fig-.state.json"))
+  await fs.access(path.join(figProject, "figures", "a--b.state.json"))
 })
 
 test("figure runs under its own 60 s limit, not the action timeout, and refuses a PNG over 16384 px", async () => {
@@ -1461,4 +1486,242 @@ test("the pane's exports write new files beside the visual and return their path
   expect(offline.result.path).toBe(path.join(figProject, "visuals", "sweep", "exports", "sweep.html"))
   expect(await fs.readFile(offline.result.path, "utf8")).toContain("<title>sweep</title>")
   await expect(h.execute(command("export", { kind: "tiff" }, figProject), signal())).rejects.toThrow()
+})
+
+// ---------------------------------------------------------------- review fixes, round 1
+
+/** Records each restore in the log too, so its order against loads shows. */
+function loggedRestores(page: ReturnType<typeof paperPage>, h: ReturnType<typeof harness>, onRestore?: () => void) {
+  page.options.main.visualState.restore = (state: any) => {
+    h.log.push("restore")
+    page.restored.push(state)
+    onRestore?.()
+  }
+}
+
+const after = (log: string[], marker: string) => log.slice(log.lastIndexOf(marker) + 1)
+
+test("a figure of a page the person sees shows a still over it before paper mode, taken down after the page is back", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  loggedRestores(page, h)
+  printed(h)
+  h.state.attached = true
+  await h.execute(figure("fig-frozen", ["pdf", "png"]), signal())
+  const show = h.log.findIndex((line) => line.startsWith("freeze:show:"))
+  // The still is the view as drawn: a screenshot without a clip, taken first.
+  expect(h.log[show]).toBe("freeze:show:aW1hZ2U=")
+  const firstShot = h.calls.find((c) => c.method === "Page.captureScreenshot")!
+  expect(firstShot.params.clip).toBeUndefined()
+  expect(show).toBeLessThan(h.log.findIndex((line) => line.includes("paper=1")))
+  expect(show).toBeLessThan(h.log.indexOf("Emulation.setDeviceMetricsOverride"))
+  // Down only after the override is cleared, the normal page loaded, its state restored and a frame drawn.
+  const hide = h.log.indexOf("freeze:hide")
+  expect(hide).toBeGreaterThan(h.log.lastIndexOf("Emulation.clearDeviceMetricsOverride"))
+  expect(hide).toBeGreaterThan(h.log.lastIndexOf(`loadURL:${PAGE_URL}`))
+  expect(hide).toBeGreaterThan(h.log.lastIndexOf("restore"))
+  expect(hide).toBeGreaterThan(h.log.lastIndexOf("raf"))
+  expect(h.log.filter((line) => line === "freeze:hide")).toHaveLength(1)
+})
+
+test("a page nobody sees is never frozen", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  printed(h)
+  await h.execute(figure("fig-unseen", ["pdf"]), signal())
+  expect(h.log.some((line) => line.startsWith("freeze:"))).toBe(false)
+})
+
+test("an element capture reaching outside the viewport of a page the person sees is taken under a still", async () => {
+  const tall = { "#tall": [element("DIV", {}, { x: 10, y: 20, width: 100, height: 2000 })] }
+  const h = harness({ elements: tall })
+  h.state.attached = true
+  await h.execute(command("capture", { selector: "#tall" }), signal())
+  const shots = h.calls.filter((c) => c.method === "Page.captureScreenshot").map((c) => c.params)
+  expect(shots.map((shot) => Boolean(shot.clip))).toEqual([false, true])
+  const show = h.log.findIndex((line) => line.startsWith("freeze:show:"))
+  const clipped = h.log.lastIndexOf("Page.captureScreenshot")
+  expect(show).toBeGreaterThan(h.log.indexOf("Page.captureScreenshot"))
+  expect(show).toBeLessThan(clipped)
+  expect(h.log.indexOf("freeze:hide")).toBeGreaterThan(clipped)
+
+  // Inside the viewport, or not on screen: no still, one screenshot.
+  const unseen = harness({ elements: tall })
+  await unseen.execute(command("capture", { selector: "#tall" }), signal())
+  expect(unseen.log.some((line) => line.startsWith("freeze:"))).toBe(false)
+  const inside = harness({ elements: { "#b": [element("DIV")] }, view: {} })
+  inside.state.attached = true
+  await inside
+    .execute(command("capture", { selector: "#b" }), signal())
+    .catch(() => undefined /* no nativeImage in bun: the crop is Electron's */)
+  expect(inside.log.some((line) => line.startsWith("freeze:"))).toBe(false)
+})
+
+test("the still comes down when the clipped capture fails or hangs", async () => {
+  const tall = { "#tall": [element("DIV", {}, { x: 10, y: 20, width: 100, height: 2000 })] }
+  const failing = harness({ elements: tall })
+  failing.state.attached = true
+  failing.dbg.sendCommand = ((send) =>
+    async function (method: string, params: any) {
+      if (method === "Page.captureScreenshot" && params?.clip) throw new Error("capture failed")
+      return send(method, params)
+    })(failing.dbg.sendCommand)
+  await expect(failing.execute(command("capture", { selector: "#tall" }), signal())).rejects.toThrow("capture failed")
+  expect(failing.log).toContain("freeze:hide")
+
+  const hung = harness({
+    elements: tall,
+    hang: (method, params) => method === "Page.captureScreenshot" && Boolean(params?.clip),
+  })
+  hung.state.attached = true
+  await expect(hung.execute(command("capture", { selector: "#tall" }), signal())).rejects.toThrow(
+    "The page stopped responding",
+  )
+  await new Promise((r) => setTimeout(r, 2_500))
+  expect(hung.log).toContain("freeze:hide")
+})
+
+test("a figure that runs out its time comes back as the normal page with its state, not in paper mode", async () => {
+  const page = paperPage()
+  const h = harness({ ...page.options, figureTimeoutMs: 300 })
+  loggedRestores(page, h)
+  h.state.attached = true
+  // The PDF never comes: the figure's own limit trips and the page is crashed and reloaded.
+  h.contents.printToPDF = () => new Promise(() => {})
+  await expect(h.execute(figure("fig-hung", ["pdf"]), signal())).rejects.toThrow("The page stopped responding")
+  await new Promise((r) => setTimeout(r, 400))
+  expect(h.log).toContain("crash")
+  const loads = h.log.filter((line) => line.startsWith("loadURL:"))
+  expect(loads.at(-1)).toBe(`loadURL:${PAGE_URL}`)
+  // The state frozen before paper mode is given back after the last load.
+  expect(after(h.log, `loadURL:${PAGE_URL}`)).toContain("restore")
+  expect(page.restored.at(-1)).toEqual({ beta: 0.3, step: 7 })
+  expect(h.log).toContain("freeze:hide")
+  await expect(fs.access(path.join(figProject, "figures", "fig-hung.state.json"))).rejects.toThrow()
+})
+
+test("a take-over in the middle of a figure gives the page back and writes nothing", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  loggedRestores(page, h)
+  h.state.attached = true
+  h.contents.printToPDF = () => new Promise(() => {})
+  const controller = new AbortController()
+  const running = h.execute(figure("fig-taken", ["pdf", "svg"]), controller.signal)
+  await new Promise((r) => setTimeout(r, 50))
+  controller.abort()
+  await expect(running).rejects.toThrow("cancelled")
+  await new Promise((r) => setTimeout(r, 100))
+  expect(h.log.filter((line) => line.startsWith("loadURL:")).at(-1)).toBe(`loadURL:${PAGE_URL}`)
+  expect(after(h.log, `loadURL:${PAGE_URL}`)).toContain("restore")
+  expect(h.log).toContain("Emulation.clearDeviceMetricsOverride")
+  expect(h.log).toContain("freeze:hide")
+  expect(h.log).not.toContain("crash")
+  const left = (await fs.readdir(path.join(figProject, "figures"))).filter((n) => n.startsWith("fig-taken"))
+  expect(left).toEqual([])
+})
+
+test("a figure stopped while the page is given back writes nothing", async () => {
+  const page = paperPage()
+  const h = harness(page.options)
+  printed(h)
+  const controller = new AbortController()
+  // The first restore follows the paper reload; the second is the give-back.
+  loggedRestores(page, h, () => {
+    if (page.restored.length === 2) controller.abort()
+  })
+  await expect(h.execute(figure("fig-giveback", ["pdf"]), controller.signal)).rejects.toThrow("cancelled")
+  await new Promise((r) => setTimeout(r, 100))
+  const left = (await fs.readdir(path.join(figProject, "figures"))).filter((n) => n.startsWith("fig-giveback"))
+  expect(left).toEqual([])
+})
+
+test("figure refuses page data over its limits: a state over 1 MB, a page over 16384 CSS px, an SVG over 50 MB", async () => {
+  const big = paperPage()
+  big.options.main.visualState = Object.assign(() => ({ blob: "x".repeat(1_100_000) }), { restore() {} })
+  const h = harness(big.options)
+  printed(h)
+  await expect(h.execute(figure("fig-bigstate", ["pdf"]), signal())).rejects.toThrow(/visualState.*1 MB/)
+  expect(h.log.some((line) => line.includes("paper=1"))).toBe(false)
+
+  const tall = paperPage()
+  tall.options.document.documentElement.getBoundingClientRect = () =>
+    ({ x: 0, y: 0, width: 692, height: 20_000, bottom: 20_000 }) as any
+  const t = harness(tall.options)
+  printed(t)
+  await expect(t.execute(figure("fig-toolong", ["pdf"]), signal())).rejects.toThrow(/20000 CSS px.*16384/)
+  expect(t.log.filter((line) => line.startsWith("loadURL:")).at(-1)).toBe(`loadURL:${PAGE_URL}`)
+
+  const huge = paperPage()
+  huge.options.view.XMLSerializer = class {
+    serializeToString() {
+      return "x".repeat(50 * 1024 * 1024 + 1)
+    }
+  }
+  const s = harness(huge.options)
+  printed(s)
+  const { result } = await s.execute(figure("fig-hugesvg", ["pdf", "svg"]), signal())
+  expect(result.files).toEqual(["figures/fig-hugesvg.pdf"])
+  expect(result.errors.svg).toMatch(/larger than 50 MB/)
+})
+
+test("a page's own raster that is not a PNG fails only the PNG", async () => {
+  const page = paperPage()
+  page.options.main.visualFigure = { raster: () => "data:image/png;base64,iVBORw0KGgo=" }
+  const h = harness(page.options)
+  printed(h)
+  const { result } = await h.execute(figure("fig-badraster", ["pdf", "png"]), signal())
+  expect(result.files).toEqual(["figures/fig-badraster.pdf"])
+  expect(result.errors.png).toMatch(/did not return a PNG/)
+})
+
+test("a recording stopped as it finishes leaves no file and is reported as cancelled", async () => {
+  const controller = new AbortController()
+  const recorder = {
+    async record(_view: any, _options: any, sink: (b: Buffer) => Promise<void>) {
+      await sink(Buffer.from("chunk"))
+      controller.abort()
+      return { elapsedMs: 300 }
+    },
+  }
+  const dir = path.join(figProject, "visuals", "late")
+  await fs.mkdir(dir, { recursive: true })
+  await fs.writeFile(path.join(dir, "index.html"), "<title>late</title>")
+  const h = harness({ recorder })
+  await expect(
+    h.execute(command("record", { file: path.join(dir, "index.html"), duration: 0.3 }, figProject), controller.signal),
+  ).rejects.toThrow("cancelled")
+  await new Promise((r) => setTimeout(r, 50))
+  expect(await fs.readdir(path.join(dir, "exports"))).toEqual([])
+})
+
+test("a recording's cleanup removes its own file even when exports/ was swapped for a link meanwhile", async () => {
+  const dir = path.join(figProject, "visuals", "swap")
+  const decoyDir = path.join(tmp, "decoy")
+  await fs.mkdir(dir, { recursive: true })
+  await fs.mkdir(decoyDir, { recursive: true })
+  await fs.writeFile(path.join(dir, "index.html"), "<title>swap</title>")
+  await fs.writeFile(path.join(decoyDir, "swap.webm"), "NOT YOURS")
+  let started!: () => void
+  const recording = new Promise<void>((resolve) => (started = resolve))
+  const recorder = fakeRecorder(5_000)
+  const record = recorder.record
+  recorder.record = async (...args: any[]) => {
+    started()
+    return (record as any)(...args)
+  }
+  const h = harness({ recorder })
+  const controller = new AbortController()
+  const running = h.execute(
+    command("record", { file: path.join(dir, "index.html"), duration: 3 }, figProject),
+    controller.signal,
+  )
+  await recording
+  await fs.rename(path.join(dir, "exports"), path.join(dir, "exports-old"))
+  await fs.symlink(decoyDir, path.join(dir, "exports"))
+  controller.abort()
+  await expect(running).rejects.toThrow("cancelled")
+  await new Promise((r) => setTimeout(r, 100))
+  expect(await fs.readFile(path.join(decoyDir, "swap.webm"), "utf8")).toBe("NOT YOURS")
+  expect(await fs.readdir(path.join(dir, "exports-old"))).toEqual([])
 })

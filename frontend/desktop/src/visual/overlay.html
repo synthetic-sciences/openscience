@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-9AliKb1aD0t020aaBD8ObQDczfG083huC5GekHVcTVg='"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-G3DS9adDrJnsGQs49v9n5toSFjWbWfH00/8uyd+zzl0='"
     />
     <title>OpenScience visual overlay</title>
     <style>
@@ -57,9 +57,23 @@
       [data-visible="true"] {
         opacity: 1 !important;
       }
+      /* The page as it was drawn, over it while an operation distorts it. */
+      #still {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        display: none;
+        pointer-events: none;
+      }
+      #still[data-visible="true"] {
+        display: block;
+      }
     </style>
   </head>
   <body>
+    <img id="still" alt="" />
     <svg id="cursor" viewBox="0 0 22 22" aria-hidden="true">
       <path
         d="M2 2 L2 18 L6.5 13.8 L9.6 20.4 L12.8 19 L9.8 12.4 L16 12.4 Z"
@@ -76,6 +90,7 @@
       const cursor = document.getElementById("cursor")
       const ring = document.getElementById("ring")
       const label = document.getElementById("label")
+      const still = document.getElementById("still")
       let mode = "agent"
 
       function hide() {
@@ -97,6 +112,25 @@
         cursor.dataset.visible = "true"
         ring.dataset.visible = "true"
         label.dataset.visible = value.label ? "true" : "false"
+      })
+
+      // A still of the page, or none; reported once drawn (two frames after it decoded).
+      overlay.onFreeze((value) => {
+        const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => overlay.stillShown(value.token)))
+        if (typeof value.data !== "string") {
+          still.dataset.visible = "false"
+          still.removeAttribute("src")
+          return drawn()
+        }
+        hide()
+        still.src = "data:image/png;base64," + value.data
+        still
+          .decode()
+          .catch(() => undefined)
+          .then(() => {
+            still.dataset.visible = "true"
+            drawn()
+          })
       })
 
       overlay.onMode((value) => {

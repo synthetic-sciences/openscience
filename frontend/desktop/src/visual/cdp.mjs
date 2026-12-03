@@ -31,6 +31,15 @@ const OPEN_GRACE_MS = 5_000
 const CRASH_MS = 2_000
 const GONE_MS = 5_000
 const RELOAD_MS = 30_000
+/** Each step after a recovery reload (restoring the state, a frame drawn) is bounded on its own. */
+const RECOVER_STEP_MS = 5_000
+
+/** Waits for `promise`, at most `ms`, never rejecting. */
+function settle(promise, ms) {
+  let timer
+  const limit = new Promise((resolve) => (timer = setTimeout(resolve, ms)))
+  return Promise.race([Promise.resolve(promise).catch(() => undefined), limit]).finally(() => clearTimeout(timer))
+}
 const killProcess = (pid) => process.kill(pid, "SIGKILL")
 const MAX_FRAMES = 8
 const MAX_ERRORS = 50
@@ -150,6 +159,8 @@ async function checkFile(file, directory) {
  *   recorder?: { record(view: any, options: { durationMs: number, signal: AbortSignal },
  *     sink: (chunk: Buffer) => Promise<void>): Promise<{ elapsedMs: number }> },
  *   libDir?: string,
+ *   freeze?: (sessionID: string, pngBase64: string) => Promise<() => Promise<void>>,
+ *   figureTimeoutMs?: number,
  * }} options
  * @returns {(command: { sessionID: string, directory: string, action: string, args: Record<string, any> },
  *   signal?: AbortSignal) => Promise<{ result: any, images?: { mime: string, data: string, label?: string }[] }>}
@@ -164,6 +175,8 @@ export function createExecutor({
   crop = cropImage,
   recorder,
   libDir,
+  freeze,
+  figureTimeoutMs,
 }) {
   /** Per webContents: debugger attachment, console errors, isolated world. */
   const states = new WeakMap()
@@ -219,6 +232,14 @@ export function createExecutor({
       contents: /** @type {any} */ (undefined),
       dbg: /** @type {any} */ (undefined),
       state: /** @type {any} */ (undefined),
+      /** The conversation the command is for; set by guarded(). */
+      sessionID: /** @type {string | undefined} */ (undefined),
+      /** Takes down a still shown over the page (freezeView), while one is up. */
+      frozen: /** @type {(() => Promise<void>) | undefined} */ (undefined),
+      /** Set when the page is being crashed and reloaded: the reload takes the still down. */
+      recovering: false,
+      /** What a crash-and-reload brings back: the URL, and the main-world code that restores its state. */
+      recovery: /** @type {{ url: string, restore?: string } | undefined} */ (undefined),
       halt() {
         ctx.stopped = true
         stop(new Error("cancelled"))
@@ -373,6 +394,43 @@ export function createExecutor({
     await ctx.race(sleep(CURSOR_PAUSE_MS))
   }
 
+  /**
+   * Shows a still of the page as drawn over it, while an operation that
+   * distorts the view runs (a clip capture, a device-metrics override, paper
+   * mode). Only for a page in a window: a parked page is seen by nobody. The
+   * returned function takes the still down; after a hang the reload in
+   * recover() takes it down instead, once the page is back.
+   * @returns {Promise<() => Promise<void>>}
+   */
+  async function freezeView(ctx, sessionID) {
+    const none = async () => {}
+    if (!freeze || !sessionID || !pages.isAttached(sessionID)) return none
+    const { data } = await ctx.call("Page.captureScreenshot", { format: "png" })
+    const shown = Promise.resolve().then(() => freeze(sessionID, data))
+    shown.catch(() => {})
+    let done = false
+    const hide = async () => {
+      if (done) return
+      done = true
+      if (ctx.frozen === hide) ctx.frozen = undefined
+      const remove = await shown.catch(() => undefined)
+      await Promise.resolve()
+        .then(() => remove?.())
+        .catch(() => {})
+    }
+    ctx.frozen = hide
+    const unfreeze = async () => {
+      if (!ctx.recovering) await hide()
+    }
+    try {
+      await ctx.race(shown)
+    } catch (error) {
+      await unfreeze()
+      throw error
+    }
+    return unfreeze
+  }
+
   async function captureImage(ctx, selector, label) {
     const { box, view } = await locateIn(ctx, selector, true)
     if (!box) throw new Error(`No element matches ${selector}`)
@@ -399,9 +457,17 @@ export function createExecutor({
       }
       data = await ctx.race(Promise.resolve(crop(shot.data, rect, size)))
     } else {
-      // Part of it is outside the viewport: only Chromium can draw that, by the clip.
+      // Part of it is outside the viewport: only Chromium can draw that, by the
+      // clip, which distorts the view while it draws: a person watching sees a
+      // still of the view as it was meanwhile.
       const clip = { x: box.x + view.scrollX, y: box.y + view.scrollY, width: box.width, height: box.height, scale }
-      data = (await ctx.call("Page.captureScreenshot", { format: "png", clip })).data
+      const unfreeze = await freezeView(ctx, ctx.sessionID)
+      try {
+        data = (await ctx.call("Page.captureScreenshot", { format: "png", clip })).data
+        await isolated(ctx, TWO_FRAMES)
+      } finally {
+        await unfreeze()
+      }
     }
     return label === undefined ? { mime: MIME, data } : { mime: MIME, data, label }
   }
@@ -457,6 +523,9 @@ export function createExecutor({
       directory: command.directory,
       recorder,
       libDir,
+      figureTimeoutMs,
+      /** A still over the page while it is distorted; see freezeView. */
+      freeze: () => freezeView(ctx, command.sessionID),
       /** The file named (opened when it is not the page's), else the page as it is. */
       async open() {
         const file = command.args.file
@@ -478,6 +547,20 @@ export function createExecutor({
         load: (url) => loadURL(url, (p) => p),
         main: (expression) =>
           ctx.dbg.sendCommand("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }),
+        /** Two frames drawn, waited for in a fresh isolated world (the page may have replaced its own timers). */
+        frame: async () => {
+          const { frameTree } = await ctx.dbg.sendCommand("Page.getFrameTree")
+          const { executionContextId } = await ctx.dbg.sendCommand("Page.createIsolatedWorld", {
+            frameId: frameTree.frame.id,
+            worldName: "openscience-visual",
+          })
+          await ctx.dbg.sendCommand("Runtime.evaluate", {
+            expression: TWO_FRAMES,
+            contextId: executionContextId,
+            returnByValue: true,
+            awaitPromise: true,
+          })
+        },
       }),
     }
   }
@@ -583,6 +666,7 @@ export function createExecutor({
   async function guarded(command, signal, run) {
     if (signal?.aborted) throw new Error("cancelled")
     const ctx = createContext()
+    ctx.sessionID = command.sessionID
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer
     const onAbort = () => trip("abort")
@@ -632,9 +716,17 @@ export function createExecutor({
       ctx.state.attached = false
       ctx.state.world = undefined
     }
+    // A still shown over the page comes down once the page is back (below), not before.
+    ctx.recovering = true
+    const unfreeze = ctx.frozen ?? (async () => {})
     const contents = ctx.contents ?? pages.contents(sessionID)
-    if (!contents || contents.isDestroyed()) return
-    const url = contents.getURL()
+    if (!contents || contents.isDestroyed()) {
+      void unfreeze()
+      return
+    }
+    // The action may name the page to come back to (a figure: the normal page, not paper mode).
+    const recovery = ctx.recovery
+    const url = recovery?.url ?? contents.getURL()
     const pid = contents.getOSProcessId()
     let isGone = false
     const gone = new Promise((resolve) => {
@@ -665,9 +757,15 @@ export function createExecutor({
         clearTimeout(timer)
         // A load still running is stopped, as a page load that runs out its time is.
         if (outcome === "late" && !contents.isDestroyed()) contents.stop()
+        else if (!contents.isDestroyed()) {
+          // The page's state as the action found it, then one frame drawn, before the still comes down.
+          if (recovery?.restore) await settle(contents.executeJavaScript(recovery.restore), RECOVER_STEP_MS)
+          await settle(contents.executeJavaScript(TWO_FRAMES), RECOVER_STEP_MS)
+        }
       })
       .catch(() => undefined)
       .finally(() => {
+        void unfreeze()
         if (recovering.get(sessionID) === reload) recovering.delete(sessionID)
       })
     recovering.set(sessionID, reload)

@@ -5,17 +5,29 @@
 import path from "node:path"
 import { TWO_FRAMES } from "./cdp-page.mjs"
 import { scaleFor } from "./cdp.mjs"
-import { NO_SVG, SVG_EXPRESSION, checkFormats, pngSize, writeFigure } from "./output.mjs"
+import {
+  OUTPUT_LIMIT,
+  SVG_EXPRESSION,
+  checkFigureFree,
+  checkFigureName,
+  checkFormats,
+  pngSize,
+  svgText,
+  writeFigure,
+} from "./output.mjs"
 
 export const FIGURE_TIMEOUT_MS = 60_000
 export const MAX_RASTER = 16384
+/** The tallest figure, in CSS px, for every format (a PDF page or a PNG of more is not a figure). */
+export const MAX_HEIGHT = 16384
+/** The state a page saves with its figure: parameters, not data. */
+export const STATE_LIMIT = 1024 * 1024
 const DEFAULT_WIDTH_MM = 183
 const DEFAULT_DPI = 600
 const CSS_DPI = 96
 const MM_PER_INCH = 25.4
 // Each step of giving the page back is bounded on its own: it runs even after the command stopped.
 const RESTORE_STEP_MS = 15_000
-const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 /** The page's URL in paper mode: `paper=1` and the width, for a page without a paper hook. */
 export function paperURL(url, widthMm) {
@@ -62,11 +74,7 @@ export function rasterPlan(widthMm, dpi, height) {
 /** The figure the agent asked for, checked here too (never trust the backend). */
 export function figureSpec(input) {
   if (!input || typeof input !== "object") throw new Error("figure needs `figure`: name, width_mm and formats")
-  const name = input.name
-  if (typeof name !== "string" || !NAME.test(name))
-    throw new Error(
-      "The figure name must be lowercase letters, digits and dashes (at most 64), starting with a letter or digit",
-    )
+  const name = checkFigureName(input.name)
   const widthMm = input.width_mm ?? DEFAULT_WIDTH_MM
   if (typeof widthMm !== "number" || !(widthMm >= 30 && widthMm <= 250)) throw new Error("width_mm must be 30 to 250")
   const dpi = input.dpi ?? DEFAULT_DPI
@@ -83,7 +91,7 @@ const restoreExpression = (state) =>
 const enterExpression = (widthMm, state) =>
   `Promise.resolve(window.visualPaper.enter(${JSON.stringify({ widthMm, state })})).then(() => undefined)`
 const rasterExpression = (dpi, widthMm) =>
-  `Promise.resolve(window.visualFigure.raster(${JSON.stringify({ dpi, widthMm })})).then((v) => typeof v === "string" ? v : null)`
+  `Promise.resolve(window.visualFigure.raster(${JSON.stringify({ dpi, widthMm })})).then((v) => typeof v !== "string" ? null : v.length > ${OUTPUT_LIMIT} ? { tooLarge: v.length } : v)`
 // Measured in the isolated world, at the top of the page.
 const CONTENT_HEIGHT = `(() => {
   window.scrollTo(0, 0)
@@ -100,16 +108,29 @@ const bounded = (promise, ms) => {
 
 /** A PNG the page drew itself (`visualFigure.raster`): a data URL or base64, checked. */
 function pagePNG(value) {
+  if ((typeof value === "string" && value.length > OUTPUT_LIMIT) || (value && typeof value === "object"))
+    throw new Error(`visualFigure.raster returned more than ${OUTPUT_LIMIT / 1024 / 1024} MB`)
   if (typeof value !== "string") throw new Error("visualFigure.raster did not return a PNG")
   const data = Buffer.from(value.replace(/^data:image\/png;base64,/, ""), "base64")
-  const signature = [0x89, 0x50, 0x4e, 0x47]
-  if (signature.some((byte, i) => data[i] !== byte)) throw new Error("visualFigure.raster did not return a PNG")
-  const width = data.readUInt32BE(16)
-  const height = data.readUInt32BE(20)
-  if (width > MAX_RASTER || height > MAX_RASTER)
+  const size = pngSize(data)
+  if (!size) throw new Error("visualFigure.raster did not return a PNG")
+  if (size.width > MAX_RASTER || size.height > MAX_RASTER)
     throw new Error(`visualFigure.raster returned a PNG over ${MAX_RASTER} px`)
   return data
 }
+
+/** The page's state, refused above 1 MB (it is saved beside the figure and restored into the page). */
+function checkedState(value) {
+  const state = value ?? null
+  const size = Buffer.byteLength(JSON.stringify(state) ?? "null")
+  if (size > STATE_LIMIT)
+    throw new Error(
+      `visualState() returned ${Math.ceil(size / 1024)} KB, over the 1 MB limit; keep the state to the parameters that set the view`,
+    )
+  return state
+}
+
+const message = (error) => (error instanceof Error ? error.message : String(error))
 
 /**
  * Renders the figure in paper mode and gives the page back as it was.
@@ -124,7 +145,11 @@ async function render(page, spec) {
   /** @type {Record<string, string>} */
   const errors = {}
   let preview
-  const state = (await page.main(STATE)) ?? null
+  const state = checkedState(await page.main(STATE))
+  // A crash-and-reload after the figure runs out its time brings back this page, not paper mode.
+  page.ctx.recovery = { url, restore: restoreExpression(state) }
+  // The person sees the page as it was, not paper mode, until it is given back.
+  const unfreeze = await page.freeze()
   try {
     if ((await page.main(HAS_PAPER)) === true) await page.main(enterExpression(widthMm, state))
     else {
@@ -143,6 +168,10 @@ async function render(page, spec) {
     }
     await viewport(800, 1)
     const height = await page.isolated(CONTENT_HEIGHT)
+    if (!(height <= MAX_HEIGHT))
+      throw new Error(
+        `The figure's content is ${height} CSS px tall in paper mode, over the ${MAX_HEIGHT} CSS px limit; lay the paper view out shorter`,
+      )
     for (const format of formats) {
       if (format === "pdf") {
         const pdf = await page.ctx.race(
@@ -155,19 +184,27 @@ async function render(page, spec) {
         )
         outputs.push({ ext: "pdf", data: Buffer.from(pdf) })
       } else if (format === "svg") {
-        const svg = await page.isolated(SVG_EXPRESSION)
-        if (typeof svg === "string") outputs.push({ ext: "svg", data: svg })
-        else errors.svg = NO_SVG
+        const value = await page.isolated(SVG_EXPRESSION)
+        try {
+          outputs.push({ ext: "svg", data: svgText(value) })
+        } catch (error) {
+          errors.svg = message(error)
+        }
       } else if (format === "png") {
         let plan
         try {
           plan = rasterPlan(widthMm, dpi, height)
         } catch (error) {
-          errors.png = error instanceof Error ? error.message : String(error)
+          errors.png = message(error)
           continue
         }
         if ((await page.main(HAS_RASTER)) === true) {
-          outputs.push({ ext: "png", data: pagePNG(await page.main(rasterExpression(dpi, widthMm))) })
+          const value = await page.main(rasterExpression(dpi, widthMm))
+          try {
+            outputs.push({ ext: "png", data: pagePNG(value) })
+          } catch (error) {
+            errors.png = message(error)
+          }
           continue
         }
         await viewport(height, plan.deviceScaleFactor)
@@ -200,6 +237,8 @@ async function render(page, spec) {
     }
   } finally {
     await giveBack(page, url, state)
+    // Down once the page is back and has drawn (left to the reload when the figure ran out its time).
+    await unfreeze()
   }
   return { outputs, errors, state, preview }
 }
@@ -213,24 +252,36 @@ async function giveBack(page, url, state) {
   await step(() => raw.call("Emulation.clearDeviceMetricsOverride"))
   await step(() => raw.load(url))
   await step(() => raw.main(restoreExpression(state)))
+  await step(() => raw.frame())
 }
 
 /** The agent's `figure`: written paths (project-relative), any per-format error, and one preview. */
 export async function figureVisual(page, command) {
   const spec = figureSpec(command.args.figure)
+  // Refused before the page is touched; checked again as the files are created.
+  await checkFigureFree(page.directory, spec.name)
   await page.open()
-  page.ctx.deadline(FIGURE_TIMEOUT_MS)
+  page.ctx.deadline(page.figureTimeoutMs ?? FIGURE_TIMEOUT_MS)
   const file = page.file()
   const { outputs, errors, state, preview } = await page.rendering(() => render(page, spec))
   if (outputs.length === 0) throw new Error(Object.values(errors).join("; ") || "No figure format was produced")
-  const { paths } = await writeFigure(page.directory, spec.name, outputs, {
-    visual: path.relative(page.directory, file).split(path.sep).join("/"),
-    state,
-    width_mm: spec.widthMm,
-    dpi: spec.dpi,
-    formats: outputs.map((o) => o.ext),
-    created: new Date().toISOString(),
-  })
+  // Stopped meanwhile (a take-over, or out of time): nothing is written, so the report matches the disk.
+  if (page.ctx.stopped) throw new Error("cancelled")
+  const stopped = () => page.ctx.stopped
+  const { paths } = await writeFigure(
+    page.directory,
+    spec.name,
+    outputs,
+    {
+      visual: path.relative(page.directory, file).split(path.sep).join("/"),
+      state,
+      width_mm: spec.widthMm,
+      dpi: spec.dpi,
+      formats: outputs.map((o) => o.ext),
+      created: new Date().toISOString(),
+    },
+    { stopped },
+  )
   const written = outputs.find((o) => o.ext === "png")
   const png = written && pngSize(written.data)
   const result = {

@@ -732,6 +732,8 @@ window.visualState = () => {
     "Steady",
     `<div style="height:1600px;position:relative;background:#fff">
 <button id="target" style="position:absolute;left:300px;top:200px;width:160px;height:60px;border:0;background:#ff0000"></button>
+<!-- At the top, so a capture's scroll to the nearest edge leaves the page where it is. -->
+<div id="tall" style="position:absolute;left:40px;top:0;width:120px;height:1500px;background:linear-gradient(#0050ff,#00c060)"></div>
 </div>
 <script>
 const resizes = []
@@ -741,7 +743,7 @@ window.visualState = () => ({ resizes, width: innerWidth, height: innerHeight })
 </script>`,
   )
   await check(
-    "(h) element captures leave the page on screen as it was: no viewport resize, no frame differs",
+    "(h) element captures, one taller than the viewport, and a figure leave the page on screen as it was",
     async () => {
       await ok("ses_steady", projectA, "open", { file: steady })
       await attach("ses_steady")
@@ -804,10 +806,8 @@ window.visualState = () => ({ resizes, width: innerWidth, height: innerHeight })
         for (let i = 0; i < 20; i++) await ok("ses_steady", projectA, "capture", { selector: "#target" })
         await ok("ses_steady", projectA, "capture")
         const elapsed = Date.now() - started
-        grabbing = false
-        await grabber
         const seen = await state("ses_steady", projectA)
-        const shots = await engine(() => globalThis.__visualSmokeShots)
+        const shots = await engine(() => globalThis.__visualSmokeShots.splice(0))
         assert.equal(shots.length, 21, JSON.stringify(shots))
         assert.deepEqual(
           shots.filter((shot) => shot.clip),
@@ -819,8 +819,46 @@ window.visualState = () => ({ resizes, width: innerWidth, height: innerHeight })
           [],
           `the page's viewport was resized while it was captured: ${JSON.stringify(seen.resizes)}`,
         )
+        // What only Chromium can draw distorts the view: an element taller than
+        // the viewport (by a clip) and a figure (paper mode, a device-metrics
+        // override, beyond the viewport). The person sees a still meanwhile.
+        // Each still the overlay reports drawn: one up and one down per operation.
+        await engine(({ webContents }) => {
+          const contents = webContents.getAllWebContents().find((c) => c.getURL().endsWith("/overlay.html"))
+          globalThis.__visualSmokeStills = 0
+          contents.ipc.on("visual-overlay:still", () => globalThis.__visualSmokeStills++)
+        })
+        const tall = await ok("ses_steady", projectA, "capture", { selector: "#tall" })
+        const tallImage = await notBlank(tall.images[0], "tall element")
+        const clipped = await engine(() => globalThis.__visualSmokeShots.splice(0))
+        assert.ok(
+          clipped.some((shot) => shot.clip),
+          `the element taller than the viewport was not captured by a clip: ${JSON.stringify(clipped)}`,
+        )
+        const figure = await ok(
+          "ses_steady",
+          projectA,
+          "figure",
+          { file: steady, figure: { name: "fig-steady", width_mm: 89, dpi: 300, formats: ["pdf", "png"] } },
+          90_000,
+        )
+        assert.deepEqual(figure.result.files, ["figures/fig-steady.pdf", "figures/fig-steady.png"])
+        const url = await engine(() => globalThis.__visualSmoke.engine().pages.contents("ses_steady").getURL())
+        assert.ok(!url.includes("paper=1"), url)
+        await pause(300)
+        grabbing = false
+        await grabber
+        const shown = await overlay()
+        const still = await engine(async ({ webContents }) => {
+          const contents = webContents.getAllWebContents().find((c) => c.getURL().endsWith("/overlay.html"))
+          return contents?.executeJavaScript(`document.getElementById("still").dataset.visible ?? "unset"`)
+        })
+        assert.notEqual(still, "true", "the still is left over the page")
+        const stills = await engine(() => globalThis.__visualSmokeStills)
+        assert.ok(stills >= 4, `the overlay drew ${stills} still changes, not one up and one down per operation`)
+        const distorted = `the tall element (${tallImage.width}x${tallImage.height}, by a clip) and a figure under ${stills / 2} still(s), none left; cursor ${shown?.visible}`
         if (!region)
-          return `21 captures in ${elapsed} ms, no viewport resize; no screen check (the window is not on a visible Hyprland workspace, or there is no grim)`
+          return `21 captures in ${elapsed} ms, no viewport resize; ${distorted}; no screen check (the window is not on a visible Hyprland workspace, or there is no grim)`
         const names = (await readdir(frames)).filter((name) => name.startsWith("during-")).sort()
         const diffs = await engine(
           ({ nativeImage }, input) => {
@@ -852,7 +890,7 @@ window.visualState = () => ({ resizes, width: innerWidth, height: innerHeight })
           worst < 0.02,
           `a screen frame differs from the page as shown in ${Math.round(worst * 100)}% of the pane (frames ${frames})`,
         )
-        return `21 captures in ${elapsed} ms, no viewport resize; ${names.length} screen frames of the pane, the most changed differs in ${(worst * 100).toFixed(2)}%`
+        return `21 captures in ${elapsed} ms, no viewport resize; ${distorted}; ${names.length} screen frames of the pane, the most changed differs in ${(worst * 100).toFixed(2)}%`
       } finally {
         if (frames && !process.env.OPENSCIENCE_VISUAL_SMOKE_KEEP_FRAMES)
           await rm(frames, { recursive: true, force: true })
@@ -1215,8 +1253,48 @@ requestAnimationFrame(frame)
 </script>`,
   )
 
+  /**
+   * The page's own capture requests, each with a user gesture: tab and desktop
+   * getUserMedia, a plain camera and microphone, and getDisplayMedia. Every one
+   * must be refused: only the recorder's own capture of the page is let through.
+   */
+  const mediaProbe = (sessionID) =>
+    engine(async (_electron, id) => {
+      const contents = globalThis.__visualSmoke.engine().pages.contents(id)
+      return contents.executeJavaScript(
+        `(async () => {
+          const media = navigator.mediaDevices
+          const tries = {
+            tab: () => media.getUserMedia({ video: { mandatory: { chromeMediaSource: "tab" } } }),
+            desktop: () => media.getUserMedia({ video: { mandatory: { chromeMediaSource: "desktop" } } }),
+            camera: () => media.getUserMedia({ video: true, audio: true }),
+            display: () => media.getDisplayMedia({ video: true }),
+          }
+          const out = {}
+          for (const [name, attempt] of Object.entries(tries)) {
+            const hung = new Promise((resolve) => setTimeout(() => resolve("hung"), 5000))
+            out[name] = await Promise.race([
+              Promise.resolve()
+                .then(attempt)
+                .then((stream) => {
+                  stream.getTracks().forEach((track) => track.stop())
+                  return "GRANTED"
+                }, (error) => "refused (" + (error && error.name) + ")"),
+              hung,
+            ])
+          }
+          return out
+        })()`,
+        true,
+      )
+    }, sessionID)
+  const refusedAll = (probe, when) => {
+    for (const [name, outcome] of Object.entries(probe))
+      assert.ok(String(outcome).startsWith("refused"), `the page's own ${name} capture ${when}: ${outcome}`)
+  }
+
   await check(
-    "record: 10 s WebMs of a parked canvas page and a shown SVG page play back for 10 s (within 10%)",
+    "record: 10 s WebMs of a parked canvas page and a shown SVG page play back for 10 s (within 10%); the page's own captures are refused",
     async () => {
       await ok("ses_rec_canvas", projectA, "open", { file: canvasPage })
       const parked = await engine(() => globalThis.__visualSmoke.engine().pages.isAttached("ses_rec_canvas"))
@@ -1224,7 +1302,14 @@ requestAnimationFrame(frame)
       const canvas = await recordTen("ses_rec_canvas", canvasPage)
       await ok("ses_rec_svg", projectA, "open", { file: svgPage })
       await attach("ses_rec_svg")
-      const svg = await recordTen("ses_rec_svg", svgPage)
+      // The page may not capture itself, the screen or a device, with or without a recording running.
+      const idle = await mediaProbe("ses_rec_svg")
+      refusedAll(idle, "with no recording")
+      const recording = recordTen("ses_rec_svg", svgPage)
+      await pause(2500)
+      const during = await mediaProbe("ses_rec_svg")
+      const svg = await recording
+      refusedAll(during, "during a recording")
       // No recorder window is left behind.
       const left = await engine(
         ({ BrowserWindow }) =>
@@ -1233,7 +1318,7 @@ requestAnimationFrame(frame)
       assert.equal(left, 0, "a recorder window outlived its recording")
       const describe = (r) =>
         `${r.path} ${r.size} B, ${r.duration} s${r.ffprobe ? `, ffprobe ${r.ffprobe.duration.toFixed(2)} s ${r.ffprobe.frames} frames ${r.ffprobe.stream.codec_name} ${r.ffprobe.stream.width}x${r.ffprobe.stream.height}` : ""}`
-      return `parked canvas: ${describe(canvas)}; shown SVG: ${describe(svg)}`
+      return `parked canvas: ${describe(canvas)}; shown SVG: ${describe(svg)}; the page's own captures refused, idle ${JSON.stringify(idle)}, recording ${JSON.stringify(during)}`
     },
   )
 
@@ -1262,7 +1347,7 @@ draw()
   )
 
   await check(
-    "figure at 183 mm: a PDF with embedded fonts, a 4323 px PNG, an SVG; the page comes back as it was; a second is -2",
+    "figure at 183 mm: a PDF with embedded fonts, a 4323 px PNG, an SVG; the page comes back as it was; a second of the name is refused",
     async () => {
       await ok("ses_paper", projectA, "open", { file: paperPage })
       await ok("ses_paper", projectA, "act", { selector: "#beta", act: { kind: "set", label: "β", value: "72" } })
@@ -1300,15 +1385,16 @@ draw()
       assert.deepEqual(after, before)
       const url = await engine(() => globalThis.__visualSmoke.engine().pages.contents("ses_paper").getURL())
       assert.ok(!url.includes("paper=1"), url)
-      const second = await ok("ses_paper", projectA, "figure", { file: paperPage, figure: spec }, 90_000)
-      assert.deepEqual(second.result.files, [
-        "figures/fig-sweep-2.pdf",
-        "figures/fig-sweep-2.png",
-        "figures/fig-sweep-2.svg",
-      ])
-      assert.equal(second.result.state, "figures/fig-sweep-2.state.json")
+      // A figure is never overwritten nor renumbered: a second of the same name is refused, writing nothing.
+      const figureFiles = async () =>
+        (await readdir(path.join(projectA, "figures"))).filter((n) => n.startsWith("fig-sweep")).sort()
+      const files = await figureFiles()
+      const second = await command("ses_paper", projectA, "figure", { file: paperPage, figure: spec }, 90_000)
+      assert.notEqual(second.status, 200, JSON.stringify(second.body))
+      assert.match(second.body.error, /figures\/fig-sweep\.pdf already exists; choose another name/)
+      assert.deepEqual(await figureFiles(), files)
       assert.deepEqual(await state("ses_paper", projectA), before)
-      return `PNG ${png.width}x${png.height}; preview ${preview.width}x${preview.height}; ${fonts}; state ${JSON.stringify(after)} kept; second figure wrote -2 for all four files`
+      return `PNG ${png.width}x${png.height}; preview ${preview.width}x${preview.height}; ${fonts}; state ${JSON.stringify(after)} kept; a second figure of the name was refused: ${second.body.error}`
     },
   )
 

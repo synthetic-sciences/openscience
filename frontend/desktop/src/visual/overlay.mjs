@@ -1,11 +1,17 @@
 // The transparent view the shell stacks above a visual page: it draws the
-// agent cursor and turns the person's first click into a take-over.
+// agent cursor, turns the person's first click into a take-over, and shows a
+// still of the page while an operation distorts it (a freeze-frame).
 import { fileURLToPath } from "node:url"
 import { WebContentsView } from "electron"
 
 export const CURSOR_CHANNEL = "visual-overlay:cursor"
 export const MODE_CHANNEL = "visual-overlay:mode"
 export const TAKE_OVER_CHANNEL = "visual-overlay:take-over"
+export const FREEZE_CHANNEL = "visual-overlay:freeze"
+export const STILL_CHANNEL = "visual-overlay:still"
+// How long a still is waited for before the operation goes ahead anyway.
+const STILL_MS = 2_000
+let stills = 0
 
 const page = fileURLToPath(new URL("./overlay.html", import.meta.url))
 const preload = fileURLToPath(new URL("./overlay-preload.cjs", import.meta.url))
@@ -63,4 +69,29 @@ export function createCursor(overlayView) {
       void send(overlayView, CURSOR_CHANNEL, null)
     },
   }
+}
+
+/**
+ * Shows `data` (a PNG, base64) as a still covering the overlay, or takes the
+ * still down when `data` is null. Resolves once the overlay has drawn it (or
+ * after a bounded wait), so the operation it hides starts behind it.
+ */
+export function showStill(view, data) {
+  const token = ++stills
+  const contents = view.webContents
+  return new Promise((resolve) => {
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer
+    const onShown = (event, value) => {
+      if (event.senderFrame === contents.mainFrame && value === token) done()
+    }
+    const done = () => {
+      clearTimeout(timer)
+      contents.ipc?.removeListener(STILL_CHANNEL, onShown)
+      resolve(undefined)
+    }
+    timer = setTimeout(done, STILL_MS)
+    contents.ipc?.on(STILL_CHANNEL, onShown)
+    void send(view, FREEZE_CHANNEL, typeof data === "string" ? { token, data } : { token, data: null })
+  })
 }

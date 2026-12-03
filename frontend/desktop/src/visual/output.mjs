@@ -13,6 +13,10 @@ export const RECORD_MAX_S = 60
 export const RECORD_GRACE_MS = 15_000
 export const OFFLINE_LIMIT = 50 * 1024 * 1024
 export const FIGURE_FORMATS = ["pdf", "svg", "png"]
+/** A figure name as the backend's tool allows it, written exactly as given. */
+export const FIGURE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+/** Page-made output (an SVG, a page's own raster) is refused above this many characters. */
+export const OUTPUT_LIMIT = 50 * 1024 * 1024
 const MAX_SUFFIX = 99
 const PANE_RECORD_S = 10
 const MB = 1024 * 1024
@@ -40,9 +44,13 @@ export function exportStem(file) {
   return slug(base) || "visual"
 }
 
-/** A figure's name as the backend allows it (`[a-z0-9][a-z0-9-]{0,63}`), whatever was given. */
-export function figureName(name) {
-  return slug(name) || "figure"
+/** The figure's name, checked: it is written exactly as given, so it stays within `figures/<name>.*`. */
+export function checkFigureName(name) {
+  if (typeof name !== "string" || !FIGURE_NAME.test(name))
+    throw new Error(
+      "The figure name must be lowercase letters, digits and dashes (at most 64), starting with a letter or digit",
+    )
+  return name
 }
 
 /** @param {unknown[]} formats */
@@ -56,11 +64,11 @@ export function checkFormats(formats) {
   return [...new Set(formats)]
 }
 
-/** The files a figure writes: `figures/<name>.<ext>` and `figures/<name>.state.json`. */
+/** The files a figure writes: `figures/<name>.<ext>` and `figures/<name>.state.json`, the name as given. */
 export function figureTargets(projectDir, name, formats) {
-  const base = figureName(name)
+  checkFigureName(name)
   const dir = path.join(projectDir, "figures")
-  return [...checkFormats(formats).map((ext) => path.join(dir, `${base}.${ext}`)), path.join(dir, `${base}.state.json`)]
+  return [...checkFormats(formats).map((ext) => path.join(dir, `${name}.${ext}`)), path.join(dir, `${name}.state.json`)]
 }
 
 async function checkedDir(dirFd, expected, what) {
@@ -85,21 +93,25 @@ async function openDir(dir, what) {
   }
 }
 
-/**
- * Creates `<base>.<ext>` for every ext in `dir` (a folder under `root`, its last
- * segment made when missing), all with the same stem: `<base>`, else
- * `<base>-2` … `<base>-99`, whichever is free for all of them. Exclusive
- * creates: an existing file is never written. A folder reached through a link,
- * outside the root or hidden is refused, by the real path of its descriptor.
- * @param {string} dir @param {string} base @param {string[]} exts @param {string} [root]
- * @returns {Promise<{ stem: string, files: { ext: string, path: string, handle: import("node:fs/promises").FileHandle }[] }>}
- */
-export async function newFiles(dir, base, exts, root = path.dirname(dir)) {
-  if (process.platform !== "linux") throw new Error("Exports are written on Linux only for now")
-  for (const part of [base, ...exts]) {
+const NAME_PARTS = (parts) => {
+  for (const part of parts) {
     if (typeof part !== "string" || !part || part.startsWith(".") || /[/\\\0]/.test(part))
       throw new Error(`Not a file name: ${part}`)
   }
+}
+
+/**
+ * The output folder `dir` under `root`, its last segment made when missing:
+ * its real path, checked by its descriptor (no link, not outside, not hidden).
+ *
+ * Node has no openat() or RESOLVE_BENEATH, so a parent swapped for a link
+ * between the check and the mkdir (or a file's open) can make an empty folder
+ * or file appear outside the project for a moment. The descriptor checks after
+ * each creation catch it: such a file is removed through its own descriptor
+ * path (see removeOwn) and such a folder, still empty, is removed too.
+ */
+async function outputDir(dir, root) {
+  if (process.platform !== "linux") throw new Error("Exports are written on Linux only for now")
   const relative = path.relative(path.resolve(root), path.resolve(dir))
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
     throw new Error("The output folder lies outside the project; nothing was written")
@@ -114,46 +126,97 @@ export async function newFiles(dir, base, exts, root = path.dirname(dir)) {
   const what = `${path.basename(target)} folder`
   // The parent first, so the folder is never made through a link out of the project.
   await openDir(path.dirname(target), `folder of ${path.basename(target)}`)
-  await fs.mkdir(target).catch((error) => {
-    if (code(error) !== "EEXIST") throw new Error(`Could not make the ${what}: ${error.message}`)
-  })
-  await openDir(target, what)
+  let made = false
+  await fs.mkdir(target).then(
+    () => (made = true),
+    (error) => {
+      if (code(error) !== "EEXIST") throw new Error(`Could not make the ${what}: ${error.message}`)
+    },
+  )
+  try {
+    await openDir(target, what)
+  } catch (error) {
+    if (made)
+      await fs
+        .realpath(target)
+        .then(
+          (real) => fs.rmdir(real),
+          () => undefined,
+        )
+        .catch(() => undefined)
+    throw error
+  }
+  return { target, what }
+}
 
-  const flags = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
+const CREATE = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
+
+/**
+ * Creates `<stem>.<ext>` for every ext, exclusively, in the checked folder
+ * `target` (named `dir`); rejects with code EEXIST when one exists, having
+ * created nothing that stays.
+ * @returns {Promise<{ ext: string, path: string, handle: import("node:fs/promises").FileHandle }[]>}
+ */
+async function createSet(target, dir, what, stem, exts) {
+  /** @type {{ ext: string, path: string, handle: import("node:fs/promises").FileHandle }[]} */
+  const files = []
+  try {
+    for (const ext of exts) {
+      const file = path.join(target, `${stem}.${ext}`)
+      files.push({ ext, path: path.join(dir, `${stem}.${ext}`), handle: await fs.open(file, CREATE, 0o644) })
+    }
+  } catch (error) {
+    await discard(files)
+    throw error
+  }
+  // The folder could have been swapped for a link meanwhile: each file must be where it was asked for.
+  for (const file of files) {
+    const actual = await fdPath(file.handle).catch(() => undefined)
+    if (actual !== path.join(target, path.basename(file.path))) {
+      await discard(files)
+      throw new Error(`The ${what} is a link or lies outside the project; nothing was written`)
+    }
+  }
+  return files
+}
+
+/**
+ * Creates `<base>.<ext>` for every ext in `dir` (a folder under `root`, its last
+ * segment made when missing), all with the same stem: `<base>`, else
+ * `<base>-2` … `<base>-99`, whichever is free for all of them. Exclusive
+ * creates: an existing file is never written. A folder reached through a link,
+ * outside the root or hidden is refused, by the real path of its descriptor.
+ * @param {string} dir @param {string} base @param {string[]} exts @param {string} [root]
+ * @returns {Promise<{ stem: string, files: { ext: string, path: string, handle: import("node:fs/promises").FileHandle }[] }>}
+ */
+export async function newFiles(dir, base, exts, root = path.dirname(dir)) {
+  NAME_PARTS([base, ...exts])
+  const { target, what } = await outputDir(dir, root)
   for (let n = 1; n <= MAX_SUFFIX; n++) {
     const stem = n === 1 ? base : `${base}-${n}`
-    /** @type {{ ext: string, path: string, handle: import("node:fs/promises").FileHandle }[]} */
-    const files = []
     try {
-      for (const ext of exts) {
-        const file = path.join(target, `${stem}.${ext}`)
-        files.push({ ext, path: path.join(dir, `${stem}.${ext}`), handle: await fs.open(file, flags, 0o644) })
-      }
+      return { stem, files: await createSet(target, dir, what, stem, exts) }
     } catch (error) {
-      await discard(files)
-      if (code(error) === "EEXIST") continue
-      throw error
+      if (code(error) !== "EEXIST") throw error
     }
-    // The folder could have been swapped for a link meanwhile: each file must be where it was asked for.
-    for (const file of files) {
-      const actual = await fdPath(file.handle).catch(() => undefined)
-      if (actual !== path.join(target, path.basename(file.path))) {
-        await discard(files)
-        throw new Error(`The ${what} is a link or lies outside the project; nothing was written`)
-      }
-    }
-    return { stem, files }
   }
   throw new Error(`${base} already has 99 numbered copies in ${dir}; nothing was written`)
 }
 
+/**
+ * Closes a file this module created and removes it by the path its own
+ * descriptor resolves to, never by name: the folder may have been swapped for
+ * a link since, and the name would then point at someone else's file.
+ */
+async function removeOwn(handle) {
+  const actual = await fdPath(handle).catch(() => undefined)
+  await handle.close().catch(() => {})
+  if (actual && !actual.endsWith(" (deleted)")) await fs.unlink(actual).catch(() => {})
+}
+
 /** Closes and removes files this module created (never anything else). */
 async function discard(files) {
-  for (const file of files) {
-    const actual = await fdPath(file.handle).catch(() => undefined)
-    await file.handle.close().catch(() => {})
-    if (actual) await fs.unlink(actual).catch(() => {})
-  }
+  for (const file of files) await removeOwn(file.handle)
 }
 
 /**
@@ -272,10 +335,24 @@ function localPath(url) {
 
 const libPath = (url) => (url.startsWith(LIB_PREFIX) ? url.slice(LIB_PREFIX.length).split(/[?#]/)[0] : undefined)
 
-async function readWithin(base, relative) {
+/**
+ * A file under `base`, read through its own open handle and never more than
+ * `max` bytes: its size is the handle's, so a file swapped or grown after a
+ * check cannot make the copy larger. Undefined when it is larger than `max`.
+ */
+async function readWithin(base, relative, max = Infinity) {
   const handle = await openWithin(base, relative)
   try {
-    return await handle.readFile()
+    const { size } = await handle.stat()
+    if (size > max) return undefined
+    const buffer = Buffer.alloc(size)
+    let at = 0
+    while (at < size) {
+      const { bytesRead } = await handle.read(buffer, at, size - at, at)
+      if (!bytesRead) break
+      at += bytesRead
+    }
+    return buffer.subarray(0, at)
   } finally {
     await handle.close().catch(() => {})
   }
@@ -314,24 +391,28 @@ export async function collectOffline({ file, libDir, limit = OFFLINE_LIMIT }) {
     total += bytes
     if (total > limit) throw tooLarge()
   }
-  let html = (await readWithin(dir, page)).toString("utf8")
-  add(html.length)
+  const left = () => limit - total
+  const pageBytes = await readWithin(dir, page, left())
+  if (!pageBytes) throw tooLarge()
+  const original = pageBytes.toString("utf8")
+  add(pageBytes.length)
 
   /** @type {Map<string, string>} */
   const libs = new Map()
   const lib = async (relative) => {
     if (!libs.has(relative)) {
-      let text
+      let bytes
       try {
         const real = await fs.realpath(libDir)
-        text = (await readWithin(real, relative)).toString("utf8")
+        bytes = await readWithin(real, relative, left())
       } catch {
         throw new Error(
           `The offline copy needs the library ${LIB_PREFIX}${relative}, which is not installed in this app`,
         )
       }
-      add(text.length)
-      libs.set(relative, text)
+      if (!bytes) throw tooLarge()
+      add(bytes.length)
+      libs.set(relative, bytes.toString("utf8"))
     }
     return libs.get(relative)
   }
@@ -340,9 +421,10 @@ export async function collectOffline({ file, libDir, limit = OFFLINE_LIMIT }) {
   const texts = new Map()
   for (const relative of await walk(dir)) {
     if (relative === page) continue
-    const { size } = await fs.lstat(path.join(dir, relative))
-    add(Math.ceil(size / 3) * 4)
-    const bytes = await readWithin(dir, relative)
+    // Inlined as base64: 4 characters for every 3 bytes.
+    const bytes = await readWithin(dir, relative, Math.floor(Math.max(0, left()) / 4) * 3)
+    if (!bytes) throw tooLarge()
+    add(Math.ceil(bytes.length / 3) * 4)
     const type = TYPES[path.extname(relative).toLowerCase()] ?? "application/octet-stream"
     files[relative] = { type, data: bytes.toString("base64") }
     texts.set(relative, bytes)
@@ -352,39 +434,49 @@ export async function collectOffline({ file, libDir, limit = OFFLINE_LIMIT }) {
     return relative === undefined ? undefined : texts.get(relative)?.toString("utf8")
   }
 
-  const scripts = /<script\b([^>]*?)\bsrc\s*=\s*(["'])([^"']*)\2([^>]*)>\s*<\/script\s*>/gi
-  const links = /<link\b[^>]*>/gi
-  /** @type {string[]} */
-  const replacements = []
-  for (const match of html.matchAll(scripts)) {
-    const url = match[3]
-    const relative = libPath(url)
-    const code = relative !== undefined ? await lib(relative) : local(url)
-    replacements.push(code === undefined ? match[0] : `<script${match[1]}${match[4]}>${scriptSafe(code)}</script>`)
-  }
-  let i = 0
-  html = html.replace(scripts, () => replacements[i++])
-  const styles = []
-  for (const match of html.matchAll(links)) {
-    const tag = match[0]
-    const href = /\bhref\s*=\s*(["'])([^"']*)\1/i.exec(tag)?.[2]
-    const stylesheet = /\brel\s*=\s*(["'])?stylesheet\1?/i.test(tag)
-    if (!href || !stylesheet) {
-      styles.push(tag)
-      continue
-    }
-    const relative = libPath(href)
-    const css = relative !== undefined ? await lib(relative) : local(href)
-    styles.push(css === undefined ? tag : `<style>${styleSafe(css)}</style>`)
-  }
-  i = 0
-  html = html.replace(links, () => styles[i++])
-
+  // One pass over the page as written, so code already inlined is never scanned for tags.
+  const tags = /<script\b([^>]*?)\bsrc\s*=\s*(["'])([^"']*)\2([^>]*)>\s*<\/script\s*>|<link\b[^>]*>/gi
+  const head = /<head\b[^>]*>/i.exec(original)
+  const headEnd = head ? head.index + head[0].length : 0
   const shim = `<script>(${installOfflineShim})(window, ${scriptSafe(JSON.stringify(files))})</script>`
-  const head = /<head\b[^>]*>/i.exec(html)
-  html = head
-    ? html.slice(0, head.index + head[0].length) + shim + html.slice(head.index + head[0].length)
-    : shim + html
+  /** @type {string[]} */
+  const parts = []
+  let at = 0
+  let shimmed = false
+  const emit = (end) => {
+    if (!shimmed && headEnd <= end) {
+      if (headEnd >= at) {
+        parts.push(original.slice(at, headEnd))
+        at = headEnd
+      }
+      parts.push(shim)
+      shimmed = true
+    }
+    parts.push(original.slice(at, end))
+    at = end
+  }
+  for (const match of original.matchAll(tags)) {
+    emit(match.index)
+    const tag = match[0]
+    let replacement = tag
+    if (match[3] !== undefined) {
+      const url = match[3]
+      const relative = libPath(url)
+      const code = relative !== undefined ? await lib(relative) : local(url)
+      if (code !== undefined) replacement = `<script${match[1]}${match[4]}>${scriptSafe(code)}</script>`
+    } else {
+      const href = /\bhref\s*=\s*(["'])([^"']*)\1/i.exec(tag)?.[2]
+      if (href && /\brel\s*=\s*(["'])?stylesheet\1?/i.test(tag)) {
+        const relative = libPath(href)
+        const css = relative !== undefined ? await lib(relative) : local(href)
+        if (css !== undefined) replacement = `<style>${styleSafe(css)}</style>`
+      }
+    }
+    parts.push(replacement)
+    at = match.index + tag.length
+  }
+  emit(original.length)
+  const html = parts.join("")
   if (Buffer.byteLength(html) > limit) throw tooLarge()
   return html
 }
@@ -427,13 +519,15 @@ async function film(page, seconds) {
         await handle.write(fixed, 0, fixed.length, 0)
         size = fixed.length
       }
+      // Stopped meanwhile (a take-over, or out of time): what the caller is told matches the disk.
+      if (page.ctx.stopped) throw new Error("cancelled")
       kept = true
       return { path: handle.path, seconds: Math.round(elapsedMs / 100) / 10, size }
     } finally {
       if (!kept) controller.abort()
       await written.catch(() => {})
-      await handle.close().catch(() => {})
-      if (!kept) await fs.unlink(handle.path).catch(() => {})
+      if (kept) await handle.close().catch(() => {})
+      else await removeOwn(handle)
     }
   })
 }
@@ -462,9 +556,18 @@ export const SVG_EXPRESSION = `(() => {
   if (all.length === 0) return null
   const area = (s) => { const r = s.getBoundingClientRect(); return r.width * r.height }
   const main = all.reduce((a, b) => (area(b) > area(a) ? b : a))
-  return new window.XMLSerializer().serializeToString(main)
+  const text = new window.XMLSerializer().serializeToString(main)
+  return text.length > ${OUTPUT_LIMIT} ? { tooLarge: text.length } : text
 })()`
 export const NO_SVG = "This visual has no SVG element to export"
+
+/** What SVG_EXPRESSION returned, as SVG text; throws the reason there is none. */
+export function svgText(value) {
+  if (typeof value === "string" && value.length <= OUTPUT_LIMIT) return value
+  if ((value && typeof value === "object" && "tooLarge" in value) || typeof value === "string")
+    throw new Error(`The SVG is larger than ${OUTPUT_LIMIT / MB} MB`)
+  throw new Error(NO_SVG)
+}
 
 /** The pane's Export menu: png, svg, webm or offline, written beside the visual; the absolute path. */
 export async function exportVisual(page, command) {
@@ -475,12 +578,13 @@ export async function exportVisual(page, command) {
   const dir = path.join(path.dirname(file), "exports")
   const stem = exportStem(file)
   const save = async (ext, data) => {
+    if (page.ctx.stopped) throw new Error("cancelled")
     const handle = await newFile(dir, stem, ext, page.directory)
     try {
       await handle.writeFile(data)
+      if (page.ctx.stopped) throw new Error("cancelled")
     } catch (error) {
-      await handle.close().catch(() => {})
-      await fs.unlink(handle.path).catch(() => {})
+      await removeOwn(handle)
       throw error
     }
     await handle.close()
@@ -491,9 +595,7 @@ export async function exportVisual(page, command) {
     return save("png", Buffer.from(data, "base64"))
   }
   if (kind === "svg") {
-    const svg = await page.rendering(() => page.isolated(SVG_EXPRESSION))
-    if (typeof svg !== "string") throw new Error(NO_SVG)
-    return save("svg", svg)
+    return save("svg", svgText(await page.rendering(() => page.isolated(SVG_EXPRESSION))))
   }
   if (kind === "webm") {
     const seconds = command.args.duration ?? PANE_RECORD_S
@@ -502,21 +604,51 @@ export async function exportVisual(page, command) {
   return save("html", await collectOffline({ file, libDir: page.libDir }))
 }
 
+/** Refuses a figure name that already has a file in `figures/` (any extension): figures are never overwritten or renumbered. */
+async function figureFree(figuresDir, name) {
+  const taken = (await fs.readdir(figuresDir).catch(() => [])).filter((entry) => entry.startsWith(`${name}.`)).sort()
+  if (taken.length) throw new Error(`figures/${taken[0]} already exists; choose another name for the figure`)
+}
+
+/** Before rendering: the name is valid and free. */
+export async function checkFigureFree(directory, name) {
+  checkFigureName(name)
+  await figureFree(path.join(directory, "figures"), name)
+}
+
 /**
- * Writes a figure's files with one stem for all of them (`<name>`, else `<name>-2` …).
+ * Writes a figure's files, `figures/<name>.<ext>` and `figures/<name>.state.json`,
+ * the name exactly as given; refused, writing nothing, when the name is taken.
+ * Removed again, as cancelled, when `stopped()` says the command ended meanwhile.
  * @param {string} directory the project folder @param {string} name
  * @param {{ ext: string, data: Buffer | string }[]} outputs @param {object} state the state file's content
+ * @param {{ stopped?: () => boolean }} [options]
  */
-export async function writeFigure(directory, name, outputs, state) {
+export async function writeFigure(directory, name, outputs, state, { stopped = () => false } = {}) {
+  const dir = path.join(directory, "figures")
+  figureTargets(
+    directory,
+    name,
+    outputs.map((o) => o.ext),
+  )
   const exts = [...outputs.map((o) => o.ext), "state.json"]
-  const { stem, files } = await newFiles(path.join(directory, "figures"), figureName(name), exts, directory)
+  const { target, what } = await outputDir(dir, directory)
+  await figureFree(target, name)
+  let files
+  try {
+    files = await createSet(target, dir, what, name, exts)
+  } catch (error) {
+    if (code(error) === "EEXIST") await figureFree(target, name)
+    throw error
+  }
   try {
     for (const [i, output] of outputs.entries()) await files[i].handle.writeFile(output.data)
     await files.at(-1).handle.writeFile(JSON.stringify(state, null, 2) + "\n")
+    if (stopped()) throw new Error("cancelled")
   } catch (error) {
     await discard(files)
     throw error
   }
   for (const file of files) await file.handle.close()
-  return { stem, paths: files.map((f) => projectRelative(directory, f.path)) }
+  return { paths: files.map((f) => projectRelative(directory, f.path)) }
 }
