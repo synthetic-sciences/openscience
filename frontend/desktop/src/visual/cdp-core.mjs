@@ -1,0 +1,509 @@
+// The command core shared by the executors that drive a page through
+// Chromium's DevTools Protocol (webContents.debugger): visual pages (cdp.mjs)
+// and website tabs (web-cdp.mjs). Every command runs under a guard (a timer
+// and the abort signal); a page that hangs is crashed and loaded again. No
+// "electron" import: contents and pages are passed in, so this is tested from bun.
+import { TWO_FRAMES, locateExpression, queryExpression } from "./cdp-page.mjs"
+import { releaseFor } from "./cdp-input.mjs"
+import { HOOK_WAIT_MS } from "./figure.mjs"
+
+export const ACTION_TIMEOUT_MS = 30_000
+export const CURSOR_PAUSE_MS = 500
+// After a forced crash: how long to wait for the renderer to be gone (asked
+// first, then killed), and for the page to load again.
+const CRASH_MS = 2_000
+const GONE_MS = 5_000
+const RELOAD_MS = 30_000
+/** Each step after a recovery reload (restoring the state, a frame drawn) is bounded on its own. */
+const RECOVER_STEP_MS = 5_000
+const MAX_ERRORS = 50
+const ERROR_CHARS = 500
+const MIME = "image/png"
+export const HUNG = "The page stopped responding and was reloaded."
+
+/** Waits for `promise`, at most `ms`, never rejecting. */
+function settle(promise, ms) {
+  let timer
+  const limit = new Promise((resolve) => (timer = setTimeout(resolve, ms)))
+  return Promise.race([Promise.resolve(promise).catch(() => undefined), limit]).finally(() => clearTimeout(timer))
+}
+const killProcess = (pid) => process.kill(pid, "SIGKILL")
+
+/** The scale that keeps an image's longest side at or under `max` pixels. */
+export function scaleFor(width, height, max = 2000) {
+  const longest = Math.max(width, height)
+  if (longest <= max) return 1
+  // Rounded down so Chromium's rounding of the output size cannot pass `max`.
+  return Math.floor((max / longest) * 1e6) / 1e6
+}
+
+export const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Crops a PNG (base64) to `rect` and scales it to `size`, both in device pixels,
+ * with Electron's image decoder (loaded only when used, so tests can supply their own).
+ * @param {string} data @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {{ width: number, height: number }} size
+ */
+async function cropImage(data, rect, size) {
+  const { nativeImage } = await import("electron")
+  let image = nativeImage.createFromBuffer(Buffer.from(data, "base64"))
+  const full = image.getSize()
+  const x = Math.min(rect.x, full.width - 1)
+  const y = Math.min(rect.y, full.height - 1)
+  const within = { x, y, width: Math.min(rect.width, full.width - x), height: Math.min(rect.height, full.height - y) }
+  if (within.x !== 0 || within.y !== 0 || within.width !== full.width || within.height !== full.height)
+    image = image.crop(within)
+  if (size.width !== within.width || size.height !== within.height) image = image.resize({ ...size, quality: "best" })
+  return image.toPNG().toString("base64")
+}
+
+/** @param {any} details */
+export function exceptionText(details) {
+  return String(details?.exception?.description ?? details?.text ?? "unknown error").slice(0, ERROR_CHARS)
+}
+
+/** @param {string} method @param {any} params */
+function consoleText(method, params) {
+  let text
+  if (method === "Runtime.consoleAPICalled" && params?.type === "error") {
+    text = (params.args ?? [])
+      .map((/** @type {any} */ a) =>
+        typeof a.value === "string"
+          ? a.value
+          : a.value !== undefined
+            ? JSON.stringify(a.value)
+            : (a.description ?? a.unserializableValue ?? a.type),
+      )
+      .join(" ")
+  } else if (method === "Runtime.exceptionThrown") {
+    text = exceptionText(params?.exceptionDetails)
+  } else return undefined
+  return String(text).slice(0, ERROR_CHARS)
+}
+
+/** @param {unknown} selector */
+export function selectorOf(selector) {
+  if (selector === undefined) return undefined
+  if (typeof selector !== "string" || !selector) throw new Error("selector must be a non-empty string")
+  return selector
+}
+
+/**
+ * @typedef {{
+ *   contents(key: string): any,
+ *   withRendering<T>(key: string, fn: (view: any) => Promise<T>): Promise<T>,
+ * }} RecoverPages
+ */
+
+/**
+ * @param {{
+ *   sleep?: (ms: number) => Promise<void>,
+ *   timeoutMs?: number,
+ *   kill?: (pid: number) => void,
+ *   hookWaitMs?: number,
+ *   crop?: typeof cropImage,
+ * }} [options]
+ */
+export function createCore({
+  sleep = delay,
+  timeoutMs = ACTION_TIMEOUT_MS,
+  kill = killProcess,
+  hookWaitMs,
+  crop = cropImage,
+} = {}) {
+  /** Per webContents: debugger attachment, console errors, isolated world. */
+  const states = new WeakMap()
+  let groups = 0
+
+  function stateFor(contents) {
+    let s = states.get(contents)
+    if (s) return s
+    s = { attached: false, errors: /** @type {string[]} */ ([]), world: /** @type {number | undefined} */ (undefined) }
+    const state = s
+    const dbg = contents.debugger
+    dbg.on("message", (_event, method, params) => {
+      try {
+        if (method === "Runtime.executionContextsCleared") state.world = undefined
+        else if (method === "Runtime.executionContextDestroyed") {
+          if (params?.executionContextId === state.world) state.world = undefined
+        } else {
+          const text = consoleText(method, params)
+          if (text === undefined) return
+          state.errors.push(text)
+          if (state.errors.length > MAX_ERRORS) state.errors.splice(0, state.errors.length - MAX_ERRORS)
+        }
+      } catch {
+        // A malformed event must never throw out of the debugger's emitter.
+      }
+    })
+    dbg.on("detach", () => {
+      // A late event for a session already replaced is ignored.
+      if (!dbg.isAttached()) state.attached = false
+    })
+    contents.on("render-process-gone", () => {
+      state.attached = false
+    })
+    states.set(contents, s)
+    return s
+  }
+
+  /** The per-command context: every call and wait stops at once when the guard trips. */
+  function createContext() {
+    /** @type {(error: Error) => void} */
+    let stop = () => {}
+    const halted = new Promise((_, reject) => (stop = reject))
+    halted.catch(() => {})
+    const ctx = {
+      stopped: false,
+      /** Element handles of this command live in this object group, released when it ends. */
+      group: `openscience-visual-${++groups}`,
+      grouped: false,
+      /** Re-arms the guard's timer to fire `ms` from now; set by guarded(). */
+      deadline: (/** @type {number} */ _ms) => {},
+      /** @type {import("./cdp-input.mjs").CdpEvent[]} */
+      sent: [],
+      contents: /** @type {any} */ (undefined),
+      dbg: /** @type {any} */ (undefined),
+      state: /** @type {any} */ (undefined),
+      /** The conversation the command is for; set by guarded(). */
+      sessionID: /** @type {string | undefined} */ (undefined),
+      /** Takes down a still shown over the page (freezeView), while one is up. */
+      frozen: /** @type {(() => Promise<void>) | undefined} */ (undefined),
+      /** Set when the page is being crashed and reloaded: the reload takes the still down. */
+      recovering: false,
+      /** What a crash-and-reload brings back: the URL, and the main-world code that restores its state. */
+      recovery: /** @type {{ url: string, restore?: string } | undefined} */ (undefined),
+      halt() {
+        ctx.stopped = true
+        stop(new Error("cancelled"))
+      },
+      /** @template T @param {Promise<T>} promise @returns {Promise<T>} */
+      race(promise) {
+        if (ctx.stopped) return Promise.reject(new Error("cancelled"))
+        return /** @type {Promise<T>} */ (Promise.race([promise, halted]))
+      },
+      /** @param {string} method @param {object} [params] */
+      call(method, params) {
+        if (ctx.stopped) return Promise.reject(new Error("cancelled"))
+        return ctx.race(ctx.dbg.sendCommand(method, params))
+      },
+      /** Input is recorded before it is sent, so the release covers an event in flight. */
+      async send(/** @type {import("./cdp-input.mjs").CdpEvent} */ event) {
+        if (ctx.stopped) throw new Error("cancelled")
+        ctx.sent.push(event)
+        const reply = await ctx.call(event.method, event.params)
+        if (reply?.exceptionDetails)
+          throw new Error(`Could not set the value: ${exceptionText(reply.exceptionDetails)}`)
+        return reply
+      },
+    }
+    return ctx
+  }
+
+  /** Not awaited, like the input release: a hung renderer may never answer. */
+  function releaseGroup(ctx) {
+    if (!ctx.grouped || !ctx.dbg) return
+    try {
+      ctx.dbg.sendCommand("Runtime.releaseObjectGroup", { objectGroup: ctx.group }).catch(() => {})
+    } catch {}
+  }
+
+  /** @param {ReturnType<typeof createContext>} ctx */
+  function release(ctx) {
+    if (!ctx.dbg) return
+    // Not awaited: a hung renderer may never answer.
+    for (const event of releaseFor(ctx.sent)) {
+      try {
+        ctx.dbg.sendCommand(event.method, event.params).catch(() => {})
+      } catch {}
+    }
+  }
+
+  /**
+   * Attaches the debugger now (throwing at once if DevTools holds the page) and
+   * returns the promise of enabling Runtime and Page (then `enable`, when
+   * given). On a page that never navigated, that promise waits for the first load.
+   * @param {ReturnType<typeof createContext>} ctx @param {any} contents
+   * @param {{ label?: string, enable?: (ctx: ReturnType<typeof createContext>) => Promise<void> }} [options]
+   *   `label` names the page in the DevTools refusal
+   * @returns {Promise<void>}
+   */
+  function attachTo(ctx, contents, { label = "the visual", enable } = {}) {
+    ctx.contents = contents
+    ctx.dbg = contents.debugger
+    ctx.state = stateFor(contents)
+    if (ctx.state.attached && ctx.dbg.isAttached()) return Promise.resolve()
+    ctx.state.attached = false
+    if (ctx.dbg.isAttached()) {
+      try {
+        ctx.dbg.detach()
+      } catch {}
+    }
+    try {
+      ctx.dbg.attach("1.3")
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(
+        `Cannot drive the page because DevTools is already attached to it (${reason}). Close DevTools on ${label} and try again.`,
+      )
+    }
+    ctx.state.world = undefined
+    const state = ctx.state
+    const enabling = (async () => {
+      await ctx.call("Runtime.enable")
+      await ctx.call("Page.enable")
+      if (enable) await enable(ctx)
+      state.attached = true
+    })()
+    enabling.catch(() => {})
+    return enabling
+  }
+
+  async function world(ctx) {
+    if (ctx.state.world === undefined) {
+      const { frameTree } = await ctx.call("Page.getFrameTree")
+      const { executionContextId } = await ctx.call("Page.createIsolatedWorld", {
+        frameId: frameTree.frame.id,
+        worldName: "openscience-visual",
+      })
+      ctx.state.world = executionContextId
+    }
+    return ctx.state.world
+  }
+
+  async function isolated(ctx, expression) {
+    const reply = await ctx.call("Runtime.evaluate", {
+      expression,
+      contextId: await world(ctx),
+      returnByValue: true,
+      awaitPromise: true,
+    })
+    if (reply.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    return reply.result?.value
+  }
+
+  async function mainWorld(ctx, expression) {
+    const reply = await ctx.call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })
+    if (reply.exceptionDetails) {
+      throw new Error(`The page's own script failed (page content): ${exceptionText(reply.exceptionDetails)}`)
+    }
+    return reply.result?.value
+  }
+
+  async function elementHandle(ctx, selector) {
+    const contextId = await world(ctx)
+    ctx.grouped = true
+    const reply = await ctx.call("Runtime.evaluate", {
+      expression: queryExpression(selector),
+      contextId,
+      returnByValue: false,
+      objectGroup: ctx.group,
+    })
+    if (reply.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    if (!reply.result?.objectId) throw new Error(`No element matches ${selector}`)
+    return reply.result.objectId
+  }
+
+  /** @returns {Promise<{ box: any, view: any }>} */
+  const locateIn = (ctx, selector, scroll) => isolated(ctx, locateExpression(selector, scroll))
+
+  /** The box an act or frame aims at: a selector's first match, a point, or the viewport. */
+  async function targetBox(ctx, target, scroll) {
+    const selector = selectorOf(target.selector)
+    if (selector !== undefined) {
+      const { box } = await locateIn(ctx, selector, scroll)
+      if (!box) throw new Error(`No element matches ${selector}`)
+      return box
+    }
+    if (target.point) {
+      const { x, y } = target.point
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("point needs numeric x and y")
+      return { x: x - 0.5, y: y - 0.5, width: 1, height: 1 }
+    }
+    return (await locateIn(ctx, null, false)).box
+  }
+
+  /**
+   * An image of the view or of one element. `freeze()` puts a still over the
+   * page while a clip capture distorts it, and returns its removal.
+   * @param {() => Promise<() => Promise<void>>} [freeze]
+   */
+  async function captureImage(ctx, selector, label, freeze = async () => async () => {}) {
+    const { box, view } = await locateIn(ctx, selector, true)
+    if (!box) throw new Error(`No element matches ${selector}`)
+    if (!(box.width > 0 && box.height > 0)) throw new Error(`The element matching ${selector} has no size`)
+    const scale = scaleFor(box.width * view.dpr, box.height * view.dpr)
+    const inside =
+      box.x >= -0.5 && box.y >= -0.5 && box.x + box.width <= view.width + 0.5 && box.y + box.height <= view.height + 0.5
+    let data
+    if (inside) {
+      // The view as it is on screen, cut down here. A clip makes Chromium resize
+      // the page's viewport to it while it draws, which a person watching the
+      // pane sees: the page blanks and the element jumps to its corner (seen in
+      // the smoke's screen recording).
+      const shot = await ctx.call("Page.captureScreenshot", { format: "png" })
+      const rect = {
+        x: Math.max(0, Math.round(box.x * view.dpr)),
+        y: Math.max(0, Math.round(box.y * view.dpr)),
+        width: Math.max(1, Math.round(box.width * view.dpr)),
+        height: Math.max(1, Math.round(box.height * view.dpr)),
+      }
+      const size = {
+        width: Math.max(1, Math.floor(rect.width * scale)),
+        height: Math.max(1, Math.floor(rect.height * scale)),
+      }
+      data = await ctx.race(Promise.resolve(crop(shot.data, rect, size)))
+    } else {
+      // Part of it is outside the viewport: only Chromium can draw that, by the
+      // clip, which distorts the view while it draws: a person watching sees a
+      // still of the view as it was meanwhile.
+      const clip = { x: box.x + view.scrollX, y: box.y + view.scrollY, width: box.width, height: box.height, scale }
+      const unfreeze = await freeze()
+      try {
+        data = (await ctx.call("Page.captureScreenshot", { format: "png", clip })).data
+        await isolated(ctx, TWO_FRAMES)
+      } finally {
+        await unfreeze()
+      }
+    }
+    return label === undefined ? { mime: MIME, data } : { mime: MIME, data, label }
+  }
+
+  /**
+   * Runs one command against a 30 s timer (a load, record or figure re-arms it)
+   * and the abort signal. A command that runs out its time has its page crashed
+   * and loaded again: the page `hang.key` names in `hang.pages`.
+   * @param {{ key: string, pages: RecoverPages }} hang
+   */
+  async function guarded(command, signal, run, hang) {
+    if (signal?.aborted) throw new Error("cancelled")
+    const ctx = createContext()
+    ctx.sessionID = command.sessionID
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer
+    const onAbort = () => trip("abort")
+    /** @type {(why: "timeout" | "abort") => void} */
+    let trip = () => {}
+    const tripped = new Promise((resolve) => (trip = resolve))
+    ctx.deadline = (ms) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => trip("timeout"), ms)
+    }
+    ctx.deadline(timeoutMs)
+    signal?.addEventListener("abort", onAbort, { once: true })
+    try {
+      const outcome = await Promise.race([run(ctx).then((value) => ({ value })), tripped])
+      if (typeof outcome === "object") return outcome.value
+      ctx.halt()
+      release(ctx)
+      if (outcome === "abort") throw new Error("cancelled")
+      recover(hang.key, ctx, hang.pages)
+      throw new Error(HUNG)
+    } catch (error) {
+      // Whatever ended the command, nothing it pressed stays pressed.
+      if (!ctx.stopped) {
+        ctx.halt()
+        release(ctx)
+      }
+      throw error
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", onAbort)
+      releaseGroup(ctx)
+    }
+  }
+
+  /** key -> the reload after a forced crash; the page's next command waits for it. */
+  const recovering = new Map()
+
+  // A hung renderer is killed and, once it is gone, its page is loaded again in
+  // a new process (a reload issued at once never finished). On Linux the crash
+  // is asked of the renderer itself, which a renderer in a tight loop was
+  // measured to ignore, so a renderer still there after 2 s is killed by its
+  // process id. The page keeps rendering until the load settles, and the next
+  // command attaches the debugger afresh. The command that hung does not wait
+  // for any of this.
+  /** @param {string} key @param {ReturnType<typeof createContext>} ctx @param {RecoverPages} pages */
+  function recover(key, ctx, pages) {
+    if (ctx.state) {
+      ctx.state.attached = false
+      ctx.state.world = undefined
+    }
+    // A still shown over the page comes down once the page is back (below), not before.
+    ctx.recovering = true
+    const unfreeze = ctx.frozen ?? (async () => {})
+    const contents = ctx.contents ?? pages.contents(key)
+    if (!contents || contents.isDestroyed()) {
+      void unfreeze()
+      return
+    }
+    // The action may name the page to come back to (a figure: the normal page, not paper mode).
+    const recovery = ctx.recovery
+    const url = recovery?.url ?? contents.getURL()
+    const pid = contents.getOSProcessId()
+    let isGone = false
+    const gone = new Promise((resolve) => {
+      const timers = [
+        setTimeout(() => {
+          // Never a process that is no longer this page's renderer.
+          if (isGone || !pid || contents.isDestroyed() || contents.getOSProcessId() !== pid) return
+          try {
+            kill(pid)
+          } catch {}
+        }, CRASH_MS),
+        setTimeout(resolve, GONE_MS),
+      ]
+      contents.once("render-process-gone", () => {
+        isGone = true
+        for (const timer of timers) clearTimeout(timer)
+        resolve(undefined)
+      })
+    })
+    contents.forcefullyCrashRenderer()
+    const reload = pages
+      .withRendering(key, async () => {
+        await gone
+        if (contents.isDestroyed() || !url) return
+        let timer
+        const limit = new Promise((resolve) => (timer = setTimeout(() => resolve("late"), RELOAD_MS)))
+        const outcome = await Promise.race([contents.loadURL(url).catch(() => undefined), limit])
+        clearTimeout(timer)
+        // A load still running is stopped, as a page load that runs out its time is.
+        if (outcome === "late" && !contents.isDestroyed()) contents.stop()
+        else if (!contents.isDestroyed()) {
+          // The page's state as the action found it, then one frame drawn, before the still comes down.
+          // The restore may first wait for the page to define its hooks.
+          if (recovery?.restore)
+            await settle(contents.executeJavaScript(recovery.restore), (hookWaitMs ?? HOOK_WAIT_MS) + RECOVER_STEP_MS)
+          await settle(contents.executeJavaScript(TWO_FRAMES), RECOVER_STEP_MS)
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        void unfreeze()
+        if (recovering.get(key) === reload) recovering.delete(key)
+      })
+    recovering.set(key, reload)
+  }
+
+  return {
+    sleep,
+    timeoutMs,
+    hookWaitMs,
+    stateFor,
+    createContext,
+    attachTo,
+    world,
+    isolated,
+    mainWorld,
+    elementHandle,
+    locateIn,
+    targetBox,
+    captureImage,
+    guarded,
+    recover,
+    /** The reload after a forced crash of the page `key` names, while one runs. */
+    reloading: (key) => recovering.get(key),
+  }
+}
