@@ -279,6 +279,26 @@ test("kernel credential mask covers current OpenScience credential stores", () =
   )
 })
 
+test("the web profile paths are in the kernel's sensitive paths", () => {
+  const saved = process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+  process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = path.join(os.tmpdir(), "shell-user-data", "Partitions")
+  try {
+    const paths = OpenScience.kernelSensitivePaths()
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "Partitions"))
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-signins.json"))
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-downloads"))
+    if (process.platform === "linux") {
+      const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "Partitions"))
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-signins.json"))
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-downloads"))
+    }
+  } finally {
+    if (saved === undefined) delete process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+    else process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = saved
+  }
+})
+
 test("mergeByokEnv injects a locally-connected OpenRouter key + pins public base url", () => {
   const merged = OpenScience.mergeByokEnv(
     { PATH: "/usr/bin", OPENROUTER_BASE_URL: "https://atlas.test/api/llm/proxy/openrouter/v1" },

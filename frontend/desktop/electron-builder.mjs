@@ -31,6 +31,11 @@ export default {
   // The visual engine serves these with plain file descriptors, which cannot
   // read inside app.asar; main.mjs points libDir at the unpacked copy.
   asarUnpack: ["src/visual/lib/**"],
+  // Chromium then encrypts the cookie store with the OS keyring (the web
+  // partition's sign-ins above all). One-way: existing plain cookies are
+  // encrypted when next written, and turning it off again leaves the store
+  // unreadable.
+  electronFuses: { enableCookieEncryption: true },
   mac: {
     // Keep the CLI/process executable lowercase on every platform, but brand
     // the macOS bundle exactly as the updater's immutable staging contract.

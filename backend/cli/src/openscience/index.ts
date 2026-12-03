@@ -13,6 +13,7 @@ import { CredentialOverlay } from "@/credentials/overlay"
 import { Global } from "@/global"
 import { DataRootBarrier } from "@/global/data-root-barrier"
 import { ToolOutputPath } from "@/tool/tool-output-path"
+import { BrowserProfile } from "@/browser/profile"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { fetchWithFreshConnection } from "@/util/fetch"
@@ -1680,6 +1681,7 @@ export namespace OpenScience {
       path.join(home, ".git-credentials"),
       path.join(home, ".npmrc"),
       path.join(home, ".pypirc"),
+      ...BrowserProfile.paths(),
     ]
   }
 
