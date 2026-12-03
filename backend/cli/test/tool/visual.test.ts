@@ -1,0 +1,262 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import fs from "fs/promises"
+import path from "path"
+import { Agent } from "../../src/agent/agent"
+import { Instance } from "../../src/project/instance"
+import { Provider } from "../../src/provider/provider"
+import { ToolRegistry } from "../../src/tool/registry"
+import { ToolVisibility } from "../../src/tool/visibility"
+import { VisualTool } from "../../src/tool/visual"
+import { VisualChannel } from "../../src/visual/channel"
+import { tmpdir } from "../fixture/fixture"
+
+type Sent = Parameters<typeof VisualChannel.send>[0]
+const sent: Sent[] = []
+const signals: (AbortSignal | undefined)[] = []
+let reply: VisualChannel.Reply = { kind: "ok", result: {}, images: [] }
+const asked: any[] = []
+
+const spies: { mockRestore(): void }[] = []
+function fake() {
+  sent.length = 0
+  signals.length = 0
+  asked.length = 0
+  reply = { kind: "ok", result: {}, images: [] }
+  spies.push(
+    spyOn(VisualChannel, "send").mockImplementation(async (input, signal) => {
+      sent.push(input)
+      signals.push(signal)
+      return reply
+    }),
+  )
+}
+afterEach(() => {
+  while (spies.length) spies.pop()!.mockRestore()
+})
+
+const abort = new AbortController()
+const ctx = {
+  sessionID: "ses_test",
+  messageID: "msg_test",
+  callID: "",
+  agent: "research",
+  abort: abort.signal,
+  messages: [],
+  metadata: () => {},
+  ask: async (req: unknown) => {
+    asked.push(req)
+  },
+}
+
+async function run(params: Record<string, unknown>, dir: string) {
+  return Instance.provide({
+    directory: dir,
+    fn: async () => {
+      const tool = await VisualTool.init()
+      return tool.execute(tool.parameters.parse(params) as any, ctx as any)
+    },
+  })
+}
+
+const act = { kind: "click", label: "Press play" }
+
+describe("visual tool", () => {
+  test("open sends the project directory and the absolute file; refuses files outside the project or not html", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    await fs.mkdir(path.join(tmp.path, "v"))
+    await Bun.write(path.join(tmp.path, "v", "a.html"), "<p>hi</p>")
+    await run({ action: "open", file: "v/a.html" }, tmp.path)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].directory).toBe(tmp.path)
+    expect(sent[0].sessionID).toBe("ses_test")
+    expect(sent[0].action).toBe("open")
+    expect(sent[0].args.file).toBe(path.join(tmp.path, "v", "a.html"))
+    expect(signals[0]).toBe(abort.signal)
+
+    await run({ action: "open", file: path.join(tmp.path, "v", "a.html") }, tmp.path)
+    expect(sent).toHaveLength(2)
+
+    sent.length = 0
+    for (const file of ["../outside.html", "/etc/passwd.html", "v/a.txt", "v/../../x.html"]) {
+      await expect(run({ action: "open", file }, tmp.path)).rejects.toThrow()
+    }
+    await expect(run({ action: "open" }, tmp.path)).rejects.toThrow()
+    expect(sent).toHaveLength(0)
+  })
+
+  test("a symlink out of the project is refused", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    await using other = await tmpdir()
+    await Bun.write(path.join(other.path, "x.html"), "x")
+    await fs.symlink(other.path, path.join(tmp.path, "link"))
+    await expect(run({ action: "open", file: "link/x.html" }, tmp.path)).rejects.toThrow()
+    expect(sent).toHaveLength(0)
+  })
+
+  test("a refused act returns the refusal text, not an error", async () => {
+    fake()
+    reply = { kind: "refused" }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "act", act, selector: "#go" }, tmp.path)
+    expect(result.output).toBe(
+      "The person has control of the visual. Carry on with other work; you will be told when they hand it back.",
+    )
+  })
+
+  test("queued explains that the file opens later", async () => {
+    fake()
+    reply = { kind: "queued" }
+    await using tmp = await tmpdir({ git: true })
+    await Bun.write(path.join(tmp.path, "a.html"), "x")
+    const result = await run({ action: "open", file: "a.html" }, tmp.path)
+    expect(result.output).toBe("The person is looking at another file; it will open when they hand the visual back.")
+  })
+
+  test("capture returns image attachments with their labels", async () => {
+    fake()
+    reply = {
+      kind: "ok",
+      result: { width: 10 },
+      images: [
+        { mime: "image/png", data: "AAAA", label: "full page" },
+        { mime: "image/png", data: "BBBB" },
+      ],
+    }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "capture" }, tmp.path)
+    expect(result.attachments).toHaveLength(2)
+    expect(result.attachments![0]).toMatchObject({
+      type: "file",
+      mime: "image/png",
+      url: "data:image/png;base64,AAAA",
+      sessionID: "ses_test",
+      messageID: "msg_test",
+    })
+    expect(result.output).toContain("full page")
+    expect(result.metadata).toMatchObject({ action: "capture", images: 2 })
+  })
+
+  test("inspect output is labelled as page content", async () => {
+    fake()
+    reply = { kind: "ok", result: { elements: [{ tag: "button" }] }, images: [] }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "inspect", selector: "button" }, tmp.path)
+    expect(result.output.startsWith("Page content (written by the agent, not the person):\n")).toBe(true)
+    expect(result.output).toContain("button")
+  })
+
+  test("a long result is capped", async () => {
+    fake()
+    reply = { kind: "ok", result: { text: "x".repeat(10_000) }, images: [] }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "inspect" }, tmp.path)
+    expect(result.output.length).toBeLessThan(4300)
+  })
+
+  test("record and figure ask for the edit permission on their targets first", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    await fs.mkdir(path.join(tmp.path, "v"))
+    await Bun.write(path.join(tmp.path, "v", "a.html"), "x")
+    await run({ action: "record", file: "v/a.html", duration: 5 }, tmp.path)
+    expect(asked[0]).toMatchObject({ permission: "edit", patterns: ["v/exports/*"] })
+    expect(sent[0].args).toMatchObject({ file: path.join(tmp.path, "v", "a.html"), duration: 5 })
+
+    await run(
+      { action: "figure", file: "v/a.html", figure: { name: "fig-1", width_mm: 90, formats: ["pdf"] } },
+      tmp.path,
+    )
+    expect(asked[1]).toMatchObject({ permission: "edit", patterns: ["figures/fig-1.*"] })
+    expect((sent[1].args.figure as any).dpi).toBe(600)
+  })
+
+  test("a denied permission never reaches the shell", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    await Bun.write(path.join(tmp.path, "a.html"), "x")
+    const denied = { ...ctx, ask: async () => Promise.reject(new Error("denied")) }
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const tool = await VisualTool.init()
+        await expect(
+          tool.execute(tool.parameters.parse({ action: "record", file: "a.html", duration: 3 }) as any, denied as any),
+        ).rejects.toThrow("denied")
+      },
+    })
+    expect(sent).toHaveLength(0)
+  })
+
+  test("invalid calls fail before contacting the shell", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    await Bun.write(path.join(tmp.path, "a.html"), "x")
+    const bad: Record<string, unknown>[] = [
+      { action: "act" },
+      { action: "act", act },
+      { action: "act", act: { kind: "type", label: "t" }, selector: "#a" },
+      { action: "act", act: { kind: "key", label: "k" } },
+      { action: "act", act: { kind: "drag", label: "d" }, selector: "#a" },
+      { action: "act", act: { kind: "set", label: "s" }, selector: "#a" },
+      { action: "act", act: { kind: "set", label: "s", value: "1" } },
+      { action: "frames" },
+      { action: "frames", positions: [] },
+      { action: "record", file: "a.html" },
+      { action: "record", duration: 3 },
+      { action: "figure", file: "a.html" },
+      { action: "figure", figure: { name: "f", width_mm: 90, formats: ["png"] } },
+    ]
+    for (const params of bad) await expect(run(params, tmp.path)).rejects.toThrow()
+    expect(sent).toHaveLength(0)
+    // and the schema limits
+    const tool = await Instance.provide({ directory: tmp.path, fn: () => VisualTool.init() })
+    expect(tool.parameters.safeParse({ action: "frames", positions: Array(9).fill(1) }).success).toBe(false)
+    expect(tool.parameters.safeParse({ action: "record", duration: 61 }).success).toBe(false)
+  })
+
+  test("valid act and frames pass their arguments through", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    await run(
+      { action: "act", act: { kind: "drag", label: "d", to: { point: { x: 1, y: 2 } } }, point: { x: 3, y: 4 } },
+      tmp.path,
+    )
+    await run({ action: "frames", positions: [0, 1, 2] }, tmp.path)
+    expect(sent[0].args.act).toMatchObject({ kind: "drag" })
+    expect(sent[1].args.positions).toEqual([0, 1, 2])
+  })
+})
+
+describe("visual tool offers", () => {
+  const model = { providerID: "test", modelID: "test" }
+  async function offered(name: string, input: { channel: boolean; image: boolean }) {
+    spies.push(spyOn(VisualChannel, "available").mockReturnValue(input.channel))
+    spies.push(
+      spyOn(Provider, "getModel").mockResolvedValue({ capabilities: { input: { image: input.image } } } as any),
+    )
+    await using tmp = await tmpdir({ git: true })
+    return Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const agent = await Agent.get(name)
+        return (
+          await ToolRegistry.tools(model, agent, (id) => ToolVisibility.enabled(id, { permission: agent.permission }))
+        ).map((t) => t.id)
+      },
+    })
+  }
+
+  test("the registry offers visual to research only when the channel is present and the model reads images", async () => {
+    expect(await offered("research", { channel: true, image: true })).toContain("visual")
+    expect(await offered("research", { channel: false, image: true })).not.toContain("visual")
+    expect(await offered("research", { channel: true, image: false })).not.toContain("visual")
+  })
+
+  test("plan and the ml specialist are never offered visual", async () => {
+    for (const name of ["plan", "ml", "biology", "physics", "chemistry", "data", "explore"]) {
+      expect(await offered(name, { channel: true, image: true }), name).not.toContain("visual")
+    }
+  })
+})

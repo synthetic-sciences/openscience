@@ -45,6 +45,9 @@ import { State } from "@/project/state"
 import { ProjectTrust } from "@/project/trust"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { GenerateImageTool } from "./generate-image"
+import { VisualTool } from "./visual"
+import { VisualChannel } from "../visual/channel"
+import { Provider } from "../provider/provider"
 import { ScientificCapabilityTool } from "./scientific-capability"
 import { ProviderComputeTool } from "./provider-compute"
 import { Identifier } from "../id/id"
@@ -221,6 +224,7 @@ export namespace ToolRegistry {
       PythonTool,
       RTool,
       GenerateImageTool,
+      VisualTool,
       ArtifactTool,
       // The hosted scientific capabilities (the BioNeMo NIM adapters): offered
       // to the biology and chemistry specialists and to any agent once a
@@ -288,8 +292,8 @@ export namespace ToolRegistry {
      * makes its query tools callable without switching agents. */
     unlocked: ReadonlySet<string> = new Set(),
   ) {
-    const [tools, extensions, searchable, imageRoute, hasDriveFiles, hasGitHubFiles, hasWorkerList] = await Promise.all(
-      [
+    const [tools, extensions, searchable, imageRoute, hasDriveFiles, hasGitHubFiles, hasWorkerList, visualReady] =
+      await Promise.all([
         all(),
         customIDs(),
         researchSearchConfigured(),
@@ -303,8 +307,15 @@ export namespace ToolRegistry {
         WorkerSettings.read()
           .then(({ settings }) => (settings?.deep?.length ?? 0) + (settings?.fast?.length ?? 0) > 0)
           .catch(() => false),
-      ],
-    )
+        // The built-in browser exists only in the desktop shell, and the agent
+        // judges what it captures: a model that cannot read images gets no tool.
+        Promise.resolve(VisualChannel.available()).then(async (present) =>
+          present
+            ? !!(await Provider.getModel(model.providerID, model.modelID).catch(() => undefined))?.capabilities.input
+                .image
+            : false,
+        ),
+      ])
     const usePatch = usesPatch(model.modelID)
     const result = await Promise.all(
       tools
@@ -326,6 +337,7 @@ export namespace ToolRegistry {
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.
           if (t.id === "generate_image") return !!imageRoute
+          if (t.id === "visual") return visualReady
           // Community code search retains its existing provider/flag rule.
           if (t.id === "codesearch") return Flag.OPENSCIENCE_ENABLE_EXA
           if (!agent) return true

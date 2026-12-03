@@ -1,0 +1,142 @@
+import path from "path"
+import z from "zod"
+import { Identifier } from "../id/id"
+import { Instance } from "../project/instance"
+import { VisualChannel } from "../visual/channel"
+import { Tool } from "./tool"
+import DESCRIPTION from "./visual.txt"
+
+const REFUSED =
+  "The person has control of the visual. Carry on with other work; you will be told when they hand it back."
+const QUEUED = "The person is looking at another file; it will open when they hand the visual back."
+const OUTPUT_CAP = 4000
+
+const Point = z.object({ x: z.number(), y: z.number() })
+
+export const VisualTool = Tool.define("visual", {
+  description: DESCRIPTION,
+  parameters: z.object({
+    action: z.enum(["open", "capture", "frames", "act", "inspect", "record", "figure"]),
+    file: z.string().optional().describe("open, record, figure: an .html file inside the project"),
+    selector: z.string().optional().describe("capture one element, inspect, or the target of an act"),
+    point: Point.optional(),
+    act: z
+      .object({
+        kind: z.enum(["click", "dblclick", "type", "key", "drag", "scroll", "set"]),
+        label: z.string().max(80).describe("shown to the person beside the cursor"),
+        text: z.string().optional(),
+        key: z.string().optional(),
+        value: z.string().optional(),
+        to: z.object({ selector: z.string().optional(), point: Point.optional() }).optional(),
+        dx: z.number().optional(),
+        dy: z.number().optional(),
+        capture: z.boolean().optional(),
+      })
+      .optional(),
+    positions: z.array(z.number()).max(8).optional().describe("frames: values for the page's time control"),
+    duration: z.number().positive().max(60).optional().describe("record: seconds"),
+    figure: z
+      .object({
+        name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+        width_mm: z.number().min(30).max(250),
+        formats: z.array(z.enum(["pdf", "svg", "png"])).min(1),
+        dpi: z.number().min(150).max(1200).default(600),
+      })
+      .optional(),
+  }),
+  async execute(params, ctx) {
+    const file = await resolveFile(params)
+    validate(params)
+
+    const patterns: string[] = []
+    if (file && params.action === "record") patterns.push(`${project(path.join(path.dirname(file), "exports"))}/*`)
+    if (params.action === "figure" && params.figure) patterns.push(`figures/${params.figure.name}.*`)
+    if (patterns.length) {
+      await ctx.ask({
+        permission: "edit",
+        patterns,
+        always: ["*"],
+        metadata: { action: params.action, file },
+      })
+    }
+
+    const { action, file: _file, ...rest } = params
+    const args: Record<string, unknown> = { ...rest, ...(file ? { file } : {}) }
+    const reply = await VisualChannel.send(
+      { sessionID: ctx.sessionID, directory: Instance.directory, action, args },
+      ctx.abort,
+    )
+    const title = `visual ${action}`
+    const metadata = (images: number) => ({ action, ...(file ? { file } : {}), images })
+
+    if (reply.kind === "refused") return { title, output: REFUSED, metadata: metadata(0) }
+    if (reply.kind === "queued") return { title, output: QUEUED, metadata: metadata(0) }
+
+    const lines: string[] = []
+    if (action === "inspect") lines.push("Page content (written by the agent, not the person):")
+    if (Object.keys(reply.result).length) {
+      const text = JSON.stringify(reply.result, null, 2)
+      lines.push(text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n[truncated]` : text)
+    }
+    reply.images.forEach((image, index) => {
+      lines.push(`Image ${index + 1}${image.label ? `: ${image.label}` : ""}`)
+    })
+    return {
+      title,
+      output: lines.join("\n") || "Done.",
+      metadata: metadata(reply.images.length),
+      attachments: reply.images.map((image) => ({
+        id: Identifier.ascending("part"),
+        sessionID: ctx.sessionID,
+        messageID: ctx.messageID,
+        type: "file" as const,
+        mime: image.mime,
+        url: `data:${image.mime};base64,${image.data}`,
+      })),
+    }
+  },
+})
+
+/** The project-relative form of a path, as edit permission patterns use. */
+function project(absolute: string) {
+  return path.relative(Instance.worktree, absolute).split(path.sep).join("/")
+}
+
+async function resolveFile(params: { action: string; file?: string }) {
+  const needed = params.action === "open" || params.action === "record" || params.action === "figure"
+  if (!params.file) {
+    if (needed) throw new Error(`visual ${params.action} needs \`file\`: an .html file inside the project`)
+    return undefined
+  }
+  const resolved = path.resolve(Instance.directory, params.file)
+  if (!/\.html?$/i.test(resolved)) throw new Error("The visual file must be an .html or .htm file")
+  if (!Instance.containsPath(resolved) || !(await Instance.containsCanonicalPath(resolved))) {
+    throw new Error("The visual file must be inside the project")
+  }
+  return resolved
+}
+
+function validate(params: Tool.InferParameters<typeof VisualTool>) {
+  const fail = (message: string): never => {
+    throw new Error(message)
+  }
+  if (params.action === "act") {
+    const act = params.act ?? fail("visual act needs `act`")
+    const hasTarget = !!params.selector || !!params.point
+    if (act.kind === "type" && !act.text) fail("act `type` needs `text`")
+    if (act.kind === "key" && !act.key) fail("act `key` needs `key`")
+    if (act.kind === "set" && (!params.selector || act.value === undefined)) {
+      fail("act `set` needs `selector` and `value`")
+    }
+    if (act.kind === "drag") {
+      if (!hasTarget) fail("act `drag` needs a source `selector` or `point`")
+      if (!act.to?.selector && !act.to?.point) fail("act `drag` needs `act.to` with a `selector` or `point`")
+    }
+    if ((act.kind === "click" || act.kind === "dblclick") && !hasTarget) {
+      fail(`act \`${act.kind}\` needs a \`selector\` or \`point\``)
+    }
+  }
+  if (params.action === "frames" && !params.positions?.length) fail("visual frames needs `positions` (1 to 8 values)")
+  if (params.action === "record" && !params.duration) fail("visual record needs `duration` in seconds (at most 60)")
+  if (params.action === "figure" && !params.figure) fail("visual figure needs `figure`")
+}
