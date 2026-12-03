@@ -16,6 +16,8 @@ const source = (name: string) =>
   Bun.file(new URL(`../../../../frontend/desktop/src/visual/${name}`, import.meta.url)).text()
 
 const ISOLATED = 7
+const PAGE_URL = "openscience-visual://0123456789abcdef0123456789abcdef/index.html"
+const RENDERER_PID = 4242
 
 class FakeEvent {
   constructor(
@@ -66,6 +68,12 @@ function harness(
     /** Animation frames never fire in the isolated world either (hidden window, frozen page). */
     noFrames?: boolean
     timeoutMs?: number
+    /** The crashed renderer never reports itself gone. */
+    neverGone?: boolean
+    /** The reload after a crash takes this long. */
+    reloadMs?: number
+    /** Killing the renderer's process makes it gone. */
+    killWorks?: boolean
   } = {},
 ) {
   const log: string[] = []
@@ -196,16 +204,36 @@ function harness(
   const contents: any = {
     debugger: dbg,
     destroyed: false,
+    /** The renderer is gone a little after the crash is asked for, as in Chromium. */
     forcefullyCrashRenderer() {
       log.push("crash")
+      if (options.neverGone) return
+      setTimeout(() => {
+        log.push("gone")
+        contents.emit("render-process-gone", {}, { reason: "killed" })
+      }, 5)
     },
     reload() {
       log.push("reload")
+    },
+    getURL: () => PAGE_URL,
+    getOSProcessId: () => RENDERER_PID,
+    async loadURL(url: string) {
+      log.push(`loadURL:${url}`)
+      if (options.reloadMs) await new Promise((r) => setTimeout(r, options.reloadMs))
+      log.push("reloaded")
     },
     isDestroyed: () => contents.destroyed,
     on(event: string, fn: (...args: any[]) => void) {
       ;(contentsListeners[event] ??= []).push(fn)
       return contents
+    },
+    once(event: string, fn: (...args: any[]) => void) {
+      const once = (...args: any[]) => {
+        contentsListeners[event] = (contentsListeners[event] ?? []).filter((f) => f !== once)
+        fn(...args)
+      }
+      return contents.on(event, once)
     },
     emit(event: string, ...args: any[]) {
       for (const fn of contentsListeners[event] ?? []) fn(...args)
@@ -236,6 +264,7 @@ function harness(
       return { title: "SIR model" }
     },
     async withRendering(_id: string, fn: (view: any) => Promise<any>) {
+      if (!state.live) throw new Error("No visual page")
       state.rendering++
       try {
         return await fn({ webContents: contents })
@@ -268,7 +297,15 @@ function harness(
     log.push(`sleep:${ms}`)
   }
 
-  const execute = createExecutor({ pages, control, cursor, sleep, timeoutMs: options.timeoutMs ?? 200 } as any)
+  const kill = (pid: number) => {
+    log.push(`kill:${pid}`)
+    if (options.killWorks)
+      setTimeout(() => {
+        log.push("gone")
+        contents.emit("render-process-gone", {}, { reason: "killed" })
+      }, 5)
+  }
+  const execute = createExecutor({ pages, control, cursor, sleep, kill, timeoutMs: options.timeoutMs ?? 200 } as any)
   const failLoads = (failure: typeof loadFailure) => (loadFailure = failure)
   const inputs = () => calls.filter((c) => c.method.startsWith("Input."))
   return {
@@ -803,7 +840,7 @@ test("a command that never resolves times out, releases input and reports a relo
   // Only the first move went out before the hang; then the release.
   expect(types).toEqual(["mouseMoved", "mousePressed", "mouseMoved", "mouseReleased"])
   expect(h.log.indexOf("Input.dispatchMouseEvent:mouseReleased")).toBeLessThan(h.log.indexOf("crash"))
-  expect(h.log.indexOf("crash")).toBeLessThan(h.log.indexOf("reload"))
+  await expectRecovered(h.log)
   // Nothing more is sent by the abandoned command.
   await new Promise((r) => setTimeout(r, 50))
   expect(h.inputs()).toHaveLength(4)
@@ -813,6 +850,75 @@ test("a command that never resolves times out, releases input and reports a relo
   const { result } = await h.execute(command("inspect"), signal())
   expect(result.consoleErrors).toEqual([])
   expect(h.dbg.attaches).toBe(2)
+})
+
+/** Crash, then the renderer gone, then the page loaded again from its URL: never reload(). */
+async function expectRecovered(log: string[]) {
+  for (let i = 0; i < 100 && !log.includes("reloaded"); i++) await new Promise((r) => setTimeout(r, 10))
+  const crash = log.indexOf("crash")
+  expect(crash).toBeGreaterThan(-1)
+  expect(log.indexOf("gone")).toBeGreaterThan(crash)
+  expect(log.indexOf(`loadURL:${PAGE_URL}`)).toBeGreaterThan(log.indexOf("gone"))
+  expect(log).toContain("reloaded")
+  expect(log).not.toContain("reload")
+}
+
+test("a hung page is loaded again only once its renderer is gone, and keeps rendering until it has", async () => {
+  const h = harness({ hang: (method) => method === "Runtime.evaluate", reloadMs: 150 })
+  const started = Date.now()
+  await expect(h.execute(command("inspect"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
+  // The hung command does not wait for the reload.
+  expect(Date.now() - started).toBeLessThan(400)
+  expect(h.log).not.toContain("reloaded")
+  for (let i = 0; i < 50 && !h.log.some((line) => line.startsWith("loadURL:")); i++)
+    await new Promise((r) => setTimeout(r, 10))
+  expect(h.state.rendering).toBe(1)
+  await expectRecovered(h.log)
+  await new Promise((r) => setTimeout(r, 10))
+  expect(h.state.rendering).toBe(0)
+})
+
+test("the next command waits for the reload, then attaches afresh", async () => {
+  let hung = true
+  const h = harness({ hang: (method) => hung && method === "Runtime.evaluate", reloadMs: 150 })
+  await expect(h.execute(command("inspect"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
+  hung = false
+  const attachesBefore = h.dbg.attaches
+  const next = h.execute(command("inspect"), signal())
+  await next
+  expect(h.log.indexOf("reloaded")).toBeGreaterThan(-1)
+  expect(h.log.lastIndexOf("Runtime.enable")).toBeGreaterThan(h.log.indexOf("reloaded"))
+  expect(h.dbg.attaches).toBe(attachesBefore + 1)
+})
+
+test("a renderer still there 2 s after the crash is killed by its process id, then loaded again", async () => {
+  const h = harness({ hang: (method) => method === "Runtime.evaluate", neverGone: true, killWorks: true })
+  await expect(h.execute(command("inspect"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
+  await new Promise((r) => setTimeout(r, 1_800))
+  expect(h.log).not.toContain(`kill:${RENDERER_PID}`)
+  for (let i = 0; i < 100 && !h.log.includes("reloaded"); i++) await new Promise((r) => setTimeout(r, 10))
+  const kill = h.log.indexOf(`kill:${RENDERER_PID}`)
+  expect(kill).toBeGreaterThan(h.log.indexOf("crash"))
+  expect(h.log.indexOf("gone")).toBeGreaterThan(kill)
+  await expectRecovered(h.log)
+})
+
+test("a renderer that is gone after the crash is not killed", async () => {
+  const h = harness({ hang: (method) => method === "Runtime.evaluate" })
+  await expect(h.execute(command("inspect"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
+  await expectRecovered(h.log)
+  await new Promise((r) => setTimeout(r, 2_100))
+  expect(h.log.some((line) => line.startsWith("kill:"))).toBe(false)
+})
+
+test("a renderer that is never gone, even killed, is still loaded again after 5 s", async () => {
+  const h = harness({ hang: (method) => method === "Runtime.evaluate", neverGone: true })
+  await expect(h.execute(command("inspect"), signal())).rejects.toThrow("The page stopped responding and was reloaded.")
+  await new Promise((r) => setTimeout(r, 4_800))
+  expect(h.log.some((line) => line.startsWith("loadURL:"))).toBe(false)
+  for (let i = 0; i < 100 && !h.log.includes("reloaded"); i++) await new Promise((r) => setTimeout(r, 10))
+  expect(h.log).toContain(`loadURL:${PAGE_URL}`)
+  expect(h.log).not.toContain("reload")
 })
 
 test("a hang inside a capture ends the capture so the page stops rendering", async () => {
@@ -971,7 +1077,7 @@ test("a load that runs out its 30 s crashes and reloads the page", async () => {
   // Crashed and reloaded only after the load's timer stopped the load, so nothing stops the reload.
   expect(h.log).toContain("load-timeout")
   expect(h.log.indexOf("crash")).toBeGreaterThan(h.log.indexOf("load-timeout"))
-  expect(h.log.indexOf("crash")).toBeLessThan(h.log.indexOf("reload"))
+  await expectRecovered(h.log)
   expect(h.files).toEqual([])
 })
 
@@ -1004,7 +1110,7 @@ test("reopening an evicted page waits for its load's own timeout before crashing
   )
   expect(h.log).toContain("load-timeout")
   expect(h.log.indexOf("crash")).toBeGreaterThan(h.log.indexOf("load-timeout"))
-  expect(h.log.indexOf("crash")).toBeLessThan(h.log.indexOf("reload"))
+  await expectRecovered(h.log)
 })
 
 test("after a reopen, a hang in the command itself times out on the action timeout, not the load's", async () => {

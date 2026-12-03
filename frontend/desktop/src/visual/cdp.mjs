@@ -24,6 +24,12 @@ export const CURSOR_PAUSE_MS = 500
 // Loading a page is bounded by the load's own 30 s timeout; while it runs the
 // guard waits a little longer, so the load is stopped before the guard reloads the page.
 const OPEN_GRACE_MS = 5_000
+// After a forced crash: how long to wait for the renderer to be gone (asked
+// first, then killed), and for the page to load again.
+const CRASH_MS = 2_000
+const GONE_MS = 5_000
+const RELOAD_MS = 30_000
+const killProcess = (pid) => process.kill(pid, "SIGKILL")
 const MAX_FRAMES = 8
 const MAX_ERRORS = 50
 const ERROR_CHARS = 500
@@ -114,7 +120,14 @@ async function checkFile(file, directory) {
  * @returns {(command: { sessionID: string, directory: string, action: string, args: Record<string, any> },
  *   signal?: AbortSignal) => Promise<{ result: any, images?: { mime: string, data: string, label?: string }[] }>}
  */
-export function createExecutor({ pages, control, cursor, sleep = delay, timeoutMs = ACTION_TIMEOUT_MS }) {
+export function createExecutor({
+  pages,
+  control,
+  cursor,
+  sleep = delay,
+  timeoutMs = ACTION_TIMEOUT_MS,
+  kill = killProcess,
+}) {
   /** Per webContents: debugger attachment, console errors, isolated world. */
   const states = new WeakMap()
   let groups = 0
@@ -508,14 +521,59 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
     }
   }
 
-  // A hung renderer is killed and reloaded in a new process; the next command
-  // attaches the debugger afresh.
+  /** sessionID -> the reload after a forced crash; the conversation's next command waits for it. */
+  const recovering = new Map()
+
+  // A hung renderer is killed and, once it is gone, its page is loaded again in
+  // a new process (a reload issued at once never finished). On Linux the crash
+  // is asked of the renderer itself, which a renderer in a tight loop was
+  // measured to ignore, so a renderer still there after 2 s is killed by its
+  // process id. The page keeps rendering until the load settles, and the next
+  // command attaches the debugger afresh. The command that hung does not wait
+  // for any of this.
   function recover(sessionID, ctx) {
-    if (ctx.state) ctx.state.attached = false
+    if (ctx.state) {
+      ctx.state.attached = false
+      ctx.state.world = undefined
+    }
     const contents = ctx.contents ?? pages.contents(sessionID)
     if (!contents || contents.isDestroyed()) return
+    const url = contents.getURL()
+    const pid = contents.getOSProcessId()
+    let isGone = false
+    const gone = new Promise((resolve) => {
+      const timers = [
+        setTimeout(() => {
+          if (isGone || !pid) return
+          try {
+            kill(pid)
+          } catch {}
+        }, CRASH_MS),
+        setTimeout(resolve, GONE_MS),
+      ]
+      contents.once("render-process-gone", () => {
+        isGone = true
+        for (const timer of timers) clearTimeout(timer)
+        resolve(undefined)
+      })
+    })
     contents.forcefullyCrashRenderer()
-    contents.reload()
+    const reload = pages
+      .withRendering(sessionID, async () => {
+        await gone
+        if (contents.isDestroyed() || !url) return
+        let timer
+        const limit = new Promise((resolve) => (timer = setTimeout(() => resolve("late"), RELOAD_MS)))
+        const outcome = await Promise.race([contents.loadURL(url).catch(() => undefined), limit])
+        clearTimeout(timer)
+        // A load still running is stopped, as a page load that runs out its time is.
+        if (outcome === "late" && !contents.isDestroyed()) contents.stop()
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (recovering.get(sessionID) === reload) recovering.delete(sessionID)
+      })
+    recovering.set(sessionID, reload)
   }
 
   return function execute(command, signal) {
@@ -524,6 +582,10 @@ export function createExecutor({ pages, control, cursor, sleep = delay, timeoutM
     }
     const action = actions[command.action]
     if (!action) return Promise.reject(new Error(`Unknown visual action: ${command.action}`))
-    return guarded(command, signal, (ctx) => action(ctx, command))
+    // A reload after a crash is bounded by its own limits, so it is waited for
+    // before the command's timer starts.
+    const reload = recovering.get(command.sessionID)
+    const run = () => guarded(command, signal, (ctx) => action(ctx, command))
+    return reload ? reload.then(run) : run()
   }
 }

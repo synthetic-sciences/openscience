@@ -67,6 +67,7 @@ export const weights: Record<string, number> = {
   patch: 1,
   web: 1,
   id: 1,
+  visual: 1,
   root: 1,
   src: 1,
 }

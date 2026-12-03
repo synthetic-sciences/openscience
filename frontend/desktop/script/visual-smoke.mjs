@@ -442,13 +442,32 @@ window.visualState = () => {
     const attached = await engine(() => globalThis.__visualSmoke.engine().pages.isAttached("ses_smoke"))
     assert.equal(attached, false, "ses_smoke is still attached")
     // Each DevTools-Protocol call on the page and how long it took, for a failure's message.
-    await engine(({}, id) => {
-      const dbg = globalThis.__visualSmoke.engine().pages.contents(id).debugger
+    // Also where the page sits at each screenshot, and whether the host window is ever shown.
+    await engine(({ BrowserWindow }, id) => {
+      const contents = globalThis.__visualSmoke.engine().pages.contents(id)
+      const dbg = contents.debugger
       const send = dbg.sendCommand.bind(dbg)
       globalThis.__visualSmokeCalls = []
+      globalThis.__visualSmokePlaces = []
+      globalThis.__visualSmokeHostShown = false
+      const host = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "OpenScience visual host")
+      globalThis.__visualSmokeHostListener = () => (globalThis.__visualSmokeHostShown = true)
+      host.on("show", globalThis.__visualSmokeHostListener)
       dbg.sendCommand = (method, params) => {
         const call = { method, at: Date.now() }
         globalThis.__visualSmokeCalls.push(call)
+        if (method === "Page.captureScreenshot") {
+          for (const window of BrowserWindow.getAllWindows()) {
+            const view = window.contentView.children.find((child) => child.webContents === contents)
+            if (view)
+              globalThis.__visualSmokePlaces.push({
+                window: window.getTitle(),
+                content: window.getContentSize()[0],
+                x: view.getBounds().x,
+                hostVisible: host.isVisible(),
+              })
+          }
+        }
         return send(method, params).finally(() => (call.ms = Date.now() - call.at))
       }
     }, "ses_smoke")
@@ -468,13 +487,24 @@ window.visualState = () => {
     const data = frames.images.map((image) => image.data)
     assert.equal(new Set(data).size, 3, "frames are not distinct")
     assert.ok(elapsed < 10_000, `took ${elapsed} ms`)
-    const host = await engine(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()
-        .find((w) => w.getTitle() === "OpenScience visual host")
-        ?.isVisible(),
-    )
-    assert.equal(host, false, "the host window stayed shown after the renders")
-    return `capture + 3 frames in ${elapsed} ms (${frames.images.map((image) => image.label).join(", ")})`
+    const seen = await engine(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows().find((w) => w.getTitle() === "OpenScience visual host")
+      host.removeListener("show", globalThis.__visualSmokeHostListener)
+      return {
+        shown: globalThis.__visualSmokeHostShown,
+        visible: host.isVisible(),
+        places: globalThis.__visualSmokePlaces,
+      }
+    })
+    assert.equal(seen.shown, false, "the host window was shown during the parked renders")
+    assert.equal(seen.visible, false)
+    // Every screenshot was taken with the page parked at the workspace window's corner, all but one pixel outside it.
+    assert.equal(seen.places.length, 4, JSON.stringify(seen.places))
+    for (const place of seen.places) {
+      assert.notEqual(place.window, "OpenScience visual host", JSON.stringify(place))
+      assert.equal(place.x, place.content - 1, JSON.stringify(place))
+    }
+    return `capture + 3 frames in ${elapsed} ms (${frames.images.map((image) => image.label).join(", ")}); parked at x ${seen.places[0].x} in the ${seen.places[0].content} px wide workspace window; host window never shown`
   })
 
   // (c) DevTools opened on the page while a command runs.
@@ -545,6 +575,23 @@ window.visualState = () => ({ alive: true, boot: window.__boot })
       const pages = globalThis.__visualSmoke.engine().pages
       return [pages.contents("ses_hang").getOSProcessId(), pages.contents("ses_other").getOSProcessId()]
     })
+    // What the hung page's webContents goes through, for a failure's message.
+    await engine(({}, id) => {
+      const contents = globalThis.__visualSmoke.engine().pages.contents(id)
+      const t0 = Date.now()
+      globalThis.__visualSmokeEvents = []
+      const note =
+        (name) =>
+        (...args) =>
+          globalThis.__visualSmokeEvents.push(
+            `${name}@${Date.now() - t0}${name === "did-fail-load" ? `:${args[1]}:${args[2]}` : ""}`,
+          )
+      for (const name of ["render-process-gone", "did-start-loading", "did-finish-load", "did-fail-load", "dom-ready"])
+        contents.on(name, note(name))
+      contents.debugger.on("detach", (_event, reason) =>
+        globalThis.__visualSmokeEvents.push(`detach:${reason}@${Date.now() - t0}`),
+      )
+    }, "ses_hang")
     const started = Date.now()
     const hung = command(
       "ses_hang",
@@ -572,7 +619,9 @@ window.visualState = () => ({ alive: true, boot: window.__boot })
       }
       return { crashed: contents.isCrashed(), loading: contents.isLoading(), attached: dbg.isAttached() }
     }, "ses_hang")
+    const recoveryStarted = Date.now()
     const recovered = await settle(command("ses_hang", projectA, "inspect", {}, 40_000))
+    const recoveryMs = Date.now() - recoveryStarted
     const calls = await engine(() =>
       globalThis.__visualSmokeCalls.map((call) => `${call.method}:${call.ms ?? "pending"}`).join(" "),
     )
@@ -581,7 +630,8 @@ window.visualState = () => ({ alive: true, boot: window.__boot })
       hang: [reply.status, reply.body.error ?? "ok", timedOut],
       otherDuring: [during.status, during.body.error ?? "ok", duringMs],
       otherAfter: [after.status, after.body.error ?? "ok"],
-      hungAfterReload: [recovered.status, recovered.body.error ?? "ok", before, calls],
+      hungAfterReload: [recovered.status, recovered.body.error ?? "ok", recoveryMs, before, calls],
+      events: await engine(() => globalThis.__visualSmokeEvents.join(" ")),
     }
     const summary = JSON.stringify(seen)
     assert.equal(reply.status, 500, summary)
@@ -590,7 +640,9 @@ window.visualState = () => ({ alive: true, boot: window.__boot })
     assert.equal(after.status, 200, summary)
     assert.equal(after.body.result.state.alive, true, summary)
     assert.equal(recovered.status, 200, summary)
-    return `renderer pids ${processes.join(" / ")}; other answered at ${duringMs} ms during the hang; hang timed out after ${timedOut} ms; hung page answers again after reload`
+    assert.equal(recovered.body.result.state.alive, true, summary)
+    assert.ok(recoveryMs < 10_000, summary)
+    return `renderer pids ${processes.join(" / ")}; other answered at ${duringMs} ms during the hang; hang timed out after ${timedOut} ms; hung page answered its next inspect in ${recoveryMs} ms (${await engine(() => globalThis.__visualSmokeEvents.join(" "))})`
   })
 
   // (e) No network, and storage kept per project.

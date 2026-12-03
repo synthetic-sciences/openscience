@@ -60,16 +60,36 @@ class FakeView {
   }
 }
 
+/** A plain view (the one-pixel shield over a parked page). */
+class FakePlainView {
+  bounds: any
+  background: string | undefined
+  setBounds(bounds: unknown) {
+    this.bounds = bounds
+  }
+  setBackgroundColor(color: string) {
+    this.background = color
+  }
+}
+
 const windows: FakeWindow[] = []
+let focused: FakeWindow | undefined
 class FakeWindow extends EventEmitter {
-  children: FakeView[] = []
+  static getAllWindows() {
+    return windows.filter((window) => !window.destroyed)
+  }
+  static getFocusedWindow() {
+    return focused
+  }
+  children: any[] = []
   destroyed = false
   visible = true
+  minimized = false
   contentView = {
-    addChildView: (view: FakeView) => {
+    addChildView: (view: any) => {
       this.children = [...this.children.filter((child) => child !== view), view]
     },
-    removeChildView: (view: FakeView) => {
+    removeChildView: (view: any) => {
       this.children = this.children.filter((child) => child !== view)
     },
   }
@@ -84,7 +104,22 @@ class FakeWindow extends EventEmitter {
     return this.visible
   }
   isMinimized() {
-    return false
+    return this.minimized
+  }
+  size = [1000, 700]
+  getContentSize() {
+    return this.size
+  }
+  getBackgroundColor() {
+    return "#123456"
+  }
+  resize(width: number, height: number) {
+    this.size = [width, height]
+    this.emit("resize")
+  }
+  minimize() {
+    this.minimized = true
+    this.emit("minimize")
   }
   showInactive() {
     this.visible = true
@@ -120,6 +155,7 @@ mock.module("electron", () => ({
   app: { commandLine: { hasSwitch: (name: string) => switches.has(name) } },
   BrowserWindow: FakeWindow,
   WebContentsView: FakeView,
+  View: FakePlainView,
   ipcMain,
   session: {
     fromPartition(name: string) {
@@ -155,6 +191,7 @@ afterEach(async () => {
   else process.env.OPENSCIENCE_VISUAL_ENGINE = devEnv
   views.length = 0
   windows.length = 0
+  focused = undefined
   ipcMain.removeAllListeners()
 })
 
@@ -255,7 +292,7 @@ test("a second engine cannot start while one runs, and stop releases everything"
   const window = workspaceWindow()
   engine.engine.pages.ensure("ses_a", os.tmpdir())
   engine.engine.attach("ses_a", window, RECT)
-  const overlay = window.children[1]
+  const overlay = window.children[1] as FakeView
   const host = windows[0]
 
   await engine.stop()
@@ -282,7 +319,7 @@ test("the overlay sits above the page, sandboxed, transparent, from its own file
 
   expect(window.children).toHaveLength(2)
   expect(window.children[0]).toBe(page)
-  const overlay = window.children[1]
+  const overlay = window.children[1] as FakeView
   expect(overlay.bounds).toEqual(RECT)
   expect(overlay.background).toBe("#00000000")
   const prefs = overlay.options.webPreferences
@@ -306,12 +343,12 @@ test("take-over is accepted only from the overlay's own webContents", async () =
   const window = workspaceWindow()
   engine.pages.ensure("ses_a", os.tmpdir())
   engine.attach("ses_a", window, RECT)
-  const overlay = window.children[1]
+  const overlay = window.children[1] as FakeView
 
   // Another renderer (the workspace, a visual page, a second overlay) cannot take over.
   const stranger = new FakeContents()
   ipcMain.emit("visual-overlay:take-over", { sender: stranger, senderFrame: stranger.mainFrame })
-  const pageContents = window.children[0].webContents
+  const pageContents = (window.children[0] as FakeView).webContents
   ipcMain.emit("visual-overlay:take-over", { sender: pageContents, senderFrame: pageContents.mainFrame })
   // A subframe of the overlay cannot either.
   ipcMain.emit("visual-overlay:take-over", { sender: overlay.webContents, senderFrame: { name: "child" } })
@@ -354,8 +391,8 @@ test("the cursor goes to the overlay of the window showing that conversation, an
   engine.pages.ensure("ses_c", os.tmpdir())
   engine.attach("ses_a", one, RECT)
   engine.attach("ses_b", two, RECT)
-  const overlayOne = one.children[1]
-  const overlayTwo = two.children[1]
+  const overlayOne = one.children[1] as FakeView
+  const overlayTwo = two.children[1] as FakeView
   const box = { x: 10, y: 20, width: 30, height: 40 }
 
   await engine.cursor.show("Drag the slider", box, "ses_b")
@@ -380,7 +417,7 @@ test("a page parked for rendering goes back under the overlay", async () => {
   const window = workspaceWindow()
   const page = engine.pages.ensure("ses_a", os.tmpdir())
   engine.attach("ses_a", window, RECT)
-  const overlay = window.children[1]
+  const overlay = window.children[1] as FakeView
   // Minimised: the page is parked in the host window while the agent renders it.
   window.visible = false
   await engine.pages.withRendering("ses_a", async () => {
@@ -390,7 +427,112 @@ test("a page parked for rendering goes back under the overlay", async () => {
   expect(window.children).toEqual([page, overlay])
 })
 
-test("the host window is shown, inactive, only while a parked page renders", async () => {
+/** Parked: one pixel over the window's bottom-right corner, under a one-pixel shield in its background colour. */
+function offEdge(window: FakeWindow, view: FakeView) {
+  const [width, height] = window.getContentSize()
+  const bounds = view.bounds as any
+  if (!window.children.includes(view) || bounds.x !== width - 1 || bounds.y !== height - 1) return false
+  const shields = window.children.filter((child) => child instanceof FakePlainView)
+  return (
+    shields.length === 1 &&
+    window.children.indexOf(shields[0]) > window.children.indexOf(view) &&
+    JSON.stringify(shields[0].bounds) === JSON.stringify({ x: width - 1, y: height - 1, width: 1, height: 1 }) &&
+    shields[0].background === "#123456"
+  )
+}
+
+test("a parked page renders just beyond the corner of a visible workspace window, never in the host window", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const host = windows[0]
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_parked", os.tmpdir())
+  engine.attach("ses_parked", window, RECT)
+  const overlay = window.children[1] as FakeView
+  engine.detach("ses_parked")
+  expect(window.children).toEqual([])
+  host.visible = false
+
+  await engine.pages.withRendering("ses_parked", async () => {
+    expect(offEdge(window, page)).toBe(true)
+    // At the size it was last shown at.
+    expect((page.bounds as any).width).toBe(RECT.width)
+    expect((page.bounds as any).height).toBe(RECT.height)
+    expect(host.visible).toBe(false)
+    expect(host.children).not.toContain(page)
+    // The cursor is never drawn for it, and the overlay is not over it.
+    await engine.cursor.show("parked", { x: 1, y: 1, width: 1, height: 1 }, "ses_parked")
+    expect(overlay.webContents.sent.some(([channel]) => channel === "visual-overlay:cursor")).toBe(false)
+    expect(window.children).not.toContain(overlay)
+    expect(engine.pages.isAttached("ses_parked")).toBe(false)
+  })
+  expect(window.children).not.toContain(page)
+  // The shield goes with it.
+  expect(window.children).toEqual([])
+  expect(host.visible).toBe(false)
+})
+
+test("parking prefers the conversation's own window, then the focused one, then any visible one", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const one = workspaceWindow()
+  const two = workspaceWindow()
+  const three = workspaceWindow()
+  const remote = new FakeWindow()
+  const page = engine.pages.ensure("ses_parked", os.tmpdir())
+  engine.attach("ses_parked", two, RECT)
+  engine.detach("ses_parked")
+  focused = three
+  await engine.pages.withRendering("ses_parked", async () => expect(offEdge(two, page)).toBe(true))
+  two.minimize()
+  await engine.pages.withRendering("ses_parked", async () => expect(offEdge(three, page)).toBe(true))
+  three.visible = false
+  await engine.pages.withRendering("ses_parked", async () => expect(offEdge(one, page)).toBe(true))
+  // Never a remote workspace's window.
+  one.visible = false
+  focused = remote
+  await engine.pages.withRendering("ses_parked", async () => {
+    expect(remote.children).not.toContain(page)
+    expect(windows[0].children).toContain(page)
+  })
+})
+
+test("a parking window minimised or closed mid-render hands the page on", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const host = windows[0]
+  host.visible = false
+  const one = workspaceWindow()
+  const two = workspaceWindow()
+  const page = engine.pages.ensure("ses_parked", os.tmpdir())
+  engine.attach("ses_parked", one, RECT)
+  engine.detach("ses_parked")
+  let release = () => {}
+  const rendering = engine.pages.withRendering("ses_parked", () => new Promise<void>((resolve) => (release = resolve)))
+  expect(offEdge(one, page)).toBe(true)
+  // A resize moves the corner: the page follows it.
+  one.resize(800, 600)
+  expect(offEdge(one, page)).toBe(true)
+  one.minimize()
+  expect(one.children).toEqual([])
+  expect(one.children).not.toContain(page)
+  expect(offEdge(two, page)).toBe(true)
+  // The last visible window closes: the host window takes it, shown.
+  two.destroy()
+  expect(host.children).toContain(page)
+  expect(host.visible).toBe(true)
+  // A nested render keeps it where it is.
+  await engine.pages.withRendering("ses_parked", async () => expect(host.children).toContain(page))
+  expect(host.visible).toBe(true)
+  release()
+  await rendering
+  expect(host.children).not.toContain(page)
+  expect(host.visible).toBe(false)
+  // The page outlived the window it was parked in.
+  expect(engine.pages.contents("ses_parked")).toBeDefined()
+})
+
+test("with no visible workspace window the host window holds a parked page, shown only while it renders", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const engine = (await start()).engine
   const host = windows[0]
@@ -403,6 +545,7 @@ test("the host window is shown, inactive, only while a parked page renders", asy
   // A page the person sees renders where it is; the host window stays hidden.
   await engine.pages.withRendering("ses_shown", async () => expect(host.visible).toBe(false))
 
+  window.minimize()
   // Two parked renders at once: shown for both, hidden after the last.
   let release = () => {}
   const first = engine.pages.withRendering("ses_parked", () => new Promise<void>((resolve) => (release = resolve)))
@@ -433,7 +576,7 @@ test("closing a window destroys its page and forgets its conversation", async ()
   engine.attach("ses_b", other, RECT)
   engine.control.setFile("ses_a", path.join(os.tmpdir(), "a.html"))
   engine.control.setFile("ses_b", path.join(os.tmpdir(), "b.html"))
-  const overlay = window.children[1]
+  const overlay = window.children[1] as FakeView
 
   window.destroy()
   expect(engine.pages.contents("ses_a")).toBeUndefined()
@@ -452,7 +595,7 @@ test("forget destroys the conversation's page and its control state", async () =
   engine.pages.ensure("ses_a", os.tmpdir())
   engine.attach("ses_a", window, RECT)
   engine.control.setFile("ses_a", path.join(os.tmpdir(), "a.html"))
-  const overlay = window.children[1]
+  const overlay = window.children[1] as FakeView
 
   engine.forget("ses_a")
   expect(engine.pages.contents("ses_a")).toBeUndefined()

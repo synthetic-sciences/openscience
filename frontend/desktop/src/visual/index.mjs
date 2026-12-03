@@ -43,10 +43,11 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
 
   const roots = createRoots()
   const control = createControl()
-  // Pages nobody is looking at are parked here while the agent renders them.
-  // Hidden, it paints a page once and then no more (measured on Wayland), so it
-  // is shown, inactive and unfocusable, only while a parked page renders, at a
-  // position off every screen (a Wayland compositor places it itself).
+  // A page nobody is looking at is parked off the edge of a visible workspace
+  // window while the agent renders it; only when there is none, here. Hidden,
+  // this window paints a page once and then no more (measured on Wayland), so
+  // the page host shows it, inactive and unfocusable, while it holds a page, at
+  // a position off every screen (a Wayland compositor places it itself).
   const hostWindow = new BrowserWindow({
     show: false,
     x: -32_000,
@@ -59,7 +60,14 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     focusable: false,
     webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
-  const host = createPages({ policy: createPagePolicy(), roots, libDir, hostWindow })
+  /** sessionID -> the window it was last shown in: its first choice for parking. */
+  const lastShown = new Map()
+  const usable = (window) =>
+    Boolean(window) && !window.isDestroyed() && windows.local(window) && window.isVisible() && !window.isMinimized()
+  // The window the conversation was shown in, else the focused one, else any visible one.
+  const parking = (sessionID) =>
+    [lastShown.get(sessionID), BrowserWindow.getFocusedWindow(), ...BrowserWindow.getAllWindows()].find(usable)
+  const host = createPages({ policy: createPagePolicy(), roots, libDir, hostWindow, parking })
 
   /** window -> { view, cursor, sessionID (the page shown there), rect, on (overlay in the window) } */
   const overlays = new Map()
@@ -93,6 +101,7 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     overlays.set(window, entry)
     // The window's page goes with it, and so does its conversation's control state.
     window.once("closed", () => {
+      for (const [sessionID, shown] of lastShown) if (shown === window) lastShown.delete(sessionID)
       const closing = overlays.get(window)
       overlays.delete(window)
       if (!closing) return
@@ -112,20 +121,15 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     sync(window)
   }
 
-  // Renders of parked pages in flight; the host window is shown while there are any.
-  let parkedRenders = 0
   const pages = {
     ...host,
     // Sessions are memoised by the exact project path, so a symlinked path must not make a second one.
     ensure: (sessionID, projectDir) => host.ensure(sessionID, realpathSync(projectDir)),
     // A page back from the host window is added on top; the overlay goes back above it.
     async withRendering(sessionID, fn) {
-      const parked = host.contents(sessionID) !== undefined && !host.isAttached(sessionID)
-      if (parked && parkedRenders++ === 0 && !hostWindow.isDestroyed()) hostWindow.showInactive()
       try {
         return await host.withRendering(sessionID, fn)
       } finally {
-        if (parked && --parkedRenders === 0 && !hostWindow.isDestroyed()) hostWindow.hide()
         const window = shownIn(sessionID)
         if (window) sync(window)
       }
@@ -184,6 +188,7 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
       const elsewhere = shownIn(sessionID)
       if (elsewhere && elsewhere !== window) release(sessionID)
       pages.attach(sessionID, window, rect)
+      lastShown.set(sessionID, window)
       entry.sessionID = sessionID
       entry.rect = rect
       sync(window)
@@ -194,6 +199,7 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     },
     /** The conversation is gone: its page, root ids and control state go too. */
     forget(sessionID) {
+      lastShown.delete(sessionID)
       release(sessionID)
       host.forget(sessionID)
       control.forget(sessionID)
