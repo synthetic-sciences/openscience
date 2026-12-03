@@ -420,12 +420,37 @@ test("the cursor goes to the overlay of the window showing that conversation, an
   await engine.cursor.show("parked", box, "ses_c")
   expect(views.filter((view) => cursorOf(view).some(([, value]) => (value as any)?.label === "parked"))).toEqual([])
 
-  // Switching the window to another conversation moves the cursor's target.
+  // Switching the window to another conversation hides the old cursor and moves the cursor's target.
   engine.attach("ses_c", two, RECT)
   await engine.cursor.show("now c", box, "ses_c")
   await engine.cursor.show("b is away", box, "ses_b")
-  expect(cursorOf(overlayTwo).map(([, value]) => (value as any)?.label)).toEqual(["Drag the slider", "now c"])
+  expect(cursorOf(overlayTwo).map(([, value]) => (value === null ? null : (value as any).label))).toEqual([
+    "Drag the slider",
+    null,
+    "now c",
+  ])
   expect(engine.pages.isAttached("ses_b")).toBe(false)
+})
+
+test("a window switched to another conversation no longer shows the last one's cursor; re-attaching the same one keeps it", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.pages.ensure("ses_b", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1] as FakeView
+  const cursorOf = () => overlay.webContents.sent.filter(([channel]) => channel === "visual-overlay:cursor")
+  await engine.cursor.show("Click the button", { x: 300, y: 200, width: 160, height: 60 }, "ses_a")
+  // The pane resizing re-attaches the same conversation: the cursor stays.
+  engine.attach("ses_a", window, { ...RECT, width: RECT.width - 10 })
+  await Bun.sleep(50)
+  expect(cursorOf().at(-1)?.[1]).toMatchObject({ label: "Click the button" })
+  // Both under the agent's control, so the overlay stays up; the cursor goes.
+  engine.attach("ses_b", window, RECT)
+  expect(window.children.at(-1)).toBe(overlay)
+  await settle(() => cursorOf().at(-1)?.[1] === null)
+  expect(cursorOf().at(-1)).toEqual(["visual-overlay:cursor", null])
 })
 
 test("a page parked for rendering goes back under the overlay", async () => {

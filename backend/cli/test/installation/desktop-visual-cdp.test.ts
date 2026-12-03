@@ -310,12 +310,20 @@ function harness(
         contents.emit("render-process-gone", {}, { reason: "killed" })
       }, 5)
   }
+  /** Each crop of a screenshot, in device pixels; the image itself passes through. */
+  const crops: { rect: any; size: any }[] = []
+  const crop = async (data: string, rect: any, size: any) => {
+    crops.push({ rect, size })
+    log.push("crop")
+    return data
+  }
   const execute = createExecutor({
     pages,
     control,
     cursor,
     sleep,
     kill,
+    crop,
     timeoutMs: options.timeoutMs ?? 200,
     recorder: options.recorder,
     libDir: options.libDir ?? "/nonexistent-lib",
@@ -335,6 +343,7 @@ function harness(
     files,
     shown,
     renderingAtCapture,
+    crops,
     main,
     failLoads,
   }
@@ -623,20 +632,30 @@ test("capture takes a PNG of the view, while the page is rendering, at most 2000
   const out = await h.execute(command("capture"), signal())
   expect(out.images).toEqual([{ mime: "image/png", data: "aW1hZ2U=" }])
   const shot = h.calls.find((c) => c.method === "Page.captureScreenshot")!
-  expect(shot.params.format).toBe("png")
-  expect(shot.params.clip).toMatchObject({ x: 0, y: 300, width: 1280, height: 800 })
+  // The view as drawn: no clip, which would resize the page on screen while it draws.
+  expect(shot.params).toEqual({ format: "png" })
   // 1280 CSS px at device pixel ratio 2 is 2560 px: scaled to 2000.
-  expect(1280 * 2 * shot.params.clip.scale).toBeLessThanOrEqual(2000)
-  expect(1280 * 2 * shot.params.clip.scale).toBeGreaterThan(1999)
+  expect(h.crops).toEqual([{ rect: { x: 0, y: 0, width: 2560, height: 1600 }, size: { width: 2000, height: 1250 } }])
   expect(h.renderingAtCapture).toEqual([1])
 })
 
-test("capture of a selector clips to the element's box in page coordinates", async () => {
+test("an element reaching outside the viewport is captured by a clip in page coordinates", async () => {
+  const tall = element("div", {}, { x: 40, y: 60, width: 300, height: 1200 })
+  const h = harness({ elements: { "#tall": [tall] }, view: { scrollX: 5, scrollY: 100 } })
+  await h.execute(command("capture", { selector: "#tall" }), signal())
+  const shot = h.calls.find((c) => c.method === "Page.captureScreenshot")!
+  expect(shot.params).toEqual({ format: "png", clip: { x: 45, y: 160, width: 300, height: 1200, scale: 1 } })
+  expect(h.crops).toEqual([])
+})
+
+test("capture of a selector cuts the element's box from the view", async () => {
   const chart = element("svg", {}, { x: 40, y: 60, width: 300, height: 200 })
   const h = harness({ elements: { "#chart": [chart] }, view: { scrollX: 5, scrollY: 100 } })
   const out = await h.execute(command("capture", { selector: "#chart" }), signal())
   const shot = h.calls.find((c) => c.method === "Page.captureScreenshot")!
-  expect(shot.params.clip).toEqual({ x: 45, y: 160, width: 300, height: 200, scale: 1 })
+  expect(shot.params).toEqual({ format: "png" })
+  // Cut from the view at the element's box in the viewport.
+  expect(h.crops).toEqual([{ rect: { x: 40, y: 60, width: 300, height: 200 }, size: { width: 300, height: 200 } }])
   expect(chart.scrolled).toBe(1)
   expect(out.images![0].label).toBe("#chart")
   await expect(h.execute(command("capture", { selector: "#missing" }), signal())).rejects.toThrow(

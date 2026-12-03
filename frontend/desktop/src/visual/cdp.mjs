@@ -49,6 +49,25 @@ export function scaleFor(width, height, max = 2000) {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/**
+ * Crops a PNG (base64) to `rect` and scales it to `size`, both in device pixels,
+ * with Electron's image decoder (loaded only when used, so tests can supply their own).
+ * @param {string} data @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {{ width: number, height: number }} size
+ */
+async function cropImage(data, rect, size) {
+  const { nativeImage } = await import("electron")
+  let image = nativeImage.createFromBuffer(Buffer.from(data, "base64"))
+  const full = image.getSize()
+  const x = Math.min(rect.x, full.width - 1)
+  const y = Math.min(rect.y, full.height - 1)
+  const within = { x, y, width: Math.min(rect.width, full.width - x), height: Math.min(rect.height, full.height - y) }
+  if (within.x !== 0 || within.y !== 0 || within.width !== full.width || within.height !== full.height)
+    image = image.crop(within)
+  if (size.width !== within.width || size.height !== within.height) image = image.resize({ ...size, quality: "best" })
+  return image.toPNG().toString("base64")
+}
+
 /** @param {any} details */
 function exceptionText(details) {
   return String(details?.exception?.description ?? details?.text ?? "unknown error").slice(0, ERROR_CHARS)
@@ -142,6 +161,7 @@ export function createExecutor({
   sleep = delay,
   timeoutMs = ACTION_TIMEOUT_MS,
   kill = killProcess,
+  crop = cropImage,
   recorder,
   libDir,
 }) {
@@ -357,14 +377,32 @@ export function createExecutor({
     const { box, view } = await locateIn(ctx, selector, true)
     if (!box) throw new Error(`No element matches ${selector}`)
     if (!(box.width > 0 && box.height > 0)) throw new Error(`The element matching ${selector} has no size`)
-    const clip = {
-      x: box.x + view.scrollX,
-      y: box.y + view.scrollY,
-      width: box.width,
-      height: box.height,
-      scale: scaleFor(box.width * view.dpr, box.height * view.dpr),
+    const scale = scaleFor(box.width * view.dpr, box.height * view.dpr)
+    const inside =
+      box.x >= -0.5 && box.y >= -0.5 && box.x + box.width <= view.width + 0.5 && box.y + box.height <= view.height + 0.5
+    let data
+    if (inside) {
+      // The view as it is on screen, cut down here. A clip makes Chromium resize
+      // the page's viewport to it while it draws, which a person watching the
+      // pane sees: the page blanks and the element jumps to its corner (seen in
+      // the smoke's screen recording).
+      const shot = await ctx.call("Page.captureScreenshot", { format: "png" })
+      const rect = {
+        x: Math.max(0, Math.round(box.x * view.dpr)),
+        y: Math.max(0, Math.round(box.y * view.dpr)),
+        width: Math.max(1, Math.round(box.width * view.dpr)),
+        height: Math.max(1, Math.round(box.height * view.dpr)),
+      }
+      const size = {
+        width: Math.max(1, Math.floor(rect.width * scale)),
+        height: Math.max(1, Math.floor(rect.height * scale)),
+      }
+      data = await ctx.race(Promise.resolve(crop(shot.data, rect, size)))
+    } else {
+      // Part of it is outside the viewport: only Chromium can draw that, by the clip.
+      const clip = { x: box.x + view.scrollX, y: box.y + view.scrollY, width: box.width, height: box.height, scale }
+      data = (await ctx.call("Page.captureScreenshot", { format: "png", clip })).data
     }
-    const { data } = await ctx.call("Page.captureScreenshot", { format: "png", clip })
     return label === undefined ? { mime: MIME, data } : { mime: MIME, data, label }
   }
 

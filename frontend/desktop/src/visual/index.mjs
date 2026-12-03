@@ -401,7 +401,13 @@ export async function startVisualEngine({ windows, sidecar, libDir }) {
     attach(sessionID, window, rect) {
       if (!windows.local(window)) throw new Error("Visual pages are shown only in a local workspace window")
       const entry = overlayFor(window)
-      if (entry.sessionID !== undefined && entry.sessionID !== sessionID) host.detach(entry.sessionID)
+      if (entry.sessionID !== undefined && entry.sessionID !== sessionID) {
+        host.detach(entry.sessionID)
+        // The cursor marked a spot on the page just replaced: over this one it
+        // would point at nothing (seen in the smoke as a ring and label left
+        // where the previous conversation's agent last clicked).
+        entry.cursor.hide()
+      }
       const elsewhere = shownIn(sessionID)
       if (elsewhere && elsewhere !== window) release(sessionID)
       pages.attach(sessionID, window, rect)

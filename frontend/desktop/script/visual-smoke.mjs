@@ -572,6 +572,39 @@ draw()
   )
 
   // (a) Coordinates on a scrolled page.
+  // For someone recording the screen: OPENSCIENCE_VISUAL_SMOKE_COUNTDOWN=<seconds>
+  // counts down, in the page on screen and on stdout, before (a)'s click and
+  // before (b) begins. Off by default.
+  const countdownSeconds = Number(process.env.OPENSCIENCE_VISUAL_SMOKE_COUNTDOWN ?? 0)
+  async function countdown(sessionID, what) {
+    if (!(countdownSeconds > 0)) return
+    const show = (text) =>
+      engine(
+        ({}, input) =>
+          globalThis.__visualSmoke.engine().pages.contents(input.sessionID).executeJavaScript(`(() => {
+              let box = document.getElementById("__smokeCountdown")
+              if (${JSON.stringify(input.text)} === "") return box?.remove()
+              if (!box) {
+                box = document.createElement("div")
+                box.id = "__smokeCountdown"
+                // Top left, clear of the pages' targets (the red button starts at x 300), and never hit by a click.
+                box.style = "position:fixed;left:8px;top:8px;width:270px;padding:12px;box-sizing:border-box;" +
+                  "font:bold 30px sans-serif;color:#fff;background:#1d4ed8;border-radius:8px;" +
+                  "z-index:2147483647;pointer-events:none"
+                document.documentElement.append(box)
+              }
+              box.textContent = ${JSON.stringify(input.text)}
+            })()`),
+        { sessionID, text },
+      )
+    for (let n = countdownSeconds; n > 0; n--) {
+      console.log(`COUNTDOWN ${n} ${what}`)
+      await show(`${what} in ${n}…`)
+      await pause(1_000)
+    }
+    await show("")
+  }
+
   const coords = await page(
     projectA,
     "coords",
@@ -594,6 +627,7 @@ window.visualState = () => {
     await attach("ses_coords")
     const settled = Date.now() + 5_000
     while ((await state("ses_coords", projectA)).scrollY !== 300 && Date.now() < settled) await pause(50)
+    await countdown("ses_coords", "Clicking")
     await ok("ses_coords", projectA, "act", { selector: "#target", act: { kind: "click", label: "Click the button" } })
     const after = await state("ses_coords", projectA)
     assert.equal(after.scrollY, 300)
@@ -620,6 +654,8 @@ window.visualState = () => {
 
   // (b) A page switched away from is parked for rendering.
   await check("(b) a parked page captures and renders 3 frames, not blank, distinct, under 10 s", async () => {
+    // Shown in the page still on screen: the one (b) renders is parked.
+    await countdown("ses_coords", "Parking")
     await engine(() => globalThis.__visualSmoke.engine().control.handBack("ses_smoke"))
     const attached = await engine(() => globalThis.__visualSmoke.engine().pages.isAttached("ses_smoke"))
     assert.equal(attached, false, "ses_smoke is still attached")
@@ -688,6 +724,141 @@ window.visualState = () => {
     }
     return `capture + 3 frames in ${elapsed} ms (${frames.images.map((image) => image.label).join(", ")}); parked at x ${seen.places[0].x} in the ${seen.places[0].content} px wide workspace window; host window never shown`
   })
+
+  // (h) Capturing an element of the page the person is looking at changes nothing on screen.
+  const steady = await page(
+    projectA,
+    "steady",
+    "Steady",
+    `<div style="height:1600px;position:relative;background:#fff">
+<button id="target" style="position:absolute;left:300px;top:200px;width:160px;height:60px;border:0;background:#ff0000"></button>
+</div>
+<script>
+const resizes = []
+addEventListener("resize", () => resizes.push(["window", innerWidth, innerHeight]))
+visualViewport.addEventListener("resize", () => resizes.push(["visualViewport", visualViewport.width, visualViewport.height]))
+window.visualState = () => ({ resizes, width: innerWidth, height: innerHeight })
+</script>`,
+  )
+  await check(
+    "(h) element captures leave the page on screen as it was: no viewport resize, no frame differs",
+    async () => {
+      await ok("ses_steady", projectA, "open", { file: steady })
+      await attach("ses_steady")
+      await pause(500)
+      // The cursor (a) left on its red button went with that conversation's page.
+      const cursorLeft = await overlay()
+      assert.notEqual(
+        cursorLeft?.visible,
+        "true",
+        `the last conversation's cursor is still shown: ${JSON.stringify(cursorLeft)}`,
+      )
+      // Attaching sized the page; only what the captures do counts. Each
+      // screenshot's parameters are kept: a clip is what resizes the page on
+      // screen, and it is seen this way without a screen to look at.
+      await engine(async ({}, id) => {
+        const contents = globalThis.__visualSmoke.engine().pages.contents(id)
+        await contents.executeJavaScript("resizes.length = 0")
+        const dbg = contents.debugger
+        const send = dbg.sendCommand.bind(dbg)
+        globalThis.__visualSmokeShots = []
+        dbg.sendCommand = (method, params) => {
+          if (method === "Page.captureScreenshot") globalThis.__visualSmokeShots.push(params ?? {})
+          return send(method, params)
+        }
+      }, "ses_steady")
+      const { execFile } = await import("node:child_process")
+      const run = (file, args) =>
+        new Promise((resolve) =>
+          execFile(file, args, { encoding: "utf8" }, (error, stdout) => resolve(error ? undefined : stdout)),
+        )
+      // The pane on screen, when this window is on a workspace a monitor shows and grim can grab it.
+      let region
+      if (process.env.HYPRLAND_INSTANCE_SIGNATURE && (await run("grim", ["-h"])) !== undefined) {
+        const pid = electron.process().pid
+        const client = JSON.parse((await run("hyprctl", ["clients", "-j"])) ?? "[]").find(
+          (c) => c.pid === pid && c.title === "OpenScience",
+        )
+        const shown = JSON.parse((await run("hyprctl", ["monitors", "-j"])) ?? "[]").map((m) => m.activeWorkspace.id)
+        if (client && shown.includes(client.workspace.id)) {
+          const content = await engine(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()
+              .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+              .getContentSize(),
+          )
+          // The menu bar sits above the content area.
+          const top = client.at[1] + client.size[1] - content[1]
+          region = `${client.at[0] + RECT.x + 4},${top + RECT.y + 4} ${RECT.width - 8}x${RECT.height - 8}`
+        }
+      }
+      const frames = region ? await mkdtemp(path.join(os.tmpdir(), "openscience-visual-smoke-frames-")) : undefined
+      try {
+        const grab = (name) => run("grim", ["-g", region, path.join(frames, name)])
+        if (region) await grab("before.png")
+        let grabbing = Boolean(region)
+        let n = 0
+        const grabber = (async () => {
+          while (grabbing) await grab(`during-${String(n++).padStart(3, "0")}.png`)
+        })()
+        const started = Date.now()
+        for (let i = 0; i < 20; i++) await ok("ses_steady", projectA, "capture", { selector: "#target" })
+        await ok("ses_steady", projectA, "capture")
+        const elapsed = Date.now() - started
+        grabbing = false
+        await grabber
+        const seen = await state("ses_steady", projectA)
+        const shots = await engine(() => globalThis.__visualSmokeShots)
+        assert.equal(shots.length, 21, JSON.stringify(shots))
+        assert.deepEqual(
+          shots.filter((shot) => shot.clip),
+          [],
+          "a capture of what is in the viewport used a clip, which resizes the page on screen while it draws",
+        )
+        assert.deepEqual(
+          seen.resizes,
+          [],
+          `the page's viewport was resized while it was captured: ${JSON.stringify(seen.resizes)}`,
+        )
+        if (!region)
+          return `21 captures in ${elapsed} ms, no viewport resize; no screen check (the window is not on a visible Hyprland workspace, or there is no grim)`
+        const names = (await readdir(frames)).filter((name) => name.startsWith("during-")).sort()
+        const diffs = await engine(
+          ({ nativeImage }, input) => {
+            const load = (name) => nativeImage.createFromPath(`${input.dir}/${name}`).toBitmap()
+            const base = load("before.png")
+            return input.names.map((name) => {
+              const frame = load(name)
+              if (frame.length !== base.length) return 1
+              let changed = 0
+              let samples = 0
+              for (let i = 0; i + 3 < base.length; i += 4 * 7) {
+                samples++
+                if (
+                  Math.abs(frame[i] - base[i]) +
+                    Math.abs(frame[i + 1] - base[i + 1]) +
+                    Math.abs(frame[i + 2] - base[i + 2]) >
+                  60
+                )
+                  changed++
+              }
+              return changed / samples
+            })
+          },
+          { dir: frames, names },
+        )
+        const worst = Math.max(0, ...diffs)
+        assert.ok(names.length >= 3, `only ${names.length} screen frames were grabbed`)
+        assert.ok(
+          worst < 0.02,
+          `a screen frame differs from the page as shown in ${Math.round(worst * 100)}% of the pane (frames ${frames})`,
+        )
+        return `21 captures in ${elapsed} ms, no viewport resize; ${names.length} screen frames of the pane, the most changed differs in ${(worst * 100).toFixed(2)}%`
+      } finally {
+        if (frames && !process.env.OPENSCIENCE_VISUAL_SMOKE_KEEP_FRAMES)
+          await rm(frames, { recursive: true, force: true })
+      }
+    },
+  )
 
   // (c) DevTools opened on the page while a command runs.
   const slow = await page(
