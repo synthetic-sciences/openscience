@@ -79,7 +79,9 @@ export const VisualTool = Tool.define("visual", {
 
     const lines: string[] = []
     if (action === "inspect") {
-      lines.push(Untrusted.json("visual page", file ? { file: project(file) } : {}, inspected(reply.result)))
+      const { file: shown, ...result } = reply.result
+      const named = typeof shown === "string" ? shown : file ? project(file) : undefined
+      lines.push(Untrusted.json("visual page", named ? { file: named } : {}, inspected(result)))
     } else lines.push(...describe(reply.result))
     reply.images.forEach((image, index) => {
       lines.push(`Image ${index + 1}${image.label ? `: ${image.label}` : ""}`)
@@ -127,20 +129,35 @@ function inspected(result: Record<string, unknown>) {
       return text.length > ERROR_CAP ? `${text.slice(0, ERROR_CAP)}…` : text
     })
   }
+  // The budget is measured on the wire form (quotes and `\u003c` count). The state's
+  // own size is charged to it; console errors (at most 10 x 300 characters) and
+  // the head sit outside it, as in phase 1.
+  const wire = (value: unknown) => Untrusted.escape(JSON.stringify(value)).length
   const cap = Math.max(500, OUTPUT_CAP - used)
-  const size = (value: unknown) => JSON.stringify(value).length
-  if (Object.keys(rest).length && size(rest) > cap) {
+  if (Object.keys(rest).length && wire(rest) > cap) {
     const elements = rest.elements
     if (Array.isArray(elements)) {
-      const others = { ...rest, elements: [] as unknown[] }
-      const kept = [...elements]
-      while (kept.length && size({ ...others, elements: kept }) > cap) kept.pop()
-      if (size({ ...others, elements: kept }) <= cap) {
-        Object.assign(body, { ...rest, elements: kept, elementsTruncated: true })
+      const others = { ...rest, elements: [] as unknown[], elementsTruncated: true }
+      const kept: unknown[] = []
+      let total = wire(others)
+      for (const element of elements) {
+        const next = total + wire(element) + (kept.length ? 1 : 0)
+        if (next > cap) break
+        kept.push(element)
+        total = next
+      }
+      if (total <= cap) {
+        Object.assign(body, { ...others, elements: kept })
         return body
       }
     }
-    body.truncated = JSON.stringify(rest).slice(0, cap)
+    // Cut the text, not the JSON; shrink until its wire form fits.
+    const text = JSON.stringify(rest)
+    let n = Math.min(text.length, cap)
+    while (n > 0 && wire({ truncated: text.slice(0, n) }) > cap) {
+      n = Math.min(n - 1, Math.floor((n * cap) / wire({ truncated: text.slice(0, n) })))
+    }
+    body.truncated = text.slice(0, n)
     return body
   }
   Object.assign(body, rest)

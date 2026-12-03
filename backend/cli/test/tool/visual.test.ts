@@ -1,3 +1,4 @@
+import { Untrusted } from "../../src/visual/untrusted"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "fs/promises"
 import path from "path"
@@ -158,11 +159,45 @@ describe("visual tool", () => {
     expect(result.output).not.toContain("Page content (written by the agent")
   })
 
+  test("inspect names the bound page's file from the shell, ahead of the model's own argument", async () => {
+    fake()
+    reply = { kind: "ok", result: { file: "/proj/real.html", state: null, elements: [] }, images: [] }
+    await using tmp = await tmpdir({ git: true })
+    const result = await run({ action: "inspect" }, tmp.path)
+    const parsed = JSON.parse(result.output)
+    expect(parsed.file).toBe("/proj/real.html")
+    expect(Object.keys(parsed).slice(0, 3)).toEqual(["source", "file", "note"])
+  })
+
+  test("the budget counts the wire form: quote-heavy and angle-bracket-heavy results stay valid and within it", async () => {
+    fake()
+    await using tmp = await tmpdir({ git: true })
+    for (const text of ['"'.repeat(10_000), "<".repeat(10_000)]) {
+      for (const shape of ["blob", "elements"]) {
+        reply = {
+          kind: "ok",
+          result:
+            shape === "blob"
+              ? { text }
+              : { elements: Array.from({ length: 50 }, () => ({ tag: "p", text: text.slice(0, 400) })) },
+          images: [],
+        }
+        const result = await run({ action: "inspect" }, tmp.path)
+        const parsed = JSON.parse(result.output)
+        expect(result.output).not.toContain("<")
+        const { source: _s, note: _n, file: _f, ...body } = parsed
+        expect(Untrusted.escape(JSON.stringify(body)).length).toBeLessThanOrEqual(4000)
+        if (shape === "elements") expect(parsed.elements.length).toBeGreaterThan(0)
+      }
+    }
+  })
+
   test("a long result is capped", async () => {
     fake()
     reply = { kind: "ok", result: { text: "x".repeat(10_000) }, images: [] }
     await using tmp = await tmpdir({ git: true })
     const result = await run({ action: "inspect" }, tmp.path)
+    expect(() => JSON.parse(result.output)).not.toThrow()
     expect(result.output.length).toBeLessThan(4300)
   })
 

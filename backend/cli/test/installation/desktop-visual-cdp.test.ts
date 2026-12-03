@@ -1102,6 +1102,15 @@ test("open loads the file, records it as the open tab and reports the console er
   expect(result).toEqual({ title: "SIR model", file, consoleErrors: [] })
 })
 
+test("inspect names the file the conversation has open", async () => {
+  const h = harness()
+  const project = path.join(tmp, "project")
+  const file = path.join(project, "visuals", "My plot", "β sweep.html")
+  await h.execute(command("open", { file }, project), signal())
+  const { result } = await h.execute(command("inspect", {}, project), signal())
+  expect(result.file).toBe(file)
+})
+
 test("open reports errors the page logged while it loaded", async () => {
   // An error raised while the page loads.
   const h = harness({

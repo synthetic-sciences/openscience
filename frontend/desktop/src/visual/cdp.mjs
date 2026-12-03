@@ -621,6 +621,8 @@ export function createExecutor({
         result.stateError = error instanceof Error ? error.message : String(error)
       }
       result.consoleErrors = ctx.state.errors.splice(0)
+      const file = control.state(command.sessionID).file
+      if (file) result.file = file
       return { result }
     },
 
