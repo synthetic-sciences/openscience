@@ -33,6 +33,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { setTimeout as pause } from "node:timers/promises"
+import { dnsQueryPattern } from "./strace-dns.mjs"
 
 const desktop = fileURLToPath(new URL("../", import.meta.url))
 const require = createRequire(new URL("../package.json", import.meta.url))
@@ -2363,20 +2364,17 @@ window.visualState = async () => ({
         await new Promise((resolve) => dns.lookup(names[0], () => resolve(undefined)))
         await session.defaultSession.resolveHost(names[1]).catch(() => undefined)
       }, controls)
-      // A name in a DNS query: its first label, then \7example\3com, as strace prints it.
-      const wire = (name) => `${name.split(".")[0]}\\7example\\3com`
+      // A query for the name, label by label, as strace prints it (strace-dns.mjs).
+      const asked = (name) => dnsQueryPattern(name).test(log)
       const deadline = Date.now() + 10_000
       let log = ""
       while (Date.now() < deadline) {
         log = await readFile(traceLog, "utf8")
-        if (controls.every((name) => log.includes(wire(name)))) break
+        if (controls.every(asked)) break
         await pause(250)
       }
-      for (const name of controls)
-        assert.ok(log.includes(wire(name)), `strace did not see the control lookup of ${name}`)
-      const looked = [...canaries, "stun.l.google.com"].filter((name) => log.includes(wire(name)))
-      // example.com itself: a query for it has its label straight after the header.
-      if (/\\0\\7example\\3com\\/.test(log)) looked.push("example.com")
+      for (const name of controls) assert.ok(asked(name), `strace did not see the control lookup of ${name}`)
+      const looked = [...canaries, "stun.l.google.com", "example.com"].filter(asked)
       assert.deepEqual(
         looked,
         [],
