@@ -31,7 +31,9 @@ const run = (window: GlobalWindow, code: string) =>
 
 type Call = { method: string; params: any; sessionId?: string }
 
-function fakeTab(options: { url: string; html: string; title?: string }) {
+type Subframe = { id: string; url: string; securityOrigin: string; window: GlobalWindow }
+
+function fakeTab(options: { url: string; html: string; title?: string; subframes?: Subframe[] }) {
   const page = windowAt(options.url, options.html)
   page.document.title = options.title ?? "A page"
   const calls: Call[] = []
@@ -41,7 +43,10 @@ function fakeTab(options: { url: string; html: string; title?: string }) {
   const children = new Map<string, { targetId: string; url: string; window: GlobalWindow }>()
   /** Runs on every input event the executor sends. */
   let onInput: (call: Call) => void = () => {}
+  /** Runs on every command the executor sends, before it is answered. */
+  let onCall: (call: Call) => void = () => {}
   const contexts = new Map<number, GlobalWindow>()
+  const subframes = options.subframes ?? []
 
   const dbg = Object.assign(new EventEmitter(), {
     attached: false,
@@ -59,6 +64,7 @@ function fakeTab(options: { url: string; html: string; title?: string }) {
     },
     async sendCommand(method: string, params: any = {}, sessionId?: string) {
       calls.push({ method, params, sessionId })
+      onCall({ method, params, sessionId })
       if (method.startsWith("Input.")) onInput({ method, params, sessionId })
       const frameWindow = sessionId ? children.get(sessionId)?.window : page
       switch (method) {
@@ -70,12 +76,18 @@ function fakeTab(options: { url: string; html: string; title?: string }) {
             }
           }
           return {
-            frameTree: { frame: { id: "main", url: contents.url, securityOrigin: new URL(contents.url).origin } },
+            frameTree: {
+              frame: { id: "main", url: contents.url, securityOrigin: new URL(contents.url).origin },
+              childFrames: subframes.map((frame) => ({
+                frame: { id: frame.id, url: frame.url, securityOrigin: frame.securityOrigin },
+              })),
+            },
           }
         }
         case "Page.createIsolatedWorld": {
           const id = 100 + contexts.size
-          contexts.set(id, frameWindow!)
+          const sub = sessionId ? undefined : subframes.find((frame) => frame.id === params.frameId)
+          contexts.set(id, sub ? sub.window : frameWindow!)
           return { executionContextId: id }
         }
         case "Runtime.evaluate": {
@@ -163,7 +175,12 @@ function fakeTab(options: { url: string; html: string; title?: string }) {
     calls,
     worlds,
     crossFrame,
+    /** The frame behind a child session navigates; no event says so (no target discovery). */
+    childURL(sessionId: string, url: string) {
+      children.get(sessionId)!.url = url
+    },
     onInput: (fn: (call: Call) => void) => (onInput = fn),
+    onCall: (fn: (call: Call) => void) => (onCall = fn),
     sent: (sessionId?: string) => calls.filter((call) => call.sessionId === sessionId).map((call) => call.method),
   }
 }
@@ -274,6 +291,7 @@ test("read on an unapproved top-level site is refused unapproved; on an approved
   expect(tab.worlds).toEqual([])
 
   tab.contents.url = "https://journal.example/paper"
+  tab.page.happyDOM.setURL("https://journal.example/paper")
   const read = await command("browser_read")
   expect(read.result).toMatchObject({
     tab: "w1",
@@ -283,7 +301,7 @@ test("read on an unapproved top-level site is refused unapproved; on an approved
   })
   expect(read.result.refused).toBeUndefined()
   expect(read.result.data.text).toContain("Results")
-  expect(read.result.data.links[0].href).toBe("https://other.example/next")
+  expect(read.result.data.links[0].href).toBe("https://journal.example/next")
   expect(read.result.data.fields).toEqual([
     { name: "user", type: "text", label: "" },
     { name: "pass", type: "password", label: "" },
@@ -359,9 +377,11 @@ test("an act that triggers a held navigation returns its pending items", async (
   })
   const outcome = await command("browser_act", { point: { x: 10, y: 10 }, act: { kind: "click" } })
   expect(outcome.result).toMatchObject({ tab: "w1", url: "https://journal.example/paper", pending: [pending] })
-  // The agent window carried the command's site lists and closed with the command.
-  expect(windows).toHaveLength(1)
-  expect(windows[0]).toMatchObject({ sessionID: "ses_a", lists: SITES, directory: "/project", closed: true })
+  // The agent window (opened before the checks, then given what is typed) carried
+  // the command's site lists and closed with the command.
+  expect(windows.length).toBeGreaterThan(0)
+  for (const window of windows)
+    expect(window).toMatchObject({ sessionID: "ses_a", lists: SITES, directory: "/project", closed: true })
 })
 
 test("password tracking and submit records keep working on a page loaded while the person had control", async () => {
@@ -395,4 +415,130 @@ test("password tracking and submit records keep working on a page loaded while t
   form.requestSubmit()
   await Bun.sleep(20)
   expect(records).toHaveLength(2)
+})
+
+// --- Fix round 1 ---------------------------------------------------------------
+
+test("typing is refused while a frame's focused element is a password field, even when the tab has no window focus", async () => {
+  const tab = fakeTab({ url: "https://journal.example/login", html: `<input id="pw" type="password"><input id="q">` })
+  // A website tab the person is not looking at: Chromium reports no focus.
+  ;(tab.page as any).Document.prototype.hasFocus = () => false
+  const { command, execute } = setup(tab)
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  tab.contents.emit("dom-ready")
+  await Bun.sleep(10)
+  ;(tab.page.document.getElementById("pw") as any).focus()
+  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  // Focus is emulated on the tab and on each child session, so keys land where the page's focus is.
+  expect(tab.calls.some((call) => call.method === "Emulation.setFocusEmulationEnabled" && !call.sessionId)).toBe(true)
+
+  // A cross-site frame without window focus whose focused element is a password field.
+  ;(tab.page.document.getElementById("q") as any).focus()
+  await execute.attach(tab.contents)
+  const frame = tab.crossFrame("S1", "F1", "https://login.other/frame", `<input id="secret" type="password">`)
+  ;(frame as any).Document.prototype.hasFocus = () => false
+  ;(frame.document.getElementById("secret") as any).focus()
+  await Bun.sleep(10)
+  expect(
+    tab.calls.find((call) => call.sessionId === "S1" && call.method === "Emulation.setFocusEmulationEnabled")?.params,
+  ).toEqual({ enabled: true })
+  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("a cross-site frame is judged by the address it shows now, not the one it attached with", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<iframe id="embed" data-frame-id="F1" src="https://journal.example/embed"></iframe>`,
+  })
+  const iframe = tab.page.document.getElementById("embed") as any
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => iframe
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://journal.example/embed", `<button>Go</button>`)
+  await Bun.sleep(10)
+  tab.childURL("S1", "https://login.other/frame")
+  const outcome = await command("browser_act", { point: { x: 40, y: 30 }, act: { kind: "click" } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("a selector's click is refused when a frame of an unapproved site covers the element", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="go">Go</button><iframe id="cover" data-frame-id="F1" src="https://ads.other/"></iframe>`,
+  })
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://ads.other/", `<p>ad</p>`)
+  await Bun.sleep(10)
+  const cover = tab.page.document.getElementById("cover") as any
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => cover
+  const outcome = await command("browser_act", { selector: "#go", act: { kind: "click" } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "ads.other" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("about:blank and srcdoc frames are judged by their security origin", async () => {
+  const make = (origin: string) => {
+    const inner = windowAt(origin, `<button>in</button>`)
+    const tab = fakeTab({
+      url: "https://journal.example/paper",
+      html: `<iframe id="doc" data-frame-id="B1" srcdoc="<button>in</button>"></iframe>`,
+      subframes: [{ id: "B1", url: "about:srcdoc", securityOrigin: origin, window: inner }],
+    })
+    const iframe = tab.page.document.getElementById("doc") as any
+    ;(tab.page as any).Document.prototype.elementFromPoint = () => iframe
+    return tab
+  }
+  const own = make("https://journal.example")
+  const clicked = await setup(own).command("browser_act", { point: { x: 5, y: 5 }, act: { kind: "click" } })
+  expect(clicked.result.refused).toBeUndefined()
+  expect(own.calls.filter((call) => call.method === "Input.dispatchMouseEvent")).toHaveLength(3)
+
+  const foreign = make("https://login.other")
+  const refused = await setup(foreign).command("browser_act", { point: { x: 5, y: 5 }, act: { kind: "click" } })
+  expect(refused.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  expect(foreign.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("an act whose tab left the approved site before the input is refused, inside an agent window", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>text</p>` })
+  const { command, windows } = setup(tab)
+  // The page navigates away while the executor looks at it.
+  tab.onCall((call) => {
+    if (call.method === "Runtime.evaluate" && String(call.params.expression).includes("elementFromPoint"))
+      tab.contents.url = "https://other.example/elsewhere"
+  })
+  const outcome = await command("browser_act", { point: { x: 5, y: 5 }, act: { kind: "click" } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "other.example" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  // The gate's window was open from the first check on, and closed with the command.
+  expect(windows.length).toBeGreaterThan(0)
+  expect(windows.every((window) => window.closed)).toBe(true)
+})
+
+test("a read refuses when the document it read is no longer on an approved site", async () => {
+  // The tab reports the approved address; the document already belongs to another site.
+  const tab = fakeTab({ url: "https://other.example/page", html: `<main><p>secret</p></main>` })
+  tab.contents.url = "https://journal.example/paper"
+  const { command } = setup(tab)
+  const read = await command("browser_read")
+  expect(read.result).toMatchObject({ refused: { reason: "unapproved", host: "other.example" } })
+  expect(read.result.data).toBeUndefined()
+  const extract = await command("browser_extract", { selector: "main", kind: "links" })
+  expect(extract.result).toMatchObject({ refused: { reason: "unapproved", host: "other.example" } })
+  expect(extract.result.data).toBeUndefined()
+})
+
+test("a second attach while the first is still enabling waits for it instead of attaching again", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>text</p>` })
+  const { execute } = setup(tab)
+  let detaches = 0
+  tab.dbg.on("detach", () => detaches++)
+  await Promise.all([execute.attach(tab.contents), execute.attach(tab.contents)])
+  expect(detaches).toBe(0)
+  expect(tab.calls.filter((call) => call.method === "Runtime.enable")).toHaveLength(1)
+  expect(tab.calls.filter((call) => call.method === "Target.setAutoAttach" && !call.sessionId)).toHaveLength(1)
 })

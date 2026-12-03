@@ -119,7 +119,13 @@ export function createCore({
   function stateFor(contents) {
     let s = states.get(contents)
     if (s) return s
-    s = { attached: false, errors: /** @type {string[]} */ ([]), world: /** @type {number | undefined} */ (undefined) }
+    s = {
+      attached: false,
+      /** The attach in progress or done (Runtime, Page and the caller's enable), shared by every caller. */
+      enabling: /** @type {Promise<void> | undefined} */ (undefined),
+      errors: /** @type {string[]} */ ([]),
+      world: /** @type {number | undefined} */ (undefined),
+    }
     const state = s
     const dbg = contents.debugger
     dbg.on("message", (_event, method, params) => {
@@ -139,10 +145,14 @@ export function createCore({
     })
     dbg.on("detach", () => {
       // A late event for a session already replaced is ignored.
-      if (!dbg.isAttached()) state.attached = false
+      if (!dbg.isAttached()) {
+        state.attached = false
+        state.enabling = undefined
+      }
     })
     contents.on("render-process-gone", () => {
       state.attached = false
+      state.enabling = undefined
     })
     states.set(contents, s)
     return s
@@ -224,6 +234,9 @@ export function createCore({
    * Attaches the debugger now (throwing at once if DevTools holds the page) and
    * returns the promise of enabling Runtime and Page (then `enable`, when
    * given). On a page that never navigated, that promise waits for the first load.
+   * An attach still enabling is shared, never started again: a second caller
+   * (the next command, or a hand-back's re-attach) waits for the same one. The
+   * enabling runs on its own context, so a cancelled command does not break it.
    * @param {ReturnType<typeof createContext>} ctx @param {any} contents
    * @param {{ label?: string, enable?: (ctx: ReturnType<typeof createContext>) => Promise<void> }} [options]
    *   `label` names the page in the DevTools refusal
@@ -233,8 +246,14 @@ export function createCore({
     ctx.contents = contents
     ctx.dbg = contents.debugger
     ctx.state = stateFor(contents)
-    if (ctx.state.attached && ctx.dbg.isAttached()) return Promise.resolve()
-    ctx.state.attached = false
+    const state = ctx.state
+    const shared = (promise) => {
+      const raced = ctx.race(promise)
+      raced.catch(() => {})
+      return raced
+    }
+    if (state.enabling && ctx.dbg.isAttached()) return shared(state.enabling)
+    state.attached = false
     if (ctx.dbg.isAttached()) {
       try {
         ctx.dbg.detach()
@@ -248,16 +267,20 @@ export function createCore({
         `Cannot drive the page because DevTools is already attached to it (${reason}). Close DevTools on ${label} and try again.`,
       )
     }
-    ctx.state.world = undefined
-    const state = ctx.state
+    state.world = undefined
+    const own = createContext()
+    Object.assign(own, { contents, dbg: ctx.dbg, state, sessionID: ctx.sessionID })
     const enabling = (async () => {
-      await ctx.call("Runtime.enable")
-      await ctx.call("Page.enable")
-      if (enable) await enable(ctx)
+      await own.call("Runtime.enable")
+      await own.call("Page.enable")
+      if (enable) await enable(own)
       state.attached = true
     })()
-    enabling.catch(() => {})
-    return enabling
+    state.enabling = enabling
+    enabling.catch(() => {
+      if (state.enabling === enabling) state.enabling = undefined
+    })
+    return shared(enabling)
   }
 
   async function world(ctx) {
@@ -428,6 +451,7 @@ export function createCore({
   function recover(key, ctx, pages) {
     if (ctx.state) {
       ctx.state.attached = false
+      ctx.state.enabling = undefined
       ctx.state.world = undefined
     }
     // A still shown over the page comes down once the page is back (below), not before.

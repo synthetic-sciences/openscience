@@ -872,7 +872,15 @@ test("the person's downloads reach a symlinked Downloads folder and one under a 
   const link = path.join(tmp, "linked-downloads")
   fs.symlinkSync(real, link)
   let dir = link
-  const gate = make({ sessionOf: () => "s1", downloadsDir: () => dir, onPersonDownload: (o: any) => outcomes.push(o) })
+  const sessions: unknown[] = []
+  const gate = make({
+    sessionOf: () => "s1",
+    downloadsDir: () => dir,
+    onPersonDownload: (o: any, sessionID: unknown) => {
+      outcomes.push(o)
+      sessions.push(sessionID)
+    },
+  })
   const tab = new FakeContents()
   controlled.add("s1")
   const one = new FakeItem("https://unknown.net/a.csv", "a.csv")
@@ -904,6 +912,8 @@ test("the person's downloads reach a symlinked Downloads folder and one under a 
   huge.progress("partial", DOWNLOAD_MAX_BYTES + 1)
   await until(() => outcomes.length === 4)
   expect(outcomes[3]).toEqual({ ok: false, error: "size" })
+  // Each outcome names the conversation whose tab downloaded it.
+  expect(sessions).toEqual(["s1", "s1", "s1", "s1"])
 })
 
 test("a name taken by a symlink is never written through", async () => {

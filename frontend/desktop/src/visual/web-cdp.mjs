@@ -86,6 +86,16 @@ function checkPoint(point) {
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) throw new Error("point needs numeric x and y")
 }
 
+/**
+ * The address a frame is judged by: its URL, or for a document with no address
+ * of its own (about:blank, about:srcdoc, a data: or blob: document) the
+ * security origin the frame tree reports for it.
+ */
+function judgedURL(frame) {
+  if (/^https?:/i.test(frame.url ?? "")) return frame.url
+  return /^https?:/i.test(frame.origin ?? "") ? frame.origin : (frame.url ?? "")
+}
+
 /** Refused when the site is not approved: blocked, or not yet approved. */
 function refusal(url, lists) {
   const state = siteState(url, lists)
@@ -104,9 +114,10 @@ function inFrames(body) {
   const out = []
   const run = (window, document) => (${body})
   const visit = (win, depth) => {
-    const entry = { origin: "" }
+    const entry = { origin: "", href: "" }
     try {
       entry.origin = String(win.location.origin)
+      entry.href = String(win.location.href)
     } catch {}
     try {
       entry.value = run(win, win.document)
@@ -135,8 +146,16 @@ function inFrames(body) {
 /** The tracker, installed in every frame the shell's world reaches. */
 const TRACK_FRAMES = inFrames(PASSWORD_TRACKER)
 
-/** True in the frame that has the focus when its focused element is a tracked password field. */
-const FOCUSED_PASSWORD = `(window.Document.prototype.hasFocus.call(document) && ${refuseExpression({})})`
+/**
+ * True when the frame's focused element is a tracked password field. Asked of
+ * every frame, focused or not: a tab nobody looks at has no focus to ask about
+ * (document.hasFocus() is false in all its frames), and the keys still go to
+ * the element its frames keep focused, so any frame's counts (over-refusing is safe).
+ */
+const FOCUSED_PASSWORD = refuseExpression({})
+
+/** The main frame's address and what `body` answered there, read together. */
+const withHref = (body) => `({ href: String(window.location.href), value: (${body}) })`
 
 /**
  * Whether typing at `point` (main-frame coordinates) would go into a tracked
@@ -361,12 +380,15 @@ export function createWebExecutor({
               Promise.resolve(dbg.sendCommand(name, args, sessionId)).catch(() => {})
             } catch {}
           }
-          if (info.type === "iframe")
+          if (info.type === "iframe") {
             send("Page.addScriptToEvaluateOnNewDocument", {
               source: PASSWORD_TRACKER,
               worldName: WEB_WORLD_NAME,
               runImmediately: true,
             })
+            // Keys land on the element the frame keeps focused, window focus or not.
+            send("Emulation.setFocusEmulationEnabled", { enabled: true })
+          }
           send("Target.setAutoAttach", AUTO_ATTACH)
           send("Runtime.runIfWaitingForDebugger")
         } else if (method === "Target.detachedFromTarget") {
@@ -386,6 +408,11 @@ export function createWebExecutor({
   }
 
   async function autoAttach(ctx) {
+    // A new attach knows none of the old one's child sessions.
+    childrenOf(ctx.contents).clear()
+    // The tab acts as focused although the person's keyboard is in the chat:
+    // focus and the focused element behave as in a focused window.
+    await ctx.call("Emulation.setFocusEmulationEnabled", { enabled: true })
     await ctx.call("Page.addScriptToEvaluateOnNewDocument", {
       source: PASSWORD_TRACKER,
       worldName: WEB_WORLD_NAME,
@@ -417,17 +444,19 @@ export function createWebExecutor({
     }
   }
 
-  async function frameURL(ctx, session, frameId) {
+  /** A frame's address and security origin as the frame tree reports them now (`frameId` undefined: the session's main frame). */
+  async function frameInfo(ctx, session, frameId) {
     const tree = (await callIn(ctx, session, "Page.getFrameTree"))?.frameTree
     const find = (node) => {
       if (!node) return undefined
-      if (node.frame?.id === frameId) return node.frame.url ?? ""
+      if (frameId === undefined || node.frame?.id === frameId)
+        return { url: node.frame?.url ?? "", origin: node.frame?.securityOrigin ?? "" }
       for (const child of node.childFrames ?? []) {
-        const url = find(child)
-        if (url !== undefined) return url
+        const found = find(child)
+        if (found !== undefined) return found
       }
     }
-    return find(tree) ?? ""
+    return find(tree) ?? { url: "", origin: "" }
   }
 
   /** The debugger world of a frame (`frameId` undefined: the session's main frame), once per command. */
@@ -466,8 +495,9 @@ export function createWebExecutor({
         const frame = child.frame ?? {}
         if (remote.has(frame.id)) continue
         const url = frame.url ?? ""
-        const reach = same && (frame.securityOrigin || originOf(url)) === mainOrigin
-        if (!reach) out.push({ session, frameId: frame.id, url, reachable: false, main: false })
+        const origin = frame.securityOrigin ?? ""
+        const reach = same && (origin || originOf(url)) === mainOrigin
+        if (!reach) out.push({ session, frameId: frame.id, url, origin, reachable: false, main: false })
         walk(child, reach, session)
       }
     }
@@ -479,10 +509,12 @@ export function createWebExecutor({
         })
       )?.frameTree
       if (!tree?.frame) continue
+      // The address it has now: a cached one is only as fresh as the last target event.
       out.push({
         session: child.sessionId,
         frameId: tree.frame.id,
-        url: tree.frame.url ?? child.url,
+        url: tree.frame.url ?? "",
+        origin: tree.frame.securityOrigin ?? "",
         reachable: false,
         main: false,
       })
@@ -497,7 +529,14 @@ export function createWebExecutor({
    */
   async function frameAt(ctx, contents, point) {
     const mainOrigin = originOf(contents.getURL())
-    let frame = { session: undefined, frameId: undefined, url: contents.getURL(), reachable: true, main: true }
+    let frame = {
+      session: undefined,
+      frameId: undefined,
+      url: contents.getURL(),
+      origin: mainOrigin,
+      reachable: true,
+      main: true,
+    }
     let x = point.x
     let y = point.y
     for (let depth = 0; depth < MAX_FRAME_DEPTH; depth++) {
@@ -520,12 +559,16 @@ export function createWebExecutor({
       const frameId = (await callIn(ctx, frame.session, "DOM.describeNode", { objectId }))?.node?.frameId
       if (!frameId || !offset) break
       const child = [...childrenOf(contents).values()].find((entry) => entry.targetId === frameId)
-      const url = child ? child.url : await frameURL(ctx, frame.session, frameId)
+      // Read now, from the frame's own tree: the frame may have navigated since it attached.
+      const info = child
+        ? await frameInfo(ctx, child.sessionId, undefined)
+        : await frameInfo(ctx, frame.session, frameId)
+      const next = { url: info.url, origin: info.origin }
       frame = {
         session: child ? child.sessionId : frame.session,
         frameId: child ? undefined : frameId,
-        url,
-        reachable: frame.reachable && !child && originOf(url) === mainOrigin,
+        ...next,
+        reachable: frame.reachable && !child && originOf(judgedURL(next)) === mainOrigin,
         main: false,
       }
       x -= offset.x
@@ -565,6 +608,9 @@ export function createWebExecutor({
   async function readFrames(ctx, contents, lists) {
     const own = await inWorld(ctx, contents, inFrames(readExpression(READ_CAPS)))
     const main = Array.isArray(own) ? own[0] : undefined
+    // The document read is the one judged: the tab may have moved on since the check.
+    const moved = refusal(String(main?.href ?? ""), lists)
+    if (moved) return { refused: moved }
     if (!main?.value) throw new Error(`Could not read the page: ${main?.error ?? "no answer"}`)
     const parts = [{ frame: undefined, value: main.value, approved: true }]
     for (const entry of own.slice(1))
@@ -573,7 +619,12 @@ export function createWebExecutor({
       const value = await evalIn(ctx, frame, readExpression(READ_CAPS)).catch((error) => {
         if (ctx.stopped) throw error
       })
-      if (value) parts.push({ frame: originOf(frame.url) || frame.url, value, approved: !refusal(frame.url, lists) })
+      if (value)
+        parts.push({
+          frame: originOf(judgedURL(frame)) || frame.url,
+          value,
+          approved: !refusal(judgedURL(frame), lists),
+        })
     }
     const first = parts[0].value
     let text = String(first.text ?? "")
@@ -597,12 +648,14 @@ export function createWebExecutor({
     }
     if (links.length > READ_CAPS.links || fields.length > READ_CAPS.fields) truncated = true
     return {
-      title: first.title,
-      text,
-      links: links.slice(0, READ_CAPS.links),
-      fields: fields.slice(0, READ_CAPS.fields),
-      signIn,
-      truncated,
+      data: {
+        title: first.title,
+        text,
+        links: links.slice(0, READ_CAPS.links),
+        fields: fields.slice(0, READ_CAPS.fields),
+        signIn,
+        truncated,
+      },
     }
   }
 
@@ -790,7 +843,9 @@ export function createWebExecutor({
         const refused = refusal(contents.getURL(), lists)
         if (refused) return { result: base(tab, contents, { refused }) }
         await ctx.race(attachWeb(ctx, contents))
-        return finish(ctx, command.sessionID, tab, contents, { data: await readFrames(ctx, contents, lists) })
+        const read = await readFrames(ctx, contents, lists)
+        if (read.refused) return { result: base(tab, contents, { refused: read.refused }) }
+        return finish(ctx, command.sessionID, tab, contents, { data: read.data })
       })
     },
 
@@ -802,8 +857,10 @@ export function createWebExecutor({
       return onTab(ctx, command, hang, async (tab, contents) => {
         const refused = refusal(contents.getURL(), lists)
         if (refused) return { result: base(tab, contents, { refused }) }
-        const data = await inWorld(ctx, contents, extractExpression(selector, command.args.kind))
-        return finish(ctx, command.sessionID, tab, contents, { data })
+        const read = await inWorld(ctx, contents, withHref(extractExpression(selector, command.args.kind)))
+        const moved = refusal(String(read?.href ?? ""), lists)
+        if (moved) return { result: base(tab, contents, { refused: moved }) }
+        return finish(ctx, command.sessionID, tab, contents, { data: read?.value })
       })
     },
 
@@ -832,72 +889,90 @@ export function createWebExecutor({
       checkPoint(args.point)
       checkPoint(act.to?.point)
       return onTab(ctx, command, hang, async (tab, contents) => {
-        const top = refusal(contents.getURL(), lists)
-        if (top) return { result: base(tab, contents, { refused: top }) }
-        await ctx.race(attachWeb(ctx, contents))
-        // Input lands only in frames of approved sites.
-        let hit
-        for (const point of [args.point, act.to?.point]) {
-          if (!point) continue
-          const at = await frameAt(ctx, contents, point)
-          const refused = at.frame.main ? undefined : refusal(at.frame.url, lists)
-          if (refused) return { result: base(tab, contents, { refused }) }
-          hit ??= at
-        }
-        const typing = act.kind === "type" || act.kind === "key"
-        if (typing || act.kind === "set") {
-          const target =
-            selector !== undefined
-              ? await inWorld(ctx, contents, refuseExpression({ selector }))
-              : hit?.frame.reachable
-                ? await inWorld(ctx, contents, refuseAtPoint(args.point))
-                : hit
-                  ? await evalIn(ctx, hit.frame, refuseExpression({ point: hit.point }))
-                  : false
-          if (target === true) throw new Error(PASSWORD_COPY)
-        }
-        const box = await core.targetBox(ctx, args, true)
-        // The target is not scrolled: that could move the source out of view.
-        const toBox = act.kind === "drag" ? await core.targetBox(ctx, act.to, false) : undefined
-        const typed =
-          act.kind === "type"
-            ? [{ field: selector ?? "the focused field", value: String(act.text ?? "") }]
-            : act.kind === "set"
-              ? [{ field: selector, value: String(act.value ?? "") }]
-              : []
-        const frame = hit && !hit.frame.main ? frameNode(contents, hit.frame.url) : undefined
-        const close = gate.agentWindow(
-          sessionID,
-          contents,
-          lists,
-          typed,
-          command.directory,
-          frame === undefined ? {} : { frame },
-        )
+        // The gate's window is open before the first check: whatever the page
+        // does from here on (a navigation, a submit) is held as the agent's.
+        const opened = gate.agentWindow(sessionID, contents, lists, [], command.directory)
         try {
-          await showCursor(ctx, sessionID, tab, String(act.label ?? ""), box)
-          let events = inputEvents(act, box, toBox)
-          if (act.kind === "set") {
-            const objectId = await core.elementHandle(ctx, selector)
-            events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
+          const top = refusal(contents.getURL(), lists)
+          if (top) return { result: base(tab, contents, { refused: top }) }
+          await ctx.race(attachWeb(ctx, contents))
+          const box = await core.targetBox(ctx, args, true)
+          // The target is not scrolled: that could move the source out of view.
+          const toBox = act.kind === "drag" ? await core.targetBox(ctx, act.to, false) : undefined
+          // Input lands only in frames of approved sites: the frame under each
+          // point, or under the centre of each element a selector names.
+          const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
+          let hit
+          for (const [target, targetBox] of [
+            [args, box],
+            [act.to, toBox],
+          ]) {
+            if (!target || !targetBox) continue
+            const point = target.point ?? (selectorOf(target.selector) !== undefined ? centre(targetBox) : undefined)
+            if (!point) continue
+            const at = await frameAt(ctx, contents, point)
+            const refused = at.frame.main ? undefined : refusal(judgedURL(at.frame), lists)
+            if (refused) return { result: base(tab, contents, { refused }) }
+            if (target === args && args.point) hit ??= at
           }
-          if (typing && selector !== undefined) {
-            const objectId = await core.elementHandle(ctx, selector)
-            await ctx.call("Runtime.callFunctionOn", { objectId, functionDeclaration: FOCUS })
+          const typing = act.kind === "type" || act.kind === "key"
+          if (typing || act.kind === "set") {
+            const target =
+              selector !== undefined
+                ? await inWorld(ctx, contents, refuseExpression({ selector }))
+                : hit?.frame.reachable
+                  ? await inWorld(ctx, contents, refuseAtPoint(args.point))
+                  : hit
+                    ? await evalIn(ctx, hit.frame, refuseExpression({ point: hit.point }))
+                    : false
+            if (target === true) throw new Error(PASSWORD_COPY)
           }
-          // Whatever the target, the keys go where the focus is: in the frame that has it.
-          if (typing && (await focusedPassword(ctx, contents))) throw new Error(PASSWORD_COPY)
-          const watch = loadWatch(contents)
+          const typed =
+            act.kind === "type"
+              ? [{ field: selector ?? "the focused field", value: String(act.text ?? "") }]
+              : act.kind === "set"
+                ? [{ field: selector, value: String(act.value ?? "") }]
+                : []
+          const frame = hit && !hit.frame.main ? frameNode(contents, hit.frame.url) : undefined
+          // The same window, now with what is typed and where.
+          const close = gate.agentWindow(
+            sessionID,
+            contents,
+            lists,
+            typed,
+            command.directory,
+            frame === undefined ? {} : { frame },
+          )
           try {
-            for (const event of events) await ctx.send(event)
-            await settleAfter(ctx, sessionID, contents, watch)
+            await showCursor(ctx, sessionID, tab, String(act.label ?? ""), box)
+            let events = inputEvents(act, box, toBox)
+            if (act.kind === "set") {
+              const objectId = await core.elementHandle(ctx, selector)
+              events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
+            }
+            if (typing && selector !== undefined) {
+              const objectId = await core.elementHandle(ctx, selector)
+              await ctx.call("Runtime.callFunctionOn", { objectId, functionDeclaration: FOCUS })
+            }
+            // Whatever the target, the keys go where the focus is: in the frame that has it.
+            if (typing && (await focusedPassword(ctx, contents))) throw new Error(PASSWORD_COPY)
+            // The tab may have left the approved site while the checks ran: judged again, last, before any input.
+            const moved = refusal(contents.getURL(), lists)
+            if (moved) return { result: base(tab, contents, { refused: moved }) }
+            const watch = loadWatch(contents)
+            try {
+              for (const event of events) await ctx.send(event)
+              await settleAfter(ctx, sessionID, contents, watch)
+            } finally {
+              watch.stop()
+            }
+            const images = act.capture ? [await core.captureImage(ctx, null)] : undefined
+            return finish(ctx, sessionID, tab, contents, { done: act.kind }, images)
           } finally {
-            watch.stop()
+            close()
           }
-          const images = act.capture ? [await core.captureImage(ctx, null)] : undefined
-          return finish(ctx, sessionID, tab, contents, { done: act.kind }, images)
         } finally {
-          close()
+          opened()
         }
       })
     },
@@ -1040,6 +1115,7 @@ export function createWebExecutor({
       if (contents.isDestroyed?.()) return
       const state = core.stateFor(contents)
       state.attached = false
+      state.enabling = undefined
       state.world = undefined
       childrenOf(contents).clear()
       try {

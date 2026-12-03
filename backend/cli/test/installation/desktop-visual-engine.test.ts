@@ -4,6 +4,8 @@ import { EventEmitter } from "node:events"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { GlobalWindow } from "happy-dom"
+import { AGENT_GRACE_MS } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
 
 // The engine's modules import "electron"; these fakes stand in for the parts
 // they use, so startVisualEngine runs here with its real channel, control lock,
@@ -1479,7 +1481,14 @@ test("an agent-caused outside link waits for visual_link; allow pushes it with a
   await settle(() => linkPushes().length > 0)
   expect(linkPushes().at(-1).link).toEqual({ url: link, agent: true })
 
-  // The person's own click on a link: shown at once, as theirs.
+  // Right after an act, a link is the agent's (the gate's grace window): it is not offered as the person's.
+  const count0 = linkPushes().length
+  contents.emit("will-navigate", { url: "https://late.example/", isMainFrame: true, preventDefault() {} })
+  await Bun.sleep(50)
+  expect(linkPushes()).toHaveLength(count0)
+
+  // The person's own click on a link, once the grace window passed: shown at once, as theirs.
+  await Bun.sleep(AGENT_GRACE_MS)
   const own = "https://example.net/data"
   contents.emit("will-navigate", { url: own, isMainFrame: true, preventDefault() {} })
   await settle(() => linkPushes().at(-1)?.link.url === own)
@@ -1491,4 +1500,57 @@ test("an agent-caused outside link waits for visual_link; allow pushes it with a
   contents.emit("will-navigate", { url: "https://tracker.example/", isMainFrame: true, preventDefault() {} })
   await Bun.sleep(50)
   expect(linkPushes()).toHaveLength(count)
+})
+
+test("a target=_blank link the person clicks in a visual is offered, though opening the window used the activation", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  const contents: FakeContents = page.webContents
+  // The page's isolated world: a DOM whose transient activation Blink already consumed.
+  const dom = new GlobalWindow({ url: "http://127.0.0.1/visuals/a/index.html" })
+  dom.document.body.innerHTML = `<a id="out" target="_blank" href="https://example.org/paper">paper</a>`
+  Object.defineProperty(dom.navigator, "userActivation", { value: { isActive: false, hasBeenActive: true } })
+  contents.isolated = (code) =>
+    new Function("window", "document", "navigator", "performance", `return (${code})`)(
+      dom,
+      dom.document,
+      dom.navigator,
+      dom.performance,
+    )
+  try {
+    contents.emit("dom-ready")
+    await Bun.sleep(10)
+    const click = new dom.MouseEvent("click", { bubbles: true })
+    Object.defineProperty(click, "isTrusted", { value: true })
+    dom.document.getElementById("out")!.dispatchEvent(click)
+    expect(contents.openHandler!({ url: "https://example.org/paper" })).toEqual({ action: "deny" })
+    await settle(() => pushed(window).some((state) => state.link))
+    expect(
+      pushed(window)
+        .filter((state) => state.link)
+        .at(-1).link,
+    ).toEqual({
+      url: "https://example.org/paper",
+      agent: false,
+    })
+
+    // Long after any click, a script's window.open is not offered.
+    contents.isolated = (code) =>
+      new Function("window", "document", "navigator", "performance", `return (${code})`)(
+        dom,
+        dom.document,
+        dom.navigator,
+        { now: () => dom.performance.now() + 5_000 },
+      )
+    const count = pushed(window).filter((state) => state.link).length
+    contents.openHandler!({ url: "https://popup.example/" })
+    await Bun.sleep(50)
+    expect(pushed(window).filter((state) => state.link)).toHaveLength(count)
+  } finally {
+    await dom.happyDOM.close()
+  }
 })

@@ -19,7 +19,7 @@ import { createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
 import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
-import { HOLD_MS, createGate } from "./web-gate.mjs"
+import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
 import { refusedURL } from "./web-policy.mjs"
 import { webSession } from "./web-session.mjs"
@@ -43,6 +43,42 @@ const WEB_ACTIONS = new Set([
   "switch_visual",
   "dismiss_link",
 ])
+
+/** How long after a click or key press a page's outside link counts as the person's (or the agent's) doing. */
+const ACTIVATION_MS = 1_000
+// A visual page's clicks and key presses, stamped in the shell's isolated
+// world, in the capture phase at the window (before the page's own handlers
+// can stop them). Opening a new window uses up the page's transient
+// activation before the shell is asked, so a target=_blank link is judged by
+// this stamp instead.
+const ACTIVATION_STAMP = `(() => {
+  const key = Symbol.for("openscience.activation")
+  if (window[key]) return true
+  const stamp = { at: -Infinity }
+  window[key] = stamp
+  const mark = (event) => {
+    if (event.isTrusted) stamp.at = performance.now()
+  }
+  for (const type of ["pointerdown", "mousedown", "click", "keydown"]) window.addEventListener(type, mark, true)
+  return true
+})()`
+const ACTIVATION_CHECK = `(() => {
+  const active = Boolean(navigator.userActivation && navigator.userActivation.isActive)
+  const stamp = window[Symbol.for("openscience.activation")]
+  return active || Boolean(stamp && performance.now() - stamp.at <= ${ACTIVATION_MS})
+})()`
+const stamped = new WeakSet()
+
+/** Every document of a visual page gets the activation stamp on its dom-ready. */
+function stampActivation(contents) {
+  if (stamped.has(contents)) return
+  stamped.add(contents)
+  contents.on("dom-ready", () => {
+    Promise.resolve()
+      .then(() => contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: ACTIVATION_STAMP }], false))
+      .catch(() => {})
+  })
+}
 
 // The web session is made once per process (webSession() keeps the first
 // options): it reaches the running engine's gate through these, and cancels
@@ -117,7 +153,11 @@ function createSignIns(file, persistent) {
     },
     clear() {
       hosts.clear()
-      rmSync(file, { force: true })
+      try {
+        rmSync(file, { force: true })
+      } catch (error) {
+        console.warn(`The browser's sign-ins file was not removed: ${error instanceof Error ? error.message : error}`)
+      }
     },
   }
 }
@@ -205,10 +245,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     budget,
     setFiles: (contents, selector, file) => webExecutor.setFiles(contents, selector, file),
     sessionOf: (contents) => tabSessions.get(contents),
-    // The outcome names no conversation: every pane on screen hears it, once.
-    onPersonDownload: (outcome) => {
-      for (const sessionID of new Set([...reports.values()].map((report) => report.sessionID)))
-        if (sessionID !== undefined) push(sessionID, false, { download: outcome })
+    // Told to the conversation whose tab downloaded it.
+    onPersonDownload: (outcome, sessionID) => {
+      if (sessionID !== undefined) push(sessionID, false, { download: outcome })
     },
   })
   webHooks.gate = gate
@@ -242,6 +281,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   /** sessionID -> the outside link of the act running now, and the checks still deciding one. */
   const actLinks = new Map()
   const linkChecks = new Map()
+  /** sessionID -> until when a link is the agent's: while its act runs, and the gate's grace after it. */
+  const agentUntil = new Map()
   /** Conversations the agent handed over to the person (a sign-in), until the hand-back. */
   const handovers = new Set()
   /** sessionID -> website contents whose debugger the take-over let go. */
@@ -295,19 +336,20 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     viewOf(sessionID) === "web" ? webPages.isAttached(sessionID, activeTabs.get(sessionID)) : host.isAttached(sessionID)
 
   // An outside link from a visual page: the pane's link bar offers it only when
-  // the page had a click's user activation. One the agent's act caused waits
-  // for the backend's site answer (visual_link) and comes back with the act.
+  // the page had a click or key press just before (its transient activation,
+  // or for a new window, which uses that activation up, the stamp below). One
+  // that comes while the agent's act runs, or within the gate's grace after
+  // it, is the agent's: it waits for the backend's site answer (visual_link)
+  // and comes back with the act; after the act answered, it is dropped.
   function outsideLink(sessionID, url, contents) {
-    const agent = busy.get(sessionID) === "act"
+    const agent = Date.now() <= (agentUntil.get(sessionID) ?? -Infinity)
     const check = Promise.resolve()
-      .then(() =>
-        contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: "navigator.userActivation.isActive" }], false),
-      )
+      .then(() => contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: ACTIVATION_CHECK }], false))
       .then(
         (activation) => {
           if (activation !== true) return
           if (agent) {
-            if (!actLinks.has(sessionID)) actLinks.set(sessionID, url)
+            if (busy.get(sessionID) === "act" && !actLinks.has(sessionID)) actLinks.set(sessionID, url)
             return
           }
           links.set(sessionID, { url, agent: false })
@@ -467,6 +509,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     ensure(sessionID, projectDir) {
       const view = host.ensure(sessionID, realpathSync(projectDir))
       forwardShortcuts(sessionID, view.webContents)
+      stampActivation(view.webContents)
       return view
     },
     // A page back from the host window is added on top; the overlay goes back above it.
@@ -566,7 +609,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         opened = command.action === "browser_open"
         return value
       }
-      if (command.action === "act") actLinks.delete(sessionID)
+      if (command.action === "act") {
+        actLinks.delete(sessionID)
+        agentUntil.set(sessionID, Infinity)
+      }
       const value = await execute(command, signal)
       if (command.action === "open") {
         directories.set(sessionID, command.directory)
@@ -586,6 +632,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       }
       return value
     } finally {
+      if (command.action === "act") agentUntil.set(sessionID, Date.now() + AGENT_GRACE_MS)
       busy.delete(sessionID)
       if (opened) relocate(sessionID)
       push(sessionID, opened)
@@ -800,6 +847,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     links.delete(sessionID)
     agentLinks.delete(sessionID)
     actLinks.delete(sessionID)
+    agentUntil.delete(sessionID)
     handovers.delete(sessionID)
     release(sessionID)
     host.forget(sessionID)

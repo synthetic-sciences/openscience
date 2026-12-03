@@ -210,7 +210,7 @@ async function setFilesByDebugger(contents, selector, file) {
  *   budget?: ReturnType<typeof createDownloadBudget>,
  *   setFiles?: (contents: any, selector: string, file: string) => Promise<void>,
  *   sessionOf?: (contents: any) => string | undefined,
- *   onPersonDownload?: (outcome: PersonDownload) => void,
+ *   onPersonDownload?: (outcome: PersonDownload, sessionID: string) => void,
  *   commandMs?: number,
  * }} options
  *
@@ -219,7 +219,7 @@ async function setFilesByDebugger(contents, selector, file) {
  * `downloadsDir()` the system Downloads folder for the person's own downloads;
  * `sessionOf(contents)` the conversation a website tab belongs to (for the
  * person's downloads in a tab the agent never drove); `onPersonDownload`
- * hears how each of the person's own downloads ended (Task 15 shows it);
+ * hears how each of the person's own downloads ended, and in which conversation's tab (Task 15 shows it);
  * `commandMs` closes an agent window whose command never closed it.
  */
 export function createGate({
@@ -785,9 +785,9 @@ export function createGate({
     }
   }
 
-  function personDownload(outcome) {
+  function personDownload(outcome, sessionID) {
     try {
-      onPersonDownload(outcome)
+      onPersonDownload(outcome, sessionID)
     } catch {
       // A broken listener never breaks downloads.
     }
@@ -817,11 +817,14 @@ export function createGate({
       done()
       if (budget.take(sessionID, total, { person: true }) !== "ok") {
         item.cancel()
-        return personDownload({ ok: false, error: "size" })
+        return personDownload({ ok: false, error: "size" }, sessionID)
       }
       const job = receive(item, sessionID, true)
       store(job, downloadsFolder, base, ext).then((outcome) =>
-        personDownload(outcome.saved ? { ok: true, path: outcome.saved } : { ok: false, error: outcome.error }),
+        personDownload(
+          outcome.saved ? { ok: true, path: outcome.saved } : { ok: false, error: outcome.error },
+          sessionID,
+        ),
       )
       return
     }
