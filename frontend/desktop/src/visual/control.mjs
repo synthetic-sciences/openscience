@@ -40,7 +40,13 @@ export function createControl() {
 
   /** @param {string} id */
   const emit = (id) => {
-    for (const l of [...listeners]) l(id)
+    for (const l of [...listeners]) {
+      try {
+        l(id)
+      } catch {
+        // A broken listener (e.g. a destroyed webContents) must never break control.
+      }
+    }
   }
 
   /** @param {{ action: string }} entry */
@@ -115,8 +121,9 @@ export function createControl() {
       s.queuedOpen = undefined
       const changed = s.control !== "agent"
       s.control = "agent"
+      const result = queuedOpen ? { queuedOpen } : {}
       if (changed) emit(id)
-      return queuedOpen ? { queuedOpen } : {}
+      return result
     },
 
     run(id, action, args, task) {
@@ -149,6 +156,11 @@ export function createControl() {
       sessions.delete(id)
       for (const e of s.queue) e.resolve(REFUSED)
       s.queue = []
+      if (s.current) {
+        s.current.aborted = true
+        s.current.controller.abort()
+      }
+      emit(id)
     },
 
     onChange(listener) {

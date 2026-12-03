@@ -197,3 +197,33 @@ test("forget drops state and refuses pending entries", async () => {
   await p1
   expect(c.state("s")).toEqual({ control: "agent", tabs: [] })
 })
+
+test("a throwing listener does not lose the queued open or silence later listeners", async () => {
+  c.setFile("s", "a.html")
+  c.takeOver("s")
+  await c.run("s", "open", { file: "b.html" }, ok)
+  const seen: string[] = []
+  c.onChange(() => {
+    throw new Error("destroyed")
+  })
+  c.onChange((id: string) => seen.push(id))
+  expect(c.handBack("s").queuedOpen).toEqual({ file: "b.html" })
+  expect(seen).toEqual(["s"])
+  expect(() => c.setFile("s", "c.html")).not.toThrow()
+  expect(c.state("s").file).toBe("c.html")
+})
+
+test("forget aborts the in-flight task, resolves it refused, and emits once", async () => {
+  let signal!: AbortSignal
+  const p = c.run("s", "capture", {}, (s: AbortSignal) => {
+    signal = s
+    return new Promise((_, rej) => s.addEventListener("abort", () => rej(new Error("x"))))
+  })
+  await Promise.resolve()
+  const seen: string[] = []
+  c.onChange((id: string) => seen.push(id))
+  c.forget("s")
+  expect(signal.aborted).toBe(true)
+  expect(await p).toEqual({ status: "refused" })
+  expect(seen).toEqual(["s"])
+})
