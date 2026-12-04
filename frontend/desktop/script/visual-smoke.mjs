@@ -1855,6 +1855,8 @@ async function start() {
   structure.component({ selector: "polymer" }).representation({ type: "cartoon" }).color({ color: "#0072B2" })
   structure.component({ selector: "all" }).representation({ type: "ball_and_stick" }).color({ color: "#D55E00" })
   await mvs.loadMVS(plugin, builder.getState(), { sourceUrl: location.href, replaceExisting: true })
+  // Loaded is drawn: the structure's first frame is on the canvas, not only in the scene.
+  await frame()
   loaded = true
 }
 </script>`,
