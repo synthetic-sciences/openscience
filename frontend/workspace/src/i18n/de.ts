@@ -3,6 +3,28 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "Browser",
+  "session.context.browser.detail": "Websites und Visualisierungen",
+  "session.context.browser.open": "Browser öffnen",
+  "visual.empty.intro": "Visualisierungen und Websites, die der Agent in dieser Unterhaltung öffnet, erscheinen hier.",
+  "visual.empty.openWebsite": "Website öffnen",
+  "visual.empty.webOff":
+    "Web-Browsing ist aus, daher kann der Agent keine Websites nutzen. Seine Visualisierungen erscheinen weiterhin hier.",
+  "visual.empty.settings": "Anpassen → Browser",
+  "visual.control.handBack": "Zurückgeben",
+  "visual.control.handBackContinue": "Zurückgeben und fortfahren",
+  "visual.control.continueMessage": "Weiter.",
+  "visual.control.continueFailed":
+    "Zurückgegeben, aber die Nachricht konnte nicht gesendet werden. Sende sie über das Eingabefeld.",
+  "visual.control.continueUnnoted":
+    "Zurückgegeben, aber der Agent konnte nicht benachrichtigt werden. Bitte ihn über das Eingabefeld, weiterzumachen.",
+  "visual.control.takeOver": "Übernehmen",
+  "visual.control.inControl": "Du hast die Kontrolle",
+  "visual.control.agentDriving": "Agent steuert",
+  "visual.control.agentIdle": "Agent wartet",
+  "visual.control.waiting": "Wartet auf deine Zustimmung, {{origin}} zu öffnen – antworte im Gespräch",
+  "visual.control.waitingSubmit":
+    "Wartet auf deine Zustimmung, ein Formular an {{origin}} zu senden – antworte im Gespräch",
   "command.category.suggested": "Vorgeschlagen",
   "command.category.view": "Ansicht",
   "command.category.project": "Projekt",
@@ -371,6 +393,9 @@ export const dict = {
 
   "notification.permission.title": "Berechtigung erforderlich",
   "notification.permission.description": "{{sessionTitle}} in {{projectName}} benötigt Berechtigung",
+  "permission.stale.title": "Diese Anfrage wartet nicht mehr",
+  "permission.stale.description":
+    "Sie ist abgelaufen oder wurde schon beantwortet; nichts wurde gesendet. Beantworte die aktuelle Anfrage, falls es eine gibt.",
   "notification.question.title": "Frage",
   "notification.question.description": "{{sessionTitle}} in {{projectName}} hat eine Frage",
   "notification.action.goToSession": "Zur Sitzung gehen",

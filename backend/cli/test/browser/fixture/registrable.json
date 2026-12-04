@@ -1,0 +1,15 @@
+[
+  ["login.example.com", "example.com"],
+  ["www.example.com", "example.com"],
+  ["example.com", "example.com"],
+  ["id.elsevier.com", "elsevier.com"],
+  ["login.example.co.uk", "example.co.uk"],
+  ["sso.ox.ac.uk", "ox.ac.uk"],
+  ["idp.uni.ac.at", "uni.ac.at"],
+  ["shibboleth.mit.edu", "mit.edu"],
+  ["accounts.google.com", "google.com"],
+  ["WWW.Example.COM.", "example.com"],
+  ["localhost", "localhost"],
+  ["co.uk", "co.uk"],
+  ["192.168.0.1", "192.168.0.1"]
+]

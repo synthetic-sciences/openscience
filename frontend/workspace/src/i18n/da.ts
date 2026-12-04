@@ -1,4 +1,24 @@
 export const dict = {
+  "session.context.browser": "Browser",
+  "session.context.browser.detail": "Websteder og visualiseringer",
+  "session.context.browser.open": "Åbn browseren",
+  "visual.empty.intro": "Visualiseringer og websteder, som agenten åbner i denne samtale, vises her.",
+  "visual.empty.openWebsite": "Åbn et websted",
+  "visual.empty.webOff":
+    "Webbrowsing er slået fra, så agenten kan ikke bruge websteder. Dens visualiseringer vises stadig her.",
+  "visual.empty.settings": "Tilpas → Browser",
+  "visual.control.handBack": "Giv tilbage",
+  "visual.control.handBackContinue": "Giv tilbage og fortsæt",
+  "visual.control.continueMessage": "Fortsæt.",
+  "visual.control.continueFailed": "Givet tilbage, men beskeden kunne ikke sendes. Send den fra indtastningsfeltet.",
+  "visual.control.continueUnnoted":
+    "Givet tilbage, men agenten kunne ikke få besked. Bed den fortsætte fra indtastningsfeltet.",
+  "visual.control.takeOver": "Overtag",
+  "visual.control.inControl": "Du har kontrollen",
+  "visual.control.agentDriving": "Agenten styrer",
+  "visual.control.agentIdle": "Agenten venter",
+  "visual.control.waiting": "Venter på din godkendelse til at åbne {{origin}} – svar i samtalen",
+  "visual.control.waitingSubmit": "Venter på din godkendelse til at sende en formular til {{origin}} – svar i samtalen",
   "command.category.suggested": "Foreslået",
   "command.category.view": "Vis",
   "command.category.project": "Projekt",
@@ -365,6 +385,9 @@ export const dict = {
 
   "notification.permission.title": "Tilladelse påkrævet",
   "notification.permission.description": "{{sessionTitle}} i {{projectName}} kræver tilladelse",
+  "permission.stale.title": "Den anmodning venter ikke længere",
+  "permission.stale.description":
+    "Den er udløbet eller allerede besvaret, så intet blev sendt. Svar på den aktuelle anmodning, hvis der er en.",
   "notification.question.title": "Spørgsmål",
   "notification.question.description": "{{sessionTitle}} i {{projectName}} har et spørgsmål",
   "notification.action.goToSession": "Gå til session",

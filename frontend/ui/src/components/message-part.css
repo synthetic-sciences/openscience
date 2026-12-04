@@ -1635,6 +1635,13 @@
     text-wrap: pretty;
   }
 
+  [data-slot="request-alert"] {
+    color: var(--text-warning-base);
+    font-size: var(--font-size-x-small);
+    line-height: 16px;
+    text-wrap: pretty;
+  }
+
   [data-slot="request-details"] {
     margin-left: 26px;
     font-size: var(--font-size-x-small);
@@ -1701,6 +1708,20 @@
 
   [data-slot="request-warning"] {
     color: var(--text-base);
+  }
+
+  /* Data carried in an address (its query and fragment) is easy to see. */
+  [data-slot="request-highlight"] {
+    color: var(--text-strong);
+    background: var(--surface-warning-weak);
+  }
+
+  [data-slot="request-option"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-weak);
+    font-size: var(--font-size-x-small);
   }
 
   [data-slot="request-actions"],

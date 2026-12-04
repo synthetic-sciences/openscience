@@ -3,6 +3,24 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "浏览器",
+  "session.context.browser.detail": "网站和可视化",
+  "session.context.browser.open": "打开浏览器",
+  "visual.empty.intro": "智能体在此对话中打开的可视化内容和网站会显示在这里。",
+  "visual.empty.openWebsite": "打开网站",
+  "visual.empty.webOff": "网页浏览已关闭，智能体无法使用网站。它的可视化内容仍会显示在这里。",
+  "visual.empty.settings": "自定义 → 浏览器",
+  "visual.control.handBack": "交还",
+  "visual.control.handBackContinue": "交还并继续",
+  "visual.control.continueMessage": "继续。",
+  "visual.control.continueFailed": "已交还，但消息未能发送。请从输入框发送。",
+  "visual.control.continueUnnoted": "已交还，但未能通知智能体。请在输入框中让它继续。",
+  "visual.control.takeOver": "接管",
+  "visual.control.inControl": "由你控制",
+  "visual.control.agentDriving": "智能体正在操作",
+  "visual.control.agentIdle": "智能体空闲",
+  "visual.control.waiting": "正在等待你批准打开 {{origin}}——请在对话中回复",
+  "visual.control.waitingSubmit": "正在等待你批准将表单发送到 {{origin}}——请在对话中回复",
   "terminal.claude.open": "打开 Claude Code",
   "terminal.claude.description": "在工作目录中运行已安装的 Claude CLI，使用其自身的登录信息和权限",
   "settings.shell.title": "设置",
@@ -28,6 +46,7 @@ export const dict = {
   "settings.shell.panel.compute": "计算",
   "settings.shell.panel.permissions": "权限",
   "settings.shell.panel.network": "网络",
+  "settings.shell.panel.browser": "浏览器",
   "settings.shell.panel.sandbox": "沙盒",
   "settings.shell.panel.storage": "存储",
 
@@ -481,6 +500,8 @@ export const dict = {
 
   "notification.permission.title": "需要权限",
   "notification.permission.description": "{{sessionTitle}}（{{projectName}}）需要权限",
+  "permission.stale.title": "该请求已不再等待",
+  "permission.stale.description": "它已过期或已被答复，因此没有发送任何内容。如有当前请求，请答复该请求。",
   "notification.question.title": "问题",
   "notification.question.description": "{{sessionTitle}}（{{projectName}}）有一个问题",
   "notification.action.goToSession": "前往会话",

@@ -41,6 +41,8 @@ import type {
   ConfigUpdateErrors,
   ConfigUpdateResponses,
   ConversationPartInput,
+  DesktopVisualNotesErrors,
+  DesktopVisualNotesResponses,
   EventSubscribeResponse,
   EventSubscribeResponses,
   ExperimentalResourceListResponses,
@@ -430,6 +432,11 @@ import type {
   SessionUpdateResponses,
   SettingsBillingGetResponses,
   SettingsBillingUpdateResponses,
+  SettingsBrowserGetResponses,
+  SettingsBrowserSetErrors,
+  SettingsBrowserSetResponses,
+  SettingsBrowserUnblockErrors,
+  SettingsBrowserUnblockResponses,
   SettingsCliInstallErrors,
   SettingsCliInstallResponses,
   SettingsCliStatusResponses,
@@ -2486,6 +2493,87 @@ export class Wallet extends HeyApiClient {
   }
 }
 
+export class Browser extends HeyApiClient {
+  /**
+   * Get browser settings
+   *
+   * Get the browser's settings (web browsing, visuals, approved sites, scholarly group, link sites), the blocked hosts and the scholarly group's domains.
+   */
+  public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<SettingsBrowserGetResponses, unknown, ThrowOnError>({
+      url: "/settings/browser",
+      ...options,
+    })
+  }
+
+  /**
+   * Set browser settings
+   *
+   * Replace the browser's settings. Blocked hosts are not part of them; remove one with unblock.
+   */
+  public set<ThrowOnError extends boolean = false>(
+    parameters: {
+      web: boolean
+      visuals: boolean
+      sites: Array<{
+        origin: string
+        subdomains: boolean
+      }>
+      scholarly: boolean
+      linkSites: Array<string>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "web" },
+            { in: "body", key: "visuals" },
+            { in: "body", key: "sites" },
+            { in: "body", key: "scholarly" },
+            { in: "body", key: "linkSites" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).put<SettingsBrowserSetResponses, SettingsBrowserSetErrors, ThrowOnError>({
+      url: "/settings/browser",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Unblock a host
+   *
+   * Remove one exact host from the blocked list that the browser and web fetch honour.
+   */
+  public unblock<ThrowOnError extends boolean = false>(
+    parameters: {
+      host: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "host" }] }])
+    return (options?.client ?? this.client).delete<
+      SettingsBrowserUnblockResponses,
+      SettingsBrowserUnblockErrors,
+      ThrowOnError
+    >({
+      url: "/settings/browser/blocked/{host}",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Skills extends HeyApiClient {
   /**
    * Unregister a skill directory
@@ -2665,7 +2753,7 @@ export class Network extends HeyApiClient {
   /**
    * Set network allow-list
    *
-   * Persist the domain allow-list state (enabled groups + custom domains).
+   * Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Customize → Browser.
    */
   public set<ThrowOnError extends boolean = false>(
     parameters: {
@@ -2828,6 +2916,11 @@ export class Settings extends HeyApiClient {
     return (this._wallet ??= new Wallet({ client: this.client }))
   }
 
+  private _browser?: Browser
+  get browser(): Browser {
+    return (this._browser ??= new Browser({ client: this.client }))
+  }
+
   private _skills?: Skills
   get skills(): Skills {
     return (this._skills ??= new Skills({ client: this.client }))
@@ -2836,6 +2929,50 @@ export class Settings extends HeyApiClient {
   private _network?: Network
   get network(): Network {
     return (this._network ??= new Network({ client: this.client }))
+  }
+}
+
+export class Visual extends HeyApiClient {
+  /**
+   * Record a visual take-over or hand-back
+   *
+   * Called by the desktop shell when the person takes over or hands back the built-in browser.
+   */
+  public notes<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      note: "took_over" | "handed_back"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "sessionID" },
+            { in: "body", key: "note" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<DesktopVisualNotesResponses, DesktopVisualNotesErrors, ThrowOnError>({
+      url: "/desktop/visual/notes",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
+export class Desktop extends HeyApiClient {
+  private _visual?: Visual
+  get visual(): Visual {
+    return (this._visual ??= new Visual({ client: this.client }))
   }
 }
 
@@ -6217,7 +6354,8 @@ export class Permission extends HeyApiClient {
       sessionID: string
       permissionID: string
       directory?: string
-      response: "once" | "session" | "project" | "always" | "reject"
+      response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
+      patterns?: Array<string>
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6230,6 +6368,7 @@ export class Permission extends HeyApiClient {
             { in: "path", key: "permissionID" },
             { in: "query", key: "directory" },
             { in: "body", key: "response" },
+            { in: "body", key: "patterns" },
           ],
         },
       ],
@@ -6255,8 +6394,9 @@ export class Permission extends HeyApiClient {
     parameters: {
       requestID: string
       directory?: string
-      reply: "once" | "session" | "project" | "always" | "reject"
+      reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
       message?: string
+      patterns?: Array<string>
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -6269,6 +6409,7 @@ export class Permission extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "reply" },
             { in: "body", key: "message" },
+            { in: "body", key: "patterns" },
           ],
         },
       ],
@@ -11354,6 +11495,11 @@ export class OpenScienceClient extends HeyApiClient {
   private _settings?: Settings
   get settings(): Settings {
     return (this._settings ??= new Settings({ client: this.client }))
+  }
+
+  private _desktop?: Desktop
+  get desktop(): Desktop {
+    return (this._desktop ??= new Desktop({ client: this.client }))
   }
 
   private _auth?: Auth

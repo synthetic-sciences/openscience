@@ -37,6 +37,8 @@ export namespace ToolVisibility {
     "python",
     "compute_job",
     "artifact",
+    "visual",
+    "browser",
   ])
 
   /** Permission plus the message's per-tool overrides decide whether a tool

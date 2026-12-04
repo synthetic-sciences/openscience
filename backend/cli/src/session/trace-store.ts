@@ -21,7 +21,7 @@ export namespace SessionTraceStore {
         callID: z.string(),
       })
       .optional(),
-    reply: z.enum(["once", "session", "project", "always", "reject"]).optional(),
+    reply: z.enum(["once", "turn", "session", "project", "always", "block", "reject"]).optional(),
     repliedAt: z.number().optional(),
   })
   export type Approval = z.infer<typeof Approval>
@@ -150,7 +150,7 @@ export namespace SessionTraceStore {
   export function approvalReplied(input: {
     sessionID: string
     requestID: string
-    reply: "once" | "session" | "project" | "always" | "reject"
+    reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
   }) {
     return update(input.sessionID, (state) => {
       const approval = state.approvals[input.requestID]

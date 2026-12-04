@@ -16,6 +16,7 @@ export namespace HarnessState {
     | "review"
     | "budget"
     | "cost"
+    | "visual"
     | "durable-jobs"
     | "workers"
 
@@ -28,6 +29,7 @@ export namespace HarnessState {
     "review",
     "budget",
     "cost",
+    "visual",
     "durable-jobs",
     "workers",
   ]

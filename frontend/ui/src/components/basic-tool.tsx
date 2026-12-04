@@ -4,6 +4,7 @@ import { Card } from "./card"
 import { Collapsible } from "./collapsible"
 import { Icon, IconProps } from "./icon"
 import { Spinner } from "./spinner"
+import { shortURLs } from "./website-urls"
 import {
   errorLine,
   humanizeToolName,
@@ -268,7 +269,8 @@ export function GenericTool(props: {
         {(output) => (
           <div data-component="tool-output" data-scrollable>
             <pre>
-              <code>{output()}</code>
+              {/* Website addresses show as origin and path (see shortURLs). */}
+              <code>{WEBSITE_TOOLS.has(props.tool) ? shortURLs(output()) : output()}</code>
             </pre>
           </div>
         )}
@@ -276,3 +278,6 @@ export function GenericTool(props: {
     </BasicTool>
   )
 }
+
+/** Tools whose output carries website addresses (a sign-in page's can run to hundreds of characters). */
+const WEBSITE_TOOLS = new Set(["browser"])

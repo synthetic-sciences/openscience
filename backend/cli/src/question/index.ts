@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
@@ -142,7 +143,10 @@ export namespace Question {
           log.error("failed to publish question cancellation", { id, error }),
         )
       }
-      const abort = () => withdraw(signal?.reason ?? new DOMException("Question cancelled", "AbortError"))
+      // Bound to this context: a timed-out signal runs its listeners outside it (see PermissionNext).
+      const abort = AsyncResource.bind(() =>
+        withdraw(signal?.reason ?? new DOMException("Question cancelled", "AbortError")),
+      )
       const timer =
         input.timeoutMs === undefined ? undefined : setTimeout(() => withdraw(new TimeoutError()), input.timeoutMs)
       s.pending[id] = {

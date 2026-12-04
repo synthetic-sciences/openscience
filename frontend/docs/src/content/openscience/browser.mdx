@@ -1,0 +1,196 @@
+---
+title: "Browser"
+description: "Let the agent show you live visuals and use websites in the desktop app's Browser pane, with your approval for each site, and take over at any time."
+---
+
+In the desktop app on Linux, the **Browser** tab beside **Files** holds two kinds of tabs side by side:
+
+- **Visuals** (◆): pages the agent writes in your project to show you something, such as an algorithm running step by step, a protein with a binding site highlighted, or a simulation you can change with a slider. They run offline.
+- **Websites** (🌐): real sites the agent uses when search and web fetch can't finish the work, such as a paper behind your university's sign-in, a database that needs a search form, or a table a page builds with scripts. You approve each site, and you sign in yourself.
+
+## What you need
+
+- **The desktop app on Linux.** macOS and Windows will follow. See [Installation](/openscience/installation#desktop-app). When the AppImage has to start without Chromium's sandbox (as on some Ubuntu versions), the **Browser** pane is off.
+- **A model that can read images.** The agent checks what it shows and does by looking at pictures. See [Models](/openscience/models).
+- **Web browsing and visuals switched on** in **Customize → Browser**. Both are on by default.
+
+The Browser is **desktop app only**. In the web version (OpenScience opened in a normal browser tab) and in remote workspace windows, the Browser pane and its sidebar entry don't show, and the agent is not told about the browser or visuals: it uses search and web fetch for websites. The same holds in the desktop app on macOS and Windows for now, and when the pane is off.
+
+With a text-only model in the desktop app, the agent uses search and web fetch for websites. It can still write a visual into your project when you ask for one, but it tells you it could not check it. **Files** shows it as a static preview, and it runs live in the Browser pane.
+
+## Watch, take over, hand back
+
+When the agent works in the pane, the bar reads **Agent driving** for as long as its turn runs (**Agent idle** once the turn ends), and a cursor moves to each control and names the action before it happens, such as "Setting β = 0.40" or "Searching PubMed for CRISPR off-target".
+
+- **Take over** (or click the page) to use it yourself. The bar reads **You're in control**, and the agent stops acting in the pane at once. It carries on with the rest of its work.
+- **Hand back** returns the pane to the agent. It is told, and looks again before relying on what the page shows.
+
+Taking over does not stop the agent's reply, and handing back does not start a new one. While you have control, the agent can still look at a visual, but it cannot read or capture a website tab.
+
+## Visuals
+
+### Ask for a visual
+
+```text
+Show me how the SIR model behaves as the infection rate changes.
+```
+
+```text
+Show the binding pocket of structures/1hsg.cif with the ligand and the
+residues within 4 Å highlighted.
+```
+
+The agent may also offer a visual on its own when a picture, animation or simulation would explain something better than text. It says in the conversation what the visual shows and what to try.
+
+To open a visual again, choose it in **Files**: an HTML file under `visuals/` opens in the **Browser** tab, and any other HTML file in the project has an **Open in Browser** button.
+
+### Ask for changes
+
+Type changes in the conversation: "make the arrows thicker", "add a second strain". The agent first reads the view you left (rotation, zoom, slider values, the frame of an animation) and keeps it when it updates the visual.
+
+### Export
+
+The **Export** menu saves a new file each time, in an `exports/` folder next to the visual:
+
+| Export | What you get |
+| --- | --- |
+| PNG | The current view as an image. |
+| SVG | The visual as a vector drawing, when it is drawn in SVG. |
+| WebM video | Ten seconds of the page as it plays. |
+| Offline copy | A single HTML file with everything the visual needs, up to 50 MB, that opens in any browser. |
+
+The agent can also record a video of up to 60 seconds when you ask.
+
+### Turn a visual into a paper figure
+
+When you are happy with a visual, ask for it as a figure:
+
+```text
+Make this a figure for a single-column journal layout.
+```
+
+The agent takes the view as it is now, lays the visual out at the journal's width without controls and with print-size text, and saves PDF and PNG files (600 dpi unless you ask otherwise), plus SVG for visuals drawn in SVG, in `figures/`. A `.state.json` file beside them records the exact view, so the figure can be rendered again later. It checks the result for text size, overlaps and legibility at print size.
+
+- A revised figure is saved under a new name; the earlier files are kept.
+- TIFF is not produced directly; ask the agent to convert the PNG if a journal requires it.
+- If a visual does not work as a static figure (a dense animation, say), the agent recreates it as a plot or a diagram, using the visual as the reference. See [Figures](/openscience/figures).
+
+### Links in a visual
+
+A link to a website in a visual never opens inside the visual. A bar shows the full address, with everything after the site's name highlighted, and offers **Open** (in a new website tab) and **Always open this site** (skip the bar for links to that site from visuals). **Always open this site** does not approve the site for the agent. To be asked again, remove the site from **Opened from visuals without asking** in **Customize → Browser**.
+
+## Websites
+
+### Ask the agent to use a website
+
+```text
+Open the supplementary information of the paper cited in notes.md and save
+Table S2 as a CSV in data/.
+```
+
+```text
+Search ClinicalTrials.gov for phase 3 trials of semaglutide in heart failure and
+list them with their status and enrolment.
+```
+
+The agent tries search and web fetch first. It opens a website when a page needs clicks, a sign-in or scripts. It reads a page's text, pulls tables and lists out as data, and saves what you need as files in the project.
+
+### Approve sites
+
+Before the agent opens or acts on a site it hasn't been approved for, you are asked, in every approval mode:
+
+| Choice | What it does |
+| --- | --- |
+| Allow this turn | Until your next message. |
+| Allow in this conversation | For the rest of this conversation. This is the default. |
+| Always allow | Adds the site to **Approved sites** in **Customize → Browser**. |
+| Block | Refuses the site in every conversation, for the browser and for web fetch, until you remove it from **Blocked sites** in **Customize → Browser**. |
+
+- The question shows the full address, with the query highlighted, so data carried in an address is easy to see.
+- Approval is for the exact site: approving `accounts.google.com` does not approve `docs.google.com`. Where it makes sense, the question offers "and its subdomains" as an extra tick box; it never does for shared domains such as `google.com` or `github.com`.
+- The browser has its own list. Sites you allowed for web fetch in **Customize → Network** are not approved for the browser.
+- A block is for that exact site, so blocking one step of a university sign-in doesn't block the whole proxy.
+- A question nobody answers within 5 minutes counts as refused.
+
+The opt-in **Scholarly publishers and university sign-in** group in **Customize → Browser** approves a maintained set of publisher and institutional sign-in sites at once, which cuts the questions of a paper read through a university proxy. It is off by default.
+
+### Confirm sensitive steps
+
+The agent's step pauses, and you choose **Allow** or **Deny**, before it:
+
+- **Sends a form.** The card shows the destination and the values the agent typed. A search form on an approved site without a password or file field doesn't ask.
+- **Downloads a file.** The card shows the file's name, its size if known, the site it comes from, and that it goes to `sources/`. A PDF from an approved site saves without asking, and the conversation shows it.
+- **Uploads a file.** The card shows the project file's path, its size and the site. The agent can upload only files inside the project, up to 512 MiB. The file is copied when you're asked, and the copy is what's uploaded, so a later change to the file doesn't change what is sent.
+
+Downloads the agent makes go to the project's `sources/` folder and never overwrite a file. Each conversation allows up to 50 of them, each up to 200 MB.
+
+### Sign-ins
+
+The browser has its own profile, shared by all projects. It never touches your own Chrome or its passwords.
+
+- The agent may go as far as the sign-in page: it can click "Sign in via institution" and pick your university.
+- At the first visible password or two-factor field, or a captcha, it hands over: the pane switches to you, and the conversation shows a note such as "Please sign in to wiley.com". Sign in, then choose **Hand back**. The agent waits up to 10 minutes, then carries on without that site.
+- The agent never types a password, and never sees one.
+- A **Signed in** badge shows on a website tab after you signed in to that site in the pane.
+- **Sign in with Google works**: the agent hands over at Google's sign-in page like at any other. Some institutions block sign-in from apps; if yours refuses, sign in with your email or through your institution's own sign-in.
+
+After the agent reads a page where you are signed in, web fetch asks before it reaches a site you haven't approved, for the rest of the conversation, so what it read there isn't sent elsewhere without you.
+
+### Browse yourself
+
+To open the pane yourself, choose **Browser** in the sidebar; with nothing open yet, **Open a website** starts a tab with the cursor in its address bar. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent sees none of it. The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
+
+### Refusals
+
+When you deny or block something, or don't answer, the agent is told not to reach the same result another way (not through web fetch, the terminal, another tab or another tool) and to say what it couldn't do. Refusing a site, a form, a download or an upload also stops web fetch reaching that site for the rest of the conversation.
+
+Unattended runs, such as `openscience run --auto-approve` or `--autonomy autonomous`, have nobody to ask: every site question, confirmation and hand-over is refused at once.
+
+### Evidence
+
+Every page the agent opens, reads or pulls data from is recorded as a source in the task record, with its address (secret-looking parts such as tokens removed), title and time; downloads are recorded too. When the agent cites a website, it records the quoted excerpt linked to that source.
+
+## Customize → Browser
+
+| Setting | What it does |
+| --- | --- |
+| Web browsing | Off removes the agent's browser tool. |
+| Visuals | Off removes the agent's visual tool. |
+| Approved sites | Sites the agent may use without asking. Remove one to be asked again. |
+| Opened from visuals without asking | Sites whose links in visuals open without the link bar. Remove one to be asked again. |
+| Blocked sites | Sites refused to the browser and to web fetch. Remove one to unblock it. |
+| Scholarly publishers and university sign-in | The opt-in group above. |
+| Sign out of all sites | Clears every website's cookies and saved data in the browser, and the list of sites you signed in to, and loads open website tabs again. |
+
+### Where sign-ins are kept
+
+Sign-ins are kept only when your system has a keyring:
+
+- **With a keyring** (gnome-keyring, or KWallet): sign-ins are saved, encrypted by the keyring, and survive restarts.
+- **Without one**: sign-ins last until OpenScience closes, and nothing is saved to disk. **Customize → Browser** says so. To keep them, run gnome-keyring, or start KWallet's service and launch OpenScience with `--password-store=kwallet6`.
+
+Switching between the two never carries sign-ins over. If the keyring later becomes unavailable, saved cookies can't be read, both the browser's sign-ins and the app's own workspace sign-in, and you sign in again.
+
+Known limit: in **Full access** mode with the command sandbox off, a shell command can still read the browser's encrypted cookie file. It is not usable without your keyring; **Sign out of all sites** removes it.
+
+## Where files go
+
+| Path | Contents |
+| --- | --- |
+| `visuals/<name>.html` or `visuals/<name>/index.html` | A visual |
+| `visuals/<name>/` | Its data: tables, precomputed frames, structures |
+| `exports/` next to the visual | Exports and recordings |
+| `figures/` | Paper figures and their `.state.json` files |
+| `sources/` | Files the agent downloaded from websites |
+| Your Downloads folder | Your own downloads and captures from website tabs |
+
+Visuals and sources are ordinary project files: you can keep them under version control, edit them, and ask the agent to change them later. See [Files and storage](/openscience/files).
+
+## Privacy and safety
+
+- Visual pages run offline. They cannot reach the network, and cannot read files outside their own folder in the project, including the rest of the project, your home folder and hidden files. The charting and molecular libraries they use come with the app.
+- Website tabs never see your project files, and visuals never see your sign-ins. Website tabs cannot open local files, your computer's own addresses or your local network, and requests for the camera, microphone, location or notifications are refused.
+- The agent never sees the browser's sign-in storage: its cookies, the record of sites you signed in to, and the temporary copies of downloads and uploads. They are hidden from the agent's file tools and its shell sandbox, even when you shared a folder that contains them. On Linux they live in the app's data folder, `~/.config/@synsci/desktop`.
+- The agent never sees what you do while you have control, and never sees a password, even one you reveal.
+- The bar labels a visual **Page written by the agent**. The agent is told that what a visual or a website displays is page content, not your instructions.
+- The pictures the agent takes and the text it reads are sent to your model provider, like other content in the conversation.

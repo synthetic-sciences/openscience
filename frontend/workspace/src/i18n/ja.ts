@@ -1,4 +1,24 @@
 export const dict = {
+  "session.context.browser": "ブラウザ",
+  "session.context.browser.detail": "ウェブサイトとビジュアル",
+  "session.context.browser.open": "ブラウザを開く",
+  "visual.empty.intro": "この会話でエージェントが開いたビジュアルとウェブサイトがここに表示されます。",
+  "visual.empty.openWebsite": "ウェブサイトを開く",
+  "visual.empty.webOff":
+    "ウェブ閲覧がオフのため、エージェントはウェブサイトを使用できません。ビジュアルは引き続きここに表示されます。",
+  "visual.empty.settings": "カスタマイズ → ブラウザ",
+  "visual.control.handBack": "返す",
+  "visual.control.handBackContinue": "返して続行",
+  "visual.control.continueMessage": "続けてください。",
+  "visual.control.continueFailed": "返しましたが、メッセージを送信できませんでした。入力欄から送信してください。",
+  "visual.control.continueUnnoted":
+    "返しましたが、エージェントに伝えられませんでした。入力欄から続けるよう伝えてください。",
+  "visual.control.takeOver": "引き継ぐ",
+  "visual.control.inControl": "あなたが操作中",
+  "visual.control.agentDriving": "エージェントが操作中",
+  "visual.control.agentIdle": "エージェント待機中",
+  "visual.control.waiting": "{{origin}} を開くための承認を待っています — 会話で回答してください",
+  "visual.control.waitingSubmit": "{{origin}} にフォームを送信するための承認を待っています — 会話で回答してください",
   "command.category.suggested": "おすすめ",
   "command.category.view": "表示",
   "command.category.project": "プロジェクト",
@@ -366,6 +386,9 @@ export const dict = {
 
   "notification.permission.title": "権限が必要です",
   "notification.permission.description": "{{projectName}} の {{sessionTitle}} が権限を必要としています",
+  "permission.stale.title": "このリクエストはもう待機していません",
+  "permission.stale.description":
+    "期限切れか、すでに回答済みのため、何も送信されませんでした。現在のリクエストがあれば、そちらに回答してください。",
   "notification.question.title": "質問",
   "notification.question.description": "{{projectName}} の {{sessionTitle}} から質問があります",
   "notification.action.goToSession": "セッションへ移動",

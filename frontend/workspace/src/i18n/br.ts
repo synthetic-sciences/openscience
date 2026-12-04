@@ -1,4 +1,25 @@
 export const dict = {
+  "session.context.browser": "Navegador",
+  "session.context.browser.detail": "Sites e visualizações",
+  "session.context.browser.open": "Abrir o navegador",
+  "visual.empty.intro": "As visualizações e os sites que o agente abrir nesta conversa aparecem aqui.",
+  "visual.empty.openWebsite": "Abrir um site",
+  "visual.empty.webOff":
+    "A navegação na web está desativada, então o agente não pode usar sites. As visualizações dele continuam aparecendo aqui.",
+  "visual.empty.settings": "Personalizar → Navegador",
+  "visual.control.handBack": "Devolver",
+  "visual.control.handBackContinue": "Devolver e continuar",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed": "Devolvido, mas não foi possível enviar a mensagem. Envie-a pela caixa de mensagem.",
+  "visual.control.continueUnnoted":
+    "Devolvido, mas não foi possível avisar o agente. Peça para ele continuar pela caixa de mensagem.",
+  "visual.control.takeOver": "Assumir o controle",
+  "visual.control.inControl": "Você está no controle",
+  "visual.control.agentDriving": "Agente no controle",
+  "visual.control.agentIdle": "Agente ocioso",
+  "visual.control.waiting": "Aguardando sua aprovação para abrir {{origin}} — responda na conversa",
+  "visual.control.waitingSubmit":
+    "Aguardando sua aprovação para enviar um formulário para {{origin}} — responda na conversa",
   "command.category.suggested": "Sugerido",
   "command.category.view": "Visualizar",
   "command.category.project": "Projeto",
@@ -362,6 +383,9 @@ export const dict = {
 
   "notification.permission.title": "Permissão necessária",
   "notification.permission.description": "{{sessionTitle}} em {{projectName}} precisa de permissão",
+  "permission.stale.title": "Essa solicitação não está mais aguardando",
+  "permission.stale.description":
+    "Ela expirou ou já foi respondida, então nada foi enviado. Responda à solicitação atual, se houver.",
   "notification.question.title": "Pergunta",
   "notification.question.description": "{{sessionTitle}} em {{projectName}} tem uma pergunta",
   "notification.action.goToSession": "Ir para sessão",

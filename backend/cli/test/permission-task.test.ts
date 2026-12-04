@@ -3,6 +3,8 @@ import { PermissionNext } from "../src/permission/next"
 import { Config } from "../src/config/config"
 import { Instance } from "../src/project/instance"
 import { tmpdir } from "./fixture/fixture"
+import { childPermissionRules } from "../src/tool/task"
+import { Agent } from "../src/agent/agent"
 
 describe("PermissionNext.evaluate for permission.task", () => {
   const createRuleset = (rules: Record<string, "allow" | "deny" | "ask">): PermissionNext.Ruleset =>
@@ -313,6 +315,23 @@ describe("permission.task with real config files", () => {
         // So the task tool is NOT disabled (even though most subagents are denied)
         const disabled = PermissionNext.disabled(["task"], ruleset)
         expect(disabled.has("task")).toBe(false)
+      },
+    })
+  })
+})
+
+describe("child sessions and the browser", () => {
+  test("every worker denies browser and visual, whatever its agent allows", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const research = (await Agent.get("research"))!
+        expect(PermissionNext.disabled(["browser"], research.permission).has("browser")).toBe(false)
+        const rules = childPermissionRules({ ...research, name: "custom", mode: "all" })
+        expect(rules).toContainEqual({ permission: "browser", pattern: "*", action: "deny" })
+        const merged = PermissionNext.merge(research.permission, rules)
+        expect([...PermissionNext.disabled(["browser", "visual"], merged)].sort()).toEqual(["browser", "visual"])
       },
     })
   })

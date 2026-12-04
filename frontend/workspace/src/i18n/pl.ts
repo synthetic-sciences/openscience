@@ -1,4 +1,24 @@
 export const dict = {
+  "session.context.browser": "Przeglądarka",
+  "session.context.browser.detail": "Strony i wizualizacje",
+  "session.context.browser.open": "Otwórz przeglądarkę",
+  "visual.empty.intro": "Wizualizacje i strony otwarte przez agenta w tej rozmowie pojawiają się tutaj.",
+  "visual.empty.openWebsite": "Otwórz stronę",
+  "visual.empty.webOff":
+    "Przeglądanie stron jest wyłączone, więc agent nie może korzystać ze stron. Jego wizualizacje nadal pojawiają się tutaj.",
+  "visual.empty.settings": "Dostosuj → Przeglądarka",
+  "visual.control.handBack": "Oddaj",
+  "visual.control.handBackContinue": "Oddaj i kontynuuj",
+  "visual.control.continueMessage": "Kontynuuj.",
+  "visual.control.continueFailed": "Oddano, ale nie udało się wysłać wiadomości. Wyślij ją z pola wiadomości.",
+  "visual.control.continueUnnoted":
+    "Oddano, ale nie udało się powiadomić agenta. Poproś go o kontynuację w polu wiadomości.",
+  "visual.control.takeOver": "Przejmij",
+  "visual.control.inControl": "Masz kontrolę",
+  "visual.control.agentDriving": "Agent steruje",
+  "visual.control.agentIdle": "Agent czeka",
+  "visual.control.waiting": "Czeka na Twoją zgodę na otwarcie {{origin}} — odpowiedz w rozmowie",
+  "visual.control.waitingSubmit": "Czeka na Twoją zgodę na wysłanie formularza do {{origin}} — odpowiedz w rozmowie",
   "command.category.suggested": "Sugerowane",
   "command.category.view": "Widok",
   "command.category.project": "Projekt",
@@ -366,6 +386,9 @@ export const dict = {
 
   "notification.permission.title": "Wymagane uprawnienie",
   "notification.permission.description": "{{sessionTitle}} w {{projectName}} potrzebuje uprawnienia",
+  "permission.stale.title": "To żądanie już nie czeka",
+  "permission.stale.description":
+    "Wygasło lub otrzymało już odpowiedź, więc nic nie wysłano. Odpowiedz na bieżące żądanie, jeśli jest.",
   "notification.question.title": "Pytanie",
   "notification.question.description": "{{sessionTitle}} w {{projectName}} ma pytanie",
   "notification.action.goToSession": "Przejdź do sesji",

@@ -902,6 +902,19 @@
   min-height: 100%;
 }
 
+.atlas-file-visual-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.atlas-file-visual-error {
+  color: var(--color-text-danger, var(--color-icon-error));
+  font-size: 12px;
+}
+
 .atlas-file-html-frame {
   flex: 1;
   width: 100%;

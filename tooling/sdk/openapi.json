@@ -24149,6 +24149,86 @@
         ]
       }
     },
+    "/desktop/visual/notes": {
+      "post": {
+        "operationId": "desktop.visual.notes",
+        "summary": "Record a visual take-over or hand-back",
+        "description": "Called by the desktop shell when the person takes over or hands back the built-in browser.",
+        "responses": {
+          "204": {
+            "description": "Note recorded"
+          },
+          "400": {
+            "description": "Invalid note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The desktop visual token is missing or invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionID": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "note": {
+                    "type": "string",
+                    "enum": [
+                      "took_over",
+                      "handed_back"
+                    ]
+                  }
+                },
+                "required": [
+                  "sessionID",
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.desktop.visual.notes({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/settings/cli": {
       "get": {
         "operationId": "settings.cli.status",
@@ -25770,6 +25850,366 @@
           {
             "lang": "js",
             "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.verifySearch({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/settings/browser": {
+      "get": {
+        "operationId": "settings.browser.get",
+        "summary": "Get browser settings",
+        "description": "Get the browser's settings (web browsing, visuals, approved sites, scholarly group, link sites), the blocked hosts and the scholarly group's domains.",
+        "responses": {
+          "200": {
+            "description": "Browser settings, blocked hosts and the scholarly group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "properties": {
+                        "web": {
+                          "type": "boolean"
+                        },
+                        "visuals": {
+                          "type": "boolean"
+                        },
+                        "sites": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "origin": {
+                                "type": "string"
+                              },
+                              "subdomains": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "origin",
+                              "subdomains"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "scholarly": {
+                          "type": "boolean"
+                        },
+                        "linkSites": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "web",
+                        "visuals",
+                        "sites",
+                        "scholarly",
+                        "linkSites"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "blocked": {
+                      "description": "Hosts blocked for the browser and web fetch, exact host each",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "scholarly": {
+                      "description": "Domains of the opt-in scholarly publishers and university sign-in group",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "blocked",
+                    "scholarly"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.browser.get({\n  ...\n})"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "settings.browser.set",
+        "summary": "Set browser settings",
+        "description": "Replace the browser's settings. Blocked hosts are not part of them; remove one with unblock.",
+        "responses": {
+          "200": {
+            "description": "Browser settings, blocked hosts and the scholarly group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "properties": {
+                        "web": {
+                          "type": "boolean"
+                        },
+                        "visuals": {
+                          "type": "boolean"
+                        },
+                        "sites": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "origin": {
+                                "type": "string"
+                              },
+                              "subdomains": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "origin",
+                              "subdomains"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "scholarly": {
+                          "type": "boolean"
+                        },
+                        "linkSites": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "web",
+                        "visuals",
+                        "sites",
+                        "scholarly",
+                        "linkSites"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "blocked": {
+                      "description": "Hosts blocked for the browser and web fetch, exact host each",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "scholarly": {
+                      "description": "Domains of the opt-in scholarly publishers and university sign-in group",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "blocked",
+                    "scholarly"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "web": {
+                    "type": "boolean"
+                  },
+                  "visuals": {
+                    "type": "boolean"
+                  },
+                  "sites": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "origin": {
+                          "type": "string"
+                        },
+                        "subdomains": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "origin",
+                        "subdomains"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "scholarly": {
+                    "type": "boolean"
+                  },
+                  "linkSites": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "web",
+                  "visuals",
+                  "sites",
+                  "scholarly",
+                  "linkSites"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.browser.set({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/settings/browser/blocked/{host}": {
+      "delete": {
+        "operationId": "settings.browser.unblock",
+        "summary": "Unblock a host",
+        "description": "Remove one exact host from the blocked list that the browser and web fetch honour.",
+        "responses": {
+          "200": {
+            "description": "Browser settings, blocked hosts and the scholarly group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "object",
+                      "properties": {
+                        "web": {
+                          "type": "boolean"
+                        },
+                        "visuals": {
+                          "type": "boolean"
+                        },
+                        "sites": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "origin": {
+                                "type": "string"
+                              },
+                              "subdomains": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "origin",
+                              "subdomains"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "scholarly": {
+                          "type": "boolean"
+                        },
+                        "linkSites": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "web",
+                        "visuals",
+                        "sites",
+                        "scholarly",
+                        "linkSites"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "blocked": {
+                      "description": "Hosts blocked for the browser and web fetch, exact host each",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "scholarly": {
+                      "description": "Domains of the opt-in scholarly publishers and university sign-in group",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "blocked",
+                    "scholarly"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenScienceClient } from \"@synsci/sdk\"\n\nconst client = createOpenScienceClient()\nawait client.settings.browser.unblock({\n  ...\n})"
           }
         ]
       }
@@ -33945,9 +34385,11 @@
                             "type": "string",
                             "enum": [
                               "once",
+                              "turn",
                               "session",
                               "project",
                               "always",
+                              "block",
                               "reject"
                             ]
                           },
@@ -38395,11 +38837,19 @@
                     "type": "string",
                     "enum": [
                       "once",
+                      "turn",
                       "session",
                       "project",
                       "always",
+                      "block",
                       "reject"
                     ]
+                  },
+                  "patterns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -39701,14 +40151,23 @@
                     "type": "string",
                     "enum": [
                       "once",
+                      "turn",
                       "session",
                       "project",
                       "always",
+                      "block",
                       "reject"
                     ]
                   },
                   "message": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "patterns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -61451,12 +61910,19 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "blocked": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
                         "allowlistEnabled",
                         "enabled",
-                        "custom"
+                        "custom",
+                        "blocked"
                       ],
                       "additionalProperties": false
                     },
@@ -61496,7 +61962,7 @@
           }
         ],
         "summary": "Set network allow-list",
-        "description": "Persist the domain allow-list state (enabled groups + custom domains).",
+        "description": "Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Customize → Browser.",
         "responses": {
           "200": {
             "description": "Updated network state",
@@ -61522,12 +61988,19 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "blocked": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
                         "allowlistEnabled",
                         "enabled",
-                        "custom"
+                        "custom",
+                        "blocked"
                       ],
                       "additionalProperties": false
                     },
@@ -65395,9 +65868,11 @@
                 "type": "string",
                 "enum": [
                   "once",
+                  "turn",
                   "session",
                   "project",
                   "always",
+                  "block",
                   "reject"
                 ]
               }
@@ -70939,6 +71414,10 @@
                   }
                 ]
               },
+              "visual": {
+                "description": "Tell the agent once, before its next request, when the person takes over or hands back the built-in browser",
+                "type": "boolean"
+              },
               "durable-jobs": {
                 "type": "boolean"
               },
@@ -73547,15 +74026,23 @@
                 "type": "string",
                 "enum": [
                   "once",
+                  "turn",
                   "session",
                   "project",
                   "always",
+                  "block",
                   "reject"
                 ]
               },
               "message": {
                 "type": "string",
-                "maxLength": 100000
+                "maxLength": 2000
+              },
+              "patterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             },
             "required": [

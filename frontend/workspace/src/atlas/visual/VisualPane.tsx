@@ -1,0 +1,613 @@
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
+import { DropdownMenu } from "@synsci/ui/dropdown-menu"
+import { IconDownload, IconPlus, IconX } from "@/atlas/shared/Icon"
+import {
+  bridgeError,
+  clearOfHandles,
+  resizing,
+  atOnce,
+  occluder,
+  describeOccluder,
+  OCCLUDE_SETTLE_MS,
+  type ReportTrace,
+  paneHandles,
+  relativeToProject,
+  scaledRect,
+  visualLabel,
+  webLabel,
+  type PersonDownload,
+  type VisualAction,
+  type VisualBridge,
+  type VisualExportKind,
+  type VisualReport,
+  type VisualState,
+  type WebAction,
+} from "./bridge"
+import { LinkBar, type LinkSites } from "./LinkBar"
+import { WebChrome } from "./WebChrome"
+import type { dict as en } from "@/i18n/en"
+import "./VisualPane.css"
+
+/** The pane's translated copy, keyed as in the workspace dictionaries. */
+export type PaneKey = Extract<keyof typeof en, `visual.empty.${string}` | `visual.control.${string}`>
+const ENGLISH: Record<PaneKey, string> = {
+  "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
+  "visual.empty.openWebsite": "Open a website",
+  "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
+  "visual.empty.settings": "Customize → Browser",
+  "visual.control.handBack": "Hand back",
+  "visual.control.handBackContinue": "Hand back and continue",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
+  "visual.control.continueUnnoted":
+    "Handed back, but the agent could not be told. Ask it to continue from the composer.",
+  "visual.control.takeOver": "Take over",
+  "visual.control.inControl": "You're in control",
+  "visual.control.agentDriving": "Agent driving",
+  "visual.control.agentIdle": "Agent idle",
+  "visual.control.waiting": "Waiting for your approval to open {{origin}} — answer in the conversation",
+  "visual.control.waitingSubmit": "Waiting for your approval to send a form to {{origin}} — answer in the conversation",
+}
+
+interface ExportItem {
+  kind: VisualExportKind
+  label: string
+  saved: (path: string) => string
+  failed: string
+}
+
+const figure = (kind: VisualExportKind, label: string): ExportItem => ({
+  kind,
+  label,
+  saved: (path) => `Saved ${label} to ${path}`,
+  failed: `Couldn’t export ${label}`,
+})
+
+const VISUAL_EXPORTS: ExportItem[] = [
+  figure("png", "PNG"),
+  figure("svg", "SVG"),
+  figure("webm", "WebM video"),
+  figure("offline", "Offline copy"),
+]
+
+const WEB_EXPORTS: ExportItem[] = [
+  {
+    kind: "capture",
+    label: "Save a capture",
+    saved: (path) => `Saved the capture to ${path}`,
+    failed: "Couldn’t save a capture",
+  },
+  {
+    kind: "download",
+    label: "Download this file",
+    saved: (path) => `Saved the file to ${path}`,
+    failed: "Couldn’t download this file",
+  },
+]
+
+const MAX_DOWNLOAD_MB = 200
+
+function downloadLine(download: PersonDownload) {
+  if (download.ok) return `Downloaded to ${download.path ?? "your Downloads folder"}`
+  if (download.error === "size") return `Couldn’t download the file: it is larger than ${MAX_DOWNLOAD_MB} MB`
+  // A download the page started after the agent drove it, with no click or key of the person's since.
+  if (download.error === "unconfirmed") return "The page started a download. Take over to download it yourself."
+  return `Couldn’t download the file: ${download.error ?? "it did not finish"}`
+}
+
+/**
+ * The Browser tab: the conversation's visuals and website tabs, which the
+ * desktop shell draws as a native view over the placeholder below, with the
+ * chrome around it. The pane reports where the placeholder is and whether
+ * anything of the workspace covers it.
+ */
+export function VisualPane(props: {
+  bridge: VisualBridge
+  sessionID: string
+  directory?: string
+  active: boolean
+  /** The sites whose links from visuals open without the link bar. */
+  sites: LinkSites
+  /** Whether "Web browsing" is on in Customize → Browser; the empty pane says so when it is off. */
+  webBrowsing?: () => Promise<boolean>
+  /** Opens Customize → Browser. */
+  openSettings?: () => void
+  /** The workspace's translator; English without one. */
+  t?: (key: PaneKey) => string
+  /** The conversation is running a turn. */
+  working?: boolean
+  /**
+   * Sends the conversation the person's message `text` through the composer's
+   * normal send path; false when it could not. Offers "Hand back and continue".
+   */
+  send?: (text: string) => boolean
+}): JSX.Element {
+  const [pane, setPane] = createStore<{
+    state?: VisualState
+    message?: string
+    /** The person's last download: its line, and the website tab it shows on. */
+    download?: { line: string; tab?: string }
+    /** "Web browsing" is off in Customize → Browser. */
+    webOff?: boolean
+    /** A tab the person just opened: its address bar takes focus. */
+    focusTab?: string
+  }>({})
+  const text = (key: PaneKey) => props.t?.(key) ?? ENGLISH[key]
+  let placeholder: HTMLDivElement | undefined
+  let frame = 0
+  let sent = ""
+  // Since when something has been over the pane, and the measure that comes back to it.
+  let coveredSince: number | undefined
+  let settle: ReturnType<typeof setTimeout> | undefined
+
+  const report = (value: VisualReport) => {
+    const key = JSON.stringify(value)
+    if (key === sent) return
+    sent = key
+    props.bridge.report(value)
+  }
+  const hidden = (why?: ReportTrace["hidden"], box?: ReportTrace["box"]) => {
+    // Nothing is over a pane that is not shown: a later occluder starts its settling afresh.
+    coveredSince = undefined
+    clearTimeout(settle)
+    report({
+      sessionID: props.sessionID,
+      visible: false,
+      occluded: false,
+      trace: { resizing: resizing(), ...(why ? { hidden: why } : {}), ...(box ? { box } : {}) },
+    })
+  }
+  const measure = () => {
+    frame = 0
+    if (!props.active) return hidden("inactive")
+    if (!placeholder?.isConnected) return hidden("disconnected")
+    const whole = placeholder.getBoundingClientRect()
+    const raw = { x: whole.left, y: whole.top, width: whole.width, height: whole.height }
+    // The native view never covers a resize handle: the person could not grab it there.
+    const box = clearOfHandles(whole, paneHandles())
+    if (box.width <= 0 || box.height <= 0) return hidden("empty", raw)
+    // While the person drags a divider nothing can be meant to cover the
+    // page: what passes under the pointer is incidental (B8).
+    const dragging = resizing()
+    const over = dragging ? undefined : occluder(placeholder, box)
+    const now = performance.now()
+    if (!over) coveredSince = undefined
+    else coveredSince ??= now
+    const waited = coveredSince === undefined ? 0 : now - coveredSince
+    const covered = over !== undefined && (atOnce(over) || waited >= OCCLUDE_SETTLE_MS)
+    clearTimeout(settle)
+    if (over && !covered) settle = setTimeout(schedule, OCCLUDE_SETTLE_MS - waited + 1)
+    report({
+      sessionID: props.sessionID,
+      rect: scaledRect(box, props.bridge.zoomFactor()),
+      visible: true,
+      occluded: covered,
+      trace: { resizing: dragging, box: raw, ...(over ? { occluder: describeOccluder(over) } : {}) },
+    })
+  }
+  // At most one report per frame, however many layout changes there were.
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(measure)
+  }
+
+  const stop = props.bridge.onState((state) => {
+    if (state.sessionID !== props.sessionID) return
+    setPane("state", reconcile(state))
+    // Sent once: the line stays until the next download.
+    if (state.download) setPane("download", { line: downloadLine(state.download), tab: state.download.tab })
+  })
+  createEffect(
+    on(
+      () => props.sessionID,
+      () => setPane({ state: undefined, message: undefined, download: undefined }),
+      { defer: true },
+    ),
+  )
+  createEffect(on([() => props.active, () => props.sessionID], schedule))
+  // The turn ended: the agent's cursor, left at its last target, goes.
+  createEffect(
+    on(
+      () => Boolean(props.working),
+      (working, before) => {
+        if (before && !working) props.bridge.control(props.sessionID, "turn_end").catch(() => undefined)
+      },
+      { defer: true },
+    ),
+  )
+
+  onMount(() => {
+    const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule)
+    if (placeholder) resize?.observe(placeholder)
+    // Dialogs, menus and toasts are portalled into the body.
+    const overlays = new MutationObserver(schedule)
+    overlays.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "open", "role", "data-expanded", "data-opened", "data-closed"],
+    })
+    window.addEventListener("resize", schedule)
+    // A zoom change moves the device pixel ratio; the query is re-armed for the new one.
+    let zoom: MediaQueryList | undefined
+    const onZoom = () => {
+      watchZoom()
+      schedule()
+    }
+    const watchZoom = () => {
+      zoom?.removeEventListener("change", onZoom)
+      zoom = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`)
+      zoom?.addEventListener("change", onZoom)
+    }
+    watchZoom()
+    onCleanup(() => {
+      resize?.disconnect()
+      overlays.disconnect()
+      window.removeEventListener("resize", schedule)
+      zoom?.removeEventListener("change", onZoom)
+    })
+  })
+  onCleanup(() => {
+    stop()
+    clearTimeout(settle)
+    if (frame) cancelAnimationFrame(frame)
+    hidden()
+  })
+
+  const tabs = () => pane.state?.tabs ?? []
+  const active = () => pane.state?.active
+  const control = () => pane.state?.control ?? "agent"
+  const webTabs = () => pane.state?.web?.tabs ?? []
+  const webTab = () => webTabs().find((tab) => tab.id === pane.state?.web?.active)
+  const view = () => (pane.state?.view === "web" && webTab() ? "web" : "visual")
+  // While the agent's command runs, the page is its: tabs wait (the person can still take over).
+  const locked = () => control() === "agent" && Boolean(pane.state?.busy)
+  const empty = () => tabs().length === 0 && webTabs().length === 0
+  // A blank website tab has nothing to capture or download.
+  const exports = () =>
+    view() === "web"
+      ? /^https?:\/\//i.test(webTab()?.url ?? "")
+        ? WEB_EXPORTS
+        : []
+      : tabs().length > 0
+        ? VISUAL_EXPORTS
+        : []
+  const download = () => {
+    const current = pane.download
+    if (!current || (current.tab !== undefined && current.tab !== webTab()?.id)) return undefined
+    return current.line
+  }
+  // While the person holds the browser and no turn runs, handing it back can
+  // also tell the agent to carry on. A handover the agent still waits on keeps
+  // its turn running (its hand-back resumes the agent by itself); one whose
+  // wait ended (timed out, Stop) leaves none, so the button is offered then.
+  const [continuing, setContinuing] = createSignal(false)
+  const continuable = () => control() === "person" && !props.working && Boolean(props.send)
+  const handBackAndContinue = () => {
+    if (continuing()) return
+    setContinuing(true)
+    setPane("message", undefined)
+    props.bridge
+      .control(props.sessionID, "hand_back")
+      .then((answer) => {
+        // Handed back already, or taken back by the person during the wait: nothing to continue.
+        if (!answer || answer.control !== "agent" || props.working) return
+        // The note never reached the conversation: "Continue." alone would leave the agent unaware.
+        if (!answer.noted) return setPane("message", text("visual.control.continueUnnoted"))
+        // The hand-back's note has reached the conversation: it rides this message.
+        if (!props.send?.(text("visual.control.continueMessage")))
+          setPane("message", text("visual.control.continueFailed"))
+      })
+      .catch((error) => setPane("message", bridgeError(error)))
+      .finally(() => setContinuing(false))
+  }
+  const act = (action: VisualAction, file?: string) => {
+    setPane("message", undefined)
+    const request =
+      file === undefined
+        ? props.bridge.control(props.sessionID, action)
+        : props.bridge.control(props.sessionID, action, file)
+    request.catch((error) => setPane("message", bridgeError(error)))
+  }
+  const web = (action: WebAction, args: Record<string, unknown> = {}) => props.bridge.web(props.sessionID, action, args)
+  const browse = (action: WebAction, args: Record<string, unknown> = {}) => {
+    setPane("message", undefined)
+    web(action, args).catch((error) => setPane("message", bridgeError(error)))
+  }
+  // The person's own new tab: no approvals (the shell's browse path), the address bar focused.
+  const newTab = () => {
+    setPane("message", undefined)
+    web("new_tab")
+      .then((result) => {
+        const tab = (result as { tab?: unknown } | undefined)?.tab
+        if (typeof tab === "string") setPane("focusTab", tab)
+      })
+      .catch((error) => setPane("message", bridgeError(error)))
+  }
+  // Each time the pane shows with nothing in it, say whether websites are off.
+  createEffect(
+    on([() => props.active, empty], ([active, none]) => {
+      if (!active || !none || !props.webBrowsing) return
+      props
+        .webBrowsing()
+        .then((on) => setPane("webOff", !on))
+        .catch(() => setPane("webOff", false))
+    }),
+  )
+  const showVisual = (file: string) => {
+    if (view() === "web" && file === active()) return browse("switch_visual")
+    if (file !== active()) act("switch_tab", file)
+  }
+
+  return (
+    <div class="visual-pane" data-component="visual-pane" data-control={control()}>
+      <div class="visual-pane__tabs">
+        <div class="visual-pane__tablist" role="tablist" aria-label="Browser tabs">
+          <For each={tabs()}>
+            {(file) => {
+              const selected = () => view() === "visual" && file === active()
+              return (
+                <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="visual-pane__tab-name"
+                    aria-selected={selected()}
+                    disabled={locked()}
+                    title={relativeToProject(props.directory, file)}
+                    onClick={() => showVisual(file)}
+                  >
+                    <span class="visual-pane__tab-kind" aria-hidden="true">
+                      ◆
+                    </span>
+                    <span class="sr-only">Visual: </span>
+                    <bdi>{visualLabel(file)}</bdi>
+                  </button>
+                  <button
+                    type="button"
+                    class="visual-pane__tab-close"
+                    aria-label={`Close ${visualLabel(file)}`}
+                    disabled={locked()}
+                    onClick={() => act("close_tab", file)}
+                  >
+                    <IconX size={12} strokeWidth={1.5} />
+                  </button>
+                </div>
+              )
+            }}
+          </For>
+          <For each={webTabs()}>
+            {(tab) => {
+              const selected = () => view() === "web" && tab.id === webTab()?.id
+              return (
+                <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="visual-pane__tab-name"
+                    aria-selected={selected()}
+                    disabled={locked()}
+                    title={tab.url}
+                    onClick={() => !selected() && browse("switch_tab", { tab: tab.id })}
+                  >
+                    <span class="visual-pane__tab-kind" aria-hidden="true">
+                      🌐
+                    </span>
+                    <span class="sr-only">Website: </span>
+                    <bdi>{webLabel(tab)}</bdi>
+                  </button>
+                  <button
+                    type="button"
+                    class="visual-pane__tab-close"
+                    aria-label={`Close ${webLabel(tab)}`}
+                    disabled={locked()}
+                    onClick={() => browse("close_tab", { tab: tab.id })}
+                  >
+                    <IconX size={12} strokeWidth={1.5} />
+                  </button>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+        <button
+          type="button"
+          class="visual-pane__tab-new"
+          aria-label="New tab"
+          title="New tab"
+          disabled={locked()}
+          onClick={newTab}
+        >
+          <IconPlus size={12} strokeWidth={1.5} />
+        </button>
+      </div>
+      <Show when={pane.state?.link}>
+        {(link) => (
+          <LinkBar
+            link={link()}
+            sites={props.sites}
+            auto={props.active && !pane.state?.shownElsewhere}
+            open={(url) => web("open_link", { url }).then(() => undefined)}
+            dismiss={() => browse("dismiss_link")}
+          />
+        )}
+      </Show>
+      <Show when={view() === "web" && webTab()}>
+        {(tab) => (
+          <>
+            <WebChrome
+              tab={tab()}
+              locked={locked()}
+              web={web}
+              focus={tab().id === pane.focusTab}
+              onFocused={() => setPane("focusTab", undefined)}
+            />
+            <Show when={download()}>
+              {(line) => (
+                <p class="visual-pane__message" role="status">
+                  {line()}
+                </p>
+              )}
+            </Show>
+          </>
+        )}
+      </Show>
+      {/* Control shows while there is a page, and while the person holds it with none
+          (closing the last tab must not leave them without Hand back). */}
+      <Show when={!empty() || control() === "person"}>
+        <div class="visual-pane__bar">
+          <Show
+            when={view() === "web" && webTab()}
+            fallback={
+              <>
+                <span class="visual-pane__path" title={active()}>
+                  {active() ? relativeToProject(props.directory, active()!) : ""}
+                </span>
+                <Show when={tabs().length > 0}>
+                  <span class="visual-pane__label">Page written by the agent</span>
+                </Show>
+              </>
+            }
+          >
+            {/* The page's title shows in its tab only. A navigation waiting for the
+                person's answer says so here, in the bar: the page keeps its place and
+                size (a strip of its own would resize it, and a resized native view
+                can show black until it draws again), and stays as it was drawn. */}
+            <Show when={pane.state?.web?.waiting} fallback={<span class="visual-pane__spacer" />}>
+              {(waiting) => {
+                const line = () =>
+                  text(waiting().kind === "submit" ? "visual.control.waitingSubmit" : "visual.control.waiting").replace(
+                    "{{origin}}",
+                    waiting().origin,
+                  )
+                return (
+                  <button
+                    type="button"
+                    class="visual-pane__waiting"
+                    data-slot="visual-waiting"
+                    title={line()}
+                    onClick={showCard}
+                  >
+                    {line()}
+                  </button>
+                )
+              }}
+            </Show>
+          </Show>
+          {/* While a navigation waits for the person, the line before says what the agent waits on. */}
+          <span
+            class="visual-pane__indicator"
+            data-control={control()}
+            hidden={view() === "web" && !!webTab() && !!pane.state?.web?.waiting}
+          >
+            {/* The agent drives for its whole turn, not only while a command runs:
+                between its steps it is still working. While it is idle the
+                address bar and tabs are the person's to use. */}
+            {control() === "person"
+              ? text("visual.control.inControl")
+              : pane.state?.busy || props.working
+                ? text("visual.control.agentDriving")
+                : text("visual.control.agentIdle")}
+          </span>
+          <button
+            type="button"
+            class="visual-pane__button"
+            disabled={continuing()}
+            onClick={() => act(control() === "agent" ? "take_over" : "hand_back")}
+          >
+            {control() === "agent" ? text("visual.control.takeOver") : text("visual.control.handBack")}
+          </button>
+          <Show when={continuable()}>
+            <button type="button" class="visual-pane__button" disabled={continuing()} onClick={handBackAndContinue}>
+              {text("visual.control.handBackContinue")}
+            </button>
+          </Show>
+          <Show when={exports().length > 0}>
+            <DropdownMenu placement="bottom-end">
+              <DropdownMenu.Trigger class="visual-pane__button">
+                <IconDownload size={16} strokeWidth={1.5} />
+                Export
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content class="visual-pane__export-menu">
+                  <For each={exports()}>
+                    {(item) => (
+                      <DropdownMenu.Item onSelect={() => void exportAs(item)}>
+                        <DropdownMenu.ItemLabel>{item.label}</DropdownMenu.ItemLabel>
+                      </DropdownMenu.Item>
+                    )}
+                  </For>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu>
+          </Show>
+        </div>
+      </Show>
+      <Show when={pane.message}>
+        {(message) => (
+          <p class="visual-pane__message" role="status">
+            {message()}
+          </p>
+        )}
+      </Show>
+      <div
+        ref={placeholder}
+        class="visual-pane__page"
+        data-slot="visual-placeholder"
+        aria-busy={pane.state?.busy ? "true" : undefined}
+      >
+        <Show when={pane.state?.shownElsewhere}>
+          <p>Shown in another window</p>
+        </Show>
+        <Show when={!pane.state?.shownElsewhere && empty()}>
+          <div class="visual-pane__empty" data-slot="visual-empty">
+            <p>{text("visual.empty.intro")}</p>
+            <button
+              type="button"
+              class="visual-pane__button"
+              data-variant="primary"
+              disabled={locked()}
+              onClick={newTab}
+            >
+              {text("visual.empty.openWebsite")}
+            </button>
+            <Show when={pane.webOff}>
+              <p role="status">
+                {text("visual.empty.webOff")}{" "}
+                <button type="button" class="visual-pane__link" onClick={() => props.openSettings?.()}>
+                  {text("visual.empty.settings")}
+                </button>
+              </p>
+            </Show>
+          </div>
+        </Show>
+      </div>
+    </div>
+  )
+
+  // The live approval card in the conversation, brought into view.
+  // The live card of this conversation (a tool's own, or a delegated
+  // worker's inside it), a browser request's first.
+  function showCard() {
+    const part = `[data-component="tool-part-wrapper"][data-session-id="${CSS.escape(props.sessionID)}"]`
+    const live = (more = "") =>
+      `${part}[data-permission="true"]${more}, ${part} [data-component="tool-part-wrapper"][data-permission="true"]${more}`
+    const card =
+      document.querySelector<HTMLElement>(live('[data-request-permission^="browser"]')) ??
+      document.querySelector<HTMLElement>(live())
+    card?.scrollIntoView({ block: "center", behavior: "smooth" })
+  }
+
+  async function exportAs(item: ExportItem) {
+    setPane("message", undefined)
+    try {
+      const result = await props.bridge.exportAs(props.sessionID, item.kind)
+      setPane(
+        "message",
+        result.ok ? item.saved(relativeToProject(props.directory, result.path)) : `${item.failed}: ${result.error}`,
+      )
+    } catch (error) {
+      setPane("message", `${item.failed}: ${bridgeError(error)}`)
+    }
+  }
+}
