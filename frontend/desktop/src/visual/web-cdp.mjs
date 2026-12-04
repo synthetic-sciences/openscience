@@ -30,7 +30,7 @@ import {
   selectorOf,
 } from "./cdp-core.mjs"
 import { inputEvents } from "./cdp-input.mjs"
-import { TWO_FRAMES } from "./cdp-page.mjs"
+import { TWO_FRAMES, locateExpression } from "./cdp-page.mjs"
 import {
   PASSWORD_TRACKER,
   READ_CAPS,
@@ -39,6 +39,8 @@ import {
   passwordTracker,
   readExpression,
   readPage,
+  refPathExpression,
+  snapshotExpression,
   guardExpression,
   refuseExpression,
   refusePassword,
@@ -66,7 +68,10 @@ const goneBeforeSet = (selector) =>
   `The element for ${selector} left the page before its value was set (the page replaced it), so nothing was set. Try again.`
 
 export const BOTH_TARGETS_COPY =
-  "act takes `selector` or `point`, not both: input goes to one target. Give the selector, or only the point."
+  "act takes one target, `ref`, `selector` or `point`, not two: input goes to one target. Give the ref or the selector, or only the point."
+/** How long a result waits for its page's snapshot before going without one. */
+export const SNAPSHOT_MS = 3_000
+const isRef = (selector) => typeof selector === "string" && /^\s*ref=e\d+\s*$/.test(selector)
 /** An act whose tab never drew (no animation frames within two waits): no input was sent. */
 export const NOT_DRAWN_COPY = "The page had not drawn yet, so nothing was clicked or typed. Try the action again."
 
@@ -499,6 +504,8 @@ export function createWebExecutor({
   const inflight = new WeakMap()
 
   const keyOf = (sessionID, tabId) => `${sessionID}\n${tabId}`
+  /** sessionID+tab -> the next ref number: a tab's documents never share a ref. */
+  const refsNext = new Map()
   const split = (key) => {
     const at = key.indexOf("\n")
     return [key.slice(0, at), key.slice(at + 1)]
@@ -1082,6 +1089,40 @@ export function createWebExecutor({
     return images ? { result, images } : { result }
   }
 
+  /**
+   * The page as it is now, for the agent to act on by ref (snapshotPage):
+   * headings and the visible interactive elements. Best effort: a page that
+   * does not answer within SNAPSHOT_MS, failed, or is not approved (now, or by
+   * the time it answered) gives none.
+   */
+  async function snapshotOf(ctx, sessionID, tab, contents, lists) {
+    if (!contents || contents.isDestroyed() || ctx.stopped) return undefined
+    if (refusal(contents.getURL(), lists)) return undefined
+    const key = keyOf(sessionID, tab)
+    let timer
+    try {
+      const read = await Promise.race([
+        inWorld(ctx, contents, withHref(snapshotExpression(refsNext.get(key) ?? 1))),
+        new Promise((done) => (timer = setTimeout(done, SNAPSHOT_MS))),
+      ])
+      if (!read || typeof read !== "object" || refusal(String(read.href ?? ""), lists)) return undefined
+      const { next, url: _url, title: _title, ...snapshot } = read.value ?? {}
+      if (Number.isFinite(next)) refsNext.set(key, Math.max(next, refsNext.get(key) ?? 1))
+      return Array.isArray(snapshot.elements) ? snapshot : undefined
+    } catch (error) {
+      if (ctx.stopped) throw error
+      return undefined
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** `extra` with the page's snapshot when there is one. */
+  async function snapshotted(ctx, sessionID, tab, contents, lists, extra = {}) {
+    const snapshot = await snapshotOf(ctx, sessionID, tab, contents, lists)
+    return snapshot ? { ...extra, snapshot } : extra
+  }
+
   /** Records whether a load starts on the contents while the agent's input settles. */
   function loadWatch(contents) {
     const watch = { started: false, stop: () => {} }
@@ -1185,7 +1226,13 @@ export function createWebExecutor({
       try {
         go(contents)
         await settleAfter(ctx, command.sessionID, contents, watch)
-        return finish(ctx, command.sessionID, tab, contents)
+        return finish(
+          ctx,
+          command.sessionID,
+          tab,
+          contents,
+          await snapshotted(ctx, command.sessionID, tab, contents, lists),
+        )
       } finally {
         watch.stop()
         close()
@@ -1238,6 +1285,8 @@ export function createWebExecutor({
           const code = outcome.failed?.code ?? "the load failed"
           throw new Error(`The page did not load (${code})`)
         }
+        const snapshot = report.refused?.length ? undefined : await snapshotOf(ctx, sessionID, tab, contents, lists)
+        if (snapshot) extra.snapshot = snapshot
         return finish(ctx, sessionID, tab, contents, extra, undefined, report)
       } finally {
         close?.()
@@ -1252,7 +1301,13 @@ export function createWebExecutor({
         await ctx.race(attachWeb(ctx, contents))
         const read = await readFrames(ctx, contents, lists)
         if (read.refused) return { result: base(tab, contents, { refused: read.refused }) }
-        return finish(ctx, command.sessionID, tab, contents, { data: read.data })
+        return finish(
+          ctx,
+          command.sessionID,
+          tab,
+          contents,
+          await snapshotted(ctx, command.sessionID, tab, contents, lists, { data: read.data }),
+        )
       })
     },
 
@@ -1279,7 +1334,11 @@ export function createWebExecutor({
         await ctx.race(attachWeb(ctx, contents))
         // A tab nobody sees was just parked: let it draw first.
         if (!pages.isAttached(command.sessionID, tab)) await core.isolated(ctx, TWO_FRAMES)
-        const image = await core.captureImage(ctx, selector ?? null, selector)
+        // A ref is the snapshot's, kept in the shell's world: located there.
+        const locate = isRef(selector)
+          ? (_ctx, target, scroll) => inWorld(ctx, contents, locateExpression(target, scroll))
+          : undefined
+        const image = await core.captureImage(ctx, selector ?? null, selector, undefined, locate)
         return finish(ctx, command.sessionID, tab, contents, {}, [image])
       })
     },
@@ -1431,7 +1490,8 @@ export function createWebExecutor({
                 watch.stop()
               }
               const images = act.capture ? [await core.captureImage(ctx, null)] : undefined
-              return finish(ctx, sessionID, tab, contents, { done: act.kind }, images)
+              const extra = await snapshotted(ctx, sessionID, tab, contents, lists, { done: act.kind })
+              return finish(ctx, sessionID, tab, contents, extra, images)
             } finally {
               close()
             }
@@ -1456,7 +1516,7 @@ export function createWebExecutor({
 
     browser_reload: (ctx, command, hang) => navigation(ctx, command, hang, (contents) => contents.reload()),
 
-    async browser_tabs(_ctx, command) {
+    async browser_tabs(ctx, command) {
       const { sessionID, args } = command
       const op = args.op ?? "list"
       if (op === "switch" || op === "close") {
@@ -1470,6 +1530,10 @@ export function createWebExecutor({
       } else if (op !== "list") throw new Error("tabs needs `op`: list, switch or close")
       const tabs = pages.list(sessionID)
       const current = tabs.find((entry) => entry.id === active.get(sessionID))
+      const contents = op === "switch" && current ? pages.contents(sessionID, current.id) : undefined
+      const snapshot = contents
+        ? await snapshotOf(ctx, sessionID, current.id, contents, sitesOf(args.sites))
+        : undefined
       return {
         result: {
           tab: current?.id ?? "",
@@ -1477,6 +1541,7 @@ export function createWebExecutor({
           title: current?.title ?? "",
           signedIn: current ? signedIn(current.url) : false,
           tabs,
+          ...(snapshot ? { snapshot } : {}),
         },
       }
     },
@@ -1504,14 +1569,16 @@ export function createWebExecutor({
 
     async browser_upload(ctx, command, hang) {
       const lists = sitesOf(command.args.sites)
-      const selector = selectorOf(command.args.selector)
-      if (selector === undefined) throw new Error("upload needs `selector`")
+      let selector = selectorOf(command.args.selector)
+      if (selector === undefined) throw new Error("upload needs `selector` or `ref`")
       const file = command.args.file
       if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("upload needs `file` as an absolute path")
       return onTab(ctx, command, hang, async (tab, contents) => {
         const top = refusal(contents.getURL(), lists)
         if (top) return { result: base(tab, contents, { refused: top }) }
         await ctx.race(attachWeb(ctx, contents))
+        // The file field is set by CSS: a ref becomes its element's CSS path.
+        if (isRef(selector)) selector = await inWorld(ctx, contents, refPathExpression(selector))
         const close = gate.agentWindow(command.sessionID, contents, lists, [], command.directory)
         try {
           // The file is copied to a private snapshot now; the backend's checks are made again on it.

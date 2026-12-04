@@ -43,6 +43,17 @@ export function findAll(selector) {
       ? t.slice(1, -1).replace(/\\(.)/g, "$1")
       : t
   }
+  // `ref=e12`: the element the page's latest snapshot gave that ref (snapshotPage, this world).
+  const ref = /^\s*ref=(e\d+)\s*$/.exec(selector)
+  if (ref) {
+    const store = window[Symbol.for("openscience.refs")]
+    const el = store && store.byRef.get(ref[1])
+    if (!el)
+      throw new Error(`Ref ${ref[1]}: that element is from an earlier page; use the refs of the latest snapshot.`)
+    if (el.isConnected === false)
+      throw new Error(`Ref ${ref[1]}: that element is no longer on the page; use the refs of the latest snapshot.`)
+    return [el]
+  }
   const hasText = /^([\s\S]*?):has-text\(\s*((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))\s*\)\s*$/.exec(selector)
   const bare = /^\s*text=([\s\S]*)$/.exec(selector)
   if (!hasText && !bare) {
@@ -403,11 +414,15 @@ function aim(request, find) {
   }
   const all = find(request.selector)
   const reasons = []
+  // Hidden outright (not merely covered, moving or disabled): waiting will not help.
+  const OUTRIGHT = /^(hidden \(display: none\)|hidden \(visibility: hidden\)|zero size)$/
+  let outright = all.length > 0
   for (const el of all) {
     const reason = blocked(el)
     const at = reason ? { reason } : placed(el, request.scroll)
     if (at.reason) {
       reasons.push(`${name(el)}: ${at.reason}`)
+      if (!OUTRIGHT.test(at.reason)) outright = false
       continue
     }
     store[request.slot] = el
@@ -416,7 +431,77 @@ function aim(request, find) {
   }
   delete store[request.slot]
   if (store.boxes) delete store.boxes[request.slot]
-  return { box: null, count: all.length, reasons: reasons.slice(0, 5), view: view() }
+  const out = { box: null, count: all.length, reasons: reasons.slice(0, 5), view: view() }
+  if (outright) {
+    out.hidden = true
+    const revealer = revealerOf(all)
+    if (revealer) out.revealer = revealer
+  }
+  return out
+
+  // What likely shows a hidden match: a drawn button or link whose
+  // aria-controls names it or a container of it; else one whose name has a
+  // word of the match's (its label, placeholder, name; a query field is a
+  // search), one with aria-expanded first. Its snapshot ref when it has one.
+  function revealerOf(hidden) {
+    const ids = new Set()
+    const words = new Set()
+    for (const el of hidden) {
+      let at = el
+      for (let depth = 0; at && depth < 12; depth++, at = read(at, "parentElement")) {
+        const id = typeof at.getAttribute === "function" ? at.getAttribute("id") : null
+        if (id) ids.add(id)
+      }
+      for (const value of ["aria-label", "placeholder", "name", "title", "id"].map((key) =>
+        typeof el.getAttribute === "function" ? el.getAttribute(key) : null,
+      ))
+        for (const word of String(value ?? "")
+          .toLowerCase()
+          .split(/[^a-z0-9]+/))
+          if (word.length >= 3) words.add(word)
+      if (String(el.type ?? "").toLowerCase() === "search") words.add("search")
+    }
+    if (words.has("query") || words.has("q")) words.add("search")
+    const labelOf = (el) =>
+      String((typeof el.getAttribute === "function" && el.getAttribute("aria-label")) || el.textContent || "")
+        .replace(/\s+/g, " ")
+        .trim()
+    let best
+    let score = 0
+    const candidates = Array.from(
+      document.querySelectorAll('button, a[href], summary, [role="button"], [aria-controls], [aria-expanded]'),
+    ).slice(0, 500)
+    for (const el of candidates) {
+      if (hidden.includes(el)) continue
+      const style = styleOf(el)
+      const r = rectOf(el)
+      if (!(r.width > 1 && r.height > 1) || style?.display === "none" || style?.visibility === "hidden") continue
+      let hiddenAbove = false
+      for (let at = read(el, "parentElement"), depth = 0; at && depth < 64; at = read(at, "parentElement"), depth++)
+        if (styleOf(at)?.display === "none") hiddenAbove = true
+      if (hiddenAbove) continue
+      const controls = String(el.getAttribute?.("aria-controls") ?? "")
+        .split(/\s+/)
+        .filter(Boolean)
+      const label = labelOf(el).toLowerCase()
+      const value = controls.some((id) => ids.has(id))
+        ? 3
+        : [...words].some((word) => label.includes(word))
+          ? el.hasAttribute?.("aria-expanded")
+            ? 2
+            : 1
+          : 0
+      if (value > score) {
+        best = el
+        score = value
+      }
+    }
+    if (!best) return undefined
+    const refs = window[Symbol.for("openscience.refs")]
+    const described = `${tagOf(best)} "${labelOf(best).slice(0, 40)}"`
+    const ref = refs && refs.byEl.get(best)
+    return ref ? { ref, name: described } : { name: `${name(best)} "${labelOf(best).slice(0, 40)}"` }
+  }
 }
 
 /**

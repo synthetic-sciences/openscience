@@ -488,7 +488,7 @@ await import("./src/main.mjs")
   // to /next and from there to another site (a new process), to a new tab
   // (target=_blank), and to a host that does not resolve (an error page).
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><div class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><form id="away" action="https://elsewhere.check.test/search" method="get" style="position:absolute;left:600px;top:300px;margin:0"><input id="away-q" name="q" value="diffusion" style="width:120px;height:24px"></form><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><button id="reveal" aria-controls="search-block" aria-expanded="false" style="position:absolute;left:640px;top:20px;width:70px;height:24px">Search</button><div id="search-block" class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" aria-label="Note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><form id="away" action="https://elsewhere.check.test/search" method="get" style="position:absolute;left:600px;top:300px;margin:0"><input id="away-q" name="q" value="diffusion" style="width:120px;height:24px"></form><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
     engine.web.session.resolveHost = async (host) =>
@@ -834,26 +834,32 @@ await import("./src/main.mjs")
     await pause(1000)
   }
   // arxiv.org at a narrow width: the search field is collapsed (display:none,
-  // and a zero-size copy). The act waits about 2 s for it, then fails saying
-  // so: no keys sent, and the cursor is never drawn in the page's corner.
+  // and a zero-size copy). Hidden outright, the act fails within about 300 ms
+  // (not the 2 s wait), naming the button that reveals it by its snapshot
+  // ref: no keys sent, and the cursor is never drawn in the page's corner.
   {
     const label = "act on a collapsed search field"
+    const reveal = (await command("browser_read", { tab })).snapshot?.elements?.find((el) => el.name === "Search")
+    const asked = Date.now()
     const typing = failing("browser_act", {
       tab,
       selector: 'input[name="query"]',
       act: { kind: "type", text: "diffusion models", label: "Type 'diffusion models'" },
-    })
+    }).then((outcome) => ({ ...outcome, took: Date.now() - asked }))
     await pause(900)
-    const during = await screen(`${label}, while it waits`)
-    const { result, error } = await typing
+    const during = await screen(`${label}, soon after`)
+    const { result, error, took } = await typing
     await pause(800)
     const after = await screen(`${label}, after it failed`)
-    results.push(`${label}: ${error ? `failed: ${error}` : `answered ${JSON.stringify(result)}`}`)
+    results.push(`${label}: ${error ? `failed in ${took} ms: ${error}` : `answered ${JSON.stringify(result)}`}`)
     const expected = 'Found 2 matches for input[name="query"], but none is visible/clickable'
     if (!error?.startsWith(expected))
       problems.push(`${label}: expected "${expected}…", got ${error ?? JSON.stringify(result)}`)
+    if (!reveal?.ref || !error?.includes(`It is likely revealed by ${reveal.ref} (button "Search")`))
+      problems.push(`${label}: the error does not name the Search button by its ref (${reveal?.ref})`)
+    if (took > 1500) problems.push(`${label}: it took ${took} ms to fail, not at once`)
     for (const [when, seen] of [
-      ["while it waits", during],
+      ["soon after", during],
       ["after it failed", after],
     ]) {
       if (!seen) problems.push(`${label} ${when}: the website tab is not in the window`)
@@ -877,13 +883,24 @@ await import("./src/main.mjs")
         `${WINDOW}; const view = w.contentView.children.find(${pick}); return view?.webContents.executeJavaScript('document.getElementById(${JSON.stringify(id)}).value')`,
         { id: sessionID },
       )
+    // By the ref the latest snapshot gave the field (a read here; an act's result carries one too).
+    const field = (await command("browser_read", { tab })).snapshot?.elements?.find((el) => el.name === "Note")
+    if (!field?.ref) problems.push("type into a field: the snapshot lists no Note field")
     const typed = await failing("browser_act", {
       tab,
-      selector: "#note",
+      // The tool sends a `ref` to the shell as this selector.
+      selector: `ref=${field?.ref}`,
       act: { kind: "type", text: "graphene", label: "Type" },
     })
     const note = await valueOf("note")
-    results.push(`type into a field: ${typed.error ?? typed.result?.done}, value "${note}"`)
+    const snapshot = typed.result?.snapshot
+    results.push(
+      `type into a field: ${typed.error ?? typed.result?.done}, value "${note}"; its snapshot: ${snapshot?.elements?.length} elements, ${JSON.stringify(snapshot ?? null).length} chars`,
+    )
+    if (!snapshot?.elements?.some((el) => el.ref === field?.ref))
+      problems.push("type into a field: the act's result carries no snapshot with the field's ref")
+    if (snapshot?.elements?.some((el) => el.password && "value" in el))
+      problems.push("type into a field: the snapshot gives a password field's value")
     if (typed.error || note !== "graphene") problems.push(`type into a field: ${typed.error ?? `value "${note}"`}`)
     const hop = await failing("browser_act", {
       tab,

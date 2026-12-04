@@ -8,6 +8,8 @@ import { releaseFor } from "./cdp-input.mjs"
 import { HOOK_WAIT_MS } from "./figure.mjs"
 
 export const ACTION_TIMEOUT_MS = 30_000
+/** Polls a target hidden outright (display: none, visibility: hidden, no size) is looked for again: 300 ms, not AIM_WAIT_MS. */
+export const HIDDEN_POLLS = 3
 /** Typing into a password field, on a website or a project's page: refused, with what to do instead. */
 export const PASSWORD_COPY = "Typing into a password field is refused. Use the handover action so the person signs in."
 /** How long the target stays marked (ring and label) before the input lands, so the person sees what is hit. */
@@ -108,11 +110,15 @@ export function noMatch(selector) {
  * Matches there are, but none an act can use: no input is sent.
  * @param {string} selector @param {number} count @param {string[]} reasons
  */
-export function notActionable(selector, count, reasons) {
+export function notActionable(selector, count, reasons, revealer) {
   const why = reasons.length ? reasons.join("; ") : "none is visible"
+  const next = revealer?.ref
+    ? `It is likely revealed by ${revealer.ref} (${revealer.name}): act on it first.`
+    : revealer?.name
+      ? `It is likely revealed by ${revealer.name}: act on it first.`
+      : "Open what reveals it first, or pick another element."
   return new Error(
-    `Found ${count} match${count === 1 ? "" : "es"} for ${selector}, but none is visible/clickable (${why}). ` +
-      "Open what reveals it first, or pick another element.",
+    `Found ${count} match${count === 1 ? "" : "es"} for ${selector}, but none is visible/clickable (${why}). ${next}`,
   )
 }
 
@@ -131,7 +137,10 @@ export function changedBeforeInput(selector, reason) {
 /** The error for a failed page script: a bad selector says so plainly, anything else is a failed read. */
 export function pageError(text) {
   const at = String(text).indexOf("Not a valid selector:")
-  return new Error(at >= 0 ? String(text).slice(at).split("\n")[0] : `Could not read the page: ${text}`)
+  if (at >= 0) return new Error(String(text).slice(at).split("\n")[0])
+  // A ref the page's snapshot no longer has: said as it is.
+  const ref = /Ref e\d+: [^\n]*/.exec(String(text))
+  return new Error(ref ? ref[0] : `Could not read the page: ${text}`)
 }
 
 /** @param {unknown} selector */
@@ -419,9 +428,15 @@ export function createCore({
     const selector = selectorOf(target.selector)
     if (selector === undefined) return { box: await targetBox(ctx, target, scroll), aimed: false }
     // Scrolled into view on the first look only: polling never scrolls the page back and forth.
+    let hidden = 0
     for (let first = true; ; first = false) {
       const found = await run(aimExpression({ selector, kind, slot, scroll: scroll && first }))
       if (found?.box) return { box: found.box, aimed: true }
+      // Every match hidden outright (display, visibility, no size): a reveal
+      // already under way (the menu the last click opens) gets HIDDEN_POLLS,
+      // not the whole wait; then the act fails, naming what likely reveals it.
+      if (found?.hidden && hidden++ >= HIDDEN_POLLS)
+        throw notActionable(selector, found.count, found.reasons ?? [], found.revealer)
       if (budget.polls <= 0) {
         if (!found?.count) throw noMatch(selector)
         throw notActionable(selector, found.count, found.reasons ?? [])
@@ -479,8 +494,8 @@ export function createCore({
    * page while a clip capture distorts it, and returns its removal.
    * @param {() => Promise<() => Promise<void>>} [freeze]
    */
-  async function captureImage(ctx, selector, label, freeze = async () => async () => {}) {
-    const { box, view } = await locateIn(ctx, selector, true)
+  async function captureImage(ctx, selector, label, freeze = async () => async () => {}, locate = locateIn) {
+    const { box, view } = await locate(ctx, selector, true)
     if (!box) throw noMatch(selector)
     if (!(box.width > 0 && box.height > 0)) throw new Error(`The element matching ${selector} has no size`)
     const scale = scaleFor(box.width * view.dpr, box.height * view.dpr)

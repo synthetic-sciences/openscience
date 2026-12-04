@@ -18,6 +18,7 @@ import {
   AIM_WAIT_MS,
   CURSOR_GLIDE_MS,
   CURSOR_PAUSE_MS,
+  HIDDEN_POLLS,
 } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
 
 // A website tab, faked: a happy-dom window stands for the page. The shell's
@@ -756,6 +757,137 @@ test("a frame scan that never settles is given up after its time: later frames a
   tab.contents.emit("did-frame-finish-load", {}, false)
   await Bun.sleep(5)
   expect(scans).toBe(3)
+})
+
+// --- Snapshots and refs ----------------------------------------------------------
+
+const SNAPSHOT_PAGE =
+  `<h1>Paper</h1><h2>Methods</h2>` +
+  Array.from({ length: 70 }, (_, i) => `<button data-box="10,${900 + i * 30},80,20">Below ${i}</button>`).join("") +
+  `<a href="/pdf" data-box="10,100,80,20">PDF</a>` +
+  `<input id="q" name="q" aria-label="Search" value="graphene" data-box="10,140,200,20">` +
+  `<input type="password" id="pw" value="hunter2" data-box="10,180,200,20">` +
+  `<button style="display:none">Hidden</button>` +
+  `<select id="s" data-box="10,220,100,20"><option>One</option><option selected>Two</option></select>`
+
+test("a read and an act each carry a snapshot: headings and the visible interactive elements with refs, capped, viewport first", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: SNAPSHOT_PAGE })
+  const { command } = setup(tab)
+  const read = await command("browser_read")
+  const snap = read.result.snapshot
+  expect(snap.headings).toEqual(["Paper", "Methods"])
+  expect(snap.elements).toHaveLength(60)
+  // 74 drawn (70 buttons, the link, two fields, the select); the hidden button is not one.
+  expect(snap.more).toBe(14)
+  // The ones in view first, in document order; each with a ref, a role and a name.
+  expect(snap.elements.slice(0, 4)).toEqual([
+    { ref: "e1", role: "link", name: "PDF" },
+    { ref: "e2", role: "textbox", name: "Search", value: "graphene" },
+    { ref: "e3", role: "textbox", name: "", password: true },
+    { ref: "e4", role: "combobox", name: "", value: "Two" },
+  ])
+  expect(snap.elements[4]).toEqual({ ref: "e5", role: "button", name: "Below 0" })
+  // A password field's value never leaves the page.
+  expect(JSON.stringify(read.result)).not.toContain("hunter2")
+  // The same element keeps its ref on that page.
+  const act = await command("browser_act", { selector: "ref=e1", act: { kind: "hover", label: "Point" } })
+  expect(act.result.snapshot.elements[0]).toEqual({ ref: "e1", role: "link", name: "PDF" })
+})
+
+test("a ref names the element of its snapshot, through the same aim and password checks; one from an earlier page is refused", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="go" data-box="200,300,80,30">Go</button><input type="password" id="pw" data-box="10,10,100,20">`,
+  })
+  const doc = tab.page.document
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById("go")
+  const { command } = setup(tab, { isAttached: () => true })
+  const refs = (await command("browser_read")).result.snapshot.elements
+  const go = refs.find((el: any) => el.name === "Go").ref
+  const pw = refs.find((el: any) => el.password).ref
+  const clicked = await command("browser_act", { selector: `ref=${go}`, act: { kind: "click" } })
+  expect(clicked.result.done).toBe("click")
+  expect(pressed(tab).map((call) => [call.params.type, call.params.x, call.params.y])).toEqual([
+    ["mousePressed", 240, 315],
+    ["mouseReleased", 240, 315],
+  ])
+  tab.calls.length = 0
+  await expect(command("browser_act", { selector: `ref=${pw}`, act: { kind: "type", text: "x" } })).rejects.toThrow(
+    PASSWORD_COPY,
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  // A new document (the page navigated): its own refs, never the old ones again.
+  delete (tab.page as any)[Symbol.for("openscience.refs")]
+  const next = (await command("browser_read")).result.snapshot.elements
+  expect(next.map((el: any) => el.ref)).not.toContain(go)
+  await expect(command("browser_act", { selector: `ref=${go}`, act: { kind: "click" } })).rejects.toThrow(
+    `Ref ${go}: that element is from an earlier page; use the refs of the latest snapshot`,
+  )
+  // Removed from the page since: said so.
+  const fresh = next.find((el: any) => el.name === "Go").ref
+  doc.getElementById("go")!.remove()
+  await expect(command("browser_act", { selector: `ref=${fresh}`, act: { kind: "click" } })).rejects.toThrow(
+    `Ref ${fresh}: that element is no longer on the page`,
+  )
+})
+
+test("open, back, a tab switch carry the new page's snapshot; extract, capture and upload take a ref", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>start</p>` })
+  const { command, gate } = setup(tab)
+  tab.contents.loadURL = (async (url: string) => {
+    tab.page.document.body.innerHTML =
+      `<h1>Results</h1><form><input type="file" id="f" data-box="10,10,100,20"></form>` +
+      `<table id="t" data-box="10,40,200,60"><tr><th>name</th></tr><tr><td>a</td></tr></table>` +
+      `<a href="/next" data-box="10,120,60,20">Next</a>`
+    ;(tab.contents as any).url = url
+  }) as any
+  const opened = await command("browser_open", { url: "https://journal.example/search?q=x" })
+  expect(opened.result.snapshot.headings).toEqual(["Results"])
+  const refs = opened.result.snapshot.elements
+  const file = refs.find((el: any) => el.role === "file").ref
+  const next = refs.find((el: any) => el.name === "Next").ref
+  expect(refs.find((el: any) => el.role === "file")).toEqual({ ref: file, role: "file", name: "" })
+
+  const links = await command("browser_extract", { selector: `ref=${next}`, kind: "links" })
+  expect(links.result.data.items.map((item: any) => item.text)).toEqual(["Next"])
+  const shot = await command("browser_capture", { selector: `ref=${next}` })
+  expect(shot.images).toHaveLength(1)
+  const calls: unknown[][] = []
+  gate.upload = (async (...args: unknown[]) => void calls.push(args)) as any
+  await command("browser_upload", { selector: `ref=${file}`, file: "/project/data.csv" })
+  // The file field is named to the gate by CSS, the same element.
+  expect(tab.page.document.querySelector(calls[0][2] as string)?.id).toBe("f")
+
+  ;(tab.contents as any).navigationHistory = { goBack: () => {}, canGoBack: () => true }
+  const back = await command("browser_back")
+  expect(back.result.snapshot.elements.map((el: any) => el.ref)).toContain(next)
+  const switched = await command("browser_tabs", { op: "switch", tab: "w1" })
+  expect(switched.result.snapshot.elements.map((el: any) => el.ref)).toContain(next)
+})
+
+test("a target hidden outright fails at once, without the 2 s wait, naming what likely reveals it by ref", async () => {
+  const tab = fakeTab({
+    url: "https://arxiv.example/",
+    html:
+      `<button id="toggle" aria-controls="search-box" aria-expanded="false" data-box="10,10,60,20">Search</button>` +
+      `<div id="search-box" style="display:none"><input name="query"></div>` +
+      `<input name="query" class="collapsed" data-box="0,0,0,0">`,
+  })
+  const slept: number[] = []
+  const { command } = setup(tab, { sleep: async (ms) => void slept.push(ms) })
+  const toggle = (
+    await command("browser_read", { sites: { origins: ["https://arxiv.example"], domains: [], blocked: [] } })
+  ).result.snapshot.elements.find((el: any) => el.name === "Search").ref
+  await expect(
+    command("browser_act", {
+      selector: 'input[name="query"]',
+      act: { kind: "type", text: "diffusion" },
+      sites: { origins: ["https://arxiv.example"], domains: [], blocked: [] },
+    }),
+  ).rejects.toThrow(`It is likely revealed by ${toggle} (button "Search"): act on it first.`)
+  // A reveal under way gets HIDDEN_POLLS (300 ms), not the whole AIM_WAIT_MS.
+  expect(slept.filter((ms) => ms === AIM_POLL_MS)).toHaveLength(HIDDEN_POLLS)
+  expect(HIDDEN_POLLS * AIM_POLL_MS).toBeLessThan(AIM_WAIT_MS / 4)
 })
 
 // --- Fix round 1 ---------------------------------------------------------------

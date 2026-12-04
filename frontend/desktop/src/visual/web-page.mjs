@@ -21,6 +21,8 @@
 import { findAll } from "./cdp-page.mjs"
 
 export const READ_CAPS = { text: 20_000, links: 200, fields: 100 }
+/** A snapshot's size: elements listed (in view first), and the longest name, value and heading. */
+export const SNAPSHOT_CAPS = { elements: 60, text: 80, headings: 8 }
 export const EXTRACT_CAPS = { rows: 500, chars: 50_000 }
 
 /**
@@ -718,3 +720,209 @@ export const guardExpression = (ms) =>
 
 /** A promise for the frame's next submission; the tab host re-arms it after each. */
 export const SUBMIT_WATCH = `((${passwordTracker})(), (${submitWatch})())`
+
+/**
+ * The page as an agent acts on it: its address, title, main headings, and
+ * the interactive elements drawn (links, buttons, fields, selects; into open
+ * shadow roots), those in view first, then in document order, up to
+ * `caps.elements`; `more` counts the rest. Each gets a ref ("e12") kept in
+ * this world for the document: the same element keeps its ref, and findAll's
+ * `ref=e12` names it. Refs start at `start`, which the shell raises across a
+ * tab's documents, so a ref from an earlier page never names an element of
+ * this one. A password field's value is never read (`password: true`).
+ * Runs in the shell's isolated world.
+ * @param {{ elements: number, text: number, headings: number }} caps @param {number} start
+ */
+export function snapshotPage(caps, start) {
+  const KEY = Symbol.for("openscience.refs")
+  const store = window[KEY] ?? (window[KEY] = { byEl: new WeakMap(), byRef: new Map(), next: start })
+  if (store.next < start) store.next = start
+  const tracker = window[Symbol.for("openscience.web")]
+  const clip = (value) =>
+    String(value ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, caps.text)
+  const attr = (el, name) => (typeof el.getAttribute === "function" ? el.getAttribute(name) : null)
+  const styles = new Map()
+  const styleOf = (el) => {
+    let style = styles.get(el)
+    if (!style) styles.set(el, (style = window.getComputedStyle(el)))
+    return style
+  }
+  const hiddenUp = new Map()
+  const hiddenChain = (el) => {
+    const chain = []
+    let out = false
+    for (let at = el; at && at.nodeType === 1; at = at.parentElement) {
+      if (hiddenUp.has(at)) {
+        out = hiddenUp.get(at)
+        break
+      }
+      chain.push(at)
+    }
+    for (let i = chain.length - 1; i >= 0; i--) {
+      if (!out) out = styleOf(chain[i]).display === "none"
+      hiddenUp.set(chain[i], out)
+    }
+    return out
+  }
+  const view = { width: window.innerWidth, height: window.innerHeight }
+  // Drawn: a box of more than 1 px, on the page, not hidden by its style or a container's.
+  const drawn = (el) => {
+    const r = el.getBoundingClientRect()
+    if (!(r.width > 0 && r.height > 0) || (r.width <= 1 && r.height <= 1)) return undefined
+    if (r.right + window.scrollX <= 0 || r.bottom + window.scrollY <= 0) return undefined
+    if (hiddenChain(el)) return undefined
+    const style = styleOf(el)
+    if (style.visibility === "hidden" || style.visibility === "collapse") return undefined
+    return r
+  }
+  const roleOf = (el) => {
+    const explicit = clip(attr(el, "role")).split(" ")[0]
+    if (explicit) return explicit
+    const tag = el.localName
+    if (tag === "a") return "link"
+    if (tag === "button" || tag === "summary") return "button"
+    if (tag === "select") return el.multiple ? "listbox" : "combobox"
+    if (tag === "textarea") return "textbox"
+    if (tag === "input") {
+      const type = String(el.type || "text").toLowerCase()
+      if (/^(submit|button|reset|image)$/.test(type)) return "button"
+      if (type === "checkbox" || type === "radio") return type
+      if (type === "range") return "slider"
+      if (type === "search") return "searchbox"
+      if (type === "file") return "file"
+      return "textbox"
+    }
+    return el.isContentEditable ? "textbox" : "generic"
+  }
+  const nameOf = (el) => {
+    const aria = clip(attr(el, "aria-label"))
+    if (aria) return aria
+    const by = attr(el, "aria-labelledby")
+    if (by) {
+      const text = clip(
+        by
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? "")
+          .join(" "),
+      )
+      if (text) return text
+    }
+    const labels = el.labels ? Array.from(el.labels) : []
+    const labelled = clip(labels.map((label) => label.textContent).join(" "))
+    if (labelled) return labelled
+    const tag = el.localName
+    if (tag === "input" && /^(submit|button|reset)$/i.test(String(el.type))) return clip(el.value)
+    if (tag === "input" || tag === "textarea" || tag === "select")
+      return clip(attr(el, "placeholder") ?? attr(el, "title") ?? "")
+    const own = clip(el.innerText ?? el.textContent)
+    if (own) return own
+    const img = typeof el.querySelector === "function" ? el.querySelector("img[alt]") : null
+    return clip(img ? attr(img, "alt") : attr(el, "title"))
+  }
+  const password = (el) =>
+    (tracker && typeof tracker.tracked === "function" && tracker.tracked(el)) ||
+    String(el.type ?? "").toLowerCase() === "password"
+  const describe = (el) => {
+    const out = { ref: "", role: roleOf(el), name: nameOf(el) }
+    const tag = el.localName
+    if (password(el)) out.password = true
+    else if (tag === "select") {
+      const chosen = el.selectedOptions ? Array.from(el.selectedOptions) : []
+      const value = clip(chosen.map((option) => option.textContent).join(", "))
+      if (value) out.value = value
+    } else if (tag === "input" && /^(checkbox|radio)$/i.test(String(el.type))) out.checked = el.checked === true
+    else if (tag === "textarea" || (tag === "input" && out.role !== "button" && out.role !== "file")) {
+      const value = clip(el.value)
+      if (value) out.value = value
+    } else if (el.isContentEditable) {
+      const value = clip(el.textContent)
+      if (value) out.value = value
+    }
+    if (el.disabled === true || attr(el, "aria-disabled") === "true") out.disabled = true
+    return out
+  }
+  const INTERACTIVE =
+    'a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable=""], [contenteditable="true"], ' +
+    '[role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], ' +
+    '[role="switch"], [role="combobox"], [role="textbox"], [role="searchbox"]'
+  // The document and its open shadow roots (a bounded number).
+  const roots = [document]
+  for (let i = 0; i < roots.length && roots.length < 50; i++)
+    for (const el of roots[i].querySelectorAll("*")) if (el.shadowRoot && roots.length < 50) roots.push(el.shadowRoot)
+  const inView = []
+  const below = []
+  const seen = new Set()
+  for (const root of roots)
+    for (const el of root.querySelectorAll(INTERACTIVE)) {
+      if (seen.has(el)) continue
+      seen.add(el)
+      const r = drawn(el)
+      if (!r) continue
+      const visible = r.bottom > 0 && r.top < view.height && r.right > 0 && r.left < view.width
+      ;(visible ? inView : below).push(el)
+    }
+  const all = inView.concat(below)
+  const elements = all.slice(0, caps.elements).map((el) => {
+    let ref = store.byEl.get(el)
+    if (!ref) {
+      ref = `e${store.next++}`
+      store.byEl.set(el, ref)
+    }
+    store.byRef.set(ref, el)
+    const out = describe(el)
+    out.ref = ref
+    return out
+  })
+  const headings = []
+  for (const el of document.querySelectorAll("h1, h2, h3")) {
+    if (headings.length >= caps.headings) break
+    if (!drawn(el)) continue
+    const text = clip(el.textContent)
+    if (text) headings.push(text)
+  }
+  return {
+    url: String(window.location.href),
+    title: clip(document.title),
+    headings,
+    elements,
+    ...(all.length > elements.length ? { more: all.length - elements.length } : {}),
+    next: store.next,
+  }
+}
+
+/** @param {number} start the tab's next ref number */
+export const snapshotExpression = (start, caps = SNAPSHOT_CAPS) =>
+  `(${snapshotPage})(${JSON.stringify(caps)}, ${Number(start) || 1})`
+
+/**
+ * A CSS path (ids and :nth-of-type steps from the document) to the element a
+ * `ref=` selector names, for the steps that take CSS only (upload). One in a
+ * shadow root has none.
+ */
+function refPath(selector, find) {
+  const el = find(selector)[0]
+  if (!el || typeof el.getRootNode !== "function" || el.getRootNode() !== document)
+    throw new Error(`Ref ${selector.trim().slice(4)}: that element is inside a shadow root; use a CSS selector for it.`)
+  const steps = []
+  for (let at = el; at && at.nodeType === 1; at = at.parentElement) {
+    // A plain id that names one element ends the path (no escaping needed).
+    if (/^[A-Za-z][\w-]*$/.test(at.id) && document.querySelectorAll(`#${at.id}`).length === 1) {
+      steps.unshift(`#${at.id}`)
+      break
+    }
+    let index = 1
+    for (let sibling = at.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
+      if (sibling.localName === at.localName) index++
+    steps.unshift(`${at.localName}:nth-of-type(${index})`)
+  }
+  const path = steps.join(" > ")
+  if (document.querySelector(path) !== el)
+    throw new Error(`Ref ${selector.trim().slice(4)}: that element cannot be named by CSS; use a selector.`)
+  return path
+}
+
+/** @param {string} selector a `ref=e12` selector */
+export const refPathExpression = (selector) => `(${refPath})(${JSON.stringify(selector)}, ${findAll})`
