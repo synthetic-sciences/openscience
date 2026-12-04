@@ -1221,12 +1221,13 @@ export const SessionRoutes = lazy(() =>
         const params = c.req.valid("param")
         await Session.assertDirectory(params.sessionID)
         const json = c.req.valid("json")
-        await PermissionNext.reply({
+        // False when nothing was waiting (an expired or answered request).
+        const answered = await PermissionNext.reply({
           requestID: params.permissionID,
           reply: json.response,
           patterns: json.patterns,
         })
-        return c.json(true)
+        return c.json(answered)
       },
     ),
 )

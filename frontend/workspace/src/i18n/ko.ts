@@ -380,6 +380,9 @@ export const dict = {
 
   "notification.permission.title": "권한 필요",
   "notification.permission.description": "{{projectName}}의 {{sessionTitle}}에서 권한이 필요합니다",
+  "permission.stale.title": "이 요청은 더 이상 대기 중이 아닙니다",
+  "permission.stale.description":
+    "만료되었거나 이미 응답되어 아무것도 보내지 않았습니다. 현재 요청이 있다면 그 요청에 응답하세요.",
   "notification.question.title": "질문",
   "notification.question.description": "{{projectName}}의 {{sessionTitle}}에서 질문이 있습니다",
   "notification.action.goToSession": "세션으로 이동",

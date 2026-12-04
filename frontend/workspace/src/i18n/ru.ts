@@ -386,6 +386,9 @@ export const dict = {
 
   "notification.permission.title": "Требуется разрешение",
   "notification.permission.description": "{{sessionTitle}} в {{projectName}} требуется разрешение",
+  "permission.stale.title": "Этот запрос больше не ожидает ответа",
+  "permission.stale.description":
+    "Срок его истёк или на него уже ответили, поэтому ничего не отправлено. Ответьте на текущий запрос, если он есть.",
   "notification.question.title": "Вопрос",
   "notification.question.description": "У {{sessionTitle}} в {{projectName}} есть вопрос",
   "notification.action.goToSession": "Перейти к сессии",

@@ -95,3 +95,30 @@ test("both reply routes accept patterns and the new reply values", async () => {
     },
   })
 })
+
+test("an answer to a request that is no longer waiting says so on both routes (false), and answers nothing else", async () => {
+  await using workspace = await tmpdir({ git: true })
+  const fetch = Server.internalFetch()
+  await Instance.provide({
+    directory: workspace.path,
+    fn: async () => {
+      const session = await Session.create({ title: "stale answers" })
+      const headers = { "content-type": "application/json", "x-openscience-project": Instance.project.id }
+      const query = `?directory=${encodeURIComponent(workspace.path)}`
+      const reply = await fetch(`http://openscience.internal/permission/permission_expired_one/reply${query}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ reply: "turn" }),
+      })
+      expect(reply.status).toBe(200)
+      expect(await reply.json()).toBe(false)
+      const respond = await fetch(
+        `http://openscience.internal/session/${session.id}/permissions/permission_expired_two${query}`,
+        { method: "POST", headers, body: JSON.stringify({ response: "turn" }) },
+      )
+      expect(respond.status).toBe(200)
+      expect(await respond.json()).toBe(false)
+      await Instance.dispose()
+    },
+  })
+})

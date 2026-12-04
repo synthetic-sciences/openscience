@@ -380,6 +380,8 @@ export const dict = {
 
   "notification.permission.title": "ต้องการสิทธิ์",
   "notification.permission.description": "{{sessionTitle}} ใน {{projectName}} ต้องการสิทธิ์",
+  "permission.stale.title": "คำขอนี้ไม่ได้รออยู่แล้ว",
+  "permission.stale.description": "คำขอหมดเวลาหรือได้รับคำตอบแล้ว จึงไม่มีการส่งสิ่งใด โปรดตอบคำขอปัจจุบันหากมี",
   "notification.question.title": "คำถาม",
   "notification.question.description": "{{sessionTitle}} ใน {{projectName}} มีคำถาม",
   "notification.action.goToSession": "ไปที่เซสชัน",

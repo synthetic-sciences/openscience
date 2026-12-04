@@ -42,13 +42,15 @@ export const PermissionRoutes = lazy(() =>
       async (c) => {
         const params = c.req.valid("param")
         const json = c.req.valid("json")
-        await PermissionNext.reply({
+        // False when nothing was waiting (an expired or answered request): the app
+        // says so rather than leaving the person's click without effect.
+        const answered = await PermissionNext.reply({
           requestID: params.requestID,
           reply: json.reply,
           message: json.message,
           patterns: json.patterns,
         })
-        return c.json(true)
+        return c.json(answered)
       },
     )
     .get(

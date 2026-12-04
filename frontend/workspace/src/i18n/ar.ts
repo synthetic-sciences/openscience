@@ -379,6 +379,8 @@ export const dict = {
 
   "notification.permission.title": "مطلوب إذن",
   "notification.permission.description": "{{sessionTitle}} في {{projectName}} يحتاج إلى إذن",
+  "permission.stale.title": "هذا الطلب لم يعد بانتظار الرد",
+  "permission.stale.description": "انتهت مهلته أو تمت الإجابة عنه، لذلك لم يُرسل شيء. أجب عن الطلب الحالي إن وُجد.",
   "notification.question.title": "سؤال",
   "notification.question.description": "{{sessionTitle}} في {{projectName}} لديه سؤال",
   "notification.action.goToSession": "انتقل إلى الجلسة",

@@ -383,6 +383,9 @@ export const dict = {
 
   "notification.permission.title": "Tilladelse påkrævet",
   "notification.permission.description": "{{sessionTitle}} i {{projectName}} kræver tilladelse",
+  "permission.stale.title": "Den anmodning venter ikke længere",
+  "permission.stale.description":
+    "Den er udløbet eller allerede besvaret, så intet blev sendt. Svar på den aktuelle anmodning, hvis der er en.",
   "notification.question.title": "Spørgsmål",
   "notification.question.description": "{{sessionTitle}} i {{projectName}} har et spørgsmål",
   "notification.action.goToSession": "Gå til session",

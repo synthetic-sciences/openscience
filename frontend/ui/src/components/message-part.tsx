@@ -653,6 +653,8 @@ PART_MAPPING["tool"] = function ToolPartDisplay(props) {
     const next = data.store.permission?.[props.message.sessionID]?.[0]
     if (!next || !next.tool) return undefined
     if (next.tool!.callID !== part.callID) return undefined
+    // A finished call waits for nobody: its card (expired, withdrawn) offers no answers.
+    if (part.state.status === "completed" || part.state.status === "error") return undefined
     return next
   })
 

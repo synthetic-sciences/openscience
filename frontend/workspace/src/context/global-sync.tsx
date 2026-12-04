@@ -1,3 +1,4 @@
+import { settleRequests } from "./permission-requests"
 import {
   type Message,
   type Agent,
@@ -1308,6 +1309,9 @@ function createGlobalSync() {
       case "message.part.updated": {
         const part = event.properties.part
         markTranscriptMutation(directory, part.sessionID, "parts", part.id)
+        // A finished call is waiting for nobody: a card of its that stayed (its
+        // withdrawal lost or late) would hide the live one and take dead clicks.
+        settleRequests(store, (key, sessionID, list) => setStore(key, sessionID, list), part)
         const parts = store.part[part.messageID]
         if (!parts) {
           setStore("part", part.messageID, [part])

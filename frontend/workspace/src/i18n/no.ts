@@ -384,6 +384,9 @@ export const dict = {
 
   "notification.permission.title": "Tillatelse påkrevd",
   "notification.permission.description": "{{sessionTitle}} i {{projectName}} trenger tillatelse",
+  "permission.stale.title": "Den forespørselen venter ikke lenger",
+  "permission.stale.description":
+    "Den har utløpt eller er allerede besvart, så ingenting ble sendt. Svar på den gjeldende forespørselen, hvis det finnes en.",
   "notification.question.title": "Spørsmål",
   "notification.question.description": "{{sessionTitle}} i {{projectName}} har et spørsmål",
   "notification.action.goToSession": "Gå til sesjon",

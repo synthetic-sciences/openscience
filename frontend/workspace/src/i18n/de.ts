@@ -390,6 +390,9 @@ export const dict = {
 
   "notification.permission.title": "Berechtigung erforderlich",
   "notification.permission.description": "{{sessionTitle}} in {{projectName}} benötigt Berechtigung",
+  "permission.stale.title": "Diese Anfrage wartet nicht mehr",
+  "permission.stale.description":
+    "Sie ist abgelaufen oder wurde schon beantwortet; nichts wurde gesendet. Beantworte die aktuelle Anfrage, falls es eine gibt.",
   "notification.question.title": "Frage",
   "notification.question.description": "{{sessionTitle}} in {{projectName}} hat eine Frage",
   "notification.action.goToSession": "Zur Sitzung gehen",

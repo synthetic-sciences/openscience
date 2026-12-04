@@ -384,6 +384,9 @@ export const dict = {
 
   "notification.permission.title": "権限が必要です",
   "notification.permission.description": "{{projectName}} の {{sessionTitle}} が権限を必要としています",
+  "permission.stale.title": "このリクエストはもう待機していません",
+  "permission.stale.description":
+    "期限切れか、すでに回答済みのため、何も送信されませんでした。現在のリクエストがあれば、そちらに回答してください。",
   "notification.question.title": "質問",
   "notification.question.description": "{{projectName}} の {{sessionTitle}} から質問があります",
   "notification.action.goToSession": "セッションへ移動",

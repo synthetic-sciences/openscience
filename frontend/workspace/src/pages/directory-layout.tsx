@@ -37,6 +37,7 @@ import { MarkdownImages } from "@synsci/ui/markdown"
 import { iife } from "@synsci/util/iife"
 import type { QuestionAnswer } from "@synsci/sdk/v2"
 import { showToast } from "@synsci/ui/toast"
+import { staleAnswer, withoutRequest } from "@/context/permission-requests"
 import { LoadingScreen } from "@synsci/ui/atom-loader"
 import { useLanguage } from "@/context/language"
 import { uiStore } from "@/atlas/store/ui"
@@ -247,7 +248,20 @@ export default function Layout(props: ParentProps) {
                   permissionID: string
                   response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
                   patterns?: string[]
-                }) => sdk.client.permission.respond(input)
+                }) =>
+                  sdk.client.permission.respond(input).then((result) => {
+                    // Nothing was waiting for this answer (it expired or was answered):
+                    // the card goes, so the live request is the one shown, and the person is told.
+                    if (!staleAnswer(result)) return result
+                    const next = withoutRequest(sync.data.permission[input.sessionID], input.permissionID)
+                    if (next) sync.set("permission", input.sessionID, next)
+                    showToast({
+                      variant: "error",
+                      title: language.t("permission.stale.title"),
+                      description: language.t("permission.stale.description"),
+                    })
+                    return result
+                  })
 
                 const replyToQuestion = (input: { requestID: string; answers: QuestionAnswer[] }) =>
                   sdk.client.question.reply(input)

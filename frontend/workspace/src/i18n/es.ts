@@ -384,6 +384,9 @@ export const dict = {
 
   "notification.permission.title": "Permiso requerido",
   "notification.permission.description": "{{sessionTitle}} en {{projectName}} necesita permiso",
+  "permission.stale.title": "Esa solicitud ya no está esperando",
+  "permission.stale.description":
+    "Caducó o ya se respondió, así que no se envió nada. Responde a la solicitud actual, si la hay.",
   "notification.question.title": "Pregunta",
   "notification.question.description": "{{sessionTitle}} en {{projectName}} tiene una pregunta",
   "notification.action.goToSession": "Ir a sesión",

@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Config } from "@/config/config"
@@ -571,7 +572,10 @@ export namespace PermissionNext {
       }
       const trace = SessionTraceStore.approvalAsked(info)
       return new Promise<void>((resolve, reject) => {
-        const abort = () => {
+        // Bound to this context: a timed-out signal (AbortSignal.timeout) runs its
+        // listeners outside it, where the withdrawal could not be published and the
+        // app would keep a dead card live, hiding the next one behind it.
+        const abort = AsyncResource.bind(() => {
           const pending = s.pending[id]
           if (!pending) return
           delete s.pending[id]
@@ -580,7 +584,7 @@ export namespace PermissionNext {
           Bus.publish(Event.Cancelled, { sessionID: info.sessionID, requestID: id }).catch((error) =>
             log.error("failed to publish permission cancellation", { id, error }),
           )
-        }
+        })
         s.pending[id] = {
           info,
           mode,

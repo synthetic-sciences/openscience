@@ -498,6 +498,8 @@ export const dict = {
 
   "notification.permission.title": "需要权限",
   "notification.permission.description": "{{sessionTitle}}（{{projectName}}）需要权限",
+  "permission.stale.title": "该请求已不再等待",
+  "permission.stale.description": "它已过期或已被答复，因此没有发送任何内容。如有当前请求，请答复该请求。",
   "notification.question.title": "问题",
   "notification.question.description": "{{sessionTitle}}（{{projectName}}）有一个问题",
   "notification.action.goToSession": "前往会话",

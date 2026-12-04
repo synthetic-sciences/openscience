@@ -146,3 +146,24 @@ test("an ask whose options.signal aborts is cancelled and no longer listed", asy
     },
   })
 })
+
+test("a request that times out is withdrawn for everyone: the cancellation reaches the app, whatever context the timer fires in", async () => {
+  // An AbortSignal.timeout fires its listeners outside the project's context
+  // (Bun does not carry it into them): the card's withdrawal must still be published.
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const event = Promise.withResolvers<unknown>()
+      const unsubscribe = Bus.subscribe(PermissionNext.Event.Cancelled, (value) => event.resolve(value.properties))
+      const result = PermissionNext.ask(input, AbortSignal.timeout(20)).catch((error) => error)
+      const [request] = await PermissionNext.list()
+      expect((await result).name).toBe("TimeoutError")
+      const published = await Promise.race([event.promise, Bun.sleep(500).then(() => "not published")])
+      expect(published).toEqual({ sessionID: request.sessionID, requestID: request.id })
+      expect(await PermissionNext.list()).toEqual([])
+      unsubscribe()
+      await Instance.dispose()
+    },
+  })
+})
