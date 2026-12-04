@@ -440,6 +440,9 @@ export async function webChecks({
    * (a portal asks), grim's capture of the screen at the window's place, which
    * Hyprland tells. Undefined only with neither (then the check says so); on a
    * Wayland desktop with grim, a capture that fails fails the check.
+   * Playwright's driver keeps every page visible (focus emulation), so these
+   * captures cannot see a page or the overlay left hidden after it came back
+   * into the window: visual-screen-check.mjs checks that, without Playwright.
    */
   const grim = Boolean(process.env.WAYLAND_DISPLAY) && hasGrim()
   let captures = 0
@@ -1839,7 +1842,7 @@ export async function webChecks({
       await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
       await forget(sessionID)
       await show(undefined)
-      return `overlay on top; first act after the reveal drew the cursor at (${first.x}, ${first.y}); it stayed and moved to (${second.x}, ${second.y}) in a ${took} ms act; hidden at turn end and on take-over; ${screens.join("; ")}`
+      return `overlay on top; first act after the reveal drew the cursor at (${first.x}, ${first.y}); it stayed and moved to (${second.x}, ${second.y}) in a ${took} ms act; hidden at turn end and on take-over; ${screens.join("; ")} (Playwright forces pages visible: a page left hidden is visual-screen-check.mjs's to see)`
     },
   )
 
@@ -1924,7 +1927,7 @@ export async function webChecks({
       await drawn("visual, handed back", at(steps[0]))
       await forget(visualID)
       await show(undefined)
-      return `the link loaded ${next}; ${notes.join("; ")}`
+      return `the link loaded ${next}; ${notes.join("; ")} (Playwright forces pages visible: a page left hidden is visual-screen-check.mjs's to see)`
     },
   )
 
