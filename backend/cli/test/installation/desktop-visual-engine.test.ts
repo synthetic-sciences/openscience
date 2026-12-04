@@ -82,6 +82,12 @@ class FakeContents extends EventEmitter {
     this.openHandler = handler
   }
   setWebRTCIPHandlingPolicy() {}
+  /** Each setBackgroundThrottling call: the value, and whether the view was in a window then. */
+  throttling: { allowed: boolean; inWindow: boolean }[] = []
+  setBackgroundThrottling(allowed: boolean) {
+    const view = views.find((candidate) => candidate.webContents === this)
+    this.throttling.push({ allowed, inWindow: windows.some((window) => window.children.includes(view)) })
+  }
   reloads = 0
   reload() {
     this.reloads++
@@ -402,6 +408,8 @@ test("the overlay sits above the page, sandboxed, transparent, from its own file
   expect(prefs.nodeIntegration).toBe(false)
   // Its load would take the keyboard from the workspace.
   expect(prefs.focusOnNavigation).toBe(false)
+  // Out of the window and back, Electron 44 would leave it hidden: no cursor drawn ever again (see keepShown).
+  expect(overlay.webContents.throttling.at(-1)).toEqual({ allowed: false, inWindow: true })
   expect(path.basename(prefs.preload)).toBe("overlay-preload.cjs")
   expect(overlay.webContents.files.map((file) => path.basename(file))).toEqual(["overlay.html"])
   expect(overlay.webContents.openHandler?.({ url: "https://example.com" })).toEqual({ action: "deny" })
@@ -2150,9 +2158,22 @@ test("the overlay leaves the window only once it has drawn its last change; a ha
   // Its cursor is going; removed with that frame in flight, the window would stop presenting on Wayland.
   await settle(() => idle.length > 0)
   expect(window.children).toContain(overlay)
+  // Meanwhile it is in the person's mode: a click there takes nothing over.
+  expect(overlay.webContents.sent.filter(([channel]) => channel === "visual-overlay:mode").at(-1)).toEqual([
+    "visual-overlay:mode",
+    "person",
+  ])
   idle.shift()!()
   await settle(() => !window.children.includes(overlay))
   expect(window.children).not.toContain(overlay)
+  // It may hide out of the window; back in, it is shown again (see keepShown).
+  expect(overlay.webContents.throttling.at(-1)).toEqual({ allowed: true, inWindow: true })
+  await engine.act("ses_a", "hand_back")
+  expect(overlay.webContents.throttling.at(-1)).toEqual({ allowed: false, inWindow: true })
+  await engine.act("ses_a", "take_over")
+  await settle(() => idle.length > 0)
+  idle.shift()!()
+  await settle(() => !window.children.includes(overlay))
 
   // Taken over and handed back before it settled: it stays, above the page.
   await engine.act("ses_a", "hand_back")
@@ -2182,4 +2203,39 @@ test("a page view that goes into the window later (a parked page, its shield) go
   await engine.browse("ses_a", "new_tab")
   await settle(() => window.children.some((view: any) => view.webContents?.web))
   expect(window.children.at(-1)).toBe(overlay)
+})
+
+test("a page that goes into a window is kept shown, and may be hidden again only once it leaves", async () => {
+  // Electron 44 leaves a view's page hidden after it has left a window and come
+  // back (no frames: black on Wayland and X11), unless background throttling is
+  // off; with throttling on, a page out of every window freezes, as designed.
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_shown", os.tmpdir()) as unknown as FakeView
+  engine.attach("ses_shown", window, RECT)
+  expect(page.webContents.throttling.at(-1)).toEqual({ allowed: false, inWindow: true })
+  engine.detach("ses_shown")
+  expect(window.children).not.toContain(page)
+  // Allowed again before it left, so it hides out of the window.
+  expect(page.webContents.throttling.at(-1)).toEqual({ allowed: true, inWindow: true })
+  engine.attach("ses_shown", window, RECT)
+  expect(page.webContents.throttling.at(-1)).toEqual({ allowed: false, inWindow: true })
+  engine.forget("ses_shown")
+})
+
+test("stopping the engine takes out an overlay still waiting to leave", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  const overlay = window.children.find(isOverlay) as FakeView
+  ;(overlay.webContents as any).executeJavaScript = () => new Promise<void>(() => {})
+  await engine.act("ses_a", "take_over")
+  await Bun.sleep(30)
+  expect(window.children).toContain(overlay)
+  await started.stop()
+  running = undefined
+  expect(window.children).not.toContain(overlay)
 })

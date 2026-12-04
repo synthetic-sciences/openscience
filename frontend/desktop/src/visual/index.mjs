@@ -21,6 +21,7 @@ import {
   setOverlayMode,
   showStill,
 } from "./overlay.mjs"
+import { keepShown } from "./parking.mjs"
 import { createPages } from "./pages.mjs"
 import { OUTSIDE_NAVIGATION, createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
@@ -484,6 +485,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     if (agent || entry.still) {
       entry.leaving = undefined
       window.contentView.addChildView(entry.view)
+      keepShown(entry.view, true)
       entry.view.setBounds(entry.rect)
       const mode = agent ? "agent" : "person"
       if (!entry.on || entry.mode !== mode) void setOverlayMode(entry.view, mode)
@@ -492,10 +494,15 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     } else if (entry.on) {
       entry.cursor.hide()
       entry.on = false
+      // Until it leaves, a click on it takes nothing over and shows no cursor;
+      // the click is lost (a view on top takes the input over its rect).
+      void setOverlayMode(entry.view, "person")
+      entry.mode = "person"
       const leaving = (entry.leaving = {})
       void overlayIdle(entry.view).then(() => {
         if (entry.leaving !== leaving || window.isDestroyed()) return
         entry.leaving = undefined
+        keepShown(entry.view, false)
         window.contentView.removeChildView(entry.view)
       })
     }
@@ -1319,7 +1326,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         webPages.stop()
         if (webHooks.gate === gate) webHooks.gate = undefined
         for (const [window, entry] of overlays) {
-          if (!window.isDestroyed() && entry.on) window.contentView.removeChildView(entry.view)
+          // One waiting to leave (see sync) goes too.
+          if (!window.isDestroyed() && (entry.on || entry.leaving)) window.contentView.removeChildView(entry.view)
+          entry.leaving = undefined
           if (!entry.contents.isDestroyed()) entry.contents.close()
         }
         overlays.clear()

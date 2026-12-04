@@ -16,6 +16,20 @@ const MOVED = ["closed", "minimize", "hide", "resize"]
 // hostWindow -> the page sources (one per host of pages) that may put pages in it.
 const hosts = new WeakMap()
 
+/**
+ * Electron 44 leaves a view's page hidden once it has left a window and is
+ * added again: no frames, so the person sees black or a stale frame, and an
+ * overlay draws nothing (measured on Hyprland and on weston, Wayland and X11).
+ * Only something that keeps the page visible brings it back: the engine's
+ * debugger does while the agent drives a website tab, background throttling
+ * off does always. So a page in a window runs with throttling off, and gets it
+ * back as it leaves, so a page out of every window still freezes.
+ */
+export function keepShown(view, shown) {
+  const contents = view.webContents
+  if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(!shown)
+}
+
 /** Whether the person can see `window`: shown and not minimised. */
 export function visible(window) {
   return Boolean(window) && !window.isDestroyed() && window.isVisible() && !window.isMinimized()
@@ -48,10 +62,14 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
 
   function place(page, target, bounds) {
     if (page.parent !== target) {
-      if (page.parent && !page.parent.isDestroyed()) page.parent.contentView.removeChildView(page.view)
+      if (page.parent && !page.parent.isDestroyed()) {
+        keepShown(page.view, false)
+        page.parent.contentView.removeChildView(page.view)
+      }
       page.parent = target
       if (target) {
         target.contentView.addChildView(page.view)
+        keepShown(page.view, true)
         onAdded(target)
       }
     }

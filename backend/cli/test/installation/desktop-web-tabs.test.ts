@@ -63,6 +63,11 @@ class FakeContents extends EventEmitter {
   setWindowOpenHandler(handler: (details: any) => any) {
     this.openHandler = handler
   }
+  /** Off while the tab is in a window (see keepShown in parking.mjs). */
+  throttling: boolean[] = []
+  setBackgroundThrottling(allowed: boolean) {
+    this.throttling.push(allowed)
+  }
   setWebRTCIPHandlingPolicy(policy: string) {
     this.rtcPolicy = policy
   }
