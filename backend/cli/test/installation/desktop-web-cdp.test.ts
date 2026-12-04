@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { GlobalWindow } from "happy-dom"
 import {
@@ -247,6 +247,9 @@ function setup(
     cursor?: { show(...args: any[]): Promise<number | void>; ready?(sessionID: string): Promise<void> }
     isAttached?: () => boolean
     sleep?: (ms: number) => Promise<void>
+    timeoutMs?: number
+    capMs?: number
+    lastRefused?: (contents: unknown) => string | undefined
   } = {},
 ) {
   const windows: { sessionID: string; lists: any; typed: any; directory: string; opts: any; closed: boolean }[] = []
@@ -264,6 +267,7 @@ function setup(
     upload: () => undefined,
     expectDownload: async () => true,
     inherit() {},
+    lastRefused: extra.lastRefused ?? (() => undefined),
   }
   const active = new Map<string, string>([["ses_a", "w1"]])
   /** Held before the tab renders, as a full reload of an unloaded tab is. */
@@ -300,6 +304,8 @@ function setup(
     crop: async (data: string) => data,
     settleMs: 20,
     pollMs: 5,
+    ...(extra.timeoutMs !== undefined ? { timeoutMs: extra.timeoutMs } : {}),
+    ...(extra.capMs !== undefined ? { capMs: extra.capMs } : {}),
   })
   const command = (action: string, args: Record<string, any> = {}, signal?: AbortSignal) =>
     execute.execute({ sessionID: "ses_a", directory: "/project", action, args: { sites: SITES, ...args } }, signal)
@@ -1468,4 +1474,42 @@ test("N6: the hover goes before the last checks: a frame the page moves under th
   }))
   expect(JSON.stringify(outcome)).toMatch(/covered by iframe#signin|login\.other/)
   expect(pressed(tab)).toEqual([])
+})
+
+describe("B9: a command never runs on and on; a refused navigation is said", () => {
+  test("a command still running at the overall deadline ends with a plain error, and the next one runs", async () => {
+    const tab = fakeTab({ url: "https://journal.example/paper", html: "<main><p>Hello</p></main>" })
+    // The page's guard would wait 20 s (a load re-arms it); the command's own deadline is 80 ms.
+    const { command, holdRendering } = setup(tab, { timeoutMs: 20_000, capMs: 80 })
+    const release = holdRendering()
+    const started = Date.now()
+    await expect(command("browser_read", { tab: "w1" })).rejects.toThrow(
+      "The page did not answer in 0.08 s; the command was stopped and the tab released.",
+    )
+    expect(Date.now() - started).toBeLessThan(2_000)
+    release()
+    const next = await command("browser_read", { tab: "w1" })
+    expect(next.result.tab).toBe("w1")
+  })
+
+  test("the person's answer to a held step is not cut short by the deadline", async () => {
+    const tab = fakeTab({ url: "https://journal.example/paper", html: "<main><p>Hello</p></main>" })
+    const { command, gate } = setup(tab, { timeoutMs: 20_000, capMs: 30 })
+    const answered = Promise.withResolvers<void>()
+    gate.answer = () => answered.promise
+    const confirming = command("browser_confirm", { id: "held_1", allow: false, tab: "w1" })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    answered.resolve()
+    expect((await confirming).result.tab).toBe("w1")
+  })
+
+  test("a tab whose last navigation was refused says so in every result", async () => {
+    const tab = fakeTab({ url: "https://journal.example/paper", html: "<main><p>Hello</p></main>" })
+    const { command } = setup(tab, {
+      lastRefused: (contents) => (contents === tab.contents ? "http://journal.example/search?q=x" : undefined),
+    })
+    const read = await command("browser_read", { tab: "w1" })
+    expect(read.result.notApproved).toBe("http://journal.example/search?q=x")
+    expect(read.result.url).toBe(tab.contents.getURL())
+  })
 })

@@ -1488,3 +1488,18 @@ test("B7: a refused navigation never commits: the tab is stopped first and keeps
   expect(tab.stops).toBe(3)
   expect(gate.waiting("s1")).toEqual([])
 })
+
+test("B9: the tab's last refused navigation is kept until a page commits", async () => {
+  const gate = make()
+  const tab = Object.assign(new FakeContents(), { stop() {} })
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  expect(gate.lastRefused(tab)).toBeUndefined()
+  const held = gate.request(req(tab, "http://elsewhere.example/search?q=x"))
+  await clock.advance(100)
+  const [pending] = gate.take("s1")
+  await gate.answer(pending.id, false)
+  expect(await held).toEqual(CANCEL)
+  expect(gate.lastRefused(tab)).toBe("http://elsewhere.example/search?q=x")
+  tab.emit("did-navigate")
+  expect(gate.lastRefused(tab)).toBeUndefined()
+})

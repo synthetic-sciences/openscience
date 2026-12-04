@@ -726,11 +726,27 @@ export function createGate({
     // error page at the refused address (a black pane showing that address).
     // Stopped first, the tab keeps the page it shows, drawn.
     if (answer === CANCEL && details.resourceType === "mainFrame") {
+      refusedNavigation(contents, details.url)
       try {
         if (!contents.isDestroyed?.()) contents.stop?.()
       } catch {}
     }
     return answer
+  }
+
+  // contents -> the address of its last navigation refused here, until a page commits.
+  const refusedTo = new WeakMap()
+  const watchedCommits = new WeakSet()
+  function refusedNavigation(contents, url) {
+    refusedTo.set(contents, url)
+    if (watchedCommits.has(contents) || typeof contents.on !== "function") return
+    watchedCommits.add(contents)
+    contents.on("did-navigate", () => refusedTo.delete(contents))
+  }
+
+  /** The address of the tab's last navigation the gate refused, while nothing has committed since. */
+  function lastRefused(contents) {
+    return contents ? refusedTo.get(contents) : undefined
   }
 
   async function decide(win, contents, details) {
@@ -1227,6 +1243,7 @@ export function createGate({
   return {
     request,
     waiting,
+    lastRefused,
     download,
     agentWindow,
     inherit,

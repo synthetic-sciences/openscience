@@ -63,7 +63,7 @@ type Held = { id: string; kind?: Kind; url?: string; host?: string; pending: Rec
 
 // What a website result carries besides its url and title, all of it inside
 // the untrusted JSON.
-const BODY = ["tab", "status", "signedIn", "data", "tabs", "closed", "done"] as const
+const BODY = ["tab", "status", "signedIn", "notApproved", "data", "tabs", "closed", "done"] as const
 // Results the person's sign-in can show in: reading one is a signed-in read.
 const READS = new Set<Action>(["read", "extract", "capture"])
 // Results recorded as evidence.
@@ -79,6 +79,10 @@ const HELD_FIELDS = ["id", "kind", "url", "host", "method", "values", "file", "f
 const MAX_CONFIRMS = 8
 const STOP = `Stopped after ${MAX_CONFIRMS} confirmations in one step; act again to continue.`
 const ENGINE_STOPPED = "The browser engine stopped; nothing was sent."
+// The tab's last navigation was refused (by the person, or nobody answered):
+// said once, never asked about again in the same breath.
+const NOT_APPROVED =
+  "The tab's last navigation (to `notApproved` below) was not approved, so that page was not opened; the tab shows `url`. Don't try to reach it another way: open an approved page, or ask the person."
 const DECLINED = "A step the page held was declined."
 const FILE_CHOOSER = "A file chooser opened and was cancelled; use `upload` with that field's selector."
 // Room for the output: the generic cap less a margin for the lines around the JSON.
@@ -202,6 +206,22 @@ export const BrowserTool = Tool.define("browser", {
     for (let asked = 0; ON_PAGE.has(action); asked++) {
       const moved = refusal(reply.result.refused)
       if (moved?.reason !== "unapproved") break
+      // The tab stands on the address the person just refused (an older shell
+      // committed it): asking again is the same question; the agent is told.
+      if (typeof reply.result.notApproved === "string" && reply.result.notApproved) {
+        return {
+          title,
+          output: [
+            NOT_APPROVED,
+            Untrusted.json("website", head(reply.result), {
+              ...tabOf(reply.result.tab),
+              notApproved: reply.result.notApproved,
+              refused: "not approved",
+            }),
+          ].join("\n"),
+          metadata: { action, images: 0 } as Metadata,
+        }
+      }
       if (asked === ASKS) throw new Error("The page kept moving to other sites; nothing was done on it.")
       const url = siteURL(reply.result.url, moved)
       if (!url) throw new Error("The tab is on a site the browser cannot ask about; nothing was done on it.")
@@ -378,6 +398,7 @@ export const BrowserTool = Tool.define("browser", {
     if (declined.length) body.declined = declined
     // The shell cancels a file chooser a click opens.
     if (result.fileChooser === true) line(FILE_CHOOSER)
+    if (typeof result.notApproved === "string" && result.notApproved) lines.unshift(NOT_APPROVED)
     const metadata: Metadata = { action, images: images.length, ...(firstRefusal ? { refused: firstRefusal } : {}) }
     const fitted = fit((json) => [...lines, json].join("\n"), shown, body)
     return {

@@ -78,6 +78,12 @@ const NAVIGATION_MS = 15_000
 const POLL_MS = 25
 /** A confirmation may let a download through: its answer waits for the file, up to this long. */
 const ANSWER_MS = 10 * 60_000
+// Every command ends within this, whatever it waits on (a crashed page's
+// reload, a load its guard keeps re-arming): then it fails saying so, and the
+// tab is free for the next one. A held step's answer (confirm, the person's
+// own wait) and a download (its own limits) are not cut short.
+const COMMAND_CAP_MS = 60_000
+const UNCAPPED = new Set(["browser_confirm", "browser_download"])
 const MAX_FRAME_DEPTH = 8
 
 /** Every element that can hold a frame: <object> and <embed> show pages too. */
@@ -447,6 +453,7 @@ export function createWebExecutor({
   crop,
   pollMs = POLL_MS,
   settleMs = SETTLE_MS,
+  capMs = COMMAND_CAP_MS,
 }) {
   const core = createCore({ sleep, timeoutMs, kill, crop })
   const pause = (ms) => delay(ms)
@@ -1007,7 +1014,17 @@ export function createWebExecutor({
   function base(tab, contents, extra = {}) {
     const live = Boolean(contents) && !contents.isDestroyed()
     const url = live ? contents.getURL() : ""
-    return { tab, url, title: live ? contents.getTitle() : "", signedIn: signedIn(url), ...extra }
+    // The tab's last navigation the gate refused (nothing committed since): the
+    // tab still shows `url`, and the agent is told, not left guessing.
+    const refusedTo = live ? gate.lastRefused?.(contents) : undefined
+    return {
+      tab,
+      url,
+      title: live ? contents.getTitle() : "",
+      signedIn: signedIn(url),
+      ...(refusedTo ? { notApproved: refusedTo } : {}),
+      ...extra,
+    }
   }
 
   /** Pending items the gate queued for the conversation, gathered into the command's list. */
@@ -1509,8 +1526,29 @@ export function createWebExecutor({
     // A reload after a crash is bounded by its own limits, so it is waited for
     // before the command's timer starts.
     const reload = tab === undefined ? undefined : core.reloading(hang.key)
-    const run = () => core.guarded(command, signal, (ctx) => action(ctx, command, hang), hang)
-    return reload ? reload.then(run) : run()
+    if (UNCAPPED.has(command.action)) {
+      const run = () => core.guarded(command, signal, (ctx) => action(ctx, command, hang), hang)
+      return reload ? reload.then(run) : run()
+    }
+    // The overall deadline: past it the command is stopped as a cancel stops it
+    // (nothing left pressed, the tab released) and fails in plain words.
+    const cap = new AbortController()
+    const timer = setTimeout(() => cap.abort(), capMs)
+    const stop = signal ? AbortSignal.any([signal, cap.signal]) : cap.signal
+    const capped = new Promise((_resolve, reject) =>
+      cap.signal.addEventListener("abort", () => reject(new Error("deadline")), { once: true }),
+    )
+    capped.catch(() => {})
+    const run = () => core.guarded(command, stop, (ctx) => action(ctx, command, hang), hang)
+    return (reload ? Promise.race([reload, capped]).then(run) : run())
+      .catch((error) => {
+        if (!cap.signal.aborted || signal?.aborted) throw error
+        throw new Error(
+          `The page did not answer in ${capMs / 1000} s; the command was stopped and the tab released. ` +
+            "Read the tab again, or open an approved page.",
+        )
+      })
+      .finally(() => clearTimeout(timer))
   }
 
   return {

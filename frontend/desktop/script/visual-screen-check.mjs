@@ -830,6 +830,17 @@ await import("./src/main.mjs")
       problems.push(`${label}: after the refusal the tab is at ${now}`)
     if (address !== now) problems.push(`${label}: the address bar shows ${address}, the tab ${now}`)
     if (after) problems.push(`${label}: the pane still says it waits ("${after}")`)
+    // The agent's next command on the tab answers (B9: a read hung for minutes),
+    // reading the page the tab shows and saying the navigation was refused.
+    const started = Date.now()
+    const read = await failing("browser_read", { tab })
+    const took = Date.now() - started
+    results.push(
+      `${label}, then a read: ${took} ms, ${read.error ?? `url ${read.result?.url}, notApproved ${read.result?.notApproved}`}`,
+    )
+    if (read.error || took > 30_000) problems.push(`${label}: the next read failed or took ${took} ms (${read.error})`)
+    else if (!String(read.result?.notApproved ?? "").startsWith("https://elsewhere.check.test/"))
+      problems.push(`${label}: the next read does not say the navigation was refused`)
   }
   await windowResizes("agent's tab")
   await duringAct("act after the window resizes", tab, "#two")

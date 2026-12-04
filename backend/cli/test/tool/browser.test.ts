@@ -28,6 +28,8 @@ const BLOCKED = `This site is blocked; the person can undo that in Customize →
 const UNANSWERED = `Nobody answered in time, so this was refused (not answered). ${REFRAIN}`
 const STOP = "Stopped after 8 confirmations in one step; act again to continue."
 const ENGINE_STOPPED = "The browser engine stopped; nothing was sent."
+const NOT_APPROVED =
+  "The tab's last navigation (to `notApproved` below) was not approved, so that page was not opened; the tab shows `url`. Don't try to reach it another way: open an approved page, or ask the person."
 const NOT_SIGNED_IN =
   "Not signed in yet: the person did not hand the browser back within 10 minutes. Carry on without this site."
 const PERSON = `The person has control of the browser. ${REFRAIN} Carry on with other work; you will be told when they hand it back.`
@@ -405,6 +407,35 @@ describe("browser tool", () => {
       expect(commands).toHaveLength(2)
       expect(commands[1].args.sites.origins).toContain("https://moved.example")
       expect(json(result.output).data).toEqual({ text: "ok" })
+    })
+  })
+
+  test("B9: a tab left on an address the person refused is not asked about again; the agent is told", async () => {
+    // The tab committed the refused address (an older build), so the shell refuses it as unapproved.
+    shell = () =>
+      page({
+        url: "http://arxiv.org/search/?query=x",
+        notApproved: "http://arxiv.org/search/?query=x",
+        refused: { reason: "unapproved", host: "arxiv.org", origin: "http://arxiv.org" },
+      })
+    const asked: Request[] = []
+    await project(async () => {
+      const result = await browse({ action: "read" }, context({ asked }))
+      expect(asked).toEqual([])
+      expect(commands).toHaveLength(1)
+      expect(result.output.split("\n")[0]).toBe(NOT_APPROVED)
+      expect(json(result.output).notApproved).toBe("http://arxiv.org/search/?query=x")
+    })
+  })
+
+  test("B9: a read of a tab whose last navigation was refused reads the page it shows, and says so", async () => {
+    shell = () =>
+      page({ url: "https://arxiv.org/", notApproved: "http://arxiv.org/search/?query=x", data: { text: "home" } })
+    await project(async () => {
+      const result = await browse({ action: "read" }, context({}))
+      expect(result.output.split("\n")[0]).toBe(NOT_APPROVED)
+      expect(json(result.output).data).toEqual({ text: "home" })
+      expect(json(result.output).notApproved).toBe("http://arxiv.org/search/?query=x")
     })
   })
 
