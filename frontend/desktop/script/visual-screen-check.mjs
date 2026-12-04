@@ -1078,6 +1078,52 @@ await import("./src/main.mjs")
   }
   await windowResizes("agent's tab")
   await duringAct("act after the window resizes", tab, "#two")
+  // The person's first click on the page while the agent drives takes over and
+  // never reaches the page; a click right after it, while the overlay is still
+  // leaving, is forwarded to the page under it, not lost (onForward).
+  {
+    const label = "a click right after a click that took over"
+    const seen = await main(
+      `${WINDOW}
+      const page = engine.web.pages.contents(arg.id, arg.tab)
+      // #two's centre, in the page's CSS pixels and its viewport's width (the pane may be zoomed).
+      const box = await page.executeJavaScript('window.__clicks = 0; const el = document.getElementById("two"); el.addEventListener("click", () => window.__clicks++); const r = el.getBoundingClientRect(); ({ x: r.x + r.width / 2, y: r.y + r.height / 2, width: innerWidth })')
+      const overlayView = () => w.contentView.children.find((v) => (v.webContents?.getURL() ?? "").endsWith("overlay.html"))
+      const pageView = w.contentView.children.find((v) => v.webContents === page)
+      const overlay = overlayView()
+      if (!overlay || !pageView) return { missing: !overlay ? "overlay" : "page view" }
+      const [o, p] = [overlay.getBounds(), pageView.getBounds()]
+      const scale = p.width / box.width
+      // In the overlay's coordinates: it covers the page's rect.
+      const at = { x: Math.round(p.x - o.x + box.x * scale), y: Math.round(p.y - o.y + box.y * scale) }
+      const click = () => {
+        for (const type of ["mouseMove", "mouseDown", "mouseUp"])
+          overlay.webContents.sendInputEvent({ type, ...at, button: "left", clickCount: 1 })
+      }
+      // What the overlay forwards to the page (its forward channel), counted here.
+      let forwarded = 0
+      const count = () => forwarded++
+      electron.ipcMain.on("visual-overlay:forward", count)
+      click()
+      for (let i = 0; i < 200 && engine.control.state(arg.id).control !== "person"; i++) await new Promise((r) => setTimeout(r, 5))
+      const control = engine.control.state(arg.id).control
+      const before = await page.executeJavaScript("window.__clicks")
+      // A person's next click comes a moment later: by then the overlay has its "person" mode.
+      await new Promise((r) => setTimeout(r, 30))
+      const leaving = overlayView() === overlay
+      if (leaving) click()
+      await new Promise((r) => setTimeout(r, 600))
+      electron.ipcMain.removeListener("visual-overlay:forward", count)
+      return { control, leaving, before, forwarded, after: await page.executeJavaScript("window.__clicks") }`,
+      { id: sessionID, tab },
+    )
+    results.push(`${label}: ${JSON.stringify(seen)}`)
+    if (seen.missing) problems.push(`${label}: no ${seen.missing} in the window`)
+    else if (seen.control !== "person") problems.push(`${label}: the first click did not take over`)
+    else if (seen.before !== 0) problems.push(`${label}: the click that took over reached the page`)
+    else if (seen.leaving && seen.after !== 1)
+      problems.push(`${label}: the click while the overlay left was lost (${seen.after} clicks on the page)`)
+  }
   await main(`engine.takeOver(arg)`, sessionID)
   await pause(1200)
   // The pane hides and shows again under the person's control: the tab leaves the window and comes back.
