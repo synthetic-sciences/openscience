@@ -461,6 +461,8 @@ export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD, scanMs =
  *     withRendering<T>(sessionID: string, tabId: string, fn: (view: any) => Promise<T>): Promise<T>,
  *     isAttached(sessionID: string, tabId: string): boolean,
  *     close(sessionID: string, tabId: string): void,
+ *     fallingBack?(contents: any): boolean,
+ *     insecure?(url: string, contents: any): boolean,
  *   },
  *   gate: any,
  *   cursor: {
@@ -1080,7 +1082,7 @@ export function createWebExecutor({
     // No answer from the main frame is a failed read, never a site to ask about.
     if (!main?.href) throw new Error(`Could not read the page: ${main?.error ?? "no answer"}`)
     // The document read is the one judged: the tab may have moved on since the check.
-    const moved = refusal(String(main.href), lists)
+    const moved = pageRefusal(contents, String(main.href), lists)
     if (moved) return { refused: moved }
     if (!main?.value) throw new Error(`Could not read the page: ${main?.error ?? "no answer"}`)
     const parts = [{ frame: undefined, value: main.value, approved: true }]
@@ -1182,7 +1184,7 @@ export function createWebExecutor({
    * does not answer within SNAPSHOT_MS, failed, or is not approved (now, or by
    * the time it answered) gives none.
    */
-  async function snapshotOf(ctx, sessionID, tab, contents, lists) {
+  async function snapshotOf(ctx, sessionID, contents, lists) {
     if (!contents || contents.isDestroyed() || ctx.stopped) return undefined
     if (refusal(contents.getURL(), lists)) return undefined
     const start = refsNext.get(sessionID) ?? 1
@@ -1214,9 +1216,23 @@ export function createWebExecutor({
 
   /** `extra` with the page's snapshot when there is one. */
   async function snapshotted(ctx, sessionID, tab, contents, lists, extra = {}) {
-    const snapshot = await snapshotOf(ctx, sessionID, tab, contents, lists)
+    const snapshot = await snapshotOf(ctx, sessionID, contents, lists)
     return snapshot ? { ...extra, snapshot } : extra
   }
+
+  /**
+   * The refusal for a tab's own page, as refusal() gives it, marked insecure
+   * when it is an http page on a host that fell back to http in this tab: the
+   * backend's question then says the connection is insecure.
+   */
+  function pageRefusal(contents, url, lists) {
+    const refused = refusal(url, lists)
+    if (refused?.reason === "unapproved" && pages.insecure?.(url, contents) === true) refused.insecure = true
+    return refused
+  }
+
+  /** Whether the contents is loading, or about to load an upgrade's http fallback. */
+  const busyLoading = (contents) => contents.isLoading() || pages.fallingBack?.(contents) === true
 
   /** Records whether a load starts on the contents while the agent's input settles. */
   function loadWatch(contents) {
@@ -1233,11 +1249,13 @@ export function createWebExecutor({
     const start = Date.now()
     while (Date.now() - start < settleMs) {
       if (collect(ctx, sessionID)) return
-      if (watch.started || contents.isLoading()) break
+      if (watch.started || busyLoading(contents)) break
       await ctx.race(pause(pollMs))
     }
+    // An upgraded navigation that stalls is stopped and its http fallback
+    // started a moment later: waited through, so its question is this command's.
     const end = Date.now() + NAVIGATION_MS
-    while (!contents.isDestroyed() && contents.isLoading()) {
+    while (!contents.isDestroyed() && busyLoading(contents)) {
       if (collect(ctx, sessionID) || Date.now() >= end) return
       await ctx.race(pause(pollMs))
     }
@@ -1380,7 +1398,7 @@ export function createWebExecutor({
           const code = outcome.failed?.code ?? "the load failed"
           throw new Error(`The page did not load (${code})`)
         }
-        const snapshot = report.refused?.length ? undefined : await snapshotOf(ctx, sessionID, tab, contents, lists)
+        const snapshot = report.refused?.length ? undefined : await snapshotOf(ctx, sessionID, contents, lists)
         if (snapshot) extra.snapshot = snapshot
         return finish(ctx, sessionID, tab, contents, extra, undefined, report)
       } finally {
@@ -1391,7 +1409,7 @@ export function createWebExecutor({
     async browser_read(ctx, command, hang) {
       const lists = sitesOf(command.args.sites)
       return onTab(ctx, command, hang, async (tab, contents) => {
-        const refused = refusal(contents.getURL(), lists)
+        const refused = pageRefusal(contents, contents.getURL(), lists)
         if (refused) return { result: base(tab, contents, { refused }) }
         await ctx.race(attachWeb(ctx, contents))
         const read = await readFrames(ctx, contents, lists)
@@ -1411,10 +1429,10 @@ export function createWebExecutor({
       const selector = selectorOf(command.args.selector)
       if (!EXTRACT_KINDS.has(command.args.kind)) throw new Error("extract needs `kind`: table, list or links")
       return onTab(ctx, command, hang, async (tab, contents) => {
-        const refused = refusal(contents.getURL(), lists)
+        const refused = pageRefusal(contents, contents.getURL(), lists)
         if (refused) return { result: base(tab, contents, { refused }) }
         const read = await inWorld(ctx, contents, withHref(extractExpression(selector, command.args.kind)))
-        const moved = refusal(String(read?.href ?? ""), lists)
+        const moved = pageRefusal(contents, String(read?.href ?? ""), lists)
         if (moved) return { result: base(tab, contents, { refused: moved }) }
         return finish(ctx, command.sessionID, tab, contents, { data: read?.value })
       })
@@ -1424,7 +1442,7 @@ export function createWebExecutor({
       const lists = sitesOf(command.args.sites)
       const selector = selectorOf(command.args.selector)
       return onTab(ctx, command, hang, async (tab, contents) => {
-        const refused = refusal(contents.getURL(), lists)
+        const refused = pageRefusal(contents, contents.getURL(), lists)
         if (refused) return { result: base(tab, contents, { refused }) }
         await ctx.race(attachWeb(ctx, contents))
         // A tab nobody sees was just parked: let it draw first.
@@ -1456,7 +1474,7 @@ export function createWebExecutor({
         // does from here on (a navigation, a submit) is held as the agent's.
         const opened = gate.agentWindow(sessionID, contents, lists, [], command.directory)
         try {
-          const top = refusal(contents.getURL(), lists)
+          const top = pageRefusal(contents, contents.getURL(), lists)
           if (top) return { result: base(tab, contents, { refused: top }) }
           await ctx.race(attachWeb(ctx, contents))
           // A tab nobody sees was just parked: it draws first, so that its size,
@@ -1518,13 +1536,18 @@ export function createWebExecutor({
               // No answer is no clearance: refused, the safe side.
               if (target !== false) throw new Error(UNCHECKED_COPY)
             }
-            // The person's card names the field: by a ref, its label on the page, not "ref=e12".
+            // The person's card names the field: by a ref, its label on the page in
+            // quotes, then its kind and the site, never "ref=e12"; the page's words
+            // never stand alone where the app's own would.
+            const named = async () => {
+              const aimedField = await run(aimedLabelExpression("target")).catch(() => undefined)
+              const label = String(aimedField?.label ?? "").replace(/["“”]/g, "")
+              const kind = String(aimedField?.kind ?? "field")
+              const site = hostOf(hit && !hit.frame.main ? hit.frame.url : contents.getURL())
+              return `${label ? `“${label}” ` : ""}${kind}${site ? ` on ${site}` : ""}`
+            }
             const field =
-              selector === undefined
-                ? "the focused field"
-                : isRef(selector) && aimed
-                  ? String((await run(aimedLabelExpression("target")).catch(() => "")) || "the field")
-                  : selector
+              selector === undefined ? "the focused field" : isRef(selector) && aimed ? await named() : selector
             const typed =
               act.kind === "type"
                 ? [{ field, value: String(act.text ?? "") }]
@@ -1550,7 +1573,7 @@ export function createWebExecutor({
                 if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
               }
               // The tab may have left the approved site while the checks ran: judged again, last, before any input.
-              const moved = refusal(contents.getURL(), lists)
+              const moved = pageRefusal(contents, contents.getURL(), lists)
               if (moved) return { result: base(tab, contents, { refused: moved }) }
               const events = act.kind === "set" ? [] : inputEvents(act, box, to?.box)
               // The pointer arrives (the hover) before the last checks: anything the page
@@ -1638,7 +1661,7 @@ export function createWebExecutor({
           ? await ctx
               .race(
                 pages.withRendering(sessionID, current.id, (view) =>
-                  snapshotOf(ctx, sessionID, current.id, view.webContents, sitesOf(args.sites)),
+                  snapshotOf(ctx, sessionID, view.webContents, sitesOf(args.sites)),
                 ),
               )
               .catch((error) => {
@@ -1685,7 +1708,7 @@ export function createWebExecutor({
       const file = command.args.file
       if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("upload needs `file` as an absolute path")
       return onTab(ctx, command, hang, async (tab, contents) => {
-        const top = refusal(contents.getURL(), lists)
+        const top = pageRefusal(contents, contents.getURL(), lists)
         if (top) return { result: base(tab, contents, { refused: top }) }
         await ctx.race(attachWeb(ctx, contents))
         // The file field is set by CSS: a ref becomes its element's CSS path.
@@ -1726,7 +1749,9 @@ export function createWebExecutor({
           const outcome = await waitLoad(ctx, sessionID, contents, loading)
           if (outcome.loaded?.status !== undefined) extra.status = outcome.loaded.status
         } else if (contents) await settleAfter(ctx, sessionID, contents, watch)
-        return finish(ctx, sessionID, tab ?? "", contents, extra)
+        // The page the answer leaves the tab on, for the agent's next refs.
+        const shown = contents ? await snapshotted(ctx, sessionID, tab, contents, lists, extra) : extra
+        return finish(ctx, sessionID, tab ?? "", contents, shown)
       } finally {
         watch?.stop()
         close?.()

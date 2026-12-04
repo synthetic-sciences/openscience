@@ -1117,10 +1117,30 @@ function aimedLabel(slot) {
   const pick = [attr("aria-label"), label, attr("placeholder"), attr("name"), attr("id")].find(
     (value) => value && String(value).trim(),
   )
-  return String(pick ?? via(el, "localName"))
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 80)
+  // What kind of field, in the app's words.
+  const tag = String(via(el, "localName"))
+  const type = String(via(el, "type") ?? "").toLowerCase()
+  const kind =
+    tag === "textarea"
+      ? "text area"
+      : tag === "select"
+        ? "list"
+        : tag === "input"
+          ? ({
+              email: "email field",
+              search: "search field",
+              url: "address field",
+              tel: "phone field",
+              number: "number field",
+            }[type] ?? "text field")
+          : "editable area"
+  return {
+    label: String(pick ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 80),
+    kind,
+  }
 }
 
 /** @param {string} slot */

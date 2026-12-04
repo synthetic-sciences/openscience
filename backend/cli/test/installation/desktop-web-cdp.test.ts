@@ -255,6 +255,10 @@ function setup(
     lastRefused?: (contents: unknown) => string | undefined
     /** A second website tab, w2. */
     second?: ReturnType<typeof fakeTab>
+    /** Whether an upgrade's http fallback is about to load in the contents. */
+    fallingBack?: (contents: unknown) => boolean
+    /** Whether an http address is on a host that fell back to http in the contents. */
+    insecure?: (url: string, contents: unknown) => boolean
   } = {},
 ) {
   const windows: { sessionID: string; lists: any; typed: any; directory: string; opts: any; closed: boolean }[] = []
@@ -300,6 +304,8 @@ function setup(
     },
     isAttached: extra.isAttached ?? (() => false),
     close() {},
+    ...(extra.fallingBack ? { fallingBack: extra.fallingBack } : {}),
+    ...(extra.insecure ? { insecure: extra.insecure } : {}),
   }
   const execute = createWebExecutor({
     pages,
@@ -1104,8 +1110,59 @@ test("the person's card names a field typed into by ref by its label, never as r
   const ref = (await command("browser_read")).result.snapshot.elements[0].ref
   await command("browser_act", { selector: `ref=${ref}`, act: { kind: "type", text: "graphene" } })
   const typed = windows.flatMap((window) => window.typed)
-  expect(typed).toContainEqual({ field: "Search terms", value: "graphene" })
+  // The page's words in quotes, then what kind of field and on which site: page text never poses as the app's.
+  expect(typed).toContainEqual({ field: "“Search terms” text field on journal.example", value: "graphene" })
   expect(JSON.stringify(typed)).not.toContain("ref=")
+})
+
+// Round G final fix wave.
+
+test("I1: a confirmation's result carries the snapshot of the page it leaves the tab on", async () => {
+  const tab = fakeTab({ url: "https://journal.example/doi", html: `<a href="/pdf" data-box="10,10,80,20">PDF</a>` })
+  const { command } = setup(tab)
+  const done = await command("browser_confirm", { id: "s1", allow: true })
+  expect(done.result.snapshot?.elements.map((el: any) => el.name)).toEqual(["PDF"])
+})
+
+test("an act whose navigation stalls and falls back to http waits for the http load and returns its question", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/a",
+    html: `<a id="go" href="http://dark.example/" data-box="10,10,80,20">Go</a>`,
+  })
+  let falling = false
+  const { command, gate } = setup(tab, { fallingBack: () => falling })
+  tab.onInput((call) => {
+    if (call.params?.type !== "mouseReleased") return
+    // The click starts the upgraded https load; it gets no answer and is stopped at 3 s. The tab
+    // is then not loading for a moment before the http fallback starts and the gate holds it.
+    tab.contents.loading = true
+    tab.contents.emit("did-start-loading")
+    setTimeout(() => {
+      tab.contents.loading = false
+      falling = true
+    }, 30)
+    setTimeout(() => {
+      falling = false
+      tab.contents.loading = true
+      gate.queue.push({ id: "h1", kind: "site", url: "http://dark.example/", host: "dark.example", insecure: true })
+    }, 90)
+  })
+  const acted = await command("browser_act", { selector: "#go", act: { kind: "click", label: "Go" } })
+  expect(acted.result.pending).toEqual([
+    { id: "h1", kind: "site", url: "http://dark.example/", host: "dark.example", insecure: true },
+  ])
+})
+
+test("a refusal for the tab's http page says insecure when its host fell back to http", async () => {
+  const tab = fakeTab({ url: "http://old.example/page", html: `<p>old</p>` })
+  const { command } = setup(tab, { insecure: (url) => url.startsWith("http://old.example") })
+  const read = await command("browser_read")
+  expect(read.result.refused).toEqual({
+    reason: "unapproved",
+    host: "old.example",
+    origin: "http://old.example",
+    insecure: true,
+  })
 })
 
 test("a snapshot of a page the tab has left by the time it answers is dropped", async () => {
