@@ -6,6 +6,7 @@ import {
   READ_CAPS,
   SUBMIT_WATCH,
   extractExpression,
+  guardExpression,
   readExpression,
   refuseExpression,
 } from "../../../../frontend/desktop/src/visual/web-page.mjs"
@@ -202,8 +203,7 @@ test("refusePassword at a point checks the element there, and a label pointing a
     <input id="name">`)
   run(PASSWORD_TRACKER)
   const at = (selector: string) => {
-    ;(document as unknown as { elementFromPoint: () => unknown }).elementFromPoint = () =>
-      document.querySelector(selector)
+    ;(document.defaultView as any).Document.prototype.elementFromPoint = () => document.querySelector(selector)
   }
   at("#pw")
   expect(run(refuseExpression({ point: { x: 10, y: 10 } }))).toBe(true)
@@ -219,7 +219,7 @@ test("refusePassword at a point checks the element there, and a label pointing a
     <label><b id="w">Secret</b> <input type="password"></label>`)
   inner.run(PASSWORD_TRACKER)
   const point = (selector: string) => {
-    ;(inner.document as unknown as { elementFromPoint: () => unknown }).elementFromPoint = () =>
+    ;(inner.document.defaultView as any).Document.prototype.elementFromPoint = () =>
       inner.document.querySelector(selector)
   }
   point("#s")
@@ -237,7 +237,7 @@ test("refusePassword holds for a target named by text: the label's text, and a w
   expect(run(refuseExpression({ selector: 'label:has-text("Password")' }))).toBe(true)
   expect(run(refuseExpression({ selector: 'text="Password"' }))).toBe(true)
   // The wrapper's centre is the password field.
-  ;(document as unknown as { elementFromPoint: () => unknown }).elementFromPoint = () => document.querySelector("#pw2")
+  ;(document.defaultView as any).Document.prototype.elementFromPoint = () => document.querySelector("#pw2")
   // Read through the prototype (a page cannot shadow it), so the box is given there.
   const proto = (document.defaultView as unknown as { Element: { prototype: any } }).Element.prototype
   const box = proto.getBoundingClientRect
@@ -246,7 +246,7 @@ test("refusePassword holds for a target named by text: the label's text, and a w
   }
   expect(run(refuseExpression({ selector: 'div:has-text("Your secret here")' }))).toBe(true)
   // Not a password field: allowed.
-  ;(document as unknown as { elementFromPoint: () => unknown }).elementFromPoint = () => document.querySelector("#name")
+  ;(document.defaultView as any).Document.prototype.elementFromPoint = () => document.querySelector("#name")
   expect(run(refuseExpression({ selector: 'text="Name"' }))).toBe(false)
 })
 
@@ -465,4 +465,31 @@ test("submitWatch resolves with method, action and password/file flags on submit
     file: true,
     at: expect.any(Number),
   })
+})
+
+test("while an agent act types, keys and text bound for a password field are stopped in the page; never otherwise", () => {
+  const { window, document, run } = page(`<input id="q"><input id="pw" type="password">`)
+  run(PASSWORD_TRACKER)
+  const fire = (id: string, type: string) => {
+    const event =
+      type === "keydown"
+        ? new window.KeyboardEvent(type, { key: "a", cancelable: true, bubbles: true })
+        : new window.InputEvent(type, { inputType: "insertText", data: "a", cancelable: true, bubbles: true })
+    document.getElementById(id)!.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  // The person types: nothing is stopped.
+  expect(fire("pw", "beforeinput")).toBe(false)
+  expect(fire("pw", "keydown")).toBe(false)
+  expect(run(guardExpression(10_000))).toBe(true)
+  expect(fire("pw", "beforeinput")).toBe(true)
+  expect(fire("pw", "keydown")).toBe(true)
+  expect(fire("q", "beforeinput")).toBe(false)
+  // A field retyped from password still counts.
+  document.getElementById("pw")!.setAttribute("type", "text")
+  expect(fire("pw", "beforeinput")).toBe(true)
+  // The act is done: the person's typing goes through again.
+  run(guardExpression(0))
+  expect(fire("pw", "beforeinput")).toBe(false)
+  expect(fire("pw", "keydown")).toBe(false)
 })

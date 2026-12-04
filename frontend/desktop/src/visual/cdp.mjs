@@ -312,6 +312,11 @@ export function createExecutor({
       const selector = selectorOf(args.selector)
       if (act.kind === "set" && selector === undefined) throw new Error("act set needs `selector`")
       if (act.kind === "drag" && !act.to?.selector && !act.to?.point) throw new Error("act drag needs `act.to`")
+      // One target each, as on a website: the input goes to exactly one.
+      if ((selector !== undefined && args.point) || (selectorOf(act.to?.selector) !== undefined && act.to?.point))
+        throw new Error(
+          "act takes `selector` or `point`, not both: input goes to one target. Give the selector, or only the point.",
+        )
       await bindPage(ctx, command)
       return rendering(ctx, command, async () => {
         const run = (expression) => isolated(ctx, expression)
@@ -340,8 +345,16 @@ export function createExecutor({
             if (round === 0 && budget.polls > 0) continue
             throw changedBeforeInput(moved.selector, moved.reason)
           }
-          if (act.kind === "set") await core.setAimed(run, "target", String(act.value ?? ""))
-          else events = inputEvents(act, box, to?.box)
+          if (act.kind === "set") {
+            // Removed or replaced during the pause (a re-render), or a password
+            // field: nothing is set, and the act says so.
+            const outcome = await core.setAimed(run, "target", String(act.value ?? ""))
+            if (outcome === "password") throw new Error("Setting a password field is refused.")
+            if (outcome !== true)
+              throw new Error(
+                `The element for ${selector} left the page before its value was set (the page replaced it), so nothing was set. Try again.`,
+              )
+          } else events = inputEvents(act, box, to?.box)
           break
         }
         for (const event of events ?? []) await ctx.send(event)

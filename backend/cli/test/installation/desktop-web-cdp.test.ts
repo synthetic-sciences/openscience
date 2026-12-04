@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { GlobalWindow } from "happy-dom"
 import {
+  BOTH_TARGETS_COPY,
+  CLOSED_FRAME_COPY,
   NOT_DRAWN_COPY,
   PASSWORD_COPY,
   UNCHECKED_COPY,
@@ -61,6 +63,8 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
   const calls: Call[] = []
   const worlds: number[] = []
   const objects = new Map<string, any>()
+  /** The debugger's nodes by backendNodeId (closed shadow roots and what is in them). */
+  const backend = new Map<number, any>()
   /** sessionId -> { targetId, window } for cross-site frames. */
   const children = new Map<string, { targetId: string; url: string; window: GlobalWindow }>()
   /** Runs on every input event the executor sends. */
@@ -141,13 +145,31 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
           return { result: { type: typeof value, value } }
         }
         case "DOM.describeNode": {
+          // A closed shadow root's content is only the debugger's to see: an
+          // element with data-closed-frame="x,y,w,h" holds one with a frame there.
+          if (params.backendNodeId !== undefined) return { node: backend.get(params.backendNodeId) }
           const target = objects.get(params.objectId)
+          const closed = target?.getAttribute?.("data-closed-frame")
+          let shadowRoots
+          if (closed) {
+            const frameNode = { nodeName: "IFRAME", backendNodeId: backend.size + 2 }
+            const root = { nodeName: "#document-fragment", shadowRootType: "closed", backendNodeId: backend.size + 1 }
+            backend.set(root.backendNodeId, { ...root, children: [frameNode] })
+            backend.set(frameNode.backendNodeId, { ...frameNode, box: closed.split(",").map(Number) })
+            shadowRoots = [root]
+          }
           return {
             node: {
               nodeName: String(target?.tagName ?? ""),
               frameId: target?.getAttribute?.("data-frame-id") ?? undefined,
+              ...(shadowRoots ? { shadowRoots } : {}),
             },
           }
+        }
+        case "DOM.getBoxModel": {
+          const [x, y, w, h] = backend.get(params.backendNodeId)?.box ?? []
+          if (w === undefined) throw new Error("No node with that id")
+          return { model: { border: [x, y, x + w, y, x + w, y + h, x, y + h] } }
         }
         case "Page.captureScreenshot":
           return { data: "aW1hZ2U=" }
@@ -1052,4 +1074,208 @@ test("type goes only into a text field; a display:contents wrapper is judged by 
     "(button#far: outside the page)",
   )
   expect(scrolls).toBe(1)
+})
+
+// Round 9: input never reaches an unapproved site's frame or a password field.
+
+test("P1: an act gives one target, never a selector and a point together", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="ok">ok</button><iframe id="login" data-frame-id="F1" src="https://login.other/"></iframe>`,
+  })
+  const { command } = setup(tab)
+  await expect(
+    command("browser_act", { selector: "#login", point: { x: 10, y: 10 }, act: { kind: "click" } }),
+  ).rejects.toThrow(BOTH_TARGETS_COPY)
+  await expect(
+    command("browser_act", {
+      selector: "#ok",
+      act: { kind: "drag", to: { selector: "#login", point: { x: 10, y: 10 } } },
+    }),
+  ).rejects.toThrow(BOTH_TARGETS_COPY)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("P2: a frame of an unapproved site put inside the target during the pause takes no click", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<div id="slot" data-box="200,300,80,30"></div>` })
+  const doc = tab.page.document
+  const slot = doc.getElementById("slot")!
+  let frame: any
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => frame ?? slot
+  const { command, execute } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async () => {} },
+    // "Sign in with …" renders into the slot while the cursor pauses on it.
+    sleep: async (ms) => {
+      if (ms !== CURSOR_PAUSE_MS || frame) return
+      slot.innerHTML = `<iframe id="signin" data-frame-id="F1" src="https://login.other/frame"></iframe>`
+      frame = doc.getElementById("signin")
+    },
+  })
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/frame", `<button>Sign in</button>`)
+  await Bun.sleep(10)
+  const outcome = await command("browser_act", { selector: "#slot", act: { kind: "click" } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("P3: an approved frame that navigates to an unapproved site during the pause takes no click", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<iframe id="embed" data-frame-id="F1" data-box="200,300,80,30" src="https://journal.example/embed"></iframe>`,
+  })
+  const embed = tab.page.document.getElementById("embed")!
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => embed
+  const { command, execute } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async () => {} },
+    sleep: async (ms) => void (ms === CURSOR_PAUSE_MS && tab.childURL("S1", "https://login.other/frame")),
+  })
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://journal.example/embed", `<button>Go</button>`)
+  await Bun.sleep(10)
+  const outcome = await command("browser_act", { selector: "#embed", act: { kind: "click" } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("P4 and P5: a set judges its element in the script that writes: a password field by then, or one gone, gets nothing", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<input id="u">` })
+  const doc = tab.page.document
+  let during = () => {}
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async () => {} },
+    sleep: async (ms) => void (ms === CURSOR_PAUSE_MS && during()),
+  })
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  tab.contents.emit("dom-ready")
+  await Bun.sleep(10)
+
+  const field = doc.getElementById("u") as any
+  during = () => field.setAttribute("type", "password")
+  await expect(command("browser_act", { selector: "#u", act: { kind: "set", value: "hunter2" } })).rejects.toThrow(
+    PASSWORD_COPY,
+  )
+  expect(field.value).toBe("")
+
+  // Re-rendered while the cursor paused: the element aimed at is gone.
+  doc.body.innerHTML = `<input id="u">`
+  during = () => {
+    doc.body.innerHTML = `<input id="u">`
+  }
+  await expect(command("browser_act", { selector: "#u", act: { kind: "set", value: "graphene" } })).rejects.toThrow(
+    "left the page before its value was set",
+  )
+  expect((doc.getElementById("u") as any).value).toBe("")
+})
+
+test("P6: a frame of an unapproved site inside a shadow root is judged: open ones looked into, closed ones refused", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<x-login id="host" data-box="200,300,80,30"></x-login><x-vault id="vault" data-box="10,400,80,30" data-closed-frame="10,400,80,30"></x-vault>`,
+  })
+  const doc = tab.page.document
+  const host = doc.getElementById("host") as any
+  const root = host.attachShadow({ mode: "open" })
+  root.innerHTML = `<iframe id="inner" data-frame-id="F1" src="https://login.other/frame"></iframe>`
+  const inner = root.getElementById("inner")
+  // The document answers with the host; the shadow root with what is inside it.
+  ;(tab.page as any).Document.prototype.elementFromPoint = (_x: number, y: number) =>
+    y > 350 ? doc.getElementById("vault") : host
+  ;(tab.page as any).ShadowRoot.prototype.elementFromPoint = () => inner
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/frame", `<button>Sign in</button>`)
+  await Bun.sleep(10)
+
+  const outcome = await command("browser_act", { point: { x: 240, y: 315 }, act: { kind: "click" } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  await expect(command("browser_act", { point: { x: 50, y: 415 }, act: { kind: "click" } })).rejects.toThrow(
+    CLOSED_FRAME_COPY,
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("P7: the second aim spends what is left of the same 2 s, then fails with no input", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="go" data-box="200,300,80,30">Go</button><div id="wall"></div>`,
+  })
+  const doc = tab.page.document
+  let covered = false
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById(covered ? "wall" : "go")
+  const polls: number[] = []
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async () => {} },
+    sleep: async (ms) => {
+      if (ms === CURSOR_PAUSE_MS) covered = true
+      if (ms === AIM_POLL_MS) polls.push(ms)
+    },
+  })
+  await expect(command("browser_act", { selector: "#go", act: { kind: "click" } })).rejects.toThrow(
+    "covered by div#wall",
+  )
+  expect(polls).toHaveLength(AIM_WAIT_MS / AIM_POLL_MS)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("keys with no target go nowhere when the focus is in a frame of an unapproved site", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<input id="q"><iframe id="login" data-frame-id="F1" src="https://login.other/frame"></iframe>`,
+  })
+  const doc = tab.page.document
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/frame", `<input id="user">`)
+  await Bun.sleep(10)
+  // The page put the focus into the sign-in frame (iframe.contentWindow.focus()).
+  Object.defineProperty(doc, "activeElement", { configurable: true, get: () => doc.getElementById("login") })
+  for (const act of [
+    { kind: "type", text: "my username" },
+    { kind: "key", key: "Enter" },
+  ]) {
+    const outcome = await command("browser_act", { act })
+    expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  }
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+
+  // In the page's own field, the keys go.
+  Object.defineProperty(doc, "activeElement", { configurable: true, get: () => doc.getElementById("q") })
+  const typed = await command("browser_act", { act: { kind: "type", text: "graphene" } })
+  expect(typed.result.done).toBe("type")
+})
+
+test("the password check uses the box the aim used: a display:contents wrapper over a password field is refused", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/login",
+    html: `<div id="wrap" tabindex="0" style="display: contents"><input id="pw" type="password" data-box="100,100,120,30"></div>`,
+  })
+  const pw = tab.page.document.getElementById("pw")!
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => pw
+  const { command } = setup(tab)
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  tab.contents.emit("dom-ready")
+  await Bun.sleep(10)
+  await expect(command("browser_act", { selector: "#wrap", act: { kind: "key", key: "Enter" } })).rejects.toThrow(
+    PASSWORD_COPY,
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("typing checks the focus before each chunk: a page moving it into a password field midway gets no more", async () => {
+  const tab = fakeTab({ url: "https://journal.example/login", html: `<input id="q"><input id="pw" type="password">` })
+  const doc = tab.page.document
+  const { command } = setup(tab)
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  tab.contents.emit("dom-ready")
+  await Bun.sleep(10)
+  // After the first 40 characters the page moves the focus on, into the password field.
+  tab.onInput((call) => void (call.method === "Input.insertText" && (doc.getElementById("pw") as any).focus()))
+  const text = "x".repeat(100)
+  await expect(command("browser_act", { selector: "#q", act: { kind: "type", text } })).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.filter((call) => call.method === "Input.insertText")).toHaveLength(1)
 })

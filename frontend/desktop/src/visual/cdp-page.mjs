@@ -346,22 +346,32 @@ function aim(request, find) {
       continue
     }
     store[request.slot] = el
+    ;(store.boxes ??= {})[request.slot] = at.box
     return { box: at.box, view: at.view }
   }
   delete store[request.slot]
+  if (store.boxes) delete store.boxes[request.slot]
   return { box: null, count: all.length, reasons: reasons.slice(0, 5), view: view() }
 }
 
 /**
  * Acts on the element `aim` kept under `slot`, by script. "focus": focuses it,
  * answering true when the focus landed in it or inside it (open shadow roots
- * too). "set": writes `value` and tells the page (input and change events).
+ * too). "set": writes `value` and tells the page (input and change events),
+ * answering true; "gone" when the element left the page, "password" when it is
+ * (or was) a password field, and then writes nothing.
  * @param {string} slot @param {"focus" | "set"} op @param {string} [value]
  */
 function onAimed(slot, op, value) {
   const el = window[Symbol.for("openscience.aimed")]?.[slot]
   if (!el) throw new Error("The element the act aimed at is gone")
   if (op === "set") {
+    // Judged in the same script that writes: the page runs nothing in between.
+    // Removed or replaced meanwhile (a re-render): nothing is set.
+    if (el.isConnected === false) return "gone"
+    // Became a password field meanwhile: the tracker's world knows it, any world sees its type.
+    const tracker = window[Symbol.for("openscience.web")]
+    if ((tracker && tracker.tracked(el)) || String(el.type ?? "").toLowerCase() === "password") return "password"
     const Event = window.Event ?? globalThis.Event
     el.value = value
     el.dispatchEvent(new Event("input", { bubbles: true }))

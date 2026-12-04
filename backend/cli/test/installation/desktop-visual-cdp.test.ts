@@ -863,6 +863,23 @@ test("a visual set writes into the match it aimed at, not the first one", async 
   expect(shown.value).toBe("0.7")
 })
 
+test("a visual act takes one target; a set on an element the page replaced during the pause sets nothing", async () => {
+  const field = element("INPUT", { type: "range", value: "0", isConnected: true })
+  const h = harness({
+    elements: { "#beta": [field] },
+    onSleep: (ms) => void (ms === CURSOR_PAUSE_MS && (field.isConnected = false)),
+  })
+  await expect(
+    h.execute(command("act", { selector: "#beta", point: { x: 5, y: 5 }, act: { kind: "click" } }), signal()),
+  ).rejects.toThrow("act takes `selector` or `point`, not both")
+  h.state.attached = true
+  await expect(
+    h.execute(command("act", { selector: "#beta", act: { kind: "set", value: "0.4" } }), signal()),
+  ).rejects.toThrow("left the page before its value was set")
+  expect(field.value).toBe("0")
+  expect(h.inputs()).toEqual([])
+})
+
 test("a visual type sends no keys when the focus does not land in the field", async () => {
   const field = element("INPUT", { type: "text", value: "" })
   field.focus = () => void field.focused++

@@ -91,6 +91,13 @@ export function passwordTracker() {
       })
       scan(document)
     },
+    /** Until when (ms since the epoch) keys bound for a password field are stopped; 0 stops none. */
+    guardUntil: 0,
+    /** Stops keys and text bound for a password field for `ms` (0: no more). */
+    guard(ms) {
+      state.guardUntil = ms > 0 ? Date.now() + ms : 0
+      return true
+    },
     /** True when the element is or ever was a password field. Reads no value. */
     tracked(el) {
       handle(observer.takeRecords())
@@ -100,11 +107,21 @@ export function passwordTracker() {
   }
   // Backstop for fields the observer cannot see (open shadow roots) or has not
   // reached yet: whatever is focused or typed into is checked at that moment.
+  // While an agent act types (`state.guard`), a key or text bound for a
+  // password field is stopped here, in the renderer: the page cannot move the
+  // focus into one between the act's last check and its keys.
   const backstop = (event) => {
     const path = event.composedPath()
-    mark(path.length > 0 ? path[0] : event.target)
+    const target = path.length > 0 ? path[0] : event.target
+    mark(target)
+    if (event.type === "input" || event.type === "focusin" || !(state.guardUntil > Date.now())) return
+    if (field(target) && passwords.has(target)) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
   }
-  for (const type of ["focusin", "beforeinput", "input"]) window.addEventListener(type, backstop, true)
+  for (const type of ["focusin", "beforeinput", "input", "keydown", "keypress"])
+    window.addEventListener(type, backstop, true)
   Object.defineProperty(window, key, { value: state })
   state.watch()
   return true
@@ -558,7 +575,7 @@ export function refusePassword(target, find) {
   if (!state) throw new Error("the password tracker is not installed in this world")
   const element = window.Element.prototype
   const at = (x, y) => {
-    let el = document.elementFromPoint(x, y)
+    let el = window.Document.prototype.elementFromPoint.call(document, x, y)
     for (let depth = 0; el && el.shadowRoot && depth < 32; depth++) {
       const inner = el.shadowRoot.elementFromPoint(x, y)
       if (!inner || inner === el) break
@@ -584,8 +601,11 @@ export function refusePassword(target, find) {
         : find(target.selector)[0]
     if (!el) return false
     if (refused(el)) return true
-    const box = element.getBoundingClientRect.call(el)
-    if (box.width <= 0 || box.height <= 0) return false
+    // The box the aim used (a display:contents element has its children's), else its own.
+    const kept =
+      typeof target.aimed === "string" ? window[Symbol.for("openscience.aimed")]?.boxes?.[target.aimed] : null
+    const box = kept ?? element.getBoundingClientRect.call(el)
+    if (!(box.width > 0 && box.height > 0)) return false
     return refused(at(box.x + box.width / 2, box.y + box.height / 2))
   }
   if (target.point) return refused(at(target.point.x, target.point.y))
@@ -676,6 +696,10 @@ export const extractExpression = (selector, kind, caps = EXTRACT_CAPS) =>
 /** @param {{ aimed?: string, selector?: string, point?: { x: number, y: number } }} target */
 export const refuseExpression = (target) =>
   `((${passwordTracker})(), (${refusePassword})(${JSON.stringify(target)}, ${findAll}))`
+
+/** Stops keys bound for a password field in this frame for `ms` (0: no more); see passwordTracker. */
+export const guardExpression = (ms) =>
+  `((${passwordTracker})(), window[Symbol.for("openscience.web")].guard(${Number(ms) || 0}))`
 
 /** A promise for the frame's next submission; the tab host re-arms it after each. */
 export const SUBMIT_WATCH = `((${passwordTracker})(), (${submitWatch})())`
