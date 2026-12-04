@@ -8,7 +8,7 @@
 // visual page (parking.mjs). Electron's classes come in as `electron`, so the
 // module is tested from bun; Electron itself is proven in the smoke.
 import { createParking, visible } from "./parking.mjs"
-import { LOAD_TIMEOUT_MS, loadWithin, pageOnScreen } from "./policy.mjs"
+import { LOAD_TIMEOUT_MS, NOT_OPENED_PAGE, loadWithin, pageOnScreen } from "./policy.mjs"
 import { refusedURL } from "./web-policy.mjs"
 import { traceView } from "./trace.mjs"
 
@@ -174,10 +174,10 @@ export function createWebPages({
   function upgradeFallback(contents) {
     const upgrades = web.upgrades
     if (!upgrades) return
-    contents.on("did-navigate", (_event, url) => upgrades.committed(url))
+    contents.on("did-navigate", (_event, url) => upgrades.committed(url, contents.id))
     contents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
       if (!isMainFrame) return
-      const http = upgrades.failed(url, code)
+      const http = upgrades.failed(url, code, contents.id)
       if (!http) return
       // After the failed load has settled (its own promise rejects first).
       const load = new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
@@ -213,6 +213,17 @@ export function createWebPages({
       changed(tab.sessionID)
     }
     contents.on("did-navigate", committed)
+    // Its first page refused (stopped or cancelled, B7): nothing ever
+    // committed, so the tab shows a plain "Not opened" page instead of nothing.
+    let shown = false
+    contents.on("did-navigate", () => (shown = true))
+    contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+      if (!isMainFrame || shown || (code !== -3 && code !== -20)) return
+      setTimeout(() => {
+        if (shown || contents.isDestroyed() || contents.isLoading?.()) return
+        contents.loadURL(NOT_OPENED_PAGE).catch(() => {})
+      }, 0)
+    })
     contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
       if (isMainFrame) committed()
     })
@@ -306,7 +317,8 @@ export function createWebPages({
       const contents = tab.contents
       // A tab reloading shows its last address until the new view commits one.
       const live = Boolean(contents) && !contents.isDestroyed() && !(contents.getURL() === "" && tab.url !== "")
-      const url = live ? contents.getURL() : tab.url
+      const shown = live ? contents.getURL() : tab.url
+      const url = shown === NOT_OPENED_PAGE ? "" : shown
       return { id: tab.id, url, title: live ? contents.getTitle() : tab.title, loaded: live, signedIn: signedIn(url) }
     })
   }

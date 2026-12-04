@@ -4,6 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { DOWNLOAD_MAX_BYTES, createDownloadBudget } from "../../../../frontend/desktop/src/visual/downloads.mjs"
+import { NOT_OPENED_PAGE } from "../../../../frontend/desktop/src/visual/policy.mjs"
 import { UPLOAD_MAX_BYTES, createGate } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
 
 // The gate takes the clock, timers, control lock and folders as injected
@@ -1500,6 +1501,74 @@ test("B9: the tab's last refused navigation is kept until a page commits", async
   await gate.answer(pending.id, false)
   expect(await held).toEqual(CANCEL)
   expect(gate.lastRefused(tab)).toBe("http://elsewhere.example/search?q=x")
-  tab.emit("did-navigate")
+  // The plain page a tab shows when its first page was refused is not a page the tab moved to.
+  tab.emit("did-navigate", {}, NOT_OPENED_PAGE)
+  expect(gate.lastRefused(tab)).toBe("http://elsewhere.example/search?q=x")
+  tab.emit("did-navigate", {}, "https://approved.org/next")
   expect(gate.lastRefused(tab)).toBeUndefined()
+})
+
+test("C1: an https site allowed in a window never lets its http fallback through: the insecure fallback always asks", async () => {
+  const gate = make()
+  const tab = Object.assign(new FakeContents(), { stop() {} })
+  // The act's window: a link to http://old.example, upgraded to https, is held.
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const held = gate.request(req(tab, "https://old.example/page"))
+  await clock.advance(100)
+  const [pending] = gate.take("s1")
+  expect(pending.kind).toBe("site")
+  // The person allows https://old.example (the backend's confirm window: https approved, http not).
+  gate.agentWindow("s1", tab, { ...LISTS, origins: [...LISTS.origins, "https://old.example"] }, TYPED, project(), {
+    confirm: true,
+  })
+  await gate.answer(pending.id, true)
+  expect(await held).toEqual(PASS)
+  // https fails; the http fallback is asked about, with the insecure card.
+  const fallback = gate.request(req(tab, "http://old.example/page", { insecure: true }))
+  await clock.advance(100)
+  const [asked] = gate.take("s1")
+  expect(asked).toMatchObject({ kind: "site", url: "http://old.example/page", insecure: true })
+  await gate.answer(asked.id, false)
+  expect(await fallback).toEqual(CANCEL)
+  // Refusing http does not refuse https in the same window: answers are per origin.
+  const other = gate.request(req(tab, "https://old.example/other"))
+  await clock.advance(100)
+  expect(await other).toEqual(PASS)
+})
+
+test("C1: an http fallback asks even when the http origin is on the approved lists", async () => {
+  const gate = make()
+  const tab = Object.assign(new FakeContents(), { stop() {} })
+  gate.agentWindow("s1", tab, { ...LISTS, origins: [...LISTS.origins, "http://old.example"] }, TYPED, project())
+  const fallback = gate.request(req(tab, "http://old.example/page", { insecure: true }))
+  await clock.advance(100)
+  const [asked] = gate.take("s1")
+  expect(asked).toMatchObject({ kind: "site", insecure: true })
+  await gate.answer(asked.id, true)
+  expect(await fallback).toEqual(PASS)
+  // Allowed once in this window: its next request (a redirect) is not asked again.
+  const next = gate.request(req(tab, "http://old.example/next", { insecure: true }))
+  await clock.advance(100)
+  expect(await next).toEqual(PASS)
+})
+
+test("B7: a refusal that settles after the tab moved on to another navigation does not stop that navigation", async () => {
+  const gate = make()
+  const tab = Object.assign(new FakeContents(), {
+    stops: 0,
+    stop() {
+      this.stops++
+    },
+  })
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const held = gate.request(req(tab, "https://elsewhere.example/a"))
+  await clock.advance(100)
+  const [pending] = gate.take("s1")
+  // The person (or the page) starts another navigation while the first waits.
+  const next = gate.request(req(tab, "https://approved.org/next"))
+  await clock.advance(100)
+  expect(await next).toEqual(PASS)
+  await gate.answer(pending.id, false)
+  expect(await held).toEqual(CANCEL)
+  expect(tab.stops).toBe(0)
 })

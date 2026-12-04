@@ -9,6 +9,16 @@ export const MAX_PAGES = 4
 export const LOAD_TIMEOUT_CODE = "VISUAL_LOAD_TIMEOUT"
 export const LOAD_TIMEOUT_MS = 30_000
 
+// What a website tab or pop-up shows when the person refused its first page:
+// a plain page (the tab's view would otherwise stay blank, or black).
+export const NOT_OPENED_PAGE =
+  "data:text/html;charset=utf-8," +
+  encodeURIComponent(
+    '<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Not opened</title>' +
+      '<body style="margin:0;height:100vh;display:grid;place-items:center;font:14px system-ui,sans-serif;opacity:.7">' +
+      "<p>Not opened: the site was not approved.</p></body>",
+  )
+
 // Loads `url` into `contents` (a webContents), for visual pages and website
 // tabs alike. A load that runs out its time is stopped, so it does not keep
 // running behind the rejection, then rejected with LOAD_TIMEOUT_CODE.

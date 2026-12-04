@@ -23,6 +23,7 @@ import fsp from "node:fs/promises"
 import path from "node:path"
 import { createDownloadBudget, isPDF, safeDownloadName } from "./downloads.mjs"
 import { outputDir } from "./output.mjs"
+import { NOT_OPENED_PAGE } from "./policy.mjs"
 import { siteOf, siteState } from "./web-policy.mjs"
 
 /** Shell-side safety: a hold nobody answers is cancelled after this long. */
@@ -557,7 +558,7 @@ export function createGate({
    * A live hold: `act(allow)` runs once on its answer (for a request, it
    * releases or cancels its waiters). It keeps its window open.
    */
-  function newHold({ win, contents, sessionID, kind, host, pending, act }) {
+  function newHold({ win, contents, sessionID, kind, host, key = host, pending, act }) {
     let resolveDone
     const hold = {
       id: pending.id,
@@ -566,6 +567,9 @@ export function createGate({
       sessionID,
       kind,
       host,
+      // What a window remembers its answer under: the origin (scheme, host,
+      // port) for a navigation, so an answer for https never stands for http.
+      key,
       pending,
       act,
       waiters: [],
@@ -618,11 +622,11 @@ export function createGate({
     const win = hold.win
     if (win) {
       win.live.delete(hold)
-      if (win.active.get(hold.host) === hold) win.active.delete(hold.host)
+      if (win.active.get(hold.key) === hold) win.active.delete(hold.key)
       if (hold.kind === "site" || hold.kind === "submit") {
-        win.answers.set(`${hold.kind} ${hold.host}`, allow)
+        win.answers.set(`${hold.kind} ${hold.key}`, allow)
         if (!allow) {
-          win.denied.add(hold.host)
+          win.denied.add(hold.key)
           win.refused.add(hold.host)
         }
       }
@@ -721,11 +725,17 @@ export function createGate({
     const contents = contentsOf(details)
     const win = contents ? openWindow(windows.get(contents)) : undefined
     if (!win) return PASS
+    const main = details.resourceType === "mainFrame"
+    // The tab's newest navigation (Electron keeps a request's id across its redirects).
+    const navigation = details.id ?? details.url
+    if (main) latestNavigation.set(contents, navigation)
     const answer = await decide(win, contents, details)
     // A refused page never commits: cancelled, Chromium would commit an empty
     // error page at the refused address (a black pane showing that address).
-    // Stopped first, the tab keeps the page it shows, drawn.
-    if (answer === CANCEL && details.resourceType === "mainFrame") {
+    // Stopped first, the tab keeps the page it shows, drawn. Only while it is
+    // still the tab's navigation: a refusal that settles late never stops a
+    // newer one.
+    if (answer === CANCEL && main && latestNavigation.get(contents) === navigation) {
       refusedNavigation(contents, details.url)
       try {
         if (!contents.isDestroyed?.()) contents.stop?.()
@@ -734,6 +744,9 @@ export function createGate({
     return answer
   }
 
+  // contents -> the id of its newest main-frame request.
+  const latestNavigation = new WeakMap()
+
   // contents -> the address of its last navigation refused here, until a page commits.
   const refusedTo = new WeakMap()
   const watchedCommits = new WeakSet()
@@ -741,7 +754,10 @@ export function createGate({
     refusedTo.set(contents, url)
     if (watchedCommits.has(contents) || typeof contents.on !== "function") return
     watchedCommits.add(contents)
-    contents.on("did-navigate", () => refusedTo.delete(contents))
+    contents.on("did-navigate", (_event, url) => {
+      // The plain page shown for a refused first page (web-pages.mjs) is not a move.
+      if (url !== NOT_OPENED_PAGE) refusedTo.delete(contents)
+    })
   }
 
   /** The address of the tab's last navigation the gate refused, while nothing has committed since. */
@@ -766,21 +782,27 @@ export function createGate({
       refuse(win, host)
       return CANCEL
     }
-    if (win.denied.has(host)) return CANCEL
+    // A window remembers answers per origin: allowing https://old.example
+    // never lets http://old.example through. An http load whose https failed
+    // (web-policy.mjs) is its own question, always asked with the insecure card.
+    const insecure = details.insecure === true
+    const key = `${insecure ? "insecure " : ""}${originOf(details.url) || host}`
+    if (win.denied.has(key)) return CANCEL
     let kind = "submit"
     if (!post) {
       const record = main ? await submitRecord(contents, details.url) : undefined
       if (win.closed) return win.cancelled ? CANCEL : PASS
       if (control.has(win.sessionID)) return PASS
-      if (win.denied.has(host)) return CANCEL
-      const approved = siteState(details.url, win.lists) === "approved" || win.answers.get(`site ${host}`) === true
+      if (win.denied.has(key)) return CANCEL
+      const approved =
+        (!insecure && siteState(details.url, win.lists) === "approved") || win.answers.get(`site ${key}`) === true
       if (record) kind = record.password || record.file || !approved ? "submit" : undefined
       else kind = approved ? undefined : "site"
     }
     if (!kind) return PASS
-    const answered = win.answers.get(`${kind} ${host}`)
+    const answered = win.answers.get(`${kind} ${key}`)
     if (answered !== undefined) return answered ? PASS : CANCEL
-    const active = win.active.get(host)
+    const active = win.active.get(key)
     if (active) {
       // One pending per host: this request follows that answer (the same
       // kind's answer stands; another kind is asked about only then).
@@ -805,13 +827,14 @@ export function createGate({
         sessionID: win.sessionID,
         kind,
         host,
+        key,
         pending,
         act: (allow) => {
           for (const release of hold.waiters) release(allow ? PASS : CANCEL)
         },
       })
       hold.waiters.push(resolve)
-      win.active.set(host, hold)
+      win.active.set(key, hold)
     })
   }
 

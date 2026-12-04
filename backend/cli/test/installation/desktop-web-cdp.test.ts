@@ -263,7 +263,7 @@ function setup(
     },
     take: () => gate.queue.splice(0),
     report: () => ({}),
-    answer: async () => {},
+    answer: async (_id: string, _allow: boolean) => {},
     upload: () => undefined,
     expectDownload: async () => true,
     inherit() {},
@@ -1501,6 +1501,26 @@ describe("B9: a command never runs on and on; a refused navigation is said", () 
     await new Promise((resolve) => setTimeout(resolve, 120))
     answered.resolve()
     expect((await confirming).result.tab).toBe("w1")
+  })
+
+  test("a deadline after the command gathered a held step refuses that step: no strip waits on a card never shown", async () => {
+    const tab = fakeTab({ url: "https://journal.example/paper", html: `<button id="go">Go</button>` })
+    const { command, gate, execute } = setup(tab, { capMs: 300, isAttached: () => true })
+    const answered: [string, boolean][] = []
+    gate.answer = async (id: string, allow: boolean) => void answered.push([id, allow])
+    await execute.attach(tab.contents)
+    // The click submits a form the gate holds; then the screenshot never comes.
+    tab.onInput(() => {
+      if (!gate.queue.length && !answered.length)
+        gate.queue.push({ id: "held_1", kind: "submit", url: "https://journal.example/send" })
+    })
+    const send = tab.contents.debugger.sendCommand.bind(tab.contents.debugger)
+    tab.contents.debugger.sendCommand = (method: string, ...rest: any[]) =>
+      method === "Page.captureScreenshot" ? new Promise(() => {}) : send(method, ...rest)
+    await expect(
+      command("browser_act", { selector: "#go", act: { kind: "click", label: "Press Go", capture: true } }),
+    ).rejects.toThrow("The page did not answer")
+    expect(answered).toEqual([["held_1", false]])
   })
 
   test("a tab whose last navigation was refused says so in every result", async () => {

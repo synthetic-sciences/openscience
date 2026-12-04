@@ -1539,10 +1539,15 @@ export function createWebExecutor({
       cap.signal.addEventListener("abort", () => reject(new Error("deadline")), { once: true }),
     )
     capped.catch(() => {})
-    const run = () => core.guarded(command, stop, (ctx) => action(ctx, command, hang), hang)
+    let running
+    const run = () => core.guarded(command, stop, (ctx) => ((running = ctx), action(ctx, command, hang)), hang)
     return (reload ? Promise.race([reload, capped]).then(run) : run())
       .catch((error) => {
         if (!cap.signal.aborted || signal?.aborted) throw error
+        // Held steps this command already gathered would never reach a card
+        // (its result is lost with the error): they are refused, so the pane
+        // does not say it waits on an approval nobody is asked for.
+        for (const item of running?.pending ?? []) Promise.resolve(gate.answer(item.id, false)).catch(() => {})
         throw new Error(
           `The page did not answer in ${capMs / 1000} s; the command was stopped and the tab released. ` +
             "Read the tab again, or open an approved page.",

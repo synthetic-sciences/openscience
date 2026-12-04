@@ -300,25 +300,37 @@ export function siteState(url, lists) {
 
 // --- HTTPS upgrades --------------------------------------------------------------
 
-/** How long an upgrade waits for its commit before the same http address again counts as a loop. */
-export const UPGRADE_LOOP_MS = 10_000
-/** Chromium's net::ERR_ABORTED: a load stopped or replaced, not a failure of https. */
-const ERR_ABORTED = -3
+/** How long an upgrade not yet committed or failed is remembered (longer than a hold at the gate). */
+export const UPGRADE_PENDING_MS = 10 * 60_000
+/** How long a tab keeps a host on http after its https failed (Chrome's fallback allowlist also expires). */
+export const INSECURE_MS = 15 * 60_000
+/**
+ * Chromium's net::ERR_ABORTED (a load stopped or replaced) and
+ * net::ERR_BLOCKED_BY_CLIENT (a request this session cancelled: the gate
+ * refused it): neither is a failure of https, so neither falls back to http.
+ */
+const NOT_HTTPS_FAILURES = new Set([-3, -20])
 
 /**
  * Chrome's HTTPS-Upgrades for the web session: a top-level http navigation on
  * the default port to a named host goes to https instead, before anything is
  * checked or sent (approvals are kept per origin, and the https origin is the
  * site the person approved). When https fails (a connection or certificate
- * error, or a redirect back to the same http address) the host falls back to
- * http for the rest of the run, and its http origin is asked about as its own
- * site, marked insecure.
+ * error, or the same navigation redirected back to its http address) the
+ * host falls back to http for that tab for a while, and its http origin is
+ * asked about as its own site, marked insecure.
+ *
+ * A loop is followed within one navigation, as Chrome follows the redirect
+ * chain: Electron's request id stays the same across redirects. Another
+ * navigation to the same address (a retry, a second Enter, one started while
+ * the upgraded request is held at the gate) is never taken for a loop, and a
+ * page can mark a host insecure only for its own tab.
  */
-export function createUpgrades({ now = Date.now, loopMs = UPGRADE_LOOP_MS } = {}) {
-  /** https URL -> { http, at }: upgrades not yet committed or failed. */
+export function createUpgrades({ now = Date.now, pendingMs = UPGRADE_PENDING_MS, insecureMs = INSECURE_MS } = {}) {
+  /** request id (or, without one, the https URL) -> { http, https, tab, method, at }: upgrades not yet done. */
   const pending = new Map()
-  /** Hosts that only work over http. */
-  const insecureHosts = new Set()
+  /** "tab host" -> until when that tab keeps the host on http. */
+  const insecureUntil = new Map()
 
   const hostOfURL = (url) => {
     try {
@@ -326,6 +338,24 @@ export function createUpgrades({ now = Date.now, loopMs = UPGRADE_LOOP_MS } = {}
     } catch {
       return undefined
     }
+  }
+  const markKey = (tab, host) => `${tab ?? ""} ${host}`
+  const prune = (t) => {
+    for (const [key, entry] of pending) if (t - entry.at >= pendingMs) pending.delete(key)
+    for (const [key, until] of insecureUntil) if (t >= until) insecureUntil.delete(key)
+  }
+  const isInsecure = (tab, host) => {
+    const until = insecureUntil.get(markKey(tab, host))
+    return until !== undefined && now() < until
+  }
+  const mark = (tab, host) => insecureUntil.set(markKey(tab, host), now() + insecureMs)
+  // The newest pending upgrade to `url` (of `tab`, when known).
+  const find = (url, tab) => {
+    let found
+    for (const [key, entry] of pending)
+      if (entry.https === url && (tab === undefined || entry.tab === undefined || entry.tab === tab))
+        found = [key, entry]
+    return found
   }
 
   return {
@@ -340,42 +370,54 @@ export function createUpgrades({ now = Date.now, loopMs = UPGRADE_LOOP_MS } = {}
       }
       if (parsed.protocol !== "http:" || parsed.port !== "") return undefined
       const host = parsed.hostname
-      if (!host || ipLiteral(siteHost(host)) || insecureHosts.has(host)) return undefined
+      const tab = details.webContentsId
+      if (!host || ipLiteral(siteHost(host))) return undefined
+      const t = now()
+      prune(t)
+      if (isInsecure(tab, host)) return undefined
       parsed.protocol = "https:"
       const to = parsed.href
-      const t = now()
-      for (const [url, entry] of pending) if (t - entry.at >= loopMs) pending.delete(url)
-      // Here again before the upgrade committed: the https site sent it back.
-      if (pending.has(to)) {
-        pending.delete(to)
-        insecureHosts.add(host)
+      const key = details.id ?? to
+      // The same navigation back at its http address: the https site sent it back.
+      if (pending.get(key)?.https === to) {
+        pending.delete(key)
+        mark(tab, host)
         return undefined
       }
-      pending.set(to, { http: details.url, at: t })
+      pending.set(key, {
+        http: details.url,
+        https: to,
+        tab,
+        method: String(details.method ?? "GET").toUpperCase(),
+        at: t,
+      })
       return to
     },
     /** A main-frame load committed: an upgrade to it is done. */
-    committed(url) {
-      pending.delete(url)
+    committed(url, tab) {
+      for (let hit = find(url, tab); hit; hit = find(url, tab)) pending.delete(hit[0])
     },
     /**
-     * A main-frame load failed: when it was an upgrade (and not merely
-     * stopped), its host is http from now on and the http address is returned, to load instead.
+     * A main-frame load of `tab` failed: when it was an upgrade (and not merely
+     * stopped), its host is http in that tab for a while and the http address
+     * is returned, to load instead. A form post is not loaded again as a GET
+     * (its body would be lost): sending it again is asked about as http.
      */
-    failed(url, code) {
-      const entry = pending.get(url)
-      if (!entry) return undefined
-      pending.delete(url)
-      if (code === ERR_ABORTED) return undefined
+    failed(url, code, tab) {
+      const hit = find(url, tab)
+      if (!hit) return undefined
+      const [key, entry] = hit
+      pending.delete(key)
+      if (NOT_HTTPS_FAILURES.has(code)) return undefined
       const host = hostOfURL(entry.http)
-      if (host) insecureHosts.add(host)
-      return entry.http
+      if (host) mark(tab ?? entry.tab, host)
+      return entry.method === "GET" ? entry.http : undefined
     },
-    /** Whether an http address is on a host that fell back to http. */
-    insecure(url) {
+    /** Whether an http address is on a host that fell back to http in `tab`. */
+    insecure(url, tab) {
       try {
         const parsed = new URL(url)
-        return parsed.protocol === "http:" && insecureHosts.has(parsed.hostname)
+        return parsed.protocol === "http:" && isInsecure(tab, parsed.hostname)
       } catch {
         return false
       }
@@ -435,7 +477,8 @@ export function createRequestPolicy({
       }
       if (details.resourceType === "mainFrame" || details.resourceType === "subFrame") {
         // A host that fell back to http: the gate's question says the connection is insecure.
-        const answer = await gate.request(upgrades?.insecure(details.url) ? { ...details, insecure: true } : details)
+        const insecure = upgrades?.insecure(details.url, details.webContentsId)
+        const answer = await gate.request(insecure ? { ...details, insecure: true } : details)
         return answer?.cancel === false ? PASS : CANCEL
       }
       return PASS

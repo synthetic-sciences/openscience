@@ -9,6 +9,7 @@ import { Sites } from "../../src/browser/sites"
 import {
   createRequestPolicy,
   createUpgrades,
+  INSECURE_MS,
   prepareWebProfile,
   privateAddress,
   registrableDomain,
@@ -374,12 +375,66 @@ test("an https page that sends the same address back to http (a loop) falls back
 
 test("a committed upgrade is done: the same http address later is upgraded again, not taken for a loop", async () => {
   const { check, upgrades, clock } = upgrading({ "fine.example": ["93.184.215.14"] })
-  const http = { url: "http://fine.example/", resourceType: "mainFrame" }
+  const http = { id: 1, url: "http://fine.example/", resourceType: "mainFrame" }
   expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
   upgrades.committed("https://fine.example/")
   clock.t += 100
-  expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
-  // Nor is one long past (its load went elsewhere).
+  expect(((await check({ ...http, id: 2 })) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
+  // Nor is one whose load went elsewhere (another navigation, another request id).
   clock.t += 60_000
-  expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
+  expect(((await check({ ...http, id: 3 })) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
+})
+
+// I1: a loop is the https site sending one navigation back to http (Chrome
+// follows the redirect chain); the http mark it leaves is the tab's, for a while.
+
+test("I1: the same http address asked again by another navigation (a retry, a second Enter, a held upgrade) is not a loop", async () => {
+  const { check, upgrades, clock } = upgrading({ "slow.example": ["93.184.215.14"] })
+  const first = { id: 1, webContentsId: 7, url: "http://slow.example/", resourceType: "mainFrame" }
+  expect(((await check(first)) as { redirectURL?: string }).redirectURL).toBe("https://slow.example/")
+  clock.t += 100
+  const again = { ...first, id: 2 }
+  expect(((await check(again)) as { redirectURL?: string }).redirectURL).toBe("https://slow.example/")
+  expect(upgrades.insecure(first.url, 7)).toBe(false)
+})
+
+test("I1: a loop inside one navigation marks the host http for that tab only, and the mark expires", async () => {
+  const { check, upgrades, clock } = upgrading({ "loop.example": ["93.184.215.14"] })
+  const hop = { id: 5, webContentsId: 7, url: "http://loop.example/", resourceType: "mainFrame" }
+  expect(((await check(hop)) as { redirectURL?: string }).redirectURL).toBe("https://loop.example/")
+  // The https response redirects the same request back to the http address.
+  expect(((await check(hop)) as { redirectURL?: string }).redirectURL).toBeUndefined()
+  expect(upgrades.insecure(hop.url, 7)).toBe(true)
+  // Another tab (another conversation) is not told by this page: it is upgraded.
+  expect(upgrades.insecure(hop.url, 8)).toBe(false)
+  expect(((await check({ ...hop, id: 6, webContentsId: 8 })) as { redirectURL?: string }).redirectURL).toBe(
+    "https://loop.example/",
+  )
+  clock.t += INSECURE_MS
+  expect(upgrades.insecure(hop.url, 7)).toBe(false)
+})
+
+test("I1: an upgrade held for minutes still falls back when https fails; a form post does not fall back by itself", async () => {
+  const { check, upgrades, clock } = upgrading({ "old.example": ["93.184.215.14"], "other.example": ["93.184.215.14"] })
+  await check({ id: 1, webContentsId: 7, url: "http://old.example/page", resourceType: "mainFrame" })
+  clock.t += 3 * 60_000
+  // An unrelated upgrade meanwhile does not drop it.
+  await check({ id: 2, webContentsId: 7, url: "http://other.example/", resourceType: "mainFrame" })
+  expect(upgrades.failed("https://old.example/page", -200, 7)).toBe("http://old.example/page")
+  expect(upgrades.insecure("http://old.example/page", 7)).toBe(true)
+  // A POST would lose its body as a GET reload: nothing is loaded, the host is
+  // http for the tab, so sending it again is asked about as an insecure site.
+  await check({ id: 3, webContentsId: 7, url: "http://other.example/form", resourceType: "mainFrame", method: "POST" })
+  expect(upgrades.failed("https://other.example/form", -200, 7)).toBeUndefined()
+  expect(upgrades.insecure("http://other.example/form", 7)).toBe(true)
+})
+
+test("B7: an upgrade the gate refused (stopped, or cancelled: ERR_BLOCKED_BY_CLIENT) never falls back to http", async () => {
+  const { check, upgrades } = upgrading({ "refused.example": ["93.184.215.14"] })
+  await check({ id: 1, webContentsId: 7, url: "http://refused.example/", resourceType: "mainFrame" })
+  expect(upgrades.failed("https://refused.example/", -20, 7)).toBeUndefined()
+  expect(upgrades.insecure("http://refused.example/", 7)).toBe(false)
+  await check({ id: 2, webContentsId: 7, url: "http://refused.example/", resourceType: "mainFrame" })
+  expect(upgrades.failed("https://refused.example/", -3, 7)).toBeUndefined()
+  expect(upgrades.insecure("http://refused.example/", 7)).toBe(false)
 })

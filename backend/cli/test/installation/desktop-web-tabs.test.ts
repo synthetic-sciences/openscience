@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { createParking } from "../../../../frontend/desktop/src/visual/parking.mjs"
-import { LOAD_TIMEOUT_CODE } from "../../../../frontend/desktop/src/visual/policy.mjs"
+import { LOAD_TIMEOUT_CODE, NOT_OPENED_PAGE } from "../../../../frontend/desktop/src/visual/policy.mjs"
 import { createWebPages } from "../../../../frontend/desktop/src/visual/web-pages.mjs"
 import { MAX_WEB_TABS, WEB_IDLE_MS, createTabPolicy } from "../../../../frontend/desktop/src/visual/web-tabs.mjs"
 
@@ -869,4 +869,26 @@ test("an open whose https upgrade fails loads the http address instead (the load
   }
   await expect(pages.load("s1", tabId, "http://new.example/")).rejects.toThrow("ERR_ABORTED")
   expect(upgrades.insecure("http://new.example/")).toBe(false)
+})
+
+test("B7: a tab or pop-up whose first page the person refused shows a plain Not opened page, not a blank one", async () => {
+  const { pages } = setup()
+  const { tabId } = pages.open("s1")
+  const contents = contentsOf(pages, "s1", tabId)
+  // The gate stopped, then cancelled, the only navigation: nothing ever committed.
+  contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(contents.loads).toEqual([NOT_OPENED_PAGE])
+  expect(decodeURIComponent(NOT_OPENED_PAGE)).toContain("Not opened")
+  // The tab list does not show the page's own address.
+  expect(pages.list("s1")[0].url).toBe("")
+  // A tab that shows a page keeps it: a later refusal loads nothing.
+  contents.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", true)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(contents.loads).toEqual([NOT_OPENED_PAGE])
+  // A sub-frame refused never replaces the tab's page.
+  const other = contentsOf(pages, "s1", pages.open("s1").tabId)
+  other.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", false)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(other.loads).toEqual([])
 })
