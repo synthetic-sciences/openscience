@@ -428,6 +428,24 @@ describe("browser tool", () => {
     })
   })
 
+  test("I2: a tab on another unapproved page (a turn grant ended) is asked about as itself, not told the refused address", async () => {
+    // The new shell never commits a refused address: the tab is on a page whose
+    // grant ended, and its last refused navigation was elsewhere.
+    shell = () =>
+      page({
+        url: "https://example.org/a",
+        notApproved: "http://arxiv.org/search/?query=x",
+        refused: { reason: "unapproved", host: "example.org", origin: "https://example.org" },
+      })
+    const asked: Request[] = []
+    await project(async () => {
+      const result = await browse({ action: "read" }, context({ asked, answer: "reject" }))
+      expect(asked).toHaveLength(1)
+      expect(JSON.stringify(asked[0])).toContain("https://example.org")
+      expect(result.output.split("\n")[0]).not.toBe(NOT_APPROVED)
+    })
+  })
+
   test("B9: a read of a tab whose last navigation was refused reads the page it shows, and says so", async () => {
     shell = () =>
       page({ url: "https://arxiv.org/", notApproved: "http://arxiv.org/search/?query=x", data: { text: "home" } })

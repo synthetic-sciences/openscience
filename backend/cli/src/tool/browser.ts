@@ -206,9 +206,11 @@ export const BrowserTool = Tool.define("browser", {
     for (let asked = 0; ON_PAGE.has(action); asked++) {
       const moved = refusal(reply.result.refused)
       if (moved?.reason !== "unapproved") break
-      // The tab stands on the address the person just refused (an older shell
+      // The tab stands on the site the person just refused (an older shell
       // committed it): asking again is the same question; the agent is told.
-      if (typeof reply.result.notApproved === "string" && reply.result.notApproved) {
+      // Any other unapproved page (a grant that ended) is asked about as itself.
+      const notApproved = typeof reply.result.notApproved === "string" ? reply.result.notApproved : ""
+      if (notApproved && originOf(notApproved) !== undefined && originOf(notApproved) === originOf(reply.result.url)) {
         return {
           title,
           output: [

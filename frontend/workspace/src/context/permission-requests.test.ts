@@ -49,3 +49,23 @@ test("in the store: the old call's part fails (its card expired), the new reques
   expect(store.permission.ses_1?.map((item) => item.id)).toEqual(["per_2"])
   expect(store.question.ses_1).toEqual([])
 })
+
+test("a request is matched to its call by message and call id: a call id reused in another message withdraws nothing", () => {
+  const live = { id: "per_2", sessionID: "ses_1", tool: { messageID: "msg_2", callID: "c1" } }
+  // An older message's part with the same call id (a provider reusing ids) finishes, or is rewritten.
+  expect(withoutCall([live], "c1", "msg_1")).toBeUndefined()
+  expect(withoutCall([live], "c1", "msg_2")).toEqual([])
+  const { createStore } = require("solid-js/store") as typeof import("solid-js/store")
+  const [store, setStore] = createStore<{ permission: Record<string, any[]>; question: Record<string, any[]> }>({
+    permission: { ses_1: [live] },
+    question: {},
+  })
+  settleRequests(store, (key, sessionID, list) => setStore(key, sessionID, list), {
+    type: "tool",
+    callID: "c1",
+    messageID: "msg_1",
+    sessionID: "ses_1",
+    state: { status: "completed" },
+  })
+  expect(store.permission.ses_1).toEqual([live])
+})

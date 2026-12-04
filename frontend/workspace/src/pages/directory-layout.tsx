@@ -263,10 +263,29 @@ export default function Layout(props: ParentProps) {
                     return result
                   })
 
-                const replyToQuestion = (input: { requestID: string; answers: QuestionAnswer[] }) =>
-                  sdk.client.question.reply(input)
+                // A question no longer waiting (answered, cancelled or expired): its card
+                // goes, and the person is told, as for a permission.
+                const staleQuestion =
+                  (requestID: string) =>
+                  <T extends { data?: unknown; error?: unknown }>(result: T) => {
+                    if (!staleAnswer(result)) return result
+                    for (const [sessionID, list] of Object.entries(sync.data.question)) {
+                      const next = withoutRequest(list, requestID)
+                      if (next) sync.set("question", sessionID, next)
+                    }
+                    showToast({
+                      variant: "error",
+                      title: language.t("permission.stale.title"),
+                      description: language.t("permission.stale.description"),
+                    })
+                    return result
+                  }
 
-                const rejectQuestion = (input: { requestID: string }) => sdk.client.question.reject(input)
+                const replyToQuestion = (input: { requestID: string; answers: QuestionAnswer[] }) =>
+                  sdk.client.question.reply(input).then(staleQuestion(input.requestID))
+
+                const rejectQuestion = (input: { requestID: string }) =>
+                  sdk.client.question.reject(input).then(staleQuestion(input.requestID))
 
                 const navigateToSession = (sessionID: string) => {
                   navigate(`/${params.dir}/session/${sessionID}`)

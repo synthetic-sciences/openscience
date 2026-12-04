@@ -559,10 +559,15 @@ export function VisualPane(props: {
   )
 
   // The live approval card in the conversation, brought into view.
+  // The live card of this conversation (a tool's own, or a delegated
+  // worker's inside it), a browser request's first.
   function showCard() {
+    const part = `[data-component="tool-part-wrapper"][data-session-id="${CSS.escape(props.sessionID)}"]`
+    const live = (more = "") =>
+      `${part}[data-permission="true"]${more}, ${part} [data-component="tool-part-wrapper"][data-permission="true"]${more}`
     const card =
-      document.querySelector<HTMLElement>('[data-component="tool-part-wrapper"][data-permission="true"]') ??
-      document.querySelector<HTMLElement>('[data-component="request-card"]')
+      document.querySelector<HTMLElement>(live('[data-request-permission^="browser"]')) ??
+      document.querySelector<HTMLElement>(live())
     card?.scrollIntoView({ block: "center", behavior: "smooth" })
   }
 

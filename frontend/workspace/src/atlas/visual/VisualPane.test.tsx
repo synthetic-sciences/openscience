@@ -249,13 +249,23 @@ describe("Visual pane", () => {
   test("a navigation waiting for the person's answer shows a strip naming the site; clicking it shows the live card", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
-    // The live card, in the conversation.
-    const card = document.createElement("div")
-    card.setAttribute("data-component", "tool-part-wrapper")
-    card.setAttribute("data-permission", "true")
+    // The live card, in this conversation; before it, another conversation's
+    // card and an unrelated permission card in this one.
+    const wrapper = (sessionID: string, permission: string) => {
+      const element = document.createElement("div")
+      element.setAttribute("data-component", "tool-part-wrapper")
+      element.setAttribute("data-permission", "true")
+      element.setAttribute("data-session-id", sessionID)
+      element.setAttribute("data-request-permission", permission)
+      element.scrollIntoView = () => void wrong++
+      document.body.append(element)
+      return element
+    }
+    let wrong = 0
+    const others = [wrapper("ses_other", "browser_site"), wrapper("ses_a", "bash")]
+    const card = wrapper("ses_a", "browser_site")
     let shown = 0
     card.scrollIntoView = () => void shown++
-    document.body.append(card)
     const strip = () => host.querySelector<HTMLButtonElement>('[data-slot="visual-waiting"]')
     fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
     expect(strip()).toBeNull()
@@ -274,11 +284,12 @@ describe("Visual pane", () => {
     expect(host.querySelector<HTMLElement>(".visual-pane__indicator")!.hidden).toBe(true)
     strip()!.click()
     expect(shown).toBe(1)
+    expect(wrong).toBe(0)
     // Answered (or refused, or stopped): the strip goes.
     fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
     expect(strip()).toBeNull()
     expect(host.querySelector<HTMLElement>(".visual-pane__indicator")!.hidden).toBe(false)
-    card.remove()
+    for (const element of [card, ...others]) element.remove()
   })
 
   test("Take over and Hand back call the bridge and follow the pushed state", async () => {

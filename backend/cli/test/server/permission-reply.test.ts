@@ -122,3 +122,28 @@ test("an answer to a request that is no longer waiting says so on both routes (f
     },
   })
 })
+
+test("a question reply or reject for a question no longer waiting answers false, as a permission reply does", async () => {
+  await using workspace = await tmpdir({ git: true })
+  const fetch = Server.internalFetch()
+  await Instance.provide({
+    directory: workspace.path,
+    fn: async () => {
+      const headers = { "content-type": "application/json", "x-openscience-project": Instance.project.id }
+      const query = `?directory=${encodeURIComponent(workspace.path)}`
+      const reply = await fetch(`http://openscience.internal/question/que_gone/reply${query}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ answers: [["yes"]] }),
+      })
+      expect(reply.status).toBe(200)
+      expect(await reply.json()).toBe(false)
+      const reject = await fetch(`http://openscience.internal/question/que_gone/reject${query}`, {
+        method: "POST",
+        headers,
+      })
+      expect(reject.status).toBe(200)
+      expect(await reject.json()).toBe(false)
+    },
+  })
+})

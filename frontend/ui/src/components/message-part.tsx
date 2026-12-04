@@ -652,7 +652,7 @@ PART_MAPPING["tool"] = function ToolPartDisplay(props) {
   const permission = createMemo(() => {
     const next = data.store.permission?.[props.message.sessionID]?.[0]
     if (!next || !next.tool) return undefined
-    if (next.tool!.callID !== part.callID) return undefined
+    if (next.tool!.callID !== part.callID || next.tool!.messageID !== part.messageID) return undefined
     // A finished call waits for nobody: its card (expired, withdrawn) offers no answers.
     if (part.state.status === "completed" || part.state.status === "error") return undefined
     return next
@@ -661,7 +661,7 @@ PART_MAPPING["tool"] = function ToolPartDisplay(props) {
   const questionRequest = createMemo(() => {
     const next = data.store.question?.[props.message.sessionID]?.[0]
     if (!next || !next.tool) return undefined
-    if (next.tool!.callID !== part.callID) return undefined
+    if (next.tool!.callID !== part.callID || next.tool!.messageID !== part.messageID) return undefined
     return next
   })
 
@@ -735,6 +735,8 @@ PART_MAPPING["tool"] = function ToolPartDisplay(props) {
       data-component="tool-part-wrapper"
       data-permission={showPermission()}
       data-question={showQuestion()}
+      data-session-id={props.message.sessionID}
+      data-request-permission={showPermission() ? permission()?.permission : undefined}
       data-tool-family={traceFamily(part.tool)}
       data-tool-status={part.state.status}
     >
@@ -1643,7 +1645,12 @@ ToolRegistry.register({
 
     const canOpen = () => !!childSessionId() && !!data.navigateToSession
     return (
-      <div data-component="tool-part-wrapper" data-permission={!!childPermission()} data-question={!!childQuestion()}>
+      <div
+        data-component="tool-part-wrapper"
+        data-permission={!!childPermission()}
+        data-question={!!childQuestion()}
+        data-request-permission={childPermission()?.permission}
+      >
         <div
           data-component="delegation-card"
           data-worker={worker() ? "" : undefined}
