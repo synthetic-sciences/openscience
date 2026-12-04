@@ -33,8 +33,9 @@ export default {
   asarUnpack: ["src/visual/lib/**"],
   // Chromium then encrypts the cookie store with the OS keyring (the web
   // partition's sign-ins above all). One-way: existing plain cookies are
-  // encrypted when next written, and turning it off again leaves the store
-  // unreadable.
+  // encrypted when next written. Never turn it off in a later release: every
+  // user's stored cookies (website sign-ins and the workspace's own) would
+  // become unreadable.
   electronFuses: { enableCookieEncryption: true },
   mac: {
     // Keep the CLI/process executable lowercase on every platform, but brand

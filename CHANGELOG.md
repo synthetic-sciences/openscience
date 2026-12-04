@@ -8,7 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- Linux desktop app: the agent can show and explain things with live visuals in a new Visual pane, driving them with a visible cursor; take over and hand back at any time, record and export a visual, or turn one into a paper figure.
+- Linux desktop app: a new Browser pane holds the agent's live visuals and real websites as tabs. The agent shows and explains things with visuals you can export or turn into paper figures, and uses websites search can't handle, asking before each new site and before a form, download or upload, and handing over to you to sign in; take over and hand back at any time, and manage sites in Settings > Browser.
+- Network settings move to a new format (v3, with blocked sites). An older OpenScience treats it as unsupported, so reset Settings > Network before downgrading.
 - Workers can run on your own ordered Deep and Fast model lists across ChatGPT sign-in, your keys and the Wallet; a worker that hits a usage limit can resume on the next model; Wallet workers are capped per conversation and announced. Settings move from `subagents.json` to `worker.json` on first start.
 - If you had chosen one Subagent model, it becomes the only entry of your Fast list (for a small, quick model such as a flash, mini or haiku one) or of your Deep list. Its workers now stop as soon as that model hits a usage limit instead of waiting and retrying; add a second model to the list so a stopped worker can resume on it. If that model runs on the Wallet, its workers can spend up to $5 per conversation unless you change the cap. Without a chosen model, workers keep using the calling agent's model.
 - ChatGPT sign-in no longer offers `gpt-5.5`.

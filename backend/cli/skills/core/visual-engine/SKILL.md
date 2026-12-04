@@ -1,7 +1,7 @@
 ---
 name: visual-engine
-description: Shows and explains with live visuals the agent writes as HTML pages and opens in the desktop app's Visual pane, animations of a process or algorithm, simulations with parameters, interactive charts, pathway and architecture diagrams, 3D molecular structures, then captures and checks them, keeps the person's view across edits, and turns an approved visual into a paper figure. Use when the person asks to see, explore or play with something, or when a picture, animation or simulation would make the point better than text. Not for answers text already makes clear, not for plots of results that go straight into a paper (use figures) and not for diagrams drawn directly as paper figures (use schematics).
-summary: "Show, don't only tell: live visuals in the Visual pane, checked by capture; approved ones become paper figures."
+description: Shows and explains with live visuals the agent writes as HTML pages and opens in the desktop app's Browser pane, animations of a process or algorithm, simulations with parameters, interactive charts, pathway and architecture diagrams, 3D molecular structures, then captures and checks them, keeps the person's view across edits, and turns an approved visual into a paper figure. Use when the person asks to see, explore or play with something, or when a picture, animation or simulation would make the point better than text. Not for answers text already makes clear, not for plots of results that go straight into a paper (use figures) and not for diagrams drawn directly as paper figures (use schematics).
+summary: "Show, don't only tell: live visuals in the Browser pane, checked by capture; approved ones become paper figures."
 category: core
 role: workflow
 allowed-tools: [Read, Write, Edit, Bash, python, visual]
@@ -16,10 +16,10 @@ metadata:
 
 Some things are understood by seeing them: how an algorithm proceeds step by step, where a
 ligand sits in a pocket, how an epidemic curve moves when β changes. For those, write a web
-page, open it in the person's Visual pane, look at it yourself, fix what is wrong, and hand
+page, open it in the person's Browser pane, look at it yourself, fix what is wrong, and hand
 over something they can rotate, scrub and play with. Then say in the chat what it shows.
-The `visual` tool calls this the person's built-in browser; it is the Visual pane beside
-Files in the desktop app.
+The `visual` tool calls this the person's built-in browser; it is the Browser pane beside
+Files in the desktop app, where visuals and websites are tabs side by side.
 
 ## When to show
 
@@ -36,8 +36,9 @@ Files in the desktop app.
 ## Is the `visual` tool offered?
 
 It is offered on the Linux desktop app, with a model that reads images, to the main agent
-only. When it is not offered (the web app, macOS or Windows for now, a remote workspace,
-a model without image input, a worker):
+only, while visuals are on in Settings > Browser. When it is not offered (the web app,
+macOS or Windows for now, a remote workspace, a model without image input, a worker,
+visuals switched off):
 
 - Write a visual only if the person asked for one, following this skill.
 - Say plainly that you could not open or check it. In Files it shows as a static preview
