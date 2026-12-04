@@ -6,6 +6,8 @@ import {
   bridgeError,
   clearOfHandles,
   occluded,
+  resizing,
+  type ReportTrace,
   paneHandles,
   relativeToProject,
   scaledRect,
@@ -138,18 +140,28 @@ export function VisualPane(props: {
     sent = key
     props.bridge.report(value)
   }
-  const hidden = () => report({ sessionID: props.sessionID, visible: false, occluded: false })
+  const hidden = (why?: ReportTrace["hidden"], box?: ReportTrace["box"]) =>
+    report({
+      sessionID: props.sessionID,
+      visible: false,
+      occluded: false,
+      trace: { resizing: resizing(), ...(why ? { hidden: why } : {}), ...(box ? { box } : {}) },
+    })
   const measure = () => {
     frame = 0
-    if (!props.active || !placeholder?.isConnected) return hidden()
+    if (!props.active) return hidden("inactive")
+    if (!placeholder?.isConnected) return hidden("disconnected")
+    const whole = placeholder.getBoundingClientRect()
+    const raw = { x: whole.left, y: whole.top, width: whole.width, height: whole.height }
     // The native view never covers a resize handle: the person could not grab it there.
-    const box = clearOfHandles(placeholder.getBoundingClientRect(), paneHandles())
-    if (box.width <= 0 || box.height <= 0) return hidden()
+    const box = clearOfHandles(whole, paneHandles())
+    if (box.width <= 0 || box.height <= 0) return hidden("empty", raw)
     report({
       sessionID: props.sessionID,
       rect: scaledRect(box, props.bridge.zoomFactor()),
       visible: true,
       occluded: occluded(placeholder, box),
+      trace: { resizing: resizing(), box: raw },
     })
   }
   // At most one report per frame, however many layout changes there were.

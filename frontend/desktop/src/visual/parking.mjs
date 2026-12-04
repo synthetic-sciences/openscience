@@ -9,6 +9,8 @@
 // (web-pages.mjs) share the host window. No "electron" import: `View` is
 // passed in, so the module is tested from bun.
 
+import { labelOf, trace, traceView } from "./trace.mjs"
+
 const DEFAULT_BOUNDS = { x: 0, y: 0, width: 1280, height: 800 }
 // Events that make a parking window unusable or move its corner: the page is parked again.
 const MOVED = ["closed", "minimize", "hide", "resize"]
@@ -43,6 +45,7 @@ const watched = new WeakSet()
 export function keepShown(view, shown) {
   const contents = view?.webContents
   if (!contents || contents.isDestroyed() || typeof contents.setBackgroundThrottling !== "function") return
+  trace("keep-shown", { view: labelOf(view), shown })
   if (shown) held.add(contents)
   else held.delete(contents)
   contents.setBackgroundThrottling(!shown)
@@ -89,6 +92,7 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
   }
 
   function place(page, target, bounds) {
+    trace("place", { view: labelOf(page.view), from: page.parent?.id, to: target?.id, bounds })
     // Out of every window it may freeze again, also when its window closed
     // first (that clears `parent` before the page is released).
     if (!target) keepShown(page.view, false)
@@ -110,6 +114,7 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
 
   function unpark(page) {
     const parked = page.parked
+    if (parked) trace("unpark", { view: labelOf(page.view) })
     page.parked = undefined
     if (!parked || parked.window.isDestroyed()) return
     for (const event of MOVED) parked.window.removeListener(event, parked.lost)
@@ -124,6 +129,7 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
   // workspace window is visible. A parking window that closes, hides, is
   // minimised or resized parks the page again.
   function park(sessionID, page) {
+    trace("park", { view: labelOf(page.view), sessionID })
     unpark(page)
     const window = parking(sessionID)
     if (!window || window.isDestroyed() || !visible(window)) {
@@ -134,7 +140,7 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
     const [width, height] = window.getContentSize()
     const corner = { x: width - 1, y: height - 1 }
     place(page, window, { ...corner, width: size.width, height: size.height })
-    const shield = new View()
+    const shield = traceView(new View(), "parking shield")
     shield.setBackgroundColor(window.getBackgroundColor())
     window.contentView.addChildView(shield)
     shield.setBounds({ ...corner, width: 1, height: 1 })

@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url"
 import { WebContentsView } from "electron"
 import { CURSOR_GLIDE_MS } from "./cdp-core.mjs"
+import { traceView } from "./trace.mjs"
 
 export const CURSOR_CHANNEL = "visual-overlay:cursor"
 export const MODE_CHANNEL = "visual-overlay:mode"
@@ -33,6 +34,7 @@ export function createOverlayView() {
       preload,
     },
   })
+  traceView(view, "overlay")
   view.setBackgroundColor("#00000000")
   const contents = view.webContents
   contents.setWindowOpenHandler(() => ({ action: "deny" }))

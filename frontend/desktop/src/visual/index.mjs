@@ -22,6 +22,7 @@ import {
   showStill,
 } from "./overlay.mjs"
 import { keepShown } from "./parking.mjs"
+import { trace, traceWindow } from "./trace.mjs"
 import { createPages } from "./pages.mjs"
 import { OUTSIDE_NAVIGATION, createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
@@ -1019,6 +1020,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
 
   // A window stops showing the conversation: another window that has it on screen takes it.
   function letGo(sessionID) {
+    trace("let-go", { sessionID })
     engine.detach(sessionID)
     for (const [other, report] of reports) if (report.sessionID === sessionID) place(other)
   }
@@ -1183,7 +1185,14 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
      */
     report(window, value) {
       if (!windows.local(window)) return
+      traceWindow(window)
       const report = readReport(value)
+      trace("report", {
+        window: window.id,
+        value,
+        read: Boolean(report),
+        control: report?.sessionID ? control.state(report.sessionID).control : undefined,
+      })
       if (!report) return
       if (!reports.has(window)) {
         window.once("closed", () => {

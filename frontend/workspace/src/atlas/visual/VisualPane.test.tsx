@@ -164,12 +164,19 @@ describe("Visual pane", () => {
       rect: { x: 125, y: 50, width: 500, height: 375 },
       visible: true,
       occluded: false,
+      // For the shell's opt-in trace: no divider is being dragged; the box before the handles are cut.
+      trace: { resizing: false, box: { x: 100, y: 40, width: 400, height: 300 } },
     })
 
-    // Another right-pane tab: the page leaves the window.
+    // Another right-pane tab: the page leaves the window, and the trace says why.
     setActive(false)
     await until(() => last(fake)?.visible === false)
-    expect(fake.reports.at(-1)).toEqual({ sessionID: "ses_a", visible: false, occluded: false })
+    expect(fake.reports.at(-1)).toEqual({
+      sessionID: "ses_a",
+      visible: false,
+      occluded: false,
+      trace: { resizing: false, hidden: "inactive" },
+    })
 
     // An unchanged layout sends nothing more.
     const sent = fake.reports.length

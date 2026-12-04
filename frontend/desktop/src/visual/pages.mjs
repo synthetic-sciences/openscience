@@ -9,6 +9,7 @@ import { assertVisualRoot, visualURL } from "./files.mjs"
 import { createParking, visible } from "./parking.mjs"
 import { allowedNavigation, createRootLedger, loadWithin, pageOnScreen } from "./policy.mjs"
 import { visualSession, visualSessionReady } from "./session.mjs"
+import { traceView } from "./trace.mjs"
 
 export { createPagePolicy } from "./policy.mjs"
 
@@ -74,6 +75,7 @@ export function createPages({
         session: visualSession(projectDir, roots, libDir),
       },
     })
+    traceView(view, `visual ${sessionID}`)
     const contents = view.webContents
     contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp")
     const offer = (url) => {

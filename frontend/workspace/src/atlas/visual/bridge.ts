@@ -62,6 +62,23 @@ export interface VisualReport {
   rect?: VisualRect
   visible: boolean
   occluded: boolean
+  /** For the shell's opt-in trace only (OPENSCIENCE_VISUAL_TRACE); the shell places nothing by it. */
+  trace?: ReportTrace
+}
+
+/** Why a report says what it says: read by the shell's opt-in trace, never by its placement. */
+export interface ReportTrace {
+  /** A pane divider is being dragged (a resizer has data-dragging, or its shield is up). */
+  resizing: boolean
+  /** Why the pane reports itself hidden. */
+  hidden?: "inactive" | "disconnected" | "empty"
+  /** The placeholder's box before the resize handles are cut from it, in CSS pixels. */
+  box?: { x: number; y: number; width: number; height: number }
+}
+
+/** Whether the person is dragging a pane divider now. */
+export function resizing() {
+  return Boolean(document.querySelector("[data-pane-resizer][data-dragging], [data-pane-resize-shield]"))
 }
 
 /** What the shell pushes for a conversation's page. */

@@ -10,6 +10,7 @@
 import { createParking, visible } from "./parking.mjs"
 import { LOAD_TIMEOUT_MS, loadWithin, pageOnScreen } from "./policy.mjs"
 import { refusedURL } from "./web-policy.mjs"
+import { traceView } from "./trace.mjs"
 
 const SWEEP_MS = 60_000
 
@@ -243,6 +244,7 @@ export function createWebPages({
   // A pop-up's contents come made (with popupPreferences); a new tab's are made here.
   function host(tab, webContents) {
     tab.view = new WebContentsView(webContents ? { webContents } : { webPreferences: webTabPreferences(web.session) })
+    traceView(tab.view, `web ${tab.id}`)
     // Kept here as well: the view drops its webContents once they are destroyed.
     tab.contents = tab.view.webContents
     prepare(tab, tab.contents)
