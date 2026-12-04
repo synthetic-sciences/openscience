@@ -16,6 +16,10 @@ export namespace BrowserSites {
    * continuations (synthetic user messages) do not start a turn. */
   export function turn(ctx: Pick<Tool.Context, "messages">): string {
     const real = ctx.messages.findLast((message) => SessionLoopState.external(message))
+    // A history with no message the person wrote (a resumed or compacted
+    // session whose prompt carrier is synthetic) falls back to its last user
+    // message, then to "": a turn grant then lasts until the next real
+    // message, never longer.
     return real?.info.id ?? ctx.messages.findLast((message) => message.info.role === "user")?.info.id ?? ""
   }
 
@@ -53,6 +57,12 @@ export namespace BrowserApproval {
 
   export type Outcome = "allowed" | "denied" | "blocked" | "not answered"
 
+  /** Whether nobody is there to answer: an autonomous run, whether or not
+   * the unattended harness unit is switched on (a safety floor). */
+  export function unattended(ctx: Pick<Tool.Context, "extra">): boolean {
+    return MessageV2.resolveDelegationSettings(ctx.extra?.delegationSettings).autonomy === "autonomous"
+  }
+
   /** The text the agent gets for a refusal. */
   export function refusal(outcome: Exclude<Outcome, "allowed">): string {
     if (outcome === "blocked") return BrowserGuard.Refusal.blocked
@@ -71,11 +81,7 @@ export namespace BrowserApproval {
     const state = Sites.matches(url, await BrowserSites.effective(ctx.sessionID, turn))
     if (state === "blocked") return refuse("blocked")
     if (state === "approved") return "allowed"
-    // Nobody is there to answer an autonomous run, whether or not the
-    // unattended harness unit is switched on: refused at once.
-    if (MessageV2.resolveDelegationSettings(ctx.extra?.delegationSettings).autonomy === "autonomous") {
-      return refuse("not answered")
-    }
+    if (unattended(ctx)) return refuse("not answered")
     const offer = Sites.subdomainOffer(host)
     // The address as the prompt shows it: the real host, no credentials.
     const shown = new URL(url)

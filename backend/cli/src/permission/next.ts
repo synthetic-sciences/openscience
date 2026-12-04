@@ -46,7 +46,7 @@ export namespace PermissionNext {
   // action, and web fetch after a signed-in read. The access mode and a
   // configured allow never answer them; only a configured deny or the person's
   // own grant does.
-  const PERSON = ["browser_site", "browser_confirm", "web_egress"]
+  export const PERSON: readonly string[] = ["browser_site", "browser_confirm", "web_egress"]
 
   // A permission whose request also asks for another one: an approved
   // web_egress answers the network question for its host, so a configured

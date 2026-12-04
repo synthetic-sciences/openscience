@@ -334,6 +334,30 @@ test("act into a cross-site frame whose origin is not approved is refused", asyn
   expect(tab.calls.filter((call) => call.method === "Input.dispatchMouseEvent")).toHaveLength(3)
 })
 
+test("a refusal names the refused page's origin: an http frame in an https tab", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<iframe id="login" data-frame-id="F1" src="http://login.other/frame"></iframe>`,
+  })
+  const iframe = tab.page.document.getElementById("login") as any
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => iframe
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "http://login.other/frame", `<button>Sign in</button>`)
+  await Bun.sleep(10)
+  const outcome = await command("browser_act", { point: { x: 40, y: 30 }, act: { kind: "click" } })
+  expect(outcome.result.refused).toEqual({ reason: "unapproved", host: "login.other", origin: "http://login.other" })
+  // A top-level refusal names the tab's origin.
+  tab.contents.url = "https://other.example:8443/page"
+  tab.page.happyDOM.setURL("https://other.example:8443/page")
+  const read = await command("browser_read")
+  expect(read.result.refused).toEqual({
+    reason: "unapproved",
+    host: "other.example",
+    origin: "https://other.example:8443",
+  })
+})
+
 test("act type into a revealed password field fails with the password text", async () => {
   const tab = fakeTab({ url: "https://journal.example/login", html: `<input id="pw" type="password"><input id="q">` })
   const { command, windows } = setup(tab)

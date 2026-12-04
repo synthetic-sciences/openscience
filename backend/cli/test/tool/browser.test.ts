@@ -12,6 +12,7 @@ import { BrowserSettings } from "../../src/settings/browser"
 import { Provenance } from "../../src/science/provenance/store"
 import { Instance } from "../../src/project/instance"
 import { Global } from "../../src/global"
+import { Truncate } from "../../src/tool/truncation"
 import type { Tool } from "../../src/tool/tool"
 import { tmpdir } from "../fixture/fixture"
 
@@ -402,6 +403,8 @@ describe("browser tool", () => {
       ])
       expect(confirms[0].args.sites).toEqual({ origins: [], domains: [], blocked: [] })
       expect(JSON.stringify(json(result.output))).not.toContain('"pending"')
+      // The model is told, outside the page's JSON, that the step did not happen.
+      expect(result.output.split("\n")[0]).toBe("A step the page held was declined.")
     })
   })
 
@@ -499,6 +502,146 @@ describe("browser tool", () => {
           context({ sessionID: "ses_browser_b", asked: other, stop: ["network", "web_egress", "webfetch"] }),
         ),
       ).rejects.toThrow("stopped at web_egress")
+    })
+  })
+})
+
+describe("browser tool fix round 1", () => {
+  test("an act with a capture on a signed-in page sets the signed-in-read flag", async () => {
+    await project(async () => {
+      // Without a capture, an act shows nothing of the page.
+      shell = () => page({ signedIn: true, done: "click" })
+      await browse({ action: "act", act: { kind: "click", label: "Open" }, selector: "#a" }, context({}))
+      expect(await BrowserGuard.signedInRead("ses_browser_a")).toBe(false)
+      shell = () =>
+        Response.json({
+          ok: true,
+          result: { tab: "t1", url: "https://example.org/inbox", title: "Inbox", signedIn: true, done: "click" },
+          images: [{ mime: "image/png", data: "AAAA" }],
+        })
+      const result = await browse(
+        { action: "act", act: { kind: "click", label: "Open", capture: true }, selector: "#a" },
+        context({}),
+      )
+      expect(result.attachments).toHaveLength(1)
+      expect(await BrowserGuard.signedInRead("ses_browser_a")).toBe(true)
+    })
+  })
+
+  test("a refused host that names no address the browser can ask about is a tool error, not a refusal", async () => {
+    shell = () => page({ url: "about:blank", refused: { reason: "unapproved", host: "bad host" } })
+    const asked: Request[] = []
+    await project(async () => {
+      await expect(browse({ action: "read" }, context({ asked }))).rejects.toThrow()
+      expect(asked).toEqual([])
+    })
+  })
+
+  test("a frame refusal asks about the frame's own origin: an http frame in an https tab", async () => {
+    let calls = 0
+    shell = () => {
+      calls++
+      if (calls === 1)
+        return page({
+          url: "https://journal.example/paper",
+          refused: { reason: "unapproved", host: "login.other", origin: "http://login.other" },
+        })
+      return page({ url: "https://journal.example/paper", done: "click" })
+    }
+    const asked: Request[] = []
+    await project(async () => {
+      await browse(
+        { action: "act", act: { kind: "click", label: "Sign in" }, point: { x: 1, y: 2 } },
+        context({ asked }),
+      )
+      expect(asked.map((request) => request.patterns)).toEqual([["http://login.other"]])
+      expect(commands[1].args.sites.origins).toContain("http://login.other")
+    })
+  })
+
+  test("a large read is trimmed tool-side: valid JSON under the output cap, marked truncated", async () => {
+    const text = "<a>".repeat(40_000)
+    const links = Array.from({ length: 200 }, (_, i) => ({
+      href: `https://example.org/${"x".repeat(100)}/${i}`,
+      text: "<",
+    }))
+    shell = () => page({ data: { title: "T", text, links, fields: [], truncated: false } })
+    await project(async () => {
+      const result = await browse({ action: "read" }, context({}))
+      expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(Truncate.MAX_BYTES)
+      const parsed = JSON.parse(result.output)
+      expect(parsed.truncated).toBe(true)
+      expect(parsed.source).toBe("website")
+      expect(typeof parsed.data.text).toBe("string")
+      // Generic truncation never ran: no saved output file.
+      expect((result.metadata as Record<string, unknown>).outputPath).toBeUndefined()
+    })
+  })
+
+  test("a visual outside link whose site question fails still answers visual_link with allow false", async () => {
+    shell = (command) =>
+      command.action === "act"
+        ? Response.json({ ok: true, result: { done: "click", outsideLink: "https://outside.example/" } })
+        : Response.json({ ok: true, result: { shown: false } })
+    await project(async () => {
+      const tool = await VisualTool.init()
+      await expect(
+        tool.execute(
+          tool.parameters.parse({ action: "act", act: { kind: "click", label: "Open" }, selector: "a" }) as any,
+          context({ stop: ["browser_site"] }),
+        ),
+      ).rejects.toThrow("stopped at browser_site")
+      expect(commands.map((command) => [command.action, command.args.allow])).toEqual([
+        ["act", undefined],
+        ["visual_link", false],
+      ])
+    })
+  })
+
+  test("web fetch's egress question is refused at once in an autonomous run, and the host recorded", async () => {
+    await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
+    await project(async () => {
+      await BrowserGuard.markSignedInRead("ses_browser_a")
+      const asked: Request[] = []
+      const tool = await WebFetchTool.init()
+      await expect(
+        tool.execute(
+          { url: "https://unlisted.example/a", format: "text" },
+          context({ asked, autonomy: "autonomous", stop: ["network", "webfetch"] }),
+        ),
+      ).rejects.toThrow(UNANSWERED)
+      expect(asked).toEqual([])
+      expect(await BrowserGuard.refused("ses_browser_a", "unlisted.example")).toBe(true)
+    })
+  })
+
+  test("web fetch's egress question nobody answers is refused after 5 minutes (fake timers)", async () => {
+    await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
+    await project(async () => {
+      await BrowserGuard.markSignedInRead("ses_browser_a")
+      const tool = await WebFetchTool.init()
+      jest.useFakeTimers()
+      const running = tool.execute(
+        { url: "https://slow.example/a", format: "text" },
+        context({ answer: "none", stop: ["network", "webfetch"] }),
+      )
+      let settled = false
+      void running.then(
+        () => (settled = true),
+        () => (settled = true),
+      )
+      while (!(await PermissionNext.list()).length) await tick()
+      expect((await PermissionNext.list())[0].permission).toBe("web_egress")
+      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS - 1)
+      for (let i = 0; i < 5; i++) await tick()
+      expect(settled).toBe(false)
+      jest.advanceTimersByTime(1)
+      // Bounded: a question without a deadline fails here instead of hanging.
+      for (let i = 0; i < 500 && !settled; i++) await tick()
+      expect(settled).toBe(true)
+      await expect(running).rejects.toThrow(UNANSWERED)
+      expect(await PermissionNext.list()).toEqual([])
+      expect(await BrowserGuard.refused("ses_browser_a", "slow.example")).toBe(true)
     })
   })
 })

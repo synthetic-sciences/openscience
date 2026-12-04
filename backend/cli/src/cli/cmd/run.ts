@@ -11,6 +11,7 @@ import { bootstrap } from "../bootstrap"
 import { Command } from "../../command"
 import { EOL } from "os"
 import { select } from "@clack/prompts"
+import { PermissionNext } from "@/permission/next"
 import { createOpenScienceClient, type OpenScienceClient, type PermissionRequest } from "@synsci/sdk/v2"
 import { NamedError } from "@synsci/util/error"
 import { Server } from "../../server/server"
@@ -45,9 +46,6 @@ const TOOL: Record<string, [string, string]> = {
 /** Without --auto-approve, `run` has no way to answer a question, so the
  * sessions it creates deny the question tool; auto-approve answers them. */
 const QUESTION_DENY = [{ permission: "question", pattern: "*", action: "deny" as const }]
-
-/** Questions only the person may answer: --auto-approve refuses them. */
-const PERSON_ONLY = new Set(["browser_site", "browser_confirm", "web_egress"])
 
 // After the prompt request settles, wait this long for the event stream to
 // deliver `session.idle`. A prompt that fails before the loop starts publishes
@@ -551,7 +549,7 @@ export async function execute(input: RunInput): Promise<number> {
         // a confirmation or web egress is the person's to answer: never
         // approved on their behalf, so refused.
         if (input.policy === "deny") rejected = true
-        const person = PERSON_ONLY.has(permission.permission)
+        const person = PermissionNext.PERSON.includes(permission.permission)
         await reply(permission, input.policy === "allow" && !person ? "once" : "reject")
       }
 

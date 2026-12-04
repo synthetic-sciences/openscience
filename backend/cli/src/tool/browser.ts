@@ -9,6 +9,7 @@ import { VisualChannel } from "../visual/channel"
 import { Untrusted } from "../visual/untrusted"
 import { Act, Point } from "./visual"
 import { Tool } from "./tool"
+import { Truncate } from "./truncation"
 import DESCRIPTION from "./browser.txt"
 
 const Parameters = z.object({
@@ -40,6 +41,7 @@ const Parameters = z.object({
 type Params = z.infer<typeof Parameters>
 type Action = Params["action"]
 type Refused = "denied" | "blocked" | "not answered" | "person"
+type Metadata = { action: Action; images: number; refused?: Refused; truncated?: boolean }
 
 // What a website result carries besides its url and title, all of it inside
 // the untrusted JSON.
@@ -52,6 +54,9 @@ const SOURCES = new Set<Action>(["open", "read", "extract"])
 const ON_PAGE = new Set<Action>(["read", "extract", "act", "capture", "back", "forward", "reload"])
 // Site questions one call may ask for a page that keeps moving.
 const ASKS = 3
+const DECLINED = "A step the page held was declined."
+// Room for the output: the generic cap less a margin for the lines around the JSON.
+const OUTPUT_BYTES = Truncate.MAX_BYTES - 1024
 
 export const BrowserTool = Tool.define("browser", {
   description: DESCRIPTION,
@@ -61,7 +66,11 @@ export const BrowserTool = Tool.define("browser", {
     const action = params.action
     const title = `browser ${action}`
     const turn = BrowserSites.turn(ctx)
-    const refused = (reason: Refused, head: { url?: string; title?: string } = {}, tab?: unknown) => ({
+    const refused = (
+      reason: Refused,
+      head: { url?: string; title?: string } = {},
+      tab?: unknown,
+    ): { title: string; output: string; metadata: Metadata } => ({
       title,
       output: `${reason === "person" ? BrowserGuard.Refusal.control : BrowserApproval.refusal(reason)}\n${Untrusted.json(
         "website",
@@ -94,10 +103,11 @@ export const BrowserTool = Tool.define("browser", {
       const moved = refusal(reply.result.refused)
       if (moved?.reason !== "unapproved") break
       if (asked === ASKS) throw new Error("The page kept moving to other sites; nothing was done on it.")
-      const url = siteURL(reply.result.url, moved.host)
-      const outcome = url ? await BrowserApproval.site(ctx, url) : "denied"
+      const url = siteURL(reply.result.url, moved)
+      if (!url) throw new Error("The tab is on a site the browser cannot ask about; nothing was done on it.")
+      const outcome = await BrowserApproval.site(ctx, url)
       if (outcome !== "allowed") return refused(outcome, head(reply.result), reply.result.tab)
-      sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), url!)
+      sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), url)
       reply = await send(`browser_${action}` as VisualChannel.Action, args)
       if (reply.kind !== "ok") return refused("person")
     }
@@ -105,6 +115,7 @@ export const BrowserTool = Tool.define("browser", {
     const result = reply.result
     // Confirmations arrive in a later version: until then every held step
     // (a new site, a submission, a download, an upload) is declined.
+    let declined = false
     if (Array.isArray(result.pending)) {
       for (const item of result.pending) {
         const id = (item as { id?: unknown } | null)?.id
@@ -116,6 +127,7 @@ export const BrowserTool = Tool.define("browser", {
           ...(typeof result.tab === "string" && result.tab ? { tab: result.tab } : {}),
         })
         if (answered.kind !== "ok") return refused("person")
+        declined = true
       }
     }
 
@@ -128,16 +140,21 @@ export const BrowserTool = Tool.define("browser", {
     if (gate) throw new Error("The tab is on a site that is not approved; nothing was done on it.")
 
     const shown = head(result)
-    if (result.signedIn === true && READS.has(action)) await BrowserGuard.markSignedInRead(ctx.sessionID)
+    // A read, an extract or an image of a page where the person is signed in.
+    const sawPage = READS.has(action) || (action === "act" && reply.images.length > 0)
+    if (result.signedIn === true && sawPage) await BrowserGuard.markSignedInRead(ctx.sessionID)
     const source = SOURCES.has(action) && shown.url ? await evidence(ctx.sessionID, shown.url, shown.title) : undefined
 
     const body: Record<string, unknown> = {}
     for (const key of BODY) if (result[key] !== undefined) body[key] = result[key]
     if (source) body.evidence = source
+    const metadata: Metadata = { action, images: reply.images.length }
+    const fitted = fit((json) => (declined ? `${DECLINED}\n${json}` : json), shown, body)
     return {
       title,
-      output: Untrusted.json("website", shown, body),
-      metadata: { action, images: reply.images.length },
+      output: fitted.output,
+      // Set, so the generic truncation never cuts the JSON line.
+      metadata: { ...metadata, truncated: fitted.truncated },
       attachments: reply.images.map((image) => ({
         id: Identifier.ascending("part"),
         sessionID: ctx.sessionID,
@@ -149,6 +166,51 @@ export const BrowserTool = Tool.define("browser", {
     }
   },
 })
+
+/**
+ * The output with its JSON under the cap. Over it, the largest string or
+ * list inside `data` is halved until the whole fits, and `truncated: true`
+ * says so; the JSON stays whole.
+ */
+function fit(
+  wrap: (json: string) => string,
+  shown: { url?: string; title?: string },
+  body: Record<string, unknown>,
+): { output: string; truncated: boolean } {
+  const render = (value: Record<string, unknown>) => wrap(Untrusted.json("website", shown, value))
+  const first = render(body)
+  if (Buffer.byteLength(first) <= OUTPUT_BYTES) return { output: first, truncated: false }
+  const current: Record<string, unknown> = { ...body, data: structuredClone(body.data), truncated: true }
+  for (let round = 0; round < 200; round++) {
+    const output = render(current)
+    if (Buffer.byteLength(output) <= OUTPUT_BYTES) return { output, truncated: true }
+    const shrunk = halveLargest(current, "data")
+    if (!shrunk) break
+  }
+  const { data: _data, ...rest } = current
+  return { output: render({ ...rest, dataTooLarge: true }), truncated: true }
+}
+
+/** Halves the largest string or list at or under `holder[key]`; false when nothing is left to cut. */
+function halveLargest(holder: Record<string, unknown> | unknown[], key: string | number): boolean {
+  let best: { parent: Record<string, unknown> | unknown[]; key: string | number; size: number } | undefined
+  const visit = (parent: Record<string, unknown> | unknown[], at: string | number) => {
+    const value = (parent as Record<string | number, unknown>)[at]
+    const size = typeof value === "string" ? value.length : JSON.stringify(value ?? null).length
+    if ((typeof value === "string" || Array.isArray(value)) && size > 2 && (!best || size > best.size)) {
+      best = { parent, key: at, size }
+    }
+    if (Array.isArray(value)) value.forEach((_, index) => visit(value, index))
+    else if (value && typeof value === "object")
+      for (const child of Object.keys(value)) visit(value as Record<string, unknown>, child)
+  }
+  visit(holder, key)
+  if (!best) return false
+  const target = best.parent as Record<string | number, unknown>
+  const value = target[best.key] as string | unknown[]
+  target[best.key] = value.slice(0, Math.floor(value.length / 2))
+  return true
+}
 
 /** The shell's arguments for one command; `sites` is added on send. */
 function commandArgs(params: Params) {
@@ -171,22 +233,33 @@ function head(result: Record<string, unknown>) {
   }
 }
 
-function refusal(value: unknown): { reason: string; host: string } | undefined {
+type Refusal = { reason: string; host: string; origin?: string }
+
+function refusal(value: unknown): Refusal | undefined {
   if (!value || typeof value !== "object") return
-  const { reason, host } = value as { reason?: unknown; host?: unknown }
+  const { reason, host, origin } = value as { reason?: unknown; host?: unknown; origin?: unknown }
   if (typeof reason !== "string" || typeof host !== "string" || !host) return
-  return { reason, host }
+  return { reason, host, ...(typeof origin === "string" && origin ? { origin } : {}) }
 }
 
-/** The address to ask about for a refused host: the tab's own URL when it
- * is on that host, else the host on the tab's scheme. */
-function siteURL(current: unknown, host: string): string | undefined {
+/** The address to ask about for a refused page: the tab's own URL when the
+ * refusal is for the tab's site, else the refused page's origin (a frame's
+ * own scheme and port). A shell that names no origin falls back to the host
+ * on the tab's scheme. Undefined when nothing names an http(s) site. */
+function siteURL(current: unknown, refused: Refusal): string | undefined {
+  const origin = (value: string) => {
+    try {
+      return Sites.origin(value)
+    } catch {
+      return undefined
+    }
+  }
   const page = typeof current === "string" ? URL.parse(current) : null
-  const name = (value: string) => (value.endsWith(".") ? value.slice(0, -1) : value).toLowerCase()
-  if (page && name(page.hostname) === name(host)) return page.href
   const scheme = page?.protocol === "http:" ? "http:" : "https:"
-  const built = URL.parse(`${scheme}//${host}/`)
-  return built?.href
+  const site = refused.origin ? origin(refused.origin) : origin(`${scheme}//${refused.host}/`)
+  if (!site) return undefined
+  if (page && origin(page.href) === site) return page.href
+  return `${site}/`
 }
 
 /** Records the page as a source in the task record; returns its id. */
@@ -199,11 +272,14 @@ async function evidence(sessionID: string, url: string, title: string | undefine
     }
   })()
   if (!recorded) return
-  const node = await Provenance.recordOwned({ projectID: Instance.project.id, directory: Instance.directory }, {
-    kind: "source",
-    label: recorded,
-    meta: { url: recorded, title, at: new Date().toISOString(), sessionID, via: "browser" },
-  } as Parameters<typeof Provenance.recordOwned>[1])
+  const node = await Provenance.recordOwned(
+    { projectID: Instance.project.id, directory: Instance.directory },
+    {
+      kind: "source",
+      label: recorded,
+      meta: { url: recorded, title, at: new Date().toISOString(), sessionID, via: "browser" },
+    },
+  )
   return node.id
 }
 

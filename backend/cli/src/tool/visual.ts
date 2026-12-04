@@ -126,13 +126,23 @@ async function outside(ctx: Tool.Context, url: string) {
       return false
     }
   })()
-  // An address the browser never opens (not http(s)) is never offered.
-  const outcome = opens ? await BrowserApproval.site(ctx, url) : undefined
-  const allow = outcome === "allowed"
-  await VisualChannel.send(
-    { sessionID: ctx.sessionID, directory: Instance.directory, action: "visual_link", args: { allow } },
-    ctx.abort,
-  )
+  // An address the browser never opens (not http(s)) is never offered. The
+  // shell holds the link until it is answered, so it is answered even when
+  // the question fails.
+  let outcome: BrowserApproval.Outcome | undefined
+  try {
+    outcome = opens ? await BrowserApproval.site(ctx, url) : undefined
+  } finally {
+    await VisualChannel.send(
+      {
+        sessionID: ctx.sessionID,
+        directory: Instance.directory,
+        action: "visual_link",
+        args: { allow: outcome === "allowed" },
+      },
+      ctx.abort,
+    )
+  }
   if (outcome === undefined) return LINK_NEVER
   return outcome === "allowed" ? LINK_SHOWN : BrowserApproval.refusal(outcome)
 }

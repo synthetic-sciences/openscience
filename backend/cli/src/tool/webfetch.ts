@@ -14,7 +14,7 @@ import path from "node:path"
 import { ToolRetryGuard } from "@/session/tool-retry-guard"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { BrowserGuard } from "@/browser/guard"
-import { BrowserSites } from "@/browser/approval"
+import { BrowserApproval, BrowserSites } from "@/browser/approval"
 import { Sites } from "@/browser/sites"
 
 export const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5 MiB
@@ -325,12 +325,28 @@ export const WebFetchTool = Tool.define("webfetch", {
       const sites = await BrowserSites.effective(root, root === ctx.sessionID ? BrowserSites.turn(ctx) : undefined)
       if (Sites.matches(input.url, sites) === "approved") return
       if (Network.domainAllowed(input.host, await Network.allowlist())) return
-      await ctx.ask({
-        permission: "web_egress",
-        patterns: [input.host],
-        always: [input.host],
-        metadata: { url: input.url, network: { host: input.host }, egress: true },
-      })
+      // Like a site question: refused at once when nobody is there to answer,
+      // and after BrowserApproval.ANSWER_MS when nobody does.
+      const unanswered = async () => {
+        await BrowserGuard.refuse(ctx.sessionID, input.host)
+        return new Error(BrowserGuard.Refusal.unanswered)
+      }
+      if (BrowserApproval.unattended(ctx)) throw await unanswered()
+      const deadline = AbortSignal.timeout(BrowserApproval.ANSWER_MS)
+      try {
+        await ctx.ask(
+          {
+            permission: "web_egress",
+            patterns: [input.host],
+            always: [input.host],
+            metadata: { url: input.url, network: { host: input.host }, egress: true },
+          },
+          { signal: deadline },
+        )
+      } catch (error) {
+        if (deadline.aborted && !ctx.abort.aborted) throw await unanswered()
+        throw error
+      }
       egressHosts.add(input.host)
       // One question per site: the person just approved this host, so the
       // network question for it would ask again. A configured network deny

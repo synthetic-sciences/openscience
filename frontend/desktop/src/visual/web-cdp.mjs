@@ -96,11 +96,16 @@ function judgedURL(frame) {
   return /^https?:/i.test(frame.origin ?? "") ? frame.origin : (frame.url ?? "")
 }
 
-/** Refused when the site is not approved: blocked, or not yet approved. */
+/**
+ * Refused when the site is not approved: blocked, or not yet approved. The
+ * origin is the refused page's own (a frame's may differ from its tab's in
+ * scheme or port): the backend asks about that site.
+ */
 function refusal(url, lists) {
   const state = siteState(url, lists)
   if (state === "approved") return undefined
-  return { reason: state === "blocked" ? "blocked" : "unapproved", host: hostOf(url) }
+  const origin = originOf(url)
+  return { reason: state === "blocked" ? "blocked" : "unapproved", host: hostOf(url), ...(origin ? { origin } : {}) }
 }
 
 /**
