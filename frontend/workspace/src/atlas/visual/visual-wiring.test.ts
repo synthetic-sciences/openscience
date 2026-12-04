@@ -40,7 +40,7 @@ describe("Visual pane wiring", () => {
     )
   })
 
-  test("Open in Visual shows the Visual tab only once the shell opened the file, and returns its error otherwise", async () => {
+  test("Open in Browser shows the Browser tab only once the shell opened the file, and returns its error otherwise", async () => {
     uiStore.openContext("files")
     const refusing = {
       open: async () => {
@@ -63,12 +63,12 @@ describe("Visual pane wiring", () => {
     expect(uiStore.context()).toBe("visual")
   })
 
-  test("a failed Open in Visual is shown where the person clicked", async () => {
+  test("a failed Open in Browser is shown where the person clicked", async () => {
     const files = await read("../FilesPane.tsx")
-    expect(files).toContain("setError(`${file.name} could not open in Visual. ${failed}`)")
+    expect(files).toContain("setError(`${file.name} could not open in Browser. ${failed}`)")
     const preview = await read("../FilePreview.tsx")
     expect(preview).toContain('<span class="atlas-file-visual-error" role="alert">')
-    expect(preview).toContain('setVisualError(failed ? `Couldn’t open in Visual: ${failed}` : "")')
+    expect(preview).toContain('setVisualError(failed ? `Couldn’t open in Browser: ${failed}` : "")')
   })
 
   test("Files opens a project visual in the pane, and the web preview says where it runs", async () => {
@@ -79,6 +79,6 @@ describe("Visual pane wiring", () => {
     expect(preview).toContain(
       'const webVisual = () => platform?.platform === "web" && isVisualFile(directory(), requestPath())',
     )
-    expect(preview).toContain("Open in Visual")
+    expect(preview).toContain("Open in Browser")
   })
 })

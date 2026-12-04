@@ -3,7 +3,7 @@ import type { ContextTab, WorkTab } from "@/atlas/store/ui"
 const HIDDEN_PUBLIC_CONTEXTS = new Set<ContextTab>(["canvas", "trace"])
 
 export function publicContextAvailable(context: ContextTab) {
-  // The Visual pane needs the desktop shell's visual engine (off on web, in remote windows, or when it did not start).
+  // The Browser pane needs the desktop shell's visual engine (off on web, in remote windows, or when it did not start).
   if (context === "visual") return typeof window !== "undefined" && Boolean(window.openscienceDesktop?.visual)
   return !HIDDEN_PUBLIC_CONTEXTS.has(context)
 }

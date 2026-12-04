@@ -856,7 +856,7 @@ export function FileView(props: {
     }
   }
 
-  // An HTML file of the project can open interactive in the Visual pane on desktop.
+  // An HTML file of the project can open interactive in the Browser pane on desktop.
   const visualTarget = () => {
     const visual = platform?.visual
     const session = activeSessionID()
@@ -1140,11 +1140,11 @@ export function FileView(props: {
                             onClick={() => {
                               setVisualError("")
                               void openInVisual(target().visual, target().session, directory(), requestPath()).then(
-                                (failed) => setVisualError(failed ? `Couldn’t open in Visual: ${failed}` : ""),
+                                (failed) => setVisualError(failed ? `Couldn’t open in Browser: ${failed}` : ""),
                               )
                             }}
                           >
-                            Open in Visual
+                            Open in Browser
                           </button>
                         </div>
                       )}

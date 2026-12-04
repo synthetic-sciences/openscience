@@ -1133,7 +1133,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     profile() {
       return { persistent: shared.persistent, backend: shared.backend }
     },
-    /** "Open in Visual": the person opens a project file in the conversation's page. */
+    /** "Open in Browser": the person opens a project file in the conversation's page. */
     async open(sessionID, directory, file) {
       if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
       if (typeof directory !== "string" || !path.isAbsolute(directory))

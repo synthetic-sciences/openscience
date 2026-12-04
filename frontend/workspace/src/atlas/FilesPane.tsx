@@ -1039,14 +1039,14 @@ export function FilesPane(
       readonly: from.readonly,
     }
     if (props.onOpenFile) return props.onOpenFile(file)
-    // On desktop a project visual opens interactive in the Visual pane; static preview otherwise.
+    // On desktop a project visual opens interactive in the Browser pane; static preview otherwise.
     const visual = platform?.visual
     const session = routeSessionID()
     if (visual && session && from.kind === "project" && isVisualFile(projectRoot(), file.path)) {
       const root = projectRoot()
       setError("")
       void openInVisual(visual, session, root, file.path).then(
-        (failed) => failed && setError(`${file.name} could not open in Visual. ${failed}`),
+        (failed) => failed && setError(`${file.name} could not open in Browser. ${failed}`),
       )
       return
     }

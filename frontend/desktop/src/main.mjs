@@ -1131,7 +1131,7 @@ ipcMain.handle("openscience:open-workspace", async (event, value) => {
   }
 })
 
-// The Visual pane. Each window reports where its pane is; the shell places the
+// The Browser pane. Each window reports where its pane is; the shell places the
 // conversation's page there and pushes the pane's state back (see visual/index.mjs).
 ipcMain.on("openscience:visual-report", (event, report) => {
   const owner = workspaceSender(event)

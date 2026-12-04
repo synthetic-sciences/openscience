@@ -2,7 +2,7 @@ import { uiStore } from "@/atlas/store/ui"
 import { bridgeError, projectFile, type VisualBridge } from "./bridge"
 
 /**
- * Opens a project file in the conversation's visual page, then shows the Visual
+ * Opens a project file in the conversation's visual page, then shows the Browser
  * tab. A failed open leaves the person where they clicked: the error is returned
  * for the caller to show there.
  */
