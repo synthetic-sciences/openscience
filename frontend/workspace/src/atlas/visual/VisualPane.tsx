@@ -62,6 +62,8 @@ const MAX_DOWNLOAD_MB = 200
 function downloadLine(download: PersonDownload) {
   if (download.ok) return `Downloaded to ${download.path ?? "your Downloads folder"}`
   if (download.error === "size") return `Couldn’t download the file: it is larger than ${MAX_DOWNLOAD_MB} MB`
+  // A download the page started after the agent drove it, with no click or key of the person's since.
+  if (download.error === "unconfirmed") return "The page started a download. Take over to download it yourself."
   return `Couldn’t download the file: ${download.error ?? "it did not finish"}`
 }
 

@@ -774,11 +774,17 @@ test("while the agent is idle the person's own download is theirs: Downloads, th
   expect(gate.take("s1").map((p: any) => p.kind)).toEqual(["download"])
 })
 
-test("the pane's Download this file is the person's even inside an agent window, and answers its caller only", async () => {
+test("the pane's Download this file is the person's outside an agent window, and answers its caller only", async () => {
   const told: unknown[] = []
-  const gate = make({ sessionOf: () => "s1", onPersonDownload: (o: unknown) => told.push(o) })
+  const gate = make({
+    sessionOf: () => "s1",
+    control: { has: (sessionID: string) => controlled.has(sessionID), idle: () => true },
+    onPersonDownload: (o: unknown) => told.push(o),
+  })
   const tab = new FakeContents()
-  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  // The agent drove this tab and its window closed: no input of the person's since.
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())()
+  await clock.advance(2_000)
   const asked = gate.expectPersonDownload(tab, "https://unknown.net/paper.pdf")
   const item = new FakeItem("https://unknown.net/paper.pdf", "paper.pdf", "application/pdf")
   gate.download(item, tab)
@@ -799,6 +805,78 @@ test("the pane's Download this file is the person's even inside an agent window,
   const none = gate.expectPersonDownload(tab, "https://unknown.net/none")
   await clock.advance(60_000)
   expect(await none).toBe(false)
+})
+
+test("the pane's request never claims a download started inside an agent window, or in another tab", async () => {
+  const gate = make({ sessionOf: () => "s1", control: { has: () => false, idle: () => true } })
+  const tab = new FakeContents()
+  const other = new FakeContents()
+  const asked = gate.expectPersonDownload(tab, "https://unknown.net/a.pdf")
+  // Another tab's download of the same address is not the one asked for (that
+  // tab, never driven by the agent, saves it as the person's own).
+  const elsewhere = new FakeItem("https://unknown.net/a.pdf", "a.pdf")
+  gate.download(elsewhere, other)
+  elsewhere.complete("other")
+  await until(() => fs.existsSync(path.join(tmp, "Downloads", "a.pdf")))
+  // In the asking tab, but while the agent's command drives it: the agent's, held.
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const item = new FakeItem("https://unknown.net/a.pdf", "a.pdf")
+  gate.download(item, tab)
+  expect(item.paused).toBe(true)
+  expect(gate.take("s1").map((p: any) => p.kind)).toEqual(["download"])
+  await clock.advance(60_000)
+  expect(await asked).toBe(false)
+})
+
+test("a download a page starts after the agent's click is the person's only after their own input in that tab", async () => {
+  const outcomes: unknown[] = []
+  const gate = make({
+    sessionOf: () => "s1",
+    control: { has: (sessionID: string) => controlled.has(sessionID), idle: () => true },
+    onPersonDownload: (o: unknown, sessionID: unknown, contents: unknown) => outcomes.push([o, sessionID, contents]),
+  })
+  const tab = new FakeContents()
+  // The agent clicks "your download starts in 5 s"; its window closes after the grace.
+  const close = gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  // Input while the agent's window is open is not the person's.
+  tab.emit("before-mouse-event", {}, { type: "mouseDown", x: 1, y: 1 })
+  close()
+  await clock.advance(5_000)
+  const timed = new FakeItem("https://unknown.net/setup.exe", "setup.exe")
+  gate.download(timed, tab)
+  expect(timed.cancelled).toBe(true)
+  expect(gate.take("s1")).toEqual([])
+  await until(() => outcomes.length === 1)
+  expect(outcomes[0]).toEqual([{ ok: false, error: "unconfirmed" }, "s1", tab])
+  expect(fs.readdirSync(path.join(tmp, "Downloads"))).toEqual([])
+
+  // The person clicks in the tab themselves: their next download is theirs.
+  tab.emit("before-mouse-event", {}, { type: "mouseDown", x: 1, y: 1 })
+  const clicked = new FakeItem("https://unknown.net/data.csv", "data.csv")
+  gate.download(clicked, tab)
+  expect(clicked.cancelled).toBe(false)
+  clicked.complete("a,b")
+  await until(() => outcomes.length === 2)
+  expect(outcomes[1]).toEqual([{ ok: true, path: path.join(tmp, "Downloads", "data.csv") }, "s1", tab])
+
+  // The agent touches the tab again: back to asking for the person's input. A key press counts too.
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())()
+  await clock.advance(5_000)
+  const again = new FakeItem("https://unknown.net/b.csv", "b.csv")
+  gate.download(again, tab)
+  expect(again.cancelled).toBe(true)
+  tab.emit("before-input-event", {}, { type: "keyDown", key: "Enter" })
+  const typed = new FakeItem("https://unknown.net/c.csv", "c.csv")
+  gate.download(typed, tab)
+  expect(typed.cancelled).toBe(false)
+
+  // The person's own address-bar browsing in the tab counts as input too.
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())()
+  await clock.advance(5_000)
+  gate.personInput(tab)
+  const browsed = new FakeItem("https://unknown.net/d.csv", "d.csv")
+  gate.download(browsed, tab)
+  expect(browsed.cancelled).toBe(false)
 })
 
 test("an upload asks with the file and the site, and on allow sets the file input", async () => {

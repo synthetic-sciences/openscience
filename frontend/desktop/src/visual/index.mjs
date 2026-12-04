@@ -14,7 +14,6 @@ import { BROWSER, createControl } from "./control.mjs"
 import { createDownloadBudget } from "./downloads.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode, showStill } from "./overlay.mjs"
-import { newFile, removeOwn } from "./output.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
@@ -780,23 +779,14 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       const image = await contents.capturePage()
       if (image.isEmpty()) throw new Error("The page could not be captured")
       // The person's own capture may show a password or a code: their
-      // Downloads folder, never the project, where the agent's tools read.
-      const downloads = await fs.realpath(app.getPath("downloads"))
+      // Downloads folder (as their downloads are saved), never the project,
+      // where the agent's tools read.
       const stem = `capture-${
         hostOf(url)
           .replace(/[^a-z0-9-]+/g, "-")
           .replace(/^-+|-+$/g, "") || "page"
       }`
-      const handle = await newFile(downloads, stem, "png", path.dirname(downloads))
-      try {
-        await handle.writeFile(image.toPNG())
-      } catch (error) {
-        // Removed by the path its descriptor names, never by name (see output.mjs).
-        await removeOwn(handle)
-        throw error
-      }
-      await handle.close()
-      return handle.path
+      return gate.savePersonFile(stem, "png", image.toPNG())
     }
     const why = refusedURL(url, sidecar())
     if (why) throw new Error(`The browser never downloads this address: ${why}`)
@@ -969,6 +959,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   function personHistory(sessionID, tab, action) {
     const contents = webPages.contents(sessionID, webTab(sessionID, tab))
     if (!contents) return
+    gate.personInput(contents)
     const history = contents.navigationHistory ?? contents
     if (action === "back" && history.canGoBack()) history.goBack()
     else if (action === "forward" && history.canGoForward()) history.goForward()
@@ -977,6 +968,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
 
   // The person's load: shown at once; a failure shows in the page itself.
   function personLoad(sessionID, tab, url) {
+    const contents = webPages.contents(sessionID, tab)
+    if (contents) gate.personInput(contents)
     showWeb(sessionID, tab)
     webPages.load(sessionID, tab, url).catch(() => undefined)
   }

@@ -199,12 +199,14 @@ const switches = new Set<string>()
 const userData = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-visual-engine-test-"))
 afterAll(() => fs.rm(userData, { recursive: true, force: true }))
 const ipcMain = new EventEmitter()
+/** app.getPath overrides for one test (the Downloads folder). */
+const appPaths: Record<string, string> = {}
 
 mock.module("electron", () => ({
   app: {
     commandLine: { hasSwitch: (name: string) => switches.has(name) },
     on() {},
-    getPath: (name: string) => path.join(userData, name),
+    getPath: (name: string) => appPaths[name] ?? path.join(userData, name),
   },
   BrowserWindow: FakeWindow,
   WebContentsView: FakeView,
@@ -249,6 +251,7 @@ afterEach(async () => {
   windows.length = 0
   focused = undefined
   ipcMain.removeAllListeners()
+  for (const name of Object.keys(appPaths)) delete appPaths[name]
 })
 
 const local = new Set<FakeWindow>()
@@ -1680,6 +1683,8 @@ test("Download this file saves the tab's address as the person's download, once,
       engine.web.gate.download(download.item, contents)
       void download.finish()
     }
+    // Once the agent's window on the tab has closed (its grace after the command).
+    await Bun.sleep(AGENT_GRACE_MS + 50)
     const before = pushed(window).length
     const saved = await engine.exportAs("ses_a", "download")
     expect(asked).toEqual(["https://journal.example/paper.pdf"])
@@ -1718,18 +1723,63 @@ test("pushed website tabs carry their history, and the person's download names i
     await settle(() => pushed(window).at(-1)?.web.tabs[0]?.canGoBack === true)
     expect(pushed(window).at(-1).web.tabs[0]).toMatchObject({ id: "w1", canGoBack: true, canGoForward: false })
 
-    // The person's own download, while the agent is idle.
+    // The agent opened the page; once it is idle, a download the page starts on its own is not saved.
     await Bun.sleep(AGENT_GRACE_MS + 50)
+    const timed = fakeDownload("https://journal.example/setup.exe", "setup.exe", "MZ")
+    engine.web.gate.download(timed.item, contents)
+    expect(timed.item.cancelled).toBe(true)
+    await settle(() => pushed(window).some((state) => state.download))
+    expect(pushed(window).find((state) => state.download).download).toEqual({
+      ok: false,
+      error: "unconfirmed",
+      tab: "w1",
+    })
+
+    // The person's own browsing in the tab (here Reload in the address bar): their download is theirs.
+    contents.reload = () => {}
+    await engine.browse("ses_a", "reload", { tab: "w1" })
+    const before = pushed(window).length
     const download = fakeDownload("https://journal.example/data.pdf", "data.pdf", "%PDF")
     engine.web.gate.download(download.item, contents)
     await download.finish()
-    await settle(() => pushed(window).some((state) => state.download))
-    expect(pushed(window).find((state) => state.download).download).toEqual({
+    await settle(() =>
+      pushed(window)
+        .slice(before)
+        .some((state) => state.download),
+    )
+    expect(
+      pushed(window)
+        .slice(before)
+        .find((state) => state.download).download,
+    ).toEqual({
       ok: true,
       path: path.join(await fs.realpath(downloads), "data.pdf"),
       tab: "w1",
     })
   } finally {
     await fs.rm(downloads, { recursive: true, force: true })
+  }
+})
+
+test("a capture reaches a Downloads folder under a hidden folder, as the person's downloads do", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const downloads = path.join(userData, ".config-home", ".Downloads")
+  await fs.mkdir(downloads, { recursive: true })
+  appPaths.downloads = downloads
+  try {
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+    expect((await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })).status).toBe(200)
+    const contents = engine.web.pages.contents("ses_a", "w1")
+    contents.capturePage = async () => ({ isEmpty: () => false, toPNG: () => Buffer.from("PNG!") })
+    const saved = await engine.exportAs("ses_a", "capture")
+    expect(saved).toBe(path.join(await fs.realpath(downloads), "capture-journal-example.png"))
+    expect(await fs.readFile(saved, "utf8")).toBe("PNG!")
+    // No hidden part file stays beside it.
+    expect(await fs.readdir(downloads)).toEqual(["capture-journal-example.png"])
+  } finally {
+    await fs.rm(path.join(userData, ".config-home"), { recursive: true, force: true })
   }
 })

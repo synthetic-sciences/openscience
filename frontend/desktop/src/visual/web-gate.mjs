@@ -273,6 +273,11 @@ export function createGate({
   // expectDownload calls not yet met.
   const expected = new Set()
   const watched = new WeakSet()
+  // Tabs an agent window drove, until the person's own input there (a mouse
+  // or key press while no agent window is open, or their address-bar
+  // browsing): a download such a tab starts while the agent is idle may be a
+  // timer the agent's click set off, so it is not saved as the person's.
+  const touched = new WeakSet()
   const loaded = new WeakSet()
   const intercepting = new WeakSet()
 
@@ -331,6 +336,7 @@ export function createGate({
   function join(win, contents) {
     win.members.add(contents)
     windows.set(contents, win)
+    touched.add(contents)
     watch(contents)
     chooser(contents, true)
   }
@@ -430,6 +436,26 @@ export function createGate({
       if (win) note(win.sessionID, "fileChooser")
     })
     contents.debugger?.on?.("detach", () => intercepting.delete(contents))
+    // Electron 44 reports keys and mouse buttons as two events.
+    contents.on?.("before-input-event", (_event, input) => {
+      if (input?.type === "keyDown" || input?.type === "rawKeyDown") personInput(contents)
+    })
+    contents.on?.("before-mouse-event", (_event, mouse) => {
+      if (mouse?.type === "mouseDown") personInput(contents)
+    })
+  }
+
+  /** The person acted in the tab (input, or their own browsing from the pane): its downloads are theirs again. */
+  function personInput(contents) {
+    if (!openWindow(windows.get(contents))) touched.delete(contents)
+  }
+
+  // A download the person may start in `contents` now: no agent window drives it
+  // and nothing of the agent's runs in its conversation (or the person has control).
+  function personMay(contents) {
+    if (openWindow(windows.get(contents))) return false
+    const sessionID = sessionOf(contents) ?? sessions.get(contents)
+    return sessionID === undefined || control.has(sessionID) || control.idle?.(sessionID) !== false
   }
 
   // While the agent drives, a file chooser opens no dialog: the page gets none
@@ -724,6 +750,8 @@ export function createGate({
     const urls = [item.getURL?.(), ...(item.getURLChain?.() ?? [])].filter(Boolean)
     for (const entry of expected) {
       if (entry.contents !== contents || !urls.some((url) => sameURL(url, entry.url))) continue
+      // The pane's request never claims a download the agent's command started.
+      if (entry.person && !personMay(contents)) continue
       expected.delete(entry)
       timers.clear(entry.timer)
       return entry
@@ -833,6 +861,23 @@ export function createGate({
     }
   }
 
+  /**
+   * A file the person saves from the pane (a capture) into their Downloads
+   * folder, as their downloads are saved: a new name, never a partial file.
+   * @returns {Promise<string>} its path
+   */
+  async function savePersonFile(base, ext, data) {
+    const temp = tempFile()
+    try {
+      await fsp.writeFile(temp, data, { flag: "wx", mode: 0o600 })
+      const { dir, shown } = await downloadsFolder()
+      const target = await place(dir, base, ext, temp, budget.maxBytes)
+      return path.join(shown, path.basename(target))
+    } finally {
+      removeFile(temp)
+    }
+  }
+
   function personDownload(outcome, sessionID, contents) {
     try {
       onPersonDownload(outcome, sessionID, contents)
@@ -853,10 +898,12 @@ export function createGate({
     const win = openWindow(windows.get(contents))
     const sessionID = win?.sessionID ?? sessionOf(contents) ?? sessions.get(contents)
     // The pane's own request, the person's control, or a download no agent
-    // command can have caused (no agent window, nothing of the agent's running).
+    // command can have caused: no agent window, nothing of the agent's
+    // running, and the person's own input in the tab since the agent drove it.
     const person =
       entry?.person === true ||
-      (sessionID !== undefined && (control.has(sessionID) || (!win && control.idle?.(sessionID) === true)))
+      (sessionID !== undefined &&
+        (control.has(sessionID) || (!win && control.idle?.(sessionID) === true && !touched.has(contents))))
     const total = Number(item.getTotalBytes?.() ?? 0) || undefined
     const chain = item.getURLChain?.() ?? []
     const url = chain.at(-1) ?? item.getURL()
@@ -881,7 +928,10 @@ export function createGate({
     }
     if (!win) {
       done()
-      return item.cancel()
+      item.cancel()
+      // Told to the pane: the person can take over and start it themselves.
+      if (sessionID !== undefined) personDownload({ ok: false, error: "unconfirmed" }, sessionID, contents)
+      return
     }
 
     const host = hostOf(url) ?? ""
@@ -1108,5 +1158,7 @@ export function createGate({
     upload,
     expectDownload,
     expectPersonDownload,
+    personInput,
+    savePersonFile,
   }
 }

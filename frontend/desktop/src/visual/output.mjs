@@ -214,7 +214,7 @@ export async function newFiles(dir, base, exts, root = path.dirname(dir)) {
  * that instant. The window is a few microseconds and needs the swap to land
  * a file at the very path our descriptor names.
  */
-export async function removeOwn(handle) {
+async function removeOwn(handle) {
   const actual = await fdPath(handle).catch(() => undefined)
   await handle.close().catch(() => {})
   if (actual && !actual.endsWith(" (deleted)")) await fs.unlink(actual).catch(() => {})

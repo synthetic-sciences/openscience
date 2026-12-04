@@ -407,6 +407,21 @@ describe("Visual pane", () => {
     expect(host.textContent).not.toContain("larger than 200 MB")
   })
 
+  test("a download the page started on its own after the agent's click says how to get it", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(
+      state({
+        view: "web",
+        web: { tabs: [ARXIV], active: ARXIV.id },
+        download: { ok: false, error: "unconfirmed", tab: ARXIV.id },
+      }),
+    )
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(
+      "The page started a download. Take over to download it yourself.",
+    )
+  })
+
   test("a blank website tab offers nothing to export", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
