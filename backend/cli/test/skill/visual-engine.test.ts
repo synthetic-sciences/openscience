@@ -33,7 +33,15 @@ test("the visual-engine skill is in the core index and its page contract names v
       expect(skill?.category).toBe("core")
       expect(skill?.allowed_tools).toContain("visual")
       expect(skill?.summary?.length ?? 999).toBeLessThan(120)
-      const index = (await SystemPrompt.coreSkills([]))!.split("\n")
+      // In the desktop app (its channel present); without it the skill is hidden (web-browsing.test.ts).
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = "http://127.0.0.1:1"
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN = "a".repeat(64)
+      const index = await SystemPrompt.coreSkills([])
+        .finally(() => {
+          delete process.env.OPENSCIENCE_DESKTOP_VISUAL_URL
+          delete process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN
+        })
+        .then((text) => text!.split("\n"))
       expect(index).toContain(`- visual-engine: ${skill!.summary}`)
       // The lead line says when to load it.
       expect(index[1]).toContain("visual-engine")
@@ -62,7 +70,10 @@ test("the visual-engine skill is in the core index and its page contract names v
   // The libraries the skill names are exactly the ones the desktop app ships.
   const shipped = [
     ...(await read(path.join(shell, "script", "build-visual-libs.mjs"))).matchAll(/\["[^"]+", "[^"]+", "([^"]+)"\]/g),
-  ].map((match) => match[1])
+  ]
+    .map((match) => match[1])
+    // The licence texts that go with them are not for pages to load.
+    .filter((file) => !file.startsWith("licenses/"))
   expect(shipped).toContain("molstar.js")
   const text = (
     await Promise.all(

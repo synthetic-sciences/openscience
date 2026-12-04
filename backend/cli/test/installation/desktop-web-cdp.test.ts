@@ -716,7 +716,7 @@ test("a confirmed upload's file goes only into a frame on the confirmed site, ne
   })
   const nodeAnswers = tab.dbg.sendCommand.bind(tab.dbg)
   // DOM lookups: only the frame has the input.
-  tab.dbg.sendCommand = async (method: string, params: any = {}, sessionId?: string) => {
+  tab.dbg.sendCommand = async (method: string, params: any = {}, sessionId?: string): Promise<any> => {
     if (method === "DOM.getDocument") return { root: { nodeId: 1 } }
     if (method === "DOM.querySelector") return { nodeId: sessionId === "S1" ? 7 : 0 }
     if (method === "DOM.resolveNode") return { object: { objectId: "o7" } }

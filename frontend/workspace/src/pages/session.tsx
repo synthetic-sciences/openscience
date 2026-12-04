@@ -816,13 +816,18 @@ export default function Page(): JSX.Element {
         category: "Project",
         onSelect: () => openContext("kernels"),
       },
-      {
-        id: "session.browser-references",
-        title: "Open browser references",
-        description: "Review a public article and save a passage to this conversation",
-        category: "Session",
-        onSelect: () => openContext("references"),
-      },
+      // Desktop app only, like the sidebar's entry.
+      ...(publicContextAvailable("references")
+        ? [
+            {
+              id: "session.browser-references",
+              title: "Open browser references",
+              description: "Review a public article and save a passage to this conversation",
+              category: "Session",
+              onSelect: () => openContext("references"),
+            },
+          ]
+        : []),
       {
         id: "project.autoresearch",
         title: "Open project autoresearch",

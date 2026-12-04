@@ -14,7 +14,9 @@ In the desktop app on Linux, the **Browser** tab beside **Files** holds two kind
 - **A model that can read images.** The agent checks what it shows and does by looking at pictures. See [Models](/openscience/models).
 - **Web browsing and visuals switched on** in **Customize → Browser**. Both are on by default.
 
-Without these (in the browser workspace, a remote workspace, on macOS or Windows for now, or with a text-only model), the agent uses search and web fetch for websites and tells you when a page needs the desktop app. It can still write a visual into your project when you ask for one, but it tells you it could not check it. **Files** shows it as a static preview, and it runs live when you open the project in the desktop app on Linux.
+The Browser is **desktop app only**. In the web version (OpenScience opened in a normal browser tab) and in remote workspace windows, the Browser pane and its sidebar entry don't show, and the agent is not told about the browser or visuals: it uses search and web fetch for websites. The same holds in the desktop app on macOS and Windows for now, and when the pane is off.
+
+With a text-only model in the desktop app, the agent uses search and web fetch for websites. It can still write a visual into your project when you ask for one, but it tells you it could not check it. **Files** shows it as a static preview, and it runs live in the Browser pane.
 
 ## Watch, take over, hand back
 

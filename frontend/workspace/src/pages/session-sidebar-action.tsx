@@ -59,14 +59,17 @@ export function CompactContextActions(props: {
         <IconCpu size={16} strokeWidth={1.5} />
         Compute
       </button>
-      <button
-        type="button"
-        role="menuitem"
-        aria-pressed={props.context === "references" && props.contextOpen}
-        onClick={() => props.onContext("references")}
-      >
-        <IconBookOpen size={16} strokeWidth={1.5} /> Browser references
-      </button>
+      {/* Browser references and the Browser are desktop-app only. */}
+      <Show when={publicContextAvailable("references")}>
+        <button
+          type="button"
+          role="menuitem"
+          aria-pressed={props.context === "references" && props.contextOpen}
+          onClick={() => props.onContext("references")}
+        >
+          <IconBookOpen size={16} strokeWidth={1.5} /> Browser references
+        </button>
+      </Show>
       {/* The Browser pane needs the desktop shell's visual engine. */}
       <Show when={publicContextAvailable("visual")}>
         <button
@@ -173,15 +176,17 @@ export function SessionSidebarActions(props: {
         >
           <IconCpu size={16} strokeWidth={1.5} />
         </SidebarAction>
-        <SidebarAction
-          label="Browser references"
-          detail="Read and save passages"
-          ariaLabel="Open browser references"
-          active={props.context === "references" && props.contextOpen}
-          onClick={() => props.onContext("references")}
-        >
-          <IconBookOpen size={16} strokeWidth={1.5} />
-        </SidebarAction>
+        <Show when={publicContextAvailable("references")}>
+          <SidebarAction
+            label="Browser references"
+            detail="Read and save passages"
+            ariaLabel="Open browser references"
+            active={props.context === "references" && props.contextOpen}
+            onClick={() => props.onContext("references")}
+          >
+            <IconBookOpen size={16} strokeWidth={1.5} />
+          </SidebarAction>
+        </Show>
         <Show when={publicContextAvailable("visual")}>
           <SidebarAction
             label={text("session.context.browser")}

@@ -184,7 +184,7 @@ describe("SessionSidebarActions", () => {
     expect(button(files, "Open Gateway")).toBeNull()
   })
 
-  test("offers Browser in both lists only when the desktop shell has the visual engine, and opens the visual context", async () => {
+  test("offers Browser and Browser references only in the desktop app (Browser only with the visual engine), and opens the visual context", async () => {
     const subject = await import("./session-sidebar-action")
     const desktop = window as unknown as { openscienceDesktop?: unknown }
     const before = desktop.openscienceDesktop
@@ -200,6 +200,10 @@ describe("SessionSidebarActions", () => {
         Array.from(webMenu.querySelectorAll('button[role="menuitem"]')).map((item) => item.textContent?.trim()),
       ).not.toContain("Browser")
 
+      // Browser references are desktop-app only as well.
+      expect(button(web, "Open browser references")).toBeNull()
+      expect(webMenu.textContent).not.toContain("Browser references")
+
       desktop.openscienceDesktop = { visual: {} }
       const state = createContextState()
       const host = mount(() => (
@@ -209,6 +213,7 @@ describe("SessionSidebarActions", () => {
           onContext={state.openContext}
         />
       ))
+      expect(button(host, "Open browser references")).not.toBeNull()
       button(host, "Open the browser")!.click()
       await Promise.resolve()
       expect(state.context()).toBe("visual")
