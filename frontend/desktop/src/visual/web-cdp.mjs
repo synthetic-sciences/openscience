@@ -52,8 +52,12 @@ export const PASSWORD_COPY = "Typing into a password field is refused. Use the h
 export const UNCHECKED_COPY = "Could not check this frame, so nothing was typed. Try again."
 export const CLOSED_FRAME_COPY =
   "The target is over a frame inside a closed shadow root, whose site cannot be checked, so nothing was sent."
-/** How long one piece of typing may take before the password guard lapses (it is renewed per piece). */
-const TYPING_GUARD_MS = 10_000
+/**
+ * How long the password guard holds after it is set: renewed before each piece
+ * of typing, so it lapses soon after an act that stopped early (a take-over, an
+ * abort, a timeout) even where nothing could clear it.
+ */
+const TYPING_GUARD_MS = 1_500
 
 /** @param {string | undefined} selector */
 const goneBeforeSet = (selector) =>
@@ -75,6 +79,9 @@ const POLL_MS = 25
 /** A confirmation may let a download through: its answer waits for the file, up to this long. */
 const ANSWER_MS = 10 * 60_000
 const MAX_FRAME_DEPTH = 8
+
+/** Every element that can hold a frame: <object> and <embed> show pages too. */
+const FRAME_OWNERS = "iframe, frame, object, embed"
 const AUTO_ATTACH = Object.freeze({ autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
 const EXTRACT_KINDS = new Set(["table", "list", "links"])
 
@@ -157,7 +164,7 @@ function inFrames(body) {
     if (depth >= ${MAX_FRAME_DEPTH}) return
     let frames = []
     try {
-      frames = win.Document.prototype.querySelectorAll.call(win.document, "iframe, frame")
+      frames = win.Document.prototype.querySelectorAll.call(win.document, ${JSON.stringify(FRAME_OWNERS)})
     } catch {}
     for (let i = 0; i < frames.length; i++) {
       let doc = null
@@ -204,12 +211,28 @@ function refuseAtPoint(point) {
       if (!deeper || deeper === el) break
       el = deeper
     }
-    if (!(el instanceof win.HTMLIFrameElement || el instanceof win.HTMLFrameElement)) break
+    const owner =
+      el instanceof win.HTMLIFrameElement ||
+      el instanceof win.HTMLFrameElement ||
+      el instanceof win.HTMLObjectElement ||
+      el instanceof win.HTMLEmbedElement
+    if (!owner) break
     let doc = null
     try {
-      doc = el.contentDocument
+      doc = el.contentDocument ?? null
     } catch {}
-    if (!doc || !doc.defaultView) return null
+    // Its page out of this world's reach: unknown here (the caller asks the frame's own world).
+    // An <object> showing no page (an image, nothing) is no frame: judged as it is.
+    if (!doc || !doc.defaultView) {
+      let shows = true
+      if (el instanceof win.HTMLObjectElement) {
+        try {
+          shows = Boolean(el.contentWindow)
+        } catch {}
+      }
+      if (!shows) break
+      return null
+    }
     const box = win.Element.prototype.getBoundingClientRect.call(el)
     x -= box.left + el.clientLeft
     y -= box.top + el.clientTop
@@ -248,7 +271,36 @@ const FOCUSED_ELEMENT = `(() => {
   return el ?? null
 })()`
 
-const FRAME_TAG = /^(iframe|frame)$/i
+/** Tags whose elements may hold a frame; whether one does, the debugger says (`frameId`). */
+const FRAME_TAG = /^(iframe|frame|object|embed)$/i
+
+/** An element that must hold a frame to be what it is: one without is not yet judged. */
+const FRAME_ONLY = /^(iframe|frame)$/i
+
+/** A CDP node that is a password field: type=password, or autocomplete current-/new-password. */
+function passwordNode(node) {
+  const name = String(node?.nodeName ?? "").toUpperCase()
+  if (name !== "INPUT" && name !== "TEXTAREA") return false
+  const attrs = node.attributes ?? []
+  const attr = (key) => {
+    for (let i = 0; i + 1 < attrs.length; i += 2)
+      if (String(attrs[i]).toLowerCase() === key) return String(attrs[i + 1])
+    return undefined
+  }
+  if (
+    name === "INPUT" &&
+    String(attr("type") ?? "")
+      .trim()
+      .toLowerCase() === "password"
+  )
+    return true
+  const tokens = String(attr("autocomplete") ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+  return tokens.includes("current-password") || tokens.includes("new-password")
+}
+
+export const DEEP_FRAME_COPY = "The target is inside frames nested too deep to check their sites, so nothing was sent."
 const CONTENT_OFFSET = `function () {
   const box = this.getBoundingClientRect()
   return { x: box.left + this.clientLeft, y: box.top + this.clientTop }
@@ -401,6 +453,8 @@ export function createWebExecutor({
   /** contents -> sessionId -> a flattened child target ({ sessionId, targetId, type, url }). */
   const targets = new WeakMap()
   const tracked = new WeakSet()
+  /** contents -> the debugger worlds (session, context) where an act set the password guard. */
+  const armed = new WeakMap()
   /** contents -> the agent's load still running behind a held request. */
   const inflight = new WeakMap()
 
@@ -549,9 +603,12 @@ export function createWebExecutor({
    * every out-of-process frame. An out-of-process frame whose tree could not be
    * read is listed with `unread: true` (nothing else is known of it).
    */
-  async function debuggerFrames(ctx, contents) {
+  async function debuggerFrames(ctx, contents, { all = false } = {}) {
     const out = []
     const mainOrigin = originOf(contents.getURL())
+    // `all`: every frame, the main one and those the shell's world reaches as
+    // well (an <embed>'s page it cannot), each in its debugger world.
+    if (all) out.push({ ...mainFrame(contents), reachable: false })
     const children = [...childrenOf(contents).values()].filter((child) => child.type === "iframe")
     const remote = new Set(children.map((child) => child.targetId))
     const walk = (node, same, session) => {
@@ -561,7 +618,7 @@ export function createWebExecutor({
         const url = frame.url ?? ""
         const origin = frame.securityOrigin ?? ""
         const reach = same && (origin || originOf(url)) === mainOrigin
-        if (!reach) out.push({ session, frameId: frame.id, url, origin, reachable: false, main: false })
+        if (!reach || all) out.push({ session, frameId: frame.id, url, origin, reachable: false, main: false })
         walk(child, reach, session)
       }
     }
@@ -627,15 +684,18 @@ export function createWebExecutor({
   }
 
   /**
-   * Frames inside the closed shadow roots of a node (nodes the page's scripts
-   * cannot reach, the debugger can): `point` given, only those whose box holds
-   * it. A frame whose box cannot be read counts (the safe side).
+   * What the closed shadow roots of a node hold (nodes the page's scripts
+   * cannot reach, the debugger can): `frames`, every frame owner in them
+   * (any tag that may hold one counts, the safe side); `passwords`, every
+   * password field. Not narrowed to a point: the debugger's boxes are in
+   * another frame's coordinates there (the safe side again).
    */
-  async function closedFrames(ctx, session, node, point) {
-    const found = []
+  async function closedNodes(ctx, session, node) {
+    const found = { frames: [], passwords: [] }
     const walk = (entry, closed) => {
       if (!entry) return
-      if (closed && FRAME_TAG.test(String(entry.nodeName ?? ""))) found.push(entry)
+      if (closed && (entry.frameId || FRAME_TAG.test(String(entry.nodeName ?? "")))) found.frames.push(entry)
+      if (closed && passwordNode(entry)) found.passwords.push(entry)
       for (const kid of entry.children ?? []) walk(kid, closed)
       for (const root of entry.shadowRoots ?? []) walk(root, closed || root.shadowRootType === "closed")
       if (entry.contentDocument) walk(entry.contentDocument, false)
@@ -647,40 +707,20 @@ export function createWebExecutor({
       )?.node
       walk(tree ?? root, true)
     }
-    if (!point) return found
-    const out = []
-    for (const entry of found) {
-      const quad = await callIn(ctx, session, "DOM.getBoxModel", { backendNodeId: entry.backendNodeId })
-        .then((reply) => reply?.model?.border)
-        .catch((error) => {
-          if (ctx.stopped) throw error
-        })
-      if (!Array.isArray(quad) || quad.length < 8) {
-        out.push(entry)
-        continue
-      }
-      const xs = [quad[0], quad[2], quad[4], quad[6]]
-      const ys = [quad[1], quad[3], quad[5], quad[7]]
-      if (
-        point.x >= Math.min(...xs) &&
-        point.x <= Math.max(...xs) &&
-        point.y >= Math.min(...ys) &&
-        point.y <= Math.max(...ys)
-      )
-        out.push(entry)
-    }
-    return out
+    return found
   }
 
   /**
-   * The node an element handle names, with its shadow roots; and the frame it
-   * shows when it is a frame element. A frame inside a closed shadow root
-   * there (at `point` when given) cannot be judged: refused, failing closed.
+   * The node an element handle names, with its shadow roots. A frame inside a
+   * closed shadow root there cannot be judged: refused, failing closed; so is
+   * a password field there when `typing` (keys may go into it).
    */
-  async function nodeOf(ctx, frame, objectId, point) {
+  async function nodeOf(ctx, frame, objectId, typing) {
     const node = (await callIn(ctx, frame.session, "DOM.describeNode", { objectId, depth: 1, pierce: true }))?.node
     if (!node) return undefined
-    if ((await closedFrames(ctx, frame.session, node, point)).length > 0) throw new Error(CLOSED_FRAME_COPY)
+    const closed = await closedNodes(ctx, frame.session, node)
+    if (closed.frames.length > 0) throw new Error(CLOSED_FRAME_COPY)
+    if (typing && closed.passwords.length > 0) throw new Error(PASSWORD_COPY)
     return node
   }
 
@@ -689,11 +729,11 @@ export function createWebExecutor({
    * layout through the debugger's worlds (nothing of the page is read), into
    * open shadow roots; a frame inside a closed one under the point is refused.
    */
-  async function frameAt(ctx, contents, point) {
+  async function frameAt(ctx, contents, point, typing = false) {
     let frame = mainFrame(contents)
     let x = point.x
     let y = point.y
-    for (let depth = 0; depth < MAX_FRAME_DEPTH; depth++) {
+    for (let depth = 0; ; depth++) {
       ctx.grouped = true
       const reply = await callIn(ctx, frame.session, "Runtime.evaluate", {
         expression: hitExpression(x, y),
@@ -703,8 +743,11 @@ export function createWebExecutor({
       })
       const objectId = reply?.exceptionDetails ? undefined : reply?.result?.objectId
       if (!objectId) break
-      const node = await nodeOf(ctx, frame, objectId, { x, y })
-      if (!node?.frameId || !FRAME_TAG.test(String(node.nodeName ?? ""))) break
+      const node = await nodeOf(ctx, frame, objectId, typing)
+      // Any element holding a frame (an iframe, an <object>, an <embed>) is entered.
+      if (!node?.frameId) break
+      // Deeper than can be followed: the frame under the point is not judged, so it is refused.
+      if (depth >= MAX_FRAME_DEPTH) throw new Error(DEEP_FRAME_COPY)
       const offset = (
         await callIn(ctx, frame.session, "Runtime.callFunctionOn", {
           objectId,
@@ -712,7 +755,7 @@ export function createWebExecutor({
           returnByValue: true,
         })
       )?.result?.value
-      if (!offset) break
+      if (!offset) throw new Error(UNCHECKED_COPY)
       frame = await childFrame(ctx, contents, frame, node.frameId)
       x -= offset.x
       y -= offset.y
@@ -722,12 +765,13 @@ export function createWebExecutor({
 
   /**
    * The frame keys go to: down from the main frame through each focused frame
-   * element (into open shadow roots). A focused element holding a closed
-   * shadow root with a frame in it is refused, failing closed.
+   * owner (an iframe, an <object>, an <embed>; into open shadow roots). A
+   * focused element holding a closed shadow root with a frame or a password
+   * field in it is refused, failing closed, as are frames nested too deep.
    */
   async function focusedFrame(ctx, contents) {
     let frame = mainFrame(contents)
-    for (let depth = 0; depth < MAX_FRAME_DEPTH; depth++) {
+    for (let depth = 0; ; depth++) {
       ctx.grouped = true
       const reply = await callIn(ctx, frame.session, "Runtime.evaluate", {
         expression: FOCUSED_ELEMENT,
@@ -738,10 +782,14 @@ export function createWebExecutor({
       if (reply?.exceptionDetails) throw new Error(UNCHECKED_COPY)
       const objectId = reply?.result?.objectId
       if (!objectId) break
-      const node = await nodeOf(ctx, frame, objectId, undefined)
-      if (!FRAME_TAG.test(String(node?.nodeName ?? ""))) break
-      // A focused frame that cannot be named is not judged approved.
-      if (!node.frameId) throw new Error(UNCHECKED_COPY)
+      // Keys go into a closed shadow root's password field as into any other: refused.
+      const node = await nodeOf(ctx, frame, objectId, true)
+      if (!node?.frameId) {
+        // A focused frame that cannot be named is not judged approved.
+        if (FRAME_ONLY.test(String(node?.nodeName ?? ""))) throw new Error(UNCHECKED_COPY)
+        break
+      }
+      if (depth >= MAX_FRAME_DEPTH) throw new Error(DEEP_FRAME_COPY)
       frame = await childFrame(ctx, contents, frame, node.frameId)
     }
     return frame
@@ -753,12 +801,12 @@ export function createWebExecutor({
    * for an act at the viewport). The refusal of the first one on an unapproved
    * site, else the frame under the first box.
    */
-  async function sitesAt(ctx, contents, lists, boxes) {
+  async function sitesAt(ctx, contents, lists, boxes, typing = false) {
     const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
     let hit
     for (const targetBox of boxes) {
       if (!targetBox) continue
-      const at = await frameAt(ctx, contents, centre(targetBox))
+      const at = await frameAt(ctx, contents, centre(targetBox), typing)
       const refused = at.frame.main ? undefined : refusal(judgedURL(at.frame), lists)
       if (refused) return { refused }
       hit ??= at
@@ -786,20 +834,21 @@ export function createWebExecutor({
       else if (pieces.length > 0) pieces.at(-1).push(event)
       else pieces.push([event])
     }
-    await guardFrames(ctx, contents, TYPING_GUARD_MS)
     try {
       for (const piece of pieces) {
+        // Renewed first, then the checks: the guard holds from before them until after the keys.
+        await guardFrames(ctx, contents, TYPING_GUARD_MS)
         const focus = await focusedPassword(ctx, contents)
         if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
         const frame = await focusedFrame(ctx, contents)
         const refused = frame.main ? undefined : refusal(judgedURL(frame), lists)
         if (refused) return refused
-        await guardFrames(ctx, contents, TYPING_GUARD_MS)
         for (const event of piece) await ctx.send(event)
       }
       return undefined
     } finally {
-      await guardFrames(ctx, contents, 0).catch(() => undefined)
+      // However the act ended (a take-over or an abort stops ctx): not awaited, as the input release.
+      disarm(contents)
     }
   }
 
@@ -810,11 +859,43 @@ export function createWebExecutor({
    */
   async function guardFrames(ctx, contents, ms) {
     await inWorld(ctx, contents, inFrames(guardExpression(ms)))
-    for (const frame of await debuggerFrames(ctx, contents)) {
+    let worlds = armed.get(contents)
+    if (!worlds) armed.set(contents, (worlds = new Map()))
+    for (const frame of await debuggerFrames(ctx, contents, { all: true })) {
       if (frame.unread) continue
+      const contextId = await frameWorld(ctx, frame).catch((error) => {
+        if (ctx.stopped) throw error
+      })
+      if (contextId === undefined) continue
+      worlds.set(`${frame.session ?? ""} ${contextId}`, { session: frame.session, contextId })
       await evalIn(ctx, frame, guardExpression(ms)).catch((error) => {
         if (ctx.stopped) throw error
       })
+    }
+  }
+
+  /**
+   * Lifts the password guard wherever an act set it, without waiting and
+   * whatever stopped the act: the person's own keys must never be held. Sent
+   * straight to the debugger (a stopped command's calls are refused), and to
+   * the shell's world, which needs no debugger. What cannot be reached lapses
+   * on its own (TYPING_GUARD_MS).
+   */
+  function disarm(contents) {
+    const worlds = armed.get(contents)
+    armed.delete(contents)
+    try {
+      if (!contents.isDestroyed?.())
+        Promise.resolve(
+          contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: inFrames(guardExpression(0)) }], false),
+        ).catch(() => {})
+    } catch {}
+    for (const { session, contextId } of worlds?.values() ?? []) {
+      try {
+        Promise.resolve(
+          contents.debugger.sendCommand("Runtime.evaluate", { expression: guardExpression(0), contextId }, session),
+        ).catch(() => {})
+      } catch {}
     }
   }
 
@@ -841,7 +922,7 @@ export function createWebExecutor({
     if (own.some((entry) => entry.value === true)) return "password"
     if (own.some((entry) => typeof entry.value !== "boolean")) return "unchecked"
     let unchecked = false
-    for (const frame of await debuggerFrames(ctx, contents)) {
+    for (const frame of await debuggerFrames(ctx, contents, { all: true })) {
       if (frame.unread) {
         unchecked = true
         continue
@@ -1206,21 +1287,30 @@ export function createWebExecutor({
             // Input lands only in frames of approved sites: the frame under each
             // point, or under the centre of each element a selector names.
             // The boxes input goes to: an element's or a point's (an act at the viewport has none).
-            const aims = [aimed || args.point ? box : undefined, to && (to.aimed || act.to.point) ? to.box : undefined]
-            const sites = await sitesAt(ctx, contents, lists, aims)
+            // A scroll at the viewport turns the wheel at its centre: judged there too.
+            const aims = [
+              aimed || args.point || act.kind === "scroll" ? box : undefined,
+              to && (to.aimed || act.to.point) ? to.box : undefined,
+            ]
+            const sites = await sitesAt(ctx, contents, lists, aims, typing || act.kind === "set")
             if (sites.refused) return { result: base(tab, contents, { refused: sites.refused }) }
             // Typing at a point is judged in the frame under it.
             const hit = args.point ? sites.hit : undefined
             // A password field is refused before anything moves the focus into it.
             if (typing || act.kind === "set") {
-              const target = aimed
+              let target = aimed
                 ? await run(refuseExpression({ aimed: "target" }))
                 : hit?.frame.reachable
                   ? await run(refuseAtPoint(args.point))
                   : hit
                     ? await evalIn(ctx, hit.frame, refuseExpression({ point: hit.point }))
                     : false
+              // Over a frame this world cannot reach (an <embed>'s page): asked in that frame's own world.
+              if (target === null && hit && !hit.frame.main)
+                target = await evalIn(ctx, hit.frame, refuseExpression({ point: hit.point }))
               if (target === true) throw new Error(PASSWORD_COPY)
+              // No answer is no clearance: refused, the safe side.
+              if (target !== false) throw new Error(UNCHECKED_COPY)
             }
             const typed =
               act.kind === "type"
@@ -1249,6 +1339,16 @@ export function createWebExecutor({
               // The tab may have left the approved site while the checks ran: judged again, last, before any input.
               const moved = refusal(contents.getURL(), lists)
               if (moved) return { result: base(tab, contents, { refused: moved }) }
+              const events = act.kind === "set" ? [] : inputEvents(act, box, to?.box)
+              // The pointer arrives (the hover) before the last checks: anything the page
+              // does on it (a frame moved under the cursor) is judged before the press.
+              const hover = pointer && events[0]?.params?.type === "mouseMoved" ? events.shift() : undefined
+              if (hover) {
+                // The hover is input too: it goes only into a frame judged now, after the pause.
+                const now = await sitesAt(ctx, contents, lists, aims)
+                if (now.refused) return { result: base(tab, contents, { refused: now.refused }) }
+                await ctx.send(hover)
+              }
               // Still the element hit, where the cursor showed it, now that the input goes.
               const changed = await core.changedTargets(run, act.kind, pointer && aimed && { selector, box }, to)
               if (changed) {
@@ -1268,9 +1368,9 @@ export function createWebExecutor({
                   if (outcome === "password") throw new Error(PASSWORD_COPY)
                   if (outcome !== true) throw new Error(goneBeforeSet(selector))
                 } else if (typing) {
-                  const refused = await typeGuarded(ctx, contents, lists, inputEvents(act, box, to?.box))
+                  const refused = await typeGuarded(ctx, contents, lists, events)
                   if (refused) return { result: base(tab, contents, { refused }) }
-                } else for (const event of inputEvents(act, box, to?.box)) await ctx.send(event)
+                } else for (const event of events) await ctx.send(event)
                 await settleAfter(ctx, sessionID, contents, watch)
               } finally {
                 watch.stop()
@@ -1426,6 +1526,8 @@ export function createWebExecutor({
     /** Lets a website tab's debugger go (take-over): its child sessions go with it. */
     detach(contents) {
       if (contents.isDestroyed?.()) return
+      // The person takes over: no guard of the agent's typing may hold their keys.
+      disarm(contents)
       const state = core.stateFor(contents)
       state.attached = false
       state.enabling = undefined

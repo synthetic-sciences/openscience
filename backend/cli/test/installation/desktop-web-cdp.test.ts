@@ -4,6 +4,7 @@ import { GlobalWindow } from "happy-dom"
 import {
   BOTH_TARGETS_COPY,
   CLOSED_FRAME_COPY,
+  DEEP_FRAME_COPY,
   NOT_DRAWN_COPY,
   PASSWORD_COPY,
   UNCHECKED_COPY,
@@ -149,13 +150,17 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
           // element with data-closed-frame="x,y,w,h" holds one with a frame there.
           if (params.backendNodeId !== undefined) return { node: backend.get(params.backendNodeId) }
           const target = objects.get(params.objectId)
+          // data-closed-password: one holding a password field instead.
           const closed = target?.getAttribute?.("data-closed-frame")
+          const password = target?.hasAttribute?.("data-closed-password")
           let shadowRoots
-          if (closed) {
-            const frameNode = { nodeName: "IFRAME", backendNodeId: backend.size + 2 }
+          if (closed || password) {
+            const inner = closed
+              ? { nodeName: "IFRAME", backendNodeId: backend.size + 2 }
+              : { nodeName: "INPUT", attributes: ["id", "pw", "type", "password"], backendNodeId: backend.size + 2 }
             const root = { nodeName: "#document-fragment", shadowRootType: "closed", backendNodeId: backend.size + 1 }
-            backend.set(root.backendNodeId, { ...root, children: [frameNode] })
-            backend.set(frameNode.backendNodeId, { ...frameNode, box: closed.split(",").map(Number) })
+            backend.set(root.backendNodeId, { ...root, children: [inner] })
+            backend.set(inner.backendNodeId, inner)
             shadowRoots = [root]
           }
           return {
@@ -230,6 +235,10 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
 }
 
 const SITES = { origins: ["https://journal.example"], domains: [], blocked: [] }
+
+/** Input other than the pointer's arrival (a hover mouseMoved): presses, keys, text, wheels. */
+const pressed = (tab: { calls: { method: string; params: any }[] }) =>
+  tab.calls.filter((call) => call.method.startsWith("Input.") && call.params?.type !== "mouseMoved")
 
 function setup(
   tab: ReturnType<typeof fakeTab>,
@@ -1008,7 +1017,8 @@ test("an overlay that appears during the cursor's pause takes no click: the act 
   await expect(command("browser_act", { selector: "#go", act: { kind: "click" } })).rejects.toThrow(
     "Found 1 match for #go, but none is visible/clickable (button#go: covered by div#late.cookie-wall)",
   )
-  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  // The pointer may have arrived (the hover, before the last checks); nothing was pressed.
+  expect(pressed(tab)).toEqual([])
 })
 
 test("a target that moves during the cursor's pause is aimed at again and clicked where it is now", async () => {
@@ -1033,11 +1043,13 @@ test("a target that moves during the cursor's pause is aimed at again and clicke
     { x: 200, y: 300, width: 80, height: 30 },
     { x: 200, y: 360, width: 80, height: 30 },
   ])
+  // The first hover went to where it was; the second, and the click, to where it is now.
   const presses = tab.calls.filter((call) => call.method === "Input.dispatchMouseEvent")
-  expect(presses.map((call) => [call.params.x, call.params.y])).toEqual([
-    [240, 375],
-    [240, 375],
-    [240, 375],
+  expect(presses.map((call) => [call.params.type, call.params.x, call.params.y])).toEqual([
+    ["mouseMoved", 240, 315],
+    ["mouseMoved", 240, 375],
+    ["mousePressed", 240, 375],
+    ["mouseReleased", 240, 375],
   ])
 })
 
@@ -1219,7 +1231,8 @@ test("P7: the second aim spends what is left of the same 2 s, then fails with no
     "covered by div#wall",
   )
   expect(polls).toHaveLength(AIM_WAIT_MS / AIM_POLL_MS)
-  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  // The pointer may have arrived (the hover, before the last checks); nothing was pressed.
+  expect(pressed(tab)).toEqual([])
 })
 
 test("keys with no target go nowhere when the focus is in a frame of an unapproved site", async () => {
@@ -1278,4 +1291,181 @@ test("typing checks the focus before each chunk: a page moving it into a passwor
   const text = "x".repeat(100)
   await expect(command("browser_act", { selector: "#q", act: { kind: "type", text } })).rejects.toThrow(PASSWORD_COPY)
   expect(tab.calls.filter((call) => call.method === "Input.insertText")).toHaveLength(1)
+})
+
+// Round 10: the guard never holds the person's keys; every frame owner and
+// closed shadow root is judged.
+
+test("N5b: a take-over mid-typing lifts the password guard in every frame: the person's keys reach a cross-site password field", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/login",
+    html: `<input id="q"><iframe id="sso" data-frame-id="F1" src="https://sso.other/frame"></iframe>`,
+  })
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  const child = tab.crossFrame("S1", "F1", "https://sso.other/frame", `<input id="pw" type="password">`)
+  await Bun.sleep(10)
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  tab.contents.emit("dom-ready")
+  await Bun.sleep(10)
+  const guardLeft = (win: any) => (win[Symbol.for("openscience.web")]?.guardUntil ?? 0) - Date.now()
+  const abort = new AbortController()
+  let armedFor = 0
+  tab.onInput((call) => {
+    if (call.method !== "Input.insertText") return
+    armedFor = guardLeft(child)
+    // The person takes over: the act is aborted and the debugger let go, as the engine does.
+    abort.abort()
+    execute.detach(tab.contents)
+  })
+  await expect(
+    command("browser_act", { selector: "#q", act: { kind: "type", text: "x".repeat(100) } }, abort.signal),
+  ).rejects.toThrow()
+  await Bun.sleep(20)
+  // While it typed, the guard held only briefly ahead (renewed per piece).
+  expect(armedFor).toBeGreaterThan(0)
+  expect(armedFor).toBeLessThanOrEqual(1_500)
+  const keydown = (win: any) => {
+    const event = new win.KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true })
+    win.document.getElementById("pw").dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  expect(guardLeft(child)).toBeLessThanOrEqual(0)
+  expect(keydown(child)).toBe(false)
+  expect(guardLeft(tab.page)).toBeLessThanOrEqual(0)
+})
+
+test("N1: an <object> or <embed> showing a page is a frame: clicks and keys into an unapproved one are refused", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<object id="login" data-frame-id="F1" data="https://login.other/" type="text/html" data-box="200,300,80,30"></object>`,
+  })
+  const obj = tab.page.document.getElementById("login")!
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => obj
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/", `<button>Authorize</button>`)
+  await Bun.sleep(10)
+  for (const target of [{ selector: "#login" }, { point: { x: 240, y: 315 } }]) {
+    const outcome = await command("browser_act", { ...target, act: { kind: "click" } })
+    expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  }
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+
+  for (const tag of ["object", "embed"]) {
+    const keyed = fakeTab({
+      url: "https://journal.example/paper",
+      html: `<input id="q"><${tag} id="login" data-frame-id="F1"></${tag}>`,
+    })
+    const doc = keyed.page.document
+    const run = setup(keyed)
+    await run.execute.attach(keyed.contents)
+    keyed.crossFrame("S1", "F1", "https://login.other/", `<input id="user">`)
+    await Bun.sleep(10)
+    Object.defineProperty(doc, "activeElement", { configurable: true, get: () => doc.getElementById("login") })
+    const outcome = await run.command("browser_act", { act: { kind: "type", text: "my username" } })
+    expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+    expect(keyed.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  }
+})
+
+test("a password field in a same-origin <object> frame is judged, though the shell's world cannot reach it", async () => {
+  const inner = windowAt("https://journal.example/form", `<input id="pw" type="password">`)
+  ;(inner.document.getElementById("pw") as any).focus()
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<object id="form" data-frame-id="B1" data="/form" type="text/html"></object>`,
+    subframes: [
+      { id: "B1", url: "https://journal.example/form", securityOrigin: "https://journal.example", window: inner },
+    ],
+  })
+  const { command } = setup(tab)
+  await expect(command("browser_act", { act: { kind: "type", text: "hunter2" } })).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.some((call) => call.method === "Input.insertText")).toBe(false)
+})
+
+test("N4: a password field inside a closed shadow root is refused, focused or under the point", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/login",
+    html: `<x-login id="host" data-box="100,100,200,40" data-closed-password></x-login>`,
+  })
+  const doc = tab.page.document
+  const host = doc.getElementById("host")!
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => host
+  const { command } = setup(tab)
+  // The page script sees the host: the field inside a closed root is the debugger's to see.
+  Object.defineProperty(doc, "activeElement", { configurable: true, get: () => host })
+  await expect(command("browser_act", { act: { kind: "type", text: "hunter2" } })).rejects.toThrow(PASSWORD_COPY)
+  await expect(
+    command("browser_act", { point: { x: 200, y: 120 }, act: { kind: "type", text: "hunter2" } }),
+  ).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.some((call) => call.method === "Input.insertText")).toBe(false)
+})
+
+test("N2: frames nested deeper than can be followed are refused, not judged by the last one reached", async () => {
+  const subframes: Subframe[] = []
+  for (let i = 1; i <= 8; i++) {
+    const next = i < 8 ? `F${i + 1}` : "X"
+    const win = windowAt(
+      `https://journal.example/l${i}`,
+      `<iframe id="n" data-frame-id="${next}" data-box="0,0,500,500"></iframe>`,
+    )
+    ;(win as any).Document.prototype.elementFromPoint = () => win.document.getElementById("n")
+    subframes.push({
+      id: `F${i}`,
+      url: `https://journal.example/l${i}`,
+      securityOrigin: "https://journal.example",
+      window: win,
+    })
+  }
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<iframe id="n" data-frame-id="F1" data-box="0,0,500,500"></iframe>`,
+    subframes,
+  })
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => tab.page.document.getElementById("n")
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("SX", "X", "https://login.other/", `<button>Authorize</button>`)
+  await Bun.sleep(10)
+  await expect(command("browser_act", { point: { x: 100, y: 100 }, act: { kind: "click" } })).rejects.toThrow(
+    DEEP_FRAME_COPY,
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("N3: a scroll with no target is judged at the wheel's point, the viewport's centre", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<iframe id="ad" data-frame-id="F1" data-box="0,0,2000,2000"></iframe>`,
+  })
+  const ad = tab.page.document.getElementById("ad")!
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => ad
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/", `<p>x</p>`)
+  await Bun.sleep(10)
+  const outcome = await command("browser_act", { act: { kind: "scroll", dy: 300 } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("N6: the hover goes before the last checks: a frame the page moves under the cursor on it takes no press", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<div id="slot" data-box="200,300,80,30"></div><iframe id="signin" data-frame-id="F1" data-box="-999,-999,80,30"></iframe>`,
+  })
+  const doc = tab.page.document
+  let moved = false
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById(moved ? "signin" : "slot")
+  const { command, execute } = setup(tab, { isAttached: () => true, cursor: { show: async () => {} } })
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/frame", `<button>Allow</button>`)
+  await Bun.sleep(10)
+  tab.onInput((call) => void (call.params.type === "mouseMoved" && (moved = true)))
+  const outcome = await command("browser_act", { selector: "#slot", act: { kind: "click" } }).catch((error: Error) => ({
+    error: error.message,
+  }))
+  expect(JSON.stringify(outcome)).toMatch(/covered by iframe#signin|login\.other/)
+  expect(pressed(tab)).toEqual([])
 })
