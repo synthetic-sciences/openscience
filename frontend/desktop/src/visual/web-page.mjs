@@ -10,7 +10,9 @@
 // executor merges frames and sets `frame`; `refusePassword` with no target checks
 // the element focused in this frame.
 //
-// Page content is hostile. So: no element's `.value` is ever read; globals are
+// Page content is hostile. So: no element's `.value` is ever read (one
+// exception: snapshotPage shows an ordinary text field's value, never a
+// password, masked, card, one-time-code or hidden field's; see there); globals are
 // taken from this world's `window`, which the page's scripts cannot change; a
 // page element's methods are called through this world's prototypes, because a
 // form's named controls shadow the form's own properties (`<input
@@ -21,8 +23,12 @@
 import { findAll } from "./cdp-page.mjs"
 
 export const READ_CAPS = { text: 20_000, links: 200, fields: 100 }
-/** A snapshot's size: elements listed (in view first), and the longest name, value and heading. */
-export const SNAPSHOT_CAPS = { elements: 60, text: 80, headings: 8 }
+/**
+ * A snapshot's size: elements listed (in view first); the longest name, value
+ * and heading; candidates looked at and the time spent (then it stops); refs
+ * kept per document.
+ */
+export const SNAPSHOT_CAPS = { elements: 60, text: 80, headings: 8, scan: 3_000, ms: 1_500, refs: 600 }
 export const EXTRACT_CAPS = { rows: 500, chars: 50_000 }
 
 /**
@@ -722,72 +728,89 @@ export const guardExpression = (ms) =>
 export const SUBMIT_WATCH = `((${passwordTracker})(), (${submitWatch})())`
 
 /**
- * The page as an agent acts on it: its address, title, main headings, and
- * the interactive elements drawn (links, buttons, fields, selects; into open
- * shadow roots), those in view first, then in document order, up to
- * `caps.elements`; `more` counts the rest. Each gets a ref ("e12") kept in
- * this world for the document: the same element keeps its ref, and findAll's
- * `ref=e12` names it. Refs start at `start`, which the shell raises across a
- * tab's documents, so a ref from an earlier page never names an element of
- * this one. A password field's value is never read (`password: true`).
- * Runs in the shell's isolated world.
- * @param {{ elements: number, text: number, headings: number }} caps @param {number} start
+ * The page as an agent acts on it: its main headings, and the interactive
+ * elements drawn (links, buttons, fields, selects; into open shadow roots),
+ * those in view first, then in document order, up to `caps.elements`; `more`
+ * counts the rest (`partial`: the scan stopped at `caps.scan` candidates or
+ * `caps.ms`, so there may be more). Not listed: what a person cannot see or
+ * reach (display: none, visibility: hidden, opacity 0, clipped away by a
+ * container, aria-hidden, inert). Each gets a ref ("e12") kept in this world
+ * for the document: the same element keeps its ref, and findAll's `ref=e12`
+ * names it. Refs start at `start`, which the shell keeps for the whole
+ * conversation, so a ref from another tab or an earlier page never names an
+ * element here. `name` is the accessible name; `text` the visible text when
+ * it differs.
+ *
+ * The one exception to "no element's value is read": an ordinary text field's
+ * value (and a select's chosen option), cut to `caps.text`, so the agent sees
+ * what a field holds. Never a password field's (tracked, type=password, or
+ * masked with -webkit-text-security: `password: true`), a hidden field's, one
+ * whose autocomplete is current-/new-password, one-time-code or cc-*, nor one
+ * readPage would take for a one-time code.
+ * Runs in the shell's isolated world, after passwordTracker.
+ * @param {{ elements: number, text: number, headings: number, scan: number, ms: number, refs: number }} caps
+ * @param {number} start
  */
 export function snapshotPage(caps, start) {
-  const KEY = Symbol.for("openscience.refs")
-  const store = window[KEY] ?? (window[KEY] = { byEl: new WeakMap(), byRef: new Map(), next: start })
-  if (store.next < start) store.next = start
+  const began = Date.now()
   const tracker = window[Symbol.for("openscience.web")]
+  if (!tracker) throw new Error("the password tracker is not installed in this world")
+  // Through this world's prototypes: a form's named controls shadow its own properties.
+  const via = (node, name) => {
+    for (let proto = Object.getPrototypeOf(node); proto; proto = Object.getPrototypeOf(proto)) {
+      const own = Object.getOwnPropertyDescriptor(proto, name)
+      if (own) return own.get ? own.get.call(node) : own.value
+    }
+    return undefined
+  }
+  const call = (node, name, ...args) => {
+    const fn = via(node, name)
+    return typeof fn === "function" ? fn.apply(node, args) : undefined
+  }
+  const attr = (el, name) => window.Element.prototype.getAttribute.call(el, name)
+  const all = (root, selector) => Array.from(call(root, "querySelectorAll", selector) ?? [])
+  const parentOf = (el) => via(el, "parentElement")
   const clip = (value) =>
     String(value ?? "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, caps.text)
-  const attr = (el, name) => (typeof el.getAttribute === "function" ? el.getAttribute(name) : null)
-  const styles = new Map()
-  const styleOf = (el) => {
-    let style = styles.get(el)
-    if (!style) styles.set(el, (style = window.getComputedStyle(el)))
-    return style
-  }
-  const hiddenUp = new Map()
-  const hiddenChain = (el) => {
-    const chain = []
-    let out = false
-    for (let at = el; at && at.nodeType === 1; at = at.parentElement) {
-      if (hiddenUp.has(at)) {
-        out = hiddenUp.get(at)
-        break
-      }
-      chain.push(at)
-    }
-    for (let i = chain.length - 1; i >= 0; i--) {
-      if (!out) out = styleOf(chain[i]).display === "none"
-      hiddenUp.set(chain[i], out)
-    }
-    return out
-  }
+  const KEY = Symbol.for("openscience.refs")
+  const store = window[KEY] ?? (window[KEY] = { byEl: new WeakMap(), byRef: new Map(), next: start })
+  if (store.next < start) store.next = start
   const view = { width: window.innerWidth, height: window.innerHeight }
-  // Drawn: a box of more than 1 px, on the page, not hidden by its style or a container's.
+  // Drawn and reachable: a box of more than 1 px on the page, and up its
+  // containers nothing that hides it, makes it transparent, takes it from
+  // assistive technology or input, or clips it away.
   const drawn = (el) => {
-    const r = el.getBoundingClientRect()
-    if (!(r.width > 0 && r.height > 0) || (r.width <= 1 && r.height <= 1)) return undefined
+    const r = call(el, "getBoundingClientRect")
+    if (!r || !(r.width > 0 && r.height > 0) || (r.width <= 1 && r.height <= 1)) return undefined
     if (r.right + window.scrollX <= 0 || r.bottom + window.scrollY <= 0) return undefined
-    if (hiddenChain(el)) return undefined
-    const style = styleOf(el)
-    if (style.visibility === "hidden" || style.visibility === "collapse") return undefined
+    const own = window.getComputedStyle(el)
+    if (own.visibility === "hidden" || own.visibility === "collapse") return undefined
+    let steps = 0
+    for (let at = el; at && via(at, "nodeType") === 1 && steps < 256; at = parentOf(at), steps++) {
+      const style = window.getComputedStyle(at)
+      if (style.display === "none" || (style.opacity !== "" && Number(style.opacity) === 0)) return undefined
+      if (attr(at, "aria-hidden") === "true" || attr(at, "inert") !== null) return undefined
+      if (at !== el && /hidden|clip|scroll|auto/.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`)) {
+        const box = call(at, "getBoundingClientRect")
+        if (box && (r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom))
+          return undefined
+      }
+    }
     return r
   }
   const roleOf = (el) => {
     const explicit = clip(attr(el, "role")).split(" ")[0]
-    if (explicit) return explicit
-    const tag = el.localName
+    if (explicit) return explicit.slice(0, 20)
+    const tag = String(via(el, "localName"))
     if (tag === "a") return "link"
     if (tag === "button" || tag === "summary") return "button"
-    if (tag === "select") return el.multiple ? "listbox" : "combobox"
+    if (tag === "select") return via(el, "multiple") ? "listbox" : "combobox"
     if (tag === "textarea") return "textbox"
     if (tag === "input") {
-      const type = String(el.type || "text").toLowerCase()
+      const type = String(via(el, "type") || "text").toLowerCase()
       if (/^(submit|button|reset|image)$/.test(type)) return "button"
       if (type === "checkbox" || type === "radio") return type
       if (type === "range") return "slider"
@@ -795,8 +818,9 @@ export function snapshotPage(caps, start) {
       if (type === "file") return "file"
       return "textbox"
     }
-    return el.isContentEditable ? "textbox" : "generic"
+    return via(el, "isContentEditable") ? "textbox" : "generic"
   }
+  const textOf = (el) => clip(via(el, "innerText") ?? via(el, "textContent"))
   const nameOf = (el) => {
     const aria = clip(attr(el, "aria-label"))
     if (aria) return aria
@@ -805,97 +829,160 @@ export function snapshotPage(caps, start) {
       const text = clip(
         by
           .split(/\s+/)
-          .map((id) => document.getElementById(id)?.textContent ?? "")
+          .map((id) => {
+            const target = call(document, "getElementById", id)
+            return target ? via(target, "textContent") : ""
+          })
           .join(" "),
       )
       if (text) return text
     }
-    const labels = el.labels ? Array.from(el.labels) : []
-    const labelled = clip(labels.map((label) => label.textContent).join(" "))
+    const labels = via(el, "labels")
+    const labelled = clip(
+      Array.from(labels ?? [])
+        .map((label) => via(label, "textContent"))
+        .join(" "),
+    )
     if (labelled) return labelled
-    const tag = el.localName
-    if (tag === "input" && /^(submit|button|reset)$/i.test(String(el.type))) return clip(el.value)
+    const tag = String(via(el, "localName"))
+    if (tag === "input" && /^(submit|button|reset)$/i.test(String(via(el, "type")))) return clip(via(el, "value"))
     if (tag === "input" || tag === "textarea" || tag === "select")
       return clip(attr(el, "placeholder") ?? attr(el, "title") ?? "")
-    const own = clip(el.innerText ?? el.textContent)
+    const own = textOf(el)
     if (own) return own
-    const img = typeof el.querySelector === "function" ? el.querySelector("img[alt]") : null
+    const img = call(el, "querySelector", "img[alt]")
     return clip(img ? attr(img, "alt") : attr(el, "title"))
   }
+  // As readPage judges a one-time-code field.
+  const OTP = /otp|2fa|code|token|verif|passcode|\bpin\b/i
+  const words = (s) =>
+    String(s ?? "")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/[^A-Za-z0-9]+/g, " ")
+  const codeShaped = (el, type) => {
+    if (type === "tel" || type === "number") return true
+    if (String(attr(el, "inputmode") ?? "").toLowerCase() === "numeric") return true
+    const pattern = String(attr(el, "pattern") ?? "").trim()
+    if (pattern && !pattern.replace(/\\d|\[0-9 ?\]|\{\d+(?:,\d*)?\}|[*+?^$()\s]/g, "")) return true
+    const max = Number(attr(el, "maxlength"))
+    return (type === "text" || type === "search") && max > 0 && max <= 10
+  }
+  const SECRET = /^(current-password|new-password|one-time-code|cc-.*)$/
+  const TEXT_LIKE = /^(text|search|email|url|tel|number)$/
   const password = (el) =>
-    (tracker && typeof tracker.tracked === "function" && tracker.tracked(el)) ||
-    String(el.type ?? "").toLowerCase() === "password"
+    tracker.tracked(el) ||
+    String(via(el, "type") ?? "").toLowerCase() === "password" ||
+    String(window.getComputedStyle(el).getPropertyValue("-webkit-text-security") || "none") !== "none"
+  // Whether a field's value may be shown: an ordinary text field, not a secret.
+  const showable = (el, tag, name) => {
+    const tokens = String(attr(el, "autocomplete") ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+    if (tokens.some((token) => SECRET.test(token))) return false
+    if (tag === "select" || tag === "textarea") return true
+    const type = String(via(el, "type") || "text").toLowerCase()
+    if (!TEXT_LIKE.test(type)) return false
+    return !(codeShaped(el, type) && OTP.test(words(`${attr(el, "name") ?? ""} ${attr(el, "id") ?? ""} ${name}`)))
+  }
   const describe = (el) => {
-    const out = { ref: "", role: roleOf(el), name: nameOf(el) }
-    const tag = el.localName
-    if (password(el)) out.password = true
-    else if (tag === "select") {
-      const chosen = el.selectedOptions ? Array.from(el.selectedOptions) : []
-      const value = clip(chosen.map((option) => option.textContent).join(", "))
-      if (value) out.value = value
-    } else if (tag === "input" && /^(checkbox|radio)$/i.test(String(el.type))) out.checked = el.checked === true
-    else if (tag === "textarea" || (tag === "input" && out.role !== "button" && out.role !== "file")) {
-      const value = clip(el.value)
-      if (value) out.value = value
-    } else if (el.isContentEditable) {
-      const value = clip(el.textContent)
+    const role = roleOf(el)
+    const name = nameOf(el)
+    const out = { ref: "", role, name }
+    const tag = String(via(el, "localName"))
+    const field = tag === "input" || tag === "textarea" || tag === "select"
+    if (!field && name) {
+      // The page may name an element unlike what it shows ("Open PDF" on a "Delete").
+      const text = textOf(el)
+      if (text && text !== name) out.text = text
+    }
+    if (field && password(el)) out.password = true
+    else if (tag === "input" && /^(checkbox|radio)$/i.test(String(via(el, "type"))))
+      out.checked = via(el, "checked") === true
+    else if (field && role !== "button" && role !== "file" && showable(el, tag, name)) {
+      const value =
+        tag === "select"
+          ? clip(
+              Array.from(via(el, "selectedOptions") ?? [])
+                .map((option) => via(option, "textContent"))
+                .join(", "),
+            )
+          : clip(via(el, "value"))
       if (value) out.value = value
     }
-    if (el.disabled === true || attr(el, "aria-disabled") === "true") out.disabled = true
+    if (via(el, "disabled") === true || attr(el, "aria-disabled") === "true") out.disabled = true
     return out
   }
   const INTERACTIVE =
     'a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable=""], [contenteditable="true"], ' +
     '[role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], ' +
     '[role="switch"], [role="combobox"], [role="textbox"], [role="searchbox"]'
-  // The document and its open shadow roots (a bounded number).
+  // The document and its open shadow roots (a bounded number, found on the candidates' hosts' way).
   const roots = [document]
-  for (let i = 0; i < roots.length && roots.length < 50; i++)
-    for (const el of roots[i].querySelectorAll("*")) if (el.shadowRoot && roots.length < 50) roots.push(el.shadowRoot)
+  for (const el of all(document, "*")) {
+    if (roots.length >= 50) break
+    const root = via(el, "shadowRoot")
+    if (root) roots.push(root)
+  }
   const inView = []
   const below = []
   const seen = new Set()
-  for (const root of roots)
-    for (const el of root.querySelectorAll(INTERACTIVE)) {
+  let scanned = 0
+  let partial = false
+  for (const root of roots) {
+    for (const el of all(root, INTERACTIVE)) {
       if (seen.has(el)) continue
+      if (scanned >= caps.scan || Date.now() - began > caps.ms) {
+        partial = true
+        break
+      }
       seen.add(el)
+      scanned++
       const r = drawn(el)
       if (!r) continue
       const visible = r.bottom > 0 && r.top < view.height && r.right > 0 && r.left < view.width
       ;(visible ? inView : below).push(el)
     }
-  const all = inView.concat(below)
-  const elements = all.slice(0, caps.elements).map((el) => {
+    if (partial) break
+  }
+  const listed = inView.concat(below)
+  const elements = listed.slice(0, caps.elements).map((el) => {
     let ref = store.byEl.get(el)
     if (!ref) {
       ref = `e${store.next++}`
       store.byEl.set(el, ref)
     }
+    // Refreshed: the oldest refs go first when the map is trimmed.
+    store.byRef.delete(ref)
     store.byRef.set(ref, el)
     const out = describe(el)
     out.ref = ref
     return out
   })
+  // Bounded: refs to elements gone from the page, then the oldest beyond caps.refs.
+  for (const [ref, el] of store.byRef) if (via(el, "isConnected") === false) store.byRef.delete(ref)
+  for (const ref of store.byRef.keys()) {
+    if (store.byRef.size <= caps.refs) break
+    store.byRef.delete(ref)
+  }
   const headings = []
-  for (const el of document.querySelectorAll("h1, h2, h3")) {
+  for (const el of all(document, "h1, h2, h3")) {
     if (headings.length >= caps.headings) break
     if (!drawn(el)) continue
-    const text = clip(el.textContent)
+    const text = clip(via(el, "textContent"))
     if (text) headings.push(text)
   }
   return {
-    url: String(window.location.href),
-    title: clip(document.title),
     headings,
     elements,
-    ...(all.length > elements.length ? { more: all.length - elements.length } : {}),
+    ...(listed.length > elements.length ? { more: listed.length - elements.length } : {}),
+    ...(partial ? { partial: true } : {}),
     next: store.next,
   }
 }
 
-/** @param {number} start the tab's next ref number */
+/** @param {number} start the conversation's next ref number */
 export const snapshotExpression = (start, caps = SNAPSHOT_CAPS) =>
-  `(${snapshotPage})(${JSON.stringify(caps)}, ${Number(start) || 1})`
+  `((${passwordTracker})(), (${snapshotPage})(${JSON.stringify(caps)}, ${Number(start) || 1}))`
 
 /**
  * A CSS path (ids and :nth-of-type steps from the document) to the element a
@@ -903,26 +990,72 @@ export const snapshotExpression = (start, caps = SNAPSHOT_CAPS) =>
  * shadow root has none.
  */
 function refPath(selector, find) {
+  const via = (node, name) => {
+    for (let proto = Object.getPrototypeOf(node); proto; proto = Object.getPrototypeOf(proto)) {
+      const own = Object.getOwnPropertyDescriptor(proto, name)
+      if (own) return own.get ? own.get.call(node) : own.value
+    }
+    return undefined
+  }
+  const ref = selector.trim().slice(4)
   const el = find(selector)[0]
-  if (!el || typeof el.getRootNode !== "function" || el.getRootNode() !== document)
-    throw new Error(`Ref ${selector.trim().slice(4)}: that element is inside a shadow root; use a CSS selector for it.`)
+  if (!el || via(el, "getRootNode").call(el) !== document)
+    throw new Error(`Ref ${ref}: that element is inside a shadow root; use a CSS selector for it.`)
+  const query = (path) => window.Document.prototype.querySelectorAll.call(document, path)
   const steps = []
-  for (let at = el; at && at.nodeType === 1; at = at.parentElement) {
+  for (let at = el, depth = 0; at && via(at, "nodeType") === 1 && depth < 256; at = via(at, "parentElement"), depth++) {
+    const id = String(via(at, "id") ?? "")
+    const tag = String(via(at, "localName"))
     // A plain id that names one element ends the path (no escaping needed).
-    if (/^[A-Za-z][\w-]*$/.test(at.id) && document.querySelectorAll(`#${at.id}`).length === 1) {
-      steps.unshift(`#${at.id}`)
+    if (/^[A-Za-z][\w-]*$/.test(id) && query(`#${id}`).length === 1) {
+      steps.unshift(`#${id}`)
       break
     }
     let index = 1
-    for (let sibling = at.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
-      if (sibling.localName === at.localName) index++
-    steps.unshift(`${at.localName}:nth-of-type(${index})`)
+    for (let sibling = via(at, "previousElementSibling"); sibling; sibling = via(sibling, "previousElementSibling"))
+      if (via(sibling, "localName") === tag) index++
+    steps.unshift(`${tag}:nth-of-type(${index})`)
   }
   const path = steps.join(" > ")
-  if (document.querySelector(path) !== el)
-    throw new Error(`Ref ${selector.trim().slice(4)}: that element cannot be named by CSS; use a selector.`)
+  if (query(path)[0] !== el) throw new Error(`Ref ${ref}: that element cannot be named by CSS; use a selector.`)
   return path
 }
+
+/**
+ * How the person's confirmation names the field aim kept under `slot`: its
+ * label, placeholder, name or id, cut short; its tag when it has none.
+ */
+function aimedLabel(slot) {
+  const el = window[Symbol.for("openscience.aimed")]?.[slot]
+  if (!el) return ""
+  const attr = (key) => window.Element.prototype.getAttribute.call(el, key)
+  // Through the node's own prototypes: a form's named controls shadow its properties.
+  const via = (node, name) => {
+    for (let proto = Object.getPrototypeOf(node); proto; proto = Object.getPrototypeOf(proto)) {
+      const own = Object.getOwnPropertyDescriptor(proto, name)
+      if (own) return own.get ? own.get.call(node) : own.value
+    }
+    return undefined
+  }
+  const text = (node) => String(via(node, "textContent") ?? "")
+  let labels = Array.from(via(el, "labels") ?? [])
+  // A label naming it by `for`, where the element's own list is not there.
+  if (labels.length === 0 && attr("id"))
+    labels = Array.from(window.Document.prototype.getElementsByTagName.call(document, "label")).filter(
+      (label) => window.Element.prototype.getAttribute.call(label, "for") === attr("id"),
+    )
+  const label = labels.map(text).join(" ")
+  const pick = [attr("aria-label"), label, attr("placeholder"), attr("name"), attr("id")].find(
+    (value) => value && String(value).trim(),
+  )
+  return String(pick ?? via(el, "localName"))
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80)
+}
+
+/** @param {string} slot */
+export const aimedLabelExpression = (slot) => `(${aimedLabel})(${JSON.stringify(slot)})`
 
 /** @param {string} selector a `ref=e12` selector */
 export const refPathExpression = (selector) => `(${refPath})(${JSON.stringify(selector)}, ${findAll})`

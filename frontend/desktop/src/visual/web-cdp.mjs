@@ -39,6 +39,8 @@ import {
   passwordTracker,
   readExpression,
   readPage,
+  SNAPSHOT_CAPS,
+  aimedLabelExpression,
   refPathExpression,
   snapshotExpression,
   guardExpression,
@@ -504,7 +506,14 @@ export function createWebExecutor({
   const inflight = new WeakMap()
 
   const keyOf = (sessionID, tabId) => `${sessionID}\n${tabId}`
-  /** sessionID+tab -> the next ref number: a tab's documents never share a ref. */
+  /**
+   * sessionID -> the next ref number, for all of the conversation's tabs: a
+   * ref names one element of one document of one tab, never another's. Each
+   * snapshot reserves a block (as many as it may list), so two at once, or one
+   * that timed out, never hand out the same numbers. Kept for the
+   * conversation: starting again on a tab's close would let a closed tab's
+   * refs name elements of the next tab.
+   */
   const refsNext = new Map()
   const split = (key) => {
     const at = key.indexOf("\n")
@@ -1169,16 +1178,24 @@ export function createWebExecutor({
   async function snapshotOf(ctx, sessionID, tab, contents, lists) {
     if (!contents || contents.isDestroyed() || ctx.stopped) return undefined
     if (refusal(contents.getURL(), lists)) return undefined
-    const key = keyOf(sessionID, tab)
+    const start = refsNext.get(sessionID) ?? 1
+    const reserved = start + SNAPSHOT_CAPS.elements
+    refsNext.set(sessionID, reserved)
     let timer
     try {
       const read = await Promise.race([
-        inWorld(ctx, contents, withHref(snapshotExpression(refsNext.get(key) ?? 1))),
+        inWorld(ctx, contents, withHref(snapshotExpression(start))),
         new Promise((done) => (timer = setTimeout(done, SNAPSHOT_MS))),
       ])
       if (!read || typeof read !== "object" || refusal(String(read.href ?? ""), lists)) return undefined
-      const { next, url: _url, title: _title, ...snapshot } = read.value ?? {}
-      if (Number.isFinite(next)) refsNext.set(key, Math.max(next, refsNext.get(key) ?? 1))
+      const { next, ...snapshot } = read.value ?? {}
+      // Nothing reserved since: the numbers this one did not use are given back.
+      if (refsNext.get(sessionID) === reserved && Number.isFinite(next) && next >= start && next <= reserved)
+        refsNext.set(sessionID, next)
+      // The page moved on meanwhile (a navigation committed): the result's
+      // address would not be the snapshot's page.
+      const unhashed = (url) => String(url).replace(/#.*$/, "")
+      if (contents.isDestroyed() || unhashed(contents.getURL()) !== unhashed(read.href)) return undefined
       return Array.isArray(snapshot.elements) ? snapshot : undefined
     } catch (error) {
       if (ctx.stopped) throw error
@@ -1494,11 +1511,18 @@ export function createWebExecutor({
               // No answer is no clearance: refused, the safe side.
               if (target !== false) throw new Error(UNCHECKED_COPY)
             }
+            // The person's card names the field: by a ref, its label on the page, not "ref=e12".
+            const field =
+              selector === undefined
+                ? "the focused field"
+                : isRef(selector) && aimed
+                  ? String((await run(aimedLabelExpression("target")).catch(() => "")) || "the field")
+                  : selector
             const typed =
               act.kind === "type"
-                ? [{ field: selector ?? "the focused field", value: String(act.text ?? "") }]
+                ? [{ field, value: String(act.text ?? "") }]
                 : act.kind === "set"
-                  ? [{ field: selector, value: String(act.value ?? "") }]
+                  ? [{ field, value: String(act.value ?? "") }]
                   : []
             const frame = hit && !hit.frame.main ? frameNode(contents, hit.frame.url) : undefined
             // The same window, now with what is typed and where.
@@ -1601,10 +1625,19 @@ export function createWebExecutor({
       } else if (op !== "list") throw new Error("tabs needs `op`: list, switch or close")
       const tabs = pages.list(sessionID)
       const current = tabs.find((entry) => entry.id === active.get(sessionID))
-      const contents = op === "switch" && current ? pages.contents(sessionID, current.id) : undefined
-      const snapshot = contents
-        ? await snapshotOf(ctx, sessionID, current.id, contents, sitesOf(args.sites))
-        : undefined
+      // Taken with the tab drawn (a parked tab may report no viewport), as any command on it.
+      const snapshot =
+        op === "switch" && current?.loaded
+          ? await ctx
+              .race(
+                pages.withRendering(sessionID, current.id, (view) =>
+                  snapshotOf(ctx, sessionID, current.id, view.webContents, sitesOf(args.sites)),
+                ),
+              )
+              .catch((error) => {
+                if (ctx.stopped) throw error
+              })
+          : undefined
       return {
         result: {
           tab: current?.id ?? "",

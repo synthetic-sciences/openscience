@@ -113,9 +113,9 @@ export function noMatch(selector) {
 export function notActionable(selector, count, reasons, revealer) {
   const why = reasons.length ? reasons.join("; ") : "none is visible"
   const next = revealer?.ref
-    ? `It is likely revealed by ${revealer.ref} (${revealer.name}): act on it first.`
+    ? `It is likely revealed by ${revealer.ref} (${revealer.role}); act on it first.`
     : revealer?.name
-      ? `It is likely revealed by ${revealer.name}: act on it first.`
+      ? `It is likely revealed by ${revealer.name}; act on it first.`
       : "Open what reveals it first, or pick another element."
   return new Error(
     `Found ${count} match${count === 1 ? "" : "es"} for ${selector}, but none is visible/clickable (${why}). ${next}`,

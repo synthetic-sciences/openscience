@@ -901,8 +901,9 @@ await import("./src/main.mjs")
     const expected = 'Found 2 matches for input[name="query"], but none is visible/clickable'
     if (!error?.startsWith(expected))
       problems.push(`${label}: expected "${expected}…", got ${error ?? JSON.stringify(result)}`)
-    if (!reveal?.ref || !error?.includes(`It is likely revealed by ${reveal.ref} (button "Search")`))
+    if (!reveal?.ref || !error?.includes(`It is likely revealed by ${reveal.ref} (button); act on it first.`))
       problems.push(`${label}: the error does not name the Search button by its ref (${reveal?.ref})`)
+    if (error?.includes("Search")) problems.push(`${label}: the error carries the page's own words: ${error}`)
     if (took > 1500) problems.push(`${label}: it took ${took} ms to fail, not at once`)
     for (const [when, seen] of [
       ["soon after", during],
@@ -948,6 +949,16 @@ await import("./src/main.mjs")
     if (snapshot?.elements?.some((el) => el.password && "value" in el))
       problems.push("type into a field: the snapshot gives a password field's value")
     if (typed.error || note !== "graphene") problems.push(`type into a field: ${typed.error ?? `value "${note}"`}`)
+    // Extract and capture take the same ref in the real browser (the ref store's world).
+    const next = snapshot?.elements?.find((el) => el.name === "Next page")
+    const links = await failing("browser_extract", { tab, selector: `ref=${next?.ref}`, kind: "links" })
+    const shot = await failing("browser_capture", { tab, selector: `ref=${next?.ref}` })
+    results.push(
+      `extract and capture by ref ${next?.ref}: ${links.error ?? JSON.stringify(links.result?.data?.items?.map((item) => item.text))}; ${shot.error ?? "captured"}`,
+    )
+    if (links.error || links.result?.data?.items?.[0]?.text !== "Next page")
+      problems.push(`extract by ref: ${links.error ?? JSON.stringify(links.result?.data)}`)
+    if (shot.error) problems.push(`capture by ref: ${shot.error}`)
     const hop = await failing("browser_act", {
       tab,
       selector: "#hop",

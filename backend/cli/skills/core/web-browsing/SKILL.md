@@ -99,7 +99,7 @@ captcha:
 - `act` clicks, hovers, types, presses keys, scrolls, drags or sets a value with the visible cursor.
   `hover` only moves the pointer onto the target (hover menus, tooltips, pointing something out).
   Write each `label` for the person watching ("Searching PubMed for CRISPR off-target").
-- `read` or `capture` after an action before relying on what it did.
+- Check what an act did in its result's snapshot; `capture` when you need to see the layout.
 - Close tabs you no longer need (`tabs` with `op: "close"`); at most 6 stay open and the
   oldest idle one closes first.
 

@@ -612,6 +612,9 @@ describe("browser tool refs and snapshots", () => {
       expect(doc).toContain("arxiv.org/search/?query=")
     }
     expect(skill).toMatch(/[Dd]on't `read` after an act/)
+    // Nothing else in the skill asks for a read after every act.
+    expect(skill).not.toContain("after an action before relying")
+    for (const doc of [text, skill]) expect(doc).not.toMatch(/`read`[^.\n]*after (an|every) (act|action) before/)
   })
 })
 

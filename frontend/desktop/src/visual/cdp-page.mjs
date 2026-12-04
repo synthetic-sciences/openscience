@@ -444,32 +444,40 @@ function aim(request, find) {
   // word of the match's (its label, placeholder, name; a query field is a
   // search), one with aria-expanded first. Its snapshot ref when it has one.
   function revealerOf(hidden) {
+    // Through this world's prototypes: a form's named controls shadow its methods.
+    // (A world with no Element to borrow from has nothing to shadow it either.)
+    const element = window.Element?.prototype
+    const get = (el, key) =>
+      element ? element.getAttribute.call(el, key) : typeof el.getAttribute === "function" ? el.getAttribute(key) : null
+    const has = (el, key) =>
+      element ? element.hasAttribute.call(el, key) : typeof el.hasAttribute === "function" && el.hasAttribute(key)
     const ids = new Set()
     const words = new Set()
     for (const el of hidden) {
       let at = el
       for (let depth = 0; at && depth < 12; depth++, at = read(at, "parentElement")) {
-        const id = typeof at.getAttribute === "function" ? at.getAttribute("id") : null
+        const id = get(at, "id")
         if (id) ids.add(id)
       }
-      for (const value of ["aria-label", "placeholder", "name", "title", "id"].map((key) =>
-        typeof el.getAttribute === "function" ? el.getAttribute(key) : null,
-      ))
-        for (const word of String(value ?? "")
+      for (const key of ["aria-label", "placeholder", "name", "title", "id"])
+        for (const word of String(get(el, key) ?? "")
           .toLowerCase()
           .split(/[^a-z0-9]+/))
           if (word.length >= 3) words.add(word)
-      if (String(el.type ?? "").toLowerCase() === "search") words.add("search")
+      if (String(get(el, "type") ?? "").toLowerCase() === "search") words.add("search")
     }
     if (words.has("query") || words.has("q")) words.add("search")
     const labelOf = (el) =>
-      String((typeof el.getAttribute === "function" && el.getAttribute("aria-label")) || el.textContent || "")
+      String(get(el, "aria-label") || read(el, "textContent") || "")
         .replace(/\s+/g, " ")
         .trim()
     let best
     let score = 0
     const candidates = Array.from(
-      document.querySelectorAll('button, a[href], summary, [role="button"], [aria-controls], [aria-expanded]'),
+      (window.Document?.prototype.querySelectorAll ?? document.querySelectorAll).call(
+        document,
+        'button, a[href], summary, [role="button"], [aria-controls], [aria-expanded]',
+      ),
     ).slice(0, 500)
     for (const el of candidates) {
       if (hidden.includes(el)) continue
@@ -480,14 +488,14 @@ function aim(request, find) {
       for (let at = read(el, "parentElement"), depth = 0; at && depth < 64; at = read(at, "parentElement"), depth++)
         if (styleOf(at)?.display === "none") hiddenAbove = true
       if (hiddenAbove) continue
-      const controls = String(el.getAttribute?.("aria-controls") ?? "")
+      const controls = String(get(el, "aria-controls") ?? "")
         .split(/\s+/)
         .filter(Boolean)
       const label = labelOf(el).toLowerCase()
       const value = controls.some((id) => ids.has(id))
         ? 3
         : [...words].some((word) => label.includes(word))
-          ? el.hasAttribute?.("aria-expanded")
+          ? has(el, "aria-expanded")
             ? 2
             : 1
           : 0
@@ -497,10 +505,12 @@ function aim(request, find) {
       }
     }
     if (!best) return undefined
+    // Named by its ref and a role only: the page's own words for it are in the
+    // snapshot, inside the untrusted envelope, never in an error the model reads.
     const refs = window[Symbol.for("openscience.refs")]
-    const described = `${tagOf(best)} "${labelOf(best).slice(0, 40)}"`
     const ref = refs && refs.byEl.get(best)
-    return ref ? { ref, name: described } : { name: `${name(best)} "${labelOf(best).slice(0, 40)}"` }
+    const role = tagOf(best) === "a" ? "link" : "button"
+    return ref ? { ref, role } : { name: name(best) }
   }
 }
 

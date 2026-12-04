@@ -252,6 +252,8 @@ function setup(
     timeoutMs?: number
     capMs?: number
     lastRefused?: (contents: unknown) => string | undefined
+    /** A second website tab, w2. */
+    second?: ReturnType<typeof fakeTab>
   } = {},
 ) {
   const windows: { sessionID: string; lists: any; typed: any; directory: string; opts: any; closed: boolean }[] = []
@@ -274,19 +276,26 @@ function setup(
   const active = new Map<string, string>([["ses_a", "w1"]])
   /** Held before the tab renders, as a full reload of an unloaded tab is. */
   let rendering: Promise<void> | undefined
+  const tabs: Record<string, ReturnType<typeof fakeTab>> = { w1: tab, ...(extra.second ? { w2: extra.second } : {}) }
+  const of = (id?: string) => tabs[id ?? "w1"] ?? tab
   const pages = {
-    list: () => [
-      { id: "w1", url: tab.contents.getURL(), title: tab.contents.getTitle(), loaded: true, signedIn: false },
-    ],
-    contents: () => tab.contents,
+    list: () =>
+      Object.entries(tabs).map(([id, entry]) => ({
+        id,
+        url: entry.contents.getURL(),
+        title: entry.contents.getTitle(),
+        loaded: true,
+        signedIn: false,
+      })),
+    contents: (_s?: string, id?: string) => of(id).contents,
     open: () => ({ tabId: "w1" }),
     load: async (_s: string, _t: string, url: string) => {
       await tab.contents.loadURL(url)
       return { url, title: tab.contents.getTitle(), status: 200 }
     },
-    withRendering: async (_s: string, _t: string, fn: (view: any) => Promise<any>) => {
+    withRendering: async (_s: string, id: string, fn: (view: any) => Promise<any>) => {
       await rendering
-      return fn({ webContents: tab.contents })
+      return fn({ webContents: of(id).contents })
     },
     isAttached: extra.isAttached ?? (() => false),
     close() {},
@@ -319,7 +328,7 @@ function setup(
       held.resolve()
     }
   }
-  return { execute, command, gate, windows, holdRendering }
+  return { execute, command, gate, windows, holdRendering, active }
 }
 
 test("attaching a website tab auto-attaches flattened child sessions and releases them", async () => {
@@ -840,6 +849,7 @@ test("open, back, a tab switch carry the new page's snapshot; extract, capture a
       `<table id="t" data-box="10,40,200,60"><tr><th>name</th></tr><tr><td>a</td></tr></table>` +
       `<a href="/next" data-box="10,120,60,20">Next</a>`
     ;(tab.contents as any).url = url
+    ;(tab.page as any).happyDOM.setURL(url)
   }) as any
   const opened = await command("browser_open", { url: "https://journal.example/search?q=x" })
   expect(opened.result.snapshot.headings).toEqual(["Results"])
@@ -865,6 +875,128 @@ test("open, back, a tab switch carry the new page's snapshot; extract, capture a
   expect(switched.result.snapshot.elements.map((el: any) => el.ref)).toContain(next)
 })
 
+test("refs are numbered per conversation: a ref from another tab is refused there, not taken for its element", async () => {
+  const one = fakeTab({ url: "https://journal.example/a", html: `<button data-box="10,10,80,20">A</button>` })
+  const two = fakeTab({ url: "https://journal.example/b", html: `<button data-box="10,10,80,20">B</button>` })
+  const { command } = setup(one, { second: two, isAttached: () => true })
+  const fromOne = (await command("browser_read")).result.snapshot.elements[0].ref
+  await command("browser_tabs", { op: "switch", tab: "w2" })
+  const fromTwo = (await command("browser_read")).result.snapshot.elements[0].ref
+  expect(fromTwo).not.toBe(fromOne)
+  // Tab w2 is the active one now: tab w1's ref names nothing there.
+  await expect(command("browser_act", { selector: `ref=${fromOne}`, act: { kind: "click" } })).rejects.toThrow(
+    `Ref ${fromOne}: that element is from an earlier page`,
+  )
+  expect(two.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("a snapshot shows an ordinary field's value, cut short, and never a secret one's", async () => {
+  const long = "x".repeat(200)
+  const fields = [
+    `<input id="plain" aria-label="Plain" value="${long}" data-box="10,10,100,20">`,
+    `<input id="pw" aria-label="Pw" type="password" value="s-pw" data-box="10,40,100,20">`,
+    `<input id="cur" aria-label="Cur" autocomplete="current-password" value="s-cur" data-box="10,70,100,20">`,
+    `<input id="new" aria-label="New" autocomplete="new-password" value="s-new" data-box="10,100,100,20">`,
+    `<input id="otc" aria-label="Otc" autocomplete="one-time-code" value="s-otc" data-box="10,130,100,20">`,
+    `<input id="card" aria-label="Card" autocomplete="cc-number" value="s-card" data-box="10,160,100,20">`,
+    `<input id="csc" aria-label="Csc" autocomplete="billing cc-csc" value="s-csc" data-box="10,190,100,20">`,
+    `<input id="otp" name="otp" aria-label="Otp" inputmode="numeric" value="s-otp" data-box="10,220,100,20">`,
+    `<input id="masked" aria-label="Masked" style="-webkit-text-security: disc" value="s-mask" data-box="10,250,100,20">`,
+    `<input id="was" aria-label="Was" type="password" value="s-was" data-box="10,280,100,20">`,
+    `<input type="checkbox" aria-label="Box" checked data-box="10,310,20,20">`,
+    `<input type="hidden" value="s-hidden">`,
+  ]
+  const tab = fakeTab({ url: "https://journal.example/form", html: fields.join("") })
+  const doc = tab.page.document
+  // A computed style that reports the mask, as Chromium's does.
+  const computed = (tab.page as any).getComputedStyle.bind(tab.page)
+  ;(tab.page as any).getComputedStyle = (el: any) => {
+    const style = computed(el)
+    if (el.id !== "masked") return style
+    return new Proxy(style, {
+      get: (target, key) =>
+        key === "getPropertyValue"
+          ? (name: string) => (name === "-webkit-text-security" ? "disc" : target.getPropertyValue(name))
+          : Reflect.get(target, key),
+    })
+  }
+  const { command } = setup(tab)
+  // The tracker sees it as a password field first; then the page makes it plain text.
+  await command("browser_read")
+  ;(doc.getElementById("was") as any).type = "text"
+  const snap = (await command("browser_read")).result.snapshot
+  const by = (name: string) => snap.elements.find((el: any) => el.name === name)
+  expect(by("Plain").value).toBe("x".repeat(80))
+  for (const name of ["Pw", "Masked", "Was"]) expect(by(name)).toMatchObject({ password: true })
+  for (const name of ["Pw", "Cur", "New", "Otc", "Card", "Csc", "Otp", "Masked", "Was"])
+    expect(by(name).value).toBeUndefined()
+  expect(by("Box")).toMatchObject({ role: "checkbox", checked: true })
+  expect(JSON.stringify(snap)).not.toMatch(/s-(pw|cur|new|otc|card|csc|otp|mask|was|hidden)/)
+})
+
+test("a snapshot lists only what a person can see and reach; a name unlike the visible text comes with it", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html:
+      `<button data-box="10,10,80,20">Shown</button>` +
+      `<button aria-hidden="true" data-box="10,40,80,20">Aria hidden</button>` +
+      `<div inert><button data-box="10,70,80,20">Inert</button></div>` +
+      `<button style="opacity: 0" data-box="10,100,80,20">Transparent</button>` +
+      `<div style="overflow: hidden" data-box="200,10,100,30"><button data-box="200,60,80,20">Clipped</button></div>` +
+      `<a href="/delete" aria-label="Open PDF" data-box="10,130,80,20">Delete</a>`,
+  })
+  const { command } = setup(tab)
+  const snap = (await command("browser_read")).result.snapshot
+  expect(snap.elements.map((el: any) => el.name)).toEqual(["Shown", "Open PDF"])
+  expect(snap.elements[1]).toMatchObject({ role: "link", name: "Open PDF", text: "Delete" })
+})
+
+test("a snapshot ends on a page whose form shadows parentElement and querySelectorAll, and stops at its scan cap", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html:
+      `<form><input name="parentElement"><button data-box="10,10,80,20">In form</button></form>` +
+      Array.from({ length: 3_100 }, (_, i) => `<a href="/${i}" data-box="10,${100 + i},50,10">L${i}</a>`).join(""),
+  })
+  const form = tab.page.document.querySelector("form") as any
+  Object.defineProperty(form, "parentElement", { get: () => form.querySelector("input") })
+  Object.defineProperty(tab.page.document, "querySelectorAll", { value: () => [] })
+  const { command } = setup(tab)
+  const snap = (await command("browser_read")).result.snapshot
+  expect(snap.elements.find((el: any) => el.role === "button")).toMatchObject({ name: "In form" })
+  expect(snap.partial).toBe(true)
+  expect(snap.elements).toHaveLength(60)
+})
+
+test("the person's card names a field typed into by ref by its label, never as ref=e12", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/form",
+    html: `<label for="q">Search terms</label><input id="q" data-box="10,10,100,20">`,
+  })
+  const { command, windows } = setup(tab)
+  const ref = (await command("browser_read")).result.snapshot.elements[0].ref
+  await command("browser_act", { selector: `ref=${ref}`, act: { kind: "type", text: "graphene" } })
+  const typed = windows.flatMap((window) => window.typed)
+  expect(typed).toContainEqual({ field: "Search terms", value: "graphene" })
+  expect(JSON.stringify(typed)).not.toContain("ref=")
+})
+
+test("a snapshot of a page the tab has left by the time it answers is dropped", async () => {
+  const tab = fakeTab({ url: "https://journal.example/a", html: `<button data-box="10,10,80,20">A</button>` })
+  const inWorld = tab.contents.executeJavaScriptInIsolatedWorld
+  tab.contents.executeJavaScriptInIsolatedWorld = async (world: number, scripts: { code: string }[]) => {
+    const value = await inWorld(world, scripts)
+    // A navigation commits while the snapshot is taken.
+    if (scripts[0].code.includes("openscience.refs") && scripts[0].code.includes("headings"))
+      tab.contents.url = "https://journal.example/b"
+    return value
+  }
+  const { command } = setup(tab)
+  const read = await command("browser_read")
+  expect(read.result.url).toBe("https://journal.example/b")
+  expect(read.result.snapshot).toBeUndefined()
+})
+
 test("a target hidden outright fails at once, without the 2 s wait, naming what likely reveals it by ref", async () => {
   const tab = fakeTab({
     url: "https://arxiv.example/",
@@ -878,13 +1010,14 @@ test("a target hidden outright fails at once, without the 2 s wait, naming what 
   const toggle = (
     await command("browser_read", { sites: { origins: ["https://arxiv.example"], domains: [], blocked: [] } })
   ).result.snapshot.elements.find((el: any) => el.name === "Search").ref
-  await expect(
-    command("browser_act", {
-      selector: 'input[name="query"]',
-      act: { kind: "type", text: "diffusion" },
-      sites: { origins: ["https://arxiv.example"], domains: [], blocked: [] },
-    }),
-  ).rejects.toThrow(`It is likely revealed by ${toggle} (button "Search"): act on it first.`)
+  const failed = await command("browser_act", {
+    selector: 'input[name="query"]',
+    act: { kind: "type", text: "diffusion" },
+    sites: { origins: ["https://arxiv.example"], domains: [], blocked: [] },
+  }).catch((error: Error) => error.message)
+  expect(failed).toContain(`It is likely revealed by ${toggle} (button); act on it first.`)
+  // The page's own words for it stay in the snapshot, inside the untrusted envelope.
+  expect(failed).not.toContain("Search")
   // A reveal under way gets HIDDEN_POLLS (300 ms), not the whole AIM_WAIT_MS.
   expect(slept.filter((ms) => ms === AIM_POLL_MS)).toHaveLength(HIDDEN_POLLS)
   expect(HIDDEN_POLLS * AIM_POLL_MS).toBeLessThan(AIM_WAIT_MS / 4)
