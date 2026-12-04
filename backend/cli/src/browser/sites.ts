@@ -144,6 +144,19 @@ export namespace Sites {
     return parsed
   }
 
+  /** The address the desktop browser loads for `url`: an http address on the
+   * default port of a named host goes to https first (its HTTPS-Upgrades, see
+   * web-policy.mjs createUpgrades); any other is itself. Not for a site whose
+   * https failed: that one is asked about over http. */
+  export function upgraded(url: string): string {
+    const parsed = URL.parse(url)
+    if (!parsed || parsed.protocol !== "http:" || parsed.port !== "") return url
+    const host = parsed.hostname
+    if (!host || host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host)) return url
+    parsed.protocol = "https:"
+    return parsed.href
+  }
+
   /** The canonical `scheme://host[:port]` of a URL: userinfo ignored, host in
    * lower-case punycode with any trailing dot dropped, default port dropped.
    * Throws on garbage and on any scheme but http(s). */

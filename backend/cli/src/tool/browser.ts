@@ -74,7 +74,7 @@ const ON_PAGE = new Set<Action>(["read", "extract", "act", "capture", "back", "f
 const ASKS = 3
 const KINDS = new Set<string>(["site", "submit", "download", "upload"])
 // The fields of a held step the confirmation card shows.
-const HELD_FIELDS = ["id", "kind", "url", "host", "method", "values", "file", "frame"] as const
+const HELD_FIELDS = ["id", "kind", "url", "host", "method", "values", "file", "frame", "insecure"] as const
 /** Held steps one call answers; past that the call ends with STOP. */
 const MAX_CONFIRMS = 8
 const STOP = `Stopped after ${MAX_CONFIRMS} confirmations in one step; act again to continue.`
@@ -126,9 +126,11 @@ export const BrowserTool = Tool.define("browser", {
 
     let sites = await BrowserSites.effective(ctx.sessionID, turn)
     if (action === "open") {
-      const asked = await BrowserApproval.question(ctx, params.url!)
+      // The site judged is the one the browser loads: http goes to https first.
+      const target = Sites.upgraded(params.url!)
+      const asked = await BrowserApproval.question(ctx, target)
       if (asked.outcome !== "allowed") return refused(asked.outcome, { url: params.url }, undefined, asked.note)
-      sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), params.url!)
+      sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), target)
     }
 
     const send = (name: VisualChannel.Action, args: Record<string, unknown>) =>
@@ -248,7 +250,9 @@ export const BrowserTool = Tool.define("browser", {
     }
     const ask = async (item: Held & { kind: Kind; url: string; host: string }, cancel: AbortSignal) => {
       if (item.kind === "site") {
-        const question = await BrowserApproval.question(ctx, item.url, cancel)
+        const question = await BrowserApproval.question(ctx, item.url, cancel, {
+          insecure: item.pending.insecure === true,
+        })
         if (question.outcome === "allowed")
           sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), item.url)
         return question

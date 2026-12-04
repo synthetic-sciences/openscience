@@ -1236,6 +1236,38 @@ describe("browser tool final fix wave", () => {
   })
 })
 
+describe("http and https (round 11)", () => {
+  test("open of an http address on an approved https site asks nothing: the shell goes to https, the site approved", async () => {
+    await BrowserSettings.allowSite("https://arxiv.org", false)
+    shell = () => page({ url: "https://arxiv.org/search/?query=x" })
+    const asked: Request[] = []
+    await project(async () => {
+      await browse({ action: "open", url: "http://arxiv.org/search/?query=x" }, context({ asked }))
+      expect(asked).toEqual([])
+      expect(commands.at(-1)!.args.url).toBe("http://arxiv.org/search/?query=x")
+      // An unapproved one is asked about as the https site it will be.
+      await browse({ action: "open", url: "http://journal.example/a" }, context({ asked, answer: "once" }))
+      expect(asked.map((request) => request.patterns)).toEqual([["https://journal.example"]])
+      expect(commands.at(-1)!.args.sites.origins).toContain("https://journal.example")
+    })
+  })
+
+  test("a held http site whose https failed is asked about as http, and the card says the connection is insecure", async () => {
+    await BrowserSettings.allowSite("https://old.example", false)
+    shell = holding([{ id: "s1", kind: "site", url: "http://old.example/page", host: "old.example", insecure: true }])
+    const asked: Request[] = []
+    await project(async () => {
+      await browse(click, context({ asked, answer: "once" }))
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toMatchObject({
+        patterns: ["http://old.example"],
+        metadata: { browser: { origin: "http://old.example", insecure: true } },
+      })
+      expect(confirms()).toEqual([["s1", true]])
+    })
+  })
+})
+
 describe("Google sign-in wording", () => {
   test("the tool description, the skill and the docs never say Google sign-in is refused", async () => {
     const root = path.join(import.meta.dir, "../../../..")

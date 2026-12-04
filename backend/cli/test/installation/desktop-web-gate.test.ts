@@ -1434,3 +1434,15 @@ test("an upload snapshot copies at most the size checked, even when the file gro
   await gate.answer(pending.id, true)
   expect(fs.readFileSync(filesSet[0].file, "utf8")).toBe("a,b\n")
 })
+
+test("an http site whose https failed is held as a site marked insecure, for the card", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const held = gate.request({ ...req(tab, "http://old.example/page"), insecure: true })
+  await clock.advance(100)
+  expect(await peek(held)).toBe("pending")
+  expect(gate.take("s1")).toEqual([
+    { id: expect.any(String), kind: "site", url: "http://old.example/page", host: "old.example", insecure: true },
+  ])
+})

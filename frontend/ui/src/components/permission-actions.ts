@@ -37,6 +37,8 @@ export type RequestModel = {
   rows: string[][]
   /** What the person should know before allowing (inside Details). */
   warning?: string
+  /** What the person must see before allowing: shown under the address, outside Details. */
+  alert?: string
   /** What each scope covers for this kind (inside Details). */
   note?: string
   primary: Action
@@ -256,7 +258,11 @@ type Labels = {
   upload: (name: string, host: string) => string
   /** The site card's note on Always allow and Block; English without it. */
   siteNote?: string
+  /** The site card's line for an http site whose https failed; English without it. */
+  insecureSite?: string
 }
+
+const INSECURE_SITE = "This site only works over an insecure connection."
 
 const SITE_NOTE =
   "Always allow adds the site to Customize → Browser. Block refuses it in every conversation until you remove it there."
@@ -278,6 +284,8 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
       subline: site.url,
       highlight: queryRange(site.url),
       rows: [],
+      // http after https failed (the desktop browser tries https first).
+      alert: site.insecure === true ? (labels.insecureSite ?? INSECURE_SITE) : undefined,
       note: labels.siteNote ?? SITE_NOTE,
       primary: { reply: "session", label: labels.allowConversation },
       scopes: [],
@@ -678,6 +686,7 @@ export function PermissionActions(props: {
     download: (name) => i18n.t("ui.permission.download", { name }),
     upload: (name, host) => i18n.t("ui.permission.upload", { name, host }),
     siteNote: i18n.t("ui.permission.siteNote"),
+    insecureSite: i18n.t("ui.permission.insecureSite"),
   })
   let scopes = false
   // The option checkbox: its patterns go with an approval while ticked.
@@ -788,6 +797,7 @@ export function PermissionActions(props: {
       } else subline.textContent = model.subline
       append(copy, subline)
     }
+    if (model.alert) append(copy, el("span", { "data-slot": "request-alert", role: "note" }, model.alert))
     append(head, shieldIcon(), copy)
 
     const hasDetails = model.rows.length > 0 || !!model.warning || !!model.note

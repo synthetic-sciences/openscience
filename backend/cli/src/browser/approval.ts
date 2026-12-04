@@ -85,6 +85,8 @@ export namespace BrowserApproval {
     ctx: Tool.Context,
     url: string,
     cancel?: AbortSignal,
+    /** `insecure`: an http site whose https failed (the card says so). */
+    options: { insecure?: boolean } = {},
   ): Promise<{ outcome: Outcome; note?: string }> {
     const origin = Sites.origin(url)
     const host = new URL(origin).hostname
@@ -117,7 +119,16 @@ export namespace BrowserApproval {
           permission: "browser_site",
           patterns: [origin],
           always: offer ? [origin, `*.${offer}`] : [origin],
-          metadata: { browser: { url: shown.href, origin, host, turn, ...(offer ? { subdomains: offer } : {}) } },
+          metadata: {
+            browser: {
+              url: shown.href,
+              origin,
+              host,
+              turn,
+              ...(offer ? { subdomains: offer } : {}),
+              ...(options.insecure && shown.protocol === "http:" ? { insecure: true } : {}),
+            },
+          },
         },
         { signal: cancel ? AbortSignal.any([deadline, cancel]) : deadline },
       )

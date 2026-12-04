@@ -8,6 +8,7 @@ import registrables from "../browser/fixture/registrable.json"
 import { Sites } from "../../src/browser/sites"
 import {
   createRequestPolicy,
+  createUpgrades,
   prepareWebProfile,
   privateAddress,
   registrableDomain,
@@ -285,4 +286,100 @@ test("shell and backend agree on a host's registrable site", () => {
     expect(registrableDomain(host), host).toBe(site)
     expect(Sites.registrable(host), host).toBe(site)
   }
+})
+
+// B5: Chrome's HTTPS-Upgrades. An approved https site reached over http
+// (arxiv.org's search 308s to http://) is the same site: the navigation goes
+// to https before any check, and http is asked about only when https fails.
+
+function upgrading(addresses: Record<string, string[]>) {
+  const upgrades = createUpgrades({ now: () => clock.t })
+  const clock = { t: 0 }
+  const gated: any[] = []
+  const resolved: string[] = []
+  const check = createRequestPolicy({
+    sidecar: () => "http://127.0.0.1:4096",
+    resolve: async (host: string) => {
+      resolved.push(host)
+      return addresses[host] ?? []
+    },
+    gate: {
+      request: async (details: unknown) => {
+        gated.push(details)
+        return { cancel: false }
+      },
+    },
+    upgrades,
+  })
+  return { check, upgrades, gated, resolved, clock }
+}
+
+test("a top-level http navigation goes to https first: no site question, no lookup, for the http address", async () => {
+  const { check, gated, resolved } = upgrading({ "arxiv.org": ["151.101.3.42"] })
+  const hop = { url: "http://arxiv.org/search/?query=diffusion+models&source=header", resourceType: "mainFrame" }
+  expect(await check(hop)).toEqual({
+    cancel: false,
+    redirectURL: "https://arxiv.org/search/?query=diffusion+models&source=header",
+  })
+  expect(gated).toEqual([])
+  expect(resolved).toEqual([])
+  // The https request comes back through and is judged as itself.
+  const https = { url: "https://arxiv.org/search/?query=diffusion+models&source=header", resourceType: "mainFrame" }
+  expect(await check(https)).toEqual({ cancel: false })
+  expect(gated).toEqual([https])
+  // :80 is the default port; a form posting over http is upgraded as well.
+  expect(await check({ url: "http://arxiv.org:80/a", resourceType: "mainFrame", method: "POST" })).toMatchObject({
+    redirectURL: "https://arxiv.org/a",
+  })
+})
+
+test("what is not upgraded: other ports, IP literals, sub-frames, sub-resources, refused addresses", async () => {
+  const { check } = upgrading({ "example.org": ["93.184.215.14"] })
+  for (const details of [
+    { url: "http://example.org:8080/", resourceType: "mainFrame" },
+    { url: "http://93.184.215.14/", resourceType: "mainFrame" },
+    { url: "http://example.org/frame", resourceType: "subFrame" },
+    { url: "http://example.org/x.png", resourceType: "image" },
+  ])
+    expect((await check(details)) as { redirectURL?: string }).not.toHaveProperty("redirectURL")
+  expect(await check({ url: "http://localhost/", resourceType: "mainFrame" })).toEqual({ cancel: true })
+  expect(await check({ url: "http://10.0.0.1/", resourceType: "mainFrame" })).toEqual({ cancel: true })
+})
+
+test("https that fails falls back to http once, asked about as an insecure site; an aborted load does not", async () => {
+  const { check, upgrades, gated } = upgrading({ "old.example": ["93.184.215.14"] })
+  await check({ url: "http://old.example/page", resourceType: "mainFrame" })
+  // A stopped load (ERR_ABORTED) is not a failure of https.
+  expect(upgrades.failed("https://old.example/page", -3)).toBeUndefined()
+  await check({ url: "http://old.example/page", resourceType: "mainFrame" })
+  // A connection or certificate error is: the http address is loaded instead, and stays http.
+  expect(upgrades.failed("https://old.example/page", -200)).toBe("http://old.example/page")
+  expect(upgrades.failed("https://old.example/page", -200)).toBeUndefined()
+  const http = { url: "http://old.example/page", resourceType: "mainFrame" }
+  expect(await check(http)).toEqual({ cancel: false })
+  expect(gated).toEqual([{ ...http, insecure: true }])
+  expect(upgrades.insecure("http://old.example/other")).toBe(true)
+  expect(upgrades.insecure("https://old.example/other")).toBe(false)
+})
+
+test("an https page that sends the same address back to http (a loop) falls back to http, asked about", async () => {
+  const { check, upgrades, clock } = upgrading({ "loop.example": ["93.184.215.14"] })
+  const http = { url: "http://loop.example/", resourceType: "mainFrame" }
+  expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBe("https://loop.example/")
+  clock.t += 100
+  // Not committed yet, and here again: the https site redirected back.
+  expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBeUndefined()
+  expect(upgrades.insecure(http.url)).toBe(true)
+})
+
+test("a committed upgrade is done: the same http address later is upgraded again, not taken for a loop", async () => {
+  const { check, upgrades, clock } = upgrading({ "fine.example": ["93.184.215.14"] })
+  const http = { url: "http://fine.example/", resourceType: "mainFrame" }
+  expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
+  upgrades.committed("https://fine.example/")
+  clock.t += 100
+  expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
+  // Nor is one long past (its load went elsewhere).
+  clock.t += 60_000
+  expect(((await check(http)) as { redirectURL?: string }).redirectURL).toBe("https://fine.example/")
 })

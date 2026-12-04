@@ -134,6 +134,7 @@ export const dict = {
   "ui.permission.block": "阻止",
   "ui.permission.confirmAllow": "允许",
   "ui.permission.openSite": "打开 {{host}}？",
+  "ui.permission.insecureSite": "此网站只能通过不安全的连接使用。",
   "ui.permission.subdomains": "及其子域名（{{pattern}}）",
   "ui.permission.reachHost": "允许智能体访问 {{host}}？",
   "ui.permission.sendForm": "向 {{host}} 发送表单？",

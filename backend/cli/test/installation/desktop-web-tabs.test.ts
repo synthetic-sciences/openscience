@@ -832,3 +832,41 @@ test("a pop-up with no room that spares its opener is denied", () => {
   expect(adopted).toEqual([])
   expect(opener.closed).toBe(false)
 })
+
+test("an open whose https upgrade fails loads the http address instead (the load the agent waits on), and keeps http", async () => {
+  const { createUpgrades } = await import("../../../../frontend/desktop/src/visual/web-policy.mjs")
+  const upgrades = createUpgrades()
+  const pages = createWebPages({
+    web: { session: webSession, upgrades },
+    policy: createTabPolicy({ now: clock().now }),
+    sidecar: () => SIDECAR,
+    hostWindow: new FakeWindow(false),
+    electron: { WebContentsView: FakeView, View: FakePlainView, app: new EventEmitter() },
+  })
+  running.push(pages)
+  const { tabId } = pages.open("s1")
+  // What the session's request hook does: http goes to https, which fails with a certificate error.
+  const contents = contentsOf(pages, "s1", tabId)
+  contents.onLoad = async (url: string) => {
+    const to = upgrades.upgrade({ url, resourceType: "mainFrame" }) ?? url
+    if (to.startsWith("https://")) {
+      contents.emit("did-fail-load", {}, -202, "ERR_CERT_AUTHORITY_INVALID", to, true)
+      throw Object.assign(new Error("ERR_CERT_AUTHORITY_INVALID"), { code: "ERR_CERT_AUTHORITY_INVALID" })
+    }
+    contents.url = to
+    contents.emit("did-navigate", {}, to, 200, "OK")
+  }
+  const loaded = await pages.load("s1", tabId, "http://old.example/page")
+  expect(loaded).toMatchObject({ url: "http://old.example/page", status: 200 })
+  expect(contents.loads).toEqual(["http://old.example/page", "http://old.example/page"])
+  expect(upgrades.insecure("http://old.example/page")).toBe(true)
+
+  // A stopped load is not a failure of https: no fallback, the error stands.
+  contents.onLoad = async (url: string) => {
+    const to = upgrades.upgrade({ url, resourceType: "mainFrame" }) ?? url
+    contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", to, true)
+    throw Object.assign(new Error("ERR_ABORTED"), { code: "ERR_ABORTED" })
+  }
+  await expect(pages.load("s1", tabId, "http://new.example/")).rejects.toThrow("ERR_ABORTED")
+  expect(upgrades.insecure("http://new.example/")).toBe(false)
+})

@@ -1635,6 +1635,13 @@
     text-wrap: pretty;
   }
 
+  [data-slot="request-alert"] {
+    color: var(--text-warning-base);
+    font-size: var(--font-size-x-small);
+    line-height: 16px;
+    text-wrap: pretty;
+  }
+
   [data-slot="request-details"] {
     margin-left: 26px;
     font-size: var(--font-size-x-small);

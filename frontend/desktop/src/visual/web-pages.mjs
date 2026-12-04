@@ -86,7 +86,7 @@ function refuseClientCertificates(app) {
  * `electron` is `{ WebContentsView, View, app }`.
  *
  * @param {{
- *   web: { session: object },
+ *   web: { session: object, upgrades?: ReturnType<typeof import("./web-policy.mjs").createUpgrades> },
  *   policy: ReturnType<typeof import("./web-tabs.mjs").createTabPolicy>,
  *   hostWindow: any,
  *   parking?: (sessionID: string) => any,
@@ -162,6 +162,32 @@ export function createWebPages({
     }
   }
 
+  // contents -> the http load an https upgrade that failed fell back to.
+  const fallbacks = new WeakMap()
+
+  /**
+   * An http navigation upgraded to https (web-policy.mjs) that fails falls
+   * back to its http address, whoever started it; that address is then a site
+   * of its own (asked about, marked insecure). A committed load ends its upgrade.
+   */
+  function upgradeFallback(contents) {
+    const upgrades = web.upgrades
+    if (!upgrades) return
+    contents.on("did-navigate", (_event, url) => upgrades.committed(url))
+    contents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
+      if (!isMainFrame) return
+      const http = upgrades.failed(url, code)
+      if (!http) return
+      // After the failed load has settled (its own promise rejects first).
+      const load = new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
+        if (contents.isDestroyed()) throw new Error("The tab closed")
+        return loadWithin(contents, http, loadMs)
+      })
+      load.catch(() => {})
+      fallbacks.set(contents, load)
+    })
+  }
+
   // What every website webContents gets, pop-ups included.
   function prepare(tab, contents) {
     // WebRTC never sends UDP outside a proxy, so a page can't learn local addresses.
@@ -177,6 +203,7 @@ export function createWebPages({
     contents.on("will-navigate", guard)
     contents.on("will-frame-navigate", guard)
     contents.on("will-redirect", guard)
+    upgradeFallback(contents)
     // The address and title the tab list shows, kept for when the tab unloads.
     const committed = () => {
       if (tab.contents !== contents || contents.isDestroyed()) return
@@ -298,7 +325,16 @@ export function createWebPages({
     }
     contents.on("did-navigate", committed)
     try {
-      await loadWithin(contents, url, loadMs)
+      fallbacks.delete(contents)
+      try {
+        await loadWithin(contents, url, loadMs)
+      } catch (error) {
+        // https failed after an upgrade: the http load it fell back to is this load now.
+        const fallback = fallbacks.get(contents)
+        if (!fallback) throw error
+        fallbacks.delete(contents)
+        await fallback
+      }
     } finally {
       contents.removeListener("did-navigate", committed)
     }

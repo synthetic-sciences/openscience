@@ -4,7 +4,7 @@
 // sidecar and private addresses are cancelled, and frames go to the gate,
 // which may hold them for the person's answer. No permission is ever given.
 import { safeStorage, session } from "electron"
-import { createRequestPolicy, webPartition } from "./web-policy.mjs"
+import { createRequestPolicy, createUpgrades, webPartition } from "./web-policy.mjs"
 
 let memo
 
@@ -19,7 +19,7 @@ function storageBackend() {
 
 /**
  * @param {{ sidecar: () => string | undefined, gate: { request(details: unknown): Promise<{ cancel: boolean }>, download(item: unknown, contents: unknown): void } }} options
- * @returns {{ session: import("electron").Session, persistent: boolean, backend: string }}
+ * @returns {{ session: import("electron").Session, persistent: boolean, backend: string, upgrades: ReturnType<typeof createUpgrades> }}
  */
 export function webSession({ sidecar, gate }) {
   if (memo) return memo
@@ -34,8 +34,11 @@ export function webSession({ sidecar, gate }) {
   ses.setDevicePermissionHandler(() => false)
   ses.setSpellCheckerEnabled(false)
   ses.on("will-download", (_event, item, contents) => gate.download(item, contents))
+  // http navigations go to https first (web-policy.mjs); the tabs report their loads to it.
+  const upgrades = createUpgrades()
   const check = createRequestPolicy({
     sidecar,
+    upgrades,
     // Through the session each time, so lookups follow its network context.
     resolve: async (host) => (await ses.resolveHost(host)).endpoints.map((endpoint) => endpoint.address),
     gate,
@@ -44,6 +47,6 @@ export function webSession({ sidecar, gate }) {
   ses.webRequest.onBeforeRequest((details, callback) => {
     check(details).then(callback, () => callback({ cancel: true }))
   })
-  memo = { session: ses, persistent, backend }
+  memo = { session: ses, persistent, backend, upgrades }
   return memo
 }

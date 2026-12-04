@@ -358,6 +358,8 @@ export namespace PermissionNext {
       host: z.string(),
       turn: z.string(),
       subdomains: z.string().optional(),
+      /** An http site whose https failed: the card says the connection is insecure. */
+      insecure: z.boolean().optional(),
     }),
   })
 

@@ -60,6 +60,7 @@ const fdPath = (handle) => fsp.readlink(`/proc/self/fd/${handle.fd}`)
  *   values?: Typed[],
  *   file?: { name: string, size?: number, mime?: string },
  *   frame?: string, // a sub-frame's: the origin of the page that embeds it
+ *   insecure?: boolean, // an http site whose https failed (web-policy.mjs createUpgrades)
  * }} Pending
  * @typedef {{ method: string, action: string, password: boolean, file: boolean, at: number }} SubmitRecord
  * @typedef {{ refused?: { reason: "blocked", host: string }[], saved?: string[], errors?: string[], fileChooser?: true }} Report
@@ -738,6 +739,8 @@ export function createGate({
     }
     return new Promise((resolve) => {
       const pending = { id: randomUUID(), kind, url: details.url, host }
+      // An http site whose https failed (web-policy.mjs): the card says the connection is insecure.
+      if (details.insecure === true) pending.insecure = true
       if (kind === "submit") {
         pending.method = String(details.method ?? "GET").toUpperCase()
         pending.values = win.typed.map(({ field, value }) => ({ field, value }))

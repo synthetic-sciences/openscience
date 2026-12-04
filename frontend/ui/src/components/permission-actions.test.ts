@@ -148,6 +148,24 @@ describe("browser request cards", () => {
     expect(describeRequest(browser("https://journal.example/a"), labels).note).toContain("Customize → Browser")
   })
 
+  test("an http site whose https failed says so on the card, visibly; an ordinary one says nothing", () => {
+    const insecure = { browser: { ...browser("http://old.example/page").browser, insecure: true } }
+    const model = describeRequest(insecure, {
+      ...labels,
+      insecureSite: "This site only works over an insecure connection.",
+    })
+    expect(model.alert).toBe("This site only works over an insecure connection.")
+    // English when the client has no label for it.
+    expect(describeRequest(insecure, labels).alert).toBe("This site only works over an insecure connection.")
+    expect(describeRequest(browser("https://journal.example/a"), labels).alert).toBeUndefined()
+    const root = PermissionActions({ respond: () => {}, metadata: insecure })
+    expect(root.querySelector("[data-slot=request-alert]")?.textContent).toBe(
+      "This site only works over an insecure connection.",
+    )
+    // Outside Details: seen without opening anything.
+    expect(root.querySelector("[data-slot=request-alert]")?.closest("details")).toBeNull()
+  })
+
   test("a client without URL.parse still describes a browser-site card", () => {
     const original = (URL as any).parse
     ;(URL as any).parse = undefined

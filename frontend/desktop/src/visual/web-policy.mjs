@@ -298,6 +298,91 @@ export function siteState(url, lists) {
   return approved ? "approved" : "unknown"
 }
 
+// --- HTTPS upgrades --------------------------------------------------------------
+
+/** How long an upgrade waits for its commit before the same http address again counts as a loop. */
+export const UPGRADE_LOOP_MS = 10_000
+/** Chromium's net::ERR_ABORTED: a load stopped or replaced, not a failure of https. */
+const ERR_ABORTED = -3
+
+/**
+ * Chrome's HTTPS-Upgrades for the web session: a top-level http navigation on
+ * the default port to a named host goes to https instead, before anything is
+ * checked or sent (approvals are kept per origin, and the https origin is the
+ * site the person approved). When https fails (a connection or certificate
+ * error, or a redirect back to the same http address) the host falls back to
+ * http for the rest of the run, and its http origin is asked about as its own
+ * site, marked insecure.
+ */
+export function createUpgrades({ now = Date.now, loopMs = UPGRADE_LOOP_MS } = {}) {
+  /** https URL -> { http, at }: upgrades not yet committed or failed. */
+  const pending = new Map()
+  /** Hosts that only work over http. */
+  const insecureHosts = new Set()
+
+  const hostOfURL = (url) => {
+    try {
+      return new URL(url).hostname
+    } catch {
+      return undefined
+    }
+  }
+
+  return {
+    /** The https address a navigation goes to instead, or undefined. */
+    upgrade(details) {
+      if (details.resourceType !== "mainFrame") return undefined
+      let parsed
+      try {
+        parsed = new URL(details.url)
+      } catch {
+        return undefined
+      }
+      if (parsed.protocol !== "http:" || parsed.port !== "") return undefined
+      const host = parsed.hostname
+      if (!host || ipLiteral(siteHost(host)) || insecureHosts.has(host)) return undefined
+      parsed.protocol = "https:"
+      const to = parsed.href
+      const t = now()
+      for (const [url, entry] of pending) if (t - entry.at >= loopMs) pending.delete(url)
+      // Here again before the upgrade committed: the https site sent it back.
+      if (pending.has(to)) {
+        pending.delete(to)
+        insecureHosts.add(host)
+        return undefined
+      }
+      pending.set(to, { http: details.url, at: t })
+      return to
+    },
+    /** A main-frame load committed: an upgrade to it is done. */
+    committed(url) {
+      pending.delete(url)
+    },
+    /**
+     * A main-frame load failed: when it was an upgrade (and not merely
+     * stopped), its host is http from now on and the http address is returned, to load instead.
+     */
+    failed(url, code) {
+      const entry = pending.get(url)
+      if (!entry) return undefined
+      pending.delete(url)
+      if (code === ERR_ABORTED) return undefined
+      const host = hostOfURL(entry.http)
+      if (host) insecureHosts.add(host)
+      return entry.http
+    },
+    /** Whether an http address is on a host that fell back to http. */
+    insecure(url) {
+      try {
+        const parsed = new URL(url)
+        return parsed.protocol === "http:" && insecureHosts.has(parsed.hostname)
+      } catch {
+        return false
+      }
+    },
+  }
+}
+
 // --- The request policy ------------------------------------------------------
 
 export const RESOLVE_CACHE_MS = 60_000
@@ -308,7 +393,16 @@ const PASS = Object.freeze({ cancel: false })
 // refused URLs are cancelled; a request to a host is cancelled unless every
 // address the host resolves to is public; a frame (main or sub) then goes to
 // the gate, which may hold it; other sub-resources pass. Any failure cancels.
-export function createRequestPolicy({ sidecar, resolve, gate, now = Date.now, cacheMs = RESOLVE_CACHE_MS }) {
+// `upgrades` (createUpgrades()): top-level http goes to https first.
+/** @param {{ sidecar: () => string | undefined, resolve: (host: string) => Promise<string[]>, gate: { request(details: any): Promise<{ cancel: boolean }> }, upgrades?: ReturnType<typeof createUpgrades>, now?: () => number, cacheMs?: number }} options */
+export function createRequestPolicy({
+  sidecar,
+  resolve,
+  gate,
+  upgrades = undefined,
+  now = Date.now,
+  cacheMs = RESOLVE_CACHE_MS,
+}) {
   // host -> { at, pending }: one lookup per host per cacheMs, shared by concurrent requests.
   const cache = new Map()
 
@@ -330,13 +424,18 @@ export function createRequestPolicy({ sidecar, resolve, gate, now = Date.now, ca
   return async function check(details) {
     try {
       if (refusedURL(details.url, sidecar())) return CANCEL
+      // To https first: nothing is sent for the http address, and the https
+      // request comes back through this check (resolution, gate) as itself.
+      const upgraded = upgrades?.upgrade(details)
+      if (upgraded) return { cancel: false, redirectURL: upgraded }
       const host = networkHost(details.url)
       if (host !== undefined && !ipLiteral(host)) {
         const found = await addresses(host)
         if (!Array.isArray(found) || found.length === 0 || found.some(privateAddress)) return CANCEL
       }
       if (details.resourceType === "mainFrame" || details.resourceType === "subFrame") {
-        const answer = await gate.request(details)
+        // A host that fell back to http: the gate's question says the connection is insecure.
+        const answer = await gate.request(upgrades?.insecure(details.url) ? { ...details, insecure: true } : details)
         return answer?.cancel === false ? PASS : CANCEL
       }
       return PASS

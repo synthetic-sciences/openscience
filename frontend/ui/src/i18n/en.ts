@@ -157,6 +157,7 @@ export const dict = {
   "ui.permission.block": "Block",
   "ui.permission.confirmAllow": "Allow",
   "ui.permission.openSite": "Open {{host}}?",
+  "ui.permission.insecureSite": "This site only works over an insecure connection.",
   "ui.permission.subdomains": "and its subdomains ({{pattern}})",
   "ui.permission.reachHost": "Let the agent reach {{host}}?",
   "ui.permission.sendForm": "Send a form to {{host}}?",
