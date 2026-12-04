@@ -41,7 +41,7 @@ export const NetworkSettingsRoutes = lazy(() =>
       describeRoute({
         summary: "Set network allow-list",
         description:
-          "Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Settings > Browser.",
+          "Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Customize → Browser.",
         operationId: "settings.network.set",
         responses: {
           200: {

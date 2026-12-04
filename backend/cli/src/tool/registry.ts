@@ -332,7 +332,7 @@ export namespace ToolRegistry {
       // The built-in browser exists only in the desktop shell, and the agent
       // judges what it captures: a model that cannot read images gets no tool.
       Promise.resolve(VisualChannel.available()).then(async (present) => (present ? await readsImages(model) : false)),
-      // Settings > Browser switches visuals and website browsing.
+      // Customize → Browser switches visuals and website browsing.
       BrowserSettings.get().catch(() => undefined),
     ])
     const usePatch = usesPatch(model.modelID)

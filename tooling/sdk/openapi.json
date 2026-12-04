@@ -61962,7 +61962,7 @@
           }
         ],
         "summary": "Set network allow-list",
-        "description": "Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Settings > Browser.",
+        "description": "Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Customize → Browser.",
         "responses": {
           "200": {
             "description": "Updated network state",
@@ -74036,7 +74036,13 @@
               },
               "message": {
                 "type": "string",
-                "maxLength": 100000
+                "maxLength": 2000
+              },
+              "patterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             },
             "required": [

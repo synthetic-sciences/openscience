@@ -7,6 +7,7 @@ import { DataRootBarrier } from "../../src/global/data-root-barrier"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
 import fs from "node:fs/promises"
+import z from "zod"
 
 async function waitForFile(filepath: string) {
   for (let attempt = 0; attempt < 500; attempt++) {
@@ -16,9 +17,17 @@ async function waitForFile(filepath: string) {
   throw new Error(`Timed out waiting for ${filepath}`)
 }
 
+const blockedFile = path.join(Global.Path.data, "settings", "blocked.json")
+
+/** The version 2 file's fields of a state: no blocked list. */
+function settingsOf(state: { allowlistEnabled: boolean; enabled: string[]; custom: string[]; blocked?: unknown }) {
+  const { blocked: _, ...settings } = state
+  return settings
+}
+
 afterEach(async () => {
+  await fs.rm(blockedFile, { force: true })
   await Network.set({ allowlistEnabled: false, enabled: ["package-management"], custom: [] })
-  for (const host of (await Network.get()).blocked ?? []) await Network.unblock(host)
 })
 
 test("domainAllowed accepts exact domains and subdomains only", () => {
@@ -50,7 +59,7 @@ test("migrates only the legacy unenforced seed and preserves an explicit v2 disa
   const file = path.join(Global.Path.data, "settings", "network.json")
   await Bun.write(file, JSON.stringify({ allowlistEnabled: false, enabled: ["package-management"], custom: [] }))
   expect(await Network.get()).toEqual(Network.defaults())
-  expect((await Bun.file(file).json()).version).toBe(3)
+  expect(await Bun.file(file).json()).toEqual({ version: 2, ...settingsOf(Network.defaults()) })
 
   await Network.set({ allowlistEnabled: false, enabled: ["package-management"], custom: [] })
   expect(await Network.get()).toEqual({
@@ -85,7 +94,7 @@ test("migrates legacy clinical policy without broadening and is serialized and i
   expect(await Network.blocked("https://bindingdb.org/rwd/bind/index.jsp")).toBe("bindingdb.org")
 
   const persisted = await Bun.file(file).json()
-  expect(persisted).toEqual({ version: 3, ...expected })
+  expect(persisted).toEqual({ version: 2, ...settingsOf(expected) })
   const before = await Bun.file(file).text()
   expect(await Network.get()).toEqual(expected)
   expect(await Bun.file(file).text()).toBe(before)
@@ -112,7 +121,7 @@ test("network policy publication exposes a complete old or new state, never an i
     pending = Network.set(next)
     await entered.promise
     expect(await Network.get()).toEqual(previous)
-    expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 3, ...previous })
+    expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 2, ...settingsOf(previous) })
     release.resolve()
     expect(await pending).toEqual(next)
     expect(await Network.get()).toEqual(next)
@@ -142,7 +151,7 @@ test("failed atomic network policy publication preserves the old state and remov
     rename.mockRestore()
   }
   expect(await Network.get()).toEqual(previous)
-  expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 3, ...previous })
+  expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({ version: 2, ...settingsOf(previous) })
   expect((await fs.readdir(path.dirname(file))).filter((name) => /^network\.json\..+\.tmp$/.test(name))).toEqual([])
 })
 
@@ -173,7 +182,7 @@ test("cross-process allow re-reads explicit policy after acquiring the stable se
       })
       await waitForFile(ready)
       expect(child.exitCode).toBeNull()
-      await Bun.write(file, JSON.stringify({ version: 3, ...explicit }, null, 2))
+      await Bun.write(file, JSON.stringify({ version: 2, ...settingsOf(explicit) }, null, 2))
       void lease
     }
     const exit = await child.exited
@@ -227,8 +236,11 @@ test("invalid or unsupported persisted policy denies all instead of restoring in
   const file = path.join(Global.Path.data, "settings", "network.json")
   for (const value of [
     "{",
+    JSON.stringify({ version: 2, allowlistEnabled: true, enabled: ["unknown-group"], custom: [] }),
     JSON.stringify({ version: 3, allowlistEnabled: true, enabled: ["unknown-group"], custom: [], blocked: [] }),
     JSON.stringify({ version: 3, allowlistEnabled: true, enabled: [], custom: [], blocked: ["127.0.0.1"] }),
+    // A version 2 file carries no blocked list; one that does is not a version 2 file.
+    JSON.stringify({ version: 2, allowlistEnabled: true, enabled: [], custom: [], blocked: [] }),
   ]) {
     await Bun.write(file, value)
     expect(await Network.get()).toEqual({ allowlistEnabled: true, enabled: [], custom: [], blocked: [] })
@@ -510,15 +522,17 @@ test("settings GET and PUT round-trip backend-confirmed state and reject invalid
   expect(invalid.status).toBe(400)
 })
 
-test("a version 2 network file migrates to version 3 with an empty blocked list and is rewritten", async () => {
+test("a version 2 network file is read as it is and never rewritten on read", async () => {
   const file = path.join(Global.Path.data, "settings", "network.json")
   const stored = { allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["lab.example"] }
-  await Bun.write(file, JSON.stringify({ version: 2, ...stored }))
+  const text = JSON.stringify({ version: 2, ...stored })
+  await Bun.write(file, text)
 
   expect(await Network.get()).toEqual({ ...stored, blocked: [] })
-  expect(await Bun.file(file).json()).toEqual({ version: 3, ...stored, blocked: [] })
+  expect(await Bun.file(file).text()).toBe(text)
   expect(await Network.blocked("https://lab.example/data")).toBeUndefined()
   expect(await Network.blocked("https://other.example/data")).toBe("other.example")
+  expect(await Bun.file(file).text()).toBe(text)
 })
 
 test("an unknown network version 4 denies all outbound domains", async () => {
@@ -550,7 +564,14 @@ test("block deduplicates, survives a settings save, and unblock removes only tha
   await Network.set({ allowlistEnabled: true, enabled: [], custom: ["lab.example"] })
   await Network.set({ ...(await Network.get()), blocked: [] })
   expect((await Network.get()).blocked).toEqual(["login.uni.edu", "tracker.example"])
-  expect((await Bun.file(file).json()).blocked).toEqual(["login.uni.edu", "tracker.example"])
+  // network.json stays version 2 without blocks; they live in blocked.json.
+  expect(await Bun.file(file).json()).toEqual({
+    version: 2,
+    allowlistEnabled: true,
+    enabled: [],
+    custom: ["lab.example"],
+  })
+  expect(await Bun.file(blockedFile).json()).toEqual({ version: 1, hosts: ["login.uni.edu", "tracker.example"] })
 
   expect((await Network.unblock("LOGIN.uni.edu")).blocked).toEqual(["tracker.example"])
   expect(await Network.isBlocked("login.uni.edu")).toBe(false)
@@ -619,4 +640,79 @@ test("PUT /settings/network preserves the stored blocked list and does not accep
   const current = (await (await app.request("/")).json()) as { state: Network.State }
   expect(current.state.blocked).toEqual(["login.uni.edu"])
   expect(current.state.custom).toEqual(["lab.example"])
+})
+
+test("an older build's reader accepts what this build writes: version 2 with no blocked field", async () => {
+  const file = path.join(Global.Path.data, "settings", "network.json")
+  await Network.set({ allowlistEnabled: true, enabled: ["ncbi-nih"], custom: ["lab.example"] })
+  await Network.block("tracker.example")
+  await Network.allow("more.example")
+  const written = await Bun.file(file).json()
+  // main's reader: version 2 and its strict three-field state, nothing else.
+  expect(written.version).toBe(2)
+  const MainState = z
+    .object({ allowlistEnabled: z.boolean(), enabled: z.array(z.string()), custom: z.array(z.string()) })
+    .strict()
+  const { version: _, ...rest } = written
+  expect(MainState.safeParse(rest).success).toBe(true)
+  expect(rest.custom).toEqual(["lab.example", "more.example"])
+})
+
+test("a version 3 file from an earlier build is read losslessly and moved back to version 2 on the next change", async () => {
+  const file = path.join(Global.Path.data, "settings", "network.json")
+  const text = JSON.stringify({
+    version: 3,
+    allowlistEnabled: true,
+    enabled: ["ncbi-nih"],
+    custom: ["lab.example"],
+    blocked: ["tracker.example", "login.uni.edu"],
+  })
+  await Bun.write(file, text)
+  await Bun.write(blockedFile, JSON.stringify({ version: 1, hosts: ["already.example"] }))
+
+  const read = await Network.get()
+  expect(read).toEqual({
+    allowlistEnabled: true,
+    enabled: ["ncbi-nih"],
+    custom: ["lab.example"],
+    blocked: ["already.example", "tracker.example", "login.uni.edu"],
+  })
+  expect(await Network.isBlocked("tracker.example")).toBe(true)
+  // Reading never rewrites it.
+  expect(await Bun.file(file).text()).toBe(text)
+
+  // The next change writes version 2 and moves the blocks to their own file.
+  await Network.unblock("login.uni.edu")
+  expect(await Bun.file(file).json()).toEqual({
+    version: 2,
+    allowlistEnabled: true,
+    enabled: ["ncbi-nih"],
+    custom: ["lab.example"],
+  })
+  expect(await Bun.file(blockedFile).json()).toEqual({ version: 1, hosts: ["already.example", "tracker.example"] })
+  expect((await Network.get()).blocked).toEqual(["already.example", "tracker.example"])
+})
+
+test("a change on top of an unreadable file is refused instead of persisting the fail-closed state", async () => {
+  const file = path.join(Global.Path.data, "settings", "network.json")
+  await Bun.write(file, JSON.stringify({ version: 9, allowlistEnabled: false, enabled: [], custom: ["keep.example"] }))
+  const before = await Bun.file(file).text()
+  await expect(Network.allow("new.example")).rejects.toThrow(/cannot be read, so it was not changed/)
+  expect(await Bun.file(file).text()).toBe(before)
+  // Blocks live elsewhere, so a block still works.
+  expect((await Network.block("tracker.example")).blocked).toEqual(["tracker.example"])
+  expect(await Bun.file(file).text()).toBe(before)
+
+  await Bun.write(blockedFile, "{")
+  await expect(Network.block("other.example")).rejects.toThrow(/cannot be read, so it was not changed/)
+  await expect(Network.unblock("tracker.example")).rejects.toThrow(/cannot be read, so it was not changed/)
+  expect(await Bun.file(blockedFile).text()).toBe("{")
+  // An unreadable block list blocks nothing (the browser asks instead).
+  expect(await Network.isBlocked("tracker.example")).toBe(false)
+})
+
+test("addressPublic judges IPv6 forms that carry IPv4 by that address, as the shell does", async () => {
+  const addresses = (await import("../browser/fixture/public-address.json")).default
+  for (const ip of addresses.private) expect(Network.addressPublic(ip), ip).toBe(false)
+  for (const ip of addresses.public) expect(Network.addressPublic(ip), ip).toBe(true)
 })

@@ -149,8 +149,16 @@ export function privateAddress(ip) {
   if (zeros(5) && g[5] === 0xffff) return privateV4(g[6] * 65536 + g[7])
   // ::/96: unspecified, loopback and the deprecated IPv4-compatible forms.
   if (zeros(6)) return true
+  // Forms that carry an IPv4 address are judged by it: NAT64 64:ff9b::/96 and
+  // 6to4 2002::/16. The local-use NAT64 prefix 64:ff9b:1::/48 and Teredo
+  // 2001::/32 (whose client address is obscured) are never public.
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return privateV4(g[6] * 65536 + g[7])
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true
+  if (g[0] === 0x2002) return privateV4(g[1] * 65536 + g[2])
+  if (g[0] === 0x2001 && g[1] === 0) return true
   if ((g[0] & 0xfe00) === 0xfc00) return true // fc00::/7 unique local
   if ((g[0] & 0xffc0) === 0xfe80) return true // fe80::/10 link-local
+  if ((g[0] & 0xffc0) === 0xfec0) return true // fec0::/10 site-local (deprecated)
   if ((g[0] & 0xff00) === 0xff00) return true // ff00::/8 multicast
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true // 2001:db8::/32 documentation
   return false

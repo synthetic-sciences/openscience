@@ -3,6 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import vectors from "../browser/fixture/site-match.json"
+import addresses from "../browser/fixture/public-address.json"
 import {
   GOOGLE_SIGNIN,
   chromeUserAgent,
@@ -94,6 +95,11 @@ test("private, loopback, link-local, CGNAT, ULA and mapped addresses are private
     expect(privateAddress(ip)).toBe(true)
   for (const ip of ["93.184.215.14", "2606:2800:220:1:248:1893:25c8:1946", "::ffff:93.184.215.14"])
     expect(privateAddress(ip)).toBe(false)
+})
+
+test("shell and backend agree on which addresses are public, IPv6 forms that carry IPv4 included", () => {
+  for (const ip of addresses.private) expect(privateAddress(ip), ip).toBe(true)
+  for (const ip of addresses.public) expect(privateAddress(ip), ip).toBe(false)
 })
 
 test.each(vectors.map((v) => [v.name, v] as const))(

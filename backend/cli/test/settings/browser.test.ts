@@ -152,3 +152,21 @@ test("set refuses a non-canonical, local, private or IP-literal origin", async (
     await expect(BrowserSettings.set({ ...state, linkSites: [origin] }), origin).rejects.toThrow()
   }
 })
+
+test("no change is built on the closed state of an unreadable file: allowSite, link sites and a panel save are refused", async () => {
+  const value = JSON.stringify({
+    version: 2,
+    web: true,
+    visuals: true,
+    sites: [{ origin: "https://keep.example", subdomains: false }],
+    scholarly: true,
+    linkSites: [],
+  })
+  await Bun.write(file, value)
+  const refused = /cannot be read, so it was not changed/
+  await expect(BrowserSettings.allowSite("https://new.example", false)).rejects.toThrow(refused)
+  await expect(BrowserSettings.allowLinkSite("https://new.example")).rejects.toThrow(refused)
+  await expect(BrowserSettings.removeSite("https://keep.example")).rejects.toThrow(refused)
+  await expect(BrowserSettings.set({ ...(await BrowserSettings.get()), visuals: false })).rejects.toThrow(refused)
+  expect(await Bun.file(file).text()).toBe(value)
+})

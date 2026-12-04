@@ -3505,6 +3505,7 @@ export type RuntimeDecisionInput =
       requestID: string
       reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
       message?: string
+      patterns?: Array<string>
     }
   | {
       sessionID: string

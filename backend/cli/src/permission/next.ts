@@ -751,6 +751,18 @@ export namespace PermissionNext {
     }
   }
 
+  /** Why this reply cannot answer that pending request, checked before a
+   * caller records anything; undefined when it can (or nothing is pending). */
+  export async function replyProblem(input: {
+    requestID: string
+    reply: Reply
+    patterns?: string[]
+  }): Promise<string | undefined> {
+    const existing = (await state()).pending[input.requestID]
+    if (!existing) return undefined
+    return invalid(existing.info, input.reply, input.patterns)
+  }
+
   async function answered(existing: State["pending"][string], reply: Reply) {
     await existing.trace
     await SessionTraceStore.approvalReplied({

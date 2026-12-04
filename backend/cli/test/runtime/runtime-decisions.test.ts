@@ -205,3 +205,41 @@ test("a root snapshot includes pending decisions raised by delegated child sessi
     },
   })
 })
+
+test("an invalid permission reply or an over-long note is refused before a receipt, so a corrected retry still answers", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await Session.create({})
+      const waiting = PermissionNext.ask({
+        sessionID: session.id,
+        permission: "browser_confirm",
+        patterns: ["example.org"],
+        always: [],
+        metadata: {},
+        ruleset: [],
+      }).catch((error: unknown) => error)
+      const [request] = await PermissionNext.list()
+      const input = { kind: "permission" as const, sessionID: session.id, requestID: request!.id }
+      await expect(RuntimeDecisions.decide({ ...input, reply: "block" })).rejects.toBeInstanceOf(
+        RuntimeDecisions.AnswerError,
+      )
+      await expect(RuntimeDecisions.decide({ ...input, reply: "reject", message: "x".repeat(2001) })).rejects.toThrow()
+      expect(await PermissionNext.list()).toHaveLength(1)
+      expect((await RuntimeDecisions.decide({ ...input, reply: "reject", message: "no" })).status).toBe("resolved")
+      expect(await waiting).toBeInstanceOf(PermissionNext.RefusedError)
+    },
+  })
+})
+
+test("a permission decision carries the patterns of a standing reply", async () => {
+  const parsed = RuntimeDecisions.Input.parse({
+    kind: "permission",
+    sessionID: "ses_0000000000000000000000000a",
+    requestID: "per_0000000000000000000000000a",
+    reply: "always",
+    patterns: ["https://*.example.org"],
+  })
+  expect(parsed).toMatchObject({ patterns: ["https://*.example.org"] })
+})

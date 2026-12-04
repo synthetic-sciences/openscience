@@ -9,9 +9,9 @@ import { Sites } from "@/browser/sites"
 // The browser's own settings: whether the agent may browse websites and use
 // visuals, the sites the person approved for the browser (separate from web
 // fetch's Network allow-list), the opt-in scholarly group, and the sites a
-// visual may open links to. Blocked hosts live in Network state, which web
-// fetch shares. Like Network, this store is an enforcement input: a malformed
-// file fails closed.
+// visual may open links to. Blocked hosts live with Network (blocked.json),
+// which web fetch shares. Like Network, this store is an enforcement input: a
+// malformed file fails closed, and no change is built on that closed state.
 export namespace BrowserSettings {
   const log = Log.create({ service: "settings.browser" })
 
@@ -58,9 +58,12 @@ export namespace BrowserSettings {
     return { web: true, visuals: true, sites: [], scholarly: false, linkSites: [] }
   }
 
-  function closed(reason: unknown): State {
+  /** The fail-closed state of a file that cannot be read; `closed` marks it. */
+  type Read = { state: State; closed?: true }
+
+  function closed(reason: unknown): Read {
     log.error("invalid persisted browser settings; turning web browsing off", { reason })
-    return { web: false, visuals: true, sites: [], scholarly: false, linkSites: [] }
+    return { state: { web: false, visuals: true, sites: [], scholarly: false, linkSites: [] }, closed: true }
   }
 
   // One entry per origin. Approving a site again never narrows an earlier
@@ -74,9 +77,9 @@ export namespace BrowserSettings {
     return [...result.values()]
   }
 
-  async function read(): Promise<State> {
+  async function read(): Promise<Read> {
     const text = await fs.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => error)
-    if (text instanceof Error) return text.code === "ENOENT" ? defaults() : closed(text)
+    if (text instanceof Error) return text.code === "ENOENT" ? { state: defaults() } : closed(text)
     const raw = (() => {
       try {
         return JSON.parse(text) as unknown
@@ -90,20 +93,38 @@ export namespace BrowserSettings {
     if (record.version !== version) return closed(`Unsupported browser settings version: ${String(record.version)}`)
     const { version: _, ...candidate } = record
     const parsed = State.safeParse(candidate)
-    return parsed.success ? parsed.data : closed(parsed.error.issues)
+    return parsed.success ? { state: parsed.data } : closed(parsed.error.issues)
   }
 
+  /** A change on top of the stored state; refused while the file cannot be
+   * read, so the closed state (browsing off, no sites) is never persisted. */
   async function update(change: (state: State) => State): Promise<State> {
-    return store.mutation(async () => store.persist(State.parse(change(await read()))))
+    return store.mutation(async () => {
+      const current = await read()
+      if (current.closed) throw unreadable()
+      return store.persist(State.parse(change(current.state)))
+    })
+  }
+
+  function unreadable() {
+    return new Error(
+      `The browser settings file cannot be read, so it was not changed. Fix or remove ${file}, then try again.`,
+    )
   }
 
   export async function get(): Promise<State> {
-    return read()
+    return (await read()).state
   }
 
+  /** Replace the whole state (the Customize → Browser panel's save). Refused
+   * while the stored file cannot be read: the panel's copy of the closed
+   * state would otherwise be saved as the person's choice. */
   export async function set(input: z.input<typeof State>): Promise<State> {
     const state = State.parse(input)
-    return store.mutation(() => store.persist(state))
+    return store.mutation(async () => {
+      if ((await read()).closed) throw unreadable()
+      return store.persist(state)
+    })
   }
 
   /** Approve a site for the browser, stored as its canonical origin. For "and

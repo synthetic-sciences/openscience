@@ -16,6 +16,7 @@ import { ToolOutputPath } from "@/tool/tool-output-path"
 import { BrowserProfile } from "@/browser/profile"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
+import { CONTROL_PLANE_ENV_PREFIXES } from "@/util/control-plane-env"
 import { fetchWithFreshConnection } from "@/util/fetch"
 import { managedApiBase } from "@/endpoints"
 import {
@@ -150,11 +151,6 @@ const KERNEL_RUNTIME_KEYS = new Set([
   "COMSPEC",
 ])
 const CONTROL_PLANE_ENV_KEYS = new Set(["MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", ...LOCAL_COMPUTE_CLI_ENV_KEYS])
-const CONTROL_PLANE_ENV_PREFIXES = [
-  "OPENSCIENCE_DESKTOP_UPDATE_",
-  "OPENSCIENCE_DESKTOP_PARENT_",
-  "OPENSCIENCE_DESKTOP_VISUAL_",
-]
 
 const managedProxyPath = (value: unknown) => {
   if (typeof value !== "string") return false

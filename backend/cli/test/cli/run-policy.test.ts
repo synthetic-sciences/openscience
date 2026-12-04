@@ -6,7 +6,7 @@ import { Instance } from "../../src/project/instance"
 import { PermissionNext } from "../../src/permission/next"
 import { Provider } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
-import { execute, session, type RunInput } from "../../src/cli/cmd/run"
+import { execute, permissionOptions, session, type RunInput } from "../../src/cli/cmd/run"
 import { computeJobTesting } from "../../src/tool/compute-job"
 import { RunEvents } from "../../src/cli/run-events"
 import { Log } from "../../src/util/log"
@@ -1021,4 +1021,16 @@ describe("openscience run headless harness", () => {
       },
     })
   }, 30_000)
+})
+
+test("run --interactive offers only the replies the server accepts for each permission kind", async () => {
+  const values = (kind: string) => permissionOptions(kind).map((option) => option.value)
+  expect(values("browser_confirm")).toEqual(["once", "reject"])
+  expect(values("web_egress")).toEqual(["once", "session", "reject"])
+  expect(values("browser_site")).toEqual(["turn", "session", "always", "block", "reject"])
+  for (const kind of PermissionNext.PERSON) {
+    expect(values(kind)).not.toContain("project")
+    expect(values(kind)).not.toContain("reject-continue")
+  }
+  expect(values("bash")).toEqual(["once", "session", "project", "always", "reject-continue", "reject"])
 })

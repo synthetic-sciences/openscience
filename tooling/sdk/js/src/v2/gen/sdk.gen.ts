@@ -2753,7 +2753,7 @@ export class Network extends HeyApiClient {
   /**
    * Set network allow-list
    *
-   * Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Settings > Browser.
+   * Persist the domain allow-list state (enabled groups + custom domains). The blocked hosts are kept; they change only through Customize → Browser.
    */
   public set<ThrowOnError extends boolean = false>(
     parameters: {

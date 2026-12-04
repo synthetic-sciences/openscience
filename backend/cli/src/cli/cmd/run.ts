@@ -313,17 +313,11 @@ export async function execute(input: RunInput): Promise<number> {
   }
 
   const interactive = async (permission: PermissionRequest) => {
+    const options = permissionOptions(permission.permission)
     const result = await select({
       message: `Permission required: ${permission.permission} (${permission.patterns.join(", ")})`,
-      options: [
-        { value: "once", label: "Allow once" },
-        { value: "session", label: "This conversation" },
-        { value: "project", label: "This project" },
-        { value: "always", label: "Global" },
-        { value: "reject-continue", label: "Reject and continue" },
-        { value: "reject", label: "Reject and stop" },
-      ],
-      initialValue: "once",
+      options,
+      initialValue: options[0]!.value,
     }).catch(() => "reject")
     if (result === "reject-continue") {
       await reply(
@@ -334,7 +328,8 @@ export async function execute(input: RunInput): Promise<number> {
       return
     }
     const response = RunEvents.Permission.shape.reply.catch("reject").parse(result)
-    if (response === "reject") rejected = true
+    // Refusing a person-only kind does not stop the run: the agent carries on.
+    if (response === "reject" && !PermissionNext.PERSON.includes(permission.permission)) rejected = true
     await reply(permission, response)
   }
 
@@ -957,4 +952,40 @@ export async function pipedInput(
     input.graceMs ?? 750,
   )
   return text.finally(() => clearTimeout(hint))
+}
+
+/**
+ * The replies `run --interactive` offers for a permission kind: only what the
+ * server accepts for it. The person-only kinds (a site, a confirmation, web
+ * egress) never take "This project" or "Global", and refusing one is an answer
+ * the agent carries on from, so they offer no "Reject and stop".
+ */
+export function permissionOptions(permission: string): { value: string; label: string }[] {
+  if (permission === "browser_confirm")
+    return [
+      { value: "once", label: "Allow" },
+      { value: "reject", label: "Deny" },
+    ]
+  if (permission === "web_egress")
+    return [
+      { value: "once", label: "Allow once" },
+      { value: "session", label: "This conversation" },
+      { value: "reject", label: "Deny" },
+    ]
+  if (permission === "browser_site")
+    return [
+      { value: "turn", label: "Allow this turn" },
+      { value: "session", label: "Allow in this conversation" },
+      { value: "always", label: "Always allow" },
+      { value: "block", label: "Block" },
+      { value: "reject", label: "Deny" },
+    ]
+  return [
+    { value: "once", label: "Allow once" },
+    { value: "session", label: "This conversation" },
+    { value: "project", label: "This project" },
+    { value: "always", label: "Global" },
+    { value: "reject-continue", label: "Reject and continue" },
+    { value: "reject", label: "Reject and stop" },
+  ]
 }
