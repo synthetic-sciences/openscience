@@ -1308,9 +1308,6 @@ export async function webChecks({
         url: "https://docs.smoke.test/popup-opener",
         sites: sites(),
       })
-      // An agent click sent right after a fresh tab's first load can be lost (see the report's
-      // concerns); this check is about pop-ups, so it lets the page settle first.
-      await pause(2_000)
       const result = await ok(sessionID, projectA, "browser_act", {
         selector: "#open",
         act: { kind: "click", label: "Sign in" },

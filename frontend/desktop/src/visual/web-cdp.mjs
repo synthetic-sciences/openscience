@@ -961,6 +961,9 @@ export function createWebExecutor({
             }
             // Whatever the target, the keys go where the focus is: in the frame that has it.
             if (typing && (await focusedPassword(ctx, contents))) throw new Error(PASSWORD_COPY)
+            // A tab nobody sees was just parked: input sent before its first frames
+            // is dropped (no hit-test data yet), so it draws first, as for a capture.
+            if (!pages.isAttached(sessionID, tab)) await core.isolated(ctx, TWO_FRAMES)
             // The tab may have left the approved site while the checks ran: judged again, last, before any input.
             const moved = refusal(contents.getURL(), lists)
             if (moved) return { result: base(tab, contents, { refused: moved }) }

@@ -386,6 +386,20 @@ test("act type into a revealed password field fails with the password text", asy
   expect(windows.at(-1)).toMatchObject({ typed: [{ field: "#q", value: "graphene" }], closed: true })
 })
 
+test("an act lets a tab nobody sees draw two frames before its input", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<button id="go">Go</button>` })
+  const { command } = setup(tab)
+  await command("browser_act", { point: { x: 10, y: 10 }, act: { kind: "click" } })
+  const drawn = tab.calls.findIndex(
+    (call) => call.method === "Runtime.evaluate" && String(call.params.expression).includes("requestAnimationFrame"),
+  )
+  const input = tab.calls.findIndex((call) => call.method === "Input.dispatchMouseEvent")
+  // A tab just parked has not painted: input sent before its first frames is lost.
+  expect(input).toBeGreaterThan(-1)
+  expect(drawn).toBeGreaterThan(-1)
+  expect(drawn).toBeLessThan(input)
+})
+
 test("an act that triggers a held navigation returns its pending items", async () => {
   const tab = fakeTab({
     url: "https://journal.example/paper",
