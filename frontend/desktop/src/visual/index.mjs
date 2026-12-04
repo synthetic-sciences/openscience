@@ -13,7 +13,14 @@ import { createNotePusher, startChannel } from "./channel.mjs"
 import { BROWSER, createControl } from "./control.mjs"
 import { createDownloadBudget } from "./downloads.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
-import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode, showStill } from "./overlay.mjs"
+import {
+  TAKE_OVER_CHANNEL,
+  createCursor,
+  createOverlayView,
+  overlayIdle,
+  setOverlayMode,
+  showStill,
+} from "./overlay.mjs"
 import { createPages } from "./pages.mjs"
 import { OUTSIDE_NAVIGATION, createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
@@ -244,6 +251,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     hostWindow,
     parking,
     onOutsideLink: (sessionID, url, contents) => outsideLink(sessionID, url, contents),
+    onViewAdded: (window) => raise(window),
   })
 
   // --- Website tabs ------------------------------------------------------------
@@ -303,6 +311,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     signedIn,
     sidecar,
     onChange: (sessionID) => webChanged(sessionID),
+    onViewAdded: (window) => raise(window),
     electron: { WebContentsView, View, app },
     loadMs: WEB_LOAD_MS,
   })
@@ -465,13 +474,15 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // The overlay covers the page while the agent has control and is out of the
   // window while the person has it, except while it shows a still of the page
   // (then in "person" mode: no cursor, no take-over). Adding it again keeps it
-  // above the page.
+  // above the page. It leaves only once it has drawn its last change (see
+  // overlayIdle); meanwhile it is no longer on (a click there takes nothing over).
   function sync(window) {
     const entry = overlays.get(window)
     if (!entry || window.isDestroyed()) return
     if (entry.still && entry.still.sessionID !== entry.sessionID) clearStill(entry)
     const agent = entry.sessionID !== undefined && control.state(entry.sessionID).control === "agent"
     if (agent || entry.still) {
+      entry.leaving = undefined
       window.contentView.addChildView(entry.view)
       entry.view.setBounds(entry.rect)
       const mode = agent ? "agent" : "person"
@@ -479,10 +490,23 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       entry.mode = mode
       entry.on = true
     } else if (entry.on) {
-      window.contentView.removeChildView(entry.view)
       entry.cursor.hide()
       entry.on = false
+      const leaving = (entry.leaving = {})
+      void overlayIdle(entry.view).then(() => {
+        if (entry.leaving !== leaving || window.isDestroyed()) return
+        entry.leaving = undefined
+        window.contentView.removeChildView(entry.view)
+      })
     }
+  }
+
+  // A page view added to the window (shown, parked, rebuilt) goes on top of
+  // the views already there: the overlay goes back above it.
+  function raise(window) {
+    const entry = overlays.get(window)
+    if (!entry || window.isDestroyed()) return
+    if (entry.on || entry.leaving) window.contentView.addChildView(entry.view)
   }
 
   function overlayFor(window) {
@@ -500,6 +524,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       on: false,
       mode: "",
       still: undefined,
+      /** Set while the overlay waits to leave the window (see sync). */
+      leaving: undefined,
       /** The page of the conversation shown there ("web:<tab>" or "visual:<file>"). */
       page: undefined,
       /** A website tab's address there, last seen. */

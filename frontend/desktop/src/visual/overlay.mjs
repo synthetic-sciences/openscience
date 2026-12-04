@@ -51,6 +51,36 @@ function send(view, channel, value) {
   })
 }
 
+// How long the overlay may take to settle before it leaves the window anyway.
+export const OVERLAY_IDLE_MS = 600
+// Two frames on, then the page's fades to their end, then two frames more: by
+// then the overlay has drawn the last change it was sent (the cursor going).
+const IDLE_SCRIPT = `(async () => {
+  const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  await frames()
+  await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined)))
+  await frames()
+  return true
+})()`
+
+/**
+ * Resolves once the overlay page has drawn its last change, or after
+ * OVERLAY_IDLE_MS. Taken out of its window with a frame still in flight, the
+ * overlay leaves the window unpresented on Wayland with GPU compositing: the
+ * window shows black, or its last frame, until another view changes (measured
+ * on weston with the GL renderer: 5 of 8 take-overs; 0 of 8 once removal waited).
+ */
+export function overlayIdle(view) {
+  const contents = view.webContents
+  let timer
+  const idle = Promise.resolve(loaded.get(view))
+    .then(() => (contents.isDestroyed() ? undefined : contents.executeJavaScript(IDLE_SCRIPT)))
+    .catch(() => undefined)
+  return Promise.race([idle, new Promise((resolve) => (timer = setTimeout(resolve, OVERLAY_IDLE_MS)))]).finally(() =>
+    clearTimeout(timer),
+  )
+}
+
 /** Tells the overlay whose turn it is: "agent" catches clicks, "person" draws nothing. */
 export function setOverlayMode(view, mode) {
   return send(view, MODE_CHANNEL, mode)

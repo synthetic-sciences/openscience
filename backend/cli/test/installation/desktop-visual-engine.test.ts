@@ -294,6 +294,9 @@ function workspaceWindow() {
 
 const RECT = { x: 400, y: 80, width: 640, height: 480 }
 
+/** The overlay view: the only one made transparent. */
+const isOverlay = (view: any) => view?.background === "#00000000"
+
 async function settle(predicate: () => boolean) {
   for (let i = 0; i < 100 && !predicate(); i++) await Bun.sleep(10)
 }
@@ -433,6 +436,8 @@ test("take-over is accepted only from the overlay's own webContents", async () =
   ipcMain.emit("visual-overlay:take-over", { sender: overlay.webContents, senderFrame: overlay.webContents.mainFrame })
   expect(engine.control.state("ses_a").control).toBe("person")
   // While the person has control the overlay is out of the window; the cursor is hidden.
+  // The overlay leaves once it has drawn its last change (overlayIdle).
+  await settle(() => !window.children.some(isOverlay))
   expect(window.children).not.toContain(overlay)
   await settle(() => notes.length > 0)
   expect(overlay.webContents.sent).toContainEqual(["visual-overlay:cursor", null])
@@ -519,6 +524,8 @@ test("a still covers a shown page: the overlay is put up for it when the person 
   const of = (channel: string) =>
     overlay.webContents.sent.filter(([c]) => c === channel).map(([, value]) => value as any)
   engine.takeOver("ses_a")
+  // The overlay leaves once it has drawn its last change (overlayIdle).
+  await settle(() => !window.children.some(isOverlay))
   expect(window.children).not.toContain(overlay)
 
   const hide = await engine.freeze("ses_a", "aW1hZ2U=")
@@ -532,6 +539,7 @@ test("a still covers a shown page: the overlay is put up for it when the person 
   // The still is down before the overlay leaves the window.
   await hide()
   expect(of("visual-overlay:freeze").map((v) => v.data)).toEqual(["aW1hZ2U=", null])
+  await settle(() => !window.children.includes(overlay))
   expect(window.children).not.toContain(overlay)
   await hide()
   expect(of("visual-overlay:freeze")).toHaveLength(2)
@@ -690,6 +698,8 @@ test("a parked page renders just beyond the corner of a visible workspace window
   engine.attach("ses_parked", window, RECT)
   const overlay = window.children[1] as FakeView
   engine.detach("ses_parked")
+  // The overlay leaves once it has drawn its last change (overlayIdle).
+  await settle(() => !window.children.some(isOverlay))
   expect(window.children).toEqual([])
   host.visible = false
 
@@ -702,7 +712,9 @@ test("a parked page renders just beyond the corner of a visible workspace window
     expect(host.children).not.toContain(page)
     // The cursor is never drawn for it, and the overlay is not over it.
     await engine.cursor.show("parked", { x: 1, y: 1, width: 1, height: 1 }, "ses_parked")
-    expect(overlay.webContents.sent.some(([channel]) => channel === "visual-overlay:cursor")).toBe(false)
+    expect(
+      overlay.webContents.sent.some(([channel, value]) => channel === "visual-overlay:cursor" && value !== null),
+    ).toBe(false)
     expect(window.children).not.toContain(overlay)
     expect(engine.pages.isAttached("ses_parked")).toBe(false)
   })
@@ -754,6 +766,8 @@ test("a parking window minimised or closed mid-render hands the page on", async 
   one.resize(800, 600)
   expect(offEdge(one, page)).toBe(true)
   one.minimize()
+  // The overlay leaves once it has drawn its last change (overlayIdle).
+  await settle(() => !one.children.some(isOverlay))
   expect(one.children).toEqual([])
   expect(one.children).not.toContain(page)
   expect(offEdge(two, page)).toBe(true)
@@ -840,6 +854,8 @@ test("forget destroys the conversation's page and its control state", async () =
   engine.forget("ses_a")
   expect(engine.pages.contents("ses_a")).toBeUndefined()
   expect(engine.control.state("ses_a").file).toBeUndefined()
+  // The overlay leaves once it has drawn its last change (overlayIdle).
+  await settle(() => !window.children.some(isOverlay))
   expect(window.children).not.toContain(overlay)
   await engine.cursor.show("gone", { x: 0, y: 0, width: 1, height: 1 }, "ses_a")
   expect(overlay.webContents.sent.some(([, value]) => (value as any)?.label === "gone")).toBe(false)
@@ -965,6 +981,8 @@ test("Take over from the pane is the overlay click's path, and Hand back tells t
 
   await engine.act("ses_a", "take_over")
   expect(engine.control.state("ses_a").control).toBe("person")
+  // The overlay leaves once it has drawn its last change (overlayIdle).
+  await settle(() => !window.children.some(isOverlay))
   expect(window.children).not.toContain(overlay)
   await settle(() => overlay.webContents.sent.some(([, value]) => value === null))
   expect(overlay.webContents.sent).toContainEqual(["visual-overlay:cursor", null])
@@ -2116,4 +2134,52 @@ test("the overlay's glide lasts as long as the executors wait for it", async () 
   const durations = [...html.matchAll(/transform (\d+)ms|setTimeout\(mark, (\d+)\)/g)].map((m) => Number(m[1] ?? m[2]))
   expect(durations.length).toBeGreaterThanOrEqual(2)
   for (const ms of durations) expect(ms).toBe(CURSOR_GLIDE_MS)
+})
+
+test("the overlay leaves the window only once it has drawn its last change; a hand-back meanwhile keeps it", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  const overlay = window.children.find(isOverlay) as FakeView
+  const idle: Array<() => void> = []
+  ;(overlay.webContents as any).executeJavaScript = () => new Promise<void>((resolve) => idle.push(resolve))
+
+  await engine.act("ses_a", "take_over")
+  // Its cursor is going; removed with that frame in flight, the window would stop presenting on Wayland.
+  await settle(() => idle.length > 0)
+  expect(window.children).toContain(overlay)
+  idle.shift()!()
+  await settle(() => !window.children.includes(overlay))
+  expect(window.children).not.toContain(overlay)
+
+  // Taken over and handed back before it settled: it stays, above the page.
+  await engine.act("ses_a", "hand_back")
+  await engine.act("ses_a", "take_over")
+  await settle(() => idle.length > 0)
+  await engine.act("ses_a", "hand_back")
+  idle.shift()!()
+  await Bun.sleep(30)
+  expect(window.children.at(-1)).toBe(overlay)
+})
+
+test("a page view that goes into the window later (a parked page, its shield) goes under the overlay", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  const overlay = window.children.find(isOverlay) as FakeView
+  expect(window.children.at(-1)).toBe(overlay)
+  // Another conversation's page renders parked in this window's corner while the agent has ses_a's page.
+  const other = engine.pages.ensure("ses_b", os.tmpdir())
+  await engine.pages.withRendering("ses_b", async () => {
+    expect(window.children).toContain(other)
+    expect(window.children.at(-1)).toBe(overlay)
+  })
+  // A website tab of ses_a shown in the pane: above the visual's place, under the overlay.
+  await engine.browse("ses_a", "new_tab")
+  await settle(() => window.children.some((view: any) => view.webContents?.web))
+  expect(window.children.at(-1)).toBe(overlay)
 })

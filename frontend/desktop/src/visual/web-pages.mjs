@@ -82,6 +82,7 @@ function refuseClientCertificates(app) {
  * `onRebuild(sessionID, before, after)` hears that an unloaded tab's page was
  * rebuilt in new contents; `onChange(sessionID)` hears that the conversation's tab list changed (a tab
  * added, closed, unloaded or reloaded, or its address or title changed);
+ * `onViewAdded(window)` runs after a tab's view goes into a window, on top of its views;
  * `electron` is `{ WebContentsView, View, app }`.
  *
  * @param {{
@@ -94,6 +95,7 @@ function refuseClientCertificates(app) {
  *   signedIn?: (url: string) => boolean,
  *   sidecar?: () => string | undefined,
  *   onChange?: (sessionID: string) => void,
+ *   onViewAdded?: (window: any) => void,
  *   electron: { WebContentsView: any, View: any, app: any },
  *   loadMs?: number,
  * }} options
@@ -108,6 +110,7 @@ export function createWebPages({
   signedIn = () => false,
   sidecar = () => undefined,
   onChange = () => {},
+  onViewAdded = () => {},
   electron,
   loadMs = LOAD_TIMEOUT_MS,
 }) {
@@ -134,6 +137,7 @@ export function createWebPages({
     View,
     pages: allTabs,
     current: (sessionID, tab) => conversations.get(sessionID)?.tabs.get(tab.id) === tab,
+    onAdded: onViewAdded,
   })
 
   function find(sessionID, tabId) {

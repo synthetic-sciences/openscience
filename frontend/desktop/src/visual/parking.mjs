@@ -28,8 +28,9 @@ export function visible(window) {
  * to park a page in, or nothing (then the host window holds it). `pages()`
  * lists the pages of this host; `current(sessionID, page)` says whether a page
  * is still live, so a parking window moving under a gone page does nothing.
+ * `onAdded(window)` runs after a view goes into a window (on top of its views).
  */
-export function createParking({ hostWindow, parking = () => undefined, View, pages, current }) {
+export function createParking({ hostWindow, parking = () => undefined, View, pages, current, onAdded = () => {} }) {
   let sources = hosts.get(hostWindow)
   if (!sources) hosts.set(hostWindow, (sources = new Set()))
   sources.add(pages)
@@ -49,7 +50,10 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
     if (page.parent !== target) {
       if (page.parent && !page.parent.isDestroyed()) page.parent.contentView.removeChildView(page.view)
       page.parent = target
-      if (target) target.contentView.addChildView(page.view)
+      if (target) {
+        target.contentView.addChildView(page.view)
+        onAdded(target)
+      }
     }
     if (target) page.view.setBounds(bounds ?? page.bounds ?? DEFAULT_BOUNDS)
     syncHost()
@@ -85,6 +89,7 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
     shield.setBackgroundColor(window.getBackgroundColor())
     window.contentView.addChildView(shield)
     shield.setBounds({ ...corner, width: 1, height: 1 })
+    onAdded(window)
     const lost = () => {
       if (!current(sessionID, page) || page.parked?.window !== window) return
       if (window.isDestroyed()) page.parent = undefined

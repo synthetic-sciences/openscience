@@ -19,6 +19,7 @@ const SWEEP_MS = 60_000
  * it renders, or nothing (then the host window holds it). `onOutsideLink(sessionID,
  * url, contents)` hears of each http(s) address a page tried to navigate to or
  * open outside its root: the page never goes there, the pane's link bar may offer it.
+ * `onViewAdded(window)` runs after a page view goes into a window, on top of its views.
  */
 export function createPages({
   policy,
@@ -27,6 +28,7 @@ export function createPages({
   hostWindow,
   parking = () => undefined,
   onOutsideLink = () => {},
+  onViewAdded = () => {},
 }) {
   const ledger = createRootLedger(roots)
   // sessionID -> { view, projectDir, window (where the person sees it), parent (where it is now), bounds,
@@ -49,6 +51,7 @@ export function createPages({
     View,
     pages: () => pages.values(),
     current: (sessionID, page) => pages.get(sessionID) === page,
+    onAdded: onViewAdded,
   })
 
   function unwatch(page) {
