@@ -229,6 +229,27 @@ test("refusePassword at a point checks the element there, and a label pointing a
   expect(inner.run(refuseExpression({ point: { x: 10, y: 10 } }))).toBe(true)
 })
 
+test("refusePassword holds for a target named by text: the label's text, and a wrapper of the field", () => {
+  const { document, run } = page(`<label id="lab" for="pw">Password</label><input id="pw" type="password">
+    <div id="wrap"><span>Your secret here</span><input id="pw2" type="password"></div>
+    <label id="name-label" for="name">Name</label><input id="name">`)
+  run(PASSWORD_TRACKER)
+  expect(run(refuseExpression({ selector: 'label:has-text("Password")' }))).toBe(true)
+  expect(run(refuseExpression({ selector: 'text="Password"' }))).toBe(true)
+  // The wrapper's centre is the password field.
+  ;(document as unknown as { elementFromPoint: () => unknown }).elementFromPoint = () => document.querySelector("#pw2")
+  // Read through the prototype (a page cannot shadow it), so the box is given there.
+  const proto = (document.defaultView as unknown as { Element: { prototype: any } }).Element.prototype
+  const box = proto.getBoundingClientRect
+  proto.getBoundingClientRect = function (this: Element) {
+    return this.id === "wrap" ? { x: 0, y: 0, width: 200, height: 40 } : box.call(this)
+  }
+  expect(run(refuseExpression({ selector: 'div:has-text("Your secret here")' }))).toBe(true)
+  // Not a password field: allowed.
+  ;(document as unknown as { elementFromPoint: () => unknown }).elementFromPoint = () => document.querySelector("#name")
+  expect(run(refuseExpression({ selector: 'text="Name"' }))).toBe(false)
+})
+
 test("a textarea marked for a password is tracked like a password field", () => {
   const { run } = page(`<textarea id="t" name="secret" autocomplete="current-password">hunter2</textarea>`)
   run(PASSWORD_TRACKER)

@@ -52,6 +52,15 @@ export function findAll(selector) {
     }
   }
   const css = hasText ? hasText[1].trim() : ""
+  // Read through this world's prototypes: a form's named controls shadow the
+  // form's own properties (<input name="parentElement"> would make a cycle).
+  const getter = (name) => {
+    for (let proto = window.Element.prototype; proto; proto = Object.getPrototypeOf(proto)) {
+      const own = Object.getOwnPropertyDescriptor(proto, name)
+      if (own?.get) return own.get
+    }
+  }
+  const [parentOf, typeOf, textOf, nameOf] = ["parentElement", "nodeType", "textContent", "localName"].map(getter)
   const words = (text) => text.replace(/\s+/g, " ").trim().toLowerCase()
   const needle = words(unquote(hasText ? hasText[2] : bare[1]))
   let pool
@@ -61,17 +70,17 @@ export function findAll(selector) {
     throw invalid()
   }
   const visible = (el) => {
-    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
-      if (/^(script|style|noscript|template|head)$/i.test(node.localName)) return false
+    for (let node = el; node && typeOf.call(node) === 1; node = parentOf.call(node)) {
+      if (/^(script|style|noscript|template|head)$/i.test(nameOf.call(node))) return false
       const style = window.getComputedStyle(node)
       if (style.display === "none" || style.visibility === "hidden") return false
     }
     return true
   }
-  const matches = pool.filter((el) => words(el.textContent ?? "").includes(needle) && visible(el))
+  const matches = pool.filter((el) => words(textOf.call(el) ?? "").includes(needle) && visible(el))
   const outer = new Set()
   for (const el of matches) {
-    for (let up = el.parentElement; up && !outer.has(up); up = up.parentElement) outer.add(up)
+    for (let up = parentOf.call(el); up && !outer.has(up); up = parentOf.call(up)) outer.add(up)
   }
   return matches.filter((el) => !outer.has(el))
 }

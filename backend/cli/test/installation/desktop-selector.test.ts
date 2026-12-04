@@ -76,3 +76,22 @@ test("an invalid selector says so, with the supported forms", () => {
   expect(() => find("a[[")).toThrow(message)
   expect(() => find('a[[:has-text("x")')).toThrow("Not a valid selector: a[[:has-text")
 })
+
+test("a form's named controls cannot shadow the walk: no endless loop, no throw", () => {
+  // A <form>'s controls named parentElement / textContent override those
+  // properties on the form (HTMLFormElement is [LegacyOverrideBuiltIns]); here
+  // the override is put on the form directly, which is what the page sees.
+  const { window, ids } = page(
+    `<form id="f1"><input id="pe" name="parentElement"><button id="login">Log in</button></form>
+     <form id="f2"><input id="tc" name="textContent"><button id="next">Next step</button></form>`,
+  )
+  const f1 = window.document.getElementById("f1")!
+  const f2 = window.document.getElementById("f2")!
+  // form.parentElement -> its input, whose parentElement is the form: a cycle.
+  Object.defineProperty(f1, "parentElement", { get: () => window.document.getElementById("pe") })
+  Object.defineProperty(f2, "textContent", { get: () => window.document.getElementById("tc") })
+  for (const el of [f1, f2]) Object.defineProperty(el, "nodeType", { get: () => 1 })
+  expect(ids('text="Log in"')).toEqual(["login"])
+  expect(ids('button:has-text("Next step")')).toEqual(["next"])
+  expect(ids('text="Next step"')).toEqual(["next"])
+})
