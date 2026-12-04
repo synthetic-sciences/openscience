@@ -437,7 +437,7 @@ await import("./src/main.mjs")
   // to /next and from there to another site (a new process), to a new tab
   // (target=_blank), and to a host that does not resolve (an error page).
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><div class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
     engine.web.session.resolveHost = async (host) =>
@@ -489,6 +489,19 @@ await import("./src/main.mjs")
     const body = await reply.json()
     assert.equal(reply.status, 200, `${action} answered ${reply.status}: ${JSON.stringify(body)}`)
     return body.result
+  }
+  // A command expected to fail: its error, or its result when it did not.
+  const failing = async (action, args) => {
+    const reply = await fetch(`${channel.OPENSCIENCE_DESKTOP_VISUAL_URL}/command`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${channel.OPENSCIENCE_DESKTOP_VISUAL_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ sessionID, directory: project, action, args: { ...args, sites } }),
+    })
+    const body = await reply.json()
+    return reply.status === 200 ? { result: body.result } : { error: String(body.error) }
   }
   // The pane reported hidden, then shown again where it was (as the workspace reports it).
   let rect
@@ -616,13 +629,20 @@ await import("./src/main.mjs")
     const unshown = black / ((bar * row) / 3) > 0.95
     let dark = 0
     let cursor = 0
+    // Cursor pixels in the page's top-left corner: where a target with no box would put it.
+    let corner = 0
+    const reach = 90 * scale
     for (let i = 0; i + 2 < pixels.length; i += 3) {
       const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]]
       if (r < 30 && g < 30 && b < 30) dark++
       // The cursor's arrow and ring, #4f8cff.
-      if (Math.abs(r - 0x4f) < 30 && Math.abs(g - 0x8c) < 30 && b > 220) cursor++
+      if (Math.abs(r - 0x4f) < 30 && Math.abs(g - 0x8c) < 30 && b > 220) {
+        cursor++
+        const at = i / 3
+        if (at % shot.width < reach && Math.floor(at / shot.width) < reach) corner++
+      }
     }
-    return { dark: Number((dark / (pixels.length / 3)).toFixed(3)), cursor, unshown }
+    return { dark: Number((dark / (pixels.length / 3)).toFixed(3)), cursor, corner, unshown }
   }
   const results = []
   // Every step runs; the problems are told together at the end.
@@ -697,6 +717,41 @@ await import("./src/main.mjs")
   const { tab } = await command("browser_open", { url: "https://docs.check.test/a" })
   await pause(2500)
   await duringAct("first act", tab, "#one")
+  // arxiv.org at a narrow width: the search field is collapsed (display:none,
+  // and a zero-size copy). The act waits about 2 s for it, then fails saying
+  // so: no keys sent, and the cursor is never drawn in the page's corner.
+  {
+    const label = "act on a collapsed search field"
+    const typing = failing("browser_act", {
+      tab,
+      selector: 'input[name="query"]',
+      act: { kind: "type", text: "diffusion models", label: "Type 'diffusion models'" },
+    })
+    await pause(900)
+    const during = await screen(`${label}, while it waits`)
+    const { result, error } = await typing
+    await pause(800)
+    const after = await screen(`${label}, after it failed`)
+    results.push(`${label}: ${error ? `failed: ${error}` : `answered ${JSON.stringify(result)}`}`)
+    const expected = 'Found 2 matches for input[name="query"], but none is visible and usable'
+    if (!error?.startsWith(expected))
+      problems.push(`${label}: expected "${expected}…", got ${error ?? JSON.stringify(result)}`)
+    for (const [when, seen] of [
+      ["while it waits", during],
+      ["after it failed", after],
+    ]) {
+      if (!seen) problems.push(`${label} ${when}: the website tab is not in the window`)
+      else {
+        results.push(`${label} ${when}: ${seen.corner} cursor px in the corner, ${seen.cursor} in all`)
+        if (seen.corner > 0) problems.push(`${label} ${when}: the cursor is in the page's top-left corner`)
+      }
+    }
+    const typed = await main(
+      `${WINDOW}; const view = w.contentView.children.find(${pick}); return view?.webContents.executeJavaScript('[...document.querySelectorAll("input[name=query]")].map((el) => el.value).join("")')`,
+      { id: sessionID },
+    )
+    if (typed) problems.push(`${label}: text went into the page anyway ("${typed}")`)
+  }
   await windowResizes("agent's tab")
   await duringAct("act after the window resizes", tab, "#two")
   await main(`engine.takeOver(arg)`, sessionID)
