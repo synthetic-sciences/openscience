@@ -1,3 +1,4 @@
+import { NOT_OPENED_PAGE } from "../../../../frontend/desktop/src/visual/policy.mjs"
 import { afterEach, describe, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { GlobalWindow } from "happy-dom"
@@ -1521,6 +1522,15 @@ describe("B9: a command never runs on and on; a refused navigation is said", () 
       command("browser_act", { selector: "#go", act: { kind: "click", label: "Press Go", capture: true } }),
     ).rejects.toThrow("The page did not answer")
     expect(answered).toEqual([["held_1", false]])
+  })
+
+  test("re-review C: a tab on the plain Not opened page reports no address, as the tab list does", async () => {
+    const tab = fakeTab({ url: "https://journal.example/paper", html: "<main><p>Not opened</p></main>" })
+    const { command } = setup(tab, { lastRefused: () => "https://refused.example/" })
+    tab.contents.getURL = () => NOT_OPENED_PAGE
+    const read = await command("browser_read", { tab: "w1" })
+    expect(read.result.url).toBe("")
+    expect(read.result.notApproved).toBe("https://refused.example/")
   })
 
   test("a tab whose last navigation was refused says so in every result", async () => {

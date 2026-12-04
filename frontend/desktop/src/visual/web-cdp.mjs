@@ -42,6 +42,7 @@ import {
   refuseExpression,
   refusePassword,
 } from "./web-page.mjs"
+import { NOT_OPENED_PAGE } from "./policy.mjs"
 import { refusedURL, siteState } from "./web-policy.mjs"
 
 /** The shell's isolated world in website tabs (main frame and frames of its origin). */
@@ -1013,7 +1014,9 @@ export function createWebExecutor({
 
   function base(tab, contents, extra = {}) {
     const live = Boolean(contents) && !contents.isDestroyed()
-    const url = live ? contents.getURL() : ""
+    // The plain page for a refused first page has no address of its own (as the tab list says).
+    const shown = live ? contents.getURL() : ""
+    const url = shown === NOT_OPENED_PAGE ? "" : shown
     // The tab's last navigation the gate refused (nothing committed since): the
     // tab still shows `url`, and the agent is told, not left guessing.
     const refusedTo = live ? gate.lastRefused?.(contents) : undefined

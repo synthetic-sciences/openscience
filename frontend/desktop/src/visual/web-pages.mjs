@@ -84,6 +84,7 @@ function refuseClientCertificates(app) {
  * rebuilt in new contents; `onChange(sessionID)` hears that the conversation's tab list changed (a tab
  * added, closed, unloaded or reloaded, or its address or title changed);
  * `onViewAdded(window)` runs after a tab's view goes into a window, on top of its views;
+ * `refused(contents)` the address of the tab's last navigation the gate refused (gate.lastRefused);
  * `electron` is `{ WebContentsView, View, app }`.
  *
  * @param {{
@@ -97,6 +98,7 @@ function refuseClientCertificates(app) {
  *   sidecar?: () => string | undefined,
  *   onChange?: (sessionID: string) => void,
  *   onViewAdded?: (window: any) => void,
+ *   refused?: (contents: any) => string | undefined,
  *   electron: { WebContentsView: any, View: any, app: any },
  *   loadMs?: number,
  * }} options
@@ -112,6 +114,7 @@ export function createWebPages({
   sidecar = () => undefined,
   onChange = () => {},
   onViewAdded = () => {},
+  refused = () => undefined,
   electron,
   loadMs = LOAD_TIMEOUT_MS,
 }) {
@@ -208,17 +211,20 @@ export function createWebPages({
     // The address and title the tab list shows, kept for when the tab unloads.
     const committed = () => {
       if (tab.contents !== contents || contents.isDestroyed()) return
+      // The plain page for a refused first page: the tab keeps the address it had.
+      if (contents.getURL() === NOT_OPENED_PAGE) return
       tab.url = contents.getURL()
       tab.title = contents.getTitle()
       changed(tab.sessionID)
     }
     contents.on("did-navigate", committed)
-    // Its first page refused (stopped or cancelled, B7): nothing ever
-    // committed, so the tab shows a plain "Not opened" page instead of nothing.
+    // Its first page refused by the gate (stopped, then cancelled, B7):
+    // nothing ever committed, so the tab shows a plain "Not opened" page
+    // instead of nothing. A load stopped or timed out for another reason does not.
     let shown = false
     contents.on("did-navigate", () => (shown = true))
     contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
-      if (!isMainFrame || shown || (code !== -3 && code !== -20)) return
+      if (!isMainFrame || shown || (code !== -3 && code !== -20) || !refused(contents)) return
       setTimeout(() => {
         if (shown || contents.isDestroyed() || contents.isLoading?.()) return
         contents.loadURL(NOT_OPENED_PAGE).catch(() => {})
@@ -381,6 +387,8 @@ export function createWebPages({
       changed(sessionID)
     }
     touch(tab)
+    // The agent opens this address: a host the tab fell back to http for tries https first again.
+    web.upgrades?.forget?.(url, tab.contents.id)
     return navigate(tab, url)
   }
 

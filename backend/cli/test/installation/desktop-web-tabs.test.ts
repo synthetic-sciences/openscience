@@ -172,6 +172,7 @@ const SIDECAR = "http://sidecar.example.net:4096"
 
 function setup(
   options: {
+    refused?: (contents: unknown) => string | undefined
     now?: () => number
     app?: EventEmitter
     parking?: (id: string) => any
@@ -197,6 +198,7 @@ function setup(
     onRebuild: (sessionID: string, before: unknown, after: unknown) => rebuilt.push([sessionID, before, after]),
     electron: { WebContentsView: FakeView, View: FakePlainView, app },
     loadMs: options.loadMs,
+    refused: options.refused,
   })
   running.push(pages)
   return { pages, clock: c, app, hostWindow, adopted, rebuilt, changes }
@@ -872,7 +874,7 @@ test("an open whose https upgrade fails loads the http address instead (the load
 })
 
 test("B7: a tab or pop-up whose first page the person refused shows a plain Not opened page, not a blank one", async () => {
-  const { pages } = setup()
+  const { pages } = setup({ refused: () => "https://refused.example/" })
   const { tabId } = pages.open("s1")
   const contents = contentsOf(pages, "s1", tabId)
   // The gate stopped, then cancelled, the only navigation: nothing ever committed.
@@ -891,4 +893,45 @@ test("B7: a tab or pop-up whose first page the person refused shows a plain Not 
   other.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", false)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(other.loads).toEqual([])
+})
+
+test("re-review B: a first load stopped or timed out (not refused) shows no Not opened page; a rebuilt tab keeps its address", async () => {
+  const { pages } = setup({ refused: () => undefined })
+  const { tabId } = pages.open("s1")
+  const contents = contentsOf(pages, "s1", tabId)
+  contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://slow.example/", true)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(contents.loads).toEqual([])
+  // Refused (the gate says so): the plain page, and the tab keeps the address it had.
+  const refused = setup({ refused: () => "https://refused.example/" }).pages
+  const tab = refused.open("s1").tabId
+  const other = contentsOf(refused, "s1", tab)
+  other.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(other.loads).toEqual([NOT_OPENED_PAGE])
+  expect(refused.list("s1")[0].url).toBe("")
+})
+
+test("re-review 3: an open in a tab forgets that tab's http fallback for the host, so https is tried first", async () => {
+  const forgotten: [string, number][] = []
+  const upgrades = {
+    forget: (url: string, tab: number) => void forgotten.push([url, tab]),
+    upgrade: () => undefined,
+    committed() {},
+    failed: () => undefined,
+    insecure: () => false,
+  }
+  const pages = createWebPages({
+    web: { session: webSession, upgrades },
+    policy: createTabPolicy({ now: clock().now }),
+    sidecar: () => SIDECAR,
+    hostWindow: new FakeWindow(false),
+    electron: { WebContentsView: FakeView, View: FakePlainView, app: new EventEmitter() },
+  })
+  running.push(pages)
+  const { tabId } = pages.open("s1")
+  await pages.load("s1", tabId, "http://old.example/x")
+  expect(forgotten).toEqual([
+    ["http://old.example/x", (contentsOf(pages, "s1", tabId) as unknown as { id: number }).id],
+  ])
 })

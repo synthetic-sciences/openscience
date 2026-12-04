@@ -438,3 +438,26 @@ test("B7: an upgrade the gate refused (stopped, or cancelled: ERR_BLOCKED_BY_CLI
   expect(upgrades.failed("https://refused.example/", -3, 7)).toBeUndefined()
   expect(upgrades.insecure("http://refused.example/", 7)).toBe(false)
 })
+
+test("re-review A: any commit in a tab ends that tab's pending upgrades (a redirect that landed elsewhere)", async () => {
+  const { check, upgrades } = upgrading({ "a.example": ["93.184.215.14"] })
+  await check({ id: 1, webContentsId: 7, url: "http://a.example/", resourceType: "mainFrame" })
+  // The upgrade redirected and committed https://a.example/home.
+  upgrades.committed("https://a.example/home", 7)
+  // A later failing load of exactly https://a.example/ is not an upgrade: no fallback.
+  expect(upgrades.failed("https://a.example/", -200, 7)).toBeUndefined()
+  expect(upgrades.insecure("http://a.example/", 7)).toBe(false)
+})
+
+test("re-review 3: an open of a host the tab fell back to http for tries https again", async () => {
+  const { check, upgrades } = upgrading({ "old.example": ["93.184.215.14"] })
+  await check({ id: 1, webContentsId: 7, url: "http://old.example/", resourceType: "mainFrame" })
+  expect(upgrades.failed("https://old.example/", -200, 7)).toBe("http://old.example/")
+  expect(upgrades.insecure("http://old.example/x", 7)).toBe(true)
+  upgrades.forget("http://old.example/x", 7)
+  expect(upgrades.insecure("http://old.example/x", 7)).toBe(false)
+  expect(
+    ((await check({ id: 2, webContentsId: 7, url: "http://old.example/x", resourceType: "mainFrame" })) as any)
+      .redirectURL,
+  ).toBe("https://old.example/x")
+})

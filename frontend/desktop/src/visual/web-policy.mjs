@@ -393,9 +393,19 @@ export function createUpgrades({ now = Date.now, pendingMs = UPGRADE_PENDING_MS,
       })
       return to
     },
-    /** A main-frame load committed: an upgrade to it is done. */
+    /**
+     * A main-frame load committed in `tab`: every upgrade of that tab is done
+     * (one that redirected landed elsewhere, and a later failure of its first
+     * address is not an upgrade's).
+     */
     committed(url, tab) {
-      for (let hit = find(url, tab); hit; hit = find(url, tab)) pending.delete(hit[0])
+      for (const [key, entry] of pending)
+        if (tab !== undefined ? entry.tab === tab || entry.https === url : entry.https === url) pending.delete(key)
+    },
+    /** The agent opens an address in `tab`: a host the tab fell back to http for tries https again. */
+    forget(url, tab) {
+      const host = hostOfURL(url)
+      if (host) insecureUntil.delete(markKey(tab, host))
     },
     /**
      * A main-frame load of `tab` failed: when it was an upgrade (and not merely

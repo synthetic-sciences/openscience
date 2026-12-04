@@ -316,6 +316,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     sidecar,
     onChange: (sessionID) => webChanged(sessionID),
     onViewAdded: (window) => raise(window),
+    // A first page the gate refused: the tab shows a plain "Not opened" page.
+    refused: (contents) => gate.lastRefused(contents),
     electron: { WebContentsView, View, app },
     loadMs: WEB_LOAD_MS,
   })
@@ -929,6 +931,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const current = control.state(sessionID)
     const shown = shownIn(sessionID)
     const active = activeTabs.get(sessionID)
+    const waiting = waitingFor(sessionID)
     return {
       sessionID,
       tabs: current.tabs,
@@ -942,7 +945,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         tabs: webPages.list(sessionID).map((tab) => withHistory(sessionID, tab)),
         ...(active !== undefined ? { active } : {}),
         // The first navigation waiting for the person's answer (a site, a form).
-        ...(waitingFor(sessionID) ? { waiting: waitingFor(sessionID) } : {}),
+        ...(waiting ? { waiting } : {}),
       },
       ...(links.has(sessionID) ? { link: links.get(sessionID) } : {}),
       // The agent handed the browser over and waits for it back.
