@@ -29,7 +29,7 @@ type State = {
   linkSites: string[]
 }
 
-async function mount(options: { bridge?: { persistent: boolean }; confirm?: boolean } = {}) {
+async function mount(options: { bridge?: { persistent: boolean }; confirm?: boolean; refuse?: boolean } = {}) {
   const server = {
     state: {
       web: true,
@@ -53,11 +53,13 @@ async function mount(options: { bridge?: { persistent: boolean }; confirm?: bool
       browser: {
         get: async () => reply(),
         set: async (body: State) => {
+          if (options.refuse) return { error: { errors: [{ message: "Expected a public host" }] } }
           server.writes.push(body)
           server.state = structuredClone(body)
           return reply()
         },
         unblock: async ({ host }: { host: string }) => {
+          if (options.refuse) return { error: { errors: [{ message: "Could not unblock that host" }] } }
           server.unblocked.push(host)
           server.blocked = server.blocked.filter((h) => h !== host)
           return reply()
@@ -184,7 +186,26 @@ describe("Settings > Browser", () => {
   test("the scholarly domain list sits behind a disclosure", async () => {
     const { host, button } = await mount()
     expect(host.textContent).not.toContain("sciencedirect.com")
-    button("Show 1 domains")!.click()
+    button("Show 1 domain")!.click()
     await ready(() => host.textContent?.includes("sciencedirect.com") === true)
+  })
+
+  test("a refused write keeps its message on screen and shows the server's state", async () => {
+    const { host, button, server } = await mount({ refuse: true })
+    button("Remove https://arxiv.org")!.click()
+    await ready(() => host.querySelector('[role="alert"]')?.textContent?.includes("Expected a public host") === true)
+    await Bun.sleep(50)
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Expected a public host")
+    expect(host.textContent).toContain("https://arxiv.org")
+    expect(server.writes).toEqual([])
+  })
+
+  test("a refused unblock shows the server's message", async () => {
+    const { host, button } = await mount({ refuse: true })
+    button("Unblock evil.example")!.click()
+    await ready(
+      () => host.querySelector('[role="alert"]')?.textContent?.includes("Could not unblock that host") === true,
+    )
+    expect(host.textContent).toContain("evil.example")
   })
 })

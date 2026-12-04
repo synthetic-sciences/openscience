@@ -42,9 +42,9 @@ export default function Browser(props: { services?: Services } = {}) {
   const [error, setError] = createSignal<string>()
   const [notice, setNotice] = createSignal<string>()
 
-  async function load() {
+  async function load(keepError = false) {
     setLoading(true)
-    setError(undefined)
+    if (!keepError) setError(undefined)
     try {
       const result = await settings().get()
       if (!result.data) throw new Error("The browser settings could not be read")
@@ -69,8 +69,8 @@ export default function Browser(props: { services?: Services } = {}) {
       setState(await updateBrowserSettings(settings, change))
     } catch (e) {
       setError(bridgeError(e))
-      // Show what the server has, not the edit that failed.
-      await load()
+      // Show what the server has, not the edit that failed; the message stays.
+      await load(true)
     } finally {
       setSaving(false)
     }
@@ -81,7 +81,10 @@ export default function Browser(props: { services?: Services } = {}) {
     setError(undefined)
     try {
       const result = await settings().unblock({ host })
-      if (!result.data) throw new Error("This site could not be unblocked")
+      if (!result.data) {
+        const message = result.error?.errors?.[0]?.message
+        throw new Error(typeof message === "string" ? message : "This site could not be unblocked")
+      }
       setBlocked(result.data.blocked)
     } catch (e) {
       setError(bridgeError(e))
@@ -248,7 +251,8 @@ export default function Browser(props: { services?: Services } = {}) {
                               aria-controls="browser-scholarly-domains"
                               onClick={() => setOpen(!open())}
                             >
-                              {open() ? "Hide" : "Show"} {scholarly().length} domains
+                              {open() ? "Hide" : "Show"} {scholarly().length}{" "}
+                              {scholarly().length === 1 ? "domain" : "domains"}
                             </button>
                           </span>
                         </div>
