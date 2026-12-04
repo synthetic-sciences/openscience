@@ -36,7 +36,12 @@ const Parameters = z.object({
   url: z.string().optional().describe("open: the http(s) address; download: the file's address (default the tab's)"),
   tab: z.string().optional().describe("a website tab id from `tabs`; default the current tab"),
   new_tab: z.boolean().optional().describe("open: in a new tab"),
-  selector: z.string().optional().describe("extract, capture, act, upload: a CSS selector"),
+  selector: z
+    .string()
+    .optional()
+    .describe(
+      "extract (default: the whole page; a table: its first table), capture, act, upload: a CSS or text selector",
+    ),
   kind: z.enum(["table", "list", "links"]).optional().describe("extract: what to take"),
   point: Point.optional(),
   act: Act.optional(),
@@ -715,7 +720,6 @@ function validate(params: Params) {
     }
   }
   if (action === "extract") {
-    if (!params.selector) fail("browser extract needs `selector`")
     if (!params.kind) fail("browser extract needs `kind`: table, list or links")
   }
   if (action === "act") {

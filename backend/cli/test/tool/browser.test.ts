@@ -327,6 +327,18 @@ describe("browser tool", () => {
     })
   })
 
+  test("extract without a selector takes the whole page (links, lists) or its first table", async () => {
+    shell = () => page({ data: [] })
+    await project(async () => {
+      const result = await browse({ action: "extract", kind: "list" }, context({}))
+      expect(result.output).not.toContain("needs `selector`")
+      const sent = commands.at(-1)!
+      expect(sent.action).toBe("browser_extract")
+      expect(sent.args.kind).toBe("list")
+      expect(sent.args.selector).toBeUndefined()
+    })
+  })
+
   test("open, read and extract record a provenance source with secret parameters stripped", async () => {
     await BrowserSettings.allowSite("https://example.org", false)
     const url = "https://example.org/paper?id=7&token=abc&session_id=s#frag"

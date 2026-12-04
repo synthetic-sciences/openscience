@@ -111,3 +111,21 @@ test("text found only where it is not drawn matches nothing, never <body>; a hid
   expect(ids("text=Save")).toEqual(["sv"])
   expect(ids("text=Shown text")).toEqual(["p"])
 })
+
+test("a text selector on a large page reads each element's style once (no walk up from every element)", () => {
+  // 300 chains 8 deep, one target: the old walk styled every ancestor of every element.
+  const chain = (i: number) => `${"<div><section>".repeat(4)}<p id="p${i}">row ${i}</p>${"</section></div>".repeat(4)}`
+  const { window, ids } = page(
+    Array.from({ length: 300 }, (_, i) => chain(i)).join("") + `<button id="target">Download PDF</button>`,
+  )
+  const elements = window.document.querySelectorAll("*").length
+  const original = window.getComputedStyle.bind(window)
+  let calls = 0
+  window.getComputedStyle = ((element: any) => (calls++, original(element))) as typeof window.getComputedStyle
+  expect(ids('text="Download PDF"')).toEqual(["target"])
+  expect(calls).toBeLessThanOrEqual(elements)
+  // Text that is nowhere: as cheap.
+  calls = 0
+  expect(ids('text="not on this page"')).toEqual([])
+  expect(calls).toBeLessThanOrEqual(elements)
+})

@@ -385,6 +385,24 @@ export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD }) {
   const run = (code) =>
     Promise.resolve().then(() => contents.executeJavaScriptInIsolatedWorld(world, [{ code }], false))
   const current = (gen) => gen === generation && !contents.isDestroyed()
+  // One frame scan at a time; frames that finish meanwhile get one more after
+  // it. Electron's isolated-world call waits for did-stop-loading while the
+  // main frame loads, a listener per call: a scan per subframe of a loading
+  // page piled them up (Node's leak warning at 11).
+  let scanning = false
+  let again = false
+  const trackFrames = () => {
+    if (scanning) return void (again = true)
+    scanning = true
+    run(TRACK_FRAMES)
+      .catch(() => {})
+      .finally(() => {
+        scanning = false
+        if (!again || contents.isDestroyed()) return
+        again = false
+        trackFrames()
+      })
+  }
   const submits = (gen) => {
     run(SUBMIT_WATCH).then(
       (record) => {
@@ -399,7 +417,7 @@ export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD }) {
     const gen = ++generation
     // The page the sign-in happens on: the next page may have committed by the time it is told.
     const url = contents.getURL()
-    run(TRACK_FRAMES).catch(() => {})
+    trackFrames()
     submits(gen)
     run(SIGNIN_WATCH).then(
       (signed) => signed === true && onSignIn(contents, url),
@@ -407,7 +425,7 @@ export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD }) {
     )
   })
   contents.on("did-frame-finish-load", (_event, isMainFrame) => {
-    if (!isMainFrame) run(TRACK_FRAMES).catch(() => {})
+    if (!isMainFrame) trackFrames()
   })
 }
 
@@ -1227,7 +1245,6 @@ export function createWebExecutor({
     async browser_extract(ctx, command, hang) {
       const lists = sitesOf(command.args.sites)
       const selector = selectorOf(command.args.selector)
-      if (selector === undefined) throw new Error("extract needs `selector`")
       if (!EXTRACT_KINDS.has(command.args.kind)) throw new Error("extract needs `kind`: table, list or links")
       return onTab(ctx, command, hang, async (tab, contents) => {
         const refused = refusal(contents.getURL(), lists)

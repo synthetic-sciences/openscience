@@ -599,6 +599,34 @@ test("password tracking and submit records keep working on a page loaded while t
   expect(records).toHaveLength(2)
 })
 
+test("frames that finish loading while the page still loads start one frame scan, not one each (no listener pile-up)", async () => {
+  // Electron's executeJavaScriptInIsolatedWorld waits for did-stop-loading
+  // while the main frame loads (one listener per call): 11 subframes of a
+  // loading page were 11 listeners, and Node's leak warning.
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>text</p>` })
+  const pending: Array<() => void> = []
+  let scans = 0
+  tab.contents.executeJavaScriptInIsolatedWorld = (_world: number, scripts: { code: string }[]) => {
+    if (!scripts[0].code.includes("function passwordTracker")) return new Promise(() => {})
+    scans++
+    return new Promise<void>((resolve) => pending.push(resolve))
+  }
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  for (let i = 0; i < 20; i++) tab.contents.emit("did-frame-finish-load", {}, false)
+  await Bun.sleep(5)
+  expect(scans).toBe(1)
+  // Done: the frames that finished meanwhile get one more scan, then none is left waiting.
+  pending.shift()!()
+  await Bun.sleep(5)
+  expect(scans).toBe(2)
+  pending.shift()!()
+  await Bun.sleep(5)
+  expect(scans).toBe(2)
+  tab.contents.emit("did-frame-finish-load", {}, false)
+  await Bun.sleep(5)
+  expect(scans).toBe(3)
+})
+
 // --- Fix round 1 ---------------------------------------------------------------
 
 test("typing is refused while a frame's focused element is a password field, even when the tab has no window focus", async () => {
@@ -714,6 +742,22 @@ test("a read refuses when the document it read is no longer on an approved site"
   const extract = await command("browser_extract", { selector: "main", kind: "links" })
   expect(extract.result).toMatchObject({ refused: { reason: "unapproved", host: "other.example" } })
   expect(extract.result.data).toBeUndefined()
+})
+
+test("extract without a selector reads the whole page: every link or list, or the first table", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html:
+      `<nav><a href="/a">A</a></nav><main><a href="/b">B</a><ul><li>one</li></ul><ol><li>two</li></ol>` +
+      `<table><tr><th>k</th></tr><tr><td>1</td></tr></table><table><tr><th>other</th></tr></table></main>`,
+  })
+  const { command } = setup(tab)
+  const links = await command("browser_extract", { kind: "links" })
+  expect(links.result.data.items.map((item: any) => item.text)).toEqual(["A", "B"])
+  const lists = await command("browser_extract", { kind: "list" })
+  expect(lists.result.data.items).toHaveLength(2)
+  const tables = await command("browser_extract", { kind: "table" })
+  expect(tables.result.data.items).toHaveLength(1)
 })
 
 test("a second attach while the first is still enabling waits for it instead of attaching again", async () => {
@@ -1093,6 +1137,31 @@ test("type goes only into a text field; a display:contents wrapper is judged by 
     "(button#far: outside the page)",
   )
   expect(scrolls).toBe(1)
+})
+
+test("an act never uses a match the person cannot see: off the page for typing, or a 1 px (screen-reader-only) box", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html:
+      `<input id="trap" name="email" data-box="-9999,10,200,20">` +
+      `<button id="sr" data-box="40,40,1,1">Go</button>` +
+      `<input id="email" name="email" data-box="20,80,200,20">`,
+  })
+  const doc = tab.page.document
+  ;(doc.getElementById("trap") as any).scrollIntoView = () => {}
+  ;(tab.page as any).Document.prototype.elementFromPoint = (x: number, y: number) =>
+    y === 90 ? doc.getElementById("email") : doc.getElementById("sr")
+  const { command } = setup(tab, { isAttached: () => true })
+  // A field placed off the page (a trap for bots) is skipped; the visible one takes the text.
+  const typed = await command("browser_act", { selector: 'input[name="email"]', act: { kind: "type", text: "a@b.c" } })
+  expect(typed.result.done).toBe("type")
+  expect((doc.getElementById("trap") as any).value ?? "").toBe("")
+  await expect(command("browser_act", { selector: "#trap", act: { kind: "type", text: "x" } })).rejects.toThrow(
+    "(input#trap: outside the page)",
+  )
+  await expect(command("browser_act", { selector: "#sr", act: { kind: "click" } })).rejects.toThrow(
+    "(button#sr: too small to see (1 px))",
+  )
 })
 
 // Round 9: input never reaches an unapproved site's frame or a password field.

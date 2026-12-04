@@ -70,13 +70,24 @@ export function findAll(selector) {
   } catch {
     throw invalid()
   }
+  // Each element's style is read once, by the text walk and the visibility walk alike.
+  const styles = new Map()
+  const styleOf = (el) => {
+    let style = styles.get(el)
+    if (!style) styles.set(el, (style = window.getComputedStyle(el)))
+    return style
+  }
+  const hiddenTag = (el) => /^(script|style|noscript|template|head)$/i.test(nameOf.call(el))
+  // Whether an element and every ancestor are drawn; remembered per element.
+  const drawn = new Map()
   const visible = (el) => {
-    for (let node = el; node && typeOf.call(node) === 1; node = parentOf.call(node)) {
-      if (/^(script|style|noscript|template|head)$/i.test(nameOf.call(node))) return false
-      const style = window.getComputedStyle(node)
-      if (style.display === "none" || style.visibility === "hidden") return false
-    }
-    return true
+    if (!el || typeOf.call(el) !== 1) return true
+    if (drawn.has(el)) return drawn.get(el)
+    const style = styleOf(el)
+    const out =
+      !hiddenTag(el) && style.display !== "none" && style.visibility !== "hidden" && visible(parentOf.call(el))
+    drawn.set(el, out)
+    return out
   }
   // An element's visible text: its text nodes and its children's, leaving out
   // what is not drawn (display:none, visibility:hidden, scripts and styles).
@@ -84,22 +95,27 @@ export function findAll(selector) {
   const textIn = (el) => {
     if (shown.has(el)) return shown.get(el)
     let out = ""
-    const style = window.getComputedStyle(el)
-    if (/^(script|style|noscript|template|head)$/i.test(nameOf.call(el)) || style.display === "none") out = ""
-    else {
-      const kids = childrenOf.call(el)
-      for (let i = 0; i < kids.length; i++) {
-        const type = typeOf.call(kids[i])
-        // A text node has no named controls to shadow its data.
-        if (type === 3 && style.visibility !== "hidden") out += kids[i].data
-        else if (type === 1) out += textIn(kids[i])
+    if (!hiddenTag(el)) {
+      const style = styleOf(el)
+      if (style.display !== "none") {
+        const kids = childrenOf.call(el)
+        for (let i = 0; i < kids.length; i++) {
+          const type = typeOf.call(kids[i])
+          // A text node has no named controls to shadow its data.
+          if (type === 3 && style.visibility !== "hidden") out += kids[i].data
+          else if (type === 1) out += textIn(kids[i])
+        }
       }
     }
     shown.set(el, out)
     return out
   }
+  // Text the page does not show anywhere matches nothing: one walk, no per-element work.
+  const root = document.documentElement
+  if (root && !words(textIn(root)).includes(needle)) return []
+  // The text test first (remembered), the visibility walk only for what contains it.
   const matches = pool.filter(
-    (el) => !/^(html|body)$/i.test(nameOf.call(el)) && visible(el) && words(textIn(el)).includes(needle),
+    (el) => !/^(html|body)$/i.test(nameOf.call(el)) && words(textIn(el)).includes(needle) && visible(el),
   )
   const outer = new Set()
   for (const el of matches) {
@@ -290,6 +306,8 @@ function aim(request, find) {
     if (own && (own.visibility === "hidden" || own.visibility === "collapse")) return "hidden (visibility: hidden)"
     const first = rectOf(el)
     if (!(first.width > 0 && first.height > 0)) return "zero size"
+    // A screen-reader-only box (1 px, clipped): nobody sees what the act would hit.
+    if (drawn && first.width <= 1 && first.height <= 1) return "too small to see (1 px)"
     if (input) {
       if (el.disabled === true) return "disabled"
       if (typeof el.closest === "function" && el.closest("fieldset[disabled]")) return "disabled"
@@ -313,7 +331,10 @@ function aim(request, find) {
       v = view()
     }
     const centre = centreOf(box)
-    if (pointer && !inside(centre)) return { reason: "outside the page" }
+    // Off the page (a field placed far outside, a trap for bots): the person
+    // would not see the act. A set by script may reach a native control a
+    // styled one hides.
+    if ((pointer || drawn) && !inside(centre)) return { reason: "outside the page" }
     if (hits) {
       const root = typeof el.getRootNode === "function" ? el.getRootNode() : undefined
       const at = root && root !== document && typeof root.elementFromPoint === "function" ? root : document

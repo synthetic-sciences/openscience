@@ -413,7 +413,7 @@ export function readPage(caps) {
  * @param {string} selector @param {"table" | "list" | "links"} kind
  * @param {{ rows: number, chars: number }} caps @param {(selector: string) => Element[]} find
  */
-export function extractPage(selector, kind, caps, find) {
+export function extractPage(selector, kind, caps, find, first = false) {
   if (kind !== "table" && kind !== "list" && kind !== "links") throw new Error(`unknown kind: ${kind}`)
   const element = window.Element.prototype
   const attr = (el, name) => element.getAttribute.call(el, name)
@@ -453,7 +453,8 @@ export function extractPage(selector, kind, caps, find) {
     truncated = true
     return true
   }
-  const matches = find(selector).slice(0, 200)
+  // No selector: the whole page (its first table, for a table).
+  const matches = find(selector).slice(0, first ? 1 : 200)
   // A matched table or list is taken whole; inside any other match, only the
   // outermost ones (a nested one stays part of its cell or item).
   const outermost = (tags, from) => {
@@ -690,8 +691,11 @@ export const PASSWORD_TRACKER = `(${passwordTracker})()`
 export const readExpression = (caps = READ_CAPS) => `((${passwordTracker})(), (${readPage})(${JSON.stringify(caps)}))`
 
 /** @param {string} selector @param {"table" | "list" | "links"} kind @param {{ rows: number, chars: number }} [caps] */
-export const extractExpression = (selector, kind, caps = EXTRACT_CAPS) =>
-  `(${extractPage})(${JSON.stringify(selector)}, ${JSON.stringify(kind)}, ${JSON.stringify(caps)}, ${findAll})`
+export const extractExpression = (selector, kind, caps = EXTRACT_CAPS) => {
+  // No selector: every link or list on the page, or its first table.
+  const scope = selector ?? (kind === "table" ? "table" : "body")
+  return `(${extractPage})(${JSON.stringify(scope)}, ${JSON.stringify(kind)}, ${JSON.stringify(caps)}, ${findAll}, ${selector === undefined && kind === "table"})`
+}
 
 /** @param {{ aimed?: string, selector?: string, point?: { x: number, y: number } }} target */
 export const refuseExpression = (target) =>
