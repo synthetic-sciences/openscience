@@ -18,8 +18,12 @@
 // stays until Hyprland reloads its config).
 // Without the tools it says so and exits 0.
 // Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-screen-check.mjs
-// Optional: OPENSCIENCE_SCREEN_CHECK_APP=<dir>, a copy of a packaged build
-// (dist/linux-unpacked) to run instead of the source, with its own sidecar;
+// Optional: OPENSCIENCE_SCREEN_CHECK_APP=<dir>, a packaged build
+// (dist/linux-unpacked) to run instead of the source, with its own sidecar.
+// A shipped build has the NODE_OPTIONS and inspector fuses off; the
+// check verifies that, then runs a test-flavour copy of its own: the same
+// files, with only the inspector fuse turned on (it loads its hook through
+// the inspector). The build itself is never changed;
 // OPENSCIENCE_VISUAL_SMOKE_SOURCE=<dir>, a patched copy of
 // frontend/desktop/src to run instead (to see the check fail);
 // OPENSCIENCE_SCREEN_CHECK_SHOTS=<dir> keeps each capture there (PPM).
@@ -100,11 +104,36 @@ function png(bytes) {
 
 // A packaged build (a copy of dist/linux-unpacked) runs as built, with its
 // own sidecar; the source runs from a copy of frontend/desktop/src.
-const packaged = process.env.OPENSCIENCE_SCREEN_CHECK_APP && path.resolve(process.env.OPENSCIENCE_SCREEN_CHECK_APP)
+const shipped = process.env.OPENSCIENCE_SCREEN_CHECK_APP && path.resolve(process.env.OPENSCIENCE_SCREEN_CHECK_APP)
 const binary = process.env.OPENSCIENCE_DESKTOP_SIDECAR
-if (!packaged && !binary) throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
+if (!shipped && !binary) throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
 
 const root = await mkdtemp(path.join(os.tmpdir(), "openscience-screen-check-"))
+
+// Electron's fuse wire: a sentinel, the wire version (1), the count, then one
+// byte per fuse, "0" off, "1" on (FuseV1Options order).
+const FUSE_SENTINEL = Buffer.from("dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX")
+const FUSE = { nodeOptions: 2, inspect: 3 }
+function fuseWire(bytes) {
+  const at = bytes.indexOf(FUSE_SENTINEL)
+  assert.ok(at >= 0 && bytes.indexOf(FUSE_SENTINEL, at + 1) < 0, "the app binary has no single fuse wire")
+  const start = at + FUSE_SENTINEL.length
+  assert.equal(bytes[start], 1, "an unknown fuse wire version")
+  return { offset: start + 2, count: bytes[start + 1] }
+}
+// The shipped build, checked; the check's own copy, with the inspector fuse on.
+let packaged
+if (shipped) {
+  const bytes = readFileSync(path.join(shipped, "openscience"))
+  const wire = fuseWire(bytes)
+  for (const [name, index] of Object.entries(FUSE))
+    assert.equal(String.fromCharCode(bytes[wire.offset + index]), "0", `the shipped build has the ${name} fuse on`)
+  packaged = path.join(root, "packaged")
+  await cp(shipped, packaged, { recursive: true, verbatimSymlinks: true })
+  bytes[wire.offset + FUSE.inspect] = "1".charCodeAt(0)
+  await writeFile(path.join(packaged, "openscience"), bytes)
+  await chmod(path.join(packaged, "openscience"), 0o755)
+}
 
 // On Hyprland: a monitor of the check's own, its workspace, and a rule that
 // sends the check's windows (app id openscience-screen-check) there.
@@ -127,6 +156,7 @@ const unhyprland = () => {
 let child
 let weston
 let sidecar
+let sidecarStart
 let monitor
 let failure
 let exited = Promise.resolve()
@@ -143,6 +173,15 @@ function treeOf(pid) {
   const tree = [pid]
   for (let i = 0; i < tree.length; i++) for (const [id, parent] of parents) if (parent === tree[i]) tree.push(id)
   return tree
+}
+/** When a process started (clock ticks since boot): a pid's identity across reuse. */
+function startOf(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]
+  } catch {
+    return undefined
+  }
 }
 const kill = (pid, signal = "SIGKILL") => {
   try {
@@ -179,7 +218,8 @@ function stopAll() {
   for (const response of modelStreams) response.destroy()
   model.close()
   if (child?.pid && child.exitCode === null) for (const pid of treeOf(child.pid)) kill(pid)
-  if (sidecar) kill(sidecar)
+  // Only the sidecar it found: a pid since reused by another process is left alone.
+  if (sidecar && startOf(sidecar) === sidecarStart) kill(sidecar)
   if (weston?.pid && weston.exitCode === null) kill(weston.pid, "SIGTERM")
   unhyprland()
 }
@@ -389,7 +429,8 @@ await import("./src/main.mjs")
       })
   exited = new Promise((resolve) => child.once("exit", resolve))
   const spawnFailed = new Promise((_, reject) => child.once("error", reject))
-  spawnFailed.catch(() => {})
+  let spawnError
+  spawnFailed.catch((error) => (spawnError = error))
   if (packaged) {
     const address = await new Promise((resolve, reject) => {
       spawnFailed.catch(reject)
@@ -441,6 +482,10 @@ await import("./src/main.mjs")
   let control
   for (let i = 0; i < 240 && !control; i++) {
     control = await readFile(path.join(root, "control.json"), "utf8").then(JSON.parse, () => undefined)
+    // Not the full minute for an app that could not start or has gone.
+    if (spawnError) throw new Error(`the app could not start: ${spawnError.message}`)
+    if (!control && (child.exitCode !== null || child.signalCode !== null))
+      throw new Error(`the app exited before it started (${child.exitCode ?? child.signalCode})`)
     if (!control) await pause(250)
   }
   if (!control) throw new Error("the app did not start")
@@ -521,6 +566,7 @@ await import("./src/main.mjs")
     if (!vars.OPENSCIENCE_DESKTOP_VISUAL_URL) continue
     channel = vars
     sidecar = Number(entry)
+    sidecarStart = startOf(sidecar)
   }
   if (!channel) throw new Error("no sidecar with the shell's channel")
   const sites = {

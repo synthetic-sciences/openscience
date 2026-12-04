@@ -41,7 +41,17 @@ export default {
   // encrypted when next written. Never turn it off in a later release: every
   // user's stored cookies (website sign-ins and the workspace's own) would
   // become unreadable.
-  electronFuses: { enableCookieEncryption: true },
+  //
+  // Off: NODE_OPTIONS and the --inspect arguments, each of which lets anyone
+  // who can start the app run code as it. RunAsNode stays on: the macOS
+  // updater runs its detached helper as ELECTRON_RUN_AS_NODE=1 (updater.mjs
+  // launch). The packaged screen check runs a copy of its own with the
+  // inspector fuse turned back on (script/visual-screen-check.mjs).
+  electronFuses: {
+    enableCookieEncryption: true,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+  },
   mac: {
     // Keep the CLI/process executable lowercase on every platform, but brand
     // the macOS bundle exactly as the updater's immutable staging contract.
