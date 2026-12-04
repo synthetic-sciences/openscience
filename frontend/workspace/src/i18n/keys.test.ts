@@ -38,3 +38,21 @@ describe("interface copy keys", () => {
     expect(missing).toEqual([])
   })
 })
+
+describe("the Browser entry's copy", () => {
+  test("is in every locale, and zh calls it 浏览器", async () => {
+    const keys = Object.keys(en).filter(
+      (key) => key.startsWith("session.context.browser") || key.startsWith("visual.empty."),
+    )
+    expect(keys).toHaveLength(7)
+    const dir = fileURLToPath(new URL(".", import.meta.url))
+    const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts")
+    expect(locales.length).toBe(14)
+    for (const file of locales) {
+      const { dict } = (await import(join(dir, file))) as { dict: Record<string, string> }
+      for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
+    }
+    const { dict: zh } = (await import("./zh")) as { dict: Record<string, string> }
+    expect(zh["session.context.browser"]).toBe("浏览器")
+  })
+})

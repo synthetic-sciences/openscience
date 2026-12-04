@@ -1,4 +1,12 @@
 export const dict = {
+  "session.context.browser": "브라우저",
+  "session.context.browser.detail": "웹사이트 및 시각화",
+  "session.context.browser.open": "브라우저 열기",
+  "visual.empty.intro": "이 대화에서 에이전트가 연 시각화와 웹사이트가 여기에 표시됩니다.",
+  "visual.empty.openWebsite": "웹사이트 열기",
+  "visual.empty.webOff":
+    "웹 탐색이 꺼져 있어 에이전트가 웹사이트를 사용할 수 없습니다. 시각화는 계속 여기에 표시됩니다.",
+  "visual.empty.settings": "사용자 지정 → 브라우저",
   "command.category.suggested": "추천",
   "command.category.view": "보기",
   "command.category.project": "프로젝트",

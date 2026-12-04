@@ -1,4 +1,12 @@
 export const dict = {
+  "session.context.browser": "Browser",
+  "session.context.browser.detail": "Websteder og visualiseringer",
+  "session.context.browser.open": "Åbn browseren",
+  "visual.empty.intro": "Visualiseringer og websteder, som agenten åbner i denne samtale, vises her.",
+  "visual.empty.openWebsite": "Åbn et websted",
+  "visual.empty.webOff":
+    "Webbrowsing er slået fra, så agenten kan ikke bruge websteder. Dens visualiseringer vises stadig her.",
+  "visual.empty.settings": "Tilpas → Browser",
   "command.category.suggested": "Foreslået",
   "command.category.view": "Vis",
   "command.category.project": "Projekt",

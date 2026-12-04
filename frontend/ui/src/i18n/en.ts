@@ -162,6 +162,8 @@ export const dict = {
   "ui.permission.sendForm": "Send a form to {{host}}?",
   "ui.permission.download": "Download {{name}}?",
   "ui.permission.upload": "Upload {{name}} to {{host}}?",
+  "ui.permission.siteNote":
+    "Always allow adds the site to Customize → Browser. Block refuses it in every conversation until you remove it there.",
   "ui.question.eyebrow": "Question",
   "ui.question.credentialHint": "Add logins under Customize → Credentials, never in the chat.",
   "ui.question.openCredentials": "Open Credentials",

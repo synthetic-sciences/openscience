@@ -1,4 +1,12 @@
 export const dict = {
+  "session.context.browser": "Navegador",
+  "session.context.browser.detail": "Sitios web y visualizaciones",
+  "session.context.browser.open": "Abrir el navegador",
+  "visual.empty.intro": "Las visualizaciones y los sitios web que el agente abra en esta conversación aparecen aquí.",
+  "visual.empty.openWebsite": "Abrir un sitio web",
+  "visual.empty.webOff":
+    "La navegación web está desactivada, así que el agente no puede usar sitios web. Sus visualizaciones siguen apareciendo aquí.",
+  "visual.empty.settings": "Personalizar → Navegador",
   "command.category.suggested": "Sugerido",
   "command.category.view": "Ver",
   "command.category.project": "Proyecto",

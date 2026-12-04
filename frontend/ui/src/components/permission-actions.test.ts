@@ -79,7 +79,7 @@ function buttons(root: HTMLElement) {
 }
 
 describe("browser request cards", () => {
-  test("the browser-site card offers turn, conversation (focused), always and block, and highlights the query and fragment", async () => {
+  test("the browser-site card offers turn, conversation (primary), always and block, and highlights the query and fragment", async () => {
     const url = "https://www-x.ezproxy.uni.edu/login?url=https%3A%2F%2Fnature.com#top"
     const model = describeRequest(browser(url, "ezproxy.uni.edu"), labels)
     expect(model.kind).toBe("browser-site")
@@ -101,6 +101,10 @@ describe("browser request cards", () => {
     expect(plain.highlight).toBeUndefined()
     expect(plain.option).toBeUndefined()
 
+    // The person is typing a follow-up when the question arrives.
+    const composer = document.createElement("textarea")
+    document.body.appendChild(composer)
+    composer.focus()
     const replies: Array<[string, string[] | undefined]> = []
     const root = PermissionActions({
       respond: (reply, patterns) => replies.push([reply, patterns]),
@@ -114,7 +118,10 @@ describe("browser request cards", () => {
       "Always allow",
       "Block",
     ])
-    expect(document.activeElement?.textContent).toBe("Allow in this conversation")
+    // The card never takes focus: a Space or Enter meant for the composer must not approve the site.
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(composer)
+    expect(buttons(root)[1].getAttribute("data-variant")).toBe("primary")
     expect(root.querySelector("mark")?.textContent).toBe("?url=https%3A%2F%2Fnature.com#top")
 
     buttons(root)[1].click()
@@ -129,6 +136,30 @@ describe("browser request cards", () => {
       ["block", undefined],
     ])
     root.remove()
+    composer.remove()
+  })
+
+  test("the site card's note follows the person's language; zh names the panel 浏览器", async () => {
+    const { dict: zh } = await import("../i18n/zh")
+    const note = (zh as Record<string, string>)["ui.permission.siteNote"]
+    expect(note).toContain("浏览器")
+    expect(note).not.toContain("Browser")
+    expect(describeRequest(browser("https://journal.example/a"), { ...labels, siteNote: note }).note).toBe(note)
+    expect(describeRequest(browser("https://journal.example/a"), labels).note).toContain("Customize → Browser")
+  })
+
+  test("a client without URL.parse still describes a browser-site card", () => {
+    const original = (URL as any).parse
+    ;(URL as any).parse = undefined
+    try {
+      const url = "https://journal.example/a?b=1"
+      expect(describeRequest(browser(url), labels).highlight).toEqual([url.indexOf("?"), url.length])
+      const card = browser("https://journal.example/x")
+      card.browser.url = "not a url"
+      expect(describeRequest(card, labels).highlight).toBeUndefined()
+    } finally {
+      ;(URL as any).parse = original
+    }
   })
 
   test("the browser-confirm card has only Allow and Deny and lists the typed values", () => {
@@ -177,8 +208,11 @@ describe("browser request cards", () => {
       ["Action", "Download a file"],
       ["File", "table.csv"],
       ["Size", "2 KB (2,048 bytes)"],
-      ["Source", "https://data.example.org/files/table.csv"],
+      ["Saved to", "sources/table.csv"],
+      ["Source", "data.example.org"],
     ])
+    // The address is the subline; the rows do not repeat it.
+    expect(download.subline).toBe("https://data.example.org/files/table.csv")
 
     const upload = describeRequest(
       {
@@ -187,16 +221,26 @@ describe("browser request cards", () => {
           kind: "upload",
           url: "https://journal.example.org/submit",
           host: "journal.example.org",
-          file: { name: "results/figure.png" },
+          file: { name: "figure.png", size: 4096 },
+          projectFile: "results/figure.png",
         },
       },
       labels,
     )
+    // The project path tells two files of the same name apart; the size is shown as for a download.
     expect(upload.rows).toEqual([
       ["Action", "Upload a file"],
       ["File", "results/figure.png"],
+      ["Size", "4 KB (4,096 bytes)"],
       ["Site", "journal.example.org"],
     ])
+    expect(upload.title).toContain("results/figure.png")
+    // An older backend sends no project path: the shell's name is shown.
+    const bare = describeRequest(
+      { confirm: { id: "p4", kind: "upload", url: "https://j.example/s", host: "j.example", file: { name: "a.csv" } } },
+      labels,
+    )
+    expect(bare.rows[1]).toEqual(["File", "a.csv"])
 
     const replies: string[] = []
     const root = PermissionActions({

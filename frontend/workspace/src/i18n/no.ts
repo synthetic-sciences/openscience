@@ -2,6 +2,14 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "Nettleser",
+  "session.context.browser.detail": "Nettsteder og visualiseringer",
+  "session.context.browser.open": "Åpne nettleseren",
+  "visual.empty.intro": "Visualiseringer og nettsteder agenten åpner i denne samtalen, vises her.",
+  "visual.empty.openWebsite": "Åpne et nettsted",
+  "visual.empty.webOff":
+    "Nettlesing er slått av, så agenten kan ikke bruke nettsteder. Visualiseringene vises fortsatt her.",
+  "visual.empty.settings": "Tilpass → Nettleser",
   "command.category.suggested": "Foreslått",
   "command.category.view": "Visning",
   "command.category.project": "Prosjekt",

@@ -19,7 +19,17 @@ import {
 } from "./bridge"
 import { LinkBar, type LinkSites } from "./LinkBar"
 import { WebChrome } from "./WebChrome"
+import type { dict as en } from "@/i18n/en"
 import "./VisualPane.css"
+
+/** The pane's translated copy, keyed as in the workspace dictionaries. */
+export type PaneKey = Extract<keyof typeof en, `visual.empty.${string}`>
+const ENGLISH: Record<PaneKey, string> = {
+  "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
+  "visual.empty.openWebsite": "Open a website",
+  "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
+  "visual.empty.settings": "Customize → Browser",
+}
 
 interface ExportItem {
   kind: VisualExportKind
@@ -80,13 +90,24 @@ export function VisualPane(props: {
   active: boolean
   /** The sites whose links from visuals open without the link bar. */
   sites: LinkSites
+  /** Whether "Web browsing" is on in Customize → Browser; the empty pane says so when it is off. */
+  webBrowsing?: () => Promise<boolean>
+  /** Opens Customize → Browser. */
+  openSettings?: () => void
+  /** The workspace's translator; English without one. */
+  t?: (key: PaneKey) => string
 }): JSX.Element {
   const [pane, setPane] = createStore<{
     state?: VisualState
     message?: string
     /** The person's last download: its line, and the website tab it shows on. */
     download?: { line: string; tab?: string }
+    /** "Web browsing" is off in Customize → Browser. */
+    webOff?: boolean
+    /** A tab the person just opened: its address bar takes focus. */
+    focusTab?: string
   }>({})
+  const text = (key: PaneKey) => props.t?.(key) ?? ENGLISH[key]
   let placeholder: HTMLDivElement | undefined
   let frame = 0
   let sent = ""
@@ -203,6 +224,26 @@ export function VisualPane(props: {
     setPane("message", undefined)
     web(action, args).catch((error) => setPane("message", bridgeError(error)))
   }
+  // The person's own new tab: no approvals (the shell's browse path), the address bar focused.
+  const newTab = () => {
+    setPane("message", undefined)
+    web("new_tab")
+      .then((result) => {
+        const tab = (result as { tab?: unknown } | undefined)?.tab
+        if (typeof tab === "string") setPane("focusTab", tab)
+      })
+      .catch((error) => setPane("message", bridgeError(error)))
+  }
+  // Each time the pane shows with nothing in it, say whether websites are off.
+  createEffect(
+    on([() => props.active, empty], ([active, none]) => {
+      if (!active || !none || !props.webBrowsing) return
+      props
+        .webBrowsing()
+        .then((on) => setPane("webOff", !on))
+        .catch(() => setPane("webOff", false))
+    }),
+  )
   const showVisual = (file: string) => {
     if (view() === "web" && file === active()) return browse("switch_visual")
     if (file !== active()) act("switch_tab", file)
@@ -285,7 +326,7 @@ export function VisualPane(props: {
           aria-label="New tab"
           title="New tab"
           disabled={locked()}
-          onClick={() => browse("new_tab")}
+          onClick={newTab}
         >
           <IconPlus size={12} strokeWidth={1.5} />
         </button>
@@ -304,7 +345,13 @@ export function VisualPane(props: {
       <Show when={view() === "web" && webTab()}>
         {(tab) => (
           <>
-            <WebChrome tab={tab()} locked={locked()} web={web} />
+            <WebChrome
+              tab={tab()}
+              locked={locked()}
+              web={web}
+              focus={tab().id === pane.focusTab}
+              onFocused={() => setPane("focusTab", undefined)}
+            />
             <Show when={download()}>
               {(line) => (
                 <p class="visual-pane__message" role="status">
@@ -336,7 +383,8 @@ export function VisualPane(props: {
             <span class="visual-pane__spacer" />
           </Show>
           <span class="visual-pane__indicator" data-control={control()}>
-            {control() === "agent" ? "Agent driving" : "You're in control"}
+            {/* While the agent is idle the address bar and tabs are the person's to use. */}
+            {control() === "person" ? "You're in control" : pane.state?.busy ? "Agent driving" : "Agent idle"}
           </span>
           <button
             type="button"
@@ -383,7 +431,26 @@ export function VisualPane(props: {
           <p>Shown in another window</p>
         </Show>
         <Show when={!pane.state?.shownElsewhere && empty()}>
-          <p>Visuals and websites the agent opens in this conversation appear here.</p>
+          <div class="visual-pane__empty" data-slot="visual-empty">
+            <p>{text("visual.empty.intro")}</p>
+            <button
+              type="button"
+              class="visual-pane__button"
+              data-variant="primary"
+              disabled={locked()}
+              onClick={newTab}
+            >
+              {text("visual.empty.openWebsite")}
+            </button>
+            <Show when={pane.webOff}>
+              <p role="status">
+                {text("visual.empty.webOff")}{" "}
+                <button type="button" class="visual-pane__link" onClick={() => props.openSettings?.()}>
+                  {text("visual.empty.settings")}
+                </button>
+              </p>
+            </Show>
+          </div>
         </Show>
       </div>
     </div>

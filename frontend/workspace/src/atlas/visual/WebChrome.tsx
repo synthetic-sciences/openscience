@@ -13,7 +13,18 @@ export function WebChrome(props: {
   tab: WebTab
   locked: boolean
   web: (action: WebAction, args: Record<string, unknown>) => Promise<unknown>
+  /** The person just opened this tab: put the cursor in the address bar. */
+  focus?: boolean
+  onFocused?: () => void
 }): JSX.Element {
+  let address: HTMLInputElement | undefined
+  createEffect(() => {
+    if (!props.focus || props.locked) return
+    queueMicrotask(() => {
+      address?.focus()
+      props.onFocused?.()
+    })
+  })
   const [chrome, setChrome] = createStore<{ draft: string; error?: string }>({ draft: props.tab.url })
   createEffect(
     // A new page, another tab, or the agent taking or leaving the wheel: the bar starts from the tab's address.
@@ -70,6 +81,7 @@ export function WebChrome(props: {
             </span>
           </Show>
           <input
+            ref={address}
             type="text"
             aria-label="Address"
             spellcheck={false}

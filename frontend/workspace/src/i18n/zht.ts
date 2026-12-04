@@ -3,6 +3,13 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "瀏覽器",
+  "session.context.browser.detail": "網站與視覺化",
+  "session.context.browser.open": "開啟瀏覽器",
+  "visual.empty.intro": "代理在此對話中開啟的視覺化內容與網站會顯示在這裡。",
+  "visual.empty.openWebsite": "開啟網站",
+  "visual.empty.webOff": "網頁瀏覽已關閉，代理無法使用網站。它的視覺化內容仍會顯示在這裡。",
+  "visual.empty.settings": "設定 → 瀏覽器",
   "command.category.suggested": "建議",
   "command.category.view": "檢視",
   "command.category.project": "專案",

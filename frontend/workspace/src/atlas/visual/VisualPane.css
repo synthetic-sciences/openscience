@@ -287,3 +287,19 @@
 .visual-pane__page p {
   margin: 0;
 }
+
+.visual-pane__empty {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  max-width: 36ch;
+}
+
+.visual-pane__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-interactive-base);
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -1,4 +1,12 @@
 export const dict = {
+  "session.context.browser": "Браузер",
+  "session.context.browser.detail": "Сайты и визуализации",
+  "session.context.browser.open": "Открыть браузер",
+  "visual.empty.intro": "Здесь появляются визуализации и сайты, которые агент открывает в этом разговоре.",
+  "visual.empty.openWebsite": "Открыть сайт",
+  "visual.empty.webOff":
+    "Веб-браузинг выключен, поэтому агент не может использовать сайты. Его визуализации по-прежнему отображаются здесь.",
+  "visual.empty.settings": "Настройка → Браузер",
   "command.category.suggested": "Предложено",
   "command.category.view": "Просмотр",
   "command.category.project": "Проект",

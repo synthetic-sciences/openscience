@@ -1,4 +1,11 @@
 export const dict = {
+  "session.context.browser": "เบราว์เซอร์",
+  "session.context.browser.detail": "เว็บไซต์และภาพ",
+  "session.context.browser.open": "เปิดเบราว์เซอร์",
+  "visual.empty.intro": "ภาพและเว็บไซต์ที่เอเจนต์เปิดในการสนทนานี้จะแสดงที่นี่",
+  "visual.empty.openWebsite": "เปิดเว็บไซต์",
+  "visual.empty.webOff": "การท่องเว็บปิดอยู่ เอเจนต์จึงใช้เว็บไซต์ไม่ได้ ภาพของเอเจนต์ยังคงแสดงที่นี่",
+  "visual.empty.settings": "ปรับแต่ง → เบราว์เซอร์",
   "command.category.suggested": "แนะนำ",
   "command.category.view": "มุมมอง",
   "command.category.project": "โปรเจกต์",

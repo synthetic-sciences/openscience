@@ -1,4 +1,11 @@
 export const dict = {
+  "session.context.browser": "Browser",
+  "session.context.browser.detail": "Websites and visuals",
+  "session.context.browser.open": "Open the browser",
+  "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
+  "visual.empty.openWebsite": "Open a website",
+  "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
+  "visual.empty.settings": "Customize → Browser",
   "terminal.claude.open": "Open Claude Code",
   "terminal.claude.description":
     "Run the installed Claude CLI in your working folder using its own login and permissions",

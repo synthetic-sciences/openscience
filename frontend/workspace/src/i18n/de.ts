@@ -3,6 +3,14 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "Browser",
+  "session.context.browser.detail": "Websites und Visualisierungen",
+  "session.context.browser.open": "Browser öffnen",
+  "visual.empty.intro": "Visualisierungen und Websites, die der Agent in dieser Unterhaltung öffnet, erscheinen hier.",
+  "visual.empty.openWebsite": "Website öffnen",
+  "visual.empty.webOff":
+    "Web-Browsing ist aus, daher kann der Agent keine Websites nutzen. Seine Visualisierungen erscheinen weiterhin hier.",
+  "visual.empty.settings": "Anpassen → Browser",
   "command.category.suggested": "Vorgeschlagen",
   "command.category.view": "Ansicht",
   "command.category.project": "Projekt",

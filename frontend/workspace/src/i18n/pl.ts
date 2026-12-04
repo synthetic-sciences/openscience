@@ -1,4 +1,12 @@
 export const dict = {
+  "session.context.browser": "Przeglądarka",
+  "session.context.browser.detail": "Strony i wizualizacje",
+  "session.context.browser.open": "Otwórz przeglądarkę",
+  "visual.empty.intro": "Wizualizacje i strony otwarte przez agenta w tej rozmowie pojawiają się tutaj.",
+  "visual.empty.openWebsite": "Otwórz stronę",
+  "visual.empty.webOff":
+    "Przeglądanie stron jest wyłączone, więc agent nie może korzystać ze stron. Jego wizualizacje nadal pojawiają się tutaj.",
+  "visual.empty.settings": "Dostosuj → Przeglądarka",
   "command.category.suggested": "Sugerowane",
   "command.category.view": "Widok",
   "command.category.project": "Projekt",

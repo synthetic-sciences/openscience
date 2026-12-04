@@ -3,6 +3,13 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "浏览器",
+  "session.context.browser.detail": "网站和可视化",
+  "session.context.browser.open": "打开浏览器",
+  "visual.empty.intro": "智能体在此对话中打开的可视化内容和网站会显示在这里。",
+  "visual.empty.openWebsite": "打开网站",
+  "visual.empty.webOff": "网页浏览已关闭，智能体无法使用网站。它的可视化内容仍会显示在这里。",
+  "visual.empty.settings": "设置 → 浏览器",
   "terminal.claude.open": "打开 Claude Code",
   "terminal.claude.description": "在工作目录中运行已安装的 Claude CLI，使用其自身的登录信息和权限",
   "settings.shell.title": "设置",

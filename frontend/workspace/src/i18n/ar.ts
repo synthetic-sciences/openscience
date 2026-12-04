@@ -1,4 +1,11 @@
 export const dict = {
+  "session.context.browser": "المتصفح",
+  "session.context.browser.detail": "المواقع والمرئيات",
+  "session.context.browser.open": "فتح المتصفح",
+  "visual.empty.intro": "تظهر هنا المرئيات والمواقع التي يفتحها الوكيل في هذه المحادثة.",
+  "visual.empty.openWebsite": "فتح موقع ويب",
+  "visual.empty.webOff": "تصفح الويب متوقف، لذا لا يمكن للوكيل استخدام المواقع. لا تزال مرئياته تظهر هنا.",
+  "visual.empty.settings": "التخصيص ← المتصفح",
   "command.category.suggested": "مقترح",
   "command.category.view": "عرض",
   "command.category.project": "مشروع",

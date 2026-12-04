@@ -49,7 +49,9 @@ export type RequestModel = {
   /** The whole action row in order, for the browser's questions, which offer
    * their answers side by side instead of Deny · Allow… · Allow once. */
   actions?: Action[]
-  /** The action focused when the card appears. */
+  /** The default answer, styled as the primary action. It is never focused
+   * when the card appears: the person may be typing in the composer, and a
+   * focused button would take their next Space or Enter as consent. */
   focus?: PermissionReply
   /** A checkbox whose patterns go with an approval when ticked. */
   option?: { label: string; patterns: string[] }
@@ -98,8 +100,14 @@ function shortBytes(value: number) {
 
 /** Where an address's query and fragment start and end; none when both are empty. */
 function queryRange(url: string): [number, number] | undefined {
-  const parsed = URL.parse(url)
-  if (!parsed || (!parsed.search && !parsed.hash)) return undefined
+  // Not URL.parse: older browsers viewing a desktop session lack it.
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return undefined
+  }
+  if (!parsed.search && !parsed.hash) return undefined
   const start = url.search(/[?#]/u)
   return start < 0 ? undefined : [start, url.length]
 }
@@ -107,20 +115,18 @@ function queryRange(url: string): [number, number] | undefined {
 function confirmRows(confirm: Record<string, any>): string[][] {
   const host = String(confirm.host ?? "")
   const file = confirm.file ?? {}
+  const size = Number.isFinite(file.size) ? [["Size", formatApprovalBytes(file.size)]] : []
   if (confirm.kind === "download") {
     return [
       ["Action", "Download a file"],
       ["File", String(file.name ?? "")],
-      ...(Number.isFinite(file.size) ? [["Size", formatApprovalBytes(file.size)]] : []),
-      ["Source", String(confirm.url ?? host)],
+      ...size,
+      ["Saved to", `sources/${String(file.name ?? "")}`],
+      ["Source", host],
     ]
   }
   if (confirm.kind === "upload") {
-    return [
-      ["Action", "Upload a file"],
-      ["File", String(file.name ?? "")],
-      ["Site", host],
-    ]
+    return [["Action", "Upload a file"], ["File", uploadName(confirm)], ...size, ["Site", host]]
   }
   const values: Array<Record<string, unknown>> = Array.isArray(confirm.values) ? confirm.values : []
   return [
@@ -131,11 +137,18 @@ function confirmRows(confirm: Record<string, any>): string[][] {
   ]
 }
 
+/** The project file an upload sends, as the backend checked it; the shell's base name otherwise. */
+function uploadName(confirm: Record<string, any>) {
+  return typeof confirm.projectFile === "string" && confirm.projectFile
+    ? confirm.projectFile
+    : String(confirm.file?.name ?? "")
+}
+
 function confirmTitle(confirm: Record<string, any>, labels: Labels) {
   const host = String(confirm.host ?? "")
   const name = String(confirm.file?.name ?? "")
   if (confirm.kind === "download") return labels.download(name)
-  if (confirm.kind === "upload") return labels.upload(name, host)
+  if (confirm.kind === "upload") return labels.upload(uploadName(confirm), host)
   return labels.sendForm(host)
 }
 
@@ -241,7 +254,12 @@ type Labels = {
   sendForm: (host: string) => string
   download: (name: string) => string
   upload: (name: string, host: string) => string
+  /** The site card's note on Always allow and Block; English without it. */
+  siteNote?: string
 }
+
+const SITE_NOTE =
+  "Always allow adds the site to Customize → Browser. Block refuses it in every conversation until you remove it there."
 
 /** The words of one request, from the metadata the tool attached to it. */
 export function describeRequest(metadata: Metadata, labels: Labels): RequestModel {
@@ -260,7 +278,7 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
       subline: site.url,
       highlight: queryRange(site.url),
       rows: [],
-      note: "Always allow adds the site to Customize → Browser. Block refuses it in every conversation until you remove it there.",
+      note: labels.siteNote ?? SITE_NOTE,
       primary: { reply: "session", label: labels.allowConversation },
       scopes: [],
       actions: [
@@ -280,6 +298,7 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
       kind: "browser-confirm",
       title: confirmTitle(confirm, labels),
       subline: typeof confirm.url === "string" ? confirm.url : undefined,
+      highlight: typeof confirm.url === "string" ? queryRange(confirm.url) : undefined,
       rows: confirmRows(confirm),
       primary: { reply: "once", label: labels.confirmAllow },
       scopes: [],
@@ -658,11 +677,11 @@ export function PermissionActions(props: {
     sendForm: (host) => i18n.t("ui.permission.sendForm", { host }),
     download: (name) => i18n.t("ui.permission.download", { name }),
     upload: (name, host) => i18n.t("ui.permission.upload", { name, host }),
+    siteNote: i18n.t("ui.permission.siteNote"),
   })
   let scopes = false
   // The option checkbox: its patterns go with an approval while ticked.
   let option = false
-  let focused: HTMLButtonElement | undefined
   let scopeTrigger: HTMLButtonElement | undefined
   let scopeBack: HTMLButtonElement | undefined
   const root = el("div") as HTMLDivElement
@@ -693,7 +712,6 @@ export function PermissionActions(props: {
                 ? "ghost"
                 : "secondary",
             () => props.respond(action.reply, option && approves(action.reply) ? model.option?.patterns : undefined),
-            { ref: action.reply === model.focus ? (element) => (focused = element) : undefined },
           ),
         ),
       )
@@ -800,12 +818,5 @@ export function PermissionActions(props: {
   }
 
   render()
-  if (focused) {
-    const target = focused
-    queueMicrotask(() => {
-      if (target.isConnected) target.focus()
-      else requestAnimationFrame(() => target.focus())
-    })
-  }
   return root
 }

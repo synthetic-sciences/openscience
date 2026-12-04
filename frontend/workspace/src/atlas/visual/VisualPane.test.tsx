@@ -99,7 +99,12 @@ function rect(left: number, top: number, width: number, height: number) {
   return () => ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height }) as DOMRect
 }
 
-function mount(bridge: VisualBridge, active = () => true, sites = fakeSites().sites) {
+function mount(
+  bridge: VisualBridge,
+  active = () => true,
+  sites = fakeSites().sites,
+  extra: { webBrowsing?: () => Promise<boolean>; openSettings?: () => void } = {},
+) {
   const host = document.createElement("div")
   document.body.append(host)
   cleanups.push(
@@ -113,6 +118,7 @@ function mount(bridge: VisualBridge, active = () => true, sites = fakeSites().si
           get active() {
             return active()
           },
+          ...extra,
         }),
       host,
     ),
@@ -202,7 +208,11 @@ describe("Visual pane", () => {
   test("Take over and Hand back call the bridge and follow the pushed state", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
+    // Idle: the indicator does not claim the agent is driving.
     fake.push(state())
+    expect(host.textContent).toContain("Agent idle")
+    expect(host.textContent).not.toContain("Agent driving")
+    fake.push(state({ busy: "inspect" }))
     expect(host.textContent).toContain("Page written by the agent")
     expect(host.textContent).toContain("Agent driving")
     expect(host.textContent).toContain("visuals/sir/index.html")
@@ -368,6 +378,54 @@ describe("Visual pane", () => {
     expect(host.textContent).toContain("Visuals and websites the agent opens in this conversation appear here.")
     host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
     expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
+  })
+
+  test("an empty pane's Open a website opens the person's tab and puts the cursor in its address bar", async () => {
+    const fake = fakeBridge()
+    fake.bridge.web = async (...args) => {
+      fake.calls.push(["web", ...args])
+      return args[1] === "new_tab" ? { tab: BLANK.id } : undefined
+    }
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [], active: undefined }))
+    const open = buttonNamed(host, "Open a website")!
+    expect(open).toBeDefined()
+    open.click()
+    expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
+    await frames()
+    // The shell shows the new blank tab: its address bar has the focus.
+    fake.push(state({ tabs: [], active: undefined, view: "web", web: { tabs: [BLANK], active: BLANK.id } }))
+    await frames()
+    expect(document.activeElement).toBe(host.querySelector('input[aria-label="Address"]'))
+    // Only once: a later state does not pull the focus back.
+    ;(document.activeElement as HTMLElement).blur()
+    fake.push(
+      state({ tabs: [], active: undefined, view: "web", web: { tabs: [{ ...BLANK, title: "x" }], active: BLANK.id } }),
+    )
+    await frames()
+    expect(document.activeElement).not.toBe(host.querySelector('input[aria-label="Address"]'))
+  })
+
+  test("an empty pane says when web browsing is off and links to Customize → Browser", async () => {
+    const fake = fakeBridge()
+    let settings = 0
+    const off = mount(fake.bridge, () => true, fakeSites().sites, {
+      webBrowsing: async () => false,
+      openSettings: () => settings++,
+    })
+    fake.push(state({ tabs: [], active: undefined }))
+    await until(() => off.host.textContent?.includes("Web browsing is off") === true)
+    expect(off.host.textContent).toContain("Its visuals still show here.")
+    buttonNamed(off.host, "Customize → Browser")!.click()
+    expect(settings).toBe(1)
+    cleanups.splice(0).forEach((cleanup) => cleanup())
+    document.body.replaceChildren()
+
+    const on = mount(fake.bridge, () => true, fakeSites().sites, { webBrowsing: async () => true })
+    fake.push(state({ tabs: [], active: undefined }))
+    await frames()
+    expect(on.host.textContent).not.toContain("Web browsing is off")
+    expect(buttonNamed(on.host, "Open a website")).toBeDefined()
   })
 
   test("a website tab's export offers a capture and the current file, not the paper figures", async () => {

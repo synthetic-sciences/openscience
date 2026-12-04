@@ -24,6 +24,7 @@ import { TerminalSurface } from "@/atlas/TerminalSurface"
 import { VisualPane } from "@/atlas/visual/VisualPane"
 import { browserLinkSites } from "@/atlas/visual/LinkBar"
 import { usePlatform } from "@/context/platform"
+import { useLanguage } from "@/context/language"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { useSDK } from "@/context/sdk"
@@ -240,6 +241,7 @@ export function RightPane(
   } = {},
 ): JSX.Element {
   const sdk = useSDK()
+  const language = useLanguage()
   const paneID = createUniqueId()
   const context = uiStore.context
   const project = () => props.project ?? props.route ?? window.location.pathname
@@ -639,6 +641,13 @@ export function RightPane(
                       directory={sdk.directory}
                       sites={browserLinkSites(() => sdk.client.settings.browser)}
                       active={visualVisible()}
+                      webBrowsing={async () => (await sdk.client.settings.browser.get()).data?.state.web !== false}
+                      openSettings={() =>
+                        void import("@/components/dialog-settings").then(({ DialogSettings }) =>
+                          dialog.show(() => <DialogSettings initial="browser" />),
+                        )
+                      }
+                      t={language.t}
                     />
                   </div>
                 )
@@ -678,9 +687,12 @@ export function RightPane(
 
 const WORK_TAB_DRAG = "text/openscience-work-tab"
 
-export function workTabLabel(tab: WorkTab) {
+/** The tab's label; with the workspace's translator, the Browser tab in the person's language. */
+export const workTabLabel = (tab: WorkTab) => workTabText(tab)
+export function workTabText(tab: WorkTab, t?: (key: "session.context.browser") => string) {
   if (tab.kind === "file") return tab.file.name
   if (tab.kind === "saved") return tab.artifact.title
+  if (tab.context === "visual" && t) return t("session.context.browser")
   return labels[tab.context]
 }
 
@@ -704,6 +716,8 @@ function WorkTabStrip(props: {
   onClose: (id: string) => void
   onReorder: (id: string, to: number) => void
 }): JSX.Element {
+  const language = useLanguage()
+  const workTabLabel = (tab: WorkTab) => workTabText(tab, language.t)
   let strip: HTMLElement | undefined
 
   createEffect(() => {

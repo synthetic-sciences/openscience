@@ -11,7 +11,9 @@ import "./preference-panels.css"
 
 // Settings > Browser: what the agent's browser may do and which sites it may
 // use. The server replaces the settings whole, so every edit goes through
-// updateBrowserSettings, which reads them just before it writes.
+// updateBrowserSettings, which reads them just before it writes, and edits run
+// one after another: two quick clicks never both read the state before either
+// writes.
 
 type Client = ReturnType<typeof useGlobalSDK>["client"]
 type Services = {
@@ -38,7 +40,8 @@ export default function Browser(props: { services?: Services } = {}) {
   const [persistent, setPersistent] = createSignal<boolean>()
   const [open, setOpen] = createSignal(false)
   const [loading, setLoading] = createSignal(true)
-  const [saving, setSaving] = createSignal(false)
+  const [pending, setPending] = createSignal(0)
+  const saving = () => pending() > 0
   const [error, setError] = createSignal<string>()
   const [notice, setNotice] = createSignal<string>()
 
@@ -62,22 +65,33 @@ export default function Browser(props: { services?: Services } = {}) {
       .catch(() => {})
   }
 
-  async function edit(change: (state: BrowserSettingsState) => BrowserSettingsState | undefined) {
-    setSaving(true)
-    setError(undefined)
-    try {
-      setState(await updateBrowserSettings(settings, change))
-    } catch (e) {
-      setError(bridgeError(e))
-      // Show what the server has, not the edit that failed; the message stays.
-      await load(true)
-    } finally {
-      setSaving(false)
-    }
+  let queue: Promise<void> = Promise.resolve()
+  /** Runs after every earlier edit has settled. */
+  function serial(task: () => Promise<void>) {
+    setPending((n) => n + 1)
+    const run = queue.then(task).finally(() => setPending((n) => n - 1))
+    queue = run.catch(() => {})
+    return run
   }
 
-  async function unblock(host: string) {
-    setSaving(true)
+  function edit(change: (state: BrowserSettingsState) => BrowserSettingsState | undefined) {
+    return serial(async () => {
+      setError(undefined)
+      try {
+        setState(await updateBrowserSettings(settings, change))
+      } catch (e) {
+        setError(bridgeError(e))
+        // Show what the server has, not the edit that failed; the message stays.
+        await load(true)
+      }
+    })
+  }
+
+  function unblock(host: string) {
+    return serial(() => unblocking(host))
+  }
+
+  async function unblocking(host: string) {
     setError(undefined)
     try {
       const result = await settings().unblock({ host })
@@ -88,8 +102,6 @@ export default function Browser(props: { services?: Services } = {}) {
       setBlocked(result.data.blocked)
     } catch (e) {
       setError(bridgeError(e))
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -193,6 +205,38 @@ export default function Browser(props: { services?: Services } = {}) {
                             aria-label={`Remove ${site.origin}`}
                             onClick={() =>
                               void edit((s) => ({ ...s, sites: s.sites.filter((x) => x.origin !== site.origin) }))
+                            }
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Section>
+
+                <Section
+                  title="Opened from visuals without asking"
+                  description="Links in the agent's visuals to these sites open without asking. Remove one to be asked again."
+                >
+                  <div class="settings-card settings-preferences-card">
+                    <For
+                      each={current().linkSites}
+                      fallback={
+                        <p class="settings-card-empty" role="status">
+                          No sites.
+                        </p>
+                      }
+                    >
+                      {(site) => (
+                        <div class="settings-row settings-preference-row group">
+                          <strong class="break-all min-w-0">{site}</strong>
+                          <button
+                            type="button"
+                            class="settings-preference-action shrink-0"
+                            aria-label={`Ask again for ${site}`}
+                            onClick={() =>
+                              void edit((s) => ({ ...s, linkSites: s.linkSites.filter((x) => x !== site) }))
                             }
                           >
                             Remove

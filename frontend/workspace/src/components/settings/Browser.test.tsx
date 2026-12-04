@@ -29,7 +29,15 @@ type State = {
   linkSites: string[]
 }
 
-async function mount(options: { bridge?: { persistent: boolean }; confirm?: boolean; refuse?: boolean } = {}) {
+async function mount(
+  options: {
+    bridge?: { persistent: boolean }
+    confirm?: boolean
+    refuse?: boolean
+    slow?: boolean
+    linkSites?: string[]
+  } = {},
+) {
   const server = {
     state: {
       web: true,
@@ -39,7 +47,7 @@ async function mount(options: { bridge?: { persistent: boolean }; confirm?: bool
         { origin: "https://arxiv.org", subdomains: false },
       ],
       scholarly: false,
-      linkSites: [],
+      linkSites: options.linkSites ?? [],
     } as State,
     blocked: ["evil.example"],
     writes: [] as State[],
@@ -51,8 +59,14 @@ async function mount(options: { bridge?: { persistent: boolean }; confirm?: bool
   const client = {
     settings: {
       browser: {
-        get: async () => reply(),
+        get: async () => {
+          // A slow server: the reply carries the state as it was when asked.
+          const snapshot = reply()
+          if (options.slow) await Bun.sleep(30)
+          return snapshot
+        },
         set: async (body: State) => {
+          if (options.slow) await Bun.sleep(30)
           if (options.refuse) return { error: { errors: [{ message: "Expected a public host" }] } }
           server.writes.push(body)
           server.state = structuredClone(body)
@@ -146,6 +160,25 @@ describe("Settings > Browser", () => {
     host.querySelector<HTMLInputElement>("[data-row=visuals] input")!.click()
     await ready(() => server.writes.length === 2)
     expect(server.writes[1]).toMatchObject({ web: false, visuals: false })
+  })
+
+  test("two quick switch clicks both land: the second edit reads the state after the first wrote it", async () => {
+    const { server, host } = await mount({ slow: true })
+    host.querySelector<HTMLInputElement>("[data-row=web] input")!.click()
+    host.querySelector<HTMLInputElement>("[data-row=visuals] input")!.click()
+    await ready(() => server.writes.length === 2)
+    expect(server.writes[1]).toMatchObject({ web: false, visuals: false })
+    expect(server.state).toMatchObject({ web: false, visuals: false })
+  })
+
+  test("sites opened from visuals without asking are listed and can be removed", async () => {
+    const { server, host, button } = await mount({ linkSites: ["https://doi.org", "https://example.org"] })
+    expect(host.textContent).toContain("Opened from visuals without asking")
+    expect(host.textContent).toContain("https://doi.org")
+    button("Ask again for https://doi.org")!.click()
+    await ready(() => server.writes.length === 1)
+    expect(server.writes[0].linkSites).toEqual(["https://example.org"])
+    await ready(() => !host.textContent?.includes("https://doi.org"))
   })
 
   test("shows the keyring explanation when the web profile is not persistent", async () => {

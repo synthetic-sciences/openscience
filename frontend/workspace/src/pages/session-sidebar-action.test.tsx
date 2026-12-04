@@ -184,6 +184,72 @@ describe("SessionSidebarActions", () => {
     expect(button(files, "Open Gateway")).toBeNull()
   })
 
+  test("offers Browser in both lists only when the desktop shell has the visual engine, and opens the visual context", async () => {
+    const subject = await import("./session-sidebar-action")
+    const desktop = window as unknown as { openscienceDesktop?: unknown }
+    const before = desktop.openscienceDesktop
+    try {
+      // The web workspace (or a shell whose engine did not start): no Browser action.
+      desktop.openscienceDesktop = undefined
+      const web = mount(() => <subject.SessionSidebarActions context="files" contextOpen={true} onContext={() => {}} />)
+      expect(button(web, "Open the browser")).toBeNull()
+      const webMenu = mount(() => (
+        <subject.CompactContextActions context="files" contextOpen={true} onContext={() => {}} />
+      ))
+      expect(
+        Array.from(webMenu.querySelectorAll('button[role="menuitem"]')).map((item) => item.textContent?.trim()),
+      ).not.toContain("Browser")
+
+      desktop.openscienceDesktop = { visual: {} }
+      const state = createContextState()
+      const host = mount(() => (
+        <subject.SessionSidebarActions
+          context={state.context()}
+          contextOpen={state.open()}
+          onContext={state.openContext}
+        />
+      ))
+      button(host, "Open the browser")!.click()
+      await Promise.resolve()
+      expect(state.context()).toBe("visual")
+      expect(state.open()).toBe(true)
+      const pressed = mount(() => (
+        <subject.SessionSidebarActions context="visual" contextOpen={true} onContext={() => {}} />
+      ))
+      expect(button(pressed, "Open the browser")?.getAttribute("aria-pressed")).toBe("true")
+
+      const opened: string[] = []
+      const menu = mount(() => (
+        <subject.CompactContextActions context="files" contextOpen={true} onContext={(c) => opened.push(c)} />
+      ))
+      Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+        .find((item) => item.textContent?.trim() === "Browser")!
+        .click()
+      expect(opened).toEqual(["visual"])
+
+      // In the person's language.
+      const zh = mount(() => (
+        <subject.SessionSidebarActions
+          context="files"
+          contextOpen={true}
+          onContext={() => {}}
+          t={(key) => ({ "session.context.browser": "浏览器" })[key as string] ?? key}
+        />
+      ))
+      expect(zh.textContent).toContain("浏览器")
+    } finally {
+      desktop.openscienceDesktop = before
+    }
+  })
+
+  test("opening the Terminal or the Browser from a new conversation starts its session", async () => {
+    const subject = await import("./session-sidebar-action")
+    expect(subject.contextNeedsSession("terminal")).toBe(true)
+    expect(subject.contextNeedsSession("visual")).toBe(true)
+    expect(subject.contextNeedsSession("files")).toBe(false)
+    expect(subject.contextNeedsSession("kernels")).toBe(false)
+  })
+
   test("keeps file details and provenance out of project navigation", async () => {
     const subject = (await import("./session-sidebar-action")) as typeof import("./session-sidebar-action") & {
       SessionSidebarActions?: (props: {
