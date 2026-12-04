@@ -36,7 +36,7 @@ Files in the desktop app, where visuals and websites are tabs side by side.
 ## Is the `visual` tool offered?
 
 It is offered on the Linux desktop app, with a model that reads images, to the main agent
-only, while visuals are on in Settings > Browser. When it is not offered (the web app,
+only, while visuals are on in Customize → Browser. When it is not offered (the web app,
 macOS or Windows for now, a remote workspace, a model without image input, a worker,
 visuals switched off):
 

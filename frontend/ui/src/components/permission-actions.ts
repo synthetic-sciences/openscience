@@ -260,7 +260,7 @@ export function describeRequest(metadata: Metadata, labels: Labels): RequestMode
       subline: site.url,
       highlight: queryRange(site.url),
       rows: [],
-      note: "Always allow adds the site to Settings > Browser. Block refuses it in every conversation until you remove it there.",
+      note: "Always allow adds the site to Customize → Browser. Block refuses it in every conversation until you remove it there.",
       primary: { reply: "session", label: labels.allowConversation },
       scopes: [],
       actions: [

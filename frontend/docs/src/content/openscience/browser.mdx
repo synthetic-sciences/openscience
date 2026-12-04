@@ -12,7 +12,7 @@ In the desktop app on Linux, the **Browser** tab beside **Files** holds two kind
 
 - **The desktop app on Linux.** macOS and Windows will follow. See [Installation](/openscience/installation#desktop-app). When the AppImage has to start without Chromium's sandbox (as on some Ubuntu versions), the **Browser** pane is off.
 - **A model that can read images.** The agent checks what it shows and does by looking at pictures. See [Models](/openscience/models).
-- **Web browsing and visuals switched on** in **Settings → Browser**. Both are on by default.
+- **Web browsing and visuals switched on** in **Customize → Browser**. Both are on by default.
 
 Without these (in the browser workspace, a remote workspace, on macOS or Windows for now, or with a text-only model), the agent uses search and web fetch for websites and tells you when a page needs the desktop app. It can still write a visual into your project when you ask for one, but it tells you it could not check it. **Files** shows it as a static preview, and it runs live when you open the project in the desktop app on Linux.
 
@@ -101,16 +101,16 @@ Before the agent opens or acts on a site it hasn't been approved for, you are as
 | --- | --- |
 | Allow this turn | Until your next message. |
 | Allow in this conversation | For the rest of this conversation. This is the default. |
-| Always allow | Adds the site to **Approved sites** in **Settings → Browser**. |
-| Block | Refuses the site in every conversation, for the browser and for web fetch, until you remove it from **Blocked sites** in **Settings → Browser**. |
+| Always allow | Adds the site to **Approved sites** in **Customize → Browser**. |
+| Block | Refuses the site in every conversation, for the browser and for web fetch, until you remove it from **Blocked sites** in **Customize → Browser**. |
 
 - The question shows the full address, with the query highlighted, so data carried in an address is easy to see.
 - Approval is for the exact site: approving `accounts.google.com` does not approve `docs.google.com`. Where it makes sense, the question offers "and its subdomains" as an extra tick box; it never does for shared domains such as `google.com` or `github.com`.
-- The browser has its own list. Sites you allowed for web fetch in **Settings → Network** are not approved for the browser.
+- The browser has its own list. Sites you allowed for web fetch in **Customize → Network** are not approved for the browser.
 - A block is for that exact site, so blocking one step of a university sign-in doesn't block the whole proxy.
 - A question nobody answers within 5 minutes counts as refused.
 
-The opt-in **Scholarly publishers and university sign-in** group in **Settings → Browser** approves a maintained set of publisher and institutional sign-in sites at once, which cuts the questions of a paper read through a university proxy. It is off by default.
+The opt-in **Scholarly publishers and university sign-in** group in **Customize → Browser** approves a maintained set of publisher and institutional sign-in sites at once, which cuts the questions of a paper read through a university proxy. It is off by default.
 
 ### Confirm sensitive steps
 
@@ -136,19 +136,19 @@ After the agent reads a page where you are signed in, web fetch asks before it r
 
 ### Browse yourself
 
-While you have control, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent sees none of it. The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, a download a page starts counts as yours only after you have clicked or typed in that tab.
+While you have control, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent sees none of it. The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
 
 ### Refusals
 
 When you deny or block something, or don't answer, the agent is told not to reach the same result another way (not through web fetch, the terminal, another tab or another tool) and to say what it couldn't do. Refusing a site, a form, a download or an upload also stops web fetch reaching that site for the rest of the conversation.
 
-Unattended runs, such as `openscience run --policy allow` or `--autonomy autonomous`, have nobody to ask: every site question, confirmation and hand-over is refused at once.
+Unattended runs, such as `openscience run --auto-approve` or `--autonomy autonomous`, have nobody to ask: every site question, confirmation and hand-over is refused at once.
 
 ### Evidence
 
 Every page the agent opens, reads or pulls data from is recorded as a source in the task record, with its address (secret-looking parts such as tokens removed), title and time; downloads are recorded too. When the agent cites a website, it records the quoted excerpt linked to that source.
 
-## Settings → Browser
+## Customize → Browser
 
 | Setting | What it does |
 | --- | --- |
@@ -164,7 +164,7 @@ Every page the agent opens, reads or pulls data from is recorded as a source in 
 Sign-ins are kept only when your system has a keyring:
 
 - **With a keyring** (gnome-keyring, or KWallet): sign-ins are saved, encrypted by the keyring, and survive restarts.
-- **Without one**: sign-ins last until OpenScience closes, and nothing is saved to disk. **Settings → Browser** says so. To keep them, run gnome-keyring, or start KWallet's service and launch OpenScience with `--password-store=kwallet6`.
+- **Without one**: sign-ins last until OpenScience closes, and nothing is saved to disk. **Customize → Browser** says so. To keep them, run gnome-keyring, or start KWallet's service and launch OpenScience with `--password-store=kwallet6`.
 
 Switching between the two never carries sign-ins over. If the keyring later becomes unavailable, saved cookies can't be read, both the browser's sign-ins and the app's own workspace sign-in, and you sign in again.
 

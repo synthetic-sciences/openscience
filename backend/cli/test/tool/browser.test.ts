@@ -24,7 +24,7 @@ import { tmpdir } from "../fixture/fixture"
 const REFRAIN =
   "Do not try to reach the same result another way (not via web fetch, the terminal, another tab or another tool); explain what you couldn't do and ask."
 const DENIED = `The person refused this. ${REFRAIN}`
-const BLOCKED = `This site is blocked; the person can undo that in Settings > Browser. ${REFRAIN}`
+const BLOCKED = `This site is blocked; the person can undo that in Customize → Browser. ${REFRAIN}`
 const UNANSWERED = `Nobody answered in time, so this was refused (not answered). ${REFRAIN}`
 const STOP = "Stopped after 8 confirmations in one step; act again to continue."
 const ENGINE_STOPPED = "The browser engine stopped; nothing was sent."

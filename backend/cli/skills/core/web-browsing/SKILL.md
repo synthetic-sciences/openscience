@@ -36,7 +36,7 @@ or to repeat a fetch you already have.
 
 - Every site the agent opens or acts on needs the person's approval: they may allow it
   for this turn, for this conversation, always, or block it. Sites approved for web fetch
-  are not approved for the browser; the browser has its own list (Settings > Browser).
+  are not approved for the browser; the browser has its own list (Customize → Browser).
 - Approval is per exact site: approving `accounts.google.com` does not approve
   `docs.google.com`. A sign-in chain through a proxy asks once per new site.
 - A form you submit, a download and an upload each wait for the person to allow it. A
@@ -122,7 +122,7 @@ the chat.
 ## When the browser tool is not offered
 
 It is offered only to the main agent, in the desktop app on Linux, with a model that reads
-images, while web browsing is on in Settings > Browser. Without it (the web app, macOS or
+images, while web browsing is on in Customize → Browser. Without it (the web app, macOS or
 Windows for now, a remote workspace, a worker, browsing switched off):
 
 - use research search and web fetch as far as they go;

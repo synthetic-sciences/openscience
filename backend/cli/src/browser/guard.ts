@@ -14,7 +14,7 @@ export namespace BrowserGuard {
   /** The refusal text returned to the agent, verbatim. */
   export const Refusal = {
     denied: `The person refused this. ${REFRAIN}`,
-    blocked: `This site is blocked; the person can undo that in Settings > Browser. ${REFRAIN}`,
+    blocked: `This site is blocked; the person can undo that in Customize → Browser. ${REFRAIN}`,
     unanswered: `Nobody answered in time, so this was refused (not answered). ${REFRAIN}`,
     control: `The person has control of the browser. ${REFRAIN} Carry on with other work; you will be told when they hand it back.`,
     password: "Typing into a password field is refused. Use the handover action so the person signs in.",

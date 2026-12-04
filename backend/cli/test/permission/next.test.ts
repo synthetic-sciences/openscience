@@ -1704,7 +1704,7 @@ test("block persists the exact host in Network state and rejects with BlockedErr
       const error = await asked.catch((value) => value)
       expect(error).toBeInstanceOf(PermissionNext.BlockedError)
       expect(error.message).toBe(
-        "This site is blocked; the person can undo that in Settings > Browser. Do not try to reach the same result another way (not via web fetch, the terminal, another tab or another tool); explain what you couldn't do and ask.",
+        "This site is blocked; the person can undo that in Customize → Browser. Do not try to reach the same result another way (not via web fetch, the terminal, another tab or another tool); explain what you couldn't do and ask.",
       )
       expect((await state.Network.get()).blocked).toEqual(["www-x.ezproxy.uni.edu"])
       expect(await state.Network.isBlocked("ezproxy.uni.edu")).toBe(false)

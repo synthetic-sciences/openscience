@@ -580,14 +580,14 @@ test("Network.fetch refuses a blocked host on a redirect hop without calling aut
     }
     const refusal = Network.fetch("https://first.test/start", {}, { authorize, resolveAddresses })
     await expect(refusal).rejects.toBeInstanceOf(Network.PolicyError)
-    await expect(refusal).rejects.toThrow("second.test is blocked in Settings > Browser")
+    await expect(refusal).rejects.toThrow("second.test is blocked in Customize → Browser")
     expect(authorized).toEqual([])
     expect(calls).toEqual(["https://first.test/start"])
 
     // A blocked host is refused even with the allow-list off and on the first hop.
     await Network.set({ allowlistEnabled: false, enabled: [], custom: [] })
     await expect(Network.fetch("https://SECOND.test/x", {}, { authorize, resolveAddresses })).rejects.toThrow(
-      "second.test is blocked in Settings > Browser",
+      "second.test is blocked in Customize → Browser",
     )
     expect(calls).toEqual(["https://first.test/start"])
   } finally {

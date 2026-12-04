@@ -15,7 +15,7 @@ import { PermissionNext } from "../../src/permission/next"
 const realFetch = globalThis.fetch
 const REFRAIN =
   "Do not try to reach the same result another way (not via web fetch, the terminal, another tab or another tool); explain what you couldn't do and ask."
-const BLOCKED = `This site is blocked; the person can undo that in Settings > Browser. ${REFRAIN}`
+const BLOCKED = `This site is blocked; the person can undo that in Customize → Browser. ${REFRAIN}`
 const DENIED = `The person refused this. ${REFRAIN}`
 
 type Request = Parameters<Tool.Context["ask"]>[0]

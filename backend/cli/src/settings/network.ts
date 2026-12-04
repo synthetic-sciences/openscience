@@ -861,7 +861,7 @@ export namespace Network {
       init.signal?.throwIfAborted()
       await policy.gate?.({ host: canonicalDomain(target.hostname), url: target.href })
       if (await isBlocked(target.hostname)) {
-        throw new PolicyError(`${canonicalDomain(target.hostname)} is blocked in Settings > Browser`)
+        throw new PolicyError(`${canonicalDomain(target.hostname)} is blocked in Customize → Browser`)
       }
       const host = await blocked(target.href)
       if (host) {
