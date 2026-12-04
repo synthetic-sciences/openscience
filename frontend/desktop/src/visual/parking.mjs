@@ -30,7 +30,12 @@ const watched = new WeakSet()
  * throttling off, and gets it back as it leaves, so a page out of every window
  * still freezes. Throttling off reaches only the widget the page has now; the
  * next document (the person follows a link) may get a new widget, hidden like
- * the page, so it is turned off again on every navigation while held. The
+ * the page, so it is turned off again on every navigation while held: a
+ * committed one (did-navigate), one that ends in an error page (did-fail-load
+ * in the main frame, no did-navigate), and at the end of every load
+ * (did-stop-loading, idempotent). A crashed page is not reloaded here: the
+ * engine crashes and reloads hung pages itself (cdp-core), and any reload,
+ * by it, the person or the agent, commits and so is shown again. The
  * cost: with throttling off the view keeps its window drawing frames, also
  * while the window is minimised and the pane has not yet reported itself
  * hidden (then the page leaves the window); that costs power, not correctness.
@@ -43,9 +48,14 @@ export function keepShown(view, shown) {
   contents.setBackgroundThrottling(!shown)
   if (!shown || watched.has(contents) || typeof contents.on !== "function") return
   watched.add(contents)
-  contents.on("did-navigate", () => {
+  const show = () => {
     if (held.has(contents) && !contents.isDestroyed()) contents.setBackgroundThrottling(false)
+  }
+  contents.on("did-navigate", show)
+  contents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => {
+    if (isMainFrame) show()
   })
+  contents.on("did-stop-loading", show)
 }
 
 /** Whether the person can see `window`: shown and not minimised. */

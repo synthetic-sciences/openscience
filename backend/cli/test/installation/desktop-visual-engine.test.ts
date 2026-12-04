@@ -2247,6 +2247,41 @@ test("a page kept shown is shown again at each new document, until it leaves", a
   engine.forget("ses_next")
 })
 
+test("a page kept shown is shown again when a load ends in an error page, or stops", async () => {
+  // A main-frame error page (a refused or unresolvable host) commits without
+  // did-navigate, often in a new process: a new widget, hidden like the page.
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_error", os.tmpdir()) as unknown as FakeView
+  engine.attach("ses_error", window, RECT)
+  const calls = page.webContents.throttling.length
+  page.webContents.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://intranet.test/", true)
+  expect(page.webContents.throttling.length).toBe(calls + 1)
+  expect(page.webContents.throttling.at(-1)).toEqual({ allowed: false, inWindow: true })
+  // A frame of the page failing changes nothing.
+  page.webContents.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://ads.test/", false)
+  expect(page.webContents.throttling.length).toBe(calls + 1)
+  page.webContents.emit("did-stop-loading")
+  expect(page.webContents.throttling.length).toBe(calls + 2)
+  expect(page.webContents.throttling.at(-1)).toEqual({ allowed: false, inWindow: true })
+  // Out of the window: neither event touches it.
+  engine.detach("ses_error")
+  const left = page.webContents.throttling.length
+  page.webContents.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://intranet.test/", true)
+  page.webContents.emit("did-stop-loading")
+  expect(page.webContents.throttling.length).toBe(left)
+  engine.forget("ses_error")
+})
+
+test("keepShown sets the throttling of contents that cannot be listened to, and watches nothing", async () => {
+  const { keepShown } = await import("../../../../frontend/desktop/src/visual/parking.mjs")
+  const calls: boolean[] = []
+  const quiet = { isDestroyed: () => false, setBackgroundThrottling: (allowed: boolean) => calls.push(allowed) }
+  expect(() => keepShown({ webContents: quiet }, true)).not.toThrow()
+  expect(() => keepShown({ webContents: quiet }, false)).not.toThrow()
+  expect(calls).toEqual([false, true])
+})
+
 test("keepShown leaves a page alone that cannot set its throttling, or is gone", async () => {
   const { keepShown } = await import("../../../../frontend/desktop/src/visual/parking.mjs")
   const bare = new EventEmitter() as EventEmitter & { isDestroyed(): boolean }
