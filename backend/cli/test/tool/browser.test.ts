@@ -581,15 +581,15 @@ describe("browser tool hover", () => {
     shell = () => page({ done: "hover" })
     await project(async () => {
       await browse(
-        { action: "act", act: { kind: "hover", label: "Point at search" }, selector: "#search" } as any,
+        { action: "act", act: { kind: "hover", label: "Point at search" }, selector: "#search" },
         context({}),
       )
       const sent = commands.at(-1)!
       expect(sent.action).toBe("browser_act")
       expect(sent.args.act.kind).toBe("hover")
-      await expect(
-        browse({ action: "act", act: { kind: "hover", label: "Point" } } as any, context({})),
-      ).rejects.toThrow("act `hover` needs a `selector` or `point`")
+      await expect(browse({ action: "act", act: { kind: "hover", label: "Point" } }, context({}))).rejects.toThrow(
+        "act `hover` needs a `selector` or `point`",
+      )
     })
     const text = await Bun.file(path.join(import.meta.dir, "../../src/tool/browser.txt")).text()
     expect(text).toMatch(/`act` clicks, hovers/)

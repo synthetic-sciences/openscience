@@ -20,6 +20,7 @@
 import path from "node:path"
 import {
   CURSOR_PAUSE_MS,
+  PASSWORD_COPY,
   changedBeforeInput,
   createCore,
   delay,
@@ -49,7 +50,7 @@ import { refusedURL, siteState } from "./web-policy.mjs"
 export const WEB_WORLD = 1_001
 /** The isolated world the debugger creates in every other frame. */
 export const WEB_WORLD_NAME = "openscience-web"
-export const PASSWORD_COPY = "Typing into a password field is refused. Use the handover action so the person signs in."
+export { PASSWORD_COPY }
 export const UNCHECKED_COPY = "Could not check this frame, so nothing was typed. Try again."
 export const CLOSED_FRAME_COPY =
   "The target is over a frame inside a closed shadow root, whose site cannot be checked, so nothing was sent."
@@ -397,12 +398,18 @@ export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD, scanMs =
     if (scanning) return void (again = true)
     scanning = true
     // One that never answers (a renderer swapped mid-call) is given up after
-    // scanMs: the next frames are scanned all the same.
+    // scanMs: the next frames are scanned all the same. Not while the main
+    // frame still loads: Electron's call is waiting for its end then, not hung
+    // (giving it up would add another did-stop-loading listener per scanMs).
     let timer
-    Promise.race([
-      run(TRACK_FRAMES).catch(() => {}),
-      new Promise((done) => (timer = setTimeout(done, scanMs))),
-    ]).finally(() => {
+    const bound = new Promise((done) => {
+      const check = () => {
+        if (contents.isDestroyed() || contents.isLoadingMainFrame?.() !== true) done(undefined)
+        else timer = setTimeout(check, scanMs)
+      }
+      timer = setTimeout(check, scanMs)
+    })
+    Promise.race([run(TRACK_FRAMES).catch(() => {}), bound]).finally(() => {
       clearTimeout(timer)
       scanning = false
       if (!again || contents.isDestroyed()) return
@@ -1387,7 +1394,10 @@ export function createWebExecutor({
               const events = act.kind === "set" ? [] : inputEvents(act, box, to?.box)
               // The pointer arrives (the hover) before the last checks: anything the page
               // does on it (a frame moved under the cursor) is judged before the press.
-              const hover = pointer && events[0]?.params?.type === "mouseMoved" ? events.shift() : undefined
+              // A hover's move is the act itself: sent last, after the checks below,
+              // so the page's reaction to it (a preview over the target) fails nothing.
+              const hover =
+                pointer && act.kind !== "hover" && events[0]?.params?.type === "mouseMoved" ? events.shift() : undefined
               if (hover) {
                 // The hover is input too: it goes only into a frame judged now, after the pause.
                 const now = await sitesAt(ctx, contents, lists, aims)

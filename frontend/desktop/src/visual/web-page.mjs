@@ -455,8 +455,13 @@ export function extractPage(selector, kind, caps, find, first = false) {
   }
   // No selector: the whole page (its first table drawn, for a table: a hidden
   // layout table before it is passed over).
+  // The prototype's getters: a form's named controls shadow parentElement and
+  // nodeType in every world (an endless walk otherwise); and a bounded walk.
+  const parentOf = Object.getOwnPropertyDescriptor(window.Node.prototype, "parentElement").get
+  const typeOf = Object.getOwnPropertyDescriptor(window.Node.prototype, "nodeType").get
   const drawn = (el) => {
-    for (let at = el; at && at.nodeType === 1; at = at.parentElement)
+    let steps = 0
+    for (let at = el; at && typeOf.call(at) === 1 && steps < 512; at = parentOf.call(at), steps++)
       if (window.getComputedStyle(at).display === "none") return false
     return window.getComputedStyle(el).visibility !== "hidden"
   }

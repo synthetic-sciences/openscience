@@ -8,6 +8,8 @@ import { releaseFor } from "./cdp-input.mjs"
 import { HOOK_WAIT_MS } from "./figure.mjs"
 
 export const ACTION_TIMEOUT_MS = 30_000
+/** Typing into a password field, on a website or a project's page: refused, with what to do instead. */
+export const PASSWORD_COPY = "Typing into a password field is refused. Use the handover action so the person signs in."
 /** How long the target stays marked (ring and label) before the input lands, so the person sees what is hit. */
 export const CURSOR_PAUSE_MS = 600
 /** How long an act waits for a match it can use (visible, enabled, not covered), polling. */
@@ -458,7 +460,7 @@ export function createCore({
   }
 
   /** Focuses the kept element; the focus must land in it, or nothing is typed. */
-  async function focusAimed(run, slot, selector, passwordCopy = "Typing into a password field is refused.") {
+  async function focusAimed(run, slot, selector, passwordCopy = PASSWORD_COPY) {
     const outcome = await run(onAimedExpression(slot, "focus"))
     if (outcome === "password") throw new Error(passwordCopy)
     if (outcome !== true) {

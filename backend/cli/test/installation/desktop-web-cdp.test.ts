@@ -502,6 +502,52 @@ test("act into a cross-site frame whose origin is not approved is refused", asyn
   expect(tab.calls.filter((call) => call.method === "Input.dispatchMouseEvent")).toHaveLength(3)
 })
 
+test("a hover is checked before its move: a page that covers the target on the pointer's arrival still answers done", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="thumb" data-box="200,40,80,30">Video</button><div id="preview" data-box="200,40,80,30"></div>`,
+  })
+  const doc = tab.page.document
+  let arrived = false
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById(arrived ? "preview" : "thumb")
+  tab.onInput((call) => void (call.params?.type === "mouseMoved" && (arrived = true)))
+  const { command } = setup(tab, { isAttached: () => true })
+  const outcome = await command("browser_act", { selector: "#thumb", act: { kind: "hover", label: "Preview" } })
+  expect(outcome.result.done).toBe("hover")
+  const moves = tab.calls.filter((call) => call.method === "Input.dispatchMouseEvent")
+  expect(moves.map((call) => call.params.type)).toEqual(["mouseMoved"])
+})
+
+test("a hover into a cross-site frame whose origin is not approved is refused, with no move", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<iframe id="login" data-frame-id="F1" src="https://login.other/frame"></iframe>`,
+  })
+  const iframe = tab.page.document.getElementById("login") as any
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => iframe
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/frame", `<button>Sign in</button>`)
+  await Bun.sleep(10)
+  const outcome = await command("browser_act", { point: { x: 40, y: 30 }, act: { kind: "hover" } })
+  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "login.other" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("a whole-page table extract on a page whose form shadows parentElement ends (no endless walk)", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<form><input name="parentElement"><input name="nodeType" value="1"><table><tr><th>t</th></tr></table></form>`,
+  })
+  // As Chromium's bindings do (a form's named controls shadow its built-ins, in every world):
+  // form.parentElement is the input, whose parent is the form again.
+  const form = tab.page.document.querySelector("form") as any
+  Object.defineProperty(form, "parentElement", { get: () => form.querySelector("input") })
+  const { command } = setup(tab)
+  const tables = await command("browser_extract", { kind: "table" })
+  expect(tables.result.data.items[0].headers).toEqual(["t"])
+})
+
 test("a refusal names the refused page's origin: an http frame in an https tab", async () => {
   const tab = fakeTab({
     url: "https://journal.example/paper",
@@ -692,11 +738,17 @@ test("a frame scan that never settles is given up after its time: later frames a
     if (scripts[0].code.includes("function passwordTracker")) scans++
     return new Promise(() => {})
   }
+  // While the main frame still loads, Electron's call is waiting for its end, not hung: kept.
+  let loading = true
+  tab.contents.isLoadingMainFrame = () => loading
   watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {}, scanMs: 20 })
   tab.contents.emit("did-frame-finish-load", {}, false)
   tab.contents.emit("did-frame-finish-load", {}, false)
   await Bun.sleep(5)
   expect(scans).toBe(1)
+  await Bun.sleep(50)
+  expect(scans).toBe(1)
+  loading = false
   await Bun.sleep(40)
   // Given up: the frame that finished meanwhile is scanned, and so is the next one.
   expect(scans).toBe(2)

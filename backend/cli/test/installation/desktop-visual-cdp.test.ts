@@ -15,6 +15,7 @@ import {
   releaseFor,
   scaleFor,
 } from "../../../../frontend/desktop/src/visual/cdp.mjs"
+import { PASSWORD_COPY } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
 
 const source = (name: string) =>
   Bun.file(new URL(`../../../../frontend/desktop/src/visual/${name}`, import.meta.url)).text()
@@ -890,6 +891,17 @@ test("a visual type sends no keys when the focus does not land in the field", as
     h.execute(command("act", { selector: "#name", act: { kind: "type", label: "x", text: "SIR" } }), signal()),
   ).rejects.toThrow("The focus did not go into #name (the page kept it elsewhere), so nothing was typed.")
   expect(field.focused).toBe(1)
+  expect(h.inputs()).toEqual([])
+})
+
+test("a visual type into a password field is refused before the focus, with the web's guidance", async () => {
+  const field = element("INPUT", { type: "password", value: "" })
+  field.focus = () => void field.focused++
+  const h = harness({ elements: { "#pw": [field] } })
+  await expect(
+    h.execute(command("act", { selector: "#pw", act: { kind: "type", label: "x", text: "SIR" } }), signal()),
+  ).rejects.toThrow(PASSWORD_COPY)
+  expect(field.focused ?? 0).toBe(0)
   expect(h.inputs()).toEqual([])
 })
 

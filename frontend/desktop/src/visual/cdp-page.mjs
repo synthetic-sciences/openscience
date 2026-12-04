@@ -423,8 +423,9 @@ function aim(request, find) {
  * Acts on the element `aim` kept under `slot`, by script. "focus": focuses it,
  * answering true when the focus landed in it or inside it (open shadow roots
  * too). "set": writes `value` and tells the page (input and change events),
- * answering true; "gone" when the element left the page, "password" when it is
- * (or was) a password field, and then writes nothing.
+ * answering true; "gone" when the element left the page. Either answers
+ * "password" when it is (or was) a password field, and then neither focuses
+ * nor writes.
  * @param {string} slot @param {"focus" | "set"} op @param {string} [value]
  */
 function onAimed(slot, op, value) {
