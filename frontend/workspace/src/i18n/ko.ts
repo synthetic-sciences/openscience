@@ -7,6 +7,10 @@ export const dict = {
   "visual.empty.webOff":
     "웹 탐색이 꺼져 있어 에이전트가 웹사이트를 사용할 수 없습니다. 시각화는 계속 여기에 표시됩니다.",
   "visual.empty.settings": "사용자 지정 → 브라우저",
+  "visual.control.handBack": "돌려주기",
+  "visual.control.handBackContinue": "돌려주고 계속하기",
+  "visual.control.continueMessage": "계속하세요.",
+  "visual.control.continueFailed": "돌려주었지만 메시지를 보내지 못했습니다. 입력창에서 보내세요.",
   "command.category.suggested": "추천",
   "command.category.view": "보기",
   "command.category.project": "프로젝트",

@@ -3,7 +3,8 @@
 // shell started the engine. It also hosts the conversation's website tabs.
 
 export type VisualControl = "agent" | "person"
-export type VisualAction = "take_over" | "hand_back" | "switch_tab" | "close_tab" | "forget"
+/** `turn_end`: the conversation's turn ended, so the agent's cursor goes. */
+export type VisualAction = "take_over" | "hand_back" | "switch_tab" | "close_tab" | "forget" | "turn_end"
 /** Paper-figure exports of a visual; `capture` and `download` are a website tab's. */
 export type VisualExportKind = "png" | "svg" | "webm" | "offline" | "capture" | "download"
 /** The person's browsing in the website tabs (`openscience:browser-web`). */
@@ -74,6 +75,8 @@ export interface VisualState {
   shownElsewhere: boolean
   /** The agent's command in flight. */
   busy?: string
+  /** The agent handed the browser over (a sign-in) and waits for it back: its hand-back resumes the agent. */
+  handover?: boolean
   /** The agent just opened a visual: show the Browser tab. */
   reveal?: boolean
   /** What the pane shows: the active visual, or the active website tab. */
@@ -126,7 +129,7 @@ const OCCLUDERS = [
 ].join(", ")
 
 /** Whether a dialog, menu, popover or toast of the workspace is drawn over `element`. */
-export function occluded(element: HTMLElement, box = element.getBoundingClientRect()) {
+export function occluded(element: HTMLElement, box: Box = element.getBoundingClientRect()) {
   for (const candidate of document.querySelectorAll<HTMLElement>(OCCLUDERS)) {
     // The inspector itself is a dialog in a narrow window; it holds the pane.
     if (candidate.contains(element)) continue
@@ -141,6 +144,36 @@ export function occluded(element: HTMLElement, box = element.getBoundingClientRe
       return true
   }
   return false
+}
+
+/** The pane resize handles: a native view never covers them, or they could not be grabbed. */
+const HANDLES = "[data-pane-resizer]"
+
+type Box = Pick<DOMRect, "left" | "top" | "width" | "height">
+
+/**
+ * `box` without the strips the given handles overlap at its left or right
+ * edge: the native view drawn there would take the pointer from the handle.
+ */
+export function clearOfHandles(box: Box, handles: Box[]): Box {
+  let left = box.left
+  let right = box.left + box.width
+  for (const handle of handles) {
+    if (handle.width <= 0 || handle.height <= 0) continue
+    const end = handle.left + handle.width
+    const overlaps =
+      handle.left < right && left < end && handle.top < box.top + box.height && box.top < handle.top + handle.height
+    if (!overlaps) continue
+    // A handle on the left half moves the left edge past it; one on the right half, the right edge.
+    if (handle.left + handle.width / 2 < (left + right) / 2) left = Math.max(left, end)
+    else right = Math.min(right, handle.left)
+  }
+  return { left, top: box.top, width: Math.max(0, right - left), height: box.height }
+}
+
+/** The pane resize handles on the page now. */
+export function paneHandles() {
+  return [...document.querySelectorAll<HTMLElement>(HANDLES)].map((handle) => handle.getBoundingClientRect())
 }
 
 /** The placeholder's box in window DIPs. */

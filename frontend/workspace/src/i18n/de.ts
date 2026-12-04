@@ -11,6 +11,11 @@ export const dict = {
   "visual.empty.webOff":
     "Web-Browsing ist aus, daher kann der Agent keine Websites nutzen. Seine Visualisierungen erscheinen weiterhin hier.",
   "visual.empty.settings": "Anpassen → Browser",
+  "visual.control.handBack": "Zurückgeben",
+  "visual.control.handBackContinue": "Zurückgeben und fortfahren",
+  "visual.control.continueMessage": "Weiter.",
+  "visual.control.continueFailed":
+    "Zurückgegeben, aber die Nachricht konnte nicht gesendet werden. Sende sie über das Eingabefeld.",
   "command.category.suggested": "Vorgeschlagen",
   "command.category.view": "Ansicht",
   "command.category.project": "Projekt",

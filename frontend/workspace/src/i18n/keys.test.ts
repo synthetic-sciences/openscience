@@ -56,3 +56,23 @@ describe("the Browser entry's copy", () => {
     expect(zh["session.context.browser"]).toBe("浏览器")
   })
 })
+
+describe("the Browser pane's hand-back copy", () => {
+  test("is in every locale", async () => {
+    const keys = Object.keys(en).filter((key) => key.startsWith("visual.control."))
+    expect(keys).toEqual([
+      "visual.control.handBack",
+      "visual.control.handBackContinue",
+      "visual.control.continueMessage",
+      "visual.control.continueFailed",
+    ])
+    const dir = fileURLToPath(new URL(".", import.meta.url))
+    // zh.ts is translated in a separate change: until then it falls back to English.
+    const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts" && file !== "zh.ts")
+    expect(locales.length).toBe(13)
+    for (const file of locales) {
+      const { dict } = (await import(join(dir, file))) as { dict: Record<string, string> }
+      for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
+    }
+  })
+})

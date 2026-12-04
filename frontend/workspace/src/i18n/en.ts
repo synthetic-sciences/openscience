@@ -6,6 +6,10 @@ export const dict = {
   "visual.empty.openWebsite": "Open a website",
   "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
   "visual.empty.settings": "Customize → Browser",
+  "visual.control.handBack": "Hand back",
+  "visual.control.handBackContinue": "Hand back and continue",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
   "terminal.claude.open": "Open Claude Code",
   "terminal.claude.description":
     "Run the installed Claude CLI in your working folder using its own login and permissions",

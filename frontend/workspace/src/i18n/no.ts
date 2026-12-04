@@ -10,6 +10,10 @@ export const dict = {
   "visual.empty.webOff":
     "Nettlesing er slått av, så agenten kan ikke bruke nettsteder. Visualiseringene vises fortsatt her.",
   "visual.empty.settings": "Tilpass → Nettleser",
+  "visual.control.handBack": "Gi tilbake",
+  "visual.control.handBackContinue": "Gi tilbake og fortsett",
+  "visual.control.continueMessage": "Fortsett.",
+  "visual.control.continueFailed": "Gitt tilbake, men meldingen kunne ikke sendes. Send den fra skrivefeltet.",
   "command.category.suggested": "Foreslått",
   "command.category.view": "Visning",
   "command.category.project": "Prosjekt",

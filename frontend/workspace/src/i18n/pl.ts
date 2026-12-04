@@ -7,6 +7,10 @@ export const dict = {
   "visual.empty.webOff":
     "Przeglądanie stron jest wyłączone, więc agent nie może korzystać ze stron. Jego wizualizacje nadal pojawiają się tutaj.",
   "visual.empty.settings": "Dostosuj → Przeglądarka",
+  "visual.control.handBack": "Oddaj",
+  "visual.control.handBackContinue": "Oddaj i kontynuuj",
+  "visual.control.continueMessage": "Kontynuuj.",
+  "visual.control.continueFailed": "Oddano, ale nie udało się wysłać wiadomości. Wyślij ją z pola wiadomości.",
   "command.category.suggested": "Sugerowane",
   "command.category.view": "Widok",
   "command.category.project": "Projekt",

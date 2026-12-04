@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { uiStore } from "@/atlas/store/ui"
-import { isVisualFile, projectFile, relativeToProject, visualLabel, type VisualBridge } from "./bridge"
+import { clearOfHandles, isVisualFile, projectFile, relativeToProject, visualLabel, type VisualBridge } from "./bridge"
+import { COMPOSER_SEND_EVENT, listenComposerSend, sendFromComposer } from "@/components/composer-send"
 import { openInVisual } from "./open"
 
 const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text()
@@ -80,5 +81,52 @@ describe("Visual pane wiring", () => {
       'const webVisual = () => platform?.platform === "web" && isVisualFile(directory(), requestPath())',
     )
     expect(preview).toContain("Open in Browser")
+  })
+
+  test("a native page is kept off resize handles at either edge, and only where they overlap it", () => {
+    const box = { left: 100, top: 40, width: 400, height: 300 }
+    const at = (left: number, top: number, width: number, height: number) => ({ left, top, width, height })
+    // A handle astride the left edge: the page starts past it.
+    expect(clearOfHandles(box, [at(92, 0, 16, 600)])).toEqual({ left: 108, top: 40, width: 392, height: 300 })
+    // One on the right edge: the page ends before it.
+    expect(clearOfHandles(box, [at(495, 0, 10, 600)])).toEqual({ left: 100, top: 40, width: 395, height: 300 })
+    // Elsewhere (the sidebar's), above or below it, or hidden: nothing changes.
+    expect(clearOfHandles(box, [at(10, 0, 16, 600), at(92, 400, 16, 50), at(92, 0, 0, 0)])).toEqual(box)
+  })
+
+  test("Hand back and continue sends through the conversation's composer, its normal send path", async () => {
+    const pane = await read("../RightPane.tsx")
+    expect(pane).toContain("send={(text) => sendFromComposer(sessionID, text)}")
+    expect(pane).toContain('working={(sync.data.session_status?.[sessionID]?.type ?? "idle") !== "idle"}')
+    const composer = await read("../../components/prompt-input.tsx")
+    expect(composer).toContain('(text) => void handleSubmit(new Event("submit"), undefined, text)')
+  })
+
+  test("a composer takes a send for its own conversation once; none for it says so", () => {
+    const got: string[] = []
+    const stopA = listenComposerSend(
+      () => "ses_a",
+      (text) => got.push(`a:${text}`),
+    )
+    const stopAgain = listenComposerSend(
+      () => "ses_a",
+      (text) => got.push(`a2:${text}`),
+    )
+    const stopNew = listenComposerSend(
+      () => undefined,
+      (text) => got.push(`new:${text}`),
+    )
+    try {
+      expect(sendFromComposer("ses_a", "Continue.")).toBe(true)
+      expect(got).toEqual(["a:Continue."])
+      expect(sendFromComposer("ses_b", "Continue.")).toBe(false)
+      expect(sendFromComposer("ses_a", "   ")).toBe(false)
+      expect(got).toEqual(["a:Continue."])
+      expect(COMPOSER_SEND_EVENT).toBe("openscience:composer-send")
+    } finally {
+      stopA()
+      stopAgain()
+      stopNew()
+    }
   })
 })

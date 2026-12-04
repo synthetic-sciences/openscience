@@ -4,7 +4,9 @@ import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { IconDownload, IconPlus, IconX } from "@/atlas/shared/Icon"
 import {
   bridgeError,
+  clearOfHandles,
   occluded,
+  paneHandles,
   relativeToProject,
   scaledRect,
   visualLabel,
@@ -23,12 +25,16 @@ import type { dict as en } from "@/i18n/en"
 import "./VisualPane.css"
 
 /** The pane's translated copy, keyed as in the workspace dictionaries. */
-export type PaneKey = Extract<keyof typeof en, `visual.empty.${string}`>
+export type PaneKey = Extract<keyof typeof en, `visual.empty.${string}` | `visual.control.${string}`>
 const ENGLISH: Record<PaneKey, string> = {
   "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
   "visual.empty.openWebsite": "Open a website",
   "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
   "visual.empty.settings": "Customize → Browser",
+  "visual.control.handBack": "Hand back",
+  "visual.control.handBackContinue": "Hand back and continue",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
 }
 
 interface ExportItem {
@@ -96,6 +102,13 @@ export function VisualPane(props: {
   openSettings?: () => void
   /** The workspace's translator; English without one. */
   t?: (key: PaneKey) => string
+  /** The conversation is running a turn. */
+  working?: boolean
+  /**
+   * Sends the conversation the person's message `text` through the composer's
+   * normal send path; false when it could not. Offers "Hand back and continue".
+   */
+  send?: (text: string) => boolean
 }): JSX.Element {
   const [pane, setPane] = createStore<{
     state?: VisualState
@@ -122,7 +135,8 @@ export function VisualPane(props: {
   const measure = () => {
     frame = 0
     if (!props.active || !placeholder?.isConnected) return hidden()
-    const box = placeholder.getBoundingClientRect()
+    // The native view never covers a resize handle: the person could not grab it there.
+    const box = clearOfHandles(placeholder.getBoundingClientRect(), paneHandles())
     if (box.width <= 0 || box.height <= 0) return hidden()
     report({
       sessionID: props.sessionID,
@@ -150,6 +164,16 @@ export function VisualPane(props: {
     ),
   )
   createEffect(on([() => props.active, () => props.sessionID], schedule))
+  // The turn ended: the agent's cursor, left at its last target, goes.
+  createEffect(
+    on(
+      () => Boolean(props.working),
+      (working, before) => {
+        if (before && !working) props.bridge.control(props.sessionID, "turn_end").catch(() => undefined)
+      },
+      { defer: true },
+    ),
+  )
 
   onMount(() => {
     const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule)
@@ -210,6 +234,21 @@ export function VisualPane(props: {
     const current = pane.download
     if (!current || (current.tab !== undefined && current.tab !== webTab()?.id)) return undefined
     return current.line
+  }
+  // While the person holds the browser: the agent did not ask for it (no
+  // handover waits) and no turn runs, so handing it back can also tell the
+  // agent to carry on. A waiting handover resumes the agent by itself.
+  const continuable = () => control() === "person" && !pane.state?.handover && !props.working && Boolean(props.send)
+  const handBackAndContinue = () => {
+    setPane("message", undefined)
+    props.bridge
+      .control(props.sessionID, "hand_back")
+      .then(() => {
+        // The hand-back's note has reached the conversation: it rides this message.
+        if (!props.send?.(text("visual.control.continueMessage")))
+          setPane("message", text("visual.control.continueFailed"))
+      })
+      .catch((error) => setPane("message", bridgeError(error)))
   }
   const act = (action: VisualAction, file?: string) => {
     setPane("message", undefined)
@@ -391,8 +430,13 @@ export function VisualPane(props: {
             class="visual-pane__button"
             onClick={() => act(control() === "agent" ? "take_over" : "hand_back")}
           >
-            {control() === "agent" ? "Take over" : "Hand back"}
+            {control() === "agent" ? "Take over" : text("visual.control.handBack")}
           </button>
+          <Show when={continuable()}>
+            <button type="button" class="visual-pane__button" onClick={handBackAndContinue}>
+              {text("visual.control.handBackContinue")}
+            </button>
+          </Show>
           <Show when={exports().length > 0}>
             <DropdownMenu placement="bottom-end">
               <DropdownMenu.Trigger class="visual-pane__button">

@@ -28,6 +28,8 @@ import { useLanguage } from "@/context/language"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { useSDK } from "@/context/sdk"
+import { useSync } from "@/context/sync"
+import { sendFromComposer } from "@/components/composer-send"
 import { FileIcon } from "@synsci/ui/file-icon"
 import { StoredArtifactView } from "@/artifacts/StoredArtifactView"
 import { confirmDialog } from "@/atlas/dialogs"
@@ -241,6 +243,7 @@ export function RightPane(
   } = {},
 ): JSX.Element {
   const sdk = useSDK()
+  const sync = useSync()
   const language = useLanguage()
   const paneID = createUniqueId()
   const context = uiStore.context
@@ -648,6 +651,8 @@ export function RightPane(
                         )
                       }
                       t={language.t}
+                      working={(sync.data.session_status?.[sessionID]?.type ?? "idle") !== "idle"}
+                      send={(text) => sendFromComposer(sessionID, text)}
                     />
                   </div>
                 )

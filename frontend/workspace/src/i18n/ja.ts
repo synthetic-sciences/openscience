@@ -7,6 +7,10 @@ export const dict = {
   "visual.empty.webOff":
     "ウェブ閲覧がオフのため、エージェントはウェブサイトを使用できません。ビジュアルは引き続きここに表示されます。",
   "visual.empty.settings": "カスタマイズ → ブラウザ",
+  "visual.control.handBack": "返す",
+  "visual.control.handBackContinue": "返して続行",
+  "visual.control.continueMessage": "続けてください。",
+  "visual.control.continueFailed": "返しましたが、メッセージを送信できませんでした。入力欄から送信してください。",
   "command.category.suggested": "おすすめ",
   "command.category.view": "表示",
   "command.category.project": "プロジェクト",

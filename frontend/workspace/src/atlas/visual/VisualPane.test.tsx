@@ -103,8 +103,14 @@ function mount(
   bridge: VisualBridge,
   active = () => true,
   sites = fakeSites().sites,
-  extra: { webBrowsing?: () => Promise<boolean>; openSettings?: () => void } = {},
+  extra: {
+    webBrowsing?: () => Promise<boolean>
+    openSettings?: () => void
+    send?: (text: string) => boolean
+    working?: () => boolean
+  } = {},
 ) {
+  const { working, ...rest } = extra
   const host = document.createElement("div")
   document.body.append(host)
   cleanups.push(
@@ -118,7 +124,10 @@ function mount(
           get active() {
             return active()
           },
-          ...extra,
+          get working() {
+            return working?.()
+          },
+          ...rest,
         }),
       host,
     ),
@@ -231,6 +240,117 @@ describe("Visual pane", () => {
     // Another conversation's state is not this pane's.
     fake.push(state({ sessionID: "ses_b", control: "agent" }))
     expect(host.textContent).toContain("You're in control")
+  })
+
+  test("Hand back and continue hands back, then sends the conversation a message to carry on", async () => {
+    const fake = fakeBridge()
+    const sent: unknown[] = []
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, {
+      send: (text) => {
+        // The hand-back has answered (its note reached the conversation) before the message goes.
+        sent.push(["send", text, fake.calls.length])
+        return true
+      },
+    })
+    // The agent has the browser: nothing to hand back.
+    fake.push(state())
+    expect(buttonNamed(host, "Hand back and continue")).toBeUndefined()
+
+    fake.push(state({ control: "person" }))
+    expect(buttonNamed(host, "Hand back")).toBeDefined()
+    buttonNamed(host, "Hand back and continue")!.click()
+    await until(() => sent.length > 0)
+    expect(fake.calls).toEqual([["control", "ses_a", "hand_back"]])
+    expect(sent).toEqual([["send", "Continue.", 1]])
+
+    // Plain Hand back sends nothing: the note rides the person's next message.
+    buttonNamed(host, "Hand back")!.click()
+    await frames()
+    expect(fake.calls.at(-1)).toEqual(["control", "ses_a", "hand_back"])
+    expect(sent).toHaveLength(1)
+  })
+
+  test("Hand back and continue is not offered while the agent waits on its handover or a turn runs", async () => {
+    const fake = fakeBridge()
+    const [working, setWorking] = runtime.createSignal(false)
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, { send: () => true, working })
+    // The agent asked for the browser (a sign-in): handing it back already resumes the agent.
+    fake.push(state({ control: "person", handover: true }))
+    expect(buttonNamed(host, "Hand back")).toBeDefined()
+    expect(buttonNamed(host, "Hand back and continue")).toBeUndefined()
+
+    fake.push(state({ control: "person" }))
+    expect(buttonNamed(host, "Hand back and continue")).toBeDefined()
+    // A turn runs: the message would only queue behind it.
+    setWorking(true)
+    expect(buttonNamed(host, "Hand back and continue")).toBeUndefined()
+    expect(buttonNamed(host, "Hand back")).toBeDefined()
+    setWorking(false)
+    expect(buttonNamed(host, "Hand back and continue")).toBeDefined()
+  })
+
+  test("a message that could not be sent after the hand-back says so", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, { send: () => false })
+    fake.push(state({ control: "person" }))
+    buttonNamed(host, "Hand back and continue")!.click()
+    await until(() => host.textContent?.includes("could not be sent") === true)
+    expect(host.textContent).toContain("Handed back, but the message could not be sent. Send it from the composer.")
+  })
+
+  test("the hand-back copy follows the workspace language", async () => {
+    const fake = fakeBridge()
+    const t = (key: string) => `«${key}»`
+    const host = document.createElement("div")
+    document.body.append(host)
+    cleanups.push(
+      web.render(
+        () =>
+          web.createComponent(subject.VisualPane, {
+            bridge: fake.bridge,
+            sessionID: "ses_a",
+            directory: DIRECTORY,
+            sites: fakeSites().sites,
+            active: true,
+            send: () => true,
+            t,
+          }),
+        host,
+      ),
+    )
+    fake.push(state({ control: "person" }))
+    expect(buttonNamed(host, "«visual.control.handBack»")).toBeDefined()
+    expect(buttonNamed(host, "«visual.control.handBackContinue»")).toBeDefined()
+  })
+
+  test("the end of the agent's turn tells the shell, so the agent's cursor goes", async () => {
+    const fake = fakeBridge()
+    const [working, setWorking] = runtime.createSignal(false)
+    mount(fake.bridge, () => true, fakeSites().sites, { working })
+    fake.push(state())
+    setWorking(true)
+    await frames()
+    expect(fake.calls).toEqual([])
+    setWorking(false)
+    await until(() => fake.calls.length > 0)
+    expect(fake.calls).toEqual([["control", "ses_a", "turn_end"]])
+  })
+
+  test("the page is never drawn under a resize handle that overlaps the pane", async () => {
+    const fake = fakeBridge()
+    const handle = document.createElement("div")
+    handle.setAttribute("data-pane-resizer", "")
+    // The right pane's handle: 16 px centred on the pane's left edge (x 100).
+    handle.getBoundingClientRect = rect(92, 0, 16, 600)
+    document.body.append(handle)
+    mount(fake.bridge)
+    await until(() => last(fake)?.visible === true)
+    expect(fake.reports.at(-1)?.rect).toEqual({ x: 108, y: 40, width: 392, height: 300 })
+    // The handle gone (a narrow window): the page fills the placeholder again.
+    handle.remove()
+    relayout()
+    await until(() => last(fake)?.rect?.x === 100)
+    expect(fake.reports.at(-1)?.rect).toEqual({ x: 100, y: 40, width: 400, height: 300 })
   })
 
   test("file tabs switch and close through the bridge", async () => {

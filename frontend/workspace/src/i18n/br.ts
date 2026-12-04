@@ -7,6 +7,10 @@ export const dict = {
   "visual.empty.webOff":
     "A navegação na web está desativada, então o agente não pode usar sites. As visualizações dele continuam aparecendo aqui.",
   "visual.empty.settings": "Personalizar → Navegador",
+  "visual.control.handBack": "Devolver",
+  "visual.control.handBackContinue": "Devolver e continuar",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed": "Devolvido, mas não foi possível enviar a mensagem. Envie-a pela caixa de mensagem.",
   "command.category.suggested": "Sugerido",
   "command.category.view": "Visualizar",
   "command.category.project": "Projeto",

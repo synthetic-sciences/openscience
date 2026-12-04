@@ -7,6 +7,11 @@ export const dict = {
   "visual.empty.webOff":
     "Веб-браузинг выключен, поэтому агент не может использовать сайты. Его визуализации по-прежнему отображаются здесь.",
   "visual.empty.settings": "Настройка → Браузер",
+  "visual.control.handBack": "Вернуть",
+  "visual.control.handBackContinue": "Вернуть и продолжить",
+  "visual.control.continueMessage": "Продолжай.",
+  "visual.control.continueFailed":
+    "Управление возвращено, но сообщение не удалось отправить. Отправьте его из поля ввода.",
   "command.category.suggested": "Предложено",
   "command.category.view": "Просмотр",
   "command.category.project": "Проект",

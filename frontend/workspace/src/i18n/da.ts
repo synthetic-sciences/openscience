@@ -7,6 +7,10 @@ export const dict = {
   "visual.empty.webOff":
     "Webbrowsing er slået fra, så agenten kan ikke bruge websteder. Dens visualiseringer vises stadig her.",
   "visual.empty.settings": "Tilpas → Browser",
+  "visual.control.handBack": "Giv tilbage",
+  "visual.control.handBackContinue": "Giv tilbage og fortsæt",
+  "visual.control.continueMessage": "Fortsæt.",
+  "visual.control.continueFailed": "Givet tilbage, men beskeden kunne ikke sendes. Send den fra indtastningsfeltet.",
   "command.category.suggested": "Foreslået",
   "command.category.view": "Vis",
   "command.category.project": "Projekt",

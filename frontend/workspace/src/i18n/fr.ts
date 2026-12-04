@@ -7,6 +7,11 @@ export const dict = {
   "visual.empty.webOff":
     "La navigation web est désactivée : l'agent ne peut pas utiliser de sites web. Ses visuels s'affichent toujours ici.",
   "visual.empty.settings": "Personnaliser → Navigateur",
+  "visual.control.handBack": "Rendre la main",
+  "visual.control.handBackContinue": "Rendre la main et continuer",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed":
+    "Main rendue, mais le message n’a pas pu être envoyé. Envoyez-le depuis la zone de saisie.",
   "command.category.suggested": "Suggéré",
   "command.category.view": "Affichage",
   "command.category.project": "Projet",
