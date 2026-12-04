@@ -20,7 +20,7 @@
 import path from "node:path"
 import { CURSOR_PAUSE_MS, createCore, delay, exceptionText, noMatch, pageError, selectorOf } from "./cdp-core.mjs"
 import { inputEvents } from "./cdp-input.mjs"
-import { FOCUS, TWO_FRAMES } from "./cdp-page.mjs"
+import { TWO_FRAMES } from "./cdp-page.mjs"
 import {
   PASSWORD_TRACKER,
   READ_CAPS,
@@ -955,9 +955,11 @@ export function createWebExecutor({
           const top = refusal(contents.getURL(), lists)
           if (top) return { result: base(tab, contents, { refused: top }) }
           await ctx.race(attachWeb(ctx, contents))
-          const box = await core.targetBox(ctx, args, true)
+          // The first match the act can use (visible, enabled, not covered),
+          // waited for briefly; none: the act fails before any input.
+          const { box, index } = await core.aimAt(ctx, args, act.kind, true)
           // The target is not scrolled: that could move the source out of view.
-          const toBox = act.kind === "drag" ? await core.targetBox(ctx, act.to, false) : undefined
+          const toBox = act.kind === "drag" ? (await core.aimAt(ctx, act.to, "drop", false)).box : undefined
           // Input lands only in frames of approved sites: the frame under each
           // point, or under the centre of each element a selector names.
           const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
@@ -1006,13 +1008,10 @@ export function createWebExecutor({
             await showCursor(ctx, sessionID, tab, String(act.label ?? ""), box)
             let events = inputEvents(act, box, toBox)
             if (act.kind === "set") {
-              const objectId = await core.elementHandle(ctx, selector)
+              const objectId = await core.elementHandle(ctx, selector, index)
               events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
             }
-            if (typing && selector !== undefined) {
-              const objectId = await core.elementHandle(ctx, selector)
-              await ctx.call("Runtime.callFunctionOn", { objectId, functionDeclaration: FOCUS })
-            }
+            if (typing && selector !== undefined) await core.focusIn(ctx, selector, index)
             // Whatever the target, the keys go where the focus is: in the frame that has it.
             if (typing) {
               const focus = await focusedPassword(ctx, contents)

@@ -501,6 +501,29 @@ test("the cursor goes to the overlay of the window showing that conversation, an
   expect(engine.pages.isAttached("ses_b")).toBe(false)
 })
 
+test("the cursor is drawn only at a real target: never for a missing, empty or unplaced box", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1] as FakeView
+  const cursorOf = () => overlay.webContents.sent.filter(([channel]) => channel === "visual-overlay:cursor")
+  for (const box of [
+    null,
+    undefined,
+    { x: 0, y: 0, width: 0, height: 0 },
+    { x: 40, y: 40, width: 0, height: 20 },
+    { x: Number.NaN, y: 10, width: 20, height: 20 },
+  ]) {
+    await engine.cursor.show("Type 'diffusion models'", box as any, "ses_a")
+  }
+  expect(cursorOf()).toEqual([])
+  const box = { x: 40, y: 40, width: 120, height: 30 }
+  await engine.cursor.show("Type 'diffusion models'", box, "ses_a")
+  expect(cursorOf()).toEqual([["visual-overlay:cursor", { label: "Type 'diffusion models'", box }]])
+})
+
 test("a window switched to another conversation no longer shows the last one's cursor; re-attaching the same one keeps it", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const engine = (await start()).engine

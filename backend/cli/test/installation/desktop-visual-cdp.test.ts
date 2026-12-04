@@ -4,6 +4,8 @@ import os from "node:os"
 import path from "node:path"
 import {
   ACTION_TIMEOUT_MS,
+  AIM_POLL_MS,
+  AIM_WAIT_MS,
   CURSOR_GLIDE_MS,
   CURSOR_PAUSE_MS,
   PARKED_SETTLE_MS,
@@ -28,10 +30,14 @@ class FakeEvent {
   ) {}
 }
 
+/** The document the fake elements are in: where the focus is. */
+const focusDocument: { activeElement: any } = { activeElement: null }
+
 function element(tagName: string, fields: Record<string, any> = {}, rect = { x: 10, y: 20, width: 100, height: 40 }) {
   const el: any = {
     tagName,
     textContent: "",
+    ownerDocument: focusDocument,
     ...fields,
     events: [] as string[],
     scrolled: 0,
@@ -42,6 +48,7 @@ function element(tagName: string, fields: Record<string, any> = {}, rect = { x: 
     },
     focus() {
       el.focused++
+      focusDocument.activeElement = el
     },
     dispatchEvent(event: FakeEvent) {
       el.events.push(event.type)
@@ -762,6 +769,69 @@ test("act shows the cursor and pauses 500 ms before the first input event, only 
   expect(off.shown).toEqual([])
   expect(off.log).not.toContain("sleep:500")
   expect(off.inputs()).toHaveLength(3)
+})
+
+test("a visual act aims at the first match it can use; with none it fails saying why, with no cursor or input", async () => {
+  const empty = element("BUTTON", { id: "empty" }, { x: 0, y: 0, width: 0, height: 0 })
+  const off = element("BUTTON", { id: "off", disabled: true })
+  const hidden = element("BUTTON", { id: "gone" })
+  const under = element("BUTTON", { id: "under" }, { x: 400, y: 400, width: 20, height: 20 })
+  const veil = element("DIV", { className: "veil" })
+  const ok = element("BUTTON", { id: "ok" }, { x: 200, y: 300, width: 80, height: 30 })
+  const styles = new Map<any, any>([[hidden, { display: "none", visibility: "visible", opacity: "1" }]])
+  const h = harness({
+    elements: { ".go": [empty, off, hidden, under, ok], ".none": [empty, off, hidden, under] },
+    view: {
+      getComputedStyle: (el: any) => styles.get(el) ?? { display: "block", visibility: "visible", opacity: "1" },
+    },
+    document: { elementFromPoint: (x: number, y: number) => (x === 410 && y === 410 ? veil : ok) },
+  })
+  h.state.attached = true
+  const out = await h.execute(command("act", { selector: ".go", act: { kind: "click", label: "Press Go" } }), signal())
+  expect(out).toEqual({ result: { done: "click" } })
+  expect(h.shown.map((s) => s.box)).toEqual([{ x: 200, y: 300, width: 80, height: 30 }])
+  expect(h.inputs()[1].params).toMatchObject({ x: 240, y: 315 })
+
+  const before = h.calls.length
+  await expect(
+    h.execute(command("act", { selector: ".none", act: { kind: "click", label: "Press Go" } }), signal()),
+  ).rejects.toThrow(
+    "Found 4 matches for .none, but none is visible and usable (button#empty: zero size; button#off: disabled; " +
+      "button#gone: hidden (display: none); button#under: covered by div.veil). " +
+      "Open what reveals it first, or pick another element.",
+  )
+  expect(h.calls.slice(before).some((c) => c.method.startsWith("Input."))).toBe(false)
+  expect(h.shown).toHaveLength(1)
+  expect(h.log.filter((l) => l === `sleep:${AIM_POLL_MS}`)).toHaveLength(AIM_WAIT_MS / AIM_POLL_MS)
+})
+
+test("a visual set takes a transparent native control (a styled slider's input), but not a hidden one", async () => {
+  const slider = element("INPUT", { type: "range", value: "0" })
+  const styles = { display: "block", visibility: "visible", opacity: "0" }
+  const h = harness({ elements: { "#beta": [slider] }, view: { getComputedStyle: () => styles } })
+  const out = await h.execute(command("act", { selector: "#beta", act: { kind: "set", value: "0.4" } }), signal())
+  expect(out).toEqual({ result: { done: "set" } })
+  expect(slider.value).toBe("0.4")
+  // A click on it would land on whatever is drawn over it.
+  await expect(h.execute(command("act", { selector: "#beta", act: { kind: "click" } }), signal())).rejects.toThrow(
+    "(input: transparent (opacity: 0))",
+  )
+  styles.display = "none"
+  await expect(
+    h.execute(command("act", { selector: "#beta", act: { kind: "set", value: "0.9" } }), signal()),
+  ).rejects.toThrow("(input: hidden (display: none))")
+  expect(slider.value).toBe("0.4")
+})
+
+test("a visual type sends no keys when the focus does not land in the field", async () => {
+  const field = element("INPUT", { type: "text", value: "" })
+  field.focus = () => void field.focused++
+  const h = harness({ elements: { "#name": [field] } })
+  await expect(
+    h.execute(command("act", { selector: "#name", act: { kind: "type", label: "x", text: "SIR" } }), signal()),
+  ).rejects.toThrow("The focus did not go into #name (the page kept it elsewhere), so nothing was typed.")
+  expect(field.focused).toBe(1)
+  expect(h.inputs()).toEqual([])
 })
 
 test("act at a point targets a 1x1 box centred on the point", async () => {

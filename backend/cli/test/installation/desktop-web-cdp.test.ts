@@ -9,7 +9,12 @@ import {
   createWebExecutor,
   watchTab,
 } from "../../../../frontend/desktop/src/visual/web-cdp.mjs"
-import { CURSOR_GLIDE_MS, CURSOR_PAUSE_MS } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
+import {
+  AIM_POLL_MS,
+  AIM_WAIT_MS,
+  CURSOR_GLIDE_MS,
+  CURSOR_PAUSE_MS,
+} from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
 
 // A website tab, faked: a happy-dom window stands for the page. The shell's
 // isolated world (executeJavaScriptInIsolatedWorld) and the DevTools
@@ -22,8 +27,22 @@ afterEach(async () => {
   for (const window of opened.splice(0)) await window.happyDOM.close()
 })
 
+/**
+ * happy-dom lays nothing out: every element gets a box here, the one its
+ * `data-box="x,y,width,height"` names or a default, as a drawn page has.
+ */
+function layOut(window: GlobalWindow) {
+  ;(window as any).Element.prototype.getBoundingClientRect = function (this: any) {
+    const [x, y, width, height] = String(this.getAttribute("data-box") ?? "10,20,100,40")
+      .split(",")
+      .map(Number)
+    return { x, y, width, height, top: y, left: x, right: x + width, bottom: y + height }
+  }
+}
+
 function windowAt(url: string, html: string) {
   const window = new GlobalWindow({ url })
+  layOut(window)
   opened.push(window)
   window.document.body.innerHTML = html
   return window
@@ -589,7 +608,7 @@ test("a cross-site frame is judged by the address it shows now, not the one it a
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })
 
-test("a selector's click is refused when a frame of an unapproved site covers the element", async () => {
+test("a selector's click fails, sending nothing, when a frame of an unapproved site covers the element", async () => {
   const tab = fakeTab({
     url: "https://journal.example/paper",
     html: `<button id="go">Go</button><iframe id="cover" data-frame-id="F1" src="https://ads.other/"></iframe>`,
@@ -600,8 +619,10 @@ test("a selector's click is refused when a frame of an unapproved site covers th
   await Bun.sleep(10)
   const cover = tab.page.document.getElementById("cover") as any
   ;(tab.page as any).Document.prototype.elementFromPoint = () => cover
-  const outcome = await command("browser_act", { selector: "#go", act: { kind: "click" } })
-  expect(outcome.result).toMatchObject({ refused: { reason: "unapproved", host: "ads.other" } })
+  // The frame takes the click, not the button: the act fails, saying what covers it.
+  await expect(command("browser_act", { selector: "#go", act: { kind: "click" } })).rejects.toThrow(
+    "Found 1 match for #go, but none is visible and usable (button#go: covered by iframe#cover)",
+  )
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })
 
@@ -789,4 +810,126 @@ test("a selector that is not valid CSS reaches the model as a selector error, no
   )
   const ok = await command("browser_extract", { selector: 'a:has-text("log in")', kind: "links" })
   expect(ok.result.data.items).toEqual([{ text: "Log in", href: "https://journal.example/x" }])
+})
+
+test("an act aims at the first match it can use, passing over hidden, empty, transparent, disabled and covered ones", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: [
+      `<div style="display: none"><button class="go">in a closed menu</button></div>`,
+      `<button class="go" style="visibility: hidden">hidden</button>`,
+      `<button class="go" data-box="0,0,0,0">collapsed</button>`,
+      `<button class="go" style="opacity: 0">transparent</button>`,
+      `<button class="go" disabled>disabled</button>`,
+      `<button class="go" id="under" data-box="50,50,20,20">under a banner</button>`,
+      `<div id="banner" class="cookie notice"></div>`,
+      `<button class="go" id="ok" data-box="200,300,80,30">Go</button>`,
+    ].join(""),
+  })
+  const shown: any[] = []
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async (_label: string, box: any) => void shown.push(box) },
+  })
+  const doc = tab.page.document
+  ;(tab.page as any).Document.prototype.elementFromPoint = (x: number, y: number) =>
+    x === 60 && y === 60 ? doc.getElementById("banner") : doc.getElementById("ok")
+  const outcome = await command("browser_act", { selector: "button.go", act: { kind: "click", label: "Press Go" } })
+  expect(outcome.result).toMatchObject({ done: "click" })
+  expect(shown).toEqual([{ x: 200, y: 300, width: 80, height: 30 }])
+  const presses = tab.calls.filter((call) => call.method === "Input.dispatchMouseEvent")
+  expect(presses.map((call) => [call.params.x, call.params.y])).toEqual([
+    [240, 315],
+    [240, 315],
+    [240, 315],
+  ])
+})
+
+test("an act with no usable match fails saying why, after waiting, with no input and no cursor", async () => {
+  // arxiv.org at a narrow width: the header search field is collapsed behind a "Search" link.
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: [
+      `<div class="search-block" style="display: none"><input name="query" id="q1"></div>`,
+      `<input name="query" class="input is-small" data-box="0,0,0,0">`,
+      `<input name="query" disabled data-box="10,10,100,20">`,
+      `<button id="cover" data-box="300,300,40,40">x</button><button id="hidden" data-box="300,300,40,40">y</button>`,
+      `<nav id="menu" class="collapsed"><a id="clipped" href="/s" data-box="500,10,60,20">Search</a></nav>`,
+    ].join(""),
+  })
+  const shown: any[] = []
+  const slept: number[] = []
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async (_label: string, box: any) => void shown.push(box) },
+    sleep: async (ms) => void slept.push(ms),
+  })
+  const doc = tab.page.document
+  ;(tab.page as any).Document.prototype.elementFromPoint = (x: number) =>
+    doc.getElementById(x === 530 ? "menu" : "cover")
+  await expect(
+    command("browser_act", {
+      selector: 'input[name="query"]',
+      act: { kind: "type", text: "diffusion models", label: "Type 'diffusion models'" },
+    }),
+  ).rejects.toThrow(
+    'Found 3 matches for input[name="query"], but none is visible and usable ' +
+      "(input#q1: hidden (display: none); input.input.is-small: zero size; input: disabled). " +
+      "Open what reveals it first, or pick another element.",
+  )
+  await expect(command("browser_act", { selector: "#hidden", act: { kind: "click" } })).rejects.toThrow(
+    "Found 1 match for #hidden, but none is visible and usable (button#hidden: covered by button#cover)",
+  )
+  await expect(command("browser_act", { selector: "#clipped", act: { kind: "click" } })).rejects.toThrow(
+    "(a#clipped: cut off inside nav#menu.collapsed)",
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  expect(shown).toEqual([])
+  // It looked again for about two seconds each time, as Playwright waits for an element to become actionable.
+  expect(slept.filter((ms) => ms === AIM_POLL_MS).length).toBe(3 * (AIM_WAIT_MS / AIM_POLL_MS))
+  // No match at all is still said as before.
+  await expect(command("browser_act", { selector: "#none", act: { kind: "click" } })).rejects.toThrow(
+    "No element matches #none",
+  )
+})
+
+test("an act waits for its target to be revealed, then uses it", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<div id="menu" style="display: none"><input name="query" id="q"></div>`,
+  })
+  let polls = 0
+  const { command } = setup(tab, {
+    sleep: async (ms) => {
+      // The menu opens a few polls in.
+      if (ms === AIM_POLL_MS && ++polls === 3) tab.page.document.getElementById("menu")!.removeAttribute("style")
+    },
+  })
+  const outcome = await command("browser_act", { selector: "#q", act: { kind: "type", text: "diffusion models" } })
+  expect(outcome.result).toMatchObject({ done: "type" })
+  expect(polls).toBe(3)
+  expect(tab.page.document.activeElement?.id).toBe("q")
+  expect(tab.calls.filter((call) => call.method === "Input.insertText").map((call) => call.params.text)).toEqual([
+    "diffusion models",
+  ])
+})
+
+test("type fails, sending no keys, into an element that cannot take the focus or when the focus does not land", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<div id="label">Search</div><input id="q"><input id="r" readonly>`,
+  })
+  const { command } = setup(tab)
+  await expect(command("browser_act", { selector: "#label", act: { kind: "type", text: "x" } })).rejects.toThrow(
+    "(div#label: cannot take the focus)",
+  )
+  await expect(command("browser_act", { selector: "#r", act: { kind: "type", text: "x" } })).rejects.toThrow(
+    "(input#r: read-only)",
+  )
+  // The page keeps the focus elsewhere (a script moves it away).
+  ;(tab.page.document.getElementById("q") as any).focus = () => {}
+  await expect(command("browser_act", { selector: "#q", act: { kind: "type", text: "x" } })).rejects.toThrow(
+    "The focus did not go into #q (the page kept it elsewhere), so nothing was typed.",
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })

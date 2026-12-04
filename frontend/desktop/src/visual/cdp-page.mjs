@@ -144,8 +144,15 @@ function locate(selector, scroll, find) {
   return { box: { x: r.x, y: r.y, width: r.width, height: r.height }, view: view() }
 }
 
+/** Focuses the element; true when the focus landed in it (or in an element inside it). */
 function focusElement() {
   this.focus()
+  let active = this.ownerDocument?.activeElement
+  // Into open shadow roots: the focus may sit inside one under this element.
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+  if (active === this) return true
+  for (let node = active; node; node = node.parentNode ?? node.host) if (node === this) return true
+  return false
 }
 
 export const FOCUS = focusElement.toString()
@@ -176,8 +183,128 @@ export const describeExpression = (selector) =>
 /** @param {string | null} selector @param {boolean} scroll */
 export const locateExpression = (selector, scroll) => `(${locate})(${JSON.stringify(selector)}, ${scroll}, ${findAll})`
 
-/** The first match, as an object handle (evaluate with returnByValue: false). */
-export const queryExpression = (selector) => `((${findAll})(${JSON.stringify(selector)})[0] ?? null)`
+/** The match at `index` (the first by default), as an object handle (evaluate with returnByValue: false). */
+export const queryExpression = (selector, index = 0) =>
+  `((${findAll})(${JSON.stringify(selector)})[${Number(index) | 0}] ?? null)`
+
+/**
+ * The first match an act of `kind` can use, as Playwright's actionability
+ * checks have it: attached; drawn (no display:none, visibility:hidden or
+ * opacity 0 on it or above it, a box of some size); enabled for an input; one
+ * that can take the focus for type and key; inside the page once scrolled into
+ * view, and the element hit at its centre is it or inside it, for a pointer
+ * act. Answers its index and box, or why each match failed (no box then).
+ * Self-contained, like findAll. `kind`: an act's, or "drop" (a drag's target).
+ * @param {string} selector @param {string} kind @param {boolean} scroll @param {typeof findAll} find
+ */
+function aim(selector, kind, scroll, find) {
+  const view = () => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    scrollX: window.scrollX,
+    scrollY: window.scrollY,
+    dpr: window.devicePixelRatio || 1,
+  })
+  // Through this world's prototypes, where there are any: a form's named
+  // controls shadow the form's own properties.
+  const read = (node, name) => {
+    for (let proto = window.Element?.prototype; proto; proto = Object.getPrototypeOf(proto)) {
+      const own = Object.getOwnPropertyDescriptor(proto, name)
+      if (own?.get) return own.get.call(node)
+    }
+    return node[name]
+  }
+  const styleOf = (node) => (typeof window.getComputedStyle === "function" ? window.getComputedStyle(node) : undefined)
+  const name = (node) => {
+    const tag = String(read(node, "localName") ?? node.tagName ?? "element").toLowerCase()
+    const id = typeof node.id === "string" && node.id ? `#${node.id}` : ""
+    const classes = typeof node.className === "string" ? node.className.trim().split(/\s+/).filter(Boolean) : []
+    return (
+      tag +
+      id +
+      classes
+        .slice(0, 2)
+        .map((c) => `.${c}`)
+        .join("")
+    )
+  }
+  const pointer = kind === "click" || kind === "dblclick" || kind === "drag" || kind === "drop" || kind === "scroll"
+  const hits = kind === "click" || kind === "dblclick" || kind === "drag" || kind === "drop"
+  const input =
+    kind === "click" || kind === "dblclick" || kind === "drag" || kind === "type" || kind === "key" || kind === "set"
+  const focusing = kind === "type" || kind === "key"
+  // A set writes the value by script: a transparent native control under a
+  // styled one (a slider's input) takes it. Anything a person would see needs
+  // to be drawn.
+  const drawn = kind !== "set"
+  const within = (outer, node) => {
+    for (let at = node; at; at = at.parentNode ?? at.host) if (at === outer) return true
+    return false
+  }
+  const focusable = (el) => {
+    const tag = String(read(el, "localName") ?? el.tagName ?? "").toLowerCase()
+    if (/^(input|textarea|select|button|iframe)$/.test(tag)) return el.type !== "hidden"
+    if ((tag === "a" || tag === "area") && typeof el.hasAttribute === "function" && el.hasAttribute("href")) return true
+    if (typeof el.hasAttribute === "function" && el.hasAttribute("tabindex")) return true
+    return read(el, "isContentEditable") === true || Number(el.tabIndex) >= 0
+  }
+  const why = (el) => {
+    if (read(el, "isConnected") === false) return "no longer in the page"
+    for (let node = el; node && (node === el || read(node, "nodeType") === 1); node = read(node, "parentElement")) {
+      const style = styleOf(node)
+      if (style?.display === "none") return "hidden (display: none)"
+      if (drawn && style && style.opacity !== "" && Number(style.opacity) === 0) return "transparent (opacity: 0)"
+    }
+    const own = styleOf(el)
+    if (own && (own.visibility === "hidden" || own.visibility === "collapse")) return "hidden (visibility: hidden)"
+    const first = el.getBoundingClientRect()
+    if (!(first.width > 0 && first.height > 0)) return "zero size"
+    if (input) {
+      if (el.disabled === true) return "disabled"
+      if (typeof el.closest === "function" && el.closest("fieldset[disabled]")) return "disabled"
+      if (typeof el.getAttribute === "function" && el.getAttribute("aria-disabled") === "true") return "disabled"
+    }
+    if (focusing && !focusable(el)) return "cannot take the focus"
+    if (focusing && el.readOnly === true) return "read-only"
+    return undefined
+  }
+  const all = find(selector)
+  const reasons = []
+  for (let index = 0; index < all.length; index++) {
+    const el = all[index]
+    const reason = why(el)
+    if (reason) {
+      reasons.push(`${name(el)}: ${reason}`)
+      continue
+    }
+    if (scroll && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "nearest" })
+    const r = el.getBoundingClientRect()
+    const box = { x: r.x, y: r.y, width: r.width, height: r.height }
+    const centre = { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    const v = view()
+    if (pointer && (centre.x < 0 || centre.y < 0 || centre.x >= v.width || centre.y >= v.height)) {
+      reasons.push(`${name(el)}: outside the page`)
+      continue
+    }
+    if (hits) {
+      const root = typeof el.getRootNode === "function" ? el.getRootNode() : undefined
+      const at = root && root !== document && typeof root.elementFromPoint === "function" ? root : document
+      const point = (at === document && window.Document?.prototype.elementFromPoint) || at.elementFromPoint
+      const hit = typeof point === "function" ? point.call(at, centre.x, centre.y) : el
+      if (hit && hit !== el && !within(el, hit)) {
+        // Hit an element around it: it is cut off there (an overflow, a collapsed menu).
+        reasons.push(`${name(el)}: ${within(hit, el) ? "cut off inside" : "covered by"} ${name(hit)}`)
+        continue
+      }
+    }
+    return { index, box, view: v }
+  }
+  return { box: null, count: all.length, reasons: reasons.slice(0, 5), view: view() }
+}
+
+/** @param {string} selector @param {string} kind @param {boolean} scroll */
+export const aimExpression = (selector, kind, scroll) =>
+  `(${aim})(${JSON.stringify(selector)}, ${JSON.stringify(kind)}, ${Boolean(scroll)}, ${findAll})`
 
 // Main-world expressions: the page's own JavaScript lives there, so whatever
 // they return is page data.

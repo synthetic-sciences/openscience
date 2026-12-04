@@ -645,6 +645,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   const cursor = {
     /** @returns {Promise<number | void>} how long the cursor glides to the target, in ms */
     show(label, box, sessionID) {
+      // Only ever at a real target: never at the corner for a box that has none.
+      if (!box || ![box.x, box.y].every(Number.isFinite) || !(box.width > 0 && box.height > 0)) return Promise.resolve()
       const window = shownIn(sessionID)
       if (!window || !attachedNow(sessionID) || !overlays.get(window).on) return Promise.resolve()
       return overlays.get(window).cursor.show(label, box)

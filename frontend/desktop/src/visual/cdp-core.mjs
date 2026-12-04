@@ -3,12 +3,15 @@
 // and website tabs (web-cdp.mjs). Every command runs under a guard (a timer
 // and the abort signal); a page that hangs is crashed and loaded again. No
 // "electron" import: contents and pages are passed in, so this is tested from bun.
-import { TWO_FRAMES, locateExpression, queryExpression } from "./cdp-page.mjs"
+import { FOCUS, TWO_FRAMES, aimExpression, locateExpression, queryExpression } from "./cdp-page.mjs"
 import { releaseFor } from "./cdp-input.mjs"
 import { HOOK_WAIT_MS } from "./figure.mjs"
 
 export const ACTION_TIMEOUT_MS = 30_000
 export const CURSOR_PAUSE_MS = 500
+/** How long an act waits for a match it can use (visible, enabled, not covered), polling. */
+export const AIM_WAIT_MS = 2_000
+export const AIM_POLL_MS = 100
 /** How long the agent cursor glides from where it was to the next target, before the pause. */
 export const CURSOR_GLIDE_MS = 250
 // After a forced crash: how long to wait for the renderer to be gone (asked
@@ -90,6 +93,18 @@ export function noMatch(selector) {
   return new Error(`No ${text ? "visible " : ""}element matches ${selector}`)
 }
 
+/**
+ * Matches there are, but none an act can use: no input is sent.
+ * @param {string} selector @param {number} count @param {string[]} reasons
+ */
+export function notActionable(selector, count, reasons) {
+  const why = reasons.length ? reasons.join("; ") : "none is visible"
+  return new Error(
+    `Found ${count} match${count === 1 ? "" : "es"} for ${selector}, but none is visible and usable (${why}). ` +
+      "Open what reveals it first, or pick another element.",
+  )
+}
+
 /** The error for a failed page script: a bad selector says so plainly, anything else is a failed read. */
 export function pageError(text) {
   const at = String(text).indexOf("Not a valid selector:")
@@ -125,6 +140,7 @@ export function createCore({
   kill = killProcess,
   hookWaitMs,
   crop = cropImage,
+  aimWaitMs = AIM_WAIT_MS,
 } = {}) {
   /** Per webContents: debugger attachment, console errors, isolated world. */
   const states = new WeakMap()
@@ -330,11 +346,11 @@ export function createCore({
     return reply.result?.value
   }
 
-  async function elementHandle(ctx, selector) {
+  async function elementHandle(ctx, selector, index = 0) {
     const contextId = await world(ctx)
     ctx.grouped = true
     const reply = await ctx.call("Runtime.evaluate", {
-      expression: queryExpression(selector),
+      expression: queryExpression(selector, index),
       contextId,
       returnByValue: false,
       objectGroup: ctx.group,
@@ -361,6 +377,44 @@ export function createCore({
       return { x: x - 0.5, y: y - 0.5, width: 1, height: 1 }
     }
     return (await locateIn(ctx, null, false)).box
+  }
+
+  /** Puts the focus in the match at `index`; it must land there, or nothing is typed. */
+  async function focusIn(ctx, selector, index) {
+    const objectId = await elementHandle(ctx, selector, index)
+    const reply = await ctx.call("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: FOCUS,
+      returnByValue: true,
+    })
+    if (reply?.result?.value !== true) {
+      throw new Error(
+        `The focus did not go into ${selector} (the page kept it elsewhere), so nothing was typed. ` +
+          "Click the field first, or pick another element.",
+      )
+    }
+  }
+
+  /**
+   * Where an act of `kind` lands: for a selector, the first match it can use
+   * (see aim in cdp-page.mjs), waited for up to aimWaitMs; its `index` names
+   * that match for elementHandle. A point or the viewport as targetBox has them.
+   * No usable match: throws, and nothing is sent.
+   * @returns {Promise<{ box: any, index?: number }>}
+   */
+  async function aimAt(ctx, target, kind, scroll) {
+    const selector = selectorOf(target.selector)
+    if (selector === undefined) return { box: await targetBox(ctx, target, scroll) }
+    // Counted in polls, not by the clock: the injected sleep is the clock.
+    for (let left = Math.ceil(aimWaitMs / AIM_POLL_MS); ; left--) {
+      const found = await isolated(ctx, aimExpression(selector, kind, scroll))
+      if (found?.box) return { box: found.box, index: found.index }
+      if (left <= 0) {
+        if (!found?.count) throw noMatch(selector)
+        throw notActionable(selector, found.count, found.reasons ?? [])
+      }
+      await ctx.race(sleep(AIM_POLL_MS))
+    }
   }
 
   /**
@@ -540,6 +594,8 @@ export function createCore({
     elementHandle,
     locateIn,
     targetBox,
+    aimAt,
+    focusIn,
     captureImage,
     guarded,
     recover,

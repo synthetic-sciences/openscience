@@ -6,11 +6,11 @@ import path from "node:path"
 import { CURSOR_PAUSE_MS, HUNG, createCore, selectorOf } from "./cdp-core.mjs"
 import { inputEvents } from "./cdp-input.mjs"
 import { LOAD_TIMEOUT_CODE } from "./policy.mjs"
-import { FOCUS, HAS_CLOCK, STATE, TWO_FRAMES, describeExpression, setTimeExpression } from "./cdp-page.mjs"
+import { HAS_CLOCK, STATE, TWO_FRAMES, describeExpression, setTimeExpression } from "./cdp-page.mjs"
 import { figureVisual } from "./figure.mjs"
 import { exportVisual, recordVisual } from "./output.mjs"
 
-export { ACTION_TIMEOUT_MS, CURSOR_GLIDE_MS, CURSOR_PAUSE_MS, scaleFor } from "./cdp-core.mjs"
+export { ACTION_TIMEOUT_MS, AIM_POLL_MS, AIM_WAIT_MS, CURSOR_GLIDE_MS, CURSOR_PAUSE_MS, scaleFor } from "./cdp-core.mjs"
 export { inputEvents, releaseFor } from "./cdp-input.mjs"
 export { describeElements } from "./cdp-page.mjs"
 
@@ -103,7 +103,7 @@ export function createExecutor({
   hookWaitMs,
 }) {
   const core = createCore({ sleep, timeoutMs, kill, hookWaitMs, crop })
-  const { attachTo, isolated, mainWorld, elementHandle, locateIn, targetBox } = core
+  const { attachTo, isolated, mainWorld, elementHandle, locateIn, aimAt } = core
   // The page a hung command crashes and loads again: the conversation's.
   const hang = (sessionID) => ({ key: sessionID, pages })
   const recover = (sessionID, ctx) => core.recover(sessionID, ctx, pages)
@@ -314,19 +314,19 @@ export function createExecutor({
       if (act.kind === "drag" && !act.to?.selector && !act.to?.point) throw new Error("act drag needs `act.to`")
       await bindPage(ctx, command)
       return rendering(ctx, command, async () => {
-        const box = await targetBox(ctx, args, true)
+        // The first match the act can use (visible, enabled, not covered),
+        // waited for briefly; none: the act fails before any input.
+        const { box, index } = await aimAt(ctx, args, act.kind, true)
         // The target is not scrolled: that could move the source out of view.
-        const toBox = act.kind === "drag" ? await targetBox(ctx, act.to, false) : undefined
+        const toBox = act.kind === "drag" ? (await aimAt(ctx, act.to, "drop", false)).box : undefined
         await showCursor(ctx, sessionID, String(act.label ?? ""), box)
         let events = inputEvents(act, box, toBox)
         if (act.kind === "set") {
-          const objectId = await elementHandle(ctx, selector)
+          const objectId = await elementHandle(ctx, selector, index)
           events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
         }
-        if ((act.kind === "type" || act.kind === "key") && selector !== undefined) {
-          const objectId = await elementHandle(ctx, selector)
-          await ctx.call("Runtime.callFunctionOn", { objectId, functionDeclaration: FOCUS })
-        }
+        if ((act.kind === "type" || act.kind === "key") && selector !== undefined)
+          await core.focusIn(ctx, selector, index)
         for (const event of events) await ctx.send(event)
         if (!act.capture) return { result: { done: act.kind } }
         return { result: { done: act.kind }, images: [await captureImage(ctx, null)] }
