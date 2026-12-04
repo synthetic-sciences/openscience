@@ -78,6 +78,8 @@ type Held = { id: string; kind?: Kind; url?: string; host?: string; pending: Rec
 // the untrusted JSON.
 const BODY = ["tab", "status", "signedIn", "notApproved", "data", "tabs", "closed", "done", "snapshot"] as const
 // Results the person's sign-in can show in: reading one is a signed-in read.
+// So is any result that carries an image or the page's snapshot (open, act,
+// back, forward, reload, a tab switch, a confirmation's page).
 const READS = new Set<Action>(["read", "extract", "capture"])
 // Results recorded as evidence.
 const SOURCES = new Set<Action>(["open", "read", "extract"])
@@ -240,7 +242,8 @@ export const BrowserTool = Tool.define("browser", {
       if (asked === ASKS) throw new Error("The page kept moving to other sites; nothing was done on it.")
       const url = siteURL(reply.result.url, moved)
       if (!url) throw new Error("The tab is on a site the browser cannot ask about; nothing was done on it.")
-      const question = await BrowserApproval.question(ctx, url)
+      // An http page whose https failed (the shell says so): the card says the connection is insecure.
+      const question = await BrowserApproval.question(ctx, url, undefined, { insecure: moved.insecure === true })
       if (question.outcome !== "allowed")
         return refused(question.outcome, head(reply.result), reply.result.tab, question.note)
       sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), url)
@@ -250,6 +253,15 @@ export const BrowserTool = Tool.define("browser", {
 
     let result = reply.result
     const images = reply.images
+    // The latest snapshot and the page it is of. A confirmation's result
+    // without one keeps it only while the tab still shows that page (the
+    // person refused, nothing moved); never an older page's for a new one.
+    let snapshot = result.snapshot !== undefined ? { value: result.snapshot, url: pageKey(result.url) } : undefined
+    const replace = (next: Record<string, unknown>) => {
+      if (next.snapshot !== undefined) snapshot = { value: next.snapshot, url: pageKey(next.url) }
+      else if (snapshot && snapshot.url !== pageKey(next.url)) snapshot = undefined
+      result = next
+    }
     // Files the shell saved under sources/ in this call, with where they came from.
     const saved: { file: string; url?: string }[] = []
     const keep = (from: Record<string, unknown>, url?: string) => {
@@ -330,7 +342,7 @@ export const BrowserTool = Tool.define("browser", {
           const answer = await confirm(rest.id, false, "stopped")
           if (answer === "stopped") return engineStopped(head(result), result.tab, await savedBody())
           if (answer.kind !== "ok") return refused("person", head(result), result.tab, undefined, await savedBody())
-          result = answer.result
+          replace(answer.result)
           keep(result, rest.kind === "download" ? rest.url : undefined)
           queue.push(...heldSteps(result))
         }
@@ -383,7 +395,7 @@ export const BrowserTool = Tool.define("browser", {
       const answer = await confirm(item.id, allow, reason)
       if (answer === "stopped") return engineStopped(head(result), result.tab, await savedBody())
       if (answer.kind !== "ok") return refused("person", head(result), result.tab, undefined, await savedBody())
-      result = answer.result
+      replace(answer.result)
       keep(result, item.kind === "download" ? item.url : undefined)
       queue.push(...heldSteps(result))
     }
@@ -400,8 +412,9 @@ export const BrowserTool = Tool.define("browser", {
     }
 
     const shown = head(result)
-    // A read, an extract or an image of a page where the person is signed in.
-    const sawPage = READS.has(action) || (action === "act" && images.length > 0)
+    if (snapshot && result.snapshot === undefined) result = { ...result, snapshot: snapshot.value }
+    // A read, an extract, an image or a snapshot of a page where the person is signed in.
+    const sawPage = READS.has(action) || images.length > 0 || result.snapshot !== undefined
     if (result.signedIn === true && sawPage) await BrowserGuard.markSignedInRead(ctx.sessionID)
     const source = SOURCES.has(action) && shown.url ? await evidence(ctx.sessionID, shown.url, shown.title) : undefined
     const files = await recordSaved(ctx.sessionID, saved)
@@ -599,6 +612,14 @@ function fit(
   const render = (value: Record<string, unknown>) => wrap(Untrusted.json("website", shown, value))
   const first = render(body)
   if (Buffer.byteLength(first) <= OUTPUT_BYTES) return { output: first, truncated: false }
+  // The page's data is what was asked for: the snapshot gives way to it first.
+  if (body.data !== undefined && body.snapshot !== undefined) {
+    const { snapshot: _snapshot, ...rest } = body
+    const without = { ...rest, snapshotOmitted: true }
+    const output = render(without)
+    if (Buffer.byteLength(output) <= OUTPUT_BYTES) return { output, truncated: true }
+    body = without
+  }
   const current: Record<string, unknown> = { ...body, data: structuredClone(body.data), truncated: true }
   for (let round = 0; round < 200; round++) {
     const output = render(current)
@@ -654,13 +675,28 @@ function head(result: Record<string, unknown>) {
   }
 }
 
-type Refusal = { reason: string; host: string; origin?: string }
+type Refusal = { reason: string; host: string; origin?: string; insecure?: boolean }
 
 function refusal(value: unknown): Refusal | undefined {
   if (!value || typeof value !== "object") return
-  const { reason, host, origin } = value as { reason?: unknown; host?: unknown; origin?: unknown }
+  const { reason, host, origin, insecure } = value as {
+    reason?: unknown
+    host?: unknown
+    origin?: unknown
+    insecure?: unknown
+  }
   if (typeof reason !== "string" || typeof host !== "string" || !host) return
-  return { reason, host, ...(typeof origin === "string" && origin ? { origin } : {}) }
+  return {
+    reason,
+    host,
+    ...(typeof origin === "string" && origin ? { origin } : {}),
+    ...(insecure === true ? { insecure: true } : {}),
+  }
+}
+
+/** A page's address for matching a snapshot to it: without its fragment. */
+function pageKey(url: unknown): string {
+  return typeof url === "string" ? url.replace(/#.*$/, "") : ""
 }
 
 /** The address to ask about for a refused page: the tab's own URL when the

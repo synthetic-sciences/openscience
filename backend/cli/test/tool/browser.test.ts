@@ -1397,6 +1397,119 @@ describe("http and https (round 11)", () => {
   })
 })
 
+describe("final fix wave: snapshots are reads, confirmations keep one, insecure stays", () => {
+  const SNAP = {
+    headings: ["Inbox"],
+    elements: [{ ref: "e1", role: "link", name: "Grant renewal", value: "me@lab.example" }],
+  }
+  const egress = async (sessionID: string) => {
+    const tool = await WebFetchTool.init()
+    const asked: Request[] = []
+    const ctx = context({ sessionID, asked, stop: ["network", "web_egress", "webfetch"] })
+    await expect(tool.execute({ url: "https://unlisted.example/?d=x", format: "text" }, ctx)).rejects.toThrow(
+      "stopped at",
+    )
+    return asked.map((request) => request.permission)
+  }
+
+  test("C1: a snapshot of a signed-in page is a read: a later web fetch to another host asks", async () => {
+    await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
+    await BrowserSettings.allowSite("https://example.org", false)
+    await project(async () => {
+      // No snapshot: opening is not reading.
+      shell = () => page({ signedIn: true })
+      await browse({ action: "open", url: "https://example.org/inbox" }, context({}))
+      expect(await BrowserGuard.signedInRead("ses_browser_a")).toBe(false)
+      const before = await egress("ses_browser_a")
+      expect(before).not.toContain("web_egress")
+      // The same open with the page's snapshot: subjects and the account's email are read.
+      shell = () => page({ signedIn: true, snapshot: SNAP })
+      await browse({ action: "open", url: "https://example.org/inbox" }, context({}))
+      expect(await BrowserGuard.signedInRead("ses_browser_a")).toBe(true)
+      expect(await egress("ses_browser_a")).toContain("web_egress")
+      // Every action that returns one: back, forward, reload, an act, a tab switch.
+      for (const params of [
+        { action: "back" },
+        { action: "forward" },
+        { action: "reload" },
+        { action: "act", act: { kind: "click", label: "Open" }, selector: "#a" },
+        { action: "tabs", op: "switch", tab: "t1" },
+      ]) {
+        BrowserGuard.clear("ses_browser_b")
+        await browse(params as any, context({ sessionID: "ses_browser_b" }))
+        expect([params.action, await BrowserGuard.signedInRead("ses_browser_b")]).toEqual([params.action, true])
+      }
+    })
+  })
+
+  test("I1: after a confirmation the result carries the new page's snapshot; the act's own is kept only for its page", async () => {
+    await project(async () => {
+      const item = { id: "s1", kind: "site", url: "https://journal.example/doi", host: "journal.example" }
+      const after = { headings: ["The article"], elements: [{ ref: "e9", role: "link", name: "PDF" }] }
+      shell = (command) =>
+        command.action === "browser_confirm"
+          ? page({ url: "https://journal.example/doi", snapshot: after })
+          : page({ pending: [item], snapshot: SNAP })
+      const allowed = await browse(click, context({ answer: "once" }))
+      expect(allowed.output).toContain('"ref":"e9"')
+      expect(allowed.output).not.toContain("Grant renewal")
+      // Refused: the tab stays on the act's page, and the act's snapshot is still that page's.
+      shell = (command) => (command.action === "browser_confirm" ? page() : page({ pending: [item], snapshot: SNAP }))
+      const refusedHere = await browse(click, context({ answer: "reject" }))
+      expect(refusedHere.output).toContain("Grant renewal")
+      // A page the confirmation moved to without a snapshot: none, never the old page's.
+      shell = (command) =>
+        command.action === "browser_confirm"
+          ? page({ url: "https://journal.example/doi" })
+          : page({ pending: [item], snapshot: SNAP })
+      const moved = await browse(click, context({ answer: "once" }))
+      expect(moved.output).not.toContain("Grant renewal")
+      expect(moved.output).not.toContain('"snapshot"')
+    })
+  })
+
+  test("a page asked about again from the backend says insecure when the shell says the host fell back", async () => {
+    await project(async () => {
+      let calls = 0
+      shell = () =>
+        calls++ === 0
+          ? page({
+              url: "http://old.example/page",
+              refused: { reason: "unapproved", host: "old.example", origin: "http://old.example", insecure: true },
+            })
+          : page({ url: "http://old.example/page", data: { text: "x" } })
+      const asked: Request[] = []
+      await browse({ action: "read" }, context({ asked, answer: "once" }))
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toMatchObject({
+        patterns: ["http://old.example"],
+        metadata: { browser: { origin: "http://old.example", insecure: true } },
+      })
+    })
+  })
+
+  test("read: the page's text keeps priority over the snapshot within the size cap", async () => {
+    await BrowserSettings.allowSite("https://example.org", false)
+    const text = "t".repeat(Truncate.MAX_BYTES - 6_000)
+    const big = {
+      headings: [],
+      elements: Array.from({ length: 60 }, (_, i) => ({
+        ref: `e${i}`,
+        role: "link",
+        name: "n".repeat(80),
+        text: "x".repeat(80),
+      })),
+    }
+    shell = () => page({ data: { text }, snapshot: big })
+    await project(async () => {
+      const result = await browse({ action: "read" }, context({}))
+      expect(result.output).toContain(text)
+      expect(result.output).not.toContain('"ref":"e0"')
+      expect(result.output).toContain('"snapshotOmitted":true')
+    })
+  })
+})
+
 describe("Google sign-in wording", () => {
   test("the tool description, the skill and the docs never say Google sign-in is refused", async () => {
     const root = path.join(import.meta.dir, "../../../..")
