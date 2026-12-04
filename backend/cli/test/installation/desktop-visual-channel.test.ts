@@ -221,3 +221,18 @@ test("an unknown sidecar address counts as a failed attempt; a new push flushes 
   pusher.close()
   expect(calls.map((c) => c.body.note)).toEqual(["took_over", "handed_back"])
 })
+
+test("push answers whether the sidecar got the note: true once sent, false when dropped or closed", async () => {
+  const fn = (async (_url: string, init: any) =>
+    new Response("{}", { status: JSON.parse(init.body).note === "took_over" ? 500 : 200 })) as unknown as typeof fetch
+  const pusher = createNotePusher({ sidecar: () => "http://x", token: "t", fetch: fn, retryMs: 10, log: () => {} })
+  const dropped = pusher.push("ses_1", "took_over")
+  const sent = pusher.push("ses_1", "handed_back")
+  expect(await sent).toBe(true)
+  expect(await dropped).toBe(false)
+
+  const down = createNotePusher({ sidecar: () => undefined, token: "t", retryMs: 60_000, log: () => {} })
+  const waiting = down.push("ses_1", "handed_back")
+  down.close()
+  expect(await waiting).toBe(false)
+})

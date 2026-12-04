@@ -48,6 +48,10 @@ const WEB_ACTIONS = new Set([
 
 /** How long after a click or key press a page's outside link counts as the person's (or the agent's) doing. */
 const ACTIVATION_MS = 1_000
+/** How long the agent's cursor waits for a page the pane was just asked to reveal to come on screen. */
+const REVEAL_WAIT_MS = 1_500
+/** How long a hand-back waits for the sidecar to have its note, so a message sent next carries it. */
+const HAND_BACK_NOTE_MS = 3_000
 // A visual page's clicks and key presses, stamped in the shell's isolated
 // world, in the capture phase at the window (before the page's own handlers
 // can stop them). Opening a new window uses up the page's transient
@@ -483,6 +487,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       on: false,
       mode: "",
       still: undefined,
+      /** The page of the conversation shown there ("web:<tab>" or "visual:<file>"). */
+      page: undefined,
     }
     overlays.set(window, entry)
     // The window's page goes to another window that shows its conversation; when
@@ -516,6 +522,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const entry = overlays.get(window)
     clearStill(entry)
     entry.sessionID = undefined
+    entry.page = undefined
     sync(window)
   }
 
@@ -570,7 +577,24 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     },
   }
 
+  /**
+   * sessionID -> a reveal the pane has not answered yet (the agent opened a
+   * page, the Browser pane is coming forward): who waits for it, until when.
+   */
+  const revealing = new Map()
+  function revealed(sessionID) {
+    const entry = revealing.get(sessionID)
+    if (!entry) return
+    revealing.delete(sessionID)
+    clearTimeout(entry.timer)
+    for (const resolve of entry.waiters) resolve()
+  }
+
+  // The agent cursor stays at its last target while the agent drives a page on
+  // screen; it goes when the turn ends, on a take-over, and when the pane
+  // shows another page.
   const cursor = {
+    /** @returns {Promise<number | void>} how long the cursor glides to the target, in ms */
     show(label, box, sessionID) {
       const window = shownIn(sessionID)
       if (!window || !attachedNow(sessionID) || !overlays.get(window).on) return Promise.resolve()
@@ -579,6 +603,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     hide(sessionID) {
       const window = shownIn(sessionID)
       if (window) overlays.get(window).cursor.hide()
+    },
+    /** Resolves once a page the pane was just asked to reveal is on screen, or after REVEAL_WAIT_MS. */
+    ready(sessionID) {
+      const entry = revealing.get(sessionID)
+      if (!entry || attachedNow(sessionID)) return Promise.resolve()
+      return new Promise((resolve) => entry.waiters.push(resolve))
     },
   }
 
@@ -696,8 +726,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     return { result: { handover: true } }
   }
 
-  // Control goes back to the agent, which is told; an open it asked for meanwhile runs now.
-  function handBack(sessionID) {
+  // Control goes back to the agent, which is told; an open it asked for meanwhile
+  // runs now. Resolves once the sidecar has the note (at most HAND_BACK_NOTE_MS),
+  // so a message the person sends right after carries it.
+  async function handBack(sessionID) {
     if (control.state(sessionID).control !== "person") return
     reattachWeb(sessionID)
     if (handovers.delete(sessionID)) {
@@ -707,15 +739,19 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (contents && !contents.isDestroyed()) signIns.add(hostOf(contents.getURL()))
     }
     const { queuedOpen } = control.handBack(sessionID)
-    notes.push(sessionID, "handed_back")
+    const noted = notes.push(sessionID, "handed_back")
     const directory = directories.get(sessionID)
-    if (!queuedOpen || directory === undefined) return
-    const command = { sessionID, directory, action: "open", args: { file: queuedOpen.file } }
-    void control
-      .run(sessionID, "open", command.args, (signal) => agentExecute(command, signal))
-      .catch((error) =>
-        console.warn(`The queued visual open failed: ${error instanceof Error ? error.message : error}`),
-      )
+    if (queuedOpen && directory !== undefined) {
+      const command = { sessionID, directory, action: "open", args: { file: queuedOpen.file } }
+      void control
+        .run(sessionID, "open", command.args, (signal) => agentExecute(command, signal))
+        .catch((error) =>
+          console.warn(`The queued visual open failed: ${error instanceof Error ? error.message : error}`),
+        )
+    }
+    let timer
+    await Promise.race([noted, new Promise((resolve) => (timer = setTimeout(resolve, HAND_BACK_NOTE_MS)))])
+    clearTimeout(timer)
   }
 
   // The person opens a file in the page: it runs in turn with the agent's commands,
@@ -842,6 +878,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         ...(active !== undefined ? { active } : {}),
       },
       ...(links.has(sessionID) ? { link: links.get(sessionID) } : {}),
+      // The agent handed the browser over and waits for it back.
+      ...(handovers.has(sessionID) ? { handover: true } : {}),
       persistent: shared.persistent,
       ...extra,
     }
@@ -849,9 +887,18 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
 
   /** Tells every window that reports the conversation what its pane shows. */
   function push(sessionID, reveal = false, extra = {}) {
+    let told = false
     for (const [window, report] of reports) {
       if (report.sessionID !== sessionID || window.isDestroyed() || window.webContents.isDestroyed()) continue
       window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, reveal, extra))
+      told = true
+    }
+    // A pane told to come forward attaches the page in a moment: the agent's
+    // next act waits for that (bounded), so its cursor is seen.
+    if (reveal && told && !attachedNow(sessionID) && !revealing.has(sessionID)) {
+      const timer = setTimeout(() => revealed(sessionID), REVEAL_WAIT_MS)
+      timer.unref?.()
+      revealing.set(sessionID, { waiters: [], timer })
     }
   }
 
@@ -945,6 +992,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     agentLinks.delete(sessionID)
     actLinks.delete(sessionID)
     agentUntil.delete(sessionID)
+    revealed(sessionID)
     if (!personKeeps) handovers.delete(sessionID)
     release(sessionID)
     host.forget(sessionID)
@@ -1033,6 +1081,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         // where the previous conversation's agent last clicked).
         entry.cursor.hide()
       }
+      // Another page of the same conversation (a tab switch, the visual for a
+      // website): the cursor marked a spot on the page that left.
+      const page =
+        viewOf(sessionID) === "web" ? `web:${activeTabs.get(sessionID)}` : `visual:${control.state(sessionID).file}`
+      if (entry.sessionID === sessionID && entry.page !== undefined && entry.page !== page) entry.cursor.hide()
+      entry.page = page
       const elsewhere = shownIn(sessionID)
       if (elsewhere && elsewhere !== window) release(sessionID)
       // Never a visual page and a website tab in the window at once: one leaves before the other comes.
@@ -1047,6 +1101,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       entry.sessionID = sessionID
       entry.rect = rect
       sync(window)
+      if (attachedNow(sessionID)) revealed(sessionID)
     },
     detach(sessionID) {
       release(sessionID)
@@ -1081,6 +1136,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (action === "take_over") return takeOver(sessionID)
       if (action === "hand_back") return handBack(sessionID)
       if (action === "forget") return forget(sessionID)
+      // The agent's turn ended (the workspace saw the conversation go idle): its cursor goes.
+      if (action === "turn_end") return cursor.hide(sessionID)
       if (action !== "switch_tab" && action !== "close_tab") throw new Error(`Unknown visual control action: ${action}`)
       if (control.state(sessionID).control === "agent" && busy.has(sessionID)) {
         throw new Error("The agent is using the visual: wait until it is done, or take over")

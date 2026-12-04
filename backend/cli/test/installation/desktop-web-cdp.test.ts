@@ -9,6 +9,7 @@ import {
   createWebExecutor,
   watchTab,
 } from "../../../../frontend/desktop/src/visual/web-cdp.mjs"
+import { CURSOR_GLIDE_MS, CURSOR_PAUSE_MS } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
 
 // A website tab, faked: a happy-dom window stands for the page. The shell's
 // isolated world (executeJavaScriptInIsolatedWorld) and the DevTools
@@ -189,7 +190,15 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
 
 const SITES = { origins: ["https://journal.example"], domains: [], blocked: [] }
 
-function setup(tab: ReturnType<typeof fakeTab>, extra: { signedIn?: (url: string) => boolean } = {}) {
+function setup(
+  tab: ReturnType<typeof fakeTab>,
+  extra: {
+    signedIn?: (url: string) => boolean
+    cursor?: { show(...args: any[]): Promise<number | void>; ready?(sessionID: string): Promise<void> }
+    isAttached?: () => boolean
+    sleep?: (ms: number) => Promise<void>
+  } = {},
+) {
   const windows: { sessionID: string; lists: any; typed: any; directory: string; opts: any; closed: boolean }[] = []
   const gate = {
     queue: [] as any[],
@@ -223,20 +232,20 @@ function setup(tab: ReturnType<typeof fakeTab>, extra: { signedIn?: (url: string
       await rendering
       return fn({ webContents: tab.contents })
     },
-    isAttached: () => false,
+    isAttached: extra.isAttached ?? (() => false),
     close() {},
   }
   const execute = createWebExecutor({
     pages,
     gate,
-    cursor: { show: async () => {} },
+    cursor: extra.cursor ?? { show: async () => {} },
     signedIn: extra.signedIn ?? (() => false),
     active: {
       get: (sessionID: string) => active.get(sessionID),
       set: (sessionID: string, tab: string) => active.set(sessionID, tab),
     },
     sidecar: () => undefined,
-    sleep: async () => {},
+    sleep: extra.sleep ?? (async () => {}),
     // Captures are cropped by Electron's image decoder; here the shot is kept as it is.
     crop: async (data: string) => data,
     settleMs: 20,
@@ -323,6 +332,36 @@ test("read on an unapproved top-level site is refused unapproved; on an approved
   ])
   // Read in the shell's isolated world, not by the debugger.
   expect(tab.worlds.every((world) => world === WEB_WORLD)).toBe(true)
+})
+
+test("an act waits for a tab the pane is revealing, then the cursor glides to the target before the pause and the input", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<button id="go">Go</button>` })
+  const log: string[] = []
+  let attached = false
+  const { command, execute } = setup(tab, {
+    isAttached: () => attached,
+    cursor: {
+      async ready() {
+        log.push("ready")
+        // The pane shows the tab during the wait.
+        attached = true
+      },
+      async show(label: string) {
+        log.push(`cursor:${label}`)
+        return CURSOR_GLIDE_MS
+      },
+    },
+    sleep: async (ms) => void log.push(`sleep:${ms}`),
+  })
+  await execute.attach(tab.contents)
+  tab.onInput(() => log.push("input"))
+  const outcome = await command("browser_act", { selector: "#go", act: { kind: "click", label: "Press Go" } })
+  expect(outcome.result).toMatchObject({ tab: "w1", done: "click" })
+  const order = ["ready", "cursor:Press Go", `sleep:${CURSOR_GLIDE_MS}`, `sleep:${CURSOR_PAUSE_MS}`, "input"].map(
+    (step) => log.indexOf(step),
+  )
+  expect(order.every((index) => index >= 0)).toBe(true)
+  expect([...order].sort((a, b) => a - b)).toEqual(order)
 })
 
 test("act into a cross-site frame whose origin is not approved is refused", async () => {

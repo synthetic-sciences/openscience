@@ -176,7 +176,7 @@ export function createNotePusher({
   retryMs = 5_000,
   log = console.warn,
 }) {
-  /** @type {{ sessionID: string, note: string, attempts: number }[]} */
+  /** @type {{ sessionID: string, note: string, attempts: number, done: (sent: boolean) => void }[]} */
   const pending = []
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer
@@ -208,9 +208,11 @@ export function createNotePusher({
         try {
           await send(head)
           pending.shift()
+          head.done(true)
         } catch (error) {
           if (head.attempts >= NOTE_ATTEMPTS) {
             pending.shift()
+            head.done(false)
             log(
               `Dropped visual note ${head.note} for ${head.sessionID}:`,
               error instanceof Error ? error.message : error,
@@ -229,15 +231,25 @@ export function createNotePusher({
   }
 
   return {
-    /** @param {string} sessionID @param {"took_over" | "handed_back"} note */
+    /**
+     * Queues the note; resolves true once the sidecar has it (it rides the
+     * conversation's next request from then on), false when it was dropped.
+     * @param {string} sessionID @param {"took_over" | "handed_back"} note
+     * @returns {Promise<boolean>}
+     */
     push(sessionID, note) {
-      pending.push({ sessionID, note, attempts: 0 })
+      /** @type {(sent: boolean) => void} */
+      let done = () => {}
+      const delivered = new Promise((resolve) => (done = resolve))
+      pending.push({ sessionID, note, attempts: 0, done })
       void flush()
+      return delivered
     },
     close() {
       closed = true
       clearTimeout(timer)
       timer = undefined
+      for (const item of pending.splice(0)) item.done(false)
     },
   }
 }

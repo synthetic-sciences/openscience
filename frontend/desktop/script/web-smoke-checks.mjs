@@ -1,4 +1,4 @@
-// The website checks [w1]-[w9] of the visual smoke (spec "Platform checks for
+// The website checks [w1]-[w10] of the visual smoke (spec "Platform checks for
 // websites"), run by visual-smoke.mjs in the app it launched, after the phase 1
 // checks. Nothing reaches the internet: inside the app's main process the web
 // session's https is answered by an in-memory fixture (protocol.handle) and its
@@ -121,6 +121,10 @@ window.probe = async () => ({
 </script>`
   return {
     "docs.smoke.test/": page("Docs", `<main><h1>Docs</h1><p>The smoke's approved site.</p></main>`),
+    "docs.smoke.test/cursor": page(
+      "Cursor",
+      `<button id="one" style="position:absolute;left:40px;top:60px;width:120px;height:40px">one</button><button id="two" style="position:absolute;left:300px;top:260px;width:120px;height:40px">two</button>`,
+    ),
     "docs.smoke.test/net": page("Net", `<p>net</p>${probes}`),
     "docs.smoke.test/sw.js": {
       body: `self.addEventListener("install", () => self.skipWaiting())
@@ -1597,6 +1601,95 @@ export async function webChecks({
       assert.equal(read.data.signIn.password, true, JSON.stringify(read.data))
       await forget(sessionID)
       return `debugger attached while driven, detached under take-over (and after a load then), attached again at hand-back; typing into the password field of the page loaded meanwhile refused; read sees it; UA keeps Electron/: ${ua}`
+    },
+  )
+
+  // --- [w10] -----------------------------------------------------------------
+  await debugCheck(
+    "[w10] the agent's cursor is drawn above a website tab from the first act after the pane reveals it, stays at its target, glides to the next, and goes at the turn's end and on take-over",
+    async () => {
+      const sessionID = "ses_w10"
+      const overlay = () =>
+        engine(async ({ BrowserWindow, webContents }) => {
+          const window = BrowserWindow.getAllWindows().find((w) =>
+            w.webContents.getURL().startsWith("http://127.0.0.1:"),
+          )
+          const top = window.contentView.children.at(-1)?.webContents?.getURL() ?? ""
+          const contents = webContents.getAllWebContents().find((c) => c.getURL().endsWith("/overlay.html"))
+          if (!contents) return { top }
+          return {
+            top,
+            ...(await contents.executeJavaScript(`(() => {
+              const cursor = document.getElementById("cursor")
+              const matrix = new DOMMatrix(getComputedStyle(cursor).transform)
+              return { visible: cursor.dataset.visible, x: matrix.e, y: matrix.f, label: document.getElementById("label").textContent }
+            })()`)),
+          }
+        })
+      // The conversation is on screen with its Browser tab not selected; the
+      // pane answers the open's reveal 300 ms later, while the first act waits.
+      await engine(({ BrowserWindow }, id) => {
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        globalThis.__visualSmoke.engine().report(window, { sessionID: id, visible: false, occluded: false })
+      }, sessionID)
+      const opened = await ok(sessionID, projectA, "browser_open", {
+        url: "https://docs.smoke.test/cursor",
+        sites: sites(),
+      })
+      await engine(
+        ({ BrowserWindow }, input) => {
+          const window = BrowserWindow.getAllWindows().find((w) =>
+            w.webContents.getURL().startsWith("http://127.0.0.1:"),
+          )
+          setTimeout(
+            () =>
+              globalThis.__visualSmoke
+                .engine()
+                .report(window, { sessionID: input.sessionID, rect: input.rect, visible: true, occluded: false }),
+            300,
+          )
+        },
+        { sessionID, rect: RECT },
+      )
+      const act = (selector, label) =>
+        ok(sessionID, projectA, "browser_act", {
+          tab: opened.tab,
+          selector,
+          act: { kind: "click", label },
+          sites: sites(),
+        })
+      await act("#one", "Click one")
+      const first = await overlay()
+      assert.ok(first.top.endsWith("/overlay.html"), `the overlay is not above the website tab: ${first.top}`)
+      assert.equal(first.visible, "true", `no cursor on the first act after the reveal: ${JSON.stringify(first)}`)
+      assert.equal(first.label, "Click one")
+      // The arrow's tip (2, 2) at the button's centre (100, 80).
+      assert.ok(Math.abs(first.x - 98) < 2 && Math.abs(first.y - 78) < 2, JSON.stringify(first))
+      const started = Date.now()
+      await act("#two", "Click two")
+      const took = Date.now() - started
+      const second = await overlay()
+      assert.equal(second.visible, "true", `the cursor did not stay after the act: ${JSON.stringify(second)}`)
+      assert.ok(Math.abs(second.x - 358) < 2 && Math.abs(second.y - 278) < 2, JSON.stringify(second))
+      // The glide (250 ms) and the pause (500 ms) come before the click.
+      assert.ok(took >= 750, `the second act took ${took} ms`)
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().act(id, "turn_end"), sessionID)
+      const ended = await until(overlay, (value) => value.visible === "false", 2_000, 50)
+      assert.equal(ended.visible, "false", `the cursor stayed after the turn ended: ${JSON.stringify(ended)}`)
+      await act("#one", "Click one")
+      assert.equal((await overlay()).visible, "true")
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().takeOver(id), sessionID)
+      const taken = await engine(({ webContents }) =>
+        webContents
+          .getAllWebContents()
+          .find((c) => c.getURL().endsWith("/overlay.html"))
+          ?.executeJavaScript(`document.getElementById("cursor").dataset.visible`),
+      )
+      assert.equal(taken, "false", "the cursor stayed after the take-over")
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
+      await forget(sessionID)
+      await show(undefined)
+      return `overlay on top; first act after the reveal drew the cursor at (${first.x}, ${first.y}); it stayed and moved to (${second.x}, ${second.y}) in a ${took} ms act; hidden at turn end and on take-over`
     },
   )
 

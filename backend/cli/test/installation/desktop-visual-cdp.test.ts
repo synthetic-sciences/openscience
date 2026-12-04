@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import {
   ACTION_TIMEOUT_MS,
+  CURSOR_GLIDE_MS,
   CURSOR_PAUSE_MS,
   PARKED_SETTLE_MS,
   createExecutor,
@@ -128,7 +129,14 @@ function harness(
     },
     ...options.main,
   }
-  const state = { rendering: 0, attached: false, live: true }
+  const state = {
+    rendering: 0,
+    attached: false,
+    live: true,
+    /** How long the cursor answers it glides; what the reveal wait does. */
+    glide: 0 as number | undefined,
+    onReady: undefined as (() => void) | undefined,
+  }
   let loadFailure = options.loadFails
   let navigated!: () => void
   const firstLoad = new Promise<void>((resolve) => (navigated = resolve))
@@ -306,6 +314,11 @@ function harness(
     async show(label: string, box: any, sessionID: string) {
       log.push("cursor")
       shown.push({ label, box, sessionID })
+      return state.glide
+    },
+    async ready(_sessionID: string) {
+      log.push("ready")
+      state.onReady?.()
     },
   }
 
@@ -703,6 +716,27 @@ test("capture of a selector cuts the element's box from the view", async () => {
   await expect(h.execute(command("capture", { selector: "#missing" }), signal())).rejects.toThrow(
     "No element matches #missing",
   )
+})
+
+test("act waits for a page the pane is revealing, then the cursor glides to the target before the 500 ms pause", async () => {
+  const h = harness({ elements: { "#play": [element("BUTTON", { textContent: "Play" })] } })
+  // Off screen when the act starts; the pane shows it during the reveal wait.
+  h.state.onReady = () => (h.state.attached = true)
+  h.state.glide = CURSOR_GLIDE_MS
+  await h.execute(command("act", { selector: "#play", act: { kind: "click", label: "Press Play" } }), signal())
+  const firstInput = h.log.findIndex((l) => l.startsWith("Input."))
+  const order = ["ready", "cursor", `sleep:${CURSOR_GLIDE_MS}`, "sleep:500"].map((step) => h.log.indexOf(step))
+  expect(order.every((index) => index >= 0)).toBe(true)
+  expect([...order].sort((a, b) => a - b)).toEqual(order)
+  expect(order.at(-1)!).toBeLessThan(firstInput)
+  expect(h.inputs()).toHaveLength(3)
+
+  // A cursor already at the target does not glide: only the pause.
+  const still = harness({ elements: { "#play": [element("BUTTON")] } })
+  still.state.attached = true
+  still.state.glide = 0
+  await still.execute(command("act", { selector: "#play", act: { kind: "click", label: "Press Play" } }), signal())
+  expect(still.log.filter((l) => l.startsWith("sleep:"))).toEqual(["sleep:500"])
 })
 
 test("act shows the cursor and pauses 500 ms before the first input event, only when the page is on screen", async () => {

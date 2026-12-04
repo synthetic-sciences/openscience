@@ -5,6 +5,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { GlobalWindow } from "happy-dom"
+import { CURSOR_GLIDE_MS } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
 import { AGENT_GRACE_MS } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
 
 // The engine's modules import "electron"; these fakes stand in for the parts
@@ -1940,4 +1941,132 @@ test("Download this file during the agent's grace on the tab is refused at once,
   // Right after the agent's command: its window on the tab is still in its grace.
   await expect(engine.exportAs("ses_a", "download")).rejects.toThrow("still settling")
   expect(asked).toEqual([])
+})
+
+const cursorSent = (view: FakeView) =>
+  view.webContents.sent.filter(([channel]) => channel === "visual-overlay:cursor").map(([, value]) => value as any)
+
+test("the agent cursor stays at its last target and glides to the next: show answers how long the glide takes", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.attach("ses_a", window, RECT)
+  const overlay = window.children[1] as FakeView
+  const one = { x: 10, y: 20, width: 30, height: 40 }
+  const two = { x: 200, y: 220, width: 30, height: 40 }
+  // Appearing: drawn at its target, no glide.
+  expect(await engine.cursor.show("Click one", one, "ses_a")).toBe(0)
+  // Still shown at the same spot: nothing to glide.
+  expect(await engine.cursor.show("Click one again", one, "ses_a")).toBe(0)
+  // Moving on from where it is: it glides there.
+  expect(await engine.cursor.show("Click two", two, "ses_a")).toBe(CURSOR_GLIDE_MS)
+  // Never hidden between acts.
+  expect(cursorSent(overlay)).not.toContain(null)
+  // Hidden, it appears again where it is drawn next.
+  engine.cursor.hide("ses_a")
+  expect(await engine.cursor.show("Click one", one, "ses_a")).toBe(0)
+})
+
+test("the agent cursor goes when the turn ends and when the pane shows another page of the conversation", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  engine.pages.ensure("ses_a", os.tmpdir())
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  const overlay = window.children[1] as FakeView
+  const box = { x: 10, y: 20, width: 30, height: 40 }
+
+  await engine.cursor.show("Click", box, "ses_a")
+  await engine.act("ses_a", "turn_end")
+  await settle(() => cursorSent(overlay).at(-1) === null)
+  expect(cursorSent(overlay).at(-1)).toBeNull()
+
+  // A website tab replaces the visual in the pane: the cursor marked a spot on the visual.
+  await engine.cursor.show("Click", box, "ses_a")
+  const { tab } = await engine.browse("ses_a", "new_tab")
+  await settle(() => cursorSent(overlay).at(-1) === null)
+  expect(cursorSent(overlay).at(-1)).toBeNull()
+  // Another website tab of the conversation: the same.
+  await engine.cursor.show("Click", box, "ses_a")
+  await engine.browse("ses_a", "new_tab")
+  await settle(() => cursorSent(overlay).at(-1) === null)
+  expect(cursorSent(overlay).at(-1)).toBeNull()
+  // The pane resizing shows the same tab again: the cursor stays.
+  await engine.cursor.show("Click", box, "ses_a")
+  engine.report(window, {
+    sessionID: "ses_a",
+    rect: { ...RECT, width: RECT.width - 40 },
+    visible: true,
+    occluded: false,
+  })
+  await Bun.sleep(30)
+  expect(cursorSent(overlay).at(-1)).toMatchObject({ label: "Click" })
+  expect(tab).toBe("w1")
+})
+
+test("after the pane is asked to reveal a page, the agent's cursor waits for it to come on screen, briefly", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  // The conversation is on screen, its Browser tab not selected.
+  engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+  const opened = await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+  expect(opened.status).toBe(200)
+  expect(pushed(window).at(-1)?.reveal).toBe(true)
+  let ready = false
+  const waiting = engine.cursor.ready("ses_a").then(() => (ready = true))
+  await Bun.sleep(30)
+  expect(ready).toBe(false)
+  // The pane comes forward and reports where the page goes: the wait ends.
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  await waiting
+  expect(engine.web.pages.isAttached("ses_a", "w1")).toBe(true)
+
+  // A conversation no window shows was never revealed: nothing to wait for.
+  const started2 = Date.now()
+  await engine.cursor.ready("ses_b")
+  expect(Date.now() - started2).toBeLessThan(50)
+
+  // A reveal nobody answers ends the wait after a bounded time.
+  const other = workspaceWindow()
+  engine.report(other, { sessionID: "ses_c", visible: false, occluded: false })
+  await browser(started, "ses_c", "browser_open", { url: "https://journal.example/other" })
+  const begun = Date.now()
+  await engine.cursor.ready("ses_c")
+  const waited = Date.now() - begun
+  expect(waited).toBeGreaterThan(1_000)
+  expect(waited).toBeLessThan(2_500)
+})
+
+test("the pane is told a handover waits; a hand-back answers once the sidecar has its note", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+  await engine.act("ses_a", "take_over")
+  await settle(() => pushed(window).at(-1)?.control === "person")
+  expect(pushed(window).at(-1)?.handover).toBeUndefined()
+  // The person's own take-over: handing back answers after the sidecar has the note, so a message sent next carries it.
+  await engine.act("ses_a", "hand_back")
+  expect(notes.map((note: any) => note.body)).toContainEqual({ sessionID: "ses_a", note: "handed_back" })
+
+  await browser(started, "ses_a", "browser_handover", { note: "Please sign in" })
+  await settle(() => pushed(window).at(-1)?.handover === true)
+  expect(pushed(window).at(-1)).toMatchObject({ control: "person", handover: true })
+  await engine.act("ses_a", "hand_back")
+  expect(pushed(window).at(-1)?.handover).toBeUndefined()
+  expect(pushed(window).at(-1)?.control).toBe("agent")
+})
+
+test("the overlay page's inline script matches the hash its content security policy allows", async () => {
+  const html = await fs.readFile(
+    path.join(import.meta.dir, "../../../../frontend/desktop/src/visual/overlay.html"),
+    "utf8",
+  )
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)![1]
+  const hash = createHash("sha256").update(script).digest("base64")
+  expect(html).toContain(`script-src 'sha256-${hash}'`)
 })

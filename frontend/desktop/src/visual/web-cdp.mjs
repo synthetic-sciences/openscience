@@ -316,7 +316,10 @@ export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD }) {
  *     close(sessionID: string, tabId: string): void,
  *   },
  *   gate: any,
- *   cursor: { show(label: string, box: object, sessionID: string): Promise<void> },
+ *   cursor: {
+ *     show(label: string, box: object, sessionID: string): Promise<number | void>,
+ *     ready?(sessionID: string): Promise<void>,
+ *   },
  *   signedIn: (url: string) => boolean,
  *   active: { get(sessionID: string): string | undefined, set(sessionID: string, tabId: string | undefined): void },
  *   sidecar?: () => string | undefined,
@@ -788,9 +791,14 @@ export function createWebExecutor({
   }
 
   // Shown only where someone can see it; the action itself is sent either way.
+  // A tab the pane is about to show (just revealed) is waited for first, so
+  // the first act after an open is seen too. The cursor glides from where it
+  // was (show() answers how long), then the target is shown for the pause.
   async function showCursor(ctx, sessionID, tab, label, box) {
+    if (cursor.ready) await ctx.race(cursor.ready(sessionID))
     if (!pages.isAttached(sessionID, tab)) return
-    await ctx.race(cursor.show(label, box, sessionID))
+    const glide = await ctx.race(cursor.show(label, box, sessionID))
+    if (typeof glide === "number" && glide > 0) await ctx.race(core.sleep(glide))
     await ctx.race(core.sleep(CURSOR_PAUSE_MS))
   }
 

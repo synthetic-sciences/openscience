@@ -3,6 +3,7 @@
 // still of the page while an operation distorts it (a freeze-frame).
 import { fileURLToPath } from "node:url"
 import { WebContentsView } from "electron"
+import { CURSOR_GLIDE_MS } from "./cdp-core.mjs"
 
 export const CURSOR_CHANNEL = "visual-overlay:cursor"
 export const MODE_CHANNEL = "visual-overlay:mode"
@@ -55,17 +56,30 @@ export function setOverlayMode(view, mode) {
   return send(view, MODE_CHANNEL, mode)
 }
 
-/** The agent cursor on one overlay; `box` is in the page's viewport pixels, which the overlay shares. */
+/**
+ * The agent cursor on one overlay; `box` is in the page's viewport pixels,
+ * which the overlay shares. Once shown it stays at its last target until
+ * hidden; shown again, it glides there from where it was (the overlay page
+ * does the same), and show() answers how long that takes, in ms: 0 when it
+ * appears where it is drawn first, or does not move.
+ */
 export function createCursor(overlayView) {
+  /** @type {{ x: number, y: number } | undefined} the point it was last shown at, while visible */
+  let at
   return {
-    show(label, box) {
-      return send(overlayView, CURSOR_CHANNEL, {
+    async show(label, box) {
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      const glide = at && (at.x !== point.x || at.y !== point.y) ? CURSOR_GLIDE_MS : 0
+      at = point
+      await send(overlayView, CURSOR_CHANNEL, {
         label: String(label),
         box: { x: box.x, y: box.y, width: box.width, height: box.height },
       })
+      return glide
     },
     // Queued behind any show still waiting for the page, so it is never overtaken.
     hide() {
+      at = undefined
       void send(overlayView, CURSOR_CHANNEL, null)
     },
   }

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-G3DS9adDrJnsGQs49v9n5toSFjWbWfH00/8uyd+zzl0='"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-I8ZRnk+qCOsBC7xZD4JhmAQ5hI0yZNWubVZWj5C08eg='"
     />
     <title>OpenScience visual overlay</title>
     <style>
@@ -25,8 +25,12 @@
         top: 0;
         opacity: 0;
         pointer-events: none;
+        transition: opacity 150ms ease-out;
+      }
+      /* Shown again, the cursor glides from where it was to the next target (CURSOR_GLIDE_MS). */
+      #cursor {
         transition:
-          transform 300ms ease-out,
+          transform 250ms ease-in-out,
           opacity 150ms ease-out;
       }
       #cursor {
@@ -39,7 +43,6 @@
         border: 2px solid #4f8cff;
         border-radius: 6px;
         box-shadow: 0 0 0 4px rgba(79, 140, 255, 0.25);
-        transition: opacity 150ms ease-out;
       }
       #label {
         max-width: 320px;
@@ -92,26 +95,47 @@
       const label = document.getElementById("label")
       const still = document.getElementById("still")
       let mode = "agent"
+      // The cursor stays at its last target until hidden; the ring and label mark the target once it is there.
+      let shown = false
+      let marking
 
       function hide() {
+        clearTimeout(marking)
+        shown = false
         for (const element of [cursor, ring, label]) element.dataset.visible = "false"
       }
 
       overlay.onCursor((value) => {
         if (!value || mode !== "agent") return hide()
+        clearTimeout(marking)
         const box = value.box
         const x = box.x + box.width / 2
         const y = box.y + box.height / 2
         // The arrow's tip is at (2, 2) in its box.
-        cursor.style.transform = `translate(${x - 2}px, ${y - 2}px)`
+        const target = `translate(${x - 2}px, ${y - 2}px)`
+        const glides = shown && cursor.style.transform !== target
+        if (!shown) {
+          // Appearing: drawn at the target, not slid in from where it was last.
+          cursor.style.transition = "none"
+          cursor.style.transform = target
+          cursor.getBoundingClientRect()
+          cursor.style.transition = ""
+        } else cursor.style.transform = target
         ring.style.transform = `translate(${box.x - 4}px, ${box.y - 4}px)`
         ring.style.width = `${box.width + 8}px`
         ring.style.height = `${box.height + 8}px`
         label.textContent = value.label
         label.style.transform = `translate(${x + 16}px, ${y + 18}px)`
         cursor.dataset.visible = "true"
-        ring.dataset.visible = "true"
-        label.dataset.visible = value.label ? "true" : "false"
+        shown = true
+        const mark = () => {
+          ring.dataset.visible = "true"
+          label.dataset.visible = value.label ? "true" : "false"
+        }
+        if (!glides) return mark()
+        ring.dataset.visible = "false"
+        label.dataset.visible = "false"
+        marking = setTimeout(mark, 250)
       })
 
       // A still of the page, or none; reported once drawn (two frames after it decoded).

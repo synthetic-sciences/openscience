@@ -9,6 +9,8 @@ import { HOOK_WAIT_MS } from "./figure.mjs"
 
 export const ACTION_TIMEOUT_MS = 30_000
 export const CURSOR_PAUSE_MS = 500
+/** How long the agent cursor glides from where it was to the next target, before the pause. */
+export const CURSOR_GLIDE_MS = 250
 // After a forced crash: how long to wait for the renderer to be gone (asked
 // first, then killed), and for the page to load again.
 const CRASH_MS = 2_000
