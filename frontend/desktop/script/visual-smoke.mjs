@@ -2395,8 +2395,9 @@ window.visualState = async () => ({
     },
   )
 
-  // The website checks, unless the filter cannot name one (their names start [w1]..[w9]).
-  if (!only || only.source.includes("w"))
+  // The website checks, unless the filter cannot name one (their names start [w1]..[w9]):
+  // the filter holds "[w" then a digit, or then a class of digits as in ^\[w[1-7]\].
+  if (!only || /\[w[\d[]/.test(only.source))
     web = await webChecks({
       app: electron,
       check,

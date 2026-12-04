@@ -401,6 +401,22 @@ test("an act lets a tab nobody sees draw two frames before its input", async () 
   expect(drawn).toBeLessThan(input)
 })
 
+test("a command whose tab is destroyed while it runs answers that the tab was closed", async () => {
+  for (const action of ["browser_read", "browser_act"]) {
+    const tab = fakeTab({ url: "https://journal.example/paper", html: `<button id="go">Go</button>` })
+    const { command } = setup(tab)
+    // The person closes the tab mid-command: Electron's objects then throw on use.
+    const destroy = () => {
+      tab.contents.destroyed = true
+      throw new Error("Object has been destroyed")
+    }
+    tab.onCall((call) => void (call.method === "Runtime.evaluate" && destroy()))
+    tab.contents.executeJavaScriptInIsolatedWorld = async () => destroy()
+    const args = action === "browser_act" ? { point: { x: 10, y: 10 }, act: { kind: "click" } } : {}
+    await expect(command(action, args)).rejects.toThrow("Website tab w1 was closed")
+  }
+})
+
 test("an act in a tab that does not draw sends no input and asks for a retry", async () => {
   const tab = fakeTab({ url: "https://journal.example/paper", html: `<button id="go">Go</button>` })
   // A tab that never paints: its animation frames never come.

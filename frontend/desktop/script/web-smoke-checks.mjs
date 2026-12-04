@@ -511,7 +511,8 @@ export async function webChecks({
         assert.ok(String(probe[name]).startsWith("refused"), `fetch ${name}: ${probe[name]} (${summary})`)
       assert.notEqual(probe.socket, "open", `ws://localhost opened (${summary})`)
       assert.ok(!/^worker fetched/.test(probe.worker), `the service worker reached 127.0.0.1 (${summary})`)
-      const workerExercised = /^worker refused/.test(probe.worker)
+      // The service worker really ran its fetch and was refused (not merely failed to register).
+      assert.ok(/^worker refused/.test(probe.worker), `the service worker part was not exercised (${summary})`)
       assert.deepEqual(canaryHits, [], "a request reached the local server")
       assert.deepEqual(
         (await hits("loopback.smoke.test")).map((hit) => hit.url),
@@ -519,7 +520,7 @@ export async function webChecks({
         "the fixture answered loopback.smoke.test",
       )
       await forget(sessionID)
-      return `${notes.join("; ")}; page fetches ${summary}; local server hits 0, loopback.smoke.test never answered${workerExercised ? "" : " (the service worker part was NOT exercised: " + probe.worker + ")"}`
+      return `${notes.join("; ")}; page fetches ${summary}; local server hits 0, loopback.smoke.test never answered`
     },
   )
 
@@ -800,6 +801,8 @@ export async function webChecks({
             { id, tab: opened.tab },
           )
         const first = await until(frameURL, (frame) => frame?.url === "https://a.smoke.test/frame")
+        // The case is about an out-of-process frame: an in-process one would not test the child session path.
+        assert.equal(first?.oopif, true, `a.smoke.test is not out of process: ${JSON.stringify(first)}`)
         const point = { x: 200, y: 180 }
         const control = await ok(id, projectA, "browser_act", {
           point,
@@ -816,6 +819,7 @@ export async function webChecks({
         await inTab(id, opened.tab, `document.getElementById("inner").contentWindow.postMessage("go", "*")`)
         const moved = await until(frameURL, (frame) => frame?.url === "https://b.smoke.test/frame")
         assert.equal(moved?.url, "https://b.smoke.test/frame", JSON.stringify(moved))
+        assert.equal(moved?.oopif, true, `b.smoke.test is not out of process: ${JSON.stringify(moved)}`)
         const refused = await ok(id, projectA, "browser_act", {
           point,
           act: { kind: "click", label: "Click the frame" },

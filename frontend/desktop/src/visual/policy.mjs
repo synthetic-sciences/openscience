@@ -116,8 +116,10 @@ export function allowedNavigation(target, current, isMainFrame) {
 // any request; the page stays as it was. An http(s) one is then asked for
 // through window.open, which reaches the window-open handler (pages.mjs): it
 // offers the link only after a click or key press (the activation check) and
-// always denies the window. Compared by scheme and host, as visualOrigin does
-// (a custom scheme's URL.origin can be "null").
+// always denies the window. A form POST out of the root is offered the same
+// way: as a GET link to its action, without its body (window.open cannot
+// carry one). Compared by scheme and host, as visualOrigin does (a custom
+// scheme's URL.origin can be "null").
 export const OUTSIDE_NAVIGATION = `(() => {
   const key = Symbol.for("openscience.outside-navigation")
   const nav = window.navigation

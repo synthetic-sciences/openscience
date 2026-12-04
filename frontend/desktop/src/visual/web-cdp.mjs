@@ -770,7 +770,16 @@ export function createWebExecutor({
     return ctx.race(
       pages.withRendering(command.sessionID, tab, async (view) => {
         const contents = view.webContents
-        return fn(tab, contents)
+        try {
+          return await fn(tab, contents)
+        } catch (error) {
+          // The tab was closed while the command ran: Electron's objects throw
+          // on use ("Object has been destroyed"), said here in the tool's words.
+          const message = error instanceof Error ? error.message : String(error)
+          if (contents.isDestroyed() || /Object has been destroyed/.test(message))
+            throw new Error(`Website tab ${tab} was closed`)
+          throw error
+        }
       }),
     )
   }
