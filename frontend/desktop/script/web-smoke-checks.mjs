@@ -446,31 +446,40 @@ export async function webChecks({
    */
   const grim = Boolean(process.env.WAYLAND_DISPLAY) && hasGrim()
   let captures = 0
+  // Asked on native Wayland, desktopCapturer opens the desktop's "what to share" picker: never there.
+  const wayland = await engine(({ app }) => {
+    const ozone = app.commandLine.getSwitchValue("ozone-platform")
+    return ozone === "wayland" || (ozone !== "x11" && Boolean(process.env.WAYLAND_DISPLAY))
+  })
   const screenRegion = async (rect) => {
-    const x11 = await engine(
-      async ({ BrowserWindow, desktopCapturer, screen }, input) => {
-        const { rect, ink } = input
-        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
-        const bounds = window.getBounds()
-        const scale = screen.getDisplayMatching(bounds).scaleFactor
-        const size = { width: Math.round(bounds.width * scale), height: Math.round(bounds.height * scale) }
-        const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: size }).catch(() => [])
-        const source = sources.find((s) => s.id === window.getMediaSourceId())
-        // The window's own capture at its size: a scaled one would not line up.
-        if (!source || source.thumbnail.isEmpty()) return undefined
-        const got = source.thumbnail.getSize()
-        if (got.width !== size.width || got.height !== size.height) return undefined
-        const content = window.getContentBounds()
-        const image = source.thumbnail.crop({
-          x: Math.round((content.x - bounds.x + rect.x) * scale),
-          y: Math.round((content.y - bounds.y + rect.y) * scale),
-          width: Math.round(rect.width * scale),
-          height: Math.round(rect.height * scale),
-        })
-        return { ...new Function(`return (${ink})`)()(image.toBitmap(), 4), ...image.getSize() }
-      },
-      { rect, ink: String(inkOf) },
-    )
+    const x11 = wayland
+      ? undefined
+      : await engine(
+          async ({ BrowserWindow, desktopCapturer, screen }, input) => {
+            const { rect, ink } = input
+            const window = BrowserWindow.getAllWindows().find((w) =>
+              w.webContents.getURL().startsWith("http://127.0.0.1:"),
+            )
+            const bounds = window.getBounds()
+            const scale = screen.getDisplayMatching(bounds).scaleFactor
+            const size = { width: Math.round(bounds.width * scale), height: Math.round(bounds.height * scale) }
+            const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: size }).catch(() => [])
+            const source = sources.find((s) => s.id === window.getMediaSourceId())
+            // The window's own capture at its size: a scaled one would not line up.
+            if (!source || source.thumbnail.isEmpty()) return undefined
+            const got = source.thumbnail.getSize()
+            if (got.width !== size.width || got.height !== size.height) return undefined
+            const content = window.getContentBounds()
+            const image = source.thumbnail.crop({
+              x: Math.round((content.x - bounds.x + rect.x) * scale),
+              y: Math.round((content.y - bounds.y + rect.y) * scale),
+              width: Math.round(rect.width * scale),
+              height: Math.round(rect.height * scale),
+            })
+            return { ...new Function(`return (${ink})`)()(image.toBitmap(), 4), ...image.getSize() }
+          },
+          { rect, ink: String(inkOf) },
+        )
     if (x11) return { via: "window capture", ...x11 }
     if (!grim) return undefined
     const offset = await engine(({ BrowserWindow }) => {
