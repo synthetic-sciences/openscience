@@ -1569,6 +1569,74 @@ test("a target=_blank link the person clicks in a visual is offered, though open
   }
 })
 
+test("a visual's own navigation out of its root is stopped in the page; a clicked link is offered, a script's is not", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+  const page = engine.pages.ensure("ses_a", os.tmpdir())
+  const contents: FakeContents = page.webContents
+  // The page's isolated world. Chromium fails a navigation out of the page's
+  // Connection-Allowlist before Electron hears of it (no will-navigate), so the
+  // shell's world stops it at the Navigation API and asks through window.open.
+  const dom = new GlobalWindow({ url: "https://visual.example/visuals/a/index.html" })
+  // A button, not a link: happy-dom would follow a link itself; the navigation is dispatched below.
+  dom.document.body.innerHTML = `<button id="out">paper</button>`
+  Object.defineProperty(dom.navigator, "userActivation", { value: { isActive: false, hasBeenActive: true } })
+  const navigation = new dom.EventTarget()
+  Object.defineProperty(dom, "navigation", { value: navigation })
+  const opened: string[] = []
+  Object.defineProperty(dom, "open", {
+    value: (url: string) => {
+      opened.push(url)
+      // As Electron does: the window-open handler hears of it.
+      contents.openHandler!({ url })
+      return null
+    },
+  })
+  let now = () => dom.performance.now()
+  contents.isolated = (code) =>
+    new Function("window", "document", "navigator", "performance", `return (${code})`)(
+      dom,
+      dom.document,
+      dom.navigator,
+      { now: () => now() },
+    )
+  const navigate = (url: string) => {
+    const event = new dom.Event("navigate", { cancelable: true })
+    Object.defineProperty(event, "destination", { value: { url } })
+    navigation.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  const links = () => pushed(window).filter((state) => state.link)
+  try {
+    contents.emit("dom-ready")
+    await Bun.sleep(10)
+    // Within the root: left alone.
+    expect(navigate("https://visual.example/visuals/a/other.html")).toBe(false)
+    // A link the person clicks: stopped in the page, offered with its full address.
+    const click = new dom.MouseEvent("click", { bubbles: true })
+    Object.defineProperty(click, "isTrusted", { value: true })
+    dom.document.getElementById("out")!.dispatchEvent(click)
+    expect(navigate("https://example.org/paper?q=a%20b")).toBe(true)
+    expect(opened).toEqual(["https://example.org/paper?q=a%20b"])
+    await settle(() => links().length > 0)
+    expect(links().at(-1).link).toEqual({ url: "https://example.org/paper?q=a%20b", agent: false })
+    // Not a web address: stopped, nothing asked.
+    expect(navigate("file:///etc/passwd")).toBe(true)
+    expect(opened).toHaveLength(1)
+    // A script's navigation long after any click: stopped, and not offered.
+    now = () => dom.performance.now() + 5_000
+    const count = links().length
+    expect(navigate("https://tracker.example/")).toBe(true)
+    await Bun.sleep(50)
+    expect(links()).toHaveLength(count)
+  } finally {
+    await dom.happyDOM.close()
+  }
+})
+
 /** A finished download Chromium would hand the gate for `url`. */
 function fakeDownload(url: string, filename: string, data: string) {
   const item = Object.assign(new EventEmitter(), {

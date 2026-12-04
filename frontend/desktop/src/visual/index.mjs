@@ -15,7 +15,7 @@ import { createDownloadBudget } from "./downloads.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode, showStill } from "./overlay.mjs"
 import { createPages } from "./pages.mjs"
-import { createPagePolicy } from "./policy.mjs"
+import { OUTSIDE_NAVIGATION, createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
 import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
@@ -71,14 +71,18 @@ const ACTIVATION_CHECK = `(() => {
 })()`
 const stamped = new WeakSet()
 
-/** Every document of a visual page gets the activation stamp on its dom-ready. */
+/**
+ * Every document of a visual page gets, on its dom-ready, the activation stamp
+ * and the stop for its own navigations out of its root (policy.mjs).
+ */
 function stampActivation(contents) {
   if (stamped.has(contents)) return
   stamped.add(contents)
   contents.on("dom-ready", () => {
-    Promise.resolve()
-      .then(() => contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: ACTIVATION_STAMP }], false))
-      .catch(() => {})
+    for (const code of [ACTIVATION_STAMP, OUTSIDE_NAVIGATION])
+      Promise.resolve()
+        .then(() => contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code }], false))
+        .catch(() => {})
   })
 }
 

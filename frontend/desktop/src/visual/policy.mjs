@@ -107,6 +107,38 @@ export function allowedNavigation(target, current, isMainFrame) {
   return origin !== undefined && origin === visualOrigin(current)
 }
 
+// Run in the shell's isolated world of each visual document (dom-ready). A
+// visual's responses carry Connection-Allowlist: (response-origin) (files.mjs),
+// and Chromium fails a navigation out of that list before Electron's
+// navigation throttle runs: no will-navigate, and the page is replaced by an
+// error page. So the page's own navigations (a link, a form, a script's
+// location) out of its root are stopped here, at the Navigation API, before
+// any request; the page stays as it was. An http(s) one is then asked for
+// through window.open, which reaches the window-open handler (pages.mjs): it
+// offers the link only after a click or key press (the activation check) and
+// always denies the window. Compared by scheme and host, as visualOrigin does
+// (a custom scheme's URL.origin can be "null").
+export const OUTSIDE_NAVIGATION = `(() => {
+  const key = Symbol.for("openscience.outside-navigation")
+  const nav = window.navigation
+  if (window[key]) return true
+  if (!nav) return false
+  window[key] = true
+  const own = window.location.protocol + "//" + window.location.host
+  nav.addEventListener("navigate", (event) => {
+    let target
+    try {
+      target = new URL(event.destination.url)
+    } catch {
+      return
+    }
+    if (target.protocol + "//" + target.host === own || !event.cancelable) return
+    event.preventDefault()
+    if (target.protocol === "https:" || target.protocol === "http:") window.open(target.href, "_blank", "noopener")
+  })
+  return true
+})()`
+
 // Root ids are shared: registering a folder twice returns the same id, so a
 // root is revoked only when the last page holding it goes.
 export function createRootLedger(roots) {

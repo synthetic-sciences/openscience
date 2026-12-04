@@ -1157,9 +1157,25 @@ export async function webChecks({
           }
           return log.length
         }, sessionID)
+        // The page's own state, to see that it stays (no error page, no reload).
+        await engine(
+          (_electron, id) =>
+            globalThis.__visualSmoke.engine().pages.contents(id).executeJavaScript(`window.__w6state = "kept"; 1`),
+          sessionID,
+        )
         await clearPushes()
       }
       const navigations = () => engine(() => globalThis.__w6navigations.slice())
+      const state = () =>
+        engine(
+          (_electron, id) =>
+            globalThis.__visualSmoke
+              .engine()
+              .pages.contents(id)
+              .executeJavaScript(`window.__w6state ?? null`)
+              .catch((error) => `unreadable: ${error.message}`),
+          sessionID,
+        )
       const center = (selector) =>
         engine(
           (_electron, input) =>
@@ -1205,7 +1221,7 @@ export async function webChecks({
       await fresh()
       await cdpClick("#out")
       let pushed = await until(linkPushes, (list) => list.length > 0, 3_000)
-      cases.person = { pushed, navigated: await navigations(), url: await visualURL() }
+      cases.person = { pushed, navigated: await navigations(), url: await visualURL(), state: await state() }
       expect(
         "person click",
         JSON.stringify(pushed.at(-1)) === JSON.stringify({ url: full, agent: false }),
@@ -1220,7 +1236,7 @@ export async function webChecks({
       await fresh()
       await cdpClick("#blank")
       pushed = await until(linkPushes, (list) => list.length > 0, 3_000)
-      cases.blank = { pushed, navigated: await navigations(), url: await visualURL() }
+      cases.blank = { pushed, navigated: await navigations(), url: await visualURL(), state: await state() }
       expect(
         "person _blank click",
         JSON.stringify(pushed.at(-1)) === JSON.stringify({ url: blankURL, agent: false }),
@@ -1248,6 +1264,7 @@ export async function webChecks({
         pushed,
         navigated: await navigations(),
         url: await visualURL(),
+        state: await state(),
       }
       expect(
         "agent act",
@@ -1279,7 +1296,12 @@ export async function webChecks({
         sessionID,
       )
       await pause(1_500)
-      cases.script = { pushed: await linkPushes(), navigated: await navigations(), url: await visualURL() }
+      cases.script = {
+        pushed: await linkPushes(),
+        navigated: await navigations(),
+        url: await visualURL(),
+        state: await state(),
+      }
       expect("script location =", cases.script.pushed.length === 0, `pushed ${JSON.stringify(cases.script.pushed)}`)
       expect(
         "script location =",
@@ -1287,6 +1309,8 @@ export async function webChecks({
         `the visual went to ${cases.script.url}`,
       )
 
+      for (const [name, entry] of Object.entries(cases))
+        expect(name, entry.state === "kept", `the page lost its state (${JSON.stringify(entry.state)})`)
       await engine((_electron, id) => globalThis.__visualSmoke.engine().browse(id, "dismiss_link"), sessionID).catch(
         () => undefined,
       )
