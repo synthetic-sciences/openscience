@@ -39,9 +39,24 @@ class FakeContents extends EventEmitter {
       }
     }
   }
+  /** As Electron's, unique per contents. */
+  id = ++contentsIds
+  /** As Electron: loading from loadURL until its load settles, with did-start-loading and did-stop-loading. */
+  loading = 0
   loadURL(url: string) {
     this.loads.push(url)
-    return this.onLoad(url)
+    this.loading++
+    this.emit("did-start-loading")
+    const settle = () => {
+      this.loading--
+      if (this.loading === 0) this.emit("did-stop-loading")
+    }
+    const load = this.onLoad(url)
+    load.then(settle, settle)
+    return load
+  }
+  isLoading() {
+    return this.loading > 0
   }
   getURL() {
     return this.url
@@ -72,6 +87,8 @@ class FakeContents extends EventEmitter {
     this.rtcPolicy = policy
   }
 }
+
+let contentsIds = 0
 
 /** When set, the next FakeContents made waits on it before its first load commits. */
 let holdNextLoad: Promise<void> | undefined
@@ -850,7 +867,7 @@ test("an open whose https upgrade fails loads the http address instead (the load
   // What the session's request hook does: http goes to https, which fails with a certificate error.
   const contents = contentsOf(pages, "s1", tabId)
   contents.onLoad = async (url: string) => {
-    const to = upgrades.upgrade({ url, resourceType: "mainFrame" }) ?? url
+    const to = upgrades.upgrade({ url, resourceType: "mainFrame", webContentsId: contents.id }) ?? url
     if (to.startsWith("https://")) {
       contents.emit("did-fail-load", {}, -202, "ERR_CERT_AUTHORITY_INVALID", to, true)
       throw Object.assign(new Error("ERR_CERT_AUTHORITY_INVALID"), { code: "ERR_CERT_AUTHORITY_INVALID" })
@@ -861,16 +878,16 @@ test("an open whose https upgrade fails loads the http address instead (the load
   const loaded = await pages.load("s1", tabId, "http://old.example/page")
   expect(loaded).toMatchObject({ url: "http://old.example/page", status: 200 })
   expect(contents.loads).toEqual(["http://old.example/page", "http://old.example/page"])
-  expect(upgrades.insecure("http://old.example/page")).toBe(true)
+  expect(upgrades.insecure("http://old.example/page", contents.id)).toBe(true)
 
   // A stopped load is not a failure of https: no fallback, the error stands.
   contents.onLoad = async (url: string) => {
-    const to = upgrades.upgrade({ url, resourceType: "mainFrame" }) ?? url
-    contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", to, true)
+    const to = upgrades.upgrade({ url, resourceType: "mainFrame", webContentsId: contents.id }) ?? url
+    contents.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", to, true)
     throw Object.assign(new Error("ERR_ABORTED"), { code: "ERR_ABORTED" })
   }
   await expect(pages.load("s1", tabId, "http://new.example/")).rejects.toThrow("ERR_ABORTED")
-  expect(upgrades.insecure("http://new.example/")).toBe(false)
+  expect(upgrades.insecure("http://new.example/", contents.id)).toBe(false)
 })
 
 test("an upgraded open with no https answer in time is stopped by its tab and falls back to http", async () => {
@@ -898,34 +915,50 @@ test("an upgraded open with no https answer in time is stopped by its tab and fa
       upgrades.sent({ ...details, url: to })
       contents.stopped = false
       while (!contents.stopped) await new Promise((resolve) => setTimeout(resolve, 5))
+      // Between the stop and the http load: the tab is about to fall back.
+      falling.push(pages.fallingBack(contents))
+      // The stopped load takes a while to settle; the fallback waits for it.
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      order.push("https settled")
       throw Object.assign(new Error("ERR_FAILED (-2) loading"), { code: "ERR_FAILED", errno: -2 })
     }
+    order.push("http started")
     contents.url = to
     contents.emit("did-navigate", {}, to, 200, "OK")
   }
+  const order: string[] = []
+  const falling: boolean[] = []
   const loaded = await pages.load("s1", tabId, "http://dark.example/page")
   expect(loaded).toMatchObject({ url: "http://dark.example/page", status: 200 })
   expect(upgrades.insecure("http://dark.example/page", id)).toBe(true)
+  expect(order).toEqual(["https settled", "http started"])
+  expect(falling).toEqual([true])
+  expect(pages.fallingBack(contents)).toBe(false)
+  // The executor's view: this tab's host fell back to http, another tab's did not.
+  expect(pages.insecure("http://dark.example/other", contents)).toBe(true)
+  expect(pages.insecure("http://dark.example/other", contentsOf(pages, "s1", pages.open("s1").tabId))).toBe(false)
 })
 
 test("B7: a tab or pop-up whose first page the person refused shows a plain Not opened page, not a blank one", async () => {
   const { pages } = setup({ refused: () => "https://refused.example/" })
   const { tabId } = pages.open("s1")
   const contents = contentsOf(pages, "s1", tabId)
-  // The gate stopped, then cancelled, the only navigation: nothing ever committed.
-  contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
+  // The gate stopped, then cancelled, the only navigation: nothing ever committed. As in
+  // Electron 44, a navigation stopped before it commits emits only did-fail-provisional-load.
+  contents.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(contents.loads).toEqual([NOT_OPENED_PAGE])
   expect(decodeURIComponent(NOT_OPENED_PAGE)).toContain("Not opened")
   // The tab list does not show the page's own address.
   expect(pages.list("s1")[0].url).toBe("")
   // A tab that shows a page keeps it: a later refusal loads nothing.
+  contents.emit("did-fail-provisional-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", true)
   contents.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", true)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(contents.loads).toEqual([NOT_OPENED_PAGE])
   // A sub-frame refused never replaces the tab's page.
   const other = contentsOf(pages, "s1", pages.open("s1").tabId)
-  other.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", false)
+  other.emit("did-fail-provisional-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", false)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(other.loads).toEqual([])
 })
@@ -934,14 +967,14 @@ test("re-review B: a first load stopped or timed out (not refused) shows no Not 
   const { pages } = setup({ refused: () => undefined })
   const { tabId } = pages.open("s1")
   const contents = contentsOf(pages, "s1", tabId)
-  contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://slow.example/", true)
+  contents.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", "https://slow.example/", true)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(contents.loads).toEqual([])
   // Refused (the gate says so): the plain page, and the tab keeps the address it had.
   const refused = setup({ refused: () => "https://refused.example/" }).pages
   const tab = refused.open("s1").tabId
   const other = contentsOf(refused, "s1", tab)
-  other.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
+  other.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(other.loads).toEqual([NOT_OPENED_PAGE])
   expect(refused.list("s1")[0].url).toBe("")

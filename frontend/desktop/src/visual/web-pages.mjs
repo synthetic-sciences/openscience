@@ -15,6 +15,8 @@ import { traceView } from "./trace.mjs"
 const SWEEP_MS = 60_000
 // Chromium's code for a stopped load: what a stalled upgrade's stop is, to createUpgrades.
 const ERR_ABORTED = -3
+// The longest an upgrade's fallback waits for the stopped load to settle.
+const SETTLE_MS = 2_000
 
 // Apps that already answer client-certificate requests for website tabs.
 const certificateApps = new WeakSet()
@@ -170,6 +172,8 @@ export function createWebPages({
 
   // contents -> the http load an https upgrade that failed fell back to.
   const fallbacks = new WeakMap()
+  // The contents whose upgrade fallback has not started loading yet.
+  const falling = new WeakSet()
 
   /**
    * An http navigation upgraded to https (web-policy.mjs) that fails falls
@@ -181,11 +185,33 @@ export function createWebPages({
     if (!upgrades) return
     contents.on("did-navigate", (_event, url) => upgrades.committed(url, contents.id))
     const fallBack = (http) => {
-      // After the failed load has settled (its own promise rejects first).
-      const load = new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
-        if (contents.isDestroyed()) throw new Error("The tab closed")
-        return loadWithin(contents, http, loadMs)
+      // Falling back until the http load has started: the agent's command
+      // waits through it (web-cdp settleAfter), so its question is the command's.
+      falling.add(contents)
+      const started = () => falling.delete(contents)
+      // After the failed load has settled: Electron rejects its loadURL from
+      // did-stop-loading, so that comes first; then one turn for its handlers.
+      const settled = new Promise((resolve) => {
+        if (!contents.isLoading()) return resolve(undefined)
+        const timer = setTimeout(done, SETTLE_MS)
+        function done() {
+          clearTimeout(timer)
+          contents.removeListener("did-stop-loading", done)
+          resolve(undefined)
+        }
+        contents.on("did-stop-loading", done)
       })
+      const load = settled
+        .then(() => new Promise((resolve) => setTimeout(resolve, 0)))
+        .then(() => {
+          if (contents.isDestroyed()) throw new Error("The tab closed")
+          contents.once("did-start-loading", started)
+          return loadWithin(contents, http, loadMs)
+        })
+        .finally(() => {
+          started()
+          if (!contents.isDestroyed()) contents.removeListener("did-start-loading", started)
+        })
       load.catch(() => {})
       fallbacks.set(contents, load)
     }
@@ -242,7 +268,9 @@ export function createWebPages({
     // instead of nothing. A load stopped or timed out for another reason does not.
     let shown = false
     contents.on("did-navigate", () => (shown = true))
-    contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+    // Electron emits only did-fail-provisional-load for a navigation stopped
+    // before it commits (ERR_ABORTED, what the gate's stop is); both for -20.
+    contents.on("did-fail-provisional-load", (_event, code, _description, _url, isMainFrame) => {
       if (!isMainFrame || shown || (code !== -3 && code !== -20) || !refused(contents)) return
       setTimeout(() => {
         if (shown || contents.isDestroyed() || contents.isLoading?.()) return
@@ -554,6 +582,11 @@ export function createWebPages({
     detach,
     withRendering,
     isAttached,
+    /** Whether an upgrade's http fallback is about to load in the contents. */
+    fallingBack: (contents) => falling.has(contents),
+    /** Whether `url` is http on a host that fell back to http in the contents. */
+    insecure: (url, contents) =>
+      Boolean(web.upgrades && contents && !contents.isDestroyed() && web.upgrades.insecure(url, contents.id)),
     close,
     forget,
     sweep,

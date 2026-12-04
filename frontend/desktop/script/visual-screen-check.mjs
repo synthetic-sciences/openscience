@@ -521,7 +521,7 @@ await import("./src/main.mjs")
   // to /next and from there to another site (a new process), to a new tab
   // (target=_blank), and to a host that does not resolve (an error page).
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><button id="reveal" aria-controls="search-block" aria-expanded="false" style="position:absolute;left:640px;top:20px;width:70px;height:24px">Search</button><div id="search-block" class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" aria-label="Note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><form id="away" action="https://elsewhere.check.test/search" method="get" style="position:absolute;left:600px;top:300px;margin:0"><input id="away-q" name="q" value="diffusion" style="width:120px;height:24px"></form><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="pop-away" target="_blank" href="https://elsewhere.check.test/opened" style="position:absolute;left:20px;top:200px;width:160px;height:40px;display:block;background:#cde">Elsewhere</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><button id="reveal" aria-controls="search-block" aria-expanded="false" style="position:absolute;left:640px;top:20px;width:70px;height:24px">Search</button><div id="search-block" class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" aria-label="Note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><form id="away" action="https://elsewhere.check.test/search" method="get" style="position:absolute;left:600px;top:300px;margin:0"><input id="away-q" name="q" value="diffusion" style="width:120px;height:24px"></form><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
     engine.web.session.resolveHost = async (host) =>
@@ -708,6 +708,8 @@ await import("./src/main.mjs")
       if (grabbed.pixels[i] < 8 && grabbed.pixels[i + 1] < 8 && grabbed.pixels[i + 2] < 8) black++
     const unshown = black / ((bar * row) / 3) > 0.95
     let dark = 0
+    // Light pixels: text or a light page; an empty dark tab has none.
+    let light = 0
     let cursor = 0
     // Cursor pixels in the page's top-left corner: where a target with no box would put it.
     let corner = 0
@@ -715,6 +717,7 @@ await import("./src/main.mjs")
     for (let i = 0; i + 2 < pixels.length; i += 3) {
       const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]]
       if (r < 30 && g < 30 && b < 30) dark++
+      if (r > 150 && g > 150 && b > 150) light++
       // The cursor's arrow and ring, #4f8cff (close: a link's blue text on the
       // fixture's light blue comes within 30 of it).
       if (Math.abs(r - 0x4f) < 18 && Math.abs(g - 0x8c) < 18 && b > 225) {
@@ -723,7 +726,7 @@ await import("./src/main.mjs")
         if (at % shot.width < reach && Math.floor(at / shot.width) < reach) corner++
       }
     }
-    return { dark: Number((dark / (pixels.length / 3)).toFixed(3)), cursor, corner, unshown }
+    return { dark: Number((dark / (pixels.length / 3)).toFixed(3)), light, cursor, corner, unshown }
   }
   results = []
   // Every step runs; the problems are told together at the end.
@@ -1014,6 +1017,64 @@ await import("./src/main.mjs")
     if (read.error || took > 30_000) problems.push(`${label}: the next read failed or took ${took} ms (${read.error})`)
     else if (!String(read.result?.notApproved ?? "").startsWith("https://elsewhere.check.test/"))
       problems.push(`${label}: the next read does not say the navigation was refused`)
+  }
+  // B7 in the real browser: a link the agent follows into a new tab on a site
+  // not approved waits for the person; refused, that tab shows a plain "Not
+  // opened" page, drawn, never an empty dark tab. (Electron emits only
+  // did-fail-provisional-load for the gate's stop: no did-fail-load.)
+  {
+    const label = "a new tab whose first site is refused"
+    const list = () => main(`return engine.web.pages.list(arg).map((t) => t.id)`, sessionID)
+    const before = await list()
+    const clicked = await failing("browser_act", {
+      tab,
+      selector: "#pop-away",
+      act: { kind: "click", label: "Open in a new tab" },
+    })
+    const held = clicked.result?.pending?.find((item) => item.url?.startsWith("https://elsewhere.check.test/"))
+    results.push(
+      `${label}: ${held ? `waits (${held.kind}) on ${held.url}` : `nothing held (${clicked.error ?? JSON.stringify(clicked.result)})`}`,
+    )
+    if (!held) problems.push(`${label}: the new tab's first page did not wait for an answer`)
+    else await command("browser_confirm", { id: held.id, allow: false, reason: "denied", tab })
+    let opened
+    for (let i = 0; i < 25 && !opened; i++) {
+      await pause(200)
+      opened = (await list()).find((id) => !before.includes(id))
+    }
+    const shows = opened
+      ? await main(
+          `const c = engine.web.pages.contents(arg.id, arg.tab); return c && { url: c.getURL(), title: c.getTitle() }`,
+          {
+            id: sessionID,
+            tab: opened,
+          },
+        )
+      : undefined
+    results.push(
+      `${label}, after it was refused: ${shows ? `title "${shows.title}", ${shows.url.slice(0, 22)}...` : "no new tab"}`,
+    )
+    if (!shows) problems.push(`${label}: no new tab`)
+    else if (shows.title !== "Not opened" || !shows.url.startsWith("data:text/html"))
+      problems.push(`${label}: the tab shows ${shows.url.slice(0, 60)} ("${shows.title}"), not the Not opened page`)
+    if (opened) {
+      // Shown in the pane, as the person's tab strip shows a tab: drawn, with its words on screen.
+      await main(`await engine.browse(arg.id, "switch_tab", { tab: arg.tab })`, { id: sessionID, tab: opened })
+      pick = `(v) => (v.webContents?.getURL() ?? "").startsWith("data:text/html")`
+      let seen
+      for (let tries = 0; tries < 4 && !(seen?.light >= 200); tries++) {
+        await pause(1200)
+        seen = await screen(label)
+      }
+      pick = WEB
+      results.push(`${label}, on screen: ${seen ? `${seen.dark} dark, ${seen.light} light px` : "not in the window"}`)
+      if (!seen || seen.offscreen) problems.push(`${label}: the Not opened tab is not in the window`)
+      else if (!seen.unshown && seen.light < 200)
+        problems.push(`${label}: an empty dark tab on screen (${seen.dark} dark, ${seen.light} light px)`)
+      await main(`await engine.browse(arg.id, "switch_tab", { tab: arg.tab })`, { id: sessionID, tab })
+      await command("browser_tabs", { op: "close", tab: opened })
+      await drawn("back on the agent's tab after the refused new tab")
+    }
   }
   await windowResizes("agent's tab")
   await duringAct("act after the window resizes", tab, "#two")
