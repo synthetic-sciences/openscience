@@ -268,14 +268,23 @@ export function createWebPages({
     // instead of nothing. A load stopped or timed out for another reason does not.
     let shown = false
     contents.on("did-navigate", () => (shown = true))
-    // Electron emits only did-fail-provisional-load for a navigation stopped
-    // before it commits (ERR_ABORTED, what the gate's stop is); both for -20.
-    contents.on("did-fail-provisional-load", (_event, code, _description, _url, isMainFrame) => {
-      if (!isMainFrame || shown || (code !== -3 && code !== -20) || !refused(contents)) return
+    // Measured in Electron 44 (screen check): the gate's stop of a held first
+    // navigation emits neither did-fail-load nor did-fail-provisional-load,
+    // only did-stop-loading, after the gate recorded the refusal. A refusal
+    // Chromium reports as a failure (-3 or -20) comes the provisional way.
+    let placing = false
+    const notOpened = () => {
+      if (shown || placing || !refused(contents)) return
+      placing = true
       setTimeout(() => {
-        if (shown || contents.isDestroyed() || contents.isLoading?.()) return
+        placing = false
+        if (shown || contents.isDestroyed() || contents.isLoading?.() || !refused(contents)) return
         contents.loadURL(NOT_OPENED_PAGE).catch(() => {})
       }, 0)
+    }
+    contents.on("did-stop-loading", notOpened)
+    contents.on("did-fail-provisional-load", (_event, code, _description, _url, isMainFrame) => {
+      if (isMainFrame && (code === -3 || code === -20)) notOpened()
     })
     contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
       if (isMainFrame) committed()

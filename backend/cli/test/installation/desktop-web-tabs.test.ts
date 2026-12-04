@@ -943,11 +943,17 @@ test("B7: a tab or pop-up whose first page the person refused shows a plain Not 
   const { pages } = setup({ refused: () => "https://refused.example/" })
   const { tabId } = pages.open("s1")
   const contents = contentsOf(pages, "s1", tabId)
-  // The gate stopped, then cancelled, the only navigation: nothing ever committed. As in
-  // Electron 44, a navigation stopped before it commits emits only did-fail-provisional-load.
-  contents.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
+  // The gate stopped, then cancelled, the only navigation: nothing ever committed. Measured in
+  // Electron 44 (screen check): that stop emits neither did-fail-load nor
+  // did-fail-provisional-load, only did-stop-loading.
+  contents.emit("did-stop-loading")
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(contents.loads).toEqual([NOT_OPENED_PAGE])
+  // A refusal Chromium reports as a failure (ERR_BLOCKED_BY_CLIENT) comes the provisional way.
+  const blocked = contentsOf(pages, "s1", pages.open("s1").tabId)
+  blocked.emit("did-fail-provisional-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "https://refused.example/", true)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(blocked.loads).toEqual([NOT_OPENED_PAGE])
   expect(decodeURIComponent(NOT_OPENED_PAGE)).toContain("Not opened")
   // The tab list does not show the page's own address.
   expect(pages.list("s1")[0].url).toBe("")
@@ -968,13 +974,14 @@ test("re-review B: a first load stopped or timed out (not refused) shows no Not 
   const { tabId } = pages.open("s1")
   const contents = contentsOf(pages, "s1", tabId)
   contents.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", "https://slow.example/", true)
+  contents.emit("did-stop-loading")
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(contents.loads).toEqual([])
   // Refused (the gate says so): the plain page, and the tab keeps the address it had.
   const refused = setup({ refused: () => "https://refused.example/" }).pages
   const tab = refused.open("s1").tabId
   const other = contentsOf(refused, "s1", tab)
-  other.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", "https://refused.example/", true)
+  other.emit("did-stop-loading")
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(other.loads).toEqual([NOT_OPENED_PAGE])
   expect(refused.list("s1")[0].url).toBe("")
