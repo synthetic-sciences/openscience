@@ -8,7 +8,11 @@ type Options = {
   parent?: () => number
   intervalMs?: number
   identity?: () => { pid: number; started: string; executable: string; command: string }
+  /** The output the desktop reads through pipes (stdout and stderr by default). */
+  streams?: Output[]
 }
+
+type Output = Pick<NodeJS.WriteStream, "on" | "write">
 
 type Binding = {
   pid: number
@@ -129,7 +133,36 @@ function binding(options: Options): Binding | undefined {
     else process.exit(1)
   }, options.intervalMs ?? 100)
   result.timer.unref?.()
+  closedOutput(options.streams ?? [process.stdout, process.stderr], () => {
+    if (result.timer) clearInterval(result.timer)
+    result.timer = undefined
+    if (result.adopted) result.settle()
+    else process.exit(1)
+  })
   return result
+}
+
+/** The desktop reads the sidecar's output through pipes. Once the app is gone
+ * every write fails with EPIPE, and each failure reaches the uncaught-exception
+ * logger, which writes to the same pipe again: the process spins at full CPU.
+ * The first failure therefore drops all later output and ends the sidecar as a
+ * lost parent does. */
+function closedOutput(streams: Output[], gone: () => void) {
+  let closed = false
+  for (const stream of streams) {
+    stream.on("error", () => {
+      if (closed) return
+      closed = true
+      for (const each of streams) {
+        each.write = ((_chunk: unknown, encoding?: unknown, callback?: unknown) => {
+          const done = typeof encoding === "function" ? encoding : callback
+          if (typeof done === "function") done()
+          return true
+        }) as Output["write"]
+      }
+      gone()
+    })
+  }
 }
 
 /** Bind the packaged desktop sidecar to the Electron process that launched it.
