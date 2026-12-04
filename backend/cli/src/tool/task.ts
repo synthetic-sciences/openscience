@@ -346,6 +346,7 @@ export function childPermissionRules(
     { permission: "question", pattern: "*", action: "deny" },
     // The person's browser belongs to the lead alone, whatever the worker's agent.
     { permission: "visual", pattern: "*", action: "deny" },
+    { permission: "browser", pattern: "*", action: "deny" },
     ...primaryTools.map((permission) => ({ permission, pattern: "*", action: "deny" as const })),
   ]
 }

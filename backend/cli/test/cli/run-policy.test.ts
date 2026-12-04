@@ -580,6 +580,69 @@ describe("openscience run policy loop", () => {
     })
   }, 20_000)
 
+  test("auto-approve never answers a site question, a confirmation or a web egress question: it refuses them", async () => {
+    const gate = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const stub = provider({
+      secret: "",
+      hold: async () => {
+        gate.resolve()
+        await release.promise
+      },
+    })
+    servers.push(stub.server)
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(stub.baseURL) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: async () => {
+        await trustProject()
+        await Provider.invalidate()
+      },
+      fn: async () => {
+        const client = sdk(tmp.path)
+        const root = (await client.session.create({})).data!.id
+        const { out, code } = run({
+          sdk: client,
+          sessionID: root,
+          message: "RUN_HOLD",
+          policy: "allow",
+          autonomy: "balanced",
+        })
+        await gate.promise
+
+        const origin = "https://example.org"
+        const metadata = {
+          browser: { url: `${origin}/x`, origin, host: "example.org", turn: "msg_1" },
+          network: { host: "example.org" },
+        }
+        for (const permission of ["browser_site", "browser_confirm", "web_egress"]) {
+          await expect(
+            PermissionNext.ask({
+              sessionID: root,
+              permission,
+              patterns: [permission === "web_egress" ? "example.org" : origin],
+              always: [permission === "web_egress" ? "example.org" : origin],
+              metadata,
+              ruleset: [],
+            }),
+            permission,
+          ).rejects.toBeInstanceOf(PermissionNext.RefusedError)
+        }
+        release.resolve()
+        expect(await code).toBe(0)
+        const replies = out
+          .events()
+          .filter((event) => event.type === "permission")
+          .map((event) => event.type === "permission" && [event.request.permission, event.reply])
+        expect(replies).toEqual([
+          ["browser_site", "reject"],
+          ["browser_confirm", "reject"],
+          ["web_egress", "reject"],
+        ])
+      },
+    })
+  }, 20_000)
+
   test("an unknown model is a usage error before any request is made", async () => {
     const stub = provider({ secret: "" })
     servers.push(stub.server)

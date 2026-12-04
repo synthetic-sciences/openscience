@@ -46,6 +46,8 @@ import { ProjectTrust } from "@/project/trust"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { GenerateImageTool } from "./generate-image"
 import { VisualTool } from "./visual"
+import { BrowserTool } from "./browser"
+import { BrowserSettings } from "@/settings/browser"
 import { VisualChannel } from "../visual/channel"
 import { Provider } from "../provider/provider"
 import { ScientificCapabilityTool } from "./scientific-capability"
@@ -225,6 +227,7 @@ export namespace ToolRegistry {
       RTool,
       GenerateImageTool,
       VisualTool,
+      BrowserTool,
       ArtifactTool,
       // The hosted scientific capabilities (the BioNeMo NIM adapters): offered
       // to the biology and chemistry specialists and to any agent once a
@@ -302,27 +305,36 @@ export namespace ToolRegistry {
      * makes its query tools callable without switching agents. */
     unlocked: ReadonlySet<string> = new Set(),
   ) {
-    const [tools, extensions, searchable, imageRoute, hasDriveFiles, hasGitHubFiles, hasWorkerList, visualReady] =
-      await Promise.all([
-        all(),
-        customIDs(),
-        researchSearchConfigured(),
-        ImageRoute.resolve().catch(() => undefined),
-        Drive.list()
-          .then((files) => files.length > 0)
-          .catch(() => false),
-        GitHubFiles.list()
-          .then((files) => files.length > 0)
-          .catch(() => false),
-        WorkerSettings.read()
-          .then(({ settings }) => (settings?.deep?.length ?? 0) + (settings?.fast?.length ?? 0) > 0)
-          .catch(() => false),
-        // The built-in browser exists only in the desktop shell, and the agent
-        // judges what it captures: a model that cannot read images gets no tool.
-        Promise.resolve(VisualChannel.available()).then(async (present) =>
-          present ? await readsImages(model) : false,
-        ),
-      ])
+    const [
+      tools,
+      extensions,
+      searchable,
+      imageRoute,
+      hasDriveFiles,
+      hasGitHubFiles,
+      hasWorkerList,
+      visualReady,
+      browserSettings,
+    ] = await Promise.all([
+      all(),
+      customIDs(),
+      researchSearchConfigured(),
+      ImageRoute.resolve().catch(() => undefined),
+      Drive.list()
+        .then((files) => files.length > 0)
+        .catch(() => false),
+      GitHubFiles.list()
+        .then((files) => files.length > 0)
+        .catch(() => false),
+      WorkerSettings.read()
+        .then(({ settings }) => (settings?.deep?.length ?? 0) + (settings?.fast?.length ?? 0) > 0)
+        .catch(() => false),
+      // The built-in browser exists only in the desktop shell, and the agent
+      // judges what it captures: a model that cannot read images gets no tool.
+      Promise.resolve(VisualChannel.available()).then(async (present) => (present ? await readsImages(model) : false)),
+      // Settings > Browser switches visuals and website browsing.
+      BrowserSettings.get().catch(() => undefined),
+    ])
     const usePatch = usesPatch(model.modelID)
     const result = await Promise.all(
       tools
@@ -344,7 +356,12 @@ export namespace ToolRegistry {
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.
           if (t.id === "generate_image") return !!imageRoute
-          if (t.id === "visual") return visualReady
+          if (t.id === "visual") return visualReady && (browserSettings?.visuals ?? false)
+          // Websites: the main agent only (plan, specialists and workers deny it).
+          if (t.id === "browser") {
+            if (!visualReady || !browserSettings?.web) return false
+            return !agent || ToolVisibility.enabled(t.id, { permission: agent.permission })
+          }
           // Community code search retains its existing provider/flag rule.
           if (t.id === "codesearch") return Flag.OPENSCIENCE_ENABLE_EXA
           if (!agent) return true

@@ -4,6 +4,8 @@ import { Filesystem } from "../util/filesystem"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { BrowserProfile } from "../browser/profile"
+import { BrowserApproval } from "../browser/approval"
+import { Sites } from "../browser/sites"
 import { VisualChannel } from "../visual/channel"
 import { Untrusted } from "../visual/untrusted"
 import { Tool } from "./tool"
@@ -16,7 +18,23 @@ const OUTPUT_CAP = 4000
 const ERRORS_SHOWN = 10
 const ERROR_CAP = 300
 
-const Point = z.object({ x: z.number(), y: z.number() })
+export const Point = z.object({ x: z.number(), y: z.number() })
+
+/** One cursor action, shared with the browser tool. */
+export const Act = z.object({
+  kind: z.enum(["click", "dblclick", "type", "key", "drag", "scroll", "set"]),
+  label: z.string().max(80).describe("shown to the person beside the cursor"),
+  text: z.string().optional(),
+  key: z.string().optional(),
+  value: z.string().optional(),
+  to: z.object({ selector: z.string().optional(), point: Point.optional() }).optional(),
+  dx: z.number().optional(),
+  dy: z.number().optional(),
+  capture: z.boolean().optional(),
+})
+
+const LINK_SHOWN = "The click followed a link to another site; the person sees it in the pane's link bar."
+const LINK_NEVER = "The click followed a link the browser never opens."
 
 export const VisualTool = Tool.define("visual", {
   description: DESCRIPTION,
@@ -25,19 +43,7 @@ export const VisualTool = Tool.define("visual", {
     file: z.string().optional().describe("open, record, figure: an .html file inside the project"),
     selector: z.string().optional().describe("capture one element, inspect, or the target of an act"),
     point: Point.optional(),
-    act: z
-      .object({
-        kind: z.enum(["click", "dblclick", "type", "key", "drag", "scroll", "set"]),
-        label: z.string().max(80).describe("shown to the person beside the cursor"),
-        text: z.string().optional(),
-        key: z.string().optional(),
-        value: z.string().optional(),
-        to: z.object({ selector: z.string().optional(), point: Point.optional() }).optional(),
-        dx: z.number().optional(),
-        dy: z.number().optional(),
-        capture: z.boolean().optional(),
-      })
-      .optional(),
+    act: Act.optional(),
     positions: z.array(z.number()).max(8).optional().describe("frames: values for the page's time control"),
     duration: z.number().positive().max(60).optional().describe("record: seconds"),
     figure: z
@@ -79,6 +85,11 @@ export const VisualTool = Tool.define("visual", {
     if (reply.kind === "queued") return { title, output: QUEUED, metadata: metadata(0) }
 
     const lines: string[] = []
+    // An outside link the act clicked waits for the site answer; the address
+    // is page-controlled, so it is never written into the output.
+    const { outsideLink, ...result } = reply.result
+    if (action === "act" && typeof outsideLink === "string") lines.push(await outside(ctx, outsideLink))
+    reply.result = result
     if (action === "inspect") {
       const { file: shown, ...result } = reply.result
       const named =
@@ -103,6 +114,28 @@ export const VisualTool = Tool.define("visual", {
     }
   },
 })
+
+/** Asks the site question for an outside link an act clicked, and tells the
+ * shell whether the pane may offer it. */
+async function outside(ctx: Tool.Context, url: string) {
+  const opens = (() => {
+    try {
+      Sites.origin(url)
+      return true
+    } catch {
+      return false
+    }
+  })()
+  // An address the browser never opens (not http(s)) is never offered.
+  const outcome = opens ? await BrowserApproval.site(ctx, url) : undefined
+  const allow = outcome === "allowed"
+  await VisualChannel.send(
+    { sessionID: ctx.sessionID, directory: Instance.directory, action: "visual_link", args: { allow } },
+    ctx.abort,
+  )
+  if (outcome === undefined) return LINK_NEVER
+  return outcome === "allowed" ? LINK_SHOWN : BrowserApproval.refusal(outcome)
+}
 
 /**
  * The inspect result as the body of an untrusted JSON object. The page's state

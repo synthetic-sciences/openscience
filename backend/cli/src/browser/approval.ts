@@ -1,0 +1,104 @@
+import type { Tool } from "@/tool/tool"
+import { MessageV2 } from "@/session/message-v2"
+import { SessionLoopState } from "@/session/loop-state"
+import { PermissionNext } from "@/permission/next"
+import { BrowserSettings } from "@/settings/browser"
+import { Network } from "@/settings/network"
+import { Context } from "@/util/context"
+import { BrowserGuard } from "./guard"
+import { Sites } from "./sites"
+
+// The sites the browser may use right now in one conversation: the browser's
+// own approved list and blocks (Settings > Browser), plus what the person
+// approved in this conversation and in this turn.
+export namespace BrowserSites {
+  /** This turn: the id of the last user message the person wrote. Harness
+   * continuations (synthetic user messages) do not start a turn. */
+  export function turn(ctx: Pick<Tool.Context, "messages">): string {
+    const real = ctx.messages.findLast((message) => SessionLoopState.external(message))
+    return real?.info.id ?? ctx.messages.findLast((message) => message.info.role === "user")?.info.id ?? ""
+  }
+
+  /** The lists every browser command carries. */
+  export async function effective(sessionID: string, turn?: string): Promise<Sites.Lists> {
+    const blocked = (await Network.get()).blocked
+    const lists = Sites.fromSettings(await BrowserSettings.get(), blocked)
+    // Grants live in the project instance; outside one there are none.
+    const granted = await PermissionNext.grants(sessionID, "browser_site", turn).catch((error) => {
+      if (error instanceof Context.NotFound) return []
+      throw error
+    })
+    const origins = new Set(lists.origins)
+    const domains = new Set(lists.domains)
+    for (const pattern of granted) {
+      if (pattern.includes("://*.")) domains.add(pattern.replace("://*.", "://"))
+      else origins.add(pattern)
+    }
+    return { origins: [...origins], domains: [...domains], blocked }
+  }
+
+  /** The lists with one more exact site, for a call the person allowed once. */
+  export function including(lists: Sites.Lists, url: string): Sites.Lists {
+    if (Sites.matches(url, lists) === "approved") return lists
+    return { ...lists, origins: [...lists.origins, Sites.origin(url)] }
+  }
+}
+
+// The site question: asked before the agent takes a website tab to a site
+// the lists do not approve. Every refusal is recorded for the conversation,
+// so web fetch refuses that host too.
+export namespace BrowserApproval {
+  /** How long a site question waits for the person. */
+  export const ANSWER_MS = 5 * 60_000
+
+  export type Outcome = "allowed" | "denied" | "blocked" | "not answered"
+
+  /** The text the agent gets for a refusal. */
+  export function refusal(outcome: Exclude<Outcome, "allowed">): string {
+    if (outcome === "blocked") return BrowserGuard.Refusal.blocked
+    if (outcome === "not answered") return BrowserGuard.Refusal.unanswered
+    return BrowserGuard.Refusal.denied
+  }
+
+  export async function site(ctx: Tool.Context, url: string): Promise<Outcome> {
+    const origin = Sites.origin(url)
+    const host = new URL(origin).hostname
+    const turn = BrowserSites.turn(ctx)
+    const refuse = async (outcome: Exclude<Outcome, "allowed">) => {
+      await BrowserGuard.refuse(ctx.sessionID, host)
+      return outcome
+    }
+    const state = Sites.matches(url, await BrowserSites.effective(ctx.sessionID, turn))
+    if (state === "blocked") return refuse("blocked")
+    if (state === "approved") return "allowed"
+    // Nobody is there to answer an autonomous run, whether or not the
+    // unattended harness unit is switched on: refused at once.
+    if (MessageV2.resolveDelegationSettings(ctx.extra?.delegationSettings).autonomy === "autonomous") {
+      return refuse("not answered")
+    }
+    const offer = Sites.subdomainOffer(host)
+    // The address as the prompt shows it: the real host, no credentials.
+    const shown = new URL(url)
+    shown.username = ""
+    shown.password = ""
+    shown.hostname = host
+    const deadline = AbortSignal.timeout(ANSWER_MS)
+    try {
+      await ctx.ask(
+        {
+          permission: "browser_site",
+          patterns: [origin],
+          always: offer ? [origin, `*.${offer}`] : [origin],
+          metadata: { browser: { url: shown.href, origin, host, turn, ...(offer ? { subdomains: offer } : {}) } },
+        },
+        { signal: deadline },
+      )
+      return "allowed"
+    } catch (error) {
+      if (error instanceof PermissionNext.BlockedError) return refuse("blocked")
+      if (error instanceof PermissionNext.RefusedError) return refuse("denied")
+      if (deadline.aborted && !ctx.abort.aborted) return refuse("not answered")
+      throw error
+    }
+  }
+}

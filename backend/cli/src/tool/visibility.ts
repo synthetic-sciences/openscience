@@ -38,6 +38,7 @@ export namespace ToolVisibility {
     "compute_job",
     "artifact",
     "visual",
+    "browser",
   ])
 
   /** Permission plus the message's per-tool overrides decide whether a tool

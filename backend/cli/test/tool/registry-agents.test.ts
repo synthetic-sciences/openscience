@@ -1,10 +1,14 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import z from "zod"
 import { Agent } from "../../src/agent/agent"
 import { Instance } from "../../src/project/instance"
 import { ToolRegistry } from "../../src/tool/registry"
 import { ToolVisibility } from "../../src/tool/visibility"
 import { tmpdir } from "../fixture/fixture"
+import { VisualChannel } from "../../src/visual/channel"
+import { Provider } from "../../src/provider/provider"
+import { PermissionNext } from "../../src/permission/next"
+import { childPermissionRules } from "../../src/tool/task"
 
 describe("tool registry agent boundaries", () => {
   test("the default set is shared; runtimes beyond python wait for a skill or an agent rule", async () => {
@@ -101,5 +105,37 @@ describe("tool registry agent boundaries", () => {
         ).toEqual(["r", "generate_image"])
       },
     })
+  })
+
+  test("plan, specialists and workers are never offered browser", async () => {
+    const spies = [
+      spyOn(VisualChannel, "available").mockReturnValue(true),
+      spyOn(Provider, "getModel").mockResolvedValue({ capabilities: { input: { image: true } } } as any),
+    ]
+    try {
+      await using tmp = await tmpdir({ git: true })
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          const offered = async (agent: Agent.Info, permission: PermissionNext.Ruleset) =>
+            (
+              await ToolRegistry.tools({ providerID: "test", modelID: "test" }, agent, (id) =>
+                ToolVisibility.enabled(id, { permission }),
+              )
+            ).map((tool) => tool.id)
+          const research = (await Agent.get("research"))!
+          expect(await offered(research, research.permission)).toContain("browser")
+          for (const name of ["plan", "ml", "biology", "physics", "chemistry", "data", "explore"]) {
+            const agent = (await Agent.get(name))!
+            expect(await offered(agent, agent.permission), name).not.toContain("browser")
+          }
+          // A worker, whatever its agent (research itself here), is denied the browser.
+          const worker = PermissionNext.merge(research.permission, childPermissionRules(research))
+          expect(await offered(research, worker)).not.toContain("browser")
+        },
+      })
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
   })
 })

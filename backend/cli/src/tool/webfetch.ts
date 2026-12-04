@@ -14,7 +14,7 @@ import path from "node:path"
 import { ToolRetryGuard } from "@/session/tool-retry-guard"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { BrowserGuard } from "@/browser/guard"
-import { BrowserSettings } from "@/settings/browser"
+import { BrowserSites } from "@/browser/approval"
 import { Sites } from "@/browser/sites"
 
 export const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5 MiB
@@ -319,8 +319,10 @@ export const WebFetchTool = Tool.define("webfetch", {
     const egressHosts = new Set<string>()
     const egress = async (input: { host: string; url: string }) => {
       if (egressHosts.has(input.host) || !(await BrowserGuard.signedInRead(ctx.sessionID))) return
-      const network = await Network.get()
-      const sites = Sites.fromSettings(await BrowserSettings.get(), network.blocked)
+      // The browser's approved sites, with this conversation's grants (and
+      // this turn's, when web fetch runs in the conversation's own session).
+      const root = await BrowserGuard.root(ctx.sessionID)
+      const sites = await BrowserSites.effective(root, root === ctx.sessionID ? BrowserSites.turn(ctx) : undefined)
       if (Sites.matches(input.url, sites) === "approved") return
       if (Network.domainAllowed(input.host, await Network.allowlist())) return
       await ctx.ask({

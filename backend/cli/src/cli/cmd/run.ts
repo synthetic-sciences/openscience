@@ -46,6 +46,9 @@ const TOOL: Record<string, [string, string]> = {
  * sessions it creates deny the question tool; auto-approve answers them. */
 const QUESTION_DENY = [{ permission: "question", pattern: "*", action: "deny" as const }]
 
+/** Questions only the person may answer: --auto-approve refuses them. */
+const PERSON_ONLY = new Set(["browser_site", "browser_confirm", "web_egress"])
+
 // After the prompt request settles, wait this long for the event stream to
 // deliver `session.idle`. A prompt that fails before the loop starts publishes
 // `session.error` only, so the failure path needs a short grace period.
@@ -544,9 +547,12 @@ export async function execute(input: RunInput): Promise<number> {
           await interactive(permission)
           continue
         }
-        // Policy replies are per request and never persisted.
+        // Policy replies are per request and never persisted. A site question,
+        // a confirmation or web egress is the person's to answer: never
+        // approved on their behalf, so refused.
         if (input.policy === "deny") rejected = true
-        await reply(permission, input.policy === "allow" ? "once" : "reject")
+        const person = PERSON_ONLY.has(permission.permission)
+        await reply(permission, input.policy === "allow" && !person ? "once" : "reject")
       }
 
       if (event.type === "message.updated") {

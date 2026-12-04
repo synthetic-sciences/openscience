@@ -3,7 +3,28 @@ import z from "zod"
 /** Client for the desktop shell's visual channel (the other side of the wire is
  * frontend/desktop/src/visual/channel.mjs). */
 export namespace VisualChannel {
-  export type Action = "open" | "capture" | "frames" | "act" | "inspect" | "record" | "figure"
+  export type Action =
+    | "open"
+    | "capture"
+    | "frames"
+    | "act"
+    | "inspect"
+    | "record"
+    | "figure"
+    | "visual_link"
+    | "browser_open"
+    | "browser_read"
+    | "browser_extract"
+    | "browser_act"
+    | "browser_capture"
+    | "browser_back"
+    | "browser_forward"
+    | "browser_reload"
+    | "browser_tabs"
+    | "browser_download"
+    | "browser_upload"
+    | "browser_confirm"
+    | "browser_handover"
   export type Image = { mime: string; data: string; label?: string }
   export type Reply =
     { kind: "ok"; result: Record<string, unknown>; images: Image[] } | { kind: "refused" } | { kind: "queued" }
