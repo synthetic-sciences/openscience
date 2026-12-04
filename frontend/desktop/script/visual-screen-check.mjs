@@ -437,7 +437,7 @@ await import("./src/main.mjs")
   // to /next and from there to another site (a new process), to a new tab
   // (target=_blank), and to a host that does not resolve (an error page).
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><div class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><div class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
     engine.web.session.resolveHost = async (host) =>
@@ -747,6 +747,39 @@ await import("./src/main.mjs")
       { id: sessionID },
     )
     if (typed) problems.push(`${label}: text went into the page anyway ("${typed}")`)
+  }
+  // Typing in the real page: the keys reach a field; and when the page moves
+  // the focus into a password field after the first 40 characters, the rest
+  // is refused, the password field left empty.
+  {
+    const valueOf = (id) =>
+      main(
+        `${WINDOW}; const view = w.contentView.children.find(${pick}); return view?.webContents.executeJavaScript('document.getElementById(${JSON.stringify(id)}).value')`,
+        { id: sessionID },
+      )
+    const typed = await failing("browser_act", {
+      tab,
+      selector: "#note",
+      act: { kind: "type", text: "graphene", label: "Type" },
+    })
+    const note = await valueOf("note")
+    results.push(`type into a field: ${typed.error ?? typed.result?.done}, value "${note}"`)
+    if (typed.error || note !== "graphene") problems.push(`type into a field: ${typed.error ?? `value "${note}"`}`)
+    const hop = await failing("browser_act", {
+      tab,
+      selector: "#hop",
+      act: { kind: "type", text: "y".repeat(60), label: "Type" },
+    })
+    const [first, secret] = [await valueOf("hop"), await valueOf("secret")]
+    results.push(
+      `focus moved into a password field mid-typing: ${hop.error ?? hop.result?.done}; ${first.length} typed, password field ${secret.length}`,
+    )
+    if (!hop.error?.startsWith("Typing into a password field is refused"))
+      problems.push(
+        `focus moved into a password field mid-typing: expected the password refusal, got ${hop.error ?? JSON.stringify(hop.result)}`,
+      )
+    if (secret !== "")
+      problems.push(`focus moved into a password field mid-typing: ${secret.length} characters reached it`)
   }
   await windowResizes("agent's tab")
   await duringAct("act after the window resizes", tab, "#two")
