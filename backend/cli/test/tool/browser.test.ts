@@ -1235,3 +1235,19 @@ describe("browser tool final fix wave", () => {
     })
   })
 })
+
+describe("Google sign-in wording", () => {
+  test("the tool description, the skill and the docs never say Google sign-in is refused", async () => {
+    const root = path.join(import.meta.dir, "../../../..")
+    const files = [
+      "backend/cli/src/tool/browser.txt",
+      "backend/cli/skills/core/web-browsing/SKILL.md",
+      "frontend/docs/src/content/openscience/browser.mdx",
+    ]
+    for (const file of files) {
+      const text = await fs.readFile(path.join(root, file), "utf8")
+      expect(text, file).not.toMatch(/Google sign-in does not work|no-go|never (start|hand over)[^.]*Google/i)
+      expect(text, file).toMatch(/Sign in with Google works/)
+    }
+  })
+})
