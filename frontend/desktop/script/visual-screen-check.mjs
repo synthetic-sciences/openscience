@@ -477,7 +477,7 @@ await import("./src/main.mjs")
     domains: [],
     blocked: [],
   }
-  const command = async (action, args) => {
+  const post = async (action, args) => {
     const reply = await fetch(`${channel.OPENSCIENCE_DESKTOP_VISUAL_URL}/command`, {
       method: "POST",
       headers: {
@@ -486,22 +486,17 @@ await import("./src/main.mjs")
       },
       body: JSON.stringify({ sessionID, directory: project, action, args: { ...args, sites } }),
     })
-    const body = await reply.json()
-    assert.equal(reply.status, 200, `${action} answered ${reply.status}: ${JSON.stringify(body)}`)
+    return { status: reply.status, body: await reply.json() }
+  }
+  const command = async (action, args) => {
+    const { status, body } = await post(action, args)
+    assert.equal(status, 200, `${action} answered ${status}: ${JSON.stringify(body)}`)
     return body.result
   }
   // A command expected to fail: its error, or its result when it did not.
   const failing = async (action, args) => {
-    const reply = await fetch(`${channel.OPENSCIENCE_DESKTOP_VISUAL_URL}/command`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${channel.OPENSCIENCE_DESKTOP_VISUAL_TOKEN}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ sessionID, directory: project, action, args: { ...args, sites } }),
-    })
-    const body = await reply.json()
-    return reply.status === 200 ? { result: body.result } : { error: String(body.error) }
+    const { status, body } = await post(action, args)
+    return status === 200 ? { result: body.result } : { error: String(body.error) }
   }
   // The pane reported hidden, then shown again where it was (as the workspace reports it).
   let rect
@@ -635,8 +630,9 @@ await import("./src/main.mjs")
     for (let i = 0; i + 2 < pixels.length; i += 3) {
       const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]]
       if (r < 30 && g < 30 && b < 30) dark++
-      // The cursor's arrow and ring, #4f8cff.
-      if (Math.abs(r - 0x4f) < 30 && Math.abs(g - 0x8c) < 30 && b > 220) {
+      // The cursor's arrow and ring, #4f8cff (close: a link's blue text on the
+      // fixture's light blue comes within 30 of it).
+      if (Math.abs(r - 0x4f) < 18 && Math.abs(g - 0x8c) < 18 && b > 225) {
         cursor++
         const at = i / 3
         if (at % shot.width < reach && Math.floor(at / shot.width) < reach) corner++
@@ -733,7 +729,7 @@ await import("./src/main.mjs")
     await pause(800)
     const after = await screen(`${label}, after it failed`)
     results.push(`${label}: ${error ? `failed: ${error}` : `answered ${JSON.stringify(result)}`}`)
-    const expected = 'Found 2 matches for input[name="query"], but none is visible and usable'
+    const expected = 'Found 2 matches for input[name="query"], but none is visible/clickable'
     if (!error?.startsWith(expected))
       problems.push(`${label}: expected "${expected}…", got ${error ?? JSON.stringify(result)}`)
     for (const [when, seen] of [
