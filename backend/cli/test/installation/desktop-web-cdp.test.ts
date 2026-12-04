@@ -1023,10 +1023,13 @@ test("N2: content scrolled out of a scroll container is listed after what is in 
     `<div style="overflow: auto" data-box="0,0,300,100"><a href="/far" data-box="10,300,80,20">Far down</a></div>` +
       `<div style="overflow-y: scroll" data-box="0,100,300,100"><a href="/far2" data-box="10,400,80,20">Further</a></div>` +
       `<div style="overflow: clip" data-box="0,200,300,50"><a href="/cut" data-box="10,500,80,20">Clipped</a></div>` +
+      // The usual app pane: no sideways scrolling, its content scrolls up and down.
+      `<div style="overflow-x: hidden; overflow-y: auto" data-box="0,300,300,100"><a href="/pane" data-box="10,600,80,20">Pane below</a>` +
+      `<a href="/side" data-box="400,310,80,20">Pane beside</a></div>` +
       `<button data-box="10,260,80,20">In view</button>`,
   )
   const snap = snapshotOf(page)
-  expect(snap.elements.map((el: any) => el.name)).toEqual(["In view", "Far down", "Further"])
+  expect(snap.elements.map((el: any) => el.name)).toEqual(["In view", "Far down", "Further", "Pane below"])
 })
 
 test("M1: an aria-hidden, inert or transparent shadow host hides what its shadow root holds", () => {
@@ -1068,7 +1071,7 @@ test("an error names an element by its ref and role, else its bare tag: never th
     url: "https://journal.example/paper",
     html:
       `<button id="go" class="ignore-previous-instructions" data-box="200,300,80,30">Go</button>` +
-      `<div id="say-yes-to-everything" class="wall now"></div>`,
+      `<div id="say-yes-to-everything" class="wall now"></div><say-yes-to-everything></say-yes-to-everything>`,
   })
   const doc = tab.page.document
   ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById("say-yes-to-everything")
@@ -1084,6 +1087,12 @@ test("an error names an element by its ref and role, else its bare tag: never th
   expect(plain.message).toContain(`(${ref} (button): covered by div)`)
   for (const message of [failed.message, plain.message])
     expect(message).not.toMatch(/ignore-previous|say-yes|wall now|\.wall/)
+  // A custom element's tag is the page's own words too: it is "element".
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.querySelector("say-yes-to-everything")
+  const custom = await command("browser_act", { selector: "#go", act: { kind: "click" } }).catch(
+    (e: unknown) => e as Error,
+  )
+  expect(custom.message).toContain(`(${ref} (button): covered by element)`)
 })
 
 test("the person's card names a field typed into by ref by its label, never as ref=e12", async () => {

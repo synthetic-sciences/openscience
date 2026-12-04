@@ -419,8 +419,8 @@ test("I1: an upgrade held for minutes still falls back when https fails; a form 
   const { check, upgrades, clock } = upgrading({ "old.example": ["93.184.215.14"], "other.example": ["93.184.215.14"] })
   await check({ id: 1, webContentsId: 7, url: "http://old.example/page", resourceType: "mainFrame" })
   clock.t += 3 * 60_000
-  // An unrelated upgrade meanwhile does not drop it.
-  await check({ id: 2, webContentsId: 7, url: "http://other.example/", resourceType: "mainFrame" })
+  // An unrelated upgrade meanwhile (another tab's: one of this tab would supersede it, A2) does not drop it.
+  await check({ id: 2, webContentsId: 8, url: "http://other.example/", resourceType: "mainFrame" })
   expect(upgrades.failed("https://old.example/page", -200, 7)).toBe("http://old.example/page")
   expect(upgrades.insecure("http://old.example/page", 7)).toBe(true)
   // A POST would lose its body as a GET reload: nothing is loaded, the host is
@@ -513,6 +513,26 @@ test("an https site that answers, however slowly, is never dropped to http", asy
   upgrades.responded({ id: 2 })
   advance(60_000)
   expect(stalls).toEqual([])
+})
+
+test("A2: a tab's next main-frame request ends its earlier upgrades: a stale timer never stops a later navigation", async () => {
+  const { check, stalls, advance } = stalling({ "dark.example": ["93.184.215.14"], "next.example": ["93.184.215.14"] })
+  await check({ id: 1, webContentsId: 7, url: "http://dark.example/", resourceType: "mainFrame" })
+  await check({ id: 1, webContentsId: 7, url: "https://dark.example/", resourceType: "mainFrame" })
+  // The old page navigates (a click, a script) before 3 s: the stalled one is superseded.
+  advance(1_000)
+  await check({ id: 2, webContentsId: 7, url: "https://next.example/", resourceType: "mainFrame" })
+  advance(10_000)
+  expect(stalls).toEqual([])
+  // Another tab's request ends nothing of this one.
+  await check({ id: 3, webContentsId: 7, url: "http://dark.example/", resourceType: "mainFrame" })
+  await check({ id: 3, webContentsId: 7, url: "https://dark.example/", resourceType: "mainFrame" })
+  await check({ id: 4, webContentsId: 8, url: "https://next.example/", resourceType: "mainFrame" })
+  // A sub-frame or a sub-resource of the same tab is no new navigation.
+  await check({ id: 5, webContentsId: 7, url: "https://next.example/frame", resourceType: "subFrame" })
+  await check({ id: 6, webContentsId: 7, url: "https://next.example/x.png", resourceType: "image" })
+  advance(UPGRADE_STALL_MS)
+  expect(stalls).toEqual([[7, "https://dark.example/"]])
 })
 
 test("the stall timer starts when https leaves the gate, and ends on commit, stop, take-over or tab close", async () => {

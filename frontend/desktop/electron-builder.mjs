@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { TEST_BUILD_MARKER } from "./src/launch-switches.mjs"
 import { windowsSigning } from "./windows-signing.mjs"
 
 const source = process.env.OPENSCIENCE_DESKTOP_SIDECAR
@@ -15,6 +16,12 @@ const name = process.platform === "darwin" ? "mac" : process.platform === "win32
 const signed = process.env.OPENSCIENCE_DESKTOP_SIGNED === "true"
 
 export default {
+  // No package ever holds the test-build marker (only script/test-copy.mjs
+  // writes it, into a check's own copy): the build fails if one does.
+  afterPack: async ({ appOutDir, packager }) => {
+    const marker = path.join(packager.getResourcesDir(appOutDir), TEST_BUILD_MARKER)
+    if (existsSync(marker)) throw new Error(`The package holds ${marker}; it must never ship`)
+  },
   appId: "ai.syntheticsciences.openscience",
   productName: "OpenScience",
   executableName: "openscience",
@@ -45,10 +52,19 @@ export default {
   // Off: NODE_OPTIONS and the --inspect arguments, each of which lets anyone
   // who can start the app run code as it, and ELECTRON_RUN_AS_NODE outside
   // macOS. On macOS it stays on: the updater runs its detached helper as
-  // ELECTRON_RUN_AS_NODE=1 (updater.mjs launch; updates are macOS-only). The
-  // debugger switches no fuse covers are refused at start (src/launch-guard.mjs).
-  // The packaged checks run a copy of their own with the inspector fuse turned
-  // back on (script/test-copy.mjs).
+  // ELECTRON_RUN_AS_NODE=1 (updater.mjs launch; updates are macOS-only). So on
+  // macOS anyone who can start the app can still run code as it, signed and
+  // with its keychain items: `ELECTRON_RUN_AS_NODE=1 OpenScience -e ...` runs
+  // Node, and neither main.mjs nor the switch guard runs in that mode. That
+  // stays open until the follow-up: a --desktop-update-helper mode in main.mjs,
+  // then RunAsNode off on macOS too. The debugger switches no fuse covers are
+  // refused at start (src/launch-guard.mjs). The packaged checks run a copy
+  // of their own with the inspector fuse turned back on (script/test-copy.mjs).
+  //
+  // Not on: the ASAR-integrity fuses. The test-build marker that lets a copy
+  // start with a debugger (src/launch-switches.mjs) grants no more than write
+  // access to the app's folder only while app.asar may be replaced as freely;
+  // turning ASAR integrity on means revisiting the marker first.
   electronFuses: {
     runAsNode: process.platform === "darwin",
     enableCookieEncryption: true,

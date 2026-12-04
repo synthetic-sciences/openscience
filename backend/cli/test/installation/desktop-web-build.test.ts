@@ -47,6 +47,11 @@ test("a packaged build refuses debugger switches on its command line, in every s
     "--inspect-brk=127.0.0.1:0",
     "--inspect-port=9229",
     "--js-flags=--allow-natives-syntax",
+    // Child processes wrapped in any command (a debugger, LD_PRELOAD).
+    "--renderer-cmd-prefix=gdb --args",
+    "--gpu-launcher=strace",
+    "--utility-cmd-prefix=env LD_PRELOAD=/tmp/x.so",
+    "--ppapi-plugin-launcher=x",
   ])
     expect(refusedSwitch(["/opt/OpenScience/openscience", arg], "linux")).toBe(arg)
   expect(refusedSwitch(["C:\\OpenScience\\openscience.exe", "/remote-debugging-port=1"], "win32")).toBe(
@@ -56,6 +61,29 @@ test("a packaged build refuses debugger switches on its command line, in every s
     expect(refusedSwitch(["/opt/OpenScience/openscience", arg], "linux")).toBeUndefined()
   // The program's own path is not a switch.
   expect(refusedSwitch(["--inspect"], "linux")).toBeUndefined()
+})
+
+test("the test-build marker never reaches a package: the build checks its output, and its trust rests on no ASAR integrity", async () => {
+  process.env.OPENSCIENCE_DESKTOP_SIDECAR = "/nonexistent/openscience"
+  const config = (await import("../../../../frontend/desktop/electron-builder.mjs")).default
+  const { TEST_BUILD_MARKER } = await import("../../../../frontend/desktop/src/launch-switches.mjs")
+  // The marker lets a copy start with a debugger; it is worth no more than write access to the
+  // app's folder only while app.asar may be replaced as freely. Turning ASAR integrity on means
+  // revisiting the marker (launch-switches.mjs) first.
+  const fuses: Record<string, unknown> = config.electronFuses
+  expect(fuses.enableEmbeddedAsarIntegrityValidation).toBeUndefined()
+  expect(fuses.onlyLoadAppFromAsar).toBeUndefined()
+  const out = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-pack-"))
+  try {
+    const resources = path.join(out, "resources")
+    await fs.mkdir(resources)
+    const context = { appOutDir: out, packager: { getResourcesDir: (dir: string) => path.join(dir, "resources") } }
+    await config.afterPack(context)
+    await fs.writeFile(path.join(resources, TEST_BUILD_MARKER), "")
+    await expect(config.afterPack(context)).rejects.toThrow(TEST_BUILD_MARKER)
+  } finally {
+    await fs.rm(out, { recursive: true, force: true })
+  }
 })
 
 test("only a packaged build refuses, and not a check's test copy; main.mjs runs the guard before anything else", async () => {

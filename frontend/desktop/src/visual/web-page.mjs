@@ -806,8 +806,11 @@ export function snapshotPage(caps, start) {
     attr(el, "aria-hidden") === "true" ||
     attr(el, "inert") !== null
   // Per container, once per snapshot: HIDDEN, or the chain of boxes that clip
-  // (overflow hidden, clip) or scroll (scroll, auto) what is inside it.
+  // (overflow hidden, clip) or scroll (scroll, auto) what is inside them, each
+  // axis by its own property: the usual app pane is overflow-x hidden,
+  // overflow-y auto, and what is below its fold is scrolled away, not cut off.
   const HIDDEN = { hidden: true }
+  const kindOf = (value) => (/hidden|clip/.test(value) ? "clip" : /scroll|auto/.test(value) ? "scroll" : undefined)
   const chains = new Map()
   const chainOf = (at, depth = 0) => {
     if (!at || depth >= 256) return undefined
@@ -817,9 +820,9 @@ export function snapshotPage(caps, start) {
     if (hides(at, style)) out = HIDDEN
     else {
       const up = chainOf(upOf(at), depth + 1)
-      const overflow = `${style.overflow} ${style.overflowX} ${style.overflowY}`
-      const kind = /hidden|clip/.test(overflow) ? "clip" : /scroll|auto/.test(overflow) ? "scroll" : undefined
-      out = up === HIDDEN || !kind ? up : { kind, box: call(at, "getBoundingClientRect"), up }
+      const x = kindOf(style.overflowX || style.overflow)
+      const y = kindOf(style.overflowY || style.overflow)
+      out = up === HIDDEN || (!x && !y) ? up : { x, y, box: call(at, "getBoundingClientRect"), up }
     }
     chains.set(at, out)
     return out
@@ -839,9 +842,11 @@ export function snapshotPage(caps, start) {
     let away = false
     for (let at = chain; at; at = at.up) {
       const box = at.box
-      if (!box || !(r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom)) continue
-      if (at.kind === "clip") return undefined
-      away = true
+      if (!box) continue
+      const outX = Boolean(at.x) && (r.right <= box.left || r.left >= box.right)
+      const outY = Boolean(at.y) && (r.bottom <= box.top || r.top >= box.bottom)
+      if ((outX && at.x === "clip") || (outY && at.y === "clip")) return undefined
+      if (outX || outY) away = true
     }
     return { r, away }
   }
@@ -967,15 +972,18 @@ export function snapshotPage(caps, start) {
   const shadowOf = Object.getOwnPropertyDescriptor(window.Element.prototype, "shadowRoot")?.get
   const roots = [document]
   let looked = 0
+  // A tree walker stops at the cap; a full element list would be built first.
+  const walkerOf = (root) => call(document, "createTreeWalker", root, 1 /* NodeFilter.SHOW_ELEMENT */)
   for (let i = 0; i < roots.length && !partial; i++) {
-    const list = call(roots[i], "querySelectorAll", "*") ?? []
-    for (let j = 0; j < list.length; j++) {
+    const walker = walkerOf(roots[i])
+    if (!walker) continue
+    for (let el = call(walker, "nextNode"); el; el = call(walker, "nextNode")) {
       if (looked >= caps.nodes || now() - began > caps.ms) {
         partial = true
         break
       }
       looked++
-      const root = shadowOf ? shadowOf.call(list[j]) : via(list[j], "shadowRoot")
+      const root = shadowOf ? shadowOf.call(el) : via(el, "shadowRoot")
       if (!root) continue
       if (roots.length >= caps.roots) {
         partial = true

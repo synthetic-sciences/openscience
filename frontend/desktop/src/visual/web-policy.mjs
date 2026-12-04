@@ -392,6 +392,11 @@ export function createUpgrades({
     /** The https address a navigation goes to instead, or undefined. */
     upgrade(details) {
       if (details.resourceType !== "mainFrame") return undefined
+      // A new main-frame request of a tab supersedes its earlier navigations:
+      // their upgrades are over (a superseded one ends with no event to say
+      // so), and a stale timer never stops this one.
+      if (details.id !== undefined && details.webContentsId !== undefined)
+        for (const [key, entry] of pending) if (entry.tab === details.webContentsId && key !== details.id) end(key)
       let parsed
       try {
         parsed = new URL(details.url)

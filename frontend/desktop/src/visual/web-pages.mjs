@@ -13,6 +13,8 @@ import { refusedURL } from "./web-policy.mjs"
 import { traceView } from "./trace.mjs"
 
 const SWEEP_MS = 60_000
+// Chromium's code for a stopped load: what a stalled upgrade's stop is, to createUpgrades.
+const ERR_ABORTED = -3
 
 // Apps that already answer client-certificate requests for website tabs.
 const certificateApps = new WeakSet()
@@ -178,9 +180,25 @@ export function createWebPages({
     const upgrades = web.upgrades
     if (!upgrades) return
     contents.on("did-navigate", (_event, url) => upgrades.committed(url, contents.id))
-    // An upgrade of this tab with no answer in time: stopped, so it fails and falls back (below).
+    const fallBack = (http) => {
+      // After the failed load has settled (its own promise rejects first).
+      const load = new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
+        if (contents.isDestroyed()) throw new Error("The tab closed")
+        return loadWithin(contents, http, loadMs)
+      })
+      load.catch(() => {})
+      fallbacks.set(contents, load)
+    }
+    // An upgrade of this tab with no answer in time falls back here: Electron
+    // emits no did-fail-load for a navigation stopped before it commits (its
+    // load rejects as ERR_FAILED), so the fallback is set first, then the stop.
     const id = contents.id
-    const unstall = upgrades.onStall?.((tab) => tab === id && !contents.isDestroyed() && contents.stop())
+    const unstall = upgrades.onStall?.((tab, url) => {
+      if (tab !== id || contents.isDestroyed()) return
+      const http = upgrades.failed(url, ERR_ABORTED, id)
+      if (http) fallBack(http)
+      contents.stop()
+    })
     // A closed tab's upgrades wait for nothing more.
     contents.once("destroyed", () => {
       unstall?.()
@@ -189,14 +207,7 @@ export function createWebPages({
     contents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
       if (!isMainFrame) return
       const http = upgrades.failed(url, code, contents.id)
-      if (!http) return
-      // After the failed load has settled (its own promise rejects first).
-      const load = new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
-        if (contents.isDestroyed()) throw new Error("The tab closed")
-        return loadWithin(contents, http, loadMs)
-      })
-      load.catch(() => {})
-      fallbacks.set(contents, load)
+      if (http) fallBack(http)
     })
   }
 

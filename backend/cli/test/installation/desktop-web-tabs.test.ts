@@ -888,16 +888,17 @@ test("an upgraded open with no https answer in time is stopped by its tab and fa
   const contents = contentsOf(pages, "s1", tabId)
   const id = (contents as unknown as { id: number }).id
   // What the session's hooks do: http goes to https, which leaves the gate and gets no answer;
-  // only the tab's stop ends it (ERR_ABORTED, as Chromium reports a stopped navigation).
+  // only the tab's stop ends it. As in Electron 44, a navigation stopped before it commits
+  // emits no did-fail-load: loadURL rejects from did-stop-loading, as ERR_FAILED.
+  let request = 0
   contents.onLoad = async (url: string) => {
-    const details = { id: 1, webContentsId: id, url, resourceType: "mainFrame" }
+    const details = { id: ++request, webContentsId: id, url, resourceType: "mainFrame" }
     const to = upgrades.upgrade(details) ?? url
     if (to.startsWith("https://")) {
       upgrades.sent({ ...details, url: to })
       contents.stopped = false
       while (!contents.stopped) await new Promise((resolve) => setTimeout(resolve, 5))
-      contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", to, true)
-      throw Object.assign(new Error("ERR_ABORTED"), { code: "ERR_ABORTED" })
+      throw Object.assign(new Error("ERR_FAILED (-2) loading"), { code: "ERR_FAILED", errno: -2 })
     }
     contents.url = to
     contents.emit("did-navigate", {}, to, 200, "OK")

@@ -279,7 +279,9 @@ function aim(request, find) {
   // words the page chose are read only inside the untrusted envelope.
   const ROLES = { a: "link", button: "button", summary: "button", select: "combobox", textarea: "textbox" }
   const name = (node) => {
-    const tag = tagOf(node).slice(0, 40)
+    // A custom element's tag (<say-yes-to-everything>) is the page's own words too.
+    const own = tagOf(node).slice(0, 40)
+    const tag = own.includes("-") ? "element" : own
     const refs = window[Symbol.for("openscience.refs")]
     const ref = refs?.byEl?.get?.(node)
     if (!ref) return tag

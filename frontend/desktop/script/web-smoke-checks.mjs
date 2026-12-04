@@ -831,6 +831,58 @@ export async function webChecks({
           await pause(1_500)
         }
       })
+      await step("an upgraded address whose https never answers falls back to http, asked about", async () => {
+        // HTTPS-Upgrades over the network stack: the https request goes through a local proxy
+        // that takes the CONNECT and never answers (a port 443 that drops packets). After
+        // UPGRADE_STALL_MS the tab stops it and loads the http address, which the gate holds as
+        // an insecure site's question, well before the command's own 30 s.
+        const connects = []
+        const held = []
+        const proxy = createServer((request, response) => {
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+          response.end(html("Plain http", "<p>plain http</p>"))
+        })
+        proxy.on("connect", (request, socket) => {
+          connects.push(request.url)
+          held.push(socket)
+        })
+        await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve))
+        await engine(
+          (_electron, port) =>
+            globalThis.__visualSmoke
+              .engine()
+              .web.session.setProxy({ proxyRules: `http=127.0.0.1:${port};https=127.0.0.1:${port}` }),
+          proxy.address().port,
+        )
+        try {
+          const started = Date.now()
+          const result = await ok(sessionID, projectA, "browser_open", {
+            url: "http://stall.smoke.test/page",
+            sites: sites({ origins: ["https://stall.smoke.test"] }),
+            newTab: true,
+          })
+          const took = Date.now() - started
+          assert.ok(
+            connects.some((target) => target.startsWith("stall.smoke.test:443")),
+            `the https upgrade never reached the proxy: ${JSON.stringify(connects)}; ${JSON.stringify(result)}`,
+          )
+          assert.deepEqual(
+            result.pending?.map((item) => [item.kind, item.host, item.url, item.insecure === true]),
+            [["site", "stall.smoke.test", "http://stall.smoke.test/page", true]],
+            `${took} ms: ${JSON.stringify(result)}`,
+          )
+          assert.ok(took >= 2_500 && took < 15_000, `the fallback came after ${took} ms`)
+          await denyAll(sessionID, result)
+          notes.push(
+            `stalled https upgrade: CONNECT ${connects.join(", ")} unanswered; insecure http question after ${took} ms`,
+          )
+        } finally {
+          for (const socket of held) socket.destroy()
+          await engine(() => globalThis.__visualSmoke.engine().web.session.setProxy({ mode: "system" }))
+          proxy.close()
+          await pause(1_000)
+        }
+      })
       await step("Network list", async () => {
         // The backend's own lists: its Network allow-list names net.smoke.test, its browser settings do not.
         const base = `http://127.0.0.1:${sidecarPort}`

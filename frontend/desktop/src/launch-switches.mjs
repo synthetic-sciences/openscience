@@ -1,8 +1,16 @@
 // The command-line switches a packaged build refuses: each opens the app to a
-// debugger (Chromium's DevTools protocol, Node's inspector, V8's own flags),
-// so anyone who can start it could act as it, its keychain items and its
+// debugger or to another program (Chromium's DevTools protocol, Node's
+// inspector, V8's own flags, a command wrapped around its child processes:
+// --renderer-cmd-prefix, --gpu-launcher, any *-cmd-prefix or *-launcher), so
+// anyone who can start it could act as it, its keychain items and its
 // signature included. The fuses (electron-builder.mjs) turn off --inspect and
-// NODE_OPTIONS; this covers what no fuse does. launch-guard.mjs applies it.
+// NODE_OPTIONS; this covers the switches no fuse does. launch-guard.mjs
+// applies it. It does not cover ELECTRON_RUN_AS_NODE, on macOS still on
+// (electron-builder.mjs says why), where the app's code never runs.
+//
+// --js-flags is refused after V8 has started in the browser process: flags
+// that act then (--logfile, --prof) have taken effect; no code has run and no
+// renderer starts.
 import path from "node:path"
 
 /**
@@ -11,8 +19,12 @@ import path from "node:path"
  * takes write access to the app's folder, which is control of the app already.
  */
 export const TEST_BUILD_MARKER = "openscience-test-build"
+// That holds while the ASAR-integrity fuses are off (electron-builder.mjs):
+// with them on, app.asar could not be replaced, and the marker would be the
+// weakest point. The build fails if a package ever holds the marker.
 
-const REFUSED = /^(remote-debugging-port|remote-debugging-pipe|inspect|js-flags)(?:$|[=-])/
+const REFUSED =
+  /^(remote-debugging-port|remote-debugging-pipe|inspect|js-flags)(?:$|[=-])|^[a-z0-9-]*(-cmd-prefix|-launcher)(?:$|=)/
 
 /**
  * The first refused switch in `argv` (after the program's path), as given.
