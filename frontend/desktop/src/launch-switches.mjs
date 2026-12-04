@@ -23,8 +23,10 @@ export const TEST_BUILD_MARKER = "openscience-test-build"
 // with them on, app.asar could not be replaced, and the marker would be the
 // weakest point. The build fails if a package ever holds the marker.
 
+// Debuggers, V8 flags, child processes wrapped in a command, and any program
+// run as Chromium's child processes (--browser-subprocess-path).
 const REFUSED =
-  /^(remote-debugging-port|remote-debugging-pipe|inspect|js-flags)(?:$|[=-])|^[a-z0-9-]*(-cmd-prefix|-launcher)(?:$|=)/
+  /^(remote-debugging-port|remote-debugging-pipe|inspect|js-flags)(?:$|[=-])|^browser-subprocess-path(?:$|=)|^[a-z0-9-]*(-cmd-prefix|-launcher)(?:$|=)/
 
 /**
  * The first refused switch in `argv` (after the program's path), as given.

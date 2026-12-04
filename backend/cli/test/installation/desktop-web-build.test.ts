@@ -52,6 +52,9 @@ test("a packaged build refuses debugger switches on its command line, in every s
     "--gpu-launcher=strace",
     "--utility-cmd-prefix=env LD_PRELOAD=/tmp/x.so",
     "--ppapi-plugin-launcher=x",
+    // Any program run as Chromium's child processes.
+    "--browser-subprocess-path=/tmp/x",
+    "--BROWSER-SUBPROCESS-PATH=/tmp/x",
   ])
     expect(refusedSwitch(["/opt/OpenScience/openscience", arg], "linux")).toBe(arg)
   expect(refusedSwitch(["C:\\OpenScience\\openscience.exe", "/remote-debugging-port=1"], "win32")).toBe(
