@@ -25,6 +25,7 @@ export const dict = {
   "settings.shell.panel.compute": "Compute",
   "settings.shell.panel.permissions": "Permissions",
   "settings.shell.panel.network": "Network",
+  "settings.shell.panel.browser": "Browser",
   "settings.shell.panel.sandbox": "Sandbox",
   "settings.shell.panel.storage": "Storage",
 

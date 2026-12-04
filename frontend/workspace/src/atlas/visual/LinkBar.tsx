@@ -1,7 +1,7 @@
 import { createEffect, createMemo, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
-import type { OpenScienceClient } from "@synsci/sdk/v2/client"
 import { IconX } from "@/atlas/shared/Icon"
+import { updateBrowserSettings, type BrowserSettingsClient } from "./browser-settings"
 import { bridgeError, siteOrigin, type VisualLink } from "./bridge"
 
 /** The sites whose links from visuals open without the bar (Settings > Browser `linkSites`). */
@@ -10,27 +10,14 @@ export interface LinkSites {
   add(origin: string): Promise<void>
 }
 
-/** `linkSites` through the server's browser settings. The settings are replaced whole, so each add reads them first. */
-export function browserLinkSites(
-  settings: () => Pick<OpenScienceClient["settings"]["browser"], "get" | "set">,
-): LinkSites {
-  const read = async () => {
-    const result = await settings().get()
-    if (!result.data) throw new Error("The browser settings could not be read")
-    return result.data.state
-  }
+/** `linkSites` through the server's browser settings, by way of the one whole-state writer. */
+export function browserLinkSites(settings: () => BrowserSettingsClient): LinkSites {
   return {
-    list: async () => (await read()).linkSites,
+    list: async () => (await updateBrowserSettings(settings, () => undefined)).linkSites,
     async add(origin) {
-      // The server replaces the settings whole: what is sent is what was just
-      // read plus this origin. A change made elsewhere between the two is lost
-      // (last write wins; accepted for this one-click add).
-      const state = await read()
-      if (state.linkSites.includes(origin)) return
-      const result = await settings().set({ ...state, linkSites: [...state.linkSites, origin] })
-      if (result.data) return
-      const message = result.error?.errors?.[0]?.message
-      throw new Error(typeof message === "string" ? message : "This site could not be saved")
+      await updateBrowserSettings(settings, (state) =>
+        state.linkSites.includes(origin) ? undefined : { ...state, linkSites: [...state.linkSites, origin] },
+      )
     },
   }
 }
