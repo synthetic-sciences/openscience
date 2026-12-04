@@ -18,7 +18,7 @@
 // No "electron" import: tabs, contents and the gate are passed in, so this is
 // tested from bun.
 import path from "node:path"
-import { CURSOR_PAUSE_MS, createCore, delay, exceptionText, pageError, selectorOf } from "./cdp-core.mjs"
+import { CURSOR_PAUSE_MS, createCore, delay, exceptionText, noMatch, pageError, selectorOf } from "./cdp-core.mjs"
 import { inputEvents } from "./cdp-input.mjs"
 import { FOCUS, TWO_FRAMES } from "./cdp-page.mjs"
 import {
@@ -1233,7 +1233,7 @@ export function createWebExecutor({
         await send("DOM.setFileInputFiles", { files: [file], objectId: object.objectId })
         return
       }
-      throw new Error(`No element matches ${selector}`)
+      throw noMatch(selector)
     },
   }
 }

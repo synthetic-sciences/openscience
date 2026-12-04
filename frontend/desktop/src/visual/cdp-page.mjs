@@ -25,8 +25,9 @@ export function describeElements(elements) {
 /**
  * Every element a model-given selector names, in document order. Plain CSS goes to
  * querySelectorAll unchanged; `<css>:has-text("…")` and `text="…"` / `text=…` match
- * the innermost visible elements whose text contains the string (case-insensitive,
- * whitespace-collapsed). Self-contained: its source is sent into the page beside
+ * the innermost visible elements whose visible text (hidden descendants left out)
+ * contains the string (case-insensitive, whitespace-collapsed); never <html> or
+ * <body>, so text found only in hidden elements matches nothing. Self-contained: its source is sent into the page beside
  * the script that uses it. A selector that is no CSS throws "Not a valid selector".
  * @param {string} selector
  */
@@ -60,7 +61,7 @@ export function findAll(selector) {
       if (own?.get) return own.get
     }
   }
-  const [parentOf, typeOf, textOf, nameOf] = ["parentElement", "nodeType", "textContent", "localName"].map(getter)
+  const [parentOf, typeOf, nameOf, childrenOf] = ["parentElement", "nodeType", "localName", "childNodes"].map(getter)
   const words = (text) => text.replace(/\s+/g, " ").trim().toLowerCase()
   const needle = words(unquote(hasText ? hasText[2] : bare[1]))
   let pool
@@ -77,7 +78,29 @@ export function findAll(selector) {
     }
     return true
   }
-  const matches = pool.filter((el) => words(textOf.call(el) ?? "").includes(needle) && visible(el))
+  // An element's visible text: its text nodes and its children's, leaving out
+  // what is not drawn (display:none, visibility:hidden, scripts and styles).
+  const shown = new Map()
+  const textIn = (el) => {
+    if (shown.has(el)) return shown.get(el)
+    let out = ""
+    const style = window.getComputedStyle(el)
+    if (/^(script|style|noscript|template|head)$/i.test(nameOf.call(el)) || style.display === "none") out = ""
+    else {
+      const kids = childrenOf.call(el)
+      for (let i = 0; i < kids.length; i++) {
+        const type = typeOf.call(kids[i])
+        // A text node has no named controls to shadow its data.
+        if (type === 3 && style.visibility !== "hidden") out += kids[i].data
+        else if (type === 1) out += textIn(kids[i])
+      }
+    }
+    shown.set(el, out)
+    return out
+  }
+  const matches = pool.filter(
+    (el) => !/^(html|body)$/i.test(nameOf.call(el)) && visible(el) && words(textIn(el)).includes(needle),
+  )
   const outer = new Set()
   for (const el of matches) {
     for (let up = parentOf.call(el); up && !outer.has(up); up = parentOf.call(up)) outer.add(up)

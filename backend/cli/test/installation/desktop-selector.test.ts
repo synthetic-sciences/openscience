@@ -95,3 +95,19 @@ test("a form's named controls cannot shadow the walk: no endless loop, no throw"
   expect(ids('button:has-text("Next step")')).toEqual(["next"])
   expect(ids('text="Next step"')).toEqual(["next"])
 })
+
+test("text found only where it is not drawn matches nothing, never <body>; a hidden part of an element does not count", () => {
+  const { ids } = page(`<main><p id="p">Shown text</p>
+    <div style="display:none"><span>Hidden one</span></div>
+    <a id="del" href="#"><span style="display:none">Delete</span>Edit</a>
+    <span style="visibility:hidden">Ghost</span>
+    <button id="sv"><b>Sa</b>ve</button></main>`)
+  expect(ids('text="Hidden one"')).toEqual([])
+  expect(ids('*:has-text("Hidden one")')).toEqual([])
+  expect(ids("text=Delete")).toEqual([])
+  expect(ids("text=Edit")).toEqual(["del"])
+  expect(ids("text=Ghost")).toEqual([])
+  // Inline parts join as drawn.
+  expect(ids("text=Save")).toEqual(["sv"])
+  expect(ids("text=Shown text")).toEqual(["p"])
+})

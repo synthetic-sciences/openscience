@@ -84,6 +84,12 @@ function consoleText(method, params) {
   return String(text).slice(0, ERROR_CHARS)
 }
 
+/** No element for `selector`; a text selector says it looked for a visible one. */
+export function noMatch(selector) {
+  const text = /^\s*text=|:has-text\(/.test(String(selector))
+  return new Error(`No ${text ? "visible " : ""}element matches ${selector}`)
+}
+
 /** The error for a failed page script: a bad selector says so plainly, anything else is a failed read. */
 export function pageError(text) {
   const at = String(text).indexOf("Not a valid selector:")
@@ -334,7 +340,7 @@ export function createCore({
       objectGroup: ctx.group,
     })
     if (reply.exceptionDetails) throw pageError(exceptionText(reply.exceptionDetails))
-    if (!reply.result?.objectId) throw new Error(`No element matches ${selector}`)
+    if (!reply.result?.objectId) throw noMatch(selector)
     return reply.result.objectId
   }
 
@@ -346,7 +352,7 @@ export function createCore({
     const selector = selectorOf(target.selector)
     if (selector !== undefined) {
       const { box } = await locateIn(ctx, selector, scroll)
-      if (!box) throw new Error(`No element matches ${selector}`)
+      if (!box) throw noMatch(selector)
       return box
     }
     if (target.point) {
@@ -364,7 +370,7 @@ export function createCore({
    */
   async function captureImage(ctx, selector, label, freeze = async () => async () => {}) {
     const { box, view } = await locateIn(ctx, selector, true)
-    if (!box) throw new Error(`No element matches ${selector}`)
+    if (!box) throw noMatch(selector)
     if (!(box.width > 0 && box.height > 0)) throw new Error(`The element matching ${selector} has no size`)
     const scale = scaleFor(box.width * view.dpr, box.height * view.dpr)
     const inside =
