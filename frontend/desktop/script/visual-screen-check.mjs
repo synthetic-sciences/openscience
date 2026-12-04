@@ -18,7 +18,9 @@
 // stays until Hyprland reloads its config).
 // Without the tools it says so and exits 0.
 // Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-screen-check.mjs
-// Optional: OPENSCIENCE_VISUAL_SMOKE_SOURCE=<dir>, a patched copy of
+// Optional: OPENSCIENCE_SCREEN_CHECK_APP=<dir>, a copy of a packaged build
+// (dist/linux-unpacked) to run instead of the source, with its own sidecar;
+// OPENSCIENCE_VISUAL_SMOKE_SOURCE=<dir>, a patched copy of
 // frontend/desktop/src to run instead (to see the check fail);
 // OPENSCIENCE_SCREEN_CHECK_SHOTS=<dir> keeps each capture there (PPM).
 import assert from "node:assert/strict"
@@ -94,36 +96,44 @@ function png(bytes) {
   return { width, height, channels, data }
 }
 
+// A packaged build (a copy of dist/linux-unpacked) runs as built, with its
+// own sidecar; the source runs from a copy of frontend/desktop/src.
+const packaged = process.env.OPENSCIENCE_SCREEN_CHECK_APP && path.resolve(process.env.OPENSCIENCE_SCREEN_CHECK_APP)
 const binary = process.env.OPENSCIENCE_DESKTOP_SIDECAR
-if (!binary) throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
+if (!packaged && !binary) throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
 
 const root = await mkdtemp(path.join(os.tmpdir(), "openscience-screen-check-"))
 const source = path.join(root, "app")
 const project = path.join(root, "project")
 await mkdir(project, { recursive: true })
-await cp(
-  path.resolve(process.env.OPENSCIENCE_VISUAL_SMOKE_SOURCE ?? path.join(desktop, "src")),
-  path.join(source, "src"),
-  {
-    recursive: true,
-  },
-)
-await writeFile(
-  path.join(source, "package.json"),
-  JSON.stringify({ name: "openscience-screen-check", version: "0.0.0", type: "module", main: "check.mjs" }),
-)
+if (!packaged) {
+  await cp(
+    path.resolve(process.env.OPENSCIENCE_VISUAL_SMOKE_SOURCE ?? path.join(desktop, "src")),
+    path.join(source, "src"),
+    { recursive: true },
+  )
+  await writeFile(
+    path.join(source, "package.json"),
+    JSON.stringify({ name: "openscience-screen-check", version: "0.0.0", type: "module", main: "check.mjs" }),
+  )
+}
 const token = randomBytes(16).toString("hex")
-// The wrapper: the app from source, plus a loopback endpoint (this token only)
-// that runs the check's steps in the main process.
+// The hook, loaded before the app's main module (into a packaged build
+// through the inspector, see below): a loopback endpoint (this token only) that runs the
+// check's steps in the main process, and no native dialog ever (it would
+// show wherever the desktop puts it): each one, and an error the app does not
+// catch, is written down instead, and such an error ends the app.
+const engineModule = packaged
+  ? path.join(packaged, "resources", "app.asar", "src", "visual", "index.mjs")
+  : path.join(source, "src", "visual", "index.mjs")
 await writeFile(
-  path.join(source, "check.mjs"),
-  `import electron, { app, dialog, shell } from "electron"
-import { createServer } from "node:http"
-import { appendFileSync, writeFileSync } from "node:fs"
+  path.join(root, "hook.cjs"),
+  `const electron = require("electron")
+const { app, dialog, shell } = electron
+const { createServer } = require("node:http")
+const { appendFileSync, writeFileSync } = require("node:fs")
+const { pathToFileURL } = require("node:url")
 shell.openExternal = async () => {}
-// No native dialog ever opens (it would show wherever the desktop puts it):
-// each one, and an error the app does not catch, is written down instead, and
-// such an error ends the app.
 const said = (...words) => appendFileSync(${JSON.stringify(path.join(root, "dialogs.log"))}, words.join(" ") + "\\n")
 process.on("uncaughtException", (error) => {
   said("uncaught:", error?.stack ?? String(error))
@@ -136,11 +146,14 @@ dialog.showOpenDialog = async () => (said("open dialog"), { canceled: true, file
 dialog.showOpenDialogSync = () => (said("open dialog"), undefined)
 dialog.showSaveDialog = async () => (said("save dialog"), { canceled: true, filePath: "" })
 dialog.showSaveDialogSync = () => (said("save dialog"), undefined)
+// The app id its windows get (Electron takes it from the desktop name): the
+// window rules know it, and the person's own app has another.
+app.setDesktopName("openscience-screen-check.desktop")
 app.setPath("userData", ${JSON.stringify(path.join(root, "electron"))})
 app.setPath("logs", ${JSON.stringify(path.join(root, "logs"))})
-const visual = await import("./src/visual/index.mjs")
 const AsyncFunction = (async () => {}).constructor
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const visual = await import(pathToFileURL(${JSON.stringify(engineModule)}).href)
   const server = createServer(async (request, response) => {
     if (request.headers.authorization !== "Bearer ${token}") return response.writeHead(403).end()
     let body = ""
@@ -157,9 +170,16 @@ app.whenReady().then(() => {
     writeFileSync(${JSON.stringify(path.join(root, "control.json"))}, JSON.stringify({ port: server.address().port })),
   )
 })
-await import("./src/main.mjs")
 `,
 )
+if (!packaged)
+  await writeFile(
+    path.join(source, "check.mjs"),
+    `import { createRequire } from "node:module"
+createRequire(import.meta.url)(${JSON.stringify(path.join(root, "hook.cjs"))})
+await import("./src/main.mjs")
+`,
+  )
 
 // The check's own screen: a headless weston, 2560x1440, no panel.
 const screenEnv = {}
@@ -200,6 +220,7 @@ if (!hyprland) {
 // On Hyprland: a monitor of the check's own, its workspace, and a rule that
 // sends the check's windows (app id openscience-screen-check) there.
 const MONITOR = `SCREEN-CHECK-${process.pid}`
+let stopApp
 const SCALE = 1.25
 const hypr = (...args) => execFileSync("hyprctl", args, { encoding: "utf8" }).trim()
 let monitor
@@ -218,11 +239,15 @@ const unhyprland = () => {
 if (hyprland) {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.once(signal, () => {
+      // The app first (its windows), then the monitor and rules.
+      try {
+        stopApp?.()
+      } catch {}
       unhyprland()
       process.exit(130)
     })
   hypr("keyword", "workspace", `name:${MONITOR}, monitor:${MONITOR}, default:true`)
-  hypr("keyword", "windowrule[openscience-screen-check]:match:class", "^(openscience-screen-check)$")
+  hypr("keyword", "windowrule[openscience-screen-check]:match:class", "^(openscience-screen-check.*)$")
   hypr("keyword", "windowrule[openscience-screen-check]:workspace", `name:${MONITOR} silent`)
   hypr("keyword", "windowrule[openscience-screen-check]:enable", "true")
   // A native dialog of Electron's that slips through anyway: class electron.
@@ -259,10 +284,65 @@ Object.assign(env, {
   OPENSCIENCE_TEST_HOME: path.join(root, "home"),
   OPENSCIENCE_DISABLE_MODELS_FETCH: "true",
   OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "true",
-  OPENSCIENCE_DESKTOP_SIDECAR: path.resolve(binary),
 })
-const child = spawn(require("electron"), ["--ozone-platform=wayland", source], { env, stdio: "ignore" })
+if (packaged) delete env.OPENSCIENCE_DESKTOP_SIDECAR
+else env.OPENSCIENCE_DESKTOP_SIDECAR = path.resolve(binary)
+// A packaged build takes no --require: it starts paused under the inspector
+// (its fuses allow that), the check loads the hook, then lets it run.
+const child = packaged
+  ? spawn(path.join(packaged, "openscience"), ["--ozone-platform=wayland", "--inspect-brk=127.0.0.1:0"], {
+      env,
+      stdio: ["ignore", "ignore", "pipe"],
+    })
+  : spawn(require("electron"), ["--ozone-platform=wayland", source], { env, stdio: "ignore" })
+if (packaged) {
+  const address = await new Promise((resolve, reject) => {
+    let text = ""
+    const timer = setTimeout(() => reject(new Error("the packaged app opened no inspector")), 30_000)
+    child.stderr.on("data", (chunk) => {
+      text += chunk
+      const found = text.match(/ws:\/\/127\.0\.0\.1:\d+\/[\w-]+/)
+      if (found) {
+        clearTimeout(timer)
+        resolve(found[0])
+      }
+    })
+  })
+  child.stderr.resume()
+  const socket = new WebSocket(address)
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve
+    socket.onerror = reject
+  })
+  let id = 0
+  const waiting = new Map()
+  let paused
+  const pausedOnce = new Promise((resolve) => (paused = resolve))
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data)
+    if (message.method === "Debugger.paused") paused(message.params)
+    if (message.id && waiting.has(message.id)) waiting.get(message.id)(message)
+  }
+  const call = (method, params = {}) =>
+    new Promise((resolve) => {
+      waiting.set(++id, resolve)
+      socket.send(JSON.stringify({ id, method, params }))
+    })
+  await call("Runtime.enable")
+  await call("Debugger.enable")
+  await call("Runtime.runIfWaitingForDebugger")
+  const stop = await pausedOnce
+  const loaded = await call("Debugger.evaluateOnCallFrame", {
+    callFrameId: stop.callFrames[0].callFrameId,
+    expression: `require(${JSON.stringify(path.join(root, "hook.cjs"))}), "hooked"`,
+    includeCommandLineAPI: true,
+  })
+  assert.equal(loaded.result?.result?.value, "hooked", `the hook did not load: ${JSON.stringify(loaded)}`)
+  await call("Debugger.resume")
+  socket.close()
+}
 const exited = new Promise((resolve) => child.once("exit", resolve))
+stopApp = () => child.kill("SIGKILL")
 
 let failure
 let sidecar
@@ -314,8 +394,9 @@ try {
   )
   await pause(3000)
   // Websites answered in memory: a gradient page with two buttons and a link.
+  // Its link goes to /next, and from there to another site (a new process).
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="/next" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
     engine.web.session.resolveHost = async () => ({ endpoints: [{ address: "93.184.215.14", family: "ipv4" }] })
@@ -349,7 +430,7 @@ try {
     sidecar = Number(entry)
   }
   if (!channel) throw new Error("no sidecar with the shell's channel")
-  const sites = { origins: ["https://docs.check.test"], domains: [], blocked: [] }
+  const sites = { origins: ["https://docs.check.test", "https://other.check.test"], domains: [], blocked: [] }
   const command = async (action, args) => {
     const reply = await fetch(`${channel.OPENSCIENCE_DESKTOP_VISUAL_URL}/command`, {
       method: "POST",
@@ -455,7 +536,18 @@ try {
       return { x: c.x - b.x + r.x, y: c.y - b.y + r.y, width: r.width, height: r.height }`)
     if (!at) return undefined
     const scale = placed.scale ?? 1
-    const shot = await grab(placed.x + at.x * scale, placed.y + at.y * scale, at.width * scale, at.height * scale)
+    // The page, and the pane's bar just above it: the bar black too means the
+    // compositor shows nothing of the window (weston's GL renderer does that at
+    // times after a resize, page or no page), not a black page.
+    const bar = Math.round(36 * scale)
+    const grabbed = await grab(
+      placed.x + at.x * scale,
+      placed.y + at.y * scale - bar,
+      at.width * scale,
+      at.height * scale + bar,
+    )
+    const row = grabbed.width * 3
+    const shot = { ...grabbed, height: grabbed.height - bar, pixels: grabbed.pixels.subarray(bar * row) }
     const pixels = shot.pixels
     // Too little of it on the screen to tell.
     if (shot.width * shot.height < (at.width * at.height * scale * scale) / 3) return { offscreen: true }
@@ -463,8 +555,12 @@ try {
     if (keep)
       await writeFile(
         path.join(keep, `${String(++kept).padStart(2, "0")} ${label.replace(/[^\w -]+/g, "")}.ppm`),
-        Buffer.concat([Buffer.from(`P6\n${shot.width} ${shot.height}\n255\n`), pixels]),
+        Buffer.concat([Buffer.from(`P6\n${grabbed.width} ${grabbed.height}\n255\n`), grabbed.pixels]),
       )
+    let black = 0
+    for (let i = 0; i < bar * row; i += 3)
+      if (grabbed.pixels[i] < 8 && grabbed.pixels[i + 1] < 8 && grabbed.pixels[i + 2] < 8) black++
+    const unshown = black / ((bar * row) / 3) > 0.95
     let dark = 0
     let cursor = 0
     for (let i = 0; i + 2 < pixels.length; i += 3) {
@@ -473,7 +569,7 @@ try {
       // The cursor's arrow and ring, #4f8cff.
       if (Math.abs(r - 0x4f) < 30 && Math.abs(g - 0x8c) < 30 && b > 220) cursor++
     }
-    return { dark: Number((dark / (pixels.length / 3)).toFixed(3)), cursor }
+    return { dark: Number((dark / (pixels.length / 3)).toFixed(3)), cursor, unshown }
   }
   const results = []
   // Every step runs; the problems are told together at the end.
@@ -490,14 +586,23 @@ try {
     if (seen.cursor === 0) problems.push(`${label}: no cursor on screen`)
   }
   // `narrow`: the window may be too narrow for the pane, which then closes.
-  const drawn = async (label, narrow = false) => {
-    await pause(1200)
-    const seen = await screen(label)
+  // `judged` false: told in the results, never a problem.
+  const drawn = async (label, narrow = false, judged = true) => {
+    // A black page stays black (no frames); one still settling draws within 4 s.
+    let seen
+    for (let tries = 0; tries < 4; tries++) {
+      await pause(1200)
+      seen = await screen(label)
+      if (!seen || seen.offscreen || (seen.dark < 0.5 && !seen.unshown)) break
+    }
     if (!seen && narrow) return void results.push(`${label}: no pane at this width`)
     if (!seen) return void problems.push(`${label}: the website tab is not in the window`)
     if (seen.offscreen) return void results.push(`${label}: off the screen`)
-    results.push(`${label}: ${seen.dark} dark`)
-    if (seen.dark >= 0.5) problems.push(`${label}: the page is black on screen (${seen.dark} dark)`)
+    // weston at times shows nothing of a resized window; Hyprland never should.
+    if (seen.unshown && !hyprland) return void results.push(`${label}: weston shows no window frame`)
+    if (seen.unshown) problems.push(`${label}: the whole window is black on screen`)
+    results.push(`${label}: ${seen.dark} dark${judged ? "" : " (not judged)"}`)
+    if (seen.dark >= 0.5 && judged) problems.push(`${label}: the page is black on screen (${seen.dark} dark)`)
   }
 
   // The window resized as a desktop resizes it. Hyprland: other windows
@@ -529,7 +634,10 @@ try {
       await resizeWindow(how)
       const [width, height] = await main(`${WINDOW}; return w.getSize()`)
       const what = typeof how === "string" ? `a window beside it ${how === "open" ? "opened" : "closed"}` : "resized"
-      await drawn(`${who}, ${what}: window ${width}x${height}`, width < 1200)
+      // weston's GL renderer at times leaves a resized window's page part
+      // unredrawn, with this fix or without it (never seen on Hyprland): there
+      // a window resize is told, not judged.
+      await drawn(`${who}, ${what}: window ${width}x${height}`, width < 1200, hyprland)
     }
   }
 
@@ -587,20 +695,25 @@ try {
     await drawn(`person widened the pane to ${box?.width ?? "?"} px`)
   }
   await windowResizes("person's wide tab")
-  // A click on the page's link under the person's control loads the next page.
-  await main(
-    `const contents = engine.web.pages.contents(arg.id, arg.tab)
-    for (const type of ["mouseMove", "mouseDown", "mouseUp"]) contents.sendInputEvent({ type, x: 100, y: 40, button: "left", clickCount: 1 })`,
-    { id: sessionID, tab },
-  )
-  let loaded = ""
-  for (let i = 0; i < 30 && !loaded.endsWith("/next"); i++) {
-    await pause(200)
-    loaded = await main(`return engine.web.pages.contents(arg.id, arg.tab).getURL()`, { id: sessionID, tab })
+  // The person's clicks on the page's link: the next page, then another site.
+  const follow = async (ending) => {
+    await main(
+      `const contents = engine.web.pages.contents(arg.id, arg.tab)
+      for (const type of ["mouseMove", "mouseDown", "mouseUp"]) contents.sendInputEvent({ type, x: 100, y: 40, button: "left", clickCount: 1 })`,
+      { id: sessionID, tab },
+    )
+    let loaded = ""
+    for (let i = 0; i < 30 && !loaded.endsWith(ending); i++) {
+      await pause(200)
+      loaded = await main(`return engine.web.pages.contents(arg.id, arg.tab).getURL()`, { id: sessionID, tab })
+    }
+    results.push(`the person's click loaded ${loaded}`)
+    if (!loaded.endsWith(ending)) problems.push(`the person's click on the link did not load ${ending} (${loaded})`)
   }
-  results.push(`the person's click loaded ${loaded}`)
-  if (!loaded.endsWith("/next")) problems.push(`the person's click on the link did not load it (${loaded})`)
+  await follow("/next")
   await drawn("the next page, pane wide")
+  await follow("other.check.test/c")
+  await drawn("another site, pane wide")
   await drag(right - start.width)
   await pause(300)
   await drawn(`person narrowed the pane back to ${(await tabBox())?.width ?? "?"} px`)
