@@ -67,9 +67,8 @@ describe("the Browser pane's hand-back copy", () => {
       "visual.control.continueFailed",
     ])
     const dir = fileURLToPath(new URL(".", import.meta.url))
-    // zh.ts is translated in a separate change: until then it falls back to English.
-    const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts" && file !== "zh.ts")
-    expect(locales.length).toBe(13)
+    const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts")
+    expect(locales.length).toBe(14)
     for (const file of locales) {
       const { dict } = (await import(join(dir, file))) as { dict: Record<string, string> }
       for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
