@@ -603,6 +603,8 @@ test("a window closing under a tab detaches it and keeps the tab", () => {
   expect(pages.isAttached("s", tab)).toBe(false)
   expect(pages.list("s")).toHaveLength(1)
   expect(contentsOf(pages, "s", tab).closed).toBe(false)
+  // Out of every window, it may freeze again (see keepShown).
+  expect(contentsOf(pages, "s", tab).throttling.at(-1)).toBe(true)
 })
 
 test("a tab rendering off screen is parked in a visible window, then taken back out", async () => {

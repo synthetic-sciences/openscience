@@ -23,10 +23,13 @@ const hosts = new WeakMap()
  * Only something that keeps the page visible brings it back: the engine's
  * debugger does while the agent drives a website tab, background throttling
  * off does always. So a page in a window runs with throttling off, and gets it
- * back as it leaves, so a page out of every window still freezes.
+ * back as it leaves, so a page out of every window still freezes. The cost:
+ * with throttling off the view keeps its window drawing frames, also while the
+ * window is minimised and the pane has not yet reported itself hidden (then
+ * the page leaves the window); that costs power, not correctness.
  */
 export function keepShown(view, shown) {
-  const contents = view.webContents
+  const contents = view?.webContents
   if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(!shown)
 }
 
@@ -61,6 +64,9 @@ export function createParking({ hostWindow, parking = () => undefined, View, pag
   }
 
   function place(page, target, bounds) {
+    // Out of every window it may freeze again, also when its window closed
+    // first (that clears `parent` before the page is released).
+    if (!target) keepShown(page.view, false)
     if (page.parent !== target) {
       if (page.parent && !page.parent.isDestroyed()) {
         keepShown(page.view, false)
