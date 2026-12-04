@@ -623,12 +623,22 @@ export function createGate({
   /**
    * Take-over ("person") or a stopped conversation ("stopped"): every hold of
    * the conversation is cancelled (held downloads deleted), its agent
-   * downloads stop, and its windows close.
+   * downloads stop, the downloads its commands still expect are forgotten,
+   * and its windows close.
    * @param {string} sessionID @param {"person" | "stopped"} _reason
    */
   function cancelAll(sessionID, _reason) {
     for (const hold of [...holds.values()]) if (hold.sessionID === sessionID) quietly(settle(hold, false))
     for (const job of [...jobs]) if (job.sessionID === sessionID && !job.person) job.abort()
+    // The agent's downloads still expected: the person clicking the same link
+    // now must get their own download, not have it cancelled as the agent's.
+    for (const entry of [...expected]) {
+      if (entry.person || (entry.sessionID ?? sessionOf(entry.contents) ?? sessions.get(entry.contents)) !== sessionID)
+        continue
+      expected.delete(entry)
+      timers.clear(entry.timer)
+      entry.resolve(false)
+    }
     for (const win of new Set(windows.values())) if (win.sessionID === sessionID) cancelWindow(win)
     queues.delete(sessionID)
   }
@@ -802,7 +812,8 @@ export function createGate({
    */
   function expectDownload(contents, url, waitMs = EXPECT_DOWNLOAD_MS) {
     return new Promise((resolve) => {
-      const entry = { contents, url, resolve, timer: undefined }
+      const sessionID = windows.get(contents)?.sessionID ?? sessionOf(contents) ?? sessions.get(contents)
+      const entry = { contents, url, resolve, timer: undefined, sessionID }
       entry.timer = timers.set(() => {
         expected.delete(entry)
         resolve(false)

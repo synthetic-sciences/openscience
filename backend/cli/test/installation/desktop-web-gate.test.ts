@@ -1385,6 +1385,24 @@ test("the agent's own download that starts after the person took control is canc
   expect(gate.take("s1")).toEqual([])
 })
 
+test("after a take-over, the person's download of the link the agent expected is theirs, not cancelled", async () => {
+  const gate = make({ sessionOf: () => "s1" })
+  const tab = new FakeContents()
+  const url = "https://unknown.net/report.pdf"
+  // The agent's command expected the download; the person takes over before it came.
+  const expected = gate.expectDownload(tab, url)
+  controlled.add("s1")
+  gate.cancelAll("s1", "person")
+  expect(await expected).toBe(false)
+  // The person clicks the same link: their own download, in their Downloads folder.
+  const item = new FakeItem(url, "report.pdf", "application/pdf", 10)
+  gate.download(item, tab)
+  expect(item.cancelled).toBe(false)
+  item.complete("%PDF-1.4 mine")
+  await until(() => fs.readdirSync(path.join(tmp, "Downloads")).length === 1)
+  expect(fs.readdirSync(path.join(tmp, "Downloads"))).toEqual(["report.pdf"])
+})
+
 test("driving says whether an agent window is open on the tab", async () => {
   const gate = make()
   const tab = new FakeContents()
