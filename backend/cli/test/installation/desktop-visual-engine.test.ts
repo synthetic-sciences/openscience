@@ -1565,3 +1565,163 @@ test("a target=_blank link the person clicks in a visual is offered, though open
     await dom.happyDOM.close()
   }
 })
+
+/** A finished download Chromium would hand the gate for `url`. */
+function fakeDownload(url: string, filename: string, data: string) {
+  const item = Object.assign(new EventEmitter(), {
+    savePath: "",
+    cancelled: false,
+    setSavePath(p: string) {
+      item.savePath = p
+    },
+    getSavePath: () => item.savePath,
+    getFilename: () => filename,
+    getMimeType: () => "application/pdf",
+    getURL: () => url,
+    getURLChain: () => [url],
+    getTotalBytes: () => data.length,
+    getReceivedBytes: () => data.length,
+    pause() {},
+    resume() {},
+    isPaused: () => false,
+    cancel() {
+      item.cancelled = true
+      item.emit("done", {}, "cancelled")
+    },
+  })
+  return {
+    item,
+    finish: async () => {
+      await fs.writeFile(item.savePath, data)
+      item.emit("done", {}, "completed")
+    },
+  }
+}
+
+test("a website tab exports a capture: into the project's exports/ when known, else Downloads; never for a blank tab, the visual view or while the agent drives", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const files = await project()
+  const downloads = path.join(userData, "downloads")
+  await fs.mkdir(downloads, { recursive: true })
+  try {
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+    const opened = await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+    expect(opened.status).toBe(200)
+    const contents = engine.web.pages.contents("ses_a", "w1")
+    contents.capturePage = async () => ({ isEmpty: () => false, toPNG: () => Buffer.from("PNG!") })
+    expect(pushed(window).at(-1).view).toBe("web")
+
+    // No project folder known yet: the person's Downloads folder.
+    const first = await engine.exportAs("ses_a", "capture")
+    expect(first).toBe(path.join(await fs.realpath(downloads), "capture-journal-example.png"))
+    expect(await fs.readFile(first, "utf8")).toBe("PNG!")
+
+    // Once a visual named the project: its exports/ folder, a new file each time.
+    await engine.open("ses_a", files.dir, files.a)
+    await expect(engine.exportAs("ses_a", "capture")).rejects.toThrow("No website tab is shown")
+    await engine.browse("ses_a", "switch_tab", { tab: "w1" })
+    expect(await engine.exportAs("ses_a", "capture")).toBe(
+      path.join(files.dir, "exports", "capture-journal-example.png"),
+    )
+    expect(await engine.exportAs("ses_a", "capture")).toBe(
+      path.join(files.dir, "exports", "capture-journal-example-2.png"),
+    )
+
+    // A blank new tab has nothing to capture or download.
+    await engine.browse("ses_a", "new_tab")
+    await expect(engine.exportAs("ses_a", "capture")).rejects.toThrow("This tab shows no website yet")
+    await expect(engine.exportAs("ses_a", "download")).rejects.toThrow("This tab shows no website yet")
+    await engine.browse("ses_a", "switch_tab", { tab: "w1" })
+
+    // While the agent's command runs on the browser, the pane waits.
+    let finish: (() => void) | undefined
+    contents.loadURL = () => new Promise<void>((resolve) => (finish = resolve))
+    const running = browser(started, "ses_a", "browser_open", { url: "https://journal.example/next" })
+    await settle(() => pushed(window).at(-1)?.busy === "browser_open")
+    await expect(engine.exportAs("ses_a", "capture")).rejects.toThrow("The agent is using the browser")
+    await settle(() => finish !== undefined)
+    finish!()
+    delete contents.loadURL
+    await running
+  } finally {
+    await files.cleanup()
+    await fs.rm(downloads, { recursive: true, force: true })
+  }
+})
+
+test("Download this file saves the tab's address as the person's download, once, and never a refused address", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const downloads = path.join(userData, "downloads")
+  await fs.mkdir(downloads, { recursive: true })
+  try {
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+    expect((await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper.pdf" })).status).toBe(
+      200,
+    )
+    const contents = engine.web.pages.contents("ses_a", "w1")
+    const asked: string[] = []
+    contents.downloadURL = (url: string) => {
+      asked.push(url)
+      const download = fakeDownload(url, "paper.pdf", "%PDF")
+      engine.web.gate.download(download.item, contents)
+      void download.finish()
+    }
+    const before = pushed(window).length
+    const saved = await engine.exportAs("ses_a", "download")
+    expect(asked).toEqual(["https://journal.example/paper.pdf"])
+    expect(saved).toBe(path.join(await fs.realpath(downloads), "paper.pdf"))
+    expect(await fs.readFile(saved, "utf8")).toBe("%PDF")
+    // The export answers for it: no second "Downloaded" line is pushed.
+    await Bun.sleep(30)
+    expect(
+      pushed(window)
+        .slice(before)
+        .some((state) => state.download),
+    ).toBe(false)
+
+    // The page moved to a local address since: refused before any download.
+    contents.url = "http://127.0.0.1:8080/secret"
+    await expect(engine.exportAs("ses_a", "download")).rejects.toThrow("a local or private address")
+    expect(asked).toHaveLength(1)
+  } finally {
+    await fs.rm(downloads, { recursive: true, force: true })
+  }
+})
+
+test("pushed website tabs carry their history, and the person's download names its tab", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  const downloads = path.join(userData, "downloads")
+  await fs.mkdir(downloads, { recursive: true })
+  try {
+    engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+    expect((await browser(started, "ses_a", "browser_open", { url: "https://journal.example/a" })).status).toBe(200)
+    const contents = engine.web.pages.contents("ses_a", "w1")
+    contents.navigationHistory = { canGoBack: () => true, canGoForward: () => false }
+    contents.emit("did-navigate")
+    await settle(() => pushed(window).at(-1)?.web.tabs[0]?.canGoBack === true)
+    expect(pushed(window).at(-1).web.tabs[0]).toMatchObject({ id: "w1", canGoBack: true, canGoForward: false })
+
+    // The person's own download, while the agent is idle.
+    await Bun.sleep(AGENT_GRACE_MS + 50)
+    const download = fakeDownload("https://journal.example/data.pdf", "data.pdf", "%PDF")
+    engine.web.gate.download(download.item, contents)
+    await download.finish()
+    await settle(() => pushed(window).some((state) => state.download))
+    expect(pushed(window).find((state) => state.download).download).toEqual({
+      ok: true,
+      path: path.join(await fs.realpath(downloads), "data.pdf"),
+      tab: "w1",
+    })
+  } finally {
+    await fs.rm(downloads, { recursive: true, force: true })
+  }
+})

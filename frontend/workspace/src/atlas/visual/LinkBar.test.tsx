@@ -69,8 +69,10 @@ describe("Link bar", () => {
     const bar = mount({ url: URL_, agent: false })
     await settle()
     const address = bar.host.querySelector('[data-slot="link-address"]')!
-    expect(address.textContent).toBe(URL_)
+    // The address as the browser will load it.
+    expect(address.textContent).toBe("https://www.nature.com./articles/s41586-024-00001?ref=visual#fig-2")
     // Everything after the host is marked; the host itself is not.
+    expect(address.querySelector("strong")?.textContent).toBe("www.nature.com.")
     expect(address.querySelector("mark")?.textContent).toBe("/articles/s41586-024-00001?ref=visual#fig-2")
     bar.button("Open")!.click()
     await settle()
@@ -157,5 +159,45 @@ describe("Link bar", () => {
         }) as never,
     )
     await expect(refusing.add("https://example.org")).rejects.toThrow("Expected a public host")
+  })
+
+  test("the host shown is the one the address resolves to, never a look-alike", async () => {
+    const shown = async (url: string) => {
+      const bar = mount({ url, agent: true })
+      await settle()
+      const address = bar.host.querySelector('[data-slot="link-address"]')!
+      return {
+        text: address.textContent,
+        host: address.querySelector("strong")?.textContent,
+        marked: [...address.querySelectorAll("mark")].map((mark) => mark.textContent),
+      }
+    }
+    // A backslash ends the host: the page goes to evil.com.
+    expect(await shown("https://evil.com\\@bank.com/")).toEqual({
+      text: "https://evil.com/@bank.com/",
+      host: "evil.com",
+      marked: ["/@bank.com/"],
+    })
+    // A Cyrillic look-alike shows as punycode.
+    expect((await shown("https://\u0430pple.com/")).host).toBe("xn--pple-43d.com")
+    // No slashes after the scheme still names a host.
+    expect(await shown("https:evil.com/x")).toEqual({ text: "https://evil.com/x", host: "evil.com", marked: ["/x"] })
+    // Credentials before the host are marked, not mistaken for it.
+    expect(await shown("https://accounts.google.com:pw@bank.example/p")).toEqual({
+      text: "https://accounts.google.com:pw@bank.example/p",
+      host: "bank.example",
+      marked: ["accounts.google.com:pw@", "/p"],
+    })
+  })
+
+  test("an address that does not parse cannot be opened", async () => {
+    const bar = mount({ url: "https://exa mple.com/", agent: false }, { sites: ["https://exa mple.com"] })
+    await settle()
+    expect(bar.calls).toEqual([])
+    expect(bar.host.querySelector('[data-slot="link-address"]')?.textContent).toBe("https://exa mple.com/")
+    expect(bar.button("Open")).toBeUndefined()
+    expect(bar.button("Always open this site")).toBeUndefined()
+    bar.host.querySelector<HTMLElement>('[aria-label="Dismiss link"]')!.click()
+    expect(bar.calls).toEqual([["dismiss"]])
   })
 })

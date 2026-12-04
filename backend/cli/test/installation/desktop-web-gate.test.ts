@@ -733,13 +733,72 @@ test("the person's own download saves to the system Downloads folder with a sani
   expect(fs.readdirSync(path.join(tmp, "Downloads")).sort()).toEqual(["run-2.sh.download", "run.sh.download"])
 })
 
-test("a download outside an agent window and without the person's control is cancelled", async () => {
-  const gate = make({ sessionOf: () => "s1" })
+test("a download outside an agent window while the agent's command runs elsewhere is cancelled", async () => {
+  const gate = make({
+    sessionOf: () => "s1",
+    control: { has: (sessionID: string) => controlled.has(sessionID), idle: () => false },
+  })
   const tab = new FakeContents()
   const item = new FakeItem("https://unknown.net/drive-by.exe", "drive-by.exe")
   gate.download(item, tab)
   expect(item.cancelled).toBe(true)
   expect(fs.readdirSync(path.join(tmp, "Downloads"))).toEqual([])
+})
+
+test("while the agent is idle the person's own download is theirs: Downloads, the size cap, the outcome told", async () => {
+  const outcomes: unknown[] = []
+  let idle = true
+  const gate = make({
+    sessionOf: () => "s1",
+    control: { has: (sessionID: string) => controlled.has(sessionID), idle: () => idle },
+    onPersonDownload: (o: unknown, sessionID: unknown, contents: unknown) => outcomes.push([o, sessionID, contents]),
+  })
+  const tab = new FakeContents()
+  const item = new FakeItem("https://unknown.net/table.csv", "table.csv")
+  gate.download(item, tab)
+  expect(item.cancelled).toBe(false)
+  item.complete("a,b")
+  await until(() => outcomes.length === 1)
+  expect(outcomes[0]).toEqual([{ ok: true, path: path.join(tmp, "Downloads", "table.csv") }, "s1", tab])
+  const huge = new FakeItem("https://unknown.net/huge.iso", "huge.iso")
+  gate.download(huge, tab)
+  huge.progress("partial", DOWNLOAD_MAX_BYTES + 1)
+  await until(() => outcomes.length === 2)
+  expect(outcomes[1]).toEqual([{ ok: false, error: "size" }, "s1", tab])
+  // Inside an agent window (its command or the grace after it) it is the agent's: held, not saved.
+  idle = false
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const agents = new FakeItem("https://unknown.net/b.csv", "b.csv")
+  gate.download(agents, tab)
+  expect(agents.paused).toBe(true)
+  expect(gate.take("s1").map((p: any) => p.kind)).toEqual(["download"])
+})
+
+test("the pane's Download this file is the person's even inside an agent window, and answers its caller only", async () => {
+  const told: unknown[] = []
+  const gate = make({ sessionOf: () => "s1", onPersonDownload: (o: unknown) => told.push(o) })
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const asked = gate.expectPersonDownload(tab, "https://unknown.net/paper.pdf")
+  const item = new FakeItem("https://unknown.net/paper.pdf", "paper.pdf", "application/pdf")
+  gate.download(item, tab)
+  expect(item.paused).toBe(false)
+  item.complete("%PDF")
+  expect(await asked).toEqual({ ok: true, path: path.join(tmp, "Downloads", "paper.pdf") })
+  expect(gate.take("s1")).toEqual([])
+  expect(gate.report("s1")).toEqual({})
+  // Told once, to the caller: not also as a download of the person's.
+  expect(told).toEqual([])
+  // Over the cap: the caller hears why.
+  const big = gate.expectPersonDownload(tab, "https://unknown.net/big.bin")
+  const huge = new FakeItem("https://unknown.net/big.bin", "big.bin")
+  gate.download(huge, tab)
+  huge.progress("partial", DOWNLOAD_MAX_BYTES + 1)
+  expect(await big).toEqual({ ok: false, error: "size" })
+  // No download at all: false after the wait.
+  const none = gate.expectPersonDownload(tab, "https://unknown.net/none")
+  await clock.advance(60_000)
+  expect(await none).toBe(false)
 })
 
 test("an upload asks with the file and the site, and on allow sets the file input", async () => {

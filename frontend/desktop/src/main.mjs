@@ -1151,7 +1151,7 @@ ipcMain.handle("openscience:visual-open", async (event, sessionID, directory, fi
   await state.visual.engine.open(sessionID, directory, file)
 })
 
-const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline"])
+const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline", "capture", "download"])
 ipcMain.handle("openscience:visual-export", async (event, sessionID, kind, options) => {
   const owner = workspaceSender(event)
   if (!owner || !state.visual) throw new Error("Only the local workspace can export a visual")

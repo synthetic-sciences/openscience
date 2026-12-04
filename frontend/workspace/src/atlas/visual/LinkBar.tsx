@@ -1,4 +1,4 @@
-import { createEffect, on, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { OpenScienceClient } from "@synsci/sdk/v2/client"
 import { IconX } from "@/atlas/shared/Icon"
@@ -22,6 +22,9 @@ export function browserLinkSites(
   return {
     list: async () => (await read()).linkSites,
     async add(origin) {
+      // The server replaces the settings whole: what is sent is what was just
+      // read plus this origin. A change made elsewhere between the two is lost
+      // (last write wins; accepted for this one-click add).
       const state = await read()
       if (state.linkSites.includes(origin)) return
       const result = await settings().set({ ...state, linkSites: [...state.linkSites, origin] })
@@ -32,16 +35,27 @@ export function browserLinkSites(
   }
 }
 
-/** The address split so the real host stands out: everything else (credentials, path, query, fragment) is marked. */
+/**
+ * The address as the browser parses it, so the host shown is the one it will
+ * load (backslashes, missing slashes and look-alike letters included; the
+ * host in punycode). Everything but the host is marked. Undefined when it
+ * does not parse.
+ */
 function parts(url: string) {
-  const match = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/i.exec(url)
-  if (!match) return { scheme: "", userinfo: "", host: "", rest: url }
-  const at = match[2].lastIndexOf("@")
+  const parsed = (() => {
+    try {
+      return new URL(url)
+    } catch {
+      return undefined
+    }
+  })()
+  if (!parsed) return undefined
+  const credentials = parsed.username || parsed.password
   return {
-    scheme: match[1],
-    userinfo: match[2].slice(0, at + 1),
-    host: match[2].slice(at + 1),
-    rest: match[3],
+    scheme: `${parsed.protocol}//`,
+    userinfo: credentials ? `${parsed.username}${parsed.password ? `:${parsed.password}` : ""}@` : "",
+    host: parsed.host,
+    rest: `${parsed.pathname}${parsed.search}${parsed.hash}`,
   }
 }
 
@@ -106,7 +120,7 @@ export function LinkBar(props: {
     if (props.link.url === url) setBar({ busy: false, error: failed })
   }
 
-  const address = () => parts(props.link.url)
+  const address = createMemo(() => parts(props.link.url))
 
   return (
     <Show when={bar.shown}>
@@ -114,22 +128,36 @@ export function LinkBar(props: {
         <span class="visual-pane__link-label">
           {props.link.agent ? "The agent clicked a link in the visual" : "Link from the visual"}
         </span>
-        <span class="visual-pane__link-address" data-slot="link-address" title={props.link.url}>
-          {address().scheme}
-          <Show when={address().userinfo}>
-            <mark>{address().userinfo}</mark>
-          </Show>
-          <strong>{address().host}</strong>
-          <Show when={address().rest}>
-            <mark>{address().rest}</mark>
-          </Show>
-        </span>
-        <button type="button" class="visual-pane__button" disabled={bar.busy} onClick={() => void run(false)}>
-          Open
-        </button>
-        <button type="button" class="visual-pane__button" disabled={bar.busy} onClick={() => void run(true)}>
-          Always open this site
-        </button>
+        <Show
+          when={address()}
+          fallback={
+            <span class="visual-pane__link-address" data-slot="link-address">
+              {props.link.url}
+            </span>
+          }
+        >
+          {(shown) => (
+            <span class="visual-pane__link-address" data-slot="link-address">
+              {shown().scheme}
+              <Show when={shown().userinfo}>
+                <mark>{shown().userinfo}</mark>
+              </Show>
+              <strong>{shown().host}</strong>
+              <Show when={shown().rest}>
+                <mark>{shown().rest}</mark>
+              </Show>
+            </span>
+          )}
+        </Show>
+        {/* An address that does not parse is not opened. */}
+        <Show when={address()}>
+          <button type="button" class="visual-pane__button" disabled={bar.busy} onClick={() => void run(false)}>
+            Open
+          </button>
+          <button type="button" class="visual-pane__button" disabled={bar.busy} onClick={() => void run(true)}>
+            Always open this site
+          </button>
+        </Show>
         <button type="button" class="visual-pane__tab-close" aria-label="Dismiss link" onClick={() => props.dismiss()}>
           <IconX size={12} strokeWidth={1.5} />
         </button>

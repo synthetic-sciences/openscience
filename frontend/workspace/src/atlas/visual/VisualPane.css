@@ -10,11 +10,17 @@
 
 .visual-pane__tabs {
   display: flex;
-  gap: 2px;
+  align-items: center;
   min-width: 0;
   padding: 6px 8px 0;
-  overflow-x: auto;
   border-bottom: 1px solid var(--color-border);
+}
+
+.visual-pane__tablist {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .visual-pane__tab {
@@ -158,6 +164,7 @@
 
 .visual-pane__web-error,
 .visual-pane__link-error {
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 0 10px 6px;
   color: var(--color-error);
@@ -212,8 +219,11 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-.visual-pane__path,
-.visual-pane__title {
+.visual-pane__spacer {
+  flex: 1;
+}
+
+.visual-pane__path {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -221,10 +231,6 @@
   font-family: var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.visual-pane__title {
-  font-family: inherit;
 }
 
 .visual-pane__label,
@@ -260,6 +266,7 @@
 }
 
 .visual-pane__message {
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 6px 10px;
   border-bottom: 1px solid var(--color-border);

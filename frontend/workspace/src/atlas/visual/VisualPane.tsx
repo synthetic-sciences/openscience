@@ -79,7 +79,12 @@ export function VisualPane(props: {
   /** The sites whose links from visuals open without the link bar. */
   sites: LinkSites
 }): JSX.Element {
-  const [pane, setPane] = createStore<{ state?: VisualState; message?: string; download?: string }>({})
+  const [pane, setPane] = createStore<{
+    state?: VisualState
+    message?: string
+    /** The person's last download: its line, and the website tab it shows on. */
+    download?: { line: string; tab?: string }
+  }>({})
   let placeholder: HTMLDivElement | undefined
   let frame = 0
   let sent = ""
@@ -112,7 +117,7 @@ export function VisualPane(props: {
     if (state.sessionID !== props.sessionID) return
     setPane("state", reconcile(state))
     // Sent once: the line stays until the next download.
-    if (state.download) setPane("download", downloadLine(state.download))
+    if (state.download) setPane("download", { line: downloadLine(state.download), tab: state.download.tab })
   })
   createEffect(
     on(
@@ -169,7 +174,20 @@ export function VisualPane(props: {
   // While the agent's command runs, the page is its: tabs wait (the person can still take over).
   const locked = () => control() === "agent" && Boolean(pane.state?.busy)
   const empty = () => tabs().length === 0 && webTabs().length === 0
-  const exports = () => (view() === "web" ? WEB_EXPORTS : tabs().length > 0 ? VISUAL_EXPORTS : [])
+  // A blank website tab has nothing to capture or download.
+  const exports = () =>
+    view() === "web"
+      ? /^https?:\/\//i.test(webTab()?.url ?? "")
+        ? WEB_EXPORTS
+        : []
+      : tabs().length > 0
+        ? VISUAL_EXPORTS
+        : []
+  const download = () => {
+    const current = pane.download
+    if (!current || (current.tab !== undefined && current.tab !== webTab()?.id)) return undefined
+    return current.line
+  }
   const act = (action: VisualAction, file?: string) => {
     setPane("message", undefined)
     const request =
@@ -190,71 +208,75 @@ export function VisualPane(props: {
 
   return (
     <div class="visual-pane" data-component="visual-pane" data-control={control()}>
-      <div class="visual-pane__tabs" role="tablist" aria-label="Browser tabs">
-        <For each={tabs()}>
-          {(file) => {
-            const selected = () => view() === "visual" && file === active()
-            return (
-              <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
-                <button
-                  type="button"
-                  role="tab"
-                  class="visual-pane__tab-name"
-                  aria-selected={selected()}
-                  disabled={locked()}
-                  title={relativeToProject(props.directory, file)}
-                  onClick={() => showVisual(file)}
-                >
-                  <span class="visual-pane__tab-kind" aria-hidden="true">
-                    ◆
-                  </span>
-                  {visualLabel(file)}
-                </button>
-                <button
-                  type="button"
-                  class="visual-pane__tab-close"
-                  aria-label={`Close ${visualLabel(file)}`}
-                  disabled={locked()}
-                  onClick={() => act("close_tab", file)}
-                >
-                  <IconX size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            )
-          }}
-        </For>
-        <For each={webTabs()}>
-          {(tab) => {
-            const selected = () => view() === "web" && tab.id === webTab()?.id
-            return (
-              <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
-                <button
-                  type="button"
-                  role="tab"
-                  class="visual-pane__tab-name"
-                  aria-selected={selected()}
-                  disabled={locked()}
-                  title={tab.url}
-                  onClick={() => !selected() && browse("switch_tab", { tab: tab.id })}
-                >
-                  <span class="visual-pane__tab-kind" aria-hidden="true">
-                    🌐
-                  </span>
-                  {webLabel(tab)}
-                </button>
-                <button
-                  type="button"
-                  class="visual-pane__tab-close"
-                  aria-label={`Close ${webLabel(tab)}`}
-                  disabled={locked()}
-                  onClick={() => browse("close_tab", { tab: tab.id })}
-                >
-                  <IconX size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            )
-          }}
-        </For>
+      <div class="visual-pane__tabs">
+        <div class="visual-pane__tablist" role="tablist" aria-label="Browser tabs">
+          <For each={tabs()}>
+            {(file) => {
+              const selected = () => view() === "visual" && file === active()
+              return (
+                <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="visual-pane__tab-name"
+                    aria-selected={selected()}
+                    disabled={locked()}
+                    title={relativeToProject(props.directory, file)}
+                    onClick={() => showVisual(file)}
+                  >
+                    <span class="visual-pane__tab-kind" aria-hidden="true">
+                      ◆
+                    </span>
+                    <span class="sr-only">Visual: </span>
+                    <bdi>{visualLabel(file)}</bdi>
+                  </button>
+                  <button
+                    type="button"
+                    class="visual-pane__tab-close"
+                    aria-label={`Close ${visualLabel(file)}`}
+                    disabled={locked()}
+                    onClick={() => act("close_tab", file)}
+                  >
+                    <IconX size={12} strokeWidth={1.5} />
+                  </button>
+                </div>
+              )
+            }}
+          </For>
+          <For each={webTabs()}>
+            {(tab) => {
+              const selected = () => view() === "web" && tab.id === webTab()?.id
+              return (
+                <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="visual-pane__tab-name"
+                    aria-selected={selected()}
+                    disabled={locked()}
+                    title={tab.url}
+                    onClick={() => !selected() && browse("switch_tab", { tab: tab.id })}
+                  >
+                    <span class="visual-pane__tab-kind" aria-hidden="true">
+                      🌐
+                    </span>
+                    <span class="sr-only">Website: </span>
+                    <bdi>{webLabel(tab)}</bdi>
+                  </button>
+                  <button
+                    type="button"
+                    class="visual-pane__tab-close"
+                    aria-label={`Close ${webLabel(tab)}`}
+                    disabled={locked()}
+                    onClick={() => browse("close_tab", { tab: tab.id })}
+                  >
+                    <IconX size={12} strokeWidth={1.5} />
+                  </button>
+                </div>
+              )
+            }}
+          </For>
+        </div>
         <button
           type="button"
           class="visual-pane__tab-new"
@@ -281,7 +303,7 @@ export function VisualPane(props: {
         {(tab) => (
           <>
             <WebChrome tab={tab()} locked={locked()} web={web} />
-            <Show when={pane.download}>
+            <Show when={download()}>
               {(line) => (
                 <p class="visual-pane__message" role="status">
                   {line()}
@@ -308,11 +330,8 @@ export function VisualPane(props: {
               </>
             }
           >
-            {(tab) => (
-              <span class="visual-pane__title" title={tab().title}>
-                {tab().title}
-              </span>
-            )}
+            {/* The page's title shows in its tab only. */}
+            <span class="visual-pane__spacer" />
           </Show>
           <span class="visual-pane__indicator" data-control={control()}>
             {control() === "agent" ? "Agent driving" : "You're in control"}

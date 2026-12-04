@@ -57,7 +57,9 @@ function fakeBridge(zoom = 1) {
     },
     zoomFactor: () => zoom,
   }
-  return { bridge, reports, calls, push: (state: VisualState) => listeners.forEach((listener) => listener(state)) }
+  // A copy each time, as IPC delivers it: the store keeps (and later updates) the object it is given.
+  const push = (state: VisualState) => listeners.forEach((listener) => listener(structuredClone(state)))
+  return { bridge, reports, calls, push }
 }
 
 const state = (value: Partial<VisualState> = {}): VisualState => ({
@@ -78,8 +80,11 @@ const ARXIV: WebTab = {
   title: "A paper on arXiv",
   loaded: true,
   signedIn: false,
+  canGoBack: false,
+  canGoForward: false,
 }
-const UNTITLED: WebTab = { id: "web_2", url: "https://www.example.org/data", title: "", loaded: true, signedIn: false }
+const UNTITLED: WebTab = { ...ARXIV, id: "web_2", url: "https://www.example.org/data", title: "" }
+const BLANK: WebTab = { ...ARXIV, id: "web_3", url: "about:blank", title: "" }
 
 function fakeSites(initial: string[] = []) {
   const origins = [...initial]
@@ -223,7 +228,7 @@ describe("Visual pane", () => {
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [SIR, PHASE], active: SIR }))
     const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')]
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(["◆sir", "◆phase"])
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(["◆Visual: sir", "◆Visual: phase"])
     expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false"])
 
     tabs[1].click()
@@ -305,11 +310,21 @@ describe("Visual pane", () => {
     const tabs = () => [...host.querySelectorAll<HTMLElement>('[role="tab"]')]
     // A website tab shows the page title, falling back to the host.
     expect(tabs().map((tab) => tab.textContent?.trim())).toEqual([
-      "◆sir",
-      "◆phase",
-      "🌐A paper on arXiv",
-      "🌐www.example.org",
+      "◆Visual: sir",
+      "◆Visual: phase",
+      "🌐Website: A paper on arXiv",
+      "🌐Website: www.example.org",
     ])
+    // The kind is told to screen readers; the glyph is not. A page's title cannot reorder the tab's text.
+    expect(tabs().map((tab) => tab.querySelector(".sr-only")?.textContent)).toEqual([
+      "Visual: ",
+      "Visual: ",
+      "Website: ",
+      "Website: ",
+    ])
+    expect(tabs()[2].querySelector("bdi")?.textContent).toBe("A paper on arXiv")
+    // New tab is a button beside the tab list, not one of its tabs.
+    expect(host.querySelector('[role="tablist"] [aria-label="New tab"]')).toBeNull()
     expect(tabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"])
     expect(host.textContent).toContain("Page written by the agent")
 
@@ -323,6 +338,8 @@ describe("Visual pane", () => {
     expect(tabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false"])
     expect(host.textContent).not.toContain("Page written by the agent")
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Address"]')?.value).toBe(ARXIV.url)
+    // The title shows in its tab only.
+    expect(host.querySelector(".visual-pane__bar")?.textContent).not.toContain("A paper on arXiv")
 
     // Back to the visual already open, then to another one.
     tabs()[0].click()
@@ -367,23 +384,35 @@ describe("Visual pane", () => {
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn’t save a capture: not yet available")
   })
 
-  test("the person's download shows on the website tab, and its error says why", async () => {
+  test("the person's download shows on the website tab that downloaded it, and its error says why", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
-    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id }, download: { ok: false, error: "size" } }))
+    const tabs = { tabs: [ARXIV, UNTITLED], active: ARXIV.id }
+    fake.push(state({ view: "web", web: tabs, download: { ok: false, error: "size", tab: ARXIV.id } }))
     expect(host.textContent).toContain("Couldn’t download the file: it is larger than 200 MB")
     // The next state carries no download: the line stays until another download.
-    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    fake.push(state({ view: "web", web: tabs }))
     expect(host.textContent).toContain("Couldn’t download the file: it is larger than 200 MB")
+    // Not on another website tab.
+    fake.push(state({ view: "web", web: { ...tabs, active: UNTITLED.id } }))
+    expect(host.textContent).not.toContain("larger than 200 MB")
     fake.push(
       state({
         view: "web",
-        web: { tabs: [ARXIV], active: ARXIV.id },
-        download: { ok: true, path: "/home/me/Downloads/2401.00001.pdf" },
+        web: tabs,
+        download: { ok: true, path: "/home/me/Downloads/2401.00001.pdf", tab: ARXIV.id },
       }),
     )
     expect(host.textContent).toContain("Downloaded to /home/me/Downloads/2401.00001.pdf")
     expect(host.textContent).not.toContain("larger than 200 MB")
+  })
+
+  test("a blank website tab offers nothing to export", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [], active: undefined, view: "web", web: { tabs: [BLANK], active: BLANK.id } }))
+    expect(buttonNamed(host, "Take over")).toBeDefined()
+    expect(buttonNamed(host, "Export")).toBeUndefined()
   })
 
   test("Open in the link bar creates a website tab through the shell", async () => {

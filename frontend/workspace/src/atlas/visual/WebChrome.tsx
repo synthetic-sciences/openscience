@@ -16,13 +16,18 @@ export function WebChrome(props: {
 }): JSX.Element {
   const [chrome, setChrome] = createStore<{ draft: string; error?: string }>({ draft: props.tab.url })
   createEffect(
-    on([() => props.tab.id, () => props.tab.url], () => setChrome({ draft: props.tab.url, error: undefined }), {
-      defer: true,
-    }),
+    // A new page, another tab, or the agent taking or leaving the wheel: the bar starts from the tab's address.
+    on(
+      [() => props.tab.id, () => props.tab.url, () => props.locked],
+      () => setChrome({ draft: props.tab.url, error: undefined }),
+      { defer: true },
+    ),
   )
 
   const send = (action: WebAction, args: Record<string, unknown> = {}) => {
     if (props.locked) return
+    if (action === "back" && !props.tab.canGoBack) return
+    if (action === "forward" && !props.tab.canGoForward) return
     setChrome("error", undefined)
     props.web(action, { tab: props.tab.id, ...args }).catch((error) => setChrome("error", bridgeError(error)))
   }
@@ -35,7 +40,7 @@ export function WebChrome(props: {
           type="button"
           class="visual-pane__icon-button"
           aria-label="Back"
-          disabled={props.locked}
+          disabled={props.locked || !props.tab.canGoBack}
           onClick={() => send("back")}
         >
           <IconChevronLeft size={16} strokeWidth={1.5} />
@@ -44,7 +49,7 @@ export function WebChrome(props: {
           type="button"
           class="visual-pane__icon-button"
           aria-label="Forward"
-          disabled={props.locked}
+          disabled={props.locked || !props.tab.canGoForward}
           onClick={() => send("forward")}
         >
           <IconChevronRight size={16} strokeWidth={1.5} />
@@ -70,7 +75,7 @@ export function WebChrome(props: {
             spellcheck={false}
             autocomplete="off"
             readOnly={props.locked}
-            value={chrome.draft}
+            value={props.locked ? props.tab.url : chrome.draft}
             title={props.locked ? "The agent is using this tab" : undefined}
             onInput={(event) => setChrome({ draft: event.currentTarget.value, error: undefined })}
             onKeyDown={(event) => {

@@ -206,7 +206,7 @@ async function setFilesByDebugger(contents, selector, file) {
  *   holdMs?: number,
  *   graceMs?: number,
  *   submitSettleMs?: number,
- *   control: { has(sessionID: string): boolean },
+ *   control: { has(sessionID: string): boolean, idle?(sessionID: string): boolean },
  *   downloadsDir: () => string,
  *   downloadTemp: () => string,
  *   uploadTemp?: () => string,
@@ -214,7 +214,7 @@ async function setFilesByDebugger(contents, selector, file) {
  *   budget?: ReturnType<typeof createDownloadBudget>,
  *   setFiles?: (contents: any, selector: string, file: string) => Promise<void>,
  *   sessionOf?: (contents: any) => string | undefined,
- *   onPersonDownload?: (outcome: PersonDownload, sessionID: string) => void,
+ *   onPersonDownload?: (outcome: PersonDownload, sessionID: string, contents: any) => void,
  *   commandMs?: number,
  *   fdPath?: ((handle: import("node:fs/promises").FileHandle) => Promise<string>) | null,
  * }} options
@@ -227,8 +227,12 @@ async function setFilesByDebugger(contents, selector, file) {
  * user-data folder `downloadTemp()` sits in);
  * `downloadsDir()` the system Downloads folder for the person's own downloads;
  * `sessionOf(contents)` the conversation a website tab belongs to (for the
- * person's downloads in a tab the agent never drove); `onPersonDownload`
- * hears how each of the person's own downloads ended, and in which conversation's tab (Task 15 shows it);
+ * person's downloads in a tab the agent never drove); `control.has` says the
+ * person has control, `control.idle` that no agent command runs in the
+ * conversation (a download outside an agent window is then the person's own);
+ * `onPersonDownload` hears how each of the person's own downloads ended, in
+ * which conversation and tab (the pane shows it), except one the pane asked
+ * for with `expectPersonDownload`, which answers its caller instead;
  * `commandMs` closes an agent window whose command never closed it;
  * `fdPath` names the file an open descriptor reads (Linux's /proc; null where
  * there is none, and the name is resolved again).
@@ -727,6 +731,24 @@ export function createGate({
   }
 
   /**
+   * The pane's "Download this file" calls this before `contents.downloadURL(url)`:
+   * that download is the person's (their Downloads folder, the size cap only),
+   * even inside an agent window. Resolves with its outcome, or false when no
+   * download came within `waitMs`.
+   * @returns {Promise<PersonDownload | false>}
+   */
+  function expectPersonDownload(contents, url, waitMs = EXPECT_DOWNLOAD_MS) {
+    return new Promise((resolve) => {
+      const entry = { contents, url, resolve, person: true, timer: undefined }
+      entry.timer = timers.set(() => {
+        expected.delete(entry)
+        resolve(false)
+      }, waitMs)
+      expected.add(entry)
+    })
+  }
+
+  /**
    * The agent's download action calls this before `contents.downloadURL(url)`
    * and keeps its agent window open until it resolves: true once the gate has
    * handled that download (its pending queued, or the approved-site PDF saved,
@@ -807,13 +829,13 @@ export function createGate({
       } catch {
         // Nothing to cancel.
       }
-      entry?.resolve(true)
+      entry?.resolve(entry.person ? { ok: false, error: "The download could not start" } : true)
     }
   }
 
-  function personDownload(outcome, sessionID) {
+  function personDownload(outcome, sessionID, contents) {
     try {
-      onPersonDownload(outcome, sessionID)
+      onPersonDownload(outcome, sessionID, contents)
     } catch {
       // A broken listener never breaks downloads.
     }
@@ -830,7 +852,11 @@ export function createGate({
   function handleDownload(item, contents, entry) {
     const win = openWindow(windows.get(contents))
     const sessionID = win?.sessionID ?? sessionOf(contents) ?? sessions.get(contents)
-    const person = sessionID !== undefined && control.has(sessionID)
+    // The pane's own request, the person's control, or a download no agent
+    // command can have caused (no agent window, nothing of the agent's running).
+    const person =
+      entry?.person === true ||
+      (sessionID !== undefined && (control.has(sessionID) || (!win && control.idle?.(sessionID) === true)))
     const total = Number(item.getTotalBytes?.() ?? 0) || undefined
     const chain = item.getURLChain?.() ?? []
     const url = chain.at(-1) ?? item.getURL()
@@ -840,17 +866,16 @@ export function createGate({
 
     if (person) {
       // The person's own download: their Downloads folder, no prompt, size cap only.
-      done()
+      // Told once: to the pane's request that asked for it, else to the pane.
+      const tell = (outcome) => (entry?.person ? entry.resolve(outcome) : personDownload(outcome, sessionID, contents))
+      if (!entry?.person) done()
       if (budget.take(sessionID, total, { person: true }) !== "ok") {
         item.cancel()
-        return personDownload({ ok: false, error: "size" }, sessionID)
+        return tell({ ok: false, error: "size" })
       }
       const job = receive(item, sessionID, true)
       store(job, downloadsFolder, base, ext).then((outcome) =>
-        personDownload(
-          outcome.saved ? { ok: true, path: outcome.saved } : { ok: false, error: outcome.error },
-          sessionID,
-        ),
+        tell(outcome.saved ? { ok: true, path: outcome.saved } : { ok: false, error: outcome.error }),
       )
       return
     }
@@ -1082,5 +1107,6 @@ export function createGate({
     refusedInCall,
     upload,
     expectDownload,
+    expectPersonDownload,
   }
 }

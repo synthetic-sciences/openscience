@@ -14,6 +14,7 @@ import { BROWSER, createControl } from "./control.mjs"
 import { createDownloadBudget } from "./downloads.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode, showStill } from "./overlay.mjs"
+import { newFile } from "./output.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
@@ -28,7 +29,9 @@ import { createTabPolicy } from "./web-tabs.mjs"
 const HOST_WINDOW_TITLE = "OpenScience visual host"
 /** The workspace's channel for the pane state the shell pushes. */
 export const STATE_CHANNEL = "openscience:visual-state"
-const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline"])
+const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline", "capture", "download"])
+/** The pane's exports of a website tab: a capture of the page, and the page's address as a download. */
+const WEB_EXPORTS = new Set(["capture", "download"])
 /** A load the agent starts may wait for the person's answer to a held request; it is stopped only after that. */
 const WEB_LOAD_MS = HOLD_MS + 30_000
 const WEB_ACTIONS = new Set([
@@ -240,8 +243,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   /** @type {ReturnType<typeof createWebExecutor>} */
   let webExecutor
   const gate = createGate({
-    // The person took over: nothing of theirs is held.
-    control: { has: (sessionID) => control.state(sessionID).control === "person" },
+    // The person took over: nothing of theirs is held. No agent command runs:
+    // a download outside an agent window is the person's.
+    control: {
+      has: (sessionID) => control.state(sessionID).control === "person",
+      idle: (sessionID) => !busy.has(sessionID),
+    },
     downloadsDir: () => app.getPath("downloads"),
     downloadTemp: () => path.join(userDir, "web-downloads"),
     uploadTemp: () => path.join(userDir, "web-uploads"),
@@ -250,9 +257,11 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     budget,
     setFiles: (contents, selector, file) => webExecutor.setFiles(contents, selector, file),
     sessionOf: (contents) => tabSessions.get(contents),
-    // Told to the conversation whose tab downloaded it.
-    onPersonDownload: (outcome, sessionID) => {
-      if (sessionID !== undefined) push(sessionID, false, { download: outcome })
+    // Told to the conversation whose tab downloaded it, naming that tab.
+    onPersonDownload: (outcome, sessionID, contents) => {
+      if (sessionID === undefined) return
+      const tab = webPages.list(sessionID).find((entry) => webPages.contents(sessionID, entry.id) === contents)?.id
+      push(sessionID, false, { download: { ...outcome, ...(tab !== undefined ? { tab } : {}) } })
     },
   })
   webHooks.gate = gate
@@ -739,6 +748,65 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     return { sessionID, rect, visible: value.visible === true, occluded: value.occluded === true }
   }
 
+  // Whether the person's Back and Forward can go anywhere (an unloaded tab: not yet).
+  function withHistory(sessionID, tab) {
+    const contents = webPages.contents(sessionID, tab.id)
+    const history = contents?.navigationHistory
+    return {
+      ...tab,
+      canGoBack: Boolean(history?.canGoBack?.()),
+      canGoForward: Boolean(history?.canGoForward?.()),
+    }
+  }
+
+  /**
+   * The pane's export of the website tab it shows: a PNG capture into the
+   * project's exports/ folder (the Downloads folder while no project is
+   * known), or the tab's address downloaded as the person's own download.
+   * Waits for nothing of the agent's: refused while its command runs.
+   * @returns {Promise<string>} the file's absolute path
+   */
+  async function exportWeb(sessionID, kind) {
+    const tab = activeTabs.get(sessionID)
+    if (viewOf(sessionID) !== "web" || tab === undefined)
+      throw new Error("No website tab is shown in this conversation")
+    if (control.state(sessionID).control === "agent" && busy.has(sessionID))
+      throw new Error("The agent is using the browser: wait until it is done, or take over")
+    const contents = webPages.contents(sessionID, tab)
+    if (!contents) throw new Error("The website tab is not loaded; show it and try again")
+    const url = contents.getURL()
+    if (!/^https?:\/\//i.test(url)) throw new Error("This tab shows no website yet")
+    if (kind === "capture") {
+      const image = await contents.capturePage()
+      if (image.isEmpty()) throw new Error("The page could not be captured")
+      const directory = directoryOf(sessionID)
+      const downloads = directory === undefined ? await fs.realpath(app.getPath("downloads")) : undefined
+      const [dir, root] =
+        directory === undefined ? [downloads, path.dirname(downloads)] : [path.join(directory, "exports"), directory]
+      const stem = `capture-${
+        hostOf(url)
+          .replace(/[^a-z0-9-]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "page"
+      }`
+      const handle = await newFile(dir, stem, "png", root)
+      try {
+        await handle.writeFile(image.toPNG())
+      } finally {
+        await handle.close()
+      }
+      return handle.path
+    }
+    const why = refusedURL(url, sidecar())
+    if (why) throw new Error(`The browser never downloads this address: ${why}`)
+    const asked = gate.expectPersonDownload(contents, url)
+    contents.downloadURL(url)
+    const outcome = await asked
+    if (outcome === false) throw new Error("The page did not start a download")
+    if (!outcome.ok)
+      throw new Error(outcome.error === "size" ? "The file is larger than 200 MB" : String(outcome.error))
+    return outcome.path
+  }
+
   function stateFor(sessionID, window, reveal, extra = {}) {
     const current = control.state(sessionID)
     const shown = shownIn(sessionID)
@@ -752,7 +820,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       ...(busy.has(sessionID) ? { busy: busy.get(sessionID) } : {}),
       ...(reveal ? { reveal: true } : {}),
       view: viewOf(sessionID),
-      web: { tabs: webPages.list(sessionID), ...(active !== undefined ? { active } : {}) },
+      web: {
+        tabs: webPages.list(sessionID).map((tab) => withHistory(sessionID, tab)),
+        ...(active !== undefined ? { active } : {}),
+      },
       ...(links.has(sessionID) ? { link: links.get(sessionID) } : {}),
       persistent: shared.persistent,
       ...extra,
@@ -1083,6 +1154,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     async exportAs(sessionID, kind, options) {
       if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
       if (!EXPORT_KINDS.has(kind)) throw new Error("Unknown visual export")
+      if (WEB_EXPORTS.has(kind)) return exportWeb(sessionID, kind)
       const directory = directoryOf(sessionID)
       if (directory === undefined || control.state(sessionID).file === undefined)
         throw new Error("No visual is open in this conversation")

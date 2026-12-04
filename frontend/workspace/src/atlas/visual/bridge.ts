@@ -28,6 +28,9 @@ export interface WebTab {
   loaded: boolean
   /** The person signed in to this site in the pane. */
   signedIn: boolean
+  /** The person's Back and Forward can go somewhere. */
+  canGoBack: boolean
+  canGoForward: boolean
 }
 
 /** An outside link a visual page opened, for the link bar. `agent`: the agent's act clicked it (already site-approved). */
@@ -41,6 +44,8 @@ export interface PersonDownload {
   ok: boolean
   path?: string
   error?: string
+  /** The website tab that downloaded it. */
+  tab?: string
 }
 
 export interface VisualRect {

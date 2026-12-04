@@ -31,6 +31,8 @@ const TAB: WebTab = {
   title: "arXiv",
   loaded: true,
   signedIn: false,
+  canGoBack: true,
+  canGoForward: true,
 }
 
 function mount(initial: { tab?: WebTab; locked?: boolean; refuse?: string } = {}) {
@@ -129,5 +131,25 @@ describe("Website chrome", () => {
     expect(pane.host.textContent).toContain("Signed in")
     pane.setTab({ ...TAB, signedIn: false })
     expect(pane.host.textContent).not.toContain("Signed in")
+  })
+
+  test("while the agent drives the bar shows the tab's address, not what the person had typed", () => {
+    const pane = mount()
+    typeInto(pane.address(), "half-typed")
+    pane.setLocked(true)
+    expect(pane.address().value).toBe(TAB.url)
+    // The agent moved the page meanwhile; handed back, the bar starts from there.
+    pane.setTab({ ...TAB, url: "https://arxiv.org/abs/2401.00002" })
+    pane.setLocked(false)
+    expect(pane.address().value).toBe("https://arxiv.org/abs/2401.00002")
+  })
+
+  test("back and forward follow the tab's history", () => {
+    const pane = mount({ tab: { ...TAB, canGoBack: false, canGoForward: false } })
+    expect([pane.named("Back").disabled, pane.named("Forward").disabled]).toEqual([true, true])
+    pane.setTab({ ...TAB, canGoBack: true, canGoForward: false })
+    expect([pane.named("Back").disabled, pane.named("Forward").disabled]).toEqual([false, true])
+    pane.named("Forward").click()
+    expect(pane.calls).toEqual([])
   })
 })
