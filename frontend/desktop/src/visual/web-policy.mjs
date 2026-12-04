@@ -27,14 +27,30 @@ export function webPartition(backend, platform = process.platform) {
 // so the web partition's folder, the download folder and the folder of the
 // sign-ins record are made, private, before the sidecar is spawned. The record
 // once sat beside them as web-signins.json, which no folder mask covered; a
-// leftover is removed. Returns where the record lives.
+// leftover is removed. A symbolic link at any of these names is removed, not
+// followed: chmod and the writes that follow would otherwise land wherever it
+// points. Anything else that is not a folder is refused, left as it is.
+// Returns where the record lives.
 export function prepareWebProfile(userData) {
+  const existing = (file) => {
+    try {
+      return fs.lstatSync(file)
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return undefined
+      throw error
+    }
+  }
   for (const name of ["Partitions", "web-downloads", "web-state"]) {
     const dir = path.join(userData, name)
+    const stat = existing(dir)
+    if (stat?.isSymbolicLink()) fs.unlinkSync(dir)
+    else if (stat && !stat.isDirectory()) throw new Error(`${dir} is not a folder; the browser will not use it`)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     fs.chmodSync(dir, 0o700)
   }
-  fs.rmSync(path.join(userData, "web-signins.json"), { force: true })
+  const old = path.join(userData, "web-signins.json")
+  const stat = existing(old)
+  if (stat && !stat.isDirectory()) fs.unlinkSync(old)
   return { signIns: path.join(userData, "web-state", "signins.json") }
 }
 

@@ -227,3 +227,44 @@ test.skipIf(process.platform === "win32")("the web profile folders exist, privat
     fs.rmSync(userData, { recursive: true, force: true })
   }
 })
+
+// A link planted at one of the folders would have the shell chmod, and then
+// write sign-ins or downloads, through it into wherever it points.
+test.skipIf(process.platform === "win32")(
+  "a symlink planted at a web profile folder is replaced, its target untouched",
+  () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-web-profile-"))
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-web-elsewhere-"))
+    try {
+      fs.chmodSync(elsewhere, 0o755)
+      for (const name of ["Partitions", "web-downloads", "web-state"])
+        fs.symlinkSync(elsewhere, path.join(userData, name))
+      fs.symlinkSync(path.join(elsewhere, "gone"), path.join(userData, "web-signins.json"))
+      const profile = prepareWebProfile(userData)
+      for (const name of ["Partitions", "web-downloads", "web-state"]) {
+        const stat = fs.lstatSync(path.join(userData, name))
+        expect(stat.isSymbolicLink()).toBe(false)
+        expect(stat.isDirectory()).toBe(true)
+        expect(stat.mode & 0o777).toBe(0o700)
+      }
+      expect(fs.existsSync(path.join(userData, "web-signins.json"))).toBe(false)
+      expect(path.dirname(fs.realpathSync(path.dirname(profile.signIns)))).toBe(fs.realpathSync(userData))
+      expect(fs.statSync(elsewhere).mode & 0o777).toBe(0o755)
+      expect(fs.readdirSync(elsewhere)).toEqual([])
+    } finally {
+      fs.rmSync(userData, { recursive: true, force: true })
+      fs.rmSync(elsewhere, { recursive: true, force: true })
+    }
+  },
+)
+
+test.skipIf(process.platform === "win32")("a file where a web profile folder belongs is refused, not removed", () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-web-profile-"))
+  try {
+    fs.writeFileSync(path.join(userData, "web-state"), "someone's file")
+    expect(() => prepareWebProfile(userData)).toThrow("web-state")
+    expect(fs.readFileSync(path.join(userData, "web-state"), "utf8")).toBe("someone's file")
+  } finally {
+    fs.rmSync(userData, { recursive: true, force: true })
+  }
+})
