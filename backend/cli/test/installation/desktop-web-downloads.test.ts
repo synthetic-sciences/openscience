@@ -71,3 +71,12 @@ test("the budget caps size per file and count per conversation; the person's dow
   budget.forget("s1")
   expect(budget.take("s1")).toBe("ok")
 })
+
+test("safeDownloadName defuses Windows script types and reserved names and characters", () => {
+  for (const ext of ["vbs", "js", "hta", "reg", "msix", "url", "wsf"])
+    expect(safeDownloadName(`run.${ext}`).ext).toBe(`${ext}.download`)
+  expect(safeDownloadName('a<b>:c"d|e?f*.txt')).toEqual({ base: "a_b__c_d_e_f_", ext: "txt" })
+  expect(safeDownloadName("CON.txt")).toEqual({ base: "CON_", ext: "txt" })
+  expect(safeDownloadName("lpt1")).toEqual({ base: "lpt1_", ext: "" })
+  expect(safeDownloadName("console.txt")).toEqual({ base: "console", ext: "txt" })
+})

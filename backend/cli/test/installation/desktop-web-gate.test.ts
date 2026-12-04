@@ -1369,3 +1369,50 @@ test("a take-over or the command ending during the copy leaves no card and no sn
   expect(ended.take("s2")).toEqual([])
   expect(fs.readdirSync(uploads())).toEqual([])
 })
+
+test("the agent's own download that starts after the person took control is cancelled, never saved as theirs", async () => {
+  const gate = make({ sessionOf: () => "s1" })
+  const tab = new FakeContents()
+  const url = "https://unknown.net/report.pdf"
+  // The agent's command expected it; the person took control before it came.
+  const expected = gate.expectDownload(tab, url)
+  controlled.add("s1")
+  const item = new FakeItem(url, "report.pdf", "application/pdf", 10)
+  gate.download(item, tab)
+  expect(item.cancelled).toBe(true)
+  expect(await expected).toBe(true)
+  expect(fs.readdirSync(path.join(tmp, "Downloads"))).toEqual([])
+  expect(gate.take("s1")).toEqual([])
+})
+
+test("driving says whether an agent window is open on the tab", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  expect(gate.driving(tab)).toBe(false)
+  const close = gate.agentWindow("s1", tab, LISTS, [], project())
+  expect(gate.driving(tab)).toBe(true)
+  close()
+  clock.advance(60_000)
+  await clock.flush()
+  expect(gate.driving(tab)).toBe(false)
+})
+
+test("an upload snapshot copies at most the size checked, even when the file grows meanwhile", async () => {
+  const file = path.join(project(), "data.csv")
+  fs.writeFileSync(file, "a,b\n")
+  const gate = make({
+    // Called after the size check: the file grows here.
+    fdPath: async () => {
+      fs.appendFileSync(file, "x".repeat(4096))
+      return fs.realpathSync(file)
+    },
+  })
+  const tab = new FakeContents()
+  tab.url = "https://approved.org/submit"
+  gate.agentWindow("s1", tab, LISTS, [], project())
+  await gate.upload("s1", tab, "#file", file, LISTS, project())
+  const [pending] = gate.take("s1")
+  expect(pending.file).toEqual({ name: "data.csv", size: 4 })
+  await gate.answer(pending.id, true)
+  expect(fs.readFileSync(filesSet[0].file, "utf8")).toBe("a,b\n")
+})

@@ -241,6 +241,59 @@ function siteHost(value) {
   return name.endsWith(".") ? name.slice(0, -1) : name
 }
 
+// Public suffixes under which anyone can register, as the backend's
+// Sites.SUFFIXES (a test checks the two lists agree).
+export const SUFFIXES = [
+  "edu",
+  "gov",
+  "ac.uk",
+  "co.uk",
+  "org.uk",
+  "gov.uk",
+  "edu.au",
+  "com.au",
+  "ac.jp",
+  "co.jp",
+  "edu.cn",
+  "com.cn",
+  "ac.cn",
+  "ac.in",
+  "co.in",
+  "ac.nz",
+  "co.nz",
+  "ac.kr",
+  "co.kr",
+  "edu.sg",
+  "com.sg",
+  "ac.za",
+  "co.za",
+  "edu.br",
+  "com.br",
+]
+const SECOND_LEVEL = new Set(["ac", "edu", "gov", "co", "com", "org", "net"])
+
+function publicSuffix(name) {
+  if (SUFFIXES.includes(name)) return true
+  const labels = name.split(".")
+  return labels.length === 2 && SECOND_LEVEL.has(labels[0]) && /^[a-z]{2}$/.test(labels[1])
+}
+
+/**
+ * The registrable site of a host (its eTLD+1), as the backend's
+ * Sites.registrable: login.example.co.uk and www.example.co.uk are both
+ * example.co.uk. An IP literal or a single label is itself.
+ */
+export function registrableDomain(value) {
+  const name = siteHost(value)
+  if (ipLiteral(name)) return name
+  const labels = name.split(".")
+  for (let n = 2; n <= labels.length; n++) {
+    const candidate = labels.slice(-n).join(".")
+    if (!publicSuffix(candidate)) return candidate
+  }
+  return name
+}
+
 /** The canonical `scheme://host[:port]` of an http(s) URL, as Sites.origin. Throws otherwise. */
 export function siteOf(url) {
   return siteURL(url).origin

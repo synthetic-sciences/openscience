@@ -464,6 +464,8 @@ export function createWebPages({
   return {
     open,
     adopt,
+    /** The conversations that have website tabs. */
+    sessions: () => [...conversations.keys()],
     list,
     contents,
     load,

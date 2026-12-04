@@ -195,6 +195,24 @@ export namespace Sites {
     return !suffix(name) && !university(name)
   }
 
+  /**
+   * The registrable site of a host (its eTLD+1, as far as SUFFIXES and the
+   * two-label second levels tell): login.example.co.uk and www.example.co.uk
+   * are both example.co.uk. An IP literal or a single label is itself. The
+   * shell's registrableDomain (web-policy.mjs) is the same rule; shared
+   * vectors keep them in step.
+   */
+  export function registrable(input: string): string {
+    const name = host(input)
+    if (isIP(name.replace(/^\[|\]$/g, ""))) return name
+    const labels = name.split(".")
+    for (let n = 2; n <= labels.length; n++) {
+      const candidate = labels.slice(-n).join(".")
+      if (!suffix(candidate)) return candidate
+    }
+    return name
+  }
+
   /** The parent domain to offer as "and its subdomains" for a host, if any. */
   export function subdomainOffer(input: string): string | undefined {
     const name = host(input)

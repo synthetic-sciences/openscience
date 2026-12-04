@@ -212,7 +212,7 @@ async function setFilesByDebugger(contents, selector, file) {
  *   uploadTemp?: () => string,
  *   privatePaths?: () => string[],
  *   budget?: ReturnType<typeof createDownloadBudget>,
- *   setFiles?: (contents: any, selector: string, file: string) => Promise<void>,
+ *   setFiles?: (contents: any, selector: string, file: string, opts?: { origin?: string }) => Promise<void>,
  *   sessionOf?: (contents: any) => string | undefined,
  *   onPersonDownload?: (outcome: PersonDownload, sessionID: string, contents: any) => void,
  *   commandMs?: number,
@@ -461,6 +461,11 @@ export function createGate({
   /** The person acted in the tab (input, or their own browsing from the pane): its downloads are theirs again. */
   function personInput(contents) {
     if (!openWindow(windows.get(contents))) touched.delete(contents)
+  }
+
+  /** Whether an agent window (an agent command, or its grace after it) is open on the tab. */
+  function driving(contents) {
+    return Boolean(openWindow(windows.get(contents)))
   }
 
   // A download the person may start in `contents` now: no agent window drives it
@@ -913,9 +918,18 @@ export function createGate({
     // The pane's own request, the person's control, or a download no agent
     // command can have caused: no agent window, nothing of the agent's
     // running, and the person's own input in the tab since the agent drove it.
+    // The agent's own download (its expectDownload entry) is never the
+    // person's: one that starts after the person took control is cancelled.
+    const agentEntry = entry !== undefined && entry.person !== true
+    if (agentEntry && sessionID !== undefined && control.has(sessionID)) {
+      item.cancel()
+      entry.resolve(true)
+      return
+    }
     const person =
       entry?.person === true ||
-      (sessionID !== undefined &&
+      (!agentEntry &&
+        sessionID !== undefined &&
         (control.has(sessionID) || (!win && control.idle?.(sessionID) === true && !touched.has(contents))))
     const total = Number(item.getTotalBytes?.() ?? 0) || undefined
     const chain = item.getURLChain?.() ?? []
@@ -943,7 +957,9 @@ export function createGate({
       done()
       item.cancel()
       // Told to the pane: the person can take over and start it themselves.
-      if (sessionID !== undefined) personDownload({ ok: false, error: "unconfirmed" }, sessionID, contents)
+      // (The agent's own, its command already over, is not the pane's to hear of.)
+      if (sessionID !== undefined && !agentEntry)
+        personDownload({ ok: false, error: "unconfirmed" }, sessionID, contents)
       return
     }
 
@@ -1074,10 +1090,13 @@ export function createGate({
       const target = path.join(dir, name)
       const copy = await fsp.open(target, CREATE, 0o600)
       let size = 0
+      // At most the size checked above: a file that grows meanwhile is copied
+      // only up to it, never to whatever EOF it reaches.
+      const limit = Math.min(stat.size, UPLOAD_MAX_BYTES)
       try {
         const buffer = Buffer.allocUnsafe(COPY_CHUNK)
-        for (;;) {
-          const { bytesRead } = await source.read(buffer, 0, buffer.length, size)
+        while (size < limit) {
+          const { bytesRead } = await source.read(buffer, 0, Math.min(buffer.length, limit - size), size)
           if (bytesRead === 0) break
           await copy.write(buffer, 0, bytesRead)
           size += bytesRead
@@ -1144,7 +1163,7 @@ export function createGate({
           return
         }
         try {
-          await setFiles(contents, selector, copy.file)
+          await setFiles(contents, selector, copy.file, { origin: confirmed })
         } catch (error) {
           remove()
           throw error
@@ -1170,6 +1189,7 @@ export function createGate({
     refusedInCall,
     upload,
     expectDownload,
+    driving,
     expectPersonDownload,
     personInput,
     carry,

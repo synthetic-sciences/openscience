@@ -243,6 +243,8 @@ export function createCore({
    * @returns {Promise<void>}
    */
   function attachTo(ctx, contents, { label = "the visual", enable } = {}) {
+    // A command that ended never attaches (the person may have the page now).
+    if (ctx.stopped) return Promise.reject(new Error("cancelled"))
     ctx.contents = contents
     ctx.dbg = contents.debugger
     ctx.state = stateFor(contents)

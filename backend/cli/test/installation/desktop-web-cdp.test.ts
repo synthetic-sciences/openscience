@@ -206,6 +206,8 @@ function setup(tab: ReturnType<typeof fakeTab>, extra: { signedIn?: (url: string
     inherit() {},
   }
   const active = new Map<string, string>([["ses_a", "w1"]])
+  /** Held before the tab renders, as a full reload of an unloaded tab is. */
+  let rendering: Promise<void> | undefined
   const pages = {
     list: () => [
       { id: "w1", url: tab.contents.getURL(), title: tab.contents.getTitle(), loaded: true, signedIn: false },
@@ -216,7 +218,10 @@ function setup(tab: ReturnType<typeof fakeTab>, extra: { signedIn?: (url: string
       await tab.contents.loadURL(url)
       return { url, title: tab.contents.getTitle(), status: 200 }
     },
-    withRendering: (_s: string, _t: string, fn: (view: any) => Promise<any>) => fn({ webContents: tab.contents }),
+    withRendering: async (_s: string, _t: string, fn: (view: any) => Promise<any>) => {
+      await rendering
+      return fn({ webContents: tab.contents })
+    },
     isAttached: () => false,
     close() {},
   }
@@ -236,9 +241,17 @@ function setup(tab: ReturnType<typeof fakeTab>, extra: { signedIn?: (url: string
     settleMs: 20,
     pollMs: 5,
   })
-  const command = (action: string, args: Record<string, any> = {}) =>
-    execute.execute({ sessionID: "ses_a", directory: "/project", action, args: { sites: SITES, ...args } })
-  return { execute, command, gate, windows }
+  const command = (action: string, args: Record<string, any> = {}, signal?: AbortSignal) =>
+    execute.execute({ sessionID: "ses_a", directory: "/project", action, args: { sites: SITES, ...args } }, signal)
+  const holdRendering = () => {
+    const held = Promise.withResolvers<void>()
+    rendering = held.promise
+    return () => {
+      rendering = undefined
+      held.resolve()
+    }
+  }
+  return { execute, command, gate, windows, holdRendering }
 }
 
 test("attaching a website tab auto-attaches flattened child sessions and releases them", async () => {
@@ -633,4 +646,95 @@ test("a result lists every file the gate saved in the command, and an upload nam
   expect(calls).toHaveLength(1)
   expect(calls[0].slice(2, 4)).toEqual(["#f", "/project/data.csv"])
   expect(calls[0][5]).toBe("/project")
+})
+
+test("typing is refused when a frame cannot be checked: a child whose tree fails, or a frame whose check throws", async () => {
+  const tab = fakeTab({ url: "https://journal.example/search", html: `<input id="q">` })
+  const { command, execute } = setup(tab)
+  ;(tab.page.document.getElementById("q") as any).focus()
+  // Every frame checks: the key is sent.
+  await command("browser_act", { act: { kind: "key", key: "a" } })
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(true)
+
+  // An out-of-process frame whose tree cannot be read is not skipped.
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/frame", `<input type="password">`)
+  await Bun.sleep(10)
+  tab.calls.length = 0
+  tab.onCall((call) => {
+    if (call.sessionId === "S1" && call.method === "Page.getFrameTree") throw new Error("no such session")
+  })
+  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+
+  // A frame whose check throws (its world cannot be made) counts as a password field.
+  tab.onCall((call) => {
+    if (call.sessionId === "S1" && call.method === "Page.createIsolatedWorld") throw new Error("frame gone")
+  })
+  tab.calls.length = 0
+  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("a command aborted while its tab loads does nothing on the tab: no download, attach or navigation", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>x</p>` })
+  const downloads: string[] = []
+  const loads: string[] = []
+  tab.contents.downloadURL = (url: string) => downloads.push(url)
+  tab.contents.navigationHistory = { goBack: () => loads.push("back"), canGoBack: () => true }
+  const { command, holdRendering } = setup(tab)
+  for (const [action, args] of [
+    ["browser_download", { url: "https://journal.example/file.pdf" }],
+    ["browser_read", {}],
+    ["browser_back", {}],
+  ] as const) {
+    const release = holdRendering()
+    const abort = new AbortController()
+    const running = command(action, args, abort.signal).catch((error: unknown) => error)
+    await Bun.sleep(5)
+    abort.abort()
+    await Bun.sleep(5)
+    release()
+    expect(await running).toBeInstanceOf(Error)
+    await Bun.sleep(20)
+  }
+  expect(downloads).toEqual([])
+  expect(loads).toEqual([])
+  expect(tab.dbg.attached).toBe(false)
+  expect(tab.calls).toEqual([])
+})
+
+test("a confirmed upload's file goes only into a frame on the confirmed site, never a third-party frame", async () => {
+  const tab = fakeTab({ url: "https://journal.example/submit", html: `<p>no file field here</p>` })
+  const { execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://ads.other/widget", `<input type="file" id="f">`)
+  await Bun.sleep(10)
+  const set: unknown[] = []
+  tab.onCall((call) => {
+    if (call.method === "DOM.setFileInputFiles") set.push(call)
+  })
+  const nodeAnswers = tab.dbg.sendCommand.bind(tab.dbg)
+  // DOM lookups: only the frame has the input.
+  tab.dbg.sendCommand = async (method: string, params: any = {}, sessionId?: string) => {
+    if (method === "DOM.getDocument") return { root: { nodeId: 1 } }
+    if (method === "DOM.querySelector") return { nodeId: sessionId === "S1" ? 7 : 0 }
+    if (method === "DOM.resolveNode") return { object: { objectId: "o7" } }
+    return nodeAnswers(method, params, sessionId)
+  }
+  await expect(
+    execute.setFiles(tab.contents, "input[type=file]", "/tmp/x.pdf", { origin: "https://journal.example" }),
+  ).rejects.toThrow("No element matches input[type=file]")
+  expect(set).toEqual([])
+  // A frame on the confirmed site takes it.
+  tab.childURL("S1", "https://journal.example/upload-frame")
+  await execute.setFiles(tab.contents, "input[type=file]", "/tmp/x.pdf", { origin: "https://journal.example" })
+  expect(set).toHaveLength(1)
+})
+
+test("a read whose main frame gives no answer fails as a read, never as an unapproved site with no host", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>x</p>` })
+  tab.contents.executeJavaScriptInIsolatedWorld = async () => []
+  const { command } = setup(tab)
+  await expect(command("browser_read")).rejects.toThrow("Could not read the page")
 })

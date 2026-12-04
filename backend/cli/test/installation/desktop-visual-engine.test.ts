@@ -81,6 +81,10 @@ class FakeContents extends EventEmitter {
     this.openHandler = handler
   }
   setWebRTCIPHandlingPolicy() {}
+  reloads = 0
+  reload() {
+    this.reloads++
+  }
 }
 
 const views: FakeView[] = []
@@ -1850,4 +1854,90 @@ test("a capture reaches a Downloads folder under a hidden folder, as the person'
   } finally {
     await fs.rm(path.join(userData, ".config-home"), { recursive: true, force: true })
   }
+})
+
+test("a handover brings the Browser pane forward", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const window = workspaceWindow()
+  started.engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
+  await browser(started, "ses_a", "browser_handover", { note: "Please sign in" })
+  await settle(() => pushed(window).at(-1)?.reveal === true)
+  expect(pushed(window).at(-1)).toMatchObject({ control: "person", reveal: true })
+})
+
+test("closing the only window of a conversation the person controls keeps them in control until a hand-back", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const opened = await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+  expect(opened.status).toBe(200)
+  const contents = engine.web.pages.contents("ses_a", "w1")
+  const window = workspaceWindow()
+  engine.attach("ses_a", window, RECT)
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  await browser(started, "ses_a", "browser_handover", { note: "Please sign in" })
+  expect(contents.debugger.isAttached()).toBe(false)
+
+  window.destroy()
+  await Bun.sleep(20)
+  // Still the person's: no silent hand-back, the debugger stays off, the agent is refused.
+  expect(engine.control.state("ses_a").control).toBe("person")
+  expect(contents.debugger.isAttached()).toBe(false)
+  expect((await browser(started, "ses_a", "browser_read")).status).toBe(409)
+  expect(notes).toEqual([])
+
+  // The hand-back, from a window showing the conversation again, ends it as always.
+  await engine.act("ses_a", "hand_back")
+  await settle(() => notes.length > 0)
+  expect(notes.map((note: any) => note.body)).toEqual([{ sessionID: "ses_a", note: "handed_back" }])
+  expect(contents.debugger.isAttached()).toBe(true)
+})
+
+test("signing out of all sites loads every live website tab again", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+  const contents = engine.web.pages.contents("ses_a", "w1")
+  const before = contents.reloads
+  await engine.signOut()
+  expect(contents.reloads).toBe(before + 1)
+})
+
+test("a sign-in on one host of a site counts the whole registrable site as signed in for the agent; the badge stays on the host", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+  const contents = engine.web.pages.contents("ses_a", "w1")
+  await browser(started, "ses_a", "browser_handover", { note: "Please sign in" })
+  // The person signs in on the site's login host and hands back there.
+  contents.url = "https://login.journal.example/done"
+  await engine.act("ses_a", "hand_back")
+  expect([...engine.web.signedIn]).toEqual(["login.journal.example"])
+  // The tab lands on the content host.
+  contents.url = "https://journal.example/paper"
+  const listed = await browser(started, "ses_a", "browser_tabs", { op: "list" })
+  expect(listed.body.result.signedIn).toBe(true)
+  expect(engine.web.pages.list("ses_a")[0].signedIn).toBe(false)
+  // Another site is not signed in.
+  contents.url = "https://other.example/"
+  expect((await browser(started, "ses_a", "browser_tabs", { op: "list" })).body.result.signedIn).toBe(false)
+  await engine.signOut()
+})
+
+test("Download this file during the agent's grace on the tab is refused at once, not taken for the agent's", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper.pdf" })
+  const contents = engine.web.pages.contents("ses_a", "w1")
+  const asked: string[] = []
+  contents.downloadURL = (url: string) => asked.push(url)
+  // Right after the agent's command: its window on the tab is still in its grace.
+  await expect(engine.exportAs("ses_a", "download")).rejects.toThrow("still settling")
+  expect(asked).toEqual([])
 })

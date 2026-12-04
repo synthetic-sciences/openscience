@@ -21,7 +21,7 @@ import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
-import { prepareWebProfile, refusedURL } from "./web-policy.mjs"
+import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
 import { webSession } from "./web-session.mjs"
 import { createTabPolicy } from "./web-tabs.mjs"
 
@@ -258,7 +258,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     // Never uploaded, whatever folder the agent names: the app's own data (the web profile).
     privatePaths: () => [userDir],
     budget,
-    setFiles: (contents, selector, file) => webExecutor.setFiles(contents, selector, file),
+    setFiles: (contents, selector, file, opts) => webExecutor.setFiles(contents, selector, file, opts),
     sessionOf: (contents) => tabSessions.get(contents),
     // Told to the conversation whose tab downloaded it, naming that tab.
     onPersonDownload: (outcome, sessionID, contents) => {
@@ -271,7 +271,18 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   webHooks.sidecar = sidecar
   const shared = sharedWebSession()
   const signIns = createSignIns(profile.signIns, shared.persistent)
+  // The badge: the exact host the person signed in on.
   const signedIn = (url) => signIns.hosts.has(hostOf(url))
+  // What the agent's reads count as signed in (the privacy guard: web fetch
+  // asks after such a read): any host of a registrable site the person signed
+  // in to, since a sign-in on login.example.com lands on www.example.com.
+  const signedInSite = (url) => {
+    const host = hostOf(url)
+    if (!host) return false
+    const site = registrableDomain(host)
+    for (const entry of signIns.hosts) if (registrableDomain(entry) === site) return true
+    return false
+  }
   const webPages = createWebPages({
     web: shared,
     policy: createTabPolicy(),
@@ -431,7 +442,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   function clearStill(entry) {
     if (!entry.still) return
     entry.still = undefined
-    if (!entry.view.webContents.isDestroyed()) void showStill(entry.view, null)
+    if (!entry.contents.isDestroyed()) void showStill(entry.view, null)
   }
 
   // The overlay covers the page while the agent has control and is out of the
@@ -463,6 +474,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const view = createOverlayView()
     entry = {
       view,
+      // Kept: a WebContentsView drops its webContents once they are destroyed,
+      // so reading them through the view then would throw instead of telling.
+      contents: view.webContents,
       cursor: createCursor(view),
       sessionID: undefined,
       rect: undefined,
@@ -491,7 +505,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
           for (const [other] of others) place(other)
         }
       }
-      if (!closing.view.webContents.isDestroyed()) closing.view.webContents.close()
+      if (!closing.contents.isDestroyed()) closing.contents.close()
     })
     return entry
   }
@@ -592,7 +606,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       still.count -= 1
       if (still.count > 0) return
       entry.still = undefined
-      if (entry.view.webContents.isDestroyed()) return
+      if (entry.contents.isDestroyed()) return
       await showStill(entry.view, null)
       if (!window.isDestroyed()) sync(window)
     }
@@ -604,7 +618,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     pages: drivenTabs,
     gate,
     cursor,
-    signedIn,
+    signedIn: signedInSite,
     active: { get: (sessionID) => activeTabs.get(sessionID), set: showWeb },
     sidecar,
   })
@@ -677,7 +691,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   function handover(sessionID) {
     handovers.add(sessionID)
     takeOver(sessionID, false)
-    push(sessionID)
+    // The person is asked to act: the Browser pane comes forward.
+    push(sessionID, true)
     return { result: { handover: true } }
   }
 
@@ -796,6 +811,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     }
     const why = refusedURL(url, sidecar())
     if (why) throw new Error(`The browser never downloads this address: ${why}`)
+    // The agent's last step in this tab is still settling: a download now would
+    // be taken for the agent's, so it is refused rather than misattributed.
+    if (gate.driving(contents))
+      throw new Error("The agent's last step in this tab is still settling: try again in a moment, or take over")
     const asked = gate.expectPersonDownload(contents, url)
     contents.downloadURL(url)
     const outcome = await asked
@@ -895,7 +914,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // Only an overlay's own top frame may take over, and only the conversation it covers.
   function onTakeOver(event) {
     for (const entry of overlays.values()) {
-      if (entry.view.webContents !== event.sender) continue
+      if (entry.contents !== event.sender) continue
       if (event.senderFrame !== event.sender.mainFrame || !entry.on || entry.sessionID === undefined) return
       takeOver(entry.sessionID)
       return
@@ -913,6 +932,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // The conversation is gone: its pages, website tabs and state go. A window
   // closing (`keepWeb`) keeps its website tabs, out of every window.
   function forget(sessionID, { keepWeb = false } = {}) {
+    // A window closing while the person has control (a sign-in after a
+    // handover, say) keeps them in control: the website tabs stay detached,
+    // the handover still waits, and only a hand-back gives them to the agent.
+    const personKeeps = keepWeb && control.state(sessionID).control === "person"
     lastShown.delete(sessionID)
     directories.delete(sessionID)
     personDirectories.delete(sessionID)
@@ -922,12 +945,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     agentLinks.delete(sessionID)
     actLinks.delete(sessionID)
     agentUntil.delete(sessionID)
-    handovers.delete(sessionID)
+    if (!personKeeps) handovers.delete(sessionID)
     release(sessionID)
     host.forget(sessionID)
     if (keepWeb) {
       webPages.detach(sessionID)
-      reattachWeb(sessionID)
+      if (!personKeeps) reattachWeb(sessionID)
     } else {
       gate.cancelAll(sessionID, "stopped")
       webPages.forget(sessionID)
@@ -937,6 +960,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       detached.delete(sessionID)
     }
     control.forget(sessionID)
+    if (personKeeps) control.takeOver(sessionID)
   }
 
   async function closeTab(sessionID, file) {
@@ -1130,6 +1154,13 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       await shared.session.clearCache()
       shared.session.clearAuthCache?.()
       signIns.clear()
+      // Open pages keep their tokens in memory: each live website tab loads
+      // again, signed out (a tab not loaded loads fresh when shown).
+      for (const sessionID of webPages.sessions())
+        for (const tab of webPages.list(sessionID)) {
+          const contents = tab.loaded ? webPages.contents(sessionID, tab.id) : undefined
+          if (contents && !contents.isDestroyed()) contents.reload()
+        }
       for (const sessionID of new Set([...reports.values()].map((report) => report.sessionID)))
         if (sessionID !== undefined) push(sessionID)
     },
@@ -1184,7 +1215,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         if (webHooks.gate === gate) webHooks.gate = undefined
         for (const [window, entry] of overlays) {
           if (!window.isDestroyed() && entry.on) window.contentView.removeChildView(entry.view)
-          if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()
+          if (!entry.contents.isDestroyed()) entry.contents.close()
         }
         overlays.clear()
         if (!hostWindow.isDestroyed()) hostWindow.destroy()

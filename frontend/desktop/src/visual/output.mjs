@@ -529,12 +529,21 @@ async function film(page, seconds) {
       }
       // Stopped meanwhile (a take-over, or out of time): what the caller is told matches the disk.
       if (page.ctx.stopped) throw new Error("cancelled")
+      // Read before the file is kept: a truncated recording the parser cannot
+      // walk reports no frame time rather than failing a command whose file stays.
+      const framesMs = (() => {
+        try {
+          return webmLastTimestamp(recorded)
+        } catch {
+          return undefined
+        }
+      })()
       kept = true
       return {
         path: handle.path,
         seconds: Math.round(elapsedMs / 100) / 10,
         size,
-        framesMs: webmLastTimestamp(recorded),
+        framesMs,
       }
     } finally {
       if (!kept) controller.abort()

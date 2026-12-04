@@ -15,6 +15,7 @@ import {
   withWebmDuration,
   writeFigure,
 } from "../../../../frontend/desktop/src/visual/output.mjs"
+import { recordVisual } from "../../../../frontend/desktop/src/visual/output.mjs"
 import { MAX_RASTER, paperLayout, paperURL, rasterPlan } from "../../../../frontend/desktop/src/visual/figure.mjs"
 
 let tmp: string
@@ -372,4 +373,33 @@ test("a visual page lets only the recorder's tab capture of it through, while it
   expect(tabCaptureAllowed("media", { ...capture, securityOrigin: "openscience-visual://0123" }, true)).toBe(false)
   expect(tabCaptureAllowed("media", { ...capture, mediaTypes: undefined }, true)).toBe(false)
   expect(tabCaptureAllowed("notifications", capture, true)).toBe(false)
+})
+
+test("a recording whose WebM cannot be walked to its last frame still reports the kept file", async () => {
+  const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "os-record-")))
+  try {
+    const file = path.join(directory, "visuals", "a.html")
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, "<p>x</p>")
+    // A truncated EBML header: the duration fix leaves it, the frame walk cannot read it.
+    const truncated = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01])
+    const page = {
+      directory,
+      file: () => file,
+      open: async () => {},
+      ctx: { deadline() {}, race: <T>(p: T) => p, stopped: false },
+      rendering: (fn: (view: unknown) => Promise<unknown>) => fn({}),
+      recorder: {
+        record: async (_view: unknown, _opts: unknown, sink: (chunk: Buffer) => Promise<void>) => {
+          await sink(truncated)
+          return { elapsedMs: 1000 }
+        },
+      },
+    }
+    const { result } = (await recordVisual(page, { args: { duration: 1 } })) as { result: any }
+    expect(result).toMatchObject({ path: "visuals/exports/a.webm", duration: 1, size: truncated.length })
+    expect(await fs.readFile(path.join(directory, result.path))).toEqual(truncated)
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true })
+  }
 })

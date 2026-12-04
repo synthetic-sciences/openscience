@@ -9,8 +9,18 @@ const NAME_MAX = 120
 // Extensions a desktop would run or install on a double click: kept visible,
 // but defused with a trailing ".download".
 const EXECUTABLE = new Set(
-  "exe msi bat cmd com scr ps1 sh bash run bin appimage desktop deb rpm jar apk app dmg pkg command lnk".split(" "),
+  [
+    "exe msi bat cmd com scr ps1 sh bash run bin appimage desktop deb rpm jar apk app dmg pkg command lnk",
+    // Windows script hosts and shell formats that run or change the system on open.
+    "vbs vbe js jse wsf wsh hta reg msix msixbundle appx appxbundle url cpl msc inf scf pif psm1 ps1xml",
+  ]
+    .join(" ")
+    .split(" "),
 )
+
+// Characters Windows refuses in a file name, and the device names it reserves.
+const WINDOWS_RESERVED_CHARS = /[<>:"|?*]/g
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i
 
 // A file named without an extension takes one from its type, for these only.
 const MIME_EXT = {
@@ -53,6 +63,7 @@ export function safeDownloadName(name, mime) {
     .replace(HIDDEN, "")
     .split(/[/\\]/)
     .pop()
+    .replace(WINDOWS_RESERVED_CHARS, "_")
   const clean = segment
     .trim()
     .replace(/^\.+/, "")
@@ -70,6 +81,8 @@ export function safeDownloadName(name, mime) {
   const room = ext ? NAME_MAX - ext.length - 1 : NAME_MAX
   base = base.slice(0, room).replace(/[.\s]+$/, "")
   if (!base) base = "download"
+  // A reserved device name opens the device on Windows, whatever its extension.
+  if (WINDOWS_DEVICE.test(base)) base = `${base}_`
   return { base, ext }
 }
 

@@ -491,7 +491,11 @@ export function createWebExecutor({
     return reply?.result?.value
   }
 
-  /** Frames the shell's world cannot reach: other origins in this process, and every out-of-process frame. */
+  /**
+   * Frames the shell's world cannot reach: other origins in this process, and
+   * every out-of-process frame. An out-of-process frame whose tree could not be
+   * read is listed with `unread: true` (nothing else is known of it).
+   */
   async function debuggerFrames(ctx, contents) {
     const out = []
     const mainOrigin = originOf(contents.getURL())
@@ -515,7 +519,18 @@ export function createWebExecutor({
           if (ctx.stopped) throw error
         })
       )?.frameTree
-      if (!tree?.frame) continue
+      if (!tree?.frame) {
+        out.push({
+          session: child.sessionId,
+          frameId: undefined,
+          url: "",
+          origin: "",
+          reachable: false,
+          main: false,
+          unread: true,
+        })
+        continue
+      }
       // The address it has now: a cached one is only as fresh as the last target event.
       out.push({
         session: child.sessionId,
@@ -596,15 +611,22 @@ export function createWebExecutor({
     }
   }
 
-  /** Whether the frame that has the focus has it on a tracked password field. */
+  /**
+   * Whether the frame that has the focus has it on a tracked password field.
+   * A frame that could not be checked (its check threw or gave no answer, or
+   * its tree could not be read) counts as one: over-refusing is the safe side.
+   */
   async function focusedPassword(ctx, contents) {
     const own = await inWorld(ctx, contents, inFrames(FOCUSED_PASSWORD))
-    if (Array.isArray(own) && own.some((entry) => entry.value === true)) return true
+    if (!Array.isArray(own) || own.length === 0) return true
+    if (own.some((entry) => entry.value === true || typeof entry.value !== "boolean")) return true
     for (const frame of await debuggerFrames(ctx, contents)) {
+      if (frame.unread) return true
       const value = await evalIn(ctx, frame, FOCUSED_PASSWORD).catch((error) => {
         if (ctx.stopped) throw error
+        return undefined
       })
-      if (value === true) return true
+      if (value !== false) return true
     }
     return false
   }
@@ -615,8 +637,10 @@ export function createWebExecutor({
   async function readFrames(ctx, contents, lists) {
     const own = await inWorld(ctx, contents, inFrames(readExpression(READ_CAPS)))
     const main = Array.isArray(own) ? own[0] : undefined
+    // No answer from the main frame is a failed read, never a site to ask about.
+    if (!main?.href) throw new Error(`Could not read the page: ${main?.error ?? "no answer"}`)
     // The document read is the one judged: the tab may have moved on since the check.
-    const moved = refusal(String(main?.href ?? ""), lists)
+    const moved = refusal(String(main.href), lists)
     if (moved) return { refused: moved }
     if (!main?.value) throw new Error(`Could not read the page: ${main?.error ?? "no answer"}`)
     const parts = [{ frame: undefined, value: main.value, approved: true }]
@@ -769,6 +793,10 @@ export function createWebExecutor({
     hang.key = keyOf(command.sessionID, tab)
     return ctx.race(
       pages.withRendering(command.sessionID, tab, async (view) => {
+        // Loading the tab can take minutes: a command that ended meanwhile (a
+        // take-over, a cancel) does nothing on it, not a download, an attach
+        // or a navigation of the page the person now has.
+        if (ctx.stopped) throw new Error("cancelled")
         const contents = view.webContents
         try {
           return await fn(tab, contents)
@@ -1153,9 +1181,11 @@ export function createWebExecutor({
     /**
      * Sets a file input's file for the gate's upload: the first match of
      * `selector` in the main frame, else in an out-of-process frame, through
-     * that frame's own debugger session.
+     * that frame's own debugger session. An out-of-process frame takes the file
+     * only while it is on `origin` (the site the person confirmed the upload
+     * to): never a third-party frame the card did not name.
      */
-    async setFiles(contents, selector, file) {
+    async setFiles(contents, selector, file, { origin } = {}) {
       const dbg = contents.debugger
       const sessions = [
         undefined,
@@ -1166,6 +1196,14 @@ export function createWebExecutor({
       for (const session of sessions) {
         const send = (method, params) =>
           session === undefined ? dbg.sendCommand(method, params) : dbg.sendCommand(method, params, session)
+        if (session !== undefined) {
+          const tree = await Promise.resolve(send("Page.getFrameTree")).catch(() => undefined)
+          const frame = tree?.frameTree?.frame
+          const at = frame
+            ? originOf(judgedURL({ url: frame.url ?? "", origin: frame.securityOrigin ?? "" }))
+            : undefined
+          if (!origin || !at || at !== origin) continue
+        }
         const found = await Promise.resolve()
           .then(async () => {
             const { root } = await send("DOM.getDocument", { depth: 0 })

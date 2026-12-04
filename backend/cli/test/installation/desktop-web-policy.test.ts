@@ -4,12 +4,16 @@ import os from "node:os"
 import path from "node:path"
 import vectors from "../browser/fixture/site-match.json"
 import addresses from "../browser/fixture/public-address.json"
+import registrables from "../browser/fixture/registrable.json"
+import { Sites } from "../../src/browser/sites"
 import {
   GOOGLE_SIGNIN,
   chromeUserAgent,
   createRequestPolicy,
   prepareWebProfile,
   privateAddress,
+  registrableDomain,
+  SUFFIXES,
   refusedURL,
   siteOf,
   siteState,
@@ -277,5 +281,13 @@ test.skipIf(process.platform === "win32")("a file where a web profile folder bel
     expect(fs.readFileSync(path.join(userData, "web-state"), "utf8")).toBe("someone's file")
   } finally {
     fs.rmSync(userData, { recursive: true, force: true })
+  }
+})
+
+test("shell and backend agree on a host's registrable site", () => {
+  expect(SUFFIXES).toEqual(Sites.SUFFIXES)
+  for (const [host, site] of registrables) {
+    expect(registrableDomain(host), host).toBe(site)
+    expect(Sites.registrable(host), host).toBe(site)
   }
 })
