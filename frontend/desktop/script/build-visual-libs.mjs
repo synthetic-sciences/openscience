@@ -28,6 +28,17 @@ const FILES = [
 ]
 // Directories copied whole, keeping the relative layout the CSS expects.
 const DIRS = [["katex", "dist/fonts", "fonts"]]
+// The licence texts that go with the copies (MIT and ISC ask for them), and
+// mermaid's notice for the Pele code its bundled build includes.
+const LICENSES = [
+  ["molstar", "LICENSE", "licenses/molstar-LICENSE"],
+  ["plotly.js-dist-min", "LICENSE", "licenses/plotly.js-LICENSE"],
+  ["mermaid", "LICENSE", "licenses/mermaid-LICENSE"],
+  ["mermaid", "THIRD_PARTY_NOTICES", "licenses/mermaid-THIRD_PARTY_NOTICES"],
+  ["d3", "LICENSE", "licenses/d3-LICENSE"],
+  ["three", "LICENSE", "licenses/three-LICENSE"],
+  ["katex", "LICENSE", "licenses/katex-LICENSE"],
+]
 
 const args = process.argv.slice(2)
 const ifMissing = args.includes("--if-missing")
@@ -82,7 +93,7 @@ await rm(staging, { recursive: true, force: true })
 await mkdir(staging, { recursive: true })
 const owner = new Map()
 try {
-  for (const [name, from, to] of FILES) {
+  for (const [name, from, to] of [...FILES, ...LICENSES]) {
     const pkg = await version(name)
     const source = path.join(pkg.dir, from)
     if (!(await exists(source))) throw new Error(`${name}@${pkg.version} does not ship ${from}`)

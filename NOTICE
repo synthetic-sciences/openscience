@@ -186,7 +186,10 @@ pages run offline. Versions and hashes are in the bundle's manifest.json.
   D3 7.9.2 - ISC License. Copyright 2010-2026 Mike Bostock
   three.js 0.187.0 - MIT License. Copyright (c) 2010-2026 three.js authors
   KaTeX 0.19.1 (with its fonts) - MIT License. Copyright (c) 2013-2020 Khan Academy and other contributors
-Each package's full licence text is in its npm distribution.
+  Pele (in Mermaid's bundled build, its layered layout) - MIT License. Copyright (c) 2026 kepano
+Each package's full licence text, and Mermaid's THIRD_PARTY_NOTICES, ship with the
+app in the bundle's licenses/ folder (src/visual/lib/licenses); this NOTICE ships
+in the app's resources folder.
 
 Fonts
 -----

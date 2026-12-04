@@ -8,6 +8,7 @@
   "main": "src/main.mjs",
   "scripts": {
     "start": "electron .",
+    "predist": "node script/build-visual-libs.mjs --if-missing",
     "dist": "electron-builder --config electron-builder.mjs --publish never",
     "visual-libs": "node script/build-visual-libs.mjs",
     "prestart": "node script/build-visual-libs.mjs --if-missing"

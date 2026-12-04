@@ -4,10 +4,11 @@ import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { unpackedPath } from "../../../../frontend/desktop/src/visual/files.mjs"
 
 const root = new URL("../../../../", import.meta.url)
-const script = new URL("frontend/desktop/script/build-visual-libs.mjs", root).pathname
+const script = fileURLToPath(new URL("frontend/desktop/script/build-visual-libs.mjs", root))
 let tmp: string
 let out: string
 
@@ -50,6 +51,11 @@ test("the bundle manifest lists every served file with its version and hash, and
   ])
     expect(served).toContain(name)
   expect(served.filter((file) => file.startsWith("fonts/")).length).toBeGreaterThan(0)
+  // The licence texts go with the copies, mermaid's third-party notice included.
+  for (const name of ["molstar", "plotly.js", "mermaid", "d3", "three", "katex"])
+    expect(served).toContain(`licenses/${name}-LICENSE`)
+  expect(served).toContain("licenses/mermaid-THIRD_PARTY_NOTICES")
+  expect(await fs.readFile(path.join(out, "licenses/mermaid-THIRD_PARTY_NOTICES"), "utf8")).toContain("Pele")
   for (const [file, entry] of Object.entries<{ version: string; sha256: string }>(manifest)) {
     expect(entry.version).toMatch(/^\d+\.\d+\.\d+$/)
     const bytes = await fs.readFile(path.join(out, file))
@@ -102,6 +108,15 @@ test("packaging ships the folder unpacked and the app reads it from the unpacked
   expect(unpackedPath("/home/me/openscience/frontend/desktop/src/visual/lib/")).toBe(
     "/home/me/openscience/frontend/desktop/src/visual/lib/",
   )
+})
+
+test("the packaged app carries LICENSE and NOTICE, and a local dist builds the libraries first", async () => {
+  const text = await Bun.file(new URL("frontend/desktop/electron-builder.mjs", root)).text()
+  expect(text).toMatch(/new URL\("\.\.\/\.\.\/NOTICE", import\.meta\.url\)\), to: "NOTICE"/)
+  expect(text).toMatch(/new URL\("\.\.\/\.\.\/LICENSE", import\.meta\.url\)\), to: "LICENSE"/)
+  await fs.access(fileURLToPath(new URL("NOTICE", root)))
+  const pkg = JSON.parse(await Bun.file(new URL("frontend/desktop/package.json", root)).text())
+  expect(pkg.scripts.predist).toBe("node script/build-visual-libs.mjs --if-missing")
 })
 
 test("every desktop packaging job builds the libraries before dist", async () => {

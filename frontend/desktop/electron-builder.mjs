@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { windowsSigning } from "./windows-signing.mjs"
 
 const source = process.env.OPENSCIENCE_DESKTOP_SIDECAR
@@ -26,6 +27,10 @@ export default {
       from: path.resolve(source),
       to: process.platform === "win32" ? "sidecar/openscience.exe" : "sidecar/openscience",
     },
+    // The project's licence and third-party notices travel with the app; the
+    // bundled visual libraries' own licence texts are in src/visual/lib/licenses.
+    { from: fileURLToPath(new URL("../../LICENSE", import.meta.url)), to: "LICENSE" },
+    { from: fileURLToPath(new URL("../../NOTICE", import.meta.url)), to: "NOTICE" },
   ],
   asar: true,
   // The visual engine serves these with plain file descriptors, which cannot
