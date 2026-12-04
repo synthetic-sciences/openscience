@@ -39,6 +39,8 @@ export const WEB_WORLD = 1_001
 /** The isolated world the debugger creates in every other frame. */
 export const WEB_WORLD_NAME = "openscience-web"
 export const PASSWORD_COPY = "Typing into a password field is refused. Use the handover action so the person signs in."
+/** An act whose tab never drew (no animation frames within two waits): no input was sent. */
+export const NOT_DRAWN_COPY = "The page had not drawn yet, so nothing was clicked or typed. Try the action again."
 
 // A load may take the action timeout; the guard waits a little longer, so the
 // load is stopped before the guard reloads the page.
@@ -963,7 +965,13 @@ export function createWebExecutor({
             if (typing && (await focusedPassword(ctx, contents))) throw new Error(PASSWORD_COPY)
             // A tab nobody sees was just parked: input sent before its first frames
             // is dropped (no hit-test data yet), so it draws first, as for a capture.
-            if (!pages.isAttached(sessionID, tab)) await core.isolated(ctx, TWO_FRAMES)
+            // Still not drawn after a second bounded wait: nothing is sent, and the
+            // command fails asking for a retry rather than reporting a lost click done.
+            if (!pages.isAttached(sessionID, tab)) {
+              const drawn =
+                (await core.isolated(ctx, TWO_FRAMES)) === true || (await core.isolated(ctx, TWO_FRAMES)) === true
+              if (!drawn) throw new Error(NOT_DRAWN_COPY)
+            }
             // The tab may have left the approved site while the checks ran: judged again, last, before any input.
             const moved = refusal(contents.getURL(), lists)
             if (moved) return { result: base(tab, contents, { refused: moved }) }

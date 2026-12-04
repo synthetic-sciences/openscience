@@ -376,6 +376,16 @@ describe("browser tool", () => {
     })
   })
 
+  test("an act the shell could not deliver (the page had not drawn) fails with the shell's words", async () => {
+    const words = "The page had not drawn yet, so nothing was clicked or typed. Try the action again."
+    shell = () => Response.json({ ok: false, error: words }, { status: 500 })
+    await project(async () => {
+      await expect(
+        browse({ action: "act", act: { kind: "click", label: "Go" }, point: { x: 1, y: 1 } } as any, context({})),
+      ).rejects.toThrow(words)
+    })
+  })
+
   test("a page that moved to an unapproved site asks before the agent's next action there", async () => {
     let calls = 0
     shell = () => {

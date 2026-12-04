@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { GlobalWindow } from "happy-dom"
 import {
+  NOT_DRAWN_COPY,
   PASSWORD_COPY,
   WEB_WORLD,
   createWebExecutor,
@@ -399,6 +400,23 @@ test("an act lets a tab nobody sees draw two frames before its input", async () 
   expect(drawn).toBeGreaterThan(-1)
   expect(drawn).toBeLessThan(input)
 })
+
+test("an act in a tab that does not draw sends no input and asks for a retry", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<button id="go">Go</button>` })
+  // A tab that never paints: its animation frames never come.
+  Object.defineProperty(tab.page, "requestAnimationFrame", { value: () => 0 })
+  const { command, windows } = setup(tab)
+  await expect(command("browser_act", { point: { x: 10, y: 10 }, act: { kind: "click" } })).rejects.toThrow(
+    NOT_DRAWN_COPY,
+  )
+  // Waited twice for its frames, then gave up before any input.
+  const waits = tab.calls.filter(
+    (call) => call.method === "Runtime.evaluate" && String(call.params.expression).includes("requestAnimationFrame"),
+  )
+  expect(waits).toHaveLength(2)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  expect(windows.every((window) => window.closed)).toBe(true)
+}, 10_000)
 
 test("an act that triggers a held navigation returns its pending items", async () => {
   const tab = fakeTab({
