@@ -50,8 +50,12 @@ const WEB_ACTIONS = new Set([
 const ACTIVATION_MS = 1_000
 /** How long the agent's cursor waits for a page the pane was just asked to reveal to come on screen. */
 const REVEAL_WAIT_MS = 1_500
-/** How long a hand-back waits for the sidecar to have its note, so a message sent next carries it. */
-const HAND_BACK_NOTE_MS = 3_000
+/**
+ * How long a hand-back waits for the sidecar to have its note, so a message
+ * sent next carries it: long enough for the note pusher's three attempts when
+ * the sidecar refuses (one second apart), and for one that times out.
+ */
+const HAND_BACK_NOTE_MS = 8_000
 // A visual page's clicks and key presses, stamped in the shell's isolated
 // world, in the capture phase at the window (before the page's own handlers
 // can stop them). Opening a new window uses up the page's transient
@@ -342,6 +346,15 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       queueMicrotask(() => relocate(sessionID))
       return
     }
+    // The shown tab went to another page (the agent's navigation, a link): the
+    // cursor marked a spot on the page that left.
+    const window = shownIn(sessionID)
+    const entry = window && overlays.get(window)
+    if (entry && entry.page === `web:${active}`) {
+      const url = tabs.find((tab) => tab.id === active)?.url
+      if (entry.url !== undefined && url !== entry.url) entry.cursor.hide()
+      entry.url = url
+    }
     push(sessionID)
   }
 
@@ -489,6 +502,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       still: undefined,
       /** The page of the conversation shown there ("web:<tab>" or "visual:<file>"). */
       page: undefined,
+      /** A website tab's address there, last seen. */
+      url: undefined,
     }
     overlays.set(window, entry)
     // The window's page goes to another window that shows its conversation; when
@@ -523,6 +538,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     clearStill(entry)
     entry.sessionID = undefined
     entry.page = undefined
+    entry.url = undefined
     sync(window)
   }
 
@@ -728,7 +744,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
 
   // Control goes back to the agent, which is told; an open it asked for meanwhile
   // runs now. Resolves once the sidecar has the note (at most HAND_BACK_NOTE_MS),
-  // so a message the person sends right after carries it.
+  // so a message the person sends right after carries it, with whether it was
+  // told and who holds the browser then (the person, had they taken it again).
+  // Nothing when the person did not hold it.
   async function handBack(sessionID) {
     if (control.state(sessionID).control !== "person") return
     reattachWeb(sessionID)
@@ -750,8 +768,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         )
     }
     let timer
-    await Promise.race([noted, new Promise((resolve) => (timer = setTimeout(resolve, HAND_BACK_NOTE_MS)))])
+    const told = await Promise.race([
+      noted,
+      new Promise((resolve) => (timer = setTimeout(() => resolve(false), HAND_BACK_NOTE_MS))),
+    ])
     clearTimeout(timer)
+    return { noted: told === true, control: control.state(sessionID).control }
   }
 
   // The person opens a file in the page: it runs in turn with the agent's commands,
@@ -879,7 +901,6 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       },
       ...(links.has(sessionID) ? { link: links.get(sessionID) } : {}),
       // The agent handed the browser over and waits for it back.
-      ...(handovers.has(sessionID) ? { handover: true } : {}),
       persistent: shared.persistent,
       ...extra,
     }
@@ -1086,6 +1107,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       const page =
         viewOf(sessionID) === "web" ? `web:${activeTabs.get(sessionID)}` : `visual:${control.state(sessionID).file}`
       if (entry.sessionID === sessionID && entry.page !== undefined && entry.page !== page) entry.cursor.hide()
+      if (entry.page !== page) entry.url = undefined
       entry.page = page
       const elsewhere = shownIn(sessionID)
       if (elsewhere && elsewhere !== window) release(sessionID)

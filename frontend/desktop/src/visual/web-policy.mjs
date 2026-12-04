@@ -1,7 +1,7 @@
 // Pure rules for website tabs: which partition they live in, which URLs are
-// refused outright, which addresses count as local, how a URL reduces to the site the backend's lists name, and the request
-// policy the web session runs every request through. No "electron" import:
-// the module is tested from bun.
+// refused outright, which addresses count as local, how a URL reduces to the
+// site the backend's lists name, and the request policy the web session runs
+// every request through. No "electron" import: the module is tested from bun.
 
 import fs from "node:fs"
 import path from "node:path"

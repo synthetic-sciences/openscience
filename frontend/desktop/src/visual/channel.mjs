@@ -173,7 +173,8 @@ export function createNotePusher({
   sidecar,
   token,
   fetch: fetcher = globalThis.fetch,
-  retryMs = 5_000,
+  // Three attempts within about two seconds when the sidecar refuses: a hand-back waits for them.
+  retryMs = 1_000,
   log = console.warn,
 }) {
   /** @type {{ sessionID: string, note: string, attempts: number, done: (sent: boolean) => void }[]} */

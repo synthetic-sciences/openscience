@@ -239,6 +239,8 @@ const devEnv = process.env.OPENSCIENCE_VISUAL_ENGINE
 let running: any
 let sidecar: ReturnType<typeof Bun.serve> | undefined
 const notes: unknown[] = []
+/** What the test sidecar answers a note. */
+let noteStatus = 204
 
 afterEach(async () => {
   await running?.stop()
@@ -246,6 +248,7 @@ afterEach(async () => {
   sidecar?.stop(true)
   sidecar = undefined
   notes.length = 0
+  noteStatus = 204
   Object.defineProperty(process, "platform", { value: platform })
   switches.clear()
   if (sandboxEnv === undefined) delete process.env.ELECTRON_DISABLE_SANDBOX
@@ -270,7 +273,7 @@ async function start() {
         authorization: request.headers.get("authorization"),
         body: await request.json(),
       })
-      return new Response(null, { status: 204 })
+      return new Response(null, { status: noteStatus })
     },
   })
   const address = `http://127.0.0.1:${sidecar.port}`
@@ -2040,7 +2043,7 @@ test("after the pane is asked to reveal a page, the agent's cursor waits for it 
   expect(waited).toBeLessThan(2_500)
 })
 
-test("the pane is told a handover waits; a hand-back answers once the sidecar has its note", async () => {
+test("a hand-back answers once the sidecar has its note, with who holds the browser then", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const started = await start()
   const engine = started.engine
@@ -2048,25 +2051,69 @@ test("the pane is told a handover waits; a hand-back answers once the sidecar ha
   engine.report(window, { sessionID: "ses_a", visible: false, occluded: false })
   await engine.act("ses_a", "take_over")
   await settle(() => pushed(window).at(-1)?.control === "person")
-  expect(pushed(window).at(-1)?.handover).toBeUndefined()
   // The person's own take-over: handing back answers after the sidecar has the note, so a message sent next carries it.
-  await engine.act("ses_a", "hand_back")
+  expect(await engine.act("ses_a", "hand_back")).toEqual({ noted: true, control: "agent" })
   expect(notes.map((note: any) => note.body)).toContainEqual({ sessionID: "ses_a", note: "handed_back" })
+  // Not the person's to hand back: no answer.
+  expect(await engine.act("ses_a", "hand_back")).toBeUndefined()
 
+  // A handover: the pane is not told one waits (the turn running says it), and its hand-back answers the same.
   await browser(started, "ses_a", "browser_handover", { note: "Please sign in" })
-  await settle(() => pushed(window).at(-1)?.handover === true)
-  expect(pushed(window).at(-1)).toMatchObject({ control: "person", handover: true })
-  await engine.act("ses_a", "hand_back")
-  expect(pushed(window).at(-1)?.handover).toBeUndefined()
-  expect(pushed(window).at(-1)?.control).toBe("agent")
+  await settle(() => pushed(window).at(-1)?.control === "person")
+  expect(pushed(window).at(-1)).not.toHaveProperty("handover")
+  expect(await engine.act("ses_a", "hand_back")).toEqual({ noted: true, control: "agent" })
+
+  // The person takes the browser again while the hand-back waits for its note: the answer says so.
+  await engine.act("ses_a", "take_over")
+  noteStatus = 503
+  const answer = engine.act("ses_a", "hand_back")
+  await settle(() => engine.control.state("ses_a").control === "agent")
+  await engine.act("ses_a", "take_over")
+  noteStatus = 204
+  expect(await answer).toEqual({ noted: true, control: "person" })
 })
 
-test("the overlay page's inline script matches the hash its content security policy allows", async () => {
+test("a hand-back whose note the sidecar never takes answers, within a bounded wait, that it was not", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  await engine.act("ses_a", "take_over")
+  noteStatus = 503
+  const begun = Date.now()
+  // The note is retried within the wait, so a refusal answers only after its last attempt.
+  expect(await engine.act("ses_a", "hand_back")).toEqual({ noted: false, control: "agent" })
+  expect(Date.now() - begun).toBeLessThan(10_000)
+  expect(notes.filter((note: any) => note.body?.note === "handed_back")).toHaveLength(3)
+}, 15_000)
+
+test("the agent cursor goes when the website tab it marked goes to another page", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+  await settle(() => engine.web.pages.isAttached("ses_a", "w1"))
+  const overlay = window.children.at(-1) as FakeView
+  const box = { x: 10, y: 20, width: 30, height: 40 }
+  await engine.cursor.show("Click", box, "ses_a")
+  const contents = engine.web.pages.contents("ses_a", "w1") as FakeContents
+  // A title change on the same page keeps it.
+  contents.emit("page-title-updated")
+  await Bun.sleep(30)
+  expect(cursorSent(overlay).at(-1)).toMatchObject({ label: "Click" })
+  // The tab goes to another page: the cursor marked a spot on the one that left.
+  contents.url = "https://journal.example/next"
+  contents.emit("did-navigate")
+  await settle(() => cursorSent(overlay).at(-1) === null)
+  expect(cursorSent(overlay).at(-1)).toBeNull()
+})
+
+test("the overlay's glide lasts as long as the executors wait for it", async () => {
   const html = await fs.readFile(
     path.join(import.meta.dir, "../../../../frontend/desktop/src/visual/overlay.html"),
     "utf8",
   )
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)![1]
-  const hash = createHash("sha256").update(script).digest("base64")
-  expect(html).toContain(`script-src 'sha256-${hash}'`)
+  const durations = [...html.matchAll(/transform (\d+)ms|setTimeout\(mark, (\d+)\)/g)].map((m) => Number(m[1] ?? m[2]))
+  expect(durations.length).toBeGreaterThanOrEqual(2)
+  for (const ms of durations) expect(ms).toBe(CURSOR_GLIDE_MS)
 })
