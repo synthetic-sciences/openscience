@@ -807,6 +807,56 @@ test("the pane's Download this file is the person's outside an agent window, and
   expect(await none).toBe(false)
 })
 
+test("a pop-up a page opens on a timer after the agent's click, and a rebuilt tab, keep the agent's mark", async () => {
+  const outcomes: unknown[] = []
+  const gate = make({
+    sessionOf: () => "s1",
+    control: { has: () => false, idle: () => true },
+    onPersonDownload: (o: unknown) => outcomes.push(o),
+  })
+  const tab = new FakeContents()
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())()
+  await clock.advance(5_000)
+  // setTimeout(() => window.open(fileURL), 5000): the pop-up comes after the window closed.
+  const popup = new FakeContents()
+  gate.inherit(tab, popup)
+  const timed = new FakeItem("https://unknown.net/setup.exe", "setup.exe")
+  gate.download(timed, popup)
+  expect(timed.cancelled).toBe(true)
+  await until(() => outcomes.length === 1)
+  expect(outcomes[0]).toEqual({ ok: false, error: "unconfirmed" })
+  // The person's own click in the pop-up makes its downloads theirs.
+  popup.emit("before-mouse-event", {}, { type: "mouseDown", x: 1, y: 1 })
+  const clicked = new FakeItem("https://unknown.net/a.csv", "a.csv")
+  gate.download(clicked, popup)
+  expect(clicked.cancelled).toBe(false)
+
+  // A pop-up of a tab the agent never drove is the person's.
+  const mine = new FakeContents()
+  const minePopup = new FakeContents()
+  gate.inherit(mine, minePopup)
+  const free = new FakeItem("https://unknown.net/b.csv", "b.csv")
+  gate.download(free, minePopup)
+  expect(free.cancelled).toBe(false)
+
+  // An unloaded tab rebuilt with new contents keeps the mark, and input there still clears it.
+  const rebuilt = new FakeContents()
+  gate.carry(tab, rebuilt)
+  const again = new FakeItem("https://unknown.net/c.exe", "c.exe")
+  gate.download(again, rebuilt)
+  expect(again.cancelled).toBe(true)
+  rebuilt.emit("before-input-event", {}, { type: "keyDown", key: "a" })
+  const typed = new FakeItem("https://unknown.net/d.csv", "d.csv")
+  gate.download(typed, rebuilt)
+  expect(typed.cancelled).toBe(false)
+  // Nothing to carry from a tab without the mark.
+  const plain = new FakeContents()
+  gate.carry(mine, plain)
+  const loose = new FakeItem("https://unknown.net/e.csv", "e.csv")
+  gate.download(loose, plain)
+  expect(loose.cancelled).toBe(false)
+})
+
 test("the pane's request never claims a download started inside an agent window, or in another tab", async () => {
   const gate = make({ sessionOf: () => "s1", control: { has: () => false, idle: () => true } })
   const tab = new FakeContents()

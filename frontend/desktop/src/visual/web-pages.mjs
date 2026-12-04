@@ -79,7 +79,8 @@ function refuseClientCertificates(app) {
  * driven tab in; `onAdopt(sessionID, openerContents, popupContents)` hears of
  * each pop-up; `signedIn(url)` whether the person signed in to that site;
  * `sidecar()` the app's own server address (never reached from a tab);
- * `onChange(sessionID)` hears that the conversation's tab list changed (a tab
+ * `onRebuild(sessionID, before, after)` hears that an unloaded tab's page was
+ * rebuilt in new contents; `onChange(sessionID)` hears that the conversation's tab list changed (a tab
  * added, closed, unloaded or reloaded, or its address or title changed);
  * `electron` is `{ WebContentsView, View, app }`.
  *
@@ -89,6 +90,7 @@ function refuseClientCertificates(app) {
  *   hostWindow: any,
  *   parking?: (sessionID: string) => any,
  *   onAdopt?: (sessionID: string, opener: any, popup: any) => void,
+ *   onRebuild?: (sessionID: string, before: any, after: any) => void,
  *   signedIn?: (url: string) => boolean,
  *   sidecar?: () => string | undefined,
  *   onChange?: (sessionID: string) => void,
@@ -102,6 +104,7 @@ export function createWebPages({
   hostWindow,
   parking = () => undefined,
   onAdopt = () => {},
+  onRebuild = () => {},
   signedIn = () => false,
   sidecar = () => undefined,
   onChange = () => {},
@@ -118,7 +121,7 @@ export function createWebPages({
   // sessionID -> { tabs: Map<tabId, tab> }
   // tab: { id, sessionID, view (undefined while unloaded), url, title (kept while unloaded),
   // window (where the person sees it), parent (where it is now), bounds, onClosed,
-  // rendering (withRendering calls in flight), parked, reloading }
+  // rendering (withRendering calls in flight), parked, reloading, previous }
   const conversations = new Map()
 
   function* allTabs() {
@@ -233,6 +236,8 @@ export function createWebPages({
       rendering: 0,
       parked: undefined,
       reloading: undefined,
+      // The contents an unload closed, until the tab is rebuilt.
+      previous: undefined,
     }
     conversation.tabs.set(tab.id, tab)
     host(tab, webContents)
@@ -295,6 +300,9 @@ export function createWebPages({
   function reload(tab) {
     if (tab.view) return tab.reloading ?? Promise.resolve()
     host(tab, undefined)
+    const before = tab.previous
+    tab.previous = undefined
+    if (before) onRebuild(tab.sessionID, before, tab.view.webContents)
     changed(tab.sessionID)
     const url = tab.url
     if (!url) return Promise.resolve()
@@ -407,6 +415,7 @@ export function createWebPages({
       tab.url = contents.getURL()
       tab.title = contents.getTitle()
     }
+    tab.previous = contents
     discard(tab)
     changed(sessionID)
   }

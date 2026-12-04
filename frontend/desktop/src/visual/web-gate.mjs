@@ -402,10 +402,16 @@ export function createGate({
     return close
   }
 
-  /** A pop-up takes its opener's open agent window. */
+  /**
+   * A pop-up takes its opener's open agent window, and its opener's mark: a
+   * pop-up a page opens on a timer after the agent's click comes when that
+   * window has closed, and is still none of the person's doing.
+   */
   function inherit(opener, popup) {
+    if (!popup) return
+    carry(opener, popup)
     const win = openWindow(windows.get(opener))
-    if (!win || !popup) return
+    if (!win) return
     sessions.set(popup, win.sessionID)
     join(win, popup)
   }
@@ -443,6 +449,13 @@ export function createGate({
     contents.on?.("before-mouse-event", (_event, mouse) => {
       if (mouse?.type === "mouseDown") personInput(contents)
     })
+  }
+
+  /** A tab's page rebuilt in new contents (an unloaded tab shown again) keeps the agent's mark. */
+  function carry(from, to) {
+    if (!from || !to || !touched.has(from)) return
+    touched.add(to)
+    watch(to)
   }
 
   /** The person acted in the tab (input, or their own browsing from the pane): its downloads are theirs again. */
@@ -1159,6 +1172,7 @@ export function createGate({
     expectDownload,
     expectPersonDownload,
     personInput,
+    carry,
     savePersonFile,
   }
 }

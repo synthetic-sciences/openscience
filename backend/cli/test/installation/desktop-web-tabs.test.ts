@@ -171,6 +171,7 @@ function setup(
   const app = options.app ?? new EventEmitter()
   const hostWindow = new FakeWindow(false)
   const adopted: [string, unknown, unknown][] = []
+  const rebuilt: [string, unknown, unknown][] = []
   const changes: string[] = []
   const pages = createWebPages({
     web: { session: webSession },
@@ -180,11 +181,12 @@ function setup(
     hostWindow,
     parking: options.parking,
     onAdopt: (sessionID: string, opener: unknown, popup: unknown) => adopted.push([sessionID, opener, popup]),
+    onRebuild: (sessionID: string, before: unknown, after: unknown) => rebuilt.push([sessionID, before, after]),
     electron: { WebContentsView: FakeView, View: FakePlainView, app },
     loadMs: options.loadMs,
   })
   running.push(pages)
-  return { pages, clock: c, app, hostWindow, adopted, changes }
+  return { pages, clock: c, app, hostWindow, adopted, rebuilt, changes }
 }
 
 const contentsOf = (pages: any, sessionID: string, tabId: string) => pages.contents(sessionID, tabId) as FakeContents
@@ -348,10 +350,11 @@ test("an idle off-screen tab unloads after 15 minutes; an on-screen one does not
   expect(contentsOf(pages, "s", off)).not.toBe(offContents)
 })
 
-test("an unloaded tab reloads when it is shown", async () => {
-  const { pages, clock: c } = setup()
+test("an unloaded tab reloads when it is shown, and onRebuild names its old and new contents", async () => {
+  const { pages, clock: c, rebuilt } = setup()
   const tab = pages.open("s").tabId
   await pages.load("s", tab, "https://example.org/a")
+  const before = contentsOf(pages, "s", tab)
   c.advance(WEB_IDLE_MS)
   pages.sweep()
   expect(pages.list("s")[0].loaded).toBe(false)
@@ -361,6 +364,8 @@ test("an unloaded tab reloads when it is shown", async () => {
   expect(contents.loads).toEqual(["https://example.org/a"])
   expect(pages.isAttached("s", tab)).toBe(true)
   expect(window.children).toContain(views.find((view) => view.webContents === contents))
+  // What was known about the old page (the gate's marks) can follow it to the new one.
+  expect(rebuilt).toEqual([["s", before, contents]])
 })
 
 test("adopting a pop-up reports the opener to onAdopt and counts it as a tab of the same conversation", () => {

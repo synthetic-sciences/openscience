@@ -275,6 +275,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     parking,
     // A pop-up opened while the agent drives its opener is held like its opener.
     onAdopt: (_sessionID, opener, popup) => opener && gate.inherit(opener, popup),
+    // An unloaded tab shown again: the gate's marks follow it to its new page.
+    onRebuild: (_sessionID, before, after) => gate.carry(before, after),
     signedIn,
     sidecar,
     onChange: (sessionID) => webChanged(sessionID),
