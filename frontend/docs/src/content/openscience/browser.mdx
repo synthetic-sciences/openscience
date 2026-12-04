@@ -24,8 +24,11 @@ When the agent works in the pane, the bar reads **Agent driving** for as long as
 
 - **Take over** (or click the page) to use it yourself. The bar reads **You're in control**, and the agent stops acting in the pane at once. It carries on with the rest of its work.
 - **Hand back** returns the pane to the agent. It is told, and looks again before relying on what the page shows.
+- **Hand back and continue** shows when you have control and the agent's turn has ended: it hands back and sends "Continue." for you, so the agent picks up where it stopped. If the agent can't be told within 8 seconds, the pane says so and sends nothing; ask it to continue from the composer.
 
-Taking over does not stop the agent's reply, and handing back does not start a new one. While you have control, the agent can still look at a visual, but it cannot read or capture a website tab.
+Taking over does not stop the agent's reply, and plain **Hand back** does not start a new one. While you have control, the agent can still look at a visual, but it cannot read or capture a website tab.
+
+While a site or a form waits for your answer, a strip above the page reads **Waiting for your approval to open** (or **to send a form to**) the site, **— answer in the conversation**. The page stays as it was until you answer.
 
 ## Visuals
 
@@ -95,6 +98,8 @@ list them with their status and enrolment.
 
 The agent tries search and web fetch first. It opens a website when a page needs clicks, a sign-in or scripts. It reads a page's text, pulls tables and lists out as data, and saves what you need as files in the project.
 
+With each page it opens or acts on, the agent gets a short list of the page's headings and controls, each with a reference such as `e12`, and points at a control by that reference instead of guessing from a picture. It can also hover over a control, to open a menu or a tooltip; a hover is judged like a click, so a disabled control is refused. The list is page content like the rest: it may hold anything the page shows, including your name on a site where you are signed in.
+
 ### Approve sites
 
 Before the agent opens or acts on a site it hasn't been approved for, you are asked, in every approval mode:
@@ -111,6 +116,8 @@ Before the agent opens or acts on a site it hasn't been approved for, you are as
 - The browser has its own list. Sites you allowed for web fetch in **Customize → Network** are not approved for the browser.
 - A block is for that exact site, so blocking one step of a university sign-in doesn't block the whole proxy.
 - A question nobody answers within 5 minutes counts as refused.
+- An address the agent gives as `http://` is tried over https first. If that fails, or gets no answer within 3 seconds, the question is about the `http://` site and says **This site only works over an insecure connection.** Allowing it does not allow the https site, and the other way round.
+- A new tab or pop-up whose first page you refuse shows a plain **Not opened** page instead of a blank one.
 
 The opt-in **Scholarly publishers and university sign-in** group in **Customize → Browser** approves a maintained set of publisher and institutional sign-in sites at once, which cuts the questions of a paper read through a university proxy. It is off by default.
 
@@ -118,7 +125,7 @@ The opt-in **Scholarly publishers and university sign-in** group in **Customize 
 
 The agent's step pauses, and you choose **Allow** or **Deny**, before it:
 
-- **Sends a form.** The card shows the destination and the values the agent typed. A search form on an approved site without a password or file field doesn't ask.
+- **Sends a form.** The card shows the destination and the values the agent typed. Each field is named by the page's own label in quotes, then its kind and the site, such as “Search terms” text field on journal.example, so the page's words can't pass as the app's. A search form on an approved site without a password or file field doesn't ask.
 - **Downloads a file.** The card shows the file's name, its size if known, the site it comes from, and that it goes to `sources/`. A PDF from an approved site saves without asking, and the conversation shows it.
 - **Uploads a file.** The card shows the project file's path, its size and the site. The agent can upload only files inside the project, up to 512 MiB. The file is copied when you're asked, and the copy is what's uploaded, so a later change to the file doesn't change what is sent.
 
@@ -134,7 +141,7 @@ The browser has its own profile, shared by all projects. It never touches your o
 - A **Signed in** badge shows on a website tab after you signed in to that site in the pane.
 - **Sign in with Google works**: the agent hands over at Google's sign-in page like at any other. Some institutions block sign-in from apps; if yours refuses, sign in with your email or through your institution's own sign-in.
 
-After the agent reads a page where you are signed in, web fetch asks before it reaches a site you haven't approved, for the rest of the conversation, so what it read there isn't sent elsewhere without you.
+After the agent reads or sees a page where you are signed in (its text, a picture of it, or its list of headings and controls), web fetch asks before it reaches a site you haven't approved, for the rest of the conversation, so what it read there isn't sent elsewhere without you.
 
 ### Browse yourself
 

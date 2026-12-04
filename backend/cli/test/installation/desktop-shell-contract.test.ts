@@ -355,9 +355,14 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
     "profile",
     "report",
     "signOut",
+    "tracing",
     "web",
     "zoomFactor",
   ])
+  // The pane's reports carry their trace only while the shell's trace is on.
+  expect(visual.tracing()).toBe(false)
+  const traced = loadPreload(source, ["electron", "--openscience-visual-engine", "--openscience-visual-trace"])
+  expect(traced.exposed.openscienceDesktop.visual.tracing()).toBe(true)
   visual.report({ sessionID: "ses_a", visible: false, occluded: false })
   await visual.control("ses_a", "switch_tab", "/p/visuals/a/index.html")
   await visual.open("ses_a", "/p", "/p/visuals/a/index.html")
@@ -389,7 +394,10 @@ test("only local workspace windows learn the engine runs, and pane actions reach
   const source = await desktopSource("main.mjs")
   const create = source.slice(source.indexOf("async function createWindow("), source.indexOf("windows.add(window)"))
   expect(create).toContain(
-    '...(remoteSession\n        ? { session: remoteSession }\n        : {\n            preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),\n            ...(state.visual ? { additionalArguments: ["--openscience-visual-engine"] } : {}),\n          }),',
+    '...(remoteSession\n        ? { session: remoteSession }\n        : {\n            preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),\n            ...(state.visual ? { additionalArguments: visualArguments } : {}),\n          }),',
+  )
+  expect(source).toContain(
+    'const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]',
   )
   // A deleted conversation's page and roots go (the workspace sends "forget").
   const control = source.slice(source.indexOf('ipcMain.handle("openscience:visual-control"'))

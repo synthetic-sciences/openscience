@@ -137,6 +137,8 @@ export interface VisualBridge {
   profile(): Promise<{ persistent: boolean; backend: string }>
   /** The workspace page's zoom factor. */
   zoomFactor(): number
+  /** Whether the shell's opt-in trace is on (OPENSCIENCE_VISUAL_TRACE): reports then carry `trace`. */
+  tracing?(): boolean
 }
 
 /** The reason of a failed bridge call, without the "Error invoking remote method …" prefix Electron adds. */
@@ -197,11 +199,6 @@ export function occluder(element: HTMLElement, box: Box = element.getBoundingCli
       return candidate
   }
   return undefined
-}
-
-/** Whether a dialog, menu, popover or toast of the workspace is drawn over `element`. */
-export function occluded(element: HTMLElement, box?: Box) {
-  return occluder(element, box) !== undefined
 }
 
 const AT_ONCE = [

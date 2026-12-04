@@ -141,6 +141,8 @@ export function VisualPane(props: {
   let coveredSince: number | undefined
   let settle: ReturnType<typeof setTimeout> | undefined
 
+  // The trace's payload is built only while the shell's trace is on.
+  const tracing = props.bridge.tracing?.() === true
   const report = (value: VisualReport) => {
     const key = JSON.stringify(value)
     if (key === sent) return
@@ -155,7 +157,7 @@ export function VisualPane(props: {
       sessionID: props.sessionID,
       visible: false,
       occluded: false,
-      trace: { resizing: resizing(), ...(why ? { hidden: why } : {}), ...(box ? { box } : {}) },
+      ...(tracing ? { trace: { resizing: resizing(), ...(why ? { hidden: why } : {}), ...(box ? { box } : {}) } } : {}),
     })
   }
   const measure = () => {
@@ -183,7 +185,9 @@ export function VisualPane(props: {
       rect: scaledRect(box, props.bridge.zoomFactor()),
       visible: true,
       occluded: covered,
-      trace: { resizing: dragging, box: raw, ...(over ? { occluder: describeOccluder(over) } : {}) },
+      ...(tracing
+        ? { trace: { resizing: dragging, box: raw, ...(over ? { occluder: describeOccluder(over) } : {}) } }
+        : {}),
     })
   }
   // At most one report per frame, however many layout changes there were.

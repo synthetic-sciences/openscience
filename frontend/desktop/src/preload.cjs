@@ -19,6 +19,7 @@ const visual = process.argv.includes("--openscience-visual-engine")
         return () => ipcRenderer.removeListener("openscience:visual-state", listener)
       },
       zoomFactor: () => webFrame.getZoomFactor(),
+      tracing: () => process.argv.includes("--openscience-visual-trace"),
     }
   : undefined
 

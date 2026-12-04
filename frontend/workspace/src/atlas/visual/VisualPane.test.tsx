@@ -33,7 +33,7 @@ const DIRECTORY = "/work/project"
 const SIR = `${DIRECTORY}/visuals/sir/index.html`
 const PHASE = `${DIRECTORY}/visuals/phase/index.html`
 
-function fakeBridge(zoom = 1) {
+function fakeBridge(zoom = 1, tracing = true) {
   const reports: VisualReport[] = []
   const calls: unknown[][] = []
   const listeners = new Set<(state: VisualState) => void>()
@@ -60,6 +60,7 @@ function fakeBridge(zoom = 1) {
       return () => listeners.delete(listener)
     },
     zoomFactor: () => zoom,
+    tracing: () => tracing,
   }
   // A copy each time, as IPC delivers it: the store keeps (and later updates) the object it is given.
   const push = (state: VisualState) => listeners.forEach((listener) => listener(structuredClone(state)))
@@ -177,6 +178,12 @@ describe("Visual pane", () => {
       occluded: false,
       trace: { resizing: false, hidden: "inactive" },
     })
+
+    // Without the shell's trace on, reports carry no trace (nothing is measured for it).
+    const plain = fakeBridge(1, false)
+    mount(plain.bridge, () => true)
+    await until(() => last(plain)?.visible === true)
+    expect(plain.reports.every((report) => report.trace === undefined)).toBe(true)
 
     // An unchanged layout sends nothing more.
     const sent = fake.reports.length

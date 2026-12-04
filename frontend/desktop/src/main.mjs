@@ -35,9 +35,13 @@ import { workspaceOrigin, workspaceHealth, workspaceNavigation } from "./remote-
 import { localWorkspaceSender } from "./local-sender.mjs"
 import { unpackedPath } from "./visual/files.mjs"
 import { startVisualEngine } from "./visual/index.mjs"
+import { tracing as visualTracing } from "./visual/trace.mjs"
 import { registerVisualScheme } from "./visual/session.mjs"
 
 const execute = promisify(execFile)
+// What a local workspace window is told of the engine: that it runs, and
+// whether the shell's trace is on (the pane's reports carry it only then).
+const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
 const splashPage = fileURLToPath(new URL("./splash/splash.html", import.meta.url))
 const windows = new Set()
@@ -1034,7 +1038,7 @@ async function createWindow(remote) {
         ? { session: remoteSession }
         : {
             preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
-            ...(state.visual ? { additionalArguments: ["--openscience-visual-engine"] } : {}),
+            ...(state.visual ? { additionalArguments: visualArguments } : {}),
           }),
     },
   })
