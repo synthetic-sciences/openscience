@@ -312,6 +312,31 @@ describe("Visual pane", () => {
     menu.remove()
   })
 
+  test("B8: a pane hidden meanwhile starts a popover's settling afresh once shown again", async () => {
+    const fake = fakeBridge()
+    const [shown, setShown] = runtime.createSignal(true)
+    mount(fake.bridge, shown)
+    await until(() => last(fake)?.visible === true)
+    const popover = document.createElement("div")
+    popover.setAttribute("data-component", "popover-content")
+    popover.getBoundingClientRect = rect(150, 100, 100, 100)
+    document.body.append(popover)
+    relayout()
+    await frames()
+    // Hidden for longer than the settle time, the popover still there.
+    setShown(false)
+    await until(() => last(fake)?.visible === false)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const before = fake.reports.length
+    setShown(true)
+    await until(() => fake.reports.slice(before).some((report) => report.visible))
+    // The first measure back counts from now: the page is not taken out at once.
+    expect(fake.reports.slice(before).find((report) => report.visible)).toMatchObject({ occluded: false })
+    await until(() => last(fake)?.occluded === true)
+    expect(last(fake)).toMatchObject({ visible: true, occluded: true })
+    popover.remove()
+  })
+
   test("B8: a menu or listbox the person opens moves the page at once", async () => {
     const fake = fakeBridge()
     mount(fake.bridge)
