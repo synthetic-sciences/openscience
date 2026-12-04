@@ -772,7 +772,8 @@ export function createWebExecutor({
    * subframe's boxes are in main-frame coordinates, its point is not), all of
    * them. In the main frame, one whose box is known and away from the point
    * takes no input there; one with no box answered still counts (failing
-   * closed), as does an <object> or <embed> (it may hold a page).
+   * closed). An <object> or <embed> (it may hold a page) is judged as any
+   * frame, by its box.
    */
   async function closedFramesAt(ctx, frame, frames, point) {
     if (!point || !frame.main || frame.session !== undefined) return frames
@@ -969,9 +970,12 @@ export function createWebExecutor({
 
   /**
    * Renews the password guard in the frame that takes the keys, in its
-   * debugger world as guardFrames set it there (kept for disarm).
+   * debugger world as guardFrames set it there (kept for disarm), and, for a
+   * frame the shell's world reaches, there as well: that world's tracker is
+   * the one that remembers a field that was a password, now shown as text.
    */
   async function renewGuard(ctx, contents, frame) {
+    if (frame.main || frame.reachable) await inWorld(ctx, contents, inFrames(guardExpression(TYPING_GUARD_MS)))
     const contextId = await frameWorld(ctx, frame).catch((error) => {
       if (ctx.stopped) throw error
     })
@@ -1033,7 +1037,10 @@ export function createWebExecutor({
     // A frame that could not be checked counts only when the keys go to it: one
     // elsewhere on the page (an ad or embed mid-navigation) takes none of them
     // ("Could not check this frame" on ordinary pages). Should the focus move
-    // into it, the next piece's checks follow the focus there.
+    // into it, the next piece's checks follow the focus there. Within a piece
+    // it is unguarded (an unread frame cannot take the guard): a page that
+    // moves the focus into it between those checks and the keys gets the rest
+    // of that piece, the agent's own text, as with the frame-site check's gap.
     let unchecked = own.some((entry) => typeof entry.value !== "boolean")
     for (const frame of await debuggerFrames(ctx, contents, { all: true })) {
       if (frame.unread) {

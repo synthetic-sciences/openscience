@@ -802,8 +802,8 @@ test("a visual act aims at the first match it can use; with none it fails saying
   await expect(
     h.execute(command("act", { selector: ".none", act: { kind: "click", label: "Press Go" } }), signal()),
   ).rejects.toThrow(
-    "Found 4 matches for .none, but none is visible/clickable (button#empty: zero size; button#off: disabled; " +
-      "button#gone: hidden (display: none); button#under: covered by div.veil). " +
+    "Found 4 matches for .none, but none is visible/clickable (button: zero size; button: disabled; " +
+      "button: hidden (display: none); button: covered by div). " +
       "Open what reveals it first, or pick another element.",
   )
   expect(h.calls.slice(before).some((c) => c.method.startsWith("Input."))).toBe(false)
@@ -841,7 +841,7 @@ test("a visual click is checked again after the cursor's pause: a cover that cam
   })
   h.state.attached = true
   await expect(h.execute(command("act", { selector: "#go", act: { kind: "click" } }), signal())).rejects.toThrow(
-    "Found 1 match for #go, but none is visible/clickable (button#go: covered by div#wall)",
+    "Found 1 match for #go, but none is visible/clickable (button: covered by div)",
   )
   expect(h.inputs()).toEqual([])
 

@@ -1,3 +1,5 @@
+// First: a packaged build refuses debugger switches before anything else runs.
+import "./launch-guard.mjs"
 import { randomBytes, createHash } from "node:crypto"
 import { execFile, spawn } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"

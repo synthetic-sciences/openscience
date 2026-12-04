@@ -20,10 +20,12 @@
 // Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-screen-check.mjs
 // Optional: OPENSCIENCE_SCREEN_CHECK_APP=<dir>, a packaged build
 // (dist/linux-unpacked) to run instead of the source, with its own sidecar.
-// A shipped build has the NODE_OPTIONS and inspector fuses off; the
-// check verifies that, then runs a test-flavour copy of its own: the same
-// files, with only the inspector fuse turned on (it loads its hook through
-// the inspector). The build itself is never changed;
+// A shipped build has the NODE_OPTIONS and inspector fuses off (and
+// RunAsNode, outside macOS), and refuses debugger switches; the check
+// verifies the fuses, then runs a test copy of its own (test-copy.mjs): the
+// same files, with only the inspector fuse turned on and the test-build
+// marker (it loads its hook through the inspector). The build itself is
+// never changed;
 // OPENSCIENCE_VISUAL_SMOKE_SOURCE=<dir>, a patched copy of
 // frontend/desktop/src to run instead (to see the check fail);
 // OPENSCIENCE_SCREEN_CHECK_SHOTS=<dir> keeps each capture there (PPM).
@@ -39,6 +41,7 @@ import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { inflateSync } from "node:zlib"
+import { testCopy } from "./test-copy.mjs"
 
 const desktop = fileURLToPath(new URL("../", import.meta.url))
 const require = createRequire(new URL("../package.json", import.meta.url))
@@ -110,30 +113,14 @@ if (!shipped && !binary) throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDE
 
 const root = await mkdtemp(path.join(os.tmpdir(), "openscience-screen-check-"))
 
-// Electron's fuse wire: a sentinel, the wire version (1), the count, then one
-// byte per fuse, "0" off, "1" on (FuseV1Options order).
-const FUSE_SENTINEL = Buffer.from("dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX")
-const FUSE = { nodeOptions: 2, inspect: 3 }
-function fuseWire(bytes) {
-  const at = bytes.indexOf(FUSE_SENTINEL)
-  assert.ok(at >= 0 && bytes.indexOf(FUSE_SENTINEL, at + 1) < 0, "the app binary has no single fuse wire")
-  const start = at + FUSE_SENTINEL.length
-  assert.equal(bytes[start], 1, "an unknown fuse wire version")
-  return { offset: start + 2, count: bytes[start + 1] }
-}
-// The shipped build, checked; the check's own copy, with the inspector fuse on.
-let packaged
-if (shipped) {
-  const bytes = readFileSync(path.join(shipped, "openscience"))
-  const wire = fuseWire(bytes)
-  for (const [name, index] of Object.entries(FUSE))
-    assert.equal(String.fromCharCode(bytes[wire.offset + index]), "0", `the shipped build has the ${name} fuse on`)
-  packaged = path.join(root, "packaged")
-  await cp(shipped, packaged, { recursive: true, verbatimSymlinks: true })
-  bytes[wire.offset + FUSE.inspect] = "1".charCodeAt(0)
-  await writeFile(path.join(packaged, "openscience"), bytes)
-  await chmod(path.join(packaged, "openscience"), 0o755)
-}
+// The shipped build, checked; the check's own copy, with the inspector fuse
+// on. A failed copy takes the temporary folder with it.
+const packaged = shipped
+  ? await testCopy(shipped, path.join(root, "packaged")).catch(async (error) => {
+      await rm(root, { recursive: true, force: true })
+      throw error
+    })
+  : undefined
 
 // On Hyprland: a monitor of the check's own, its workspace, and a rule that
 // sends the check's windows (app id openscience-screen-check) there.
@@ -413,7 +400,8 @@ await import("./src/main.mjs")
   else env.OPENSCIENCE_DESKTOP_SIDECAR = path.resolve(binary)
   // --password-store=basic: the app never reads the person's keyring.
   // A packaged build takes no --require: it starts paused under the inspector
-  // (its fuses allow that), the check loads the hook, then lets it run.
+  // (the test copy's fuse and marker allow that), the check loads the hook,
+  // then lets it run.
   child = packaged
     ? spawn(
         path.join(packaged, "openscience"),

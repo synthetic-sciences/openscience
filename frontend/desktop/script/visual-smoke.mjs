@@ -5,6 +5,9 @@
 // Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-smoke.mjs
 // The packaged app instead: OPENSCIENCE_VISUAL_SMOKE_APP=<OpenScience-linux-*.AppImage, or the
 // squashfs-root folder its --appimage-extract wrote>; it runs with its own bundled sidecar.
+// A shipped build has the inspector fuse off and refuses debugger switches, and Playwright
+// drives Electron through --inspect: the smoke checks the build's fuses and runs a test copy
+// of its own (test-copy.mjs), the inspector fuse on, the build itself never changed.
 // Optional:
 //   OPENSCIENCE_VISUAL_SMOKE_ONLY=<regex>   only the checks whose name matches (startup and quit always run)
 //   OPENSCIENCE_VISUAL_SMOKE_ARGS=<switches> more Electron switches, e.g. "--ozone-platform=x11"
@@ -40,6 +43,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { setTimeout as pause } from "node:timers/promises"
 import { dnsQueryPattern } from "./strace-dns.mjs"
+import { testCopy } from "./test-copy.mjs"
 import { webChecks } from "./web-smoke-checks.mjs"
 
 const desktop = fileURLToPath(new URL("../", import.meta.url))
@@ -82,15 +86,23 @@ const projectB = path.join(root, "project-b")
 await mkdir(profile, { recursive: true })
 
 /**
- * The packaged app's folder: the one given, or an AppImage extracted into the
- * smoke's temporary folder. AppRun is what the AppImage runs, sandbox probe included.
+ * The packaged app's folder: the smoke's test copy of the one given, or of an
+ * AppImage extracted into the smoke's temporary folder. AppRun is what the
+ * AppImage runs, sandbox probe included. A failed copy takes the temporary
+ * folder with it.
  */
 const appDir = !appInput
   ? undefined
-  : (await stat(appInput)).isDirectory()
-    ? path.resolve(appInput)
-    : (execFileSync(path.resolve(appInput), ["--appimage-extract"], { cwd: root, stdio: "ignore" }),
-      path.join(root, "squashfs-root"))
+  : await testCopy(
+      (await stat(appInput)).isDirectory()
+        ? path.resolve(appInput)
+        : (execFileSync(path.resolve(appInput), ["--appimage-extract"], { cwd: root, stdio: "ignore" }),
+          path.join(root, "squashfs-root")),
+      path.join(root, "packaged"),
+    ).catch(async (error) => {
+      await rm(root, { recursive: true, force: true })
+      throw error
+    })
 const executable = !appDir
   ? require("electron")
   : (await exists(path.join(appDir, "AppRun")))

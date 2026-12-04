@@ -28,7 +28,17 @@ export const READ_CAPS = { text: 20_000, links: 200, fields: 100 }
  * and heading; candidates looked at and the time spent (then it stops); refs
  * kept per document.
  */
-export const SNAPSHOT_CAPS = { elements: 60, text: 80, headings: 8, scan: 3_000, ms: 1_500, refs: 600 }
+export const SNAPSHOT_CAPS = {
+  elements: 60,
+  text: 80,
+  headings: 8,
+  scan: 3_000,
+  // Elements looked at for open shadow roots, and how many roots.
+  nodes: 20_000,
+  roots: 50,
+  ms: 1_500,
+  refs: 600,
+}
 export const EXTRACT_CAPS = { rows: 500, chars: 50_000 }
 
 /**
@@ -752,7 +762,9 @@ export const SUBMIT_WATCH = `((${passwordTracker})(), (${submitWatch})())`
  * @param {number} start
  */
 export function snapshotPage(caps, start) {
-  const began = Date.now()
+  // This world's clock (a page cannot reach an isolated world's globals).
+  const now = () => window.Date.now()
+  const began = now()
   const tracker = window[Symbol.for("openscience.web")]
   if (!tracker) throw new Error("the password tracker is not installed in this world")
   // Through this world's prototypes: a form's named controls shadow its own properties.
@@ -779,27 +791,59 @@ export function snapshotPage(caps, start) {
   const store = window[KEY] ?? (window[KEY] = { byEl: new WeakMap(), byRef: new Map(), next: start })
   if (store.next < start) store.next = start
   const view = { width: window.innerWidth, height: window.innerHeight }
+  // The element's container: its parent, or the host of the shadow root it is the top of.
+  const upOf = (el) => {
+    const parent = parentOf(el)
+    if (parent) return parent
+    const root = call(el, "getRootNode")
+    return root && root !== document ? via(root, "host") : undefined
+  }
+  // Whether an element (with what holds it) is hidden from a person: not
+  // shown, transparent, taken from assistive technology or input.
+  const hides = (el, style) =>
+    style.display === "none" ||
+    (style.opacity !== "" && Number(style.opacity) === 0) ||
+    attr(el, "aria-hidden") === "true" ||
+    attr(el, "inert") !== null
+  // Per container, once per snapshot: HIDDEN, or the chain of boxes that clip
+  // (overflow hidden, clip) or scroll (scroll, auto) what is inside it.
+  const HIDDEN = { hidden: true }
+  const chains = new Map()
+  const chainOf = (at, depth = 0) => {
+    if (!at || depth >= 256) return undefined
+    if (chains.has(at)) return chains.get(at)
+    const style = window.getComputedStyle(at)
+    let out
+    if (hides(at, style)) out = HIDDEN
+    else {
+      const up = chainOf(upOf(at), depth + 1)
+      const overflow = `${style.overflow} ${style.overflowX} ${style.overflowY}`
+      const kind = /hidden|clip/.test(overflow) ? "clip" : /scroll|auto/.test(overflow) ? "scroll" : undefined
+      out = up === HIDDEN || !kind ? up : { kind, box: call(at, "getBoundingClientRect"), up }
+    }
+    chains.set(at, out)
+    return out
+  }
   // Drawn and reachable: a box of more than 1 px on the page, and up its
-  // containers nothing that hides it, makes it transparent, takes it from
-  // assistive technology or input, or clips it away.
+  // containers (across shadow roots) nothing that hides it or clips it away.
+  // Outside a scroll container's box it is drawn, scrolled `away`: aim
+  // scrolls it into view.
   const drawn = (el) => {
     const r = call(el, "getBoundingClientRect")
     if (!r || !(r.width > 0 && r.height > 0) || (r.width <= 1 && r.height <= 1)) return undefined
     if (r.right + window.scrollX <= 0 || r.bottom + window.scrollY <= 0) return undefined
     const own = window.getComputedStyle(el)
-    if (own.visibility === "hidden" || own.visibility === "collapse") return undefined
-    let steps = 0
-    for (let at = el; at && via(at, "nodeType") === 1 && steps < 256; at = parentOf(at), steps++) {
-      const style = window.getComputedStyle(at)
-      if (style.display === "none" || (style.opacity !== "" && Number(style.opacity) === 0)) return undefined
-      if (attr(at, "aria-hidden") === "true" || attr(at, "inert") !== null) return undefined
-      if (at !== el && /hidden|clip|scroll|auto/.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`)) {
-        const box = call(at, "getBoundingClientRect")
-        if (box && (r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom))
-          return undefined
-      }
+    if (own.visibility === "hidden" || own.visibility === "collapse" || hides(el, own)) return undefined
+    const chain = chainOf(upOf(el))
+    if (chain === HIDDEN) return undefined
+    let away = false
+    for (let at = chain; at; at = at.up) {
+      const box = at.box
+      if (!box || !(r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom)) continue
+      if (at.kind === "clip") return undefined
+      away = true
     }
-    return r
+    return { r, away }
   }
   const roleOf = (el) => {
     const explicit = clip(attr(el, "role")).split(" ")[0]
@@ -916,33 +960,50 @@ export function snapshotPage(caps, start) {
     'a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable=""], [contenteditable="true"], ' +
     '[role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], ' +
     '[role="switch"], [role="combobox"], [role="textbox"], [role="searchbox"]'
-  // The document and its open shadow roots (a bounded number, found on the candidates' hosts' way).
+  // The document and its open shadow roots, those inside others too: each
+  // root's elements are looked at for one, within caps.nodes, caps.roots and
+  // the time. Past them the snapshot is `partial`.
+  let partial = false
+  const shadowOf = Object.getOwnPropertyDescriptor(window.Element.prototype, "shadowRoot")?.get
   const roots = [document]
-  for (const el of all(document, "*")) {
-    if (roots.length >= 50) break
-    const root = via(el, "shadowRoot")
-    if (root) roots.push(root)
+  let looked = 0
+  for (let i = 0; i < roots.length && !partial; i++) {
+    const list = call(roots[i], "querySelectorAll", "*") ?? []
+    for (let j = 0; j < list.length; j++) {
+      if (looked >= caps.nodes || now() - began > caps.ms) {
+        partial = true
+        break
+      }
+      looked++
+      const root = shadowOf ? shadowOf.call(list[j]) : via(list[j], "shadowRoot")
+      if (!root) continue
+      if (roots.length >= caps.roots) {
+        partial = true
+        break
+      }
+      roots.push(root)
+    }
   }
   const inView = []
   const below = []
   const seen = new Set()
   let scanned = 0
-  let partial = false
   for (const root of roots) {
     for (const el of all(root, INTERACTIVE)) {
       if (seen.has(el)) continue
-      if (scanned >= caps.scan || Date.now() - began > caps.ms) {
+      if (scanned >= caps.scan || now() - began > caps.ms) {
         partial = true
         break
       }
       seen.add(el)
       scanned++
-      const r = drawn(el)
-      if (!r) continue
-      const visible = r.bottom > 0 && r.top < view.height && r.right > 0 && r.left < view.width
+      const shown = drawn(el)
+      if (!shown) continue
+      const { r, away } = shown
+      const visible = !away && r.bottom > 0 && r.top < view.height && r.right > 0 && r.left < view.width
       ;(visible ? inView : below).push(el)
     }
-    if (partial) break
+    if (scanned >= caps.scan) break
   }
   const listed = inView.concat(below)
   const elements = listed.slice(0, caps.elements).map((el) => {

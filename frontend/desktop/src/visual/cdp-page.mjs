@@ -274,17 +274,26 @@ function aim(request, find) {
   }
   const styleOf = (node) => (typeof window.getComputedStyle === "function" ? window.getComputedStyle(node) : undefined)
   const tagOf = (node) => String(read(node, "localName") ?? node.tagName ?? "element").toLowerCase()
+  // An element as plain error text names it: by its snapshot ref and a role
+  // when it has one, else by its bare tag. Never the page's ids or classes:
+  // words the page chose are read only inside the untrusted envelope.
+  const ROLES = { a: "link", button: "button", summary: "button", select: "combobox", textarea: "textbox" }
   const name = (node) => {
-    const id = typeof node.id === "string" && node.id ? `#${node.id}` : ""
-    const classes = typeof node.className === "string" ? node.className.trim().split(/\s+/).filter(Boolean) : []
-    return (
-      tagOf(node) +
-      id +
-      classes
-        .slice(0, 2)
-        .map((c) => `.${c}`)
-        .join("")
-    )
+    const tag = tagOf(node).slice(0, 40)
+    const refs = window[Symbol.for("openscience.refs")]
+    const ref = refs?.byEl?.get?.(node)
+    if (!ref) return tag
+    const type = tag === "input" ? String(read(node, "type") ?? "text").toLowerCase() : ""
+    const role =
+      ROLES[tag] ??
+      (tag !== "input"
+        ? tag
+        : /^(submit|button|reset|image)$/.test(type)
+          ? "button"
+          : /^(checkbox|radio)$/.test(type)
+            ? type
+            : "textbox")
+    return `${ref} (${role})`
   }
   // A hover is aimed as a click is: visible, enabled, the point on it.
   const pointer =

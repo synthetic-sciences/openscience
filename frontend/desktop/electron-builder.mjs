@@ -43,11 +43,14 @@ export default {
   // become unreadable.
   //
   // Off: NODE_OPTIONS and the --inspect arguments, each of which lets anyone
-  // who can start the app run code as it. RunAsNode stays on: the macOS
-  // updater runs its detached helper as ELECTRON_RUN_AS_NODE=1 (updater.mjs
-  // launch). The packaged screen check runs a copy of its own with the
-  // inspector fuse turned back on (script/visual-screen-check.mjs).
+  // who can start the app run code as it, and ELECTRON_RUN_AS_NODE outside
+  // macOS. On macOS it stays on: the updater runs its detached helper as
+  // ELECTRON_RUN_AS_NODE=1 (updater.mjs launch; updates are macOS-only). The
+  // debugger switches no fuse covers are refused at start (src/launch-guard.mjs).
+  // The packaged checks run a copy of their own with the inspector fuse turned
+  // back on (script/test-copy.mjs).
   electronFuses: {
+    runAsNode: process.platform === "darwin",
     enableCookieEncryption: true,
     enableNodeOptionsEnvironmentVariable: false,
     enableNodeCliInspectArguments: false,
