@@ -178,6 +178,14 @@ export function createWebPages({
     const upgrades = web.upgrades
     if (!upgrades) return
     contents.on("did-navigate", (_event, url) => upgrades.committed(url, contents.id))
+    // An upgrade of this tab with no answer in time: stopped, so it fails and falls back (below).
+    const id = contents.id
+    const unstall = upgrades.onStall?.((tab) => tab === id && !contents.isDestroyed() && contents.stop())
+    // A closed tab's upgrades wait for nothing more.
+    contents.once("destroyed", () => {
+      unstall?.()
+      upgrades.drop?.(id)
+    })
     contents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
       if (!isMainFrame) return
       const http = upgrades.failed(url, code, contents.id)

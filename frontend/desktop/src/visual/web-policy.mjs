@@ -302,6 +302,12 @@ export function siteState(url, lists) {
 
 /** How long an upgrade not yet committed or failed is remembered (longer than a hold at the gate). */
 export const UPGRADE_PENDING_MS = 10 * 60_000
+/**
+ * How long an upgraded navigation may wait for its https response (headers or
+ * a redirect), from when it leaves the gate, before it falls back to http:
+ * Chrome's HTTPS-Upgrades fallback delay.
+ */
+export const UPGRADE_STALL_MS = 3_000
 /** How long a tab keeps a host on http after its https failed (Chrome's fallback allowlist also expires). */
 export const INSECURE_MS = 15 * 60_000
 /**
@@ -326,9 +332,33 @@ const NOT_HTTPS_FAILURES = new Set([-3, -20])
  * the upgraded request is held at the gate) is never taken for a loop, and a
  * page can mark a host insecure only for its own tab.
  */
-export function createUpgrades({ now = Date.now, pendingMs = UPGRADE_PENDING_MS, insecureMs = INSECURE_MS } = {}) {
-  /** request id (or, without one, the https URL) -> { http, https, tab, method, at }: upgrades not yet done. */
+/**
+ * @param {{ now?: () => number, pendingMs?: number, insecureMs?: number, stallMs?: number,
+ *   setTimer?: (fn: () => void, ms: number) => any, clearTimer?: (timer: any) => void }} [options]
+ */
+export function createUpgrades({
+  now = Date.now,
+  pendingMs = UPGRADE_PENDING_MS,
+  insecureMs = INSECURE_MS,
+  stallMs = UPGRADE_STALL_MS,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+} = {}) {
+  /**
+   * request id (or, without one, the https URL) -> { http, https, tab, method,
+   * at, timer?, stalled? }: upgrades not yet done.
+   */
   const pending = new Map()
+  /** Told of an upgrade with no response in stallMs: its tab stops the load, whose failure then falls back. */
+  const stallers = new Set()
+  const stalled = (tab, url) => {
+    for (const fn of stallers) fn(tab, url)
+  }
+  const end = (key) => {
+    const entry = pending.get(key)
+    if (entry?.timer !== undefined) clearTimer(entry.timer)
+    pending.delete(key)
+  }
   /** "tab host" -> until when that tab keeps the host on http. */
   const insecureUntil = new Map()
 
@@ -341,7 +371,7 @@ export function createUpgrades({ now = Date.now, pendingMs = UPGRADE_PENDING_MS,
   }
   const markKey = (tab, host) => `${tab ?? ""} ${host}`
   const prune = (t) => {
-    for (const [key, entry] of pending) if (t - entry.at >= pendingMs) pending.delete(key)
+    for (const [key, entry] of pending) if (t - entry.at >= pendingMs) end(key)
     for (const [key, until] of insecureUntil) if (t >= until) insecureUntil.delete(key)
   }
   const isInsecure = (tab, host) => {
@@ -380,7 +410,7 @@ export function createUpgrades({ now = Date.now, pendingMs = UPGRADE_PENDING_MS,
       const key = details.id ?? to
       // The same navigation back at its http address: the https site sent it back.
       if (pending.get(key)?.https === to) {
-        pending.delete(key)
+        end(key)
         mark(tab, host)
         return undefined
       }
@@ -400,7 +430,38 @@ export function createUpgrades({ now = Date.now, pendingMs = UPGRADE_PENDING_MS,
      */
     committed(url, tab) {
       for (const [key, entry] of pending)
-        if (tab !== undefined ? entry.tab === tab || entry.https === url : entry.https === url) pending.delete(key)
+        if (tab !== undefined ? entry.tab === tab || entry.https === url : entry.https === url) end(key)
+    },
+    /**
+     * The upgraded https request passed every check (and the gate, however
+     * long it was held there) and goes out now: it has stallMs to answer.
+     */
+    sent(details) {
+      const entry = pending.get(details.id ?? details.url)
+      if (!entry || entry.https !== details.url || entry.timer !== undefined || entry.answered) return
+      entry.timer = setTimer(() => {
+        entry.timer = undefined
+        if (pending.get(details.id ?? details.url) !== entry || entry.answered) return
+        entry.stalled = true
+        stalled(entry.tab, entry.https)
+      }, stallMs)
+    },
+    /** A response began for request `details.id` (its headers, or a redirect): it is never dropped to http. */
+    responded(details) {
+      const entry = pending.get(details.id)
+      if (!entry) return
+      entry.answered = true
+      if (entry.timer !== undefined) clearTimer(entry.timer)
+      entry.timer = undefined
+    },
+    /** @param {(tab: number | undefined, url: string) => void} fn @returns {() => void} its removal */
+    onStall(fn) {
+      stallers.add(fn)
+      return () => stallers.delete(fn)
+    },
+    /** The tab closed, or the person took it over: its upgrades wait for nothing more. */
+    drop(tab) {
+      for (const [key, entry] of pending) if (entry.tab === tab) end(key)
     },
     /** The agent opens an address in `tab`: a host the tab fell back to http for tries https again. */
     forget(url, tab) {
@@ -417,8 +478,9 @@ export function createUpgrades({ now = Date.now, pendingMs = UPGRADE_PENDING_MS,
       const hit = find(url, tab)
       if (!hit) return undefined
       const [key, entry] = hit
-      pending.delete(key)
-      if (NOT_HTTPS_FAILURES.has(code)) return undefined
+      end(key)
+      // Stopped for want of an answer (sent, stalled): a failure of https all the same.
+      if (NOT_HTTPS_FAILURES.has(code) && !entry.stalled) return undefined
       const host = hostOfURL(entry.http)
       if (host) mark(tab ?? entry.tab, host)
       return entry.method === "GET" ? entry.http : undefined
@@ -489,7 +551,10 @@ export function createRequestPolicy({
         // A host that fell back to http: the gate's question says the connection is insecure.
         const insecure = upgrades?.insecure(details.url, details.webContentsId)
         const answer = await gate.request(insecure ? { ...details, insecure: true } : details)
-        return answer?.cancel === false ? PASS : CANCEL
+        if (answer?.cancel !== false) return CANCEL
+        // An upgraded navigation's own time starts now, not while the gate held it.
+        if (details.resourceType === "mainFrame") upgrades?.sent?.(details)
+        return PASS
       }
       return PASS
     } catch {

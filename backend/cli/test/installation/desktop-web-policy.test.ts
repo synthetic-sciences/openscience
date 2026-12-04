@@ -18,6 +18,7 @@ import {
   siteOf,
   siteState,
   webPartition,
+  UPGRADE_STALL_MS,
 } from "../../../../frontend/desktop/src/visual/web-policy.mjs"
 
 test("the partition is persistent only with a real keyring backend", () => {
@@ -427,6 +428,121 @@ test("I1: an upgrade held for minutes still falls back when https fails; a form 
   await check({ id: 3, webContentsId: 7, url: "http://other.example/form", resourceType: "mainFrame", method: "POST" })
   expect(upgrades.failed("https://other.example/form", -200, 7)).toBeUndefined()
   expect(upgrades.insecure("http://other.example/form", 7)).toBe(true)
+})
+
+// Chrome's fallback timer: an upgraded navigation whose https gets no
+// response within UPGRADE_STALL_MS (a port 443 that drops packets) falls back
+// to http, asked about as insecure; one that answers, however slowly, never does.
+
+function stalling(addresses: Record<string, string[]>) {
+  const clock = { t: 0 }
+  const timers: { at: number; fn: () => void; done: boolean }[] = []
+  const stalls: [number | undefined, string][] = []
+  const upgrades = createUpgrades({
+    now: () => clock.t,
+    setTimer: (fn: () => void, ms: number) => {
+      const timer = { at: clock.t + ms, fn, done: false }
+      timers.push(timer)
+      return timer
+    },
+    clearTimer: (timer: any) => timer && (timer.done = true),
+  })
+  upgrades.onStall((tab: number | undefined, url: string) => stalls.push([tab, url]))
+  const gated: any[] = []
+  const check = createRequestPolicy({
+    sidecar: () => "http://127.0.0.1:4096",
+    resolve: async (host: string) => addresses[host] ?? [],
+    gate: {
+      request: async (details: unknown) => {
+        gated.push(details)
+        // The person takes a while to answer: the time at the gate is not the site's.
+        clock.t += 10_000
+        tick()
+        return { cancel: false }
+      },
+    },
+    upgrades,
+  })
+  const tick = () => {
+    for (const timer of timers)
+      if (!timer.done && timer.at <= clock.t) {
+        timer.done = true
+        timer.fn()
+      }
+  }
+  const advance = (ms: number) => {
+    clock.t += ms
+    tick()
+  }
+  return { check, upgrades, gated, stalls, advance }
+}
+
+test("an upgraded navigation with no response in 3 s is stopped and falls back to http, asked about as insecure", async () => {
+  const { check, upgrades, gated, stalls, advance } = stalling({ "dark.example": ["93.184.215.14"] })
+  const http = { id: 1, webContentsId: 7, url: "http://dark.example/page", resourceType: "mainFrame" }
+  await check(http)
+  await check({ ...http, url: "https://dark.example/page" })
+  advance(UPGRADE_STALL_MS - 1)
+  expect(stalls).toEqual([])
+  advance(1)
+  expect(stalls).toEqual([[7, "https://dark.example/page"]])
+  // The stop it asked for ends the load as ERR_ABORTED: a failure of https here.
+  expect(upgrades.failed("https://dark.example/page", -3, 7)).toBe("http://dark.example/page")
+  gated.length = 0
+  await check({ ...http, id: 2 })
+  expect(gated).toEqual([{ ...http, id: 2, insecure: true }])
+})
+
+test("an https site that answers, however slowly, is never dropped to http", async () => {
+  const { check, upgrades, stalls, advance } = stalling({ "slow.example": ["93.184.215.14"] })
+  const http = { id: 1, webContentsId: 7, url: "http://slow.example/", resourceType: "mainFrame" }
+  await check(http)
+  await check({ ...http, url: "https://slow.example/" })
+  // Its headers come just before the timer; its body takes much longer.
+  advance(UPGRADE_STALL_MS - 100)
+  upgrades.responded({ id: 1 })
+  advance(60_000)
+  expect(stalls).toEqual([])
+  // A stop of that load (the person's, a new navigation) is not a failure of https.
+  expect(upgrades.failed("https://slow.example/", -3, 7)).toBeUndefined()
+  expect(upgrades.insecure(http.url, 7)).toBe(false)
+  // A redirect is a response too.
+  await check({ ...http, id: 2 })
+  await check({ ...http, id: 2, url: "https://slow.example/" })
+  advance(1_000)
+  upgrades.responded({ id: 2 })
+  advance(60_000)
+  expect(stalls).toEqual([])
+})
+
+test("the stall timer starts when https leaves the gate, and ends on commit, stop, take-over or tab close", async () => {
+  const { check, upgrades, stalls, advance } = stalling({ "held.example": ["93.184.215.14"] })
+  const at = (id: number, tab = 7) => ({
+    id,
+    webContentsId: tab,
+    url: "http://held.example/",
+    resourceType: "mainFrame",
+  })
+  const https = (id: number, tab = 7) => ({ ...at(id, tab), url: "https://held.example/" })
+  // Held 10 s at the gate (stalling's gate): no stall from that time.
+  await check(at(1))
+  await check(https(1))
+  expect(stalls).toEqual([])
+  upgrades.committed("https://held.example/", 7)
+  advance(10_000)
+  expect(stalls).toEqual([])
+  // Stopped: its failure ends it.
+  await check(at(2))
+  await check(https(2))
+  upgrades.failed("https://held.example/", -3, 7)
+  advance(10_000)
+  expect(stalls).toEqual([])
+  // Taken over, or the tab closed: its timers go.
+  await check(at(3, 8))
+  await check(https(3, 8))
+  upgrades.drop(8)
+  advance(10_000)
+  expect(stalls).toEqual([])
 })
 
 test("B7: an upgrade the gate refused (stopped, or cancelled: ERR_BLOCKED_BY_CLIENT) never falls back to http", async () => {

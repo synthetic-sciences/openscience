@@ -197,7 +197,7 @@ const partitions: string[] = []
 function fakeSession() {
   return {
     protocol: { handle() {} },
-    webRequest: { onBeforeRequest() {} },
+    webRequest: { onBeforeRequest() {}, onHeadersReceived() {}, onBeforeRedirect() {} },
     setPermissionRequestHandler() {},
     setPermissionCheckHandler() {},
     setDevicePermissionHandler() {},

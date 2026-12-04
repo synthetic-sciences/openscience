@@ -445,6 +445,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     for (const tab of webPages.list(sessionID)) {
       const contents = webPages.contents(sessionID, tab.id)
       if (!contents) continue
+      // An upgrade the agent started is not stopped for want of an answer under the person's control.
+      sharedWebSession().upgrades.drop(contents.id)
       webExecutor.detach(contents)
       set.add(contents)
     }

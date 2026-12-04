@@ -47,6 +47,16 @@ export function webSession({ sidecar, gate }) {
   ses.webRequest.onBeforeRequest((details, callback) => {
     check(details).then(callback, () => callback({ cancel: true }))
   })
+  // An upgraded https navigation that has had no answer for UPGRADE_STALL_MS
+  // (port 443 dropping packets) is stopped by its tab (web-pages.mjs), whose
+  // failure then falls back to http, asked about as insecure. Any answer
+  // (headers, a redirect) keeps it on https, however slow the rest.
+  const answers = { urls: ["https://*/*"], types: /** @type {["mainFrame"]} */ (["mainFrame"]) }
+  ses.webRequest.onHeadersReceived(answers, (details, callback) => {
+    upgrades.responded(details)
+    callback({})
+  })
+  ses.webRequest.onBeforeRedirect(answers, (details) => upgrades.responded(details))
   memo = { session: ses, persistent, backend, upgrades }
   return memo
 }

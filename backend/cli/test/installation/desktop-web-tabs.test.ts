@@ -873,6 +873,40 @@ test("an open whose https upgrade fails loads the http address instead (the load
   expect(upgrades.insecure("http://new.example/")).toBe(false)
 })
 
+test("an upgraded open with no https answer in time is stopped by its tab and falls back to http", async () => {
+  const { createUpgrades } = await import("../../../../frontend/desktop/src/visual/web-policy.mjs")
+  const upgrades = createUpgrades({ stallMs: 20 })
+  const pages = createWebPages({
+    web: { session: webSession, upgrades },
+    policy: createTabPolicy({ now: clock().now }),
+    sidecar: () => SIDECAR,
+    hostWindow: new FakeWindow(false),
+    electron: { WebContentsView: FakeView, View: FakePlainView, app: new EventEmitter() },
+  })
+  running.push(pages)
+  const { tabId } = pages.open("s1")
+  const contents = contentsOf(pages, "s1", tabId)
+  const id = (contents as unknown as { id: number }).id
+  // What the session's hooks do: http goes to https, which leaves the gate and gets no answer;
+  // only the tab's stop ends it (ERR_ABORTED, as Chromium reports a stopped navigation).
+  contents.onLoad = async (url: string) => {
+    const details = { id: 1, webContentsId: id, url, resourceType: "mainFrame" }
+    const to = upgrades.upgrade(details) ?? url
+    if (to.startsWith("https://")) {
+      upgrades.sent({ ...details, url: to })
+      contents.stopped = false
+      while (!contents.stopped) await new Promise((resolve) => setTimeout(resolve, 5))
+      contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", to, true)
+      throw Object.assign(new Error("ERR_ABORTED"), { code: "ERR_ABORTED" })
+    }
+    contents.url = to
+    contents.emit("did-navigate", {}, to, 200, "OK")
+  }
+  const loaded = await pages.load("s1", tabId, "http://dark.example/page")
+  expect(loaded).toMatchObject({ url: "http://dark.example/page", status: 200 })
+  expect(upgrades.insecure("http://dark.example/page", id)).toBe(true)
+})
+
 test("B7: a tab or pop-up whose first page the person refused shows a plain Not opened page, not a blank one", async () => {
   const { pages } = setup({ refused: () => "https://refused.example/" })
   const { tabId } = pages.open("s1")
@@ -920,6 +954,10 @@ test("re-review 3: an open in a tab forgets that tab's http fallback for the hos
     committed() {},
     failed: () => undefined,
     insecure: () => false,
+    sent() {},
+    responded() {},
+    onStall: () => () => {},
+    drop() {},
   }
   const pages = createWebPages({
     web: { session: webSession, upgrades },
