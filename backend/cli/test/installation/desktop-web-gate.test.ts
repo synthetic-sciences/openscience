@@ -1446,3 +1446,45 @@ test("an http site whose https failed is held as a site marked insecure, for the
     { id: expect.any(String), kind: "site", url: "http://old.example/page", host: "old.example", insecure: true },
   ])
 })
+
+test("B7: a refused navigation never commits: the tab is stopped first and keeps its page; a sub-frame is not", async () => {
+  const told: string[] = []
+  const gate = make({ onHolds: (sessionID: string) => told.push(sessionID) })
+  const tab = Object.assign(new FakeContents(), {
+    stops: 0,
+    stop() {
+      this.stops++
+    },
+  })
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  const held = gate.request(req(tab, "https://elsewhere.example/search?q=x"))
+  await clock.advance(100)
+  // While it waits, the pane is told, with the site it waits on.
+  expect(gate.waiting("s1")).toEqual([
+    { kind: "site", origin: "https://elsewhere.example", url: "https://elsewhere.example/search?q=x" },
+  ])
+  expect(told).toContain("s1")
+  const [pending] = gate.take("s1")
+  told.length = 0
+  await gate.answer(pending.id, false)
+  expect(await held).toEqual(CANCEL)
+  expect(tab.stops).toBe(1)
+  expect(gate.waiting("s1")).toEqual([])
+  expect(told).toEqual(["s1"])
+  // Refused at once (the host denied in this window): stopped too.
+  expect(await gate.request(req(tab, "https://elsewhere.example/again"))).toEqual(CANCEL)
+  expect(tab.stops).toBe(2)
+  // A frame inside the page is not the tab's navigation: the page goes on loading.
+  expect(
+    await gate.request(req(tab, "https://elsewhere.example/f", { method: "POST", resourceType: "subFrame" })),
+  ).toEqual(CANCEL)
+  expect(tab.stops).toBe(2)
+  // Stopped (the turn ends, or the person takes over) while one waits: stopped too, the pane told.
+  const waiting = gate.request(req(tab, "https://third.example/x"))
+  await clock.advance(100)
+  expect(gate.waiting("s1").map((item) => item.origin)).toEqual(["https://third.example"])
+  gate.cancelAll("s1", "stopped")
+  expect(await waiting).toEqual(CANCEL)
+  expect(tab.stops).toBe(3)
+  expect(gate.waiting("s1")).toEqual([])
+})

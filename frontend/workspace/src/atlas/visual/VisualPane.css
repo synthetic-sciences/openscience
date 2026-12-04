@@ -273,6 +273,34 @@
   color: var(--color-text-muted);
 }
 
+/* A navigation waiting for the person's answer, in the bar where the spacer was:
+   up to two lines within the buttons' height, so the bar and the page keep their size. */
+.visual-pane__waiting {
+  flex: 1;
+  min-width: 0;
+  max-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 14px;
+  text-align: left;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.visual-pane__waiting:hover {
+  text-decoration: underline;
+}
+
 /* The shell draws the page as a native view over this box; nothing here shows while it does. */
 .visual-pane__page {
   display: grid;

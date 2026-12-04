@@ -19,6 +19,7 @@ export const dict = {
   "visual.control.inControl": "由你控制",
   "visual.control.agentDriving": "智能体正在操作",
   "visual.control.agentIdle": "智能体空闲",
+  "visual.control.waiting": "正在等待你批准打开 {{origin}}——请在对话中回复",
   "terminal.claude.open": "打开 Claude Code",
   "terminal.claude.description": "在工作目录中运行已安装的 Claude CLI，使用其自身的登录信息和权限",
   "settings.shell.title": "设置",

@@ -41,6 +41,7 @@ const ENGLISH: Record<PaneKey, string> = {
   "visual.control.inControl": "You're in control",
   "visual.control.agentDriving": "Agent driving",
   "visual.control.agentIdle": "Agent idle",
+  "visual.control.waiting": "Waiting for your approval to open {{origin}} — answer in the conversation",
 }
 
 interface ExportItem {
@@ -433,10 +434,33 @@ export function VisualPane(props: {
               </>
             }
           >
-            {/* The page's title shows in its tab only. */}
-            <span class="visual-pane__spacer" />
+            {/* The page's title shows in its tab only. A navigation waiting for the
+                person's answer says so here, in the bar: the page keeps its place and
+                size (a strip of its own would resize it, and a resized native view
+                can show black until it draws again), and stays as it was drawn. */}
+            <Show when={pane.state?.web?.waiting} fallback={<span class="visual-pane__spacer" />}>
+              {(waiting) => {
+                const line = () => text("visual.control.waiting").replace("{{origin}}", waiting().origin)
+                return (
+                  <button
+                    type="button"
+                    class="visual-pane__waiting"
+                    data-slot="visual-waiting"
+                    title={line()}
+                    onClick={showCard}
+                  >
+                    {line()}
+                  </button>
+                )
+              }}
+            </Show>
           </Show>
-          <span class="visual-pane__indicator" data-control={control()}>
+          {/* While a navigation waits for the person, the line before says what the agent waits on. */}
+          <span
+            class="visual-pane__indicator"
+            data-control={control()}
+            hidden={view() === "web" && !!webTab() && !!pane.state?.web?.waiting}
+          >
             {/* The agent drives for its whole turn, not only while a command runs:
                 between its steps it is still working. While it is idle the
                 address bar and tabs are the person's to use. */}
@@ -521,6 +545,14 @@ export function VisualPane(props: {
       </div>
     </div>
   )
+
+  // The live approval card in the conversation, brought into view.
+  function showCard() {
+    const card =
+      document.querySelector<HTMLElement>('[data-component="tool-part-wrapper"][data-permission="true"]') ??
+      document.querySelector<HTMLElement>('[data-component="request-card"]')
+    card?.scrollIntoView({ block: "center", behavior: "smooth" })
+  }
 
   async function exportAs(item: ExportItem) {
     setPane("message", undefined)

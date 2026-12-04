@@ -17,6 +17,7 @@ export const dict = {
   "visual.control.inControl": "あなたが操作中",
   "visual.control.agentDriving": "エージェントが操作中",
   "visual.control.agentIdle": "エージェント待機中",
+  "visual.control.waiting": "{{origin}} を開くための承認を待っています — 会話で回答してください",
   "command.category.suggested": "おすすめ",
   "command.category.view": "表示",
   "command.category.project": "プロジェクト",

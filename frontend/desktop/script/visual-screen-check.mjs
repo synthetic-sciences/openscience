@@ -167,6 +167,8 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.exit(130)
   })
 
+// What the check saw so far: printed with a failure too, to show how far it got.
+let results = []
 try {
   const source = path.join(root, "app")
   const project = path.join(root, "project")
@@ -437,7 +439,7 @@ await import("./src/main.mjs")
   // to /next and from there to another site (a new process), to a new tab
   // (target=_blank), and to a host that does not resolve (an error page).
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><div class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><div class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><form id="away" action="https://elsewhere.check.test/search" method="get" style="position:absolute;left:600px;top:300px;margin:0"><input id="away-q" name="q" value="diffusion" style="width:120px;height:24px"></form><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
     engine.web.session.resolveHost = async (host) =>
@@ -640,7 +642,7 @@ await import("./src/main.mjs")
     }
     return { dark: Number((dark / (pixels.length / 3)).toFixed(3)), cursor, corner, unshown }
   }
-  const results = []
+  results = []
   // Every step runs; the problems are told together at the end.
   const problems = []
   // During the act: the cursor has glided (250 ms) and pauses (500 ms) before the click.
@@ -712,6 +714,13 @@ await import("./src/main.mjs")
 
   const { tab } = await command("browser_open", { url: "https://docs.check.test/a" })
   await pause(2500)
+  // The pane shows the tab once the workspace has revealed it: slower on a
+  // loaded machine (the sidecar from source), so it is waited for, up to 20 s.
+  for (let tries = 0; tries < 40; tries++) {
+    const shown = await main(`${WINDOW}; return w.contentView.children.some(${WEB})`)
+    if (shown) break
+    await pause(500)
+  }
   await duringAct("first act", tab, "#one")
   // arxiv.org at a narrow width: the search field is collapsed (display:none,
   // and a zero-size copy). The act waits about 2 s for it, then fails saying
@@ -780,6 +789,47 @@ await import("./src/main.mjs")
       )
     if (secret !== "")
       problems.push(`focus moved into a password field mid-typing: ${secret.length} characters reached it`)
+  }
+  // Enter in a form whose action is a site not approved: the navigation waits
+  // for the person's answer, the page as it was drawn meanwhile and the pane
+  // saying what waits; refused, the tab keeps that page and its address
+  // (never an empty page at the refused address).
+  {
+    const label = "a form toward an unapproved site"
+    const shownURL = () =>
+      main(
+        `${WINDOW}; return await w.webContents.executeJavaScript('document.querySelector("input[aria-label=Address]")?.value ?? ""')`,
+      )
+    const strip = () =>
+      main(
+        `${WINDOW}; return await w.webContents.executeJavaScript('document.querySelector("[data-slot=visual-waiting]")?.textContent ?? ""')`,
+      )
+    const tabURL = () => main(`return engine.web.pages.contents(arg.id, arg.tab).getURL()`, { id: sessionID, tab })
+    const pressed = await failing("browser_act", {
+      tab,
+      selector: "#away-q",
+      act: { kind: "key", key: "Enter", label: "Press Enter" },
+    })
+    // A form toward a site not approved waits as a submission (or as a new site).
+    const held = pressed.result?.pending?.find((item) => item.url?.startsWith("https://elsewhere.check.test/"))
+    results.push(
+      `${label}: ${held ? `waits (${held.kind}) on ${held.url}` : `nothing held (${pressed.error ?? JSON.stringify(pressed.result)})`}`,
+    )
+    if (!held) problems.push(`${label}: the navigation did not wait for an answer`)
+    await drawn(`${label}, while it waits for the answer`)
+    const waitingLine = await strip()
+    results.push(`${label}, while it waits: address ${await shownURL()}; strip "${waitingLine}"`)
+    if (!waitingLine.includes("elsewhere.check.test"))
+      problems.push(`${label}: the pane does not say what waits for an answer ("${waitingLine}")`)
+    if (held) await command("browser_confirm", { id: held.id, allow: false, reason: "denied", tab })
+    await pause(1200)
+    await drawn(`${label}, after it was refused`)
+    const [address, now, after] = [await shownURL(), await tabURL(), await strip()]
+    results.push(`${label}, after it was refused: address ${address}; tab at ${now}`)
+    if (now.includes("elsewhere.check.test") || !now.startsWith("https://docs.check.test/"))
+      problems.push(`${label}: after the refusal the tab is at ${now}`)
+    if (address !== now) problems.push(`${label}: the address bar shows ${address}, the tab ${now}`)
+    if (after) problems.push(`${label}: the pane still says it waits ("${after}")`)
   }
   await windowResizes("agent's tab")
   await duringAct("act after the window resizes", tab, "#two")
@@ -924,7 +974,7 @@ await import("./src/main.mjs")
   failure = error
   const dialogs = await readFile(path.join(root, "dialogs.log"), "utf8").catch(() => "")
   console.log(
-    `FAIL the cursor and the page on screen (no Playwright): ${error?.message ?? error}${dialogs ? `\nThe app's dialogs and errors:\n${dialogs}` : ""}`,
+    `FAIL the cursor and the page on screen (no Playwright): ${error?.message ?? error}${results.length ? `\nSeen before it: ${results.join("; ")}` : ""}${dialogs ? `\nThe app's dialogs and errors:\n${dialogs}` : ""}`,
   )
 } finally {
   // The app gets a moment to quit by itself, then everything goes.

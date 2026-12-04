@@ -79,7 +79,12 @@ export interface VisualState {
   reveal?: boolean
   /** What the pane shows: the active visual, or the active website tab. */
   view: "visual" | "web"
-  web: { tabs: WebTab[]; active?: string }
+  web: {
+    tabs: WebTab[]
+    active?: string
+    /** The first navigation waiting for the person's answer: a new site, or a form. */
+    waiting?: { kind: "site" | "submit"; origin: string }
+  }
   link?: VisualLink
   /** Sign-ins outlive the app (a keyring encrypts them). */
   persistent: boolean

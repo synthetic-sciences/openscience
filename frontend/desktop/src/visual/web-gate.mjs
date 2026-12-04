@@ -255,6 +255,7 @@ export function createGate({
   onPersonDownload = () => {},
   commandMs = COMMAND_MS,
   fdPath: openedPath = fdPath,
+  onHolds = () => {},
 }) {
   // contents -> its open agent window (a pop-up shares its opener's).
   const windows = new Map()
@@ -578,7 +579,30 @@ export function createGate({
     holds.set(hold.id, hold)
     win?.live.add(hold)
     queue(sessionID, pending)
+    told(sessionID)
     return hold
+  }
+
+  // The conversation's pane hears that what waits for the person changed (see waiting()).
+  function told(sessionID) {
+    try {
+      onHolds(sessionID)
+    } catch {}
+  }
+
+  /**
+   * The navigations of a conversation that wait for the person's answer (a
+   * new site, a form): the pane says so while they do.
+   * @returns {{ kind: "site" | "submit", origin: string, url: string }[]}
+   */
+  function waiting(sessionID) {
+    const out = []
+    for (const hold of holds.values()) {
+      if (hold.sessionID !== sessionID || (hold.kind !== "site" && hold.kind !== "submit")) continue
+      const origin = originOf(hold.pending.url)
+      if (origin) out.push({ kind: hold.kind, origin, url: hold.pending.url })
+    }
+    return out
   }
 
   function quietly(promise) {
@@ -606,6 +630,7 @@ export function createGate({
     hold.result = Promise.resolve().then(() => hold.act(allow))
     hold.resolveDone()
     if (win) scheduleClose(win)
+    told(hold.sessionID)
     return hold.result
   }
 
@@ -696,7 +721,16 @@ export function createGate({
     const contents = contentsOf(details)
     const win = contents ? openWindow(windows.get(contents)) : undefined
     if (!win) return PASS
-    return decide(win, contents, details)
+    const answer = await decide(win, contents, details)
+    // A refused page never commits: cancelled, Chromium would commit an empty
+    // error page at the refused address (a black pane showing that address).
+    // Stopped first, the tab keeps the page it shows, drawn.
+    if (answer === CANCEL && details.resourceType === "mainFrame") {
+      try {
+        if (!contents.isDestroyed?.()) contents.stop?.()
+      } catch {}
+    }
+    return answer
   }
 
   async function decide(win, contents, details) {
@@ -1192,6 +1226,7 @@ export function createGate({
 
   return {
     request,
+    waiting,
     download,
     agentWindow,
     inherit,

@@ -239,6 +239,41 @@ describe("Visual pane", () => {
     expect(indicator()).toBe("Agent driving")
   })
 
+  test("a navigation waiting for the person's answer shows a strip naming the site; clicking it shows the live card", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    // The live card, in the conversation.
+    const card = document.createElement("div")
+    card.setAttribute("data-component", "tool-part-wrapper")
+    card.setAttribute("data-permission", "true")
+    let shown = 0
+    card.scrollIntoView = () => void shown++
+    document.body.append(card)
+    const strip = () => host.querySelector<HTMLButtonElement>('[data-slot="visual-waiting"]')
+    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    expect(strip()).toBeNull()
+    fake.push(
+      state({
+        view: "web",
+        web: { tabs: [ARXIV], active: ARXIV.id, waiting: { kind: "site", origin: "https://elsewhere.example" } },
+      }),
+    )
+    expect(strip()?.textContent).toBe(
+      "Waiting for your approval to open https://elsewhere.example — answer in the conversation",
+    )
+    // In the bar, not a row of its own above the page: the page keeps its size and place.
+    expect(strip()!.closest(".visual-pane__bar")).not.toBeNull()
+    // It takes the indicator's room (the agent waits on the person).
+    expect(host.querySelector<HTMLElement>(".visual-pane__indicator")!.hidden).toBe(true)
+    strip()!.click()
+    expect(shown).toBe(1)
+    // Answered (or refused, or stopped): the strip goes.
+    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    expect(strip()).toBeNull()
+    expect(host.querySelector<HTMLElement>(".visual-pane__indicator")!.hidden).toBe(false)
+    card.remove()
+  })
+
   test("Take over and Hand back call the bridge and follow the pushed state", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)

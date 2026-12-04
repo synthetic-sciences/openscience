@@ -283,6 +283,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       const tab = webPages.list(sessionID).find((entry) => webPages.contents(sessionID, entry.id) === contents)?.id
       push(sessionID, false, { download: { ...outcome, ...(tab !== undefined ? { tab } : {}) } })
     },
+    // A navigation starts or stops waiting for the person's answer: the pane says so.
+    onHolds: (sessionID) => push(sessionID),
   })
   webHooks.gate = gate
   webHooks.sidecar = sidecar
@@ -917,6 +919,11 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     return outcome.path
   }
 
+  function waitingFor(sessionID) {
+    const first = gate.waiting(sessionID)[0]
+    return first ? { kind: first.kind, origin: first.origin } : undefined
+  }
+
   function stateFor(sessionID, window, reveal, extra = {}) {
     const current = control.state(sessionID)
     const shown = shownIn(sessionID)
@@ -933,6 +940,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       web: {
         tabs: webPages.list(sessionID).map((tab) => withHistory(sessionID, tab)),
         ...(active !== undefined ? { active } : {}),
+        // The first navigation waiting for the person's answer (a site, a form).
+        ...(waitingFor(sessionID) ? { waiting: waitingFor(sessionID) } : {}),
       },
       ...(links.has(sessionID) ? { link: links.get(sessionID) } : {}),
       // The agent handed the browser over and waits for it back.
