@@ -109,7 +109,6 @@ export const BrowserTool = Tool.define("browser", {
         reason === "person" ? BrowserGuard.Refusal.control : BrowserApproval.refusal(reason),
         // The person's own words: never inside the website's untrusted JSON.
         ...(note ? [personNote(note)] : []),
-        ...googleLines(head.url),
         Untrusted.json("website", head, { ...tabOf(tab), refused: reason, ...extra }),
       ].join("\n"),
       metadata: { action, refused: reason, images: 0 },
@@ -120,11 +119,7 @@ export const BrowserTool = Tool.define("browser", {
       extra: Record<string, unknown> = {},
     ) => ({
       title,
-      output: [
-        ENGINE_STOPPED,
-        ...googleLines(head.url),
-        Untrusted.json("website", head, { ...tabOf(tab), stopped: true, ...extra }),
-      ].join("\n"),
+      output: [ENGINE_STOPPED, Untrusted.json("website", head, { ...tabOf(tab), stopped: true, ...extra })].join("\n"),
       metadata: { action, images: 0, stopped: true } as Metadata,
     })
 
@@ -150,15 +145,6 @@ export const BrowserTool = Tool.define("browser", {
       ctx.metadata({ title: note, metadata: { action, images: 0, note } })
       const before = await send("browser_tabs", { op: "list" })
       const start = before.kind === "ok" ? before.result : {}
-      // Google refuses sign-in here: nothing to wait for.
-      const google = BrowserGuard.googleNote(start.url)
-      if (google) {
-        return {
-          title,
-          output: `${google}\n${Untrusted.json("website", head(start), { ...tabOf(start.tab), handedBack: false })}`,
-          metadata: { action, images: 0, handedBack: false } as Metadata,
-        }
-      }
       const asked = originOf(start.url)
       // Listening before the handover is sent, so a quick hand-back is not missed.
       const cancel = new AbortController()
@@ -194,7 +180,7 @@ export const BrowserTool = Tool.define("browser", {
       const body: Record<string, unknown> = {}
       for (const key of BODY) if (tab[key] !== undefined) body[key] = tab[key]
       body.handedBack = true
-      const fitted = fit((json) => [...googleLines(tab.url), json].join("\n"), head(tab), body)
+      const fitted = fit((json) => json, head(tab), body)
       return {
         title,
         output: fitted.output,
@@ -388,7 +374,7 @@ export const BrowserTool = Tool.define("browser", {
     // The shell cancels a file chooser a click opens.
     if (result.fileChooser === true) line(FILE_CHOOSER)
     const metadata: Metadata = { action, images: images.length, ...(firstRefusal ? { refused: firstRefusal } : {}) }
-    const fitted = fit((json) => [...lines, ...googleLines(shown.url), json].join("\n"), shown, body)
+    const fitted = fit((json) => [...lines, json].join("\n"), shown, body)
     return {
       title,
       output: fitted.output,
@@ -481,12 +467,6 @@ function originOf(url: unknown) {
 
 function personNote(note: string) {
   return `The person's note: ${note}`
-}
-
-/** The Google sign-in note for a page on Google's sign-in host, as harness text. */
-function googleLines(url: unknown) {
-  const note = BrowserGuard.googleNote(url)
-  return note ? [note] : []
 }
 
 /** A project file as the person reads it: relative to the project, with `/`. */

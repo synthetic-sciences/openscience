@@ -4,6 +4,7 @@ import { GlobalWindow } from "happy-dom"
 import {
   NOT_DRAWN_COPY,
   PASSWORD_COPY,
+  UNCHECKED_COPY,
   WEB_WORLD,
   createWebExecutor,
   watchTab,
@@ -664,15 +665,15 @@ test("typing is refused when a frame cannot be checked: a child whose tree fails
   tab.onCall((call) => {
     if (call.sessionId === "S1" && call.method === "Page.getFrameTree") throw new Error("no such session")
   })
-  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(PASSWORD_COPY)
+  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(UNCHECKED_COPY)
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 
-  // A frame whose check throws (its world cannot be made) counts as a password field.
+  // A frame whose check throws (its world cannot be made) is refused with its own message (not the password copy).
   tab.onCall((call) => {
     if (call.sessionId === "S1" && call.method === "Page.createIsolatedWorld") throw new Error("frame gone")
   })
   tab.calls.length = 0
-  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(PASSWORD_COPY)
+  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(UNCHECKED_COPY)
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })
 

@@ -7,8 +7,6 @@ import addresses from "../browser/fixture/public-address.json"
 import registrables from "../browser/fixture/registrable.json"
 import { Sites } from "../../src/browser/sites"
 import {
-  GOOGLE_SIGNIN,
-  chromeUserAgent,
   createRequestPolicy,
   prepareWebProfile,
   privateAddress,
@@ -32,18 +30,15 @@ test("non-Linux developer runs use the persistent partition", () => {
     expect(webPartition("unknown", platform)).toEqual({ partition: "persist:openscience-web", persistent: true })
 })
 
-test("GOOGLE_SIGNIN defaults to no-go", () => {
-  expect(GOOGLE_SIGNIN).toBe("no-go")
-})
-
-test("the Chrome user agent carries no Electron or app token", () => {
-  expect(chromeUserAgent("152.0.7444.12", "linux")).toBe(
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
-  )
-  for (const platform of ["darwin", "win32"] as const) {
-    const agent = chromeUserAgent("152.0.7444.12", platform)
-    expect(agent).toContain("Chrome/152.0.0.0 Safari/537.36")
-    expect(agent).not.toMatch(/Electron|openscience/i)
+test("the web session never changes the user agent or rewrites headers", () => {
+  const dir = path.join(import.meta.dir, "../../../../frontend/desktop/src/visual")
+  const session = fs.readFileSync(path.join(dir, "web-session.mjs"), "utf8")
+  // A browser posing as another is refused by Google's sign-in; Electron's own agent (with `Electron/`) is kept.
+  expect(session).not.toMatch(/setUserAgent|onBeforeSendHeaders|userAgent/i)
+  expect(fs.readFileSync(path.join(dir, "web-policy.mjs"), "utf8")).not.toMatch(/chromeUserAgent|GOOGLE_SIGNIN/)
+  for (const file of fs.readdirSync(dir)) {
+    if (!file.startsWith("web-") || !file.endsWith(".mjs")) continue
+    expect(fs.readFileSync(path.join(dir, file), "utf8")).not.toMatch(/onBeforeSendHeaders|setUserAgent/)
   }
 })
 

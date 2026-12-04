@@ -19,27 +19,7 @@ export namespace BrowserGuard {
     control: `The person has control of the browser. ${REFRAIN} Carry on with other work; you will be told when they hand it back.`,
     handover:
       "Not signed in yet: the person did not hand the browser back within 10 minutes. Carry on without this site.",
-    google:
-      'Google sign-in does not work in this browser (Google blocks browsers built into apps). Do not start a "Sign in with Google" flow and do not hand over on accounts.google.com; tell the person to sign in with email or through their institution.',
   } as const
-
-  /**
-   * Whether Google sign-in works in the built-in browser: "no-go" until the
-   * sign-in spike says otherwise. The one switch for it: the desktop's
-   * GOOGLE_SIGNIN (frontend/desktop/src/visual/web-policy.mjs) must hold the
-   * same value, and a test checks that it does. While "no-go", a result on
-   * Google's sign-in host carries the `google` note and a handover there is
-   * refused with it.
-   */
-  export const GOOGLE_SIGNIN: "go" | "no-go" = "no-go"
-  const GOOGLE_SIGNIN_HOST = "accounts.google.com"
-
-  /** The `google` note for a page on Google's sign-in host while sign-in is no-go. */
-  export function googleNote(url: unknown): string | undefined {
-    if (GOOGLE_SIGNIN === "go" || typeof url !== "string") return undefined
-    const host = URL.parse(url)?.hostname.toLowerCase().replace(/\.$/, "")
-    return host === GOOGLE_SIGNIN_HOST ? Refusal.google : undefined
-  }
 
   type Entry = { refused: Set<string>; signedIn: boolean }
   const sessions = new Map<string, Entry>()

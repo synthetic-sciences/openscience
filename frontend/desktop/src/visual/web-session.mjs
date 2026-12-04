@@ -4,7 +4,7 @@
 // sidecar and private addresses are cancelled, and frames go to the gate,
 // which may hold them for the person's answer. No permission is ever given.
 import { safeStorage, session } from "electron"
-import { GOOGLE_SIGNIN, chromeUserAgent, createRequestPolicy, webPartition } from "./web-policy.mjs"
+import { createRequestPolicy, webPartition } from "./web-policy.mjs"
 
 let memo
 
@@ -26,7 +26,9 @@ export function webSession({ sidecar, gate }) {
   const backend = storageBackend()
   const { partition, persistent } = webPartition(backend)
   const ses = session.fromPartition(partition)
-  if (GOOGLE_SIGNIN === "go") ses.setUserAgent(chromeUserAgent(process.versions.chrome))
+  // Never change the user agent or the client hints of this session. Google
+  // refuses sign-in from a browser that poses as another: the same window signs
+  // in with Electron's own user agent and is refused with a Chrome one.
   ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   ses.setPermissionCheckHandler(() => false)
   ses.setDevicePermissionHandler(() => false)

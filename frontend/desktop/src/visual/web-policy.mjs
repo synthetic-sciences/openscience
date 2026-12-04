@@ -1,18 +1,10 @@
-// Pure rules for website tabs: which partition they live in, the user agent
-// they send, which URLs are refused outright, which addresses count as local,
-// how a URL reduces to the site the backend's lists name, and the request
+// Pure rules for website tabs: which partition they live in, which URLs are
+// refused outright, which addresses count as local, how a URL reduces to the site the backend's lists name, and the request
 // policy the web session runs every request through. No "electron" import:
 // the module is tested from bun.
 
 import fs from "node:fs"
 import path from "node:path"
-
-// Flipped to "go" by the Google sign-in spike (plan Task 1) only on a go. It
-// drives the user agent here. The backend's BrowserGuard.GOOGLE_SIGNIN
-// (backend/cli/src/browser/guard.ts) must hold the same value: while "no-go"
-// it notes Google's sign-in host to the agent and refuses a handover there. A
-// test checks the two agree, so flip both together.
-export const GOOGLE_SIGNIN = "no-go"
 
 // The OSCrypt backends that encrypt cookies with a real keyring. Without one
 // (basic_text, unknown) cookies would sit on disk in the clear, so the
@@ -58,19 +50,6 @@ export function prepareWebProfile(userData) {
   const stat = existing(old)
   if (stat && !stat.isDirectory()) fs.unlinkSync(old)
   return { signIns: path.join(userData, "web-state", "signins.json") }
-}
-
-const UA_PLATFORM = {
-  darwin: "Macintosh; Intel Mac OS X 10_15_7",
-  win32: "Windows NT 10.0; Win64; x64",
-}
-
-// Chrome's own reduced user agent for this engine's major version: no
-// Electron or app token, minor versions zeroed as Chrome sends them.
-export function chromeUserAgent(chromeVersion, platform = process.platform) {
-  const major = String(chromeVersion).split(".")[0]
-  const os = UA_PLATFORM[platform] ?? "X11; Linux x86_64"
-  return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
 }
 
 // --- Addresses ---------------------------------------------------------------

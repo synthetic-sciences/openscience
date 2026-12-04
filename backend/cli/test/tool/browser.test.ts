@@ -1091,48 +1091,27 @@ describe("browser tool task 14 fix round 1", () => {
 })
 
 describe("browser tool final fix wave", () => {
-  const GOOGLE = BrowserGuard.Refusal.google
-
-  test("Google sign-in is one switch: the backend's matches the desktop's", async () => {
-    const source = await fs.readFile(
-      path.join(import.meta.dir, "../../../../frontend/desktop/src/visual/web-policy.mjs"),
-      "utf8",
-    )
-    const desktop = source.match(/export const GOOGLE_SIGNIN = "(go|no-go)"/)?.[1]
-    expect(desktop).toBe(BrowserGuard.GOOGLE_SIGNIN)
-    expect(GOOGLE).toContain("Google blocks browsers built into apps")
-    expect(GOOGLE).toContain("email or through their institution")
-  })
-
-  test("a result on accounts.google.com carries the Google note outside the untrusted JSON", async () => {
-    shell = () => page({ url: "https://accounts.google.com/v3/signin/identifier?x=1", title: "Sign in <now>" })
-    await project(async () => {
-      const result = await browse({ action: "read" }, context({}))
-      const lines = result.output.split("\n")
-      expect(lines).toHaveLength(2)
-      expect(lines[0]).toBe(GOOGLE)
-      expect(json(result.output)).toMatchObject({ url: "https://accounts.google.com/v3/signin/identifier?x=1" })
-      expect(lines[1]).not.toContain("Google blocks")
-      // Another Google host is not the sign-in host.
-      shell = () => page({ url: "https://scholar.google.com/" })
-      const other = await browse({ action: "read" }, context({}))
-      expect(other.output).not.toContain(GOOGLE)
-    })
-  })
-
-  test("a handover on accounts.google.com is refused with the Google note, without waiting", async () => {
+  test("Google sign-in is an ordinary handover: waits for hand-back, no Google note", async () => {
     let lists = 0
     shell = (command) => {
       if (command.action === "browser_handover") return Response.json({ ok: true, result: { handover: true } })
       lists++
-      return page({ url: "https://ACCOUNTS.google.com./signin", title: "Sign in" })
+      return page({
+        url: lists === 1 ? "https://accounts.google.com/v3/signin/identifier" : "https://www.overleaf.com/project",
+        tabs: [{ id: "t1" }],
+      })
     }
+    const handedOver = () => commands.some((command) => command.action === "browser_handover")
     await project(async () => {
-      const result = await browse({ action: "handover", note: "Please sign in with Google" }, context({}))
-      expect(result.output.split("\n")[0]).toBe(GOOGLE)
-      expect(json(result.output).handedBack).toBe(false)
-      expect(commands.map((command) => command.action)).toEqual(["browser_tabs"])
-      expect(lists).toBe(1)
+      const running = browse({ action: "handover", note: "Please sign in with Google" }, context({}))
+      while (!handedOver()) await tick()
+      VisualNotes.push("ses_browser_a", "handed_back")
+      const result = await running
+      expect(result.output).not.toMatch(/Google (sign-in|blocks)/)
+      expect(json(result.output)).toMatchObject({ url: "https://www.overleaf.com/project", handedBack: true })
+      shell = () => page({ url: "https://accounts.google.com/v3/signin/identifier" })
+      const read = await browse({ action: "read" }, context({}))
+      expect(read.output.split("\n")).toHaveLength(1)
     })
   })
 

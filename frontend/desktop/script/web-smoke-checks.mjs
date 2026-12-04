@@ -1552,14 +1552,10 @@ export async function webChecks({
 
   // --- [w9] ------------------------------------------------------------------
   await debugCheck(
-    "[w9] take-over detaches the website tab's debugger (GOOGLE_SIGNIN no-go branch), password tracking holds on a page loaded meanwhile, and hand-back attaches it again before the agent's next command",
+    "[w9] take-over detaches the website tab's debugger, password tracking holds on a page loaded meanwhile, and hand-back attaches it again before the agent's next command",
     async () => {
       const sessionID = "ses_w9"
       const opened = await ok(sessionID, projectA, "browser_open", { url: "https://docs.smoke.test/", sites: sites() })
-      const flag = await engine(({ app: electronApp }) => {
-        const load = process.getBuiltinModule("node:module").createRequire(electronApp.getAppPath() + "/")
-        return load("./src/visual/web-policy.mjs").GOOGLE_SIGNIN
-      })
       const attached = () =>
         engine(
           (_electron, input) =>
@@ -1584,7 +1580,9 @@ export async function webChecks({
       )
       await pause(500)
       assert.equal(await attached(), false, "a load under take-over attached the debugger")
+      // The session never changes its user agent: it names Electron (Google refuses a browser posing as another).
       const ua = await inTab(sessionID, opened.tab, "navigator.userAgent")
+      assert.ok(ua.includes("Electron/"), `the user agent was changed: ${ua}`)
       await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
       const back = await until(attached, (value) => value === true, 2_000, 20)
       assert.equal(back, true, "the debugger was not attached again after hand-back")
@@ -1597,9 +1595,8 @@ export async function webChecks({
       assert.equal(typed.body.error, PASSWORD_COPY)
       const read = await ok(sessionID, projectA, "browser_read", { sites: sites() })
       assert.equal(read.data.signIn.password, true, JSON.stringify(read.data))
-      if (flag === "go") assert.ok(!ua.includes("Electron/"), `the user agent names Electron: ${ua}`)
       await forget(sessionID)
-      return `GOOGLE_SIGNIN = ${flag}: debugger attached while driven, detached under take-over (and after a load then), attached again at hand-back; typing into the password field of the page loaded meanwhile refused; read sees it; UA ${flag === "go" ? "has no Electron/ token" : "check skipped (no-go): " + ua}`
+      return `debugger attached while driven, detached under take-over (and after a load then), attached again at hand-back; typing into the password field of the page loaded meanwhile refused; read sees it; UA keeps Electron/: ${ua}`
     },
   )
 
