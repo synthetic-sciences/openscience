@@ -997,7 +997,8 @@ test("a renderer that is never gone, even killed, is still loaded again after 5 
   for (let i = 0; i < 100 && !h.log.includes("reloaded"); i++) await new Promise((r) => setTimeout(r, 10))
   expect(h.log).toContain(`loadURL:${PAGE_URL}`)
   expect(h.log).not.toContain("reload")
-})
+  // It waits out the real 5 s gone timer: more than bun's default per-test timeout.
+}, 15_000)
 
 test("a hang inside a capture ends the capture so the page stops rendering", async () => {
   const h = harness({ hang: (method) => method === "Page.captureScreenshot" })

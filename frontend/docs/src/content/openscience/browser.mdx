@@ -18,7 +18,7 @@ Without these (in the browser workspace, a remote workspace, on macOS or Windows
 
 ## Watch, take over, hand back
 
-When the agent works in the pane, the bar reads **Agent driving**, and a cursor moves to each control and names the action before it happens, such as "Setting β = 0.40" or "Searching PubMed for CRISPR off-target".
+When the agent works in the pane, the bar reads **Agent driving** (between its steps, **Agent idle**), and a cursor moves to each control and names the action before it happens, such as "Setting β = 0.40" or "Searching PubMed for CRISPR off-target".
 
 - **Take over** (or click the page) to use it yourself. The bar reads **You're in control**, and the agent stops acting in the pane at once. It carries on with the rest of its work.
 - **Hand back** returns the pane to the agent. It is told, and looks again before relying on what the page shows.
@@ -75,7 +75,7 @@ The agent takes the view as it is now, lays the visual out at the journal's widt
 
 ### Links in a visual
 
-A link to a website in a visual never opens inside the visual. A bar shows the full address, with everything after the site's name highlighted, and offers **Open** (in a new website tab) and **Always open this site** (skip the bar for links to that site from visuals). **Always open this site** does not approve the site for the agent.
+A link to a website in a visual never opens inside the visual. A bar shows the full address, with everything after the site's name highlighted, and offers **Open** (in a new website tab) and **Always open this site** (skip the bar for links to that site from visuals). **Always open this site** does not approve the site for the agent. To be asked again, remove the site from **Opened from visuals without asking** in **Customize → Browser**.
 
 ## Websites
 
@@ -117,8 +117,8 @@ The opt-in **Scholarly publishers and university sign-in** group in **Customize 
 The agent's step pauses, and you choose **Allow** or **Deny**, before it:
 
 - **Sends a form.** The card shows the destination and the values the agent typed. A search form on an approved site without a password or file field doesn't ask.
-- **Downloads a file.** The card shows the file's name, its size if known, and where it comes from. A PDF from an approved site saves without asking, and the conversation shows it.
-- **Uploads a file.** The card shows the project file and the site. The agent can upload only files inside the project, up to 512 MiB. The file is copied when you're asked, and the copy is what's uploaded, so a later change to the file doesn't change what is sent.
+- **Downloads a file.** The card shows the file's name, its size if known, the site it comes from, and that it goes to `sources/`. A PDF from an approved site saves without asking, and the conversation shows it.
+- **Uploads a file.** The card shows the project file's path, its size and the site. The agent can upload only files inside the project, up to 512 MiB. The file is copied when you're asked, and the copy is what's uploaded, so a later change to the file doesn't change what is sent.
 
 Downloads the agent makes go to the project's `sources/` folder and never overwrite a file. Each conversation allows up to 50 of them, each up to 200 MB.
 
@@ -136,7 +136,7 @@ After the agent reads a page where you are signed in, web fetch asks before it r
 
 ### Browse yourself
 
-While you have control, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent sees none of it. The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
+To open the pane yourself, choose **Browser** in the sidebar; with nothing open yet, **Open a website** starts a tab with the cursor in its address bar. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent sees none of it. The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
 
 ### Refusals
 
@@ -155,9 +155,10 @@ Every page the agent opens, reads or pulls data from is recorded as a source in 
 | Web browsing | Off removes the agent's browser tool. |
 | Visuals | Off removes the agent's visual tool. |
 | Approved sites | Sites the agent may use without asking. Remove one to be asked again. |
+| Opened from visuals without asking | Sites whose links in visuals open without the link bar. Remove one to be asked again. |
 | Blocked sites | Sites refused to the browser and to web fetch. Remove one to unblock it. |
 | Scholarly publishers and university sign-in | The opt-in group above. |
-| Sign out of all sites | Clears every website's cookies and saved data in the browser, and the list of sites you signed in to. |
+| Sign out of all sites | Clears every website's cookies and saved data in the browser, and the list of sites you signed in to, and loads open website tabs again. |
 
 ### Where sign-ins are kept
 

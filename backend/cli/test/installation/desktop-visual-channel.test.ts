@@ -51,7 +51,7 @@ test("only POST /command is routed; anything else is 404", async () => {
 })
 
 test("startChannel validates a given token", async () => {
-  expect(
+  await expect(
     startChannel({ control: createControl(), execute: async () => ({ result: {} }), token: "nope" }),
   ).rejects.toThrow()
   const token = "ab".repeat(32)
