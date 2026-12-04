@@ -158,7 +158,7 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
           let shadowRoots
           if (closed || password) {
             const inner = closed
-              ? { nodeName: "IFRAME", backendNodeId: backend.size + 2 }
+              ? { nodeName: "IFRAME", backendNodeId: backend.size + 2, box: closed.split(",").map(Number) }
               : { nodeName: "INPUT", attributes: ["id", "pw", "type", "password"], backendNodeId: backend.size + 2 }
             const root = { nodeName: "#document-fragment", shadowRootType: "closed", backendNodeId: backend.size + 1 }
             backend.set(root.backendNodeId, { ...root, children: [inner] })
@@ -1057,31 +1057,37 @@ test("a result lists every file the gate saved in the command, and an upload nam
   expect(calls[0][5]).toBe("/project")
 })
 
-test("typing is refused when a frame cannot be checked: a child whose tree fails, or a frame whose check throws", async () => {
-  const tab = fakeTab({ url: "https://journal.example/search", html: `<input id="q">` })
+test("a frame that cannot be checked refuses typing only when the keys go to it; elsewhere on the page (an ad loading) it does not", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/search",
+    html: `<input id="q"><iframe id="ad" data-frame-id="F1" src="https://ads.other/frame"></iframe>`,
+  })
   const { command, execute } = setup(tab)
   ;(tab.page.document.getElementById("q") as any).focus()
   // Every frame checks: the key is sent.
   await command("browser_act", { act: { kind: "key", key: "a" } })
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(true)
 
-  // An out-of-process frame whose tree cannot be read is not skipped.
+  // An out-of-process frame whose tree cannot be read (it is navigating), or
+  // whose world cannot be made: the keys go to the main frame's field, which
+  // is checked, so they are sent. (On ordinary pages this was the spurious
+  // "Could not check this frame": an ad or embed frame mid-navigation.)
   await execute.attach(tab.contents)
-  tab.crossFrame("S1", "F1", "https://login.other/frame", `<input type="password">`)
+  tab.crossFrame("S1", "F1", "https://ads.other/frame", `<input id="pw" type="password">`)
   await Bun.sleep(10)
-  tab.calls.length = 0
-  tab.onCall((call) => {
-    if (call.sessionId === "S1" && call.method === "Page.getFrameTree") throw new Error("no such session")
-  })
-  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(UNCHECKED_COPY)
-  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  for (const failing of ["Page.getFrameTree", "Page.createIsolatedWorld"]) {
+    tab.onCall((call) => {
+      if (call.sessionId === "S1" && call.method === failing) throw new Error("frame gone")
+    })
+    tab.calls.length = 0
+    await command("browser_act", { act: { kind: "key", key: "b" } })
+    expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(true)
+  }
 
-  // A frame whose check throws (its world cannot be made) is refused with its own message (not the password copy).
-  tab.onCall((call) => {
-    if (call.sessionId === "S1" && call.method === "Page.createIsolatedWorld") throw new Error("frame gone")
-  })
+  // The focus in that frame: the keys would go there, unchecked, so nothing is typed.
+  ;(tab.page.document.getElementById("ad") as any).focus()
   tab.calls.length = 0
-  await expect(command("browser_act", { act: { kind: "key", key: "a" } })).rejects.toThrow(UNCHECKED_COPY)
+  await expect(command("browser_act", { act: { kind: "key", key: "c" } })).rejects.toThrow(UNCHECKED_COPY)
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })
 
@@ -1552,6 +1558,26 @@ test("P6: a frame of an unapproved site inside a shadow root is judged: open one
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })
 
+test("a closed root's frame refuses a click only under the point (main frame); elsewhere in the host, the click goes", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<x-widget id="widget" data-box="10,400,300,100" data-closed-frame="200,420,40,40"></x-widget>`,
+  })
+  const doc = tab.page.document
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById("widget")
+  const { command, execute } = setup(tab, { isAttached: () => true })
+  await execute.attach(tab.contents)
+  // Away from the frame inside it: the widget takes the click.
+  const outcome = await command("browser_act", { point: { x: 50, y: 415 }, act: { kind: "click" } })
+  expect(outcome.result.done).toBe("click")
+  // Over the frame: its site cannot be checked, so nothing is sent.
+  tab.calls.length = 0
+  await expect(command("browser_act", { point: { x: 220, y: 440 }, act: { kind: "click" } })).rejects.toThrow(
+    CLOSED_FRAME_COPY,
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
 test("P7: the second aim spends what is left of the same 2 s, then fails with no input", async () => {
   const tab = fakeTab({
     url: "https://journal.example/paper",
@@ -1675,6 +1701,25 @@ test("N5b: a take-over mid-typing lifts the password guard in every frame: the p
   expect(guardLeft(child)).toBeLessThanOrEqual(0)
   expect(keydown(child)).toBe(false)
   expect(guardLeft(tab.page)).toBeLessThanOrEqual(0)
+})
+
+test("the password guard is renewed in the focused frame right before each piece's keys, after its checks", async () => {
+  const tab = fakeTab({ url: "https://journal.example/form", html: `<input id="q">` })
+  const { command, execute } = setup(tab, { isAttached: () => true })
+  await execute.attach(tab.contents)
+  await command("browser_act", { selector: "#q", act: { kind: "type", text: "x".repeat(250) } })
+  const calls = tab.calls
+  const pieces = calls.flatMap((call, index) => (call.method === "Input.insertText" ? [index] : []))
+  expect(pieces.length).toBeGreaterThan(1)
+  const expression = (call: any) => String(call.params?.expression ?? "")
+  for (const piece of pieces) {
+    const before = calls.slice(0, piece)
+    const check = before.findLastIndex((call) => expression(call).includes("document.activeElement"))
+    const renewal = before.findLastIndex((call) => expression(call).includes(".guard(1500)"))
+    // The checks of this piece, then the renewal, then its keys: the 1.5 s guard holds through them.
+    expect(check).toBeGreaterThan(-1)
+    expect(renewal).toBeGreaterThan(check)
+  }
 })
 
 test("N1: an <object> or <embed> showing a page is a frame: clicks and keys into an unapproved one are refused", async () => {
