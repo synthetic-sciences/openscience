@@ -1855,6 +1855,19 @@ async function start() {
   structure.component({ selector: "polymer" }).representation({ type: "cartoon" }).color({ color: "#0072B2" })
   structure.component({ selector: "all" }).representation({ type: "ball_and_stick" }).color({ color: "#D55E00" })
   await mvs.loadMVS(plugin, builder.getState(), { sourceUrl: location.href, replaceExisting: true })
+  // Loaded is drawn: on a page that is shown, Mol*'s next draw has the structure on its canvas.
+  // A page parked out of sight gets no frames until it renders: it says loaded at once.
+  if (document.visibilityState === "visible")
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        drawn.unsubscribe()
+        resolve()
+      }
+      plugin.canvas3d.notifyDidDraw = true
+      const drawn = plugin.canvas3d.didDraw.subscribe(done)
+      const timer = setTimeout(done, 2000)
+    })
   loaded = true
 }
 </script>`,
