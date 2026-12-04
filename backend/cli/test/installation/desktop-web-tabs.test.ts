@@ -73,11 +73,19 @@ let holdNextLoad: Promise<void> | undefined
 
 let views: FakeView[] = []
 class FakeView {
-  webContents: FakeContents
+  #contents: FakeContents
+  #dropped = false
   bounds: unknown
   constructor(public options: any) {
-    this.webContents = options.webContents ?? new FakeContents(options.webPreferences?.session)
+    this.#contents = options.webContents ?? new FakeContents(options.webPreferences?.session)
+    // As Electron's WebContentsView does (measured, smoke [w7]): once its
+    // contents are destroyed the view no longer returns them, already when the
+    // contents' own "destroyed" listeners run.
+    this.#contents.prependListener("destroyed", () => (this.#dropped = true))
     views.push(this)
+  }
+  get webContents(): FakeContents {
+    return (this.#dropped ? undefined : this.#contents) as FakeContents
   }
   setBounds(bounds: unknown) {
     this.bounds = bounds
@@ -405,12 +413,32 @@ test("adopt() returns the new tab and any tab it closed", () => {
 })
 
 test("a pop-up that closes itself leaves the tab list", () => {
-  const { pages } = setup()
+  const { pages, changes } = setup()
   const opener = contentsOf(pages, "s", pages.open("s").tabId)
   const { popup } = popUp(opener)
   expect(pages.list("s")).toHaveLength(2)
+  changes.length = 0
   popup.close()
   expect(pages.list("s").map((tab: any) => tab.id)).toEqual(["w1"])
+  expect(pages.contents("s", "w2")).toBeUndefined()
+  expect(changes).toContain("s")
+  // Closing it again, or every tab, finds nothing left to break on.
+  expect(() => pages.close("s", "w2")).not.toThrow()
+  expect(() => pages.stop()).not.toThrow()
+  expect(opener.closed).toBe(true)
+})
+
+test("a tab whose view already dropped its contents closes without throwing", async () => {
+  const { pages } = setup()
+  const { tabId } = pages.open("s")
+  await pages.load("s", tabId, "https://example.org/")
+  const contents = contentsOf(pages, "s", tabId)
+  const view = views.find((v) => v.webContents === contents)!
+  // The view no longer returns its contents before the tab heard they went.
+  contents.closed = true
+  Object.defineProperty(view, "webContents", { get: () => undefined })
+  expect(() => pages.close("s", tabId)).not.toThrow()
+  expect(pages.list("s")).toEqual([])
 })
 
 test("website tabs get the sandboxed preferences, the web session and no preload", () => {

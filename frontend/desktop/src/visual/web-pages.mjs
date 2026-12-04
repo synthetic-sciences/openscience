@@ -175,7 +175,7 @@ export function createWebPages({
     contents.on("will-redirect", guard)
     // The address and title the tab list shows, kept for when the tab unloads.
     const committed = () => {
-      if (tab.view?.webContents !== contents || contents.isDestroyed()) return
+      if (tab.contents !== contents || contents.isDestroyed()) return
       tab.url = contents.getURL()
       tab.title = contents.getTitle()
       changed(tab.sessionID)
@@ -197,20 +197,24 @@ export function createWebPages({
         overrideBrowserWindowOptions: { webPreferences: popupPreferences() },
         createWindow: (options) => {
           const { tabId } = adopt(tab.sessionID, options.webContents, tab.id)
-          return get(tab.sessionID, tabId).view.webContents
+          return get(tab.sessionID, tabId).contents
         },
       }
     })
     // Closed by its page (a sign-in pop-up closing itself) or by Chromium: the tab goes.
+    // Compared with the contents kept on the tab: Electron's view no longer
+    // returns them by the time this runs. An unload clears tab.contents first.
     contents.once("destroyed", () => {
-      if (tab.view?.webContents === contents && find(tab.sessionID, tab.id) === tab) close(tab.sessionID, tab.id)
+      if (tab.contents === contents && find(tab.sessionID, tab.id) === tab) close(tab.sessionID, tab.id)
     })
   }
 
   // A pop-up's contents come made (with popupPreferences); a new tab's are made here.
   function host(tab, webContents) {
     tab.view = new WebContentsView(webContents ? { webContents } : { webPreferences: webTabPreferences(web.session) })
-    prepare(tab, tab.view.webContents)
+    // Kept here as well: the view drops its webContents once they are destroyed.
+    tab.contents = tab.view.webContents
+    prepare(tab, tab.contents)
   }
 
   // A new tab in the conversation, after closing the one the policy names
@@ -227,6 +231,8 @@ export function createWebPages({
       id: `w${number}`,
       sessionID,
       view: undefined,
+      /** The view's webContents, kept: the view stops returning them once destroyed. */
+      contents: undefined,
       url: "",
       title: "",
       window: undefined,
@@ -256,7 +262,7 @@ export function createWebPages({
     const opener = find(sessionID, openerTabId)
     const result = add(sessionID, webContents, opener ? openerTabId : undefined)
     if (opener) touch(opener)
-    onAdopt(sessionID, opener?.view?.webContents, webContents)
+    onAdopt(sessionID, opener?.contents, webContents)
     return result
   }
 
@@ -264,7 +270,7 @@ export function createWebPages({
     const conversation = conversations.get(sessionID)
     if (!conversation) return []
     return [...conversation.tabs.values()].map((tab) => {
-      const contents = tab.view?.webContents
+      const contents = tab.contents
       // A tab reloading shows its last address until the new view commits one.
       const live = Boolean(contents) && !contents.isDestroyed() && !(contents.getURL() === "" && tab.url !== "")
       const url = live ? contents.getURL() : tab.url
@@ -275,12 +281,12 @@ export function createWebPages({
   // The tab's webContents, for the DevTools-Protocol executor; undefined when
   // there is no such tab or it is unloaded (withRendering reloads it).
   function contents(sessionID, tabId) {
-    const contents = find(sessionID, tabId)?.view?.webContents
+    const contents = find(sessionID, tabId)?.contents
     return contents && !contents.isDestroyed() ? contents : undefined
   }
 
   async function navigate(tab, url) {
-    const contents = tab.view.webContents
+    const contents = tab.contents
     /** @type {number | undefined} */
     let status
     const committed = (_event, _url, code) => {
@@ -302,7 +308,7 @@ export function createWebPages({
     host(tab, undefined)
     const before = tab.previous
     tab.previous = undefined
-    if (before) onRebuild(tab.sessionID, before, tab.view.webContents)
+    if (before) onRebuild(tab.sessionID, before, tab.contents)
     changed(tab.sessionID)
     const url = tab.url
     if (!url) return Promise.resolve()
@@ -402,16 +408,17 @@ export function createWebPages({
   function discard(tab) {
     unpark(tab)
     place(tab, undefined)
-    const view = tab.view
+    const contents = tab.contents
     tab.view = undefined
-    if (view && !view.webContents.isDestroyed()) view.webContents.close()
+    tab.contents = undefined
+    if (contents && !contents.isDestroyed()) contents.close()
   }
 
   function unload(sessionID, tabId) {
     const tab = find(sessionID, tabId)
     if (!tab?.view || tab.rendering > 0 || tab.window) return
-    const contents = tab.view.webContents
-    if (!contents.isDestroyed()) {
+    const contents = tab.contents
+    if (contents && !contents.isDestroyed()) {
       tab.url = contents.getURL()
       tab.title = contents.getTitle()
     }
