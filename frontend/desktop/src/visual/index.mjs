@@ -14,7 +14,7 @@ import { BROWSER, createControl } from "./control.mjs"
 import { createDownloadBudget } from "./downloads.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
 import { TAKE_OVER_CHANNEL, createCursor, createOverlayView, setOverlayMode, showStill } from "./overlay.mjs"
-import { newFile } from "./output.mjs"
+import { newFile, removeOwn } from "./output.mjs"
 import { createPages } from "./pages.mjs"
 import { createPagePolicy } from "./policy.mjs"
 import { createRecorder } from "./recorder.mjs"
@@ -761,8 +761,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
 
   /**
    * The pane's export of the website tab it shows: a PNG capture into the
-   * project's exports/ folder (the Downloads folder while no project is
-   * known), or the tab's address downloaded as the person's own download.
+   * person's Downloads folder, or the tab's address downloaded as the
+   * person's own download.
    * Waits for nothing of the agent's: refused while its command runs.
    * @returns {Promise<string>} the file's absolute path
    */
@@ -779,21 +779,23 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     if (kind === "capture") {
       const image = await contents.capturePage()
       if (image.isEmpty()) throw new Error("The page could not be captured")
-      const directory = directoryOf(sessionID)
-      const downloads = directory === undefined ? await fs.realpath(app.getPath("downloads")) : undefined
-      const [dir, root] =
-        directory === undefined ? [downloads, path.dirname(downloads)] : [path.join(directory, "exports"), directory]
+      // The person's own capture may show a password or a code: their
+      // Downloads folder, never the project, where the agent's tools read.
+      const downloads = await fs.realpath(app.getPath("downloads"))
       const stem = `capture-${
         hostOf(url)
           .replace(/[^a-z0-9-]+/g, "-")
           .replace(/^-+|-+$/g, "") || "page"
       }`
-      const handle = await newFile(dir, stem, "png", root)
+      const handle = await newFile(downloads, stem, "png", path.dirname(downloads))
       try {
         await handle.writeFile(image.toPNG())
-      } finally {
-        await handle.close()
+      } catch (error) {
+        // Removed by the path its descriptor names, never by name (see output.mjs).
+        await removeOwn(handle)
+        throw error
       }
+      await handle.close()
       return handle.path
     }
     const why = refusedURL(url, sidecar())

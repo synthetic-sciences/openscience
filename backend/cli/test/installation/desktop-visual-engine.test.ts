@@ -1598,7 +1598,7 @@ function fakeDownload(url: string, filename: string, data: string) {
   }
 }
 
-test("a website tab exports a capture: into the project's exports/ when known, else Downloads; never for a blank tab, the visual view or while the agent drives", async () => {
+test("a website tab exports a capture into the person's Downloads, never the project; never for a blank tab, the visual view or while the agent drives", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const started = await start()
   const engine = started.engine
@@ -1613,22 +1613,30 @@ test("a website tab exports a capture: into the project's exports/ when known, e
     const contents = engine.web.pages.contents("ses_a", "w1")
     contents.capturePage = async () => ({ isEmpty: () => false, toPNG: () => Buffer.from("PNG!") })
     expect(pushed(window).at(-1).view).toBe("web")
+    const real = await fs.realpath(downloads)
 
-    // No project folder known yet: the person's Downloads folder.
     const first = await engine.exportAs("ses_a", "capture")
-    expect(first).toBe(path.join(await fs.realpath(downloads), "capture-journal-example.png"))
+    expect(first).toBe(path.join(real, "capture-journal-example.png"))
     expect(await fs.readFile(first, "utf8")).toBe("PNG!")
 
-    // Once a visual named the project: its exports/ folder, a new file each time.
+    // Even once a visual named the project: the person's capture may show a
+    // secret, so it never lands where the agent's file tools read. A new file each time.
     await engine.open("ses_a", files.dir, files.a)
     await expect(engine.exportAs("ses_a", "capture")).rejects.toThrow("No website tab is shown")
     await engine.browse("ses_a", "switch_tab", { tab: "w1" })
-    expect(await engine.exportAs("ses_a", "capture")).toBe(
-      path.join(files.dir, "exports", "capture-journal-example.png"),
-    )
-    expect(await engine.exportAs("ses_a", "capture")).toBe(
-      path.join(files.dir, "exports", "capture-journal-example-2.png"),
-    )
+    expect(await engine.exportAs("ses_a", "capture")).toBe(path.join(real, "capture-journal-example-2.png"))
+    await expect(fs.stat(path.join(files.dir, "exports"))).rejects.toThrow()
+
+    // A capture that fails while being written leaves no empty file behind.
+    contents.capturePage = async () => ({
+      isEmpty: () => false,
+      toPNG: () => {
+        throw new Error("no pixels")
+      },
+    })
+    await expect(engine.exportAs("ses_a", "capture")).rejects.toThrow("no pixels")
+    expect((await fs.readdir(real)).sort()).toEqual(["capture-journal-example-2.png", "capture-journal-example.png"])
+    contents.capturePage = async () => ({ isEmpty: () => false, toPNG: () => Buffer.from("PNG!") })
 
     // A blank new tab has nothing to capture or download.
     await engine.browse("ses_a", "new_tab")
