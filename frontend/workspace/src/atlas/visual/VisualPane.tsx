@@ -1,40 +1,85 @@
 import { createEffect, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
-import { IconDownload, IconX } from "@/atlas/shared/Icon"
+import { IconDownload, IconPlus, IconX } from "@/atlas/shared/Icon"
 import {
   bridgeError,
   occluded,
   relativeToProject,
   scaledRect,
   visualLabel,
+  webLabel,
+  type PersonDownload,
   type VisualAction,
   type VisualBridge,
   type VisualExportKind,
   type VisualReport,
   type VisualState,
+  type WebAction,
 } from "./bridge"
+import { LinkBar, type LinkSites } from "./LinkBar"
+import { WebChrome } from "./WebChrome"
 import "./VisualPane.css"
 
-const EXPORTS: { kind: VisualExportKind; label: string }[] = [
-  { kind: "png", label: "PNG" },
-  { kind: "svg", label: "SVG" },
-  { kind: "webm", label: "WebM video" },
-  { kind: "offline", label: "Offline copy" },
+interface ExportItem {
+  kind: VisualExportKind
+  label: string
+  saved: (path: string) => string
+  failed: string
+}
+
+const figure = (kind: VisualExportKind, label: string): ExportItem => ({
+  kind,
+  label,
+  saved: (path) => `Saved ${label} to ${path}`,
+  failed: `Couldn’t export ${label}`,
+})
+
+const VISUAL_EXPORTS: ExportItem[] = [
+  figure("png", "PNG"),
+  figure("svg", "SVG"),
+  figure("webm", "WebM video"),
+  figure("offline", "Offline copy"),
 ]
 
+const WEB_EXPORTS: ExportItem[] = [
+  {
+    kind: "capture",
+    label: "Save a capture",
+    saved: (path) => `Saved the capture to ${path}`,
+    failed: "Couldn’t save a capture",
+  },
+  {
+    kind: "download",
+    label: "Download this file",
+    saved: (path) => `Saved the file to ${path}`,
+    failed: "Couldn’t download this file",
+  },
+]
+
+const MAX_DOWNLOAD_MB = 200
+
+function downloadLine(download: PersonDownload) {
+  if (download.ok) return `Downloaded to ${download.path ?? "your Downloads folder"}`
+  if (download.error === "size") return `Couldn’t download the file: it is larger than ${MAX_DOWNLOAD_MB} MB`
+  return `Couldn’t download the file: ${download.error ?? "it did not finish"}`
+}
+
 /**
- * The Visual tab: the conversation's page, which the desktop shell draws as a
- * native view over the placeholder below, with the chrome around it. The pane
- * reports where the placeholder is and whether anything of the workspace covers it.
+ * The Browser tab: the conversation's visuals and website tabs, which the
+ * desktop shell draws as a native view over the placeholder below, with the
+ * chrome around it. The pane reports where the placeholder is and whether
+ * anything of the workspace covers it.
  */
 export function VisualPane(props: {
   bridge: VisualBridge
   sessionID: string
   directory?: string
   active: boolean
+  /** The sites whose links from visuals open without the link bar. */
+  sites: LinkSites
 }): JSX.Element {
-  const [pane, setPane] = createStore<{ state?: VisualState; message?: string }>({})
+  const [pane, setPane] = createStore<{ state?: VisualState; message?: string; download?: string }>({})
   let placeholder: HTMLDivElement | undefined
   let frame = 0
   let sent = ""
@@ -64,12 +109,15 @@ export function VisualPane(props: {
   }
 
   const stop = props.bridge.onState((state) => {
-    if (state.sessionID === props.sessionID) setPane("state", reconcile(state))
+    if (state.sessionID !== props.sessionID) return
+    setPane("state", reconcile(state))
+    // Sent once: the line stays until the next download.
+    if (state.download) setPane("download", downloadLine(state.download))
   })
   createEffect(
     on(
       () => props.sessionID,
-      () => setPane({ state: undefined, message: undefined }),
+      () => setPane({ state: undefined, message: undefined, download: undefined }),
       { defer: true },
     ),
   )
@@ -115,8 +163,13 @@ export function VisualPane(props: {
   const tabs = () => pane.state?.tabs ?? []
   const active = () => pane.state?.active
   const control = () => pane.state?.control ?? "agent"
+  const webTabs = () => pane.state?.web?.tabs ?? []
+  const webTab = () => webTabs().find((tab) => tab.id === pane.state?.web?.active)
+  const view = () => (pane.state?.view === "web" && webTab() ? "web" : "visual")
   // While the agent's command runs, the page is its: tabs wait (the person can still take over).
   const locked = () => control() === "agent" && Boolean(pane.state?.busy)
+  const empty = () => tabs().length === 0 && webTabs().length === 0
+  const exports = () => (view() === "web" ? WEB_EXPORTS : tabs().length > 0 ? VISUAL_EXPORTS : [])
   const act = (action: VisualAction, file?: string) => {
     setPane("message", undefined)
     const request =
@@ -125,23 +178,36 @@ export function VisualPane(props: {
         : props.bridge.control(props.sessionID, action, file)
     request.catch((error) => setPane("message", bridgeError(error)))
   }
+  const web = (action: WebAction, args: Record<string, unknown> = {}) => props.bridge.web(props.sessionID, action, args)
+  const browse = (action: WebAction, args: Record<string, unknown> = {}) => {
+    setPane("message", undefined)
+    web(action, args).catch((error) => setPane("message", bridgeError(error)))
+  }
+  const showVisual = (file: string) => {
+    if (view() === "web" && file === active()) return browse("switch_visual")
+    if (file !== active()) act("switch_tab", file)
+  }
 
   return (
     <div class="visual-pane" data-component="visual-pane" data-control={control()}>
-      <Show when={tabs().length > 0}>
-        <div class="visual-pane__tabs" role="tablist" aria-label="Open visuals">
-          <For each={tabs()}>
-            {(file) => (
-              <div class="visual-pane__tab" data-active={file === active() ? "true" : undefined}>
+      <div class="visual-pane__tabs" role="tablist" aria-label="Browser tabs">
+        <For each={tabs()}>
+          {(file) => {
+            const selected = () => view() === "visual" && file === active()
+            return (
+              <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
                 <button
                   type="button"
                   role="tab"
                   class="visual-pane__tab-name"
-                  aria-selected={file === active()}
+                  aria-selected={selected()}
                   disabled={locked()}
                   title={relativeToProject(props.directory, file)}
-                  onClick={() => file !== active() && act("switch_tab", file)}
+                  onClick={() => showVisual(file)}
                 >
+                  <span class="visual-pane__tab-kind" aria-hidden="true">
+                    ◆
+                  </span>
                   {visualLabel(file)}
                 </button>
                 <button
@@ -154,19 +220,99 @@ export function VisualPane(props: {
                   <IconX size={12} strokeWidth={1.5} />
                 </button>
               </div>
-            )}
-          </For>
-        </div>
+            )
+          }}
+        </For>
+        <For each={webTabs()}>
+          {(tab) => {
+            const selected = () => view() === "web" && tab.id === webTab()?.id
+            return (
+              <div class="visual-pane__tab" data-active={selected() ? "true" : undefined}>
+                <button
+                  type="button"
+                  role="tab"
+                  class="visual-pane__tab-name"
+                  aria-selected={selected()}
+                  disabled={locked()}
+                  title={tab.url}
+                  onClick={() => !selected() && browse("switch_tab", { tab: tab.id })}
+                >
+                  <span class="visual-pane__tab-kind" aria-hidden="true">
+                    🌐
+                  </span>
+                  {webLabel(tab)}
+                </button>
+                <button
+                  type="button"
+                  class="visual-pane__tab-close"
+                  aria-label={`Close ${webLabel(tab)}`}
+                  disabled={locked()}
+                  onClick={() => browse("close_tab", { tab: tab.id })}
+                >
+                  <IconX size={12} strokeWidth={1.5} />
+                </button>
+              </div>
+            )
+          }}
+        </For>
+        <button
+          type="button"
+          class="visual-pane__tab-new"
+          aria-label="New tab"
+          title="New tab"
+          disabled={locked()}
+          onClick={() => browse("new_tab")}
+        >
+          <IconPlus size={12} strokeWidth={1.5} />
+        </button>
+      </div>
+      <Show when={pane.state?.link}>
+        {(link) => (
+          <LinkBar
+            link={link()}
+            sites={props.sites}
+            auto={props.active && !pane.state?.shownElsewhere}
+            open={(url) => web("open_link", { url }).then(() => undefined)}
+            dismiss={() => browse("dismiss_link")}
+          />
+        )}
+      </Show>
+      <Show when={view() === "web" && webTab()}>
+        {(tab) => (
+          <>
+            <WebChrome tab={tab()} locked={locked()} web={web} />
+            <Show when={pane.download}>
+              {(line) => (
+                <p class="visual-pane__message" role="status">
+                  {line()}
+                </p>
+              )}
+            </Show>
+          </>
+        )}
       </Show>
       {/* Control shows while there is a page, and while the person holds it with none
           (closing the last tab must not leave them without Hand back). */}
-      <Show when={tabs().length > 0 || control() === "person"}>
+      <Show when={!empty() || control() === "person"}>
         <div class="visual-pane__bar">
-          <span class="visual-pane__path" title={active()}>
-            {active() ? relativeToProject(props.directory, active()!) : ""}
-          </span>
-          <Show when={tabs().length > 0}>
-            <span class="visual-pane__label">Page written by the agent</span>
+          <Show
+            when={view() === "web" && webTab()}
+            fallback={
+              <>
+                <span class="visual-pane__path" title={active()}>
+                  {active() ? relativeToProject(props.directory, active()!) : ""}
+                </span>
+                <Show when={tabs().length > 0}>
+                  <span class="visual-pane__label">Page written by the agent</span>
+                </Show>
+              </>
+            }
+          >
+            {(tab) => (
+              <span class="visual-pane__title" title={tab().title}>
+                {tab().title}
+              </span>
+            )}
           </Show>
           <span class="visual-pane__indicator" data-control={control()}>
             {control() === "agent" ? "Agent driving" : "You're in control"}
@@ -178,7 +324,7 @@ export function VisualPane(props: {
           >
             {control() === "agent" ? "Take over" : "Hand back"}
           </button>
-          <Show when={tabs().length > 0}>
+          <Show when={exports().length > 0}>
             <DropdownMenu placement="bottom-end">
               <DropdownMenu.Trigger class="visual-pane__button">
                 <IconDownload size={16} strokeWidth={1.5} />
@@ -186,9 +332,9 @@ export function VisualPane(props: {
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.Content class="visual-pane__export-menu">
-                  <For each={EXPORTS}>
+                  <For each={exports()}>
                     {(item) => (
-                      <DropdownMenu.Item onSelect={() => void exportVisual(item.kind, item.label)}>
+                      <DropdownMenu.Item onSelect={() => void exportAs(item)}>
                         <DropdownMenu.ItemLabel>{item.label}</DropdownMenu.ItemLabel>
                       </DropdownMenu.Item>
                     )}
@@ -215,25 +361,23 @@ export function VisualPane(props: {
         <Show when={pane.state?.shownElsewhere}>
           <p>Shown in another window</p>
         </Show>
-        <Show when={!pane.state?.shownElsewhere && tabs().length === 0}>
-          <p>Visuals the agent opens in this conversation appear here.</p>
+        <Show when={!pane.state?.shownElsewhere && empty()}>
+          <p>Visuals and websites the agent opens in this conversation appear here.</p>
         </Show>
       </div>
     </div>
   )
 
-  async function exportVisual(kind: VisualExportKind, label: string) {
+  async function exportAs(item: ExportItem) {
     setPane("message", undefined)
     try {
-      const result = await props.bridge.exportAs(props.sessionID, kind)
+      const result = await props.bridge.exportAs(props.sessionID, item.kind)
       setPane(
         "message",
-        result.ok
-          ? `Saved ${label} to ${relativeToProject(props.directory, result.path)}`
-          : `Couldn’t export ${label}: ${result.error}`,
+        result.ok ? item.saved(relativeToProject(props.directory, result.path)) : `${item.failed}: ${result.error}`,
       )
     } catch (error) {
-      setPane("message", `Couldn’t export ${label}: ${bridgeError(error)}`)
+      setPane("message", `${item.failed}: ${bridgeError(error)}`)
     }
   }
 }

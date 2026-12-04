@@ -1,10 +1,47 @@
 // The desktop shell's visual engine as the workspace sees it: the preload's
 // `openscienceDesktop.visual`, present only in a local desktop window whose
-// shell started the engine.
+// shell started the engine. It also hosts the conversation's website tabs.
 
 export type VisualControl = "agent" | "person"
 export type VisualAction = "take_over" | "hand_back" | "switch_tab" | "close_tab" | "forget"
-export type VisualExportKind = "png" | "svg" | "webm" | "offline"
+/** Paper-figure exports of a visual; `capture` and `download` are a website tab's. */
+export type VisualExportKind = "png" | "svg" | "webm" | "offline" | "capture" | "download"
+/** The person's browsing in the website tabs (`openscience:browser-web`). */
+export type WebAction =
+  | "navigate"
+  | "back"
+  | "forward"
+  | "reload"
+  | "new_tab"
+  | "switch_tab"
+  | "close_tab"
+  | "open_link"
+  | "switch_visual"
+  | "dismiss_link"
+
+/** A website tab as the shell lists it. `title` is the page's own text: render it as text only. */
+export interface WebTab {
+  id: string
+  url: string
+  title: string
+  /** The tab's page is live (an idle tab unloads and keeps its address and title). */
+  loaded: boolean
+  /** The person signed in to this site in the pane. */
+  signedIn: boolean
+}
+
+/** An outside link a visual page opened, for the link bar. `agent`: the agent's act clicked it (already site-approved). */
+export interface VisualLink {
+  url: string
+  agent: boolean
+}
+
+/** The outcome of a download the person made in a website tab. */
+export interface PersonDownload {
+  ok: boolean
+  path?: string
+  error?: string
+}
 
 export interface VisualRect {
   x: number
@@ -32,8 +69,16 @@ export interface VisualState {
   shownElsewhere: boolean
   /** The agent's command in flight. */
   busy?: string
-  /** The agent just opened a visual: show the Visual tab. */
+  /** The agent just opened a visual: show the Browser tab. */
   reveal?: boolean
+  /** What the pane shows: the active visual, or the active website tab. */
+  view: "visual" | "web"
+  web: { tabs: WebTab[]; active?: string }
+  link?: VisualLink
+  /** Sign-ins outlive the app (a keyring encrypts them). */
+  persistent: boolean
+  /** Sent once, with the state that follows the person's download. */
+  download?: PersonDownload
 }
 
 export type VisualExportResult = { ok: true; path: string } | { ok: false; error: string }
@@ -44,6 +89,11 @@ export interface VisualBridge {
   open(sessionID: string, directory: string, file: string): Promise<void>
   exportAs(sessionID: string, kind: VisualExportKind, options?: Record<string, unknown>): Promise<VisualExportResult>
   onState(listener: (state: VisualState) => void): () => void
+  web(sessionID: string, action: WebAction, args?: Record<string, unknown>): Promise<unknown>
+  /** Settings > Browser: "Sign out of all sites". */
+  signOut(): Promise<void>
+  /** Whether sign-ins outlive the app, and the store Chromium chose. */
+  profile(): Promise<{ persistent: boolean; backend: string }>
   /** The workspace page's zoom factor. */
   zoomFactor(): number
 }
@@ -113,9 +163,31 @@ export function relativeToProject(directory: string | undefined, file: string) {
   return file
 }
 
-/** An HTML file under the project's `visuals/` folder: it opens in the Visual pane on desktop. */
+/** An HTML file under the project's `visuals/` folder: it opens in the Browser pane on desktop. */
 export function isVisualFile(directory: string, path: string) {
   return /^visuals\/.+\.html?$/i.test(relativeToProject(directory, projectFile(directory, path)))
+}
+
+// Not URL.parse: the workspace also runs in browsers that lack it.
+function parseURL(url: string) {
+  try {
+    return new URL(url)
+  } catch {
+    return undefined
+  }
+}
+
+/** The canonical origin of a URL, as the backend stores a site: lower-case host, no trailing dot, no default port. */
+export function siteOrigin(url: string) {
+  const parsed = parseURL(url)
+  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) return undefined
+  if (parsed.hostname.endsWith(".")) parsed.hostname = parsed.hostname.slice(0, -1)
+  return parsed.origin
+}
+
+/** A website tab's name: its page title, else its host. */
+export function webLabel(tab: WebTab) {
+  return tab.title.trim() || parseURL(tab.url)?.hostname || tab.url
 }
 
 /** A tab's name: the visual's folder for `visuals/<name>/index.html`, else the file name. */

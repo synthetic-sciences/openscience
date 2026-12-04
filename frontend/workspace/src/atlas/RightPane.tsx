@@ -22,6 +22,7 @@ import { FilesPane } from "@/atlas/FilesPane"
 import { FileView } from "@/atlas/FilePreview"
 import { TerminalSurface } from "@/atlas/TerminalSurface"
 import { VisualPane } from "@/atlas/visual/VisualPane"
+import { browserLinkSites } from "@/atlas/visual/LinkBar"
 import { usePlatform } from "@/context/platform"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
@@ -71,7 +72,8 @@ const labels: Record<ContextTab, string> = {
   autoresearch: "Autoresearch",
   references: "Browser references",
   trace: "Trace",
-  visual: "Visual",
+  // The tab id stays "visual" so saved layouts keep restoring it.
+  visual: "Browser",
 }
 
 export function RightPaneGate(props: { children: JSX.Element }): JSX.Element {
@@ -283,7 +285,7 @@ export function RightPane(
     if (terminal()) setTerminalSeen(true)
   })
   const terminalVisible = () => uiStore.rightPaneOpen() && terminal() && context() === "terminal"
-  // The Visual pane: the desktop shell draws the conversation's page over it.
+  // The Browser pane: the desktop shell draws the conversation's page over it.
   const visual = usePlatform().visual
   const visualSession = () => (session() === "new" ? undefined : session())
   const [visualSeen, setVisualSeen] = createSignal(context() === "visual")
@@ -294,7 +296,7 @@ export function RightPane(
   const visualVisible = () => uiStore.rightPaneOpen() && context() === "visual"
   if (visual) {
     // Whatever the pane shows, the shell learns which conversation this window has on
-    // screen, so the agent's next visual there can bring the Visual tab forward.
+    // screen, so the agent's next visual there can bring the Browser tab forward.
     createEffect(() => {
       if (visualMounted()) return
       const sessionID = visualSession()
@@ -635,6 +637,7 @@ export function RightPane(
                       bridge={visual!}
                       sessionID={sessionID}
                       directory={sdk.directory}
+                      sites={browserLinkSites(() => sdk.client.settings.browser)}
                       active={visualVisible()}
                     />
                   </div>
@@ -675,7 +678,7 @@ export function RightPane(
 
 const WORK_TAB_DRAG = "text/openscience-work-tab"
 
-function workTabLabel(tab: WorkTab) {
+export function workTabLabel(tab: WorkTab) {
   if (tab.kind === "file") return tab.file.name
   if (tab.kind === "saved") return tab.artifact.title
   return labels[tab.context]

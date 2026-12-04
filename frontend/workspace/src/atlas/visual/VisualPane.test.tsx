@@ -2,7 +2,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 import { createTestServer as createServer } from "../../../test/vite"
 import solid from "vite-plugin-solid"
-import type { VisualBridge, VisualReport, VisualState } from "./bridge"
+import type { VisualBridge, VisualReport, VisualState, WebTab } from "./bridge"
+import type { LinkSites } from "./LinkBar"
 
 const server = await createServer({
   root: fileURLToPath(new URL("../../..", import.meta.url)),
@@ -18,6 +19,8 @@ const server = await createServer({
 const runtime = (await server.ssrLoadModule("solid-js")) as typeof import("solid-js")
 const web = (await server.ssrLoadModule("solid-js/web")) as typeof import("solid-js/web")
 const subject = (await server.ssrLoadModule("/src/atlas/visual/VisualPane.tsx")) as typeof import("./VisualPane")
+const rightPane = (await server.ssrLoadModule("/src/atlas/RightPane.tsx")) as typeof import("../RightPane")
+const store = (await server.ssrLoadModule("/src/atlas/store/ui.ts")) as typeof import("../store/ui")
 const cleanups: Array<() => void> = []
 
 afterAll(() => server.close())
@@ -42,6 +45,12 @@ function fakeBridge(zoom = 1) {
       calls.push(["exportAs", ...args])
       return { ok: false, error: "not yet available" }
     },
+    web: async (...args) => {
+      calls.push(["web", ...args])
+      return undefined
+    },
+    signOut: async () => void calls.push(["signOut"]),
+    profile: async () => ({ persistent: true, backend: "gnome_libsecret" }),
     onState(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -57,14 +66,35 @@ const state = (value: Partial<VisualState> = {}): VisualState => ({
   active: SIR,
   control: "agent",
   shownElsewhere: false,
+  view: "visual",
+  web: { tabs: [] },
+  persistent: true,
   ...value,
 })
+
+const ARXIV: WebTab = {
+  id: "web_1",
+  url: "https://arxiv.org/abs/2401.00001",
+  title: "A paper on arXiv",
+  loaded: true,
+  signedIn: false,
+}
+const UNTITLED: WebTab = { id: "web_2", url: "https://www.example.org/data", title: "", loaded: true, signedIn: false }
+
+function fakeSites(initial: string[] = []) {
+  const origins = [...initial]
+  const sites: LinkSites = {
+    list: async () => [...origins],
+    add: async (origin) => void origins.push(origin),
+  }
+  return { sites, origins }
+}
 
 function rect(left: number, top: number, width: number, height: number) {
   return () => ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height }) as DOMRect
 }
 
-function mount(bridge: VisualBridge, active = () => true) {
+function mount(bridge: VisualBridge, active = () => true, sites = fakeSites().sites) {
   const host = document.createElement("div")
   document.body.append(host)
   cleanups.push(
@@ -74,6 +104,7 @@ function mount(bridge: VisualBridge, active = () => true) {
           bridge,
           sessionID: "ses_a",
           directory: DIRECTORY,
+          sites,
           get active() {
             return active()
           },
@@ -192,7 +223,7 @@ describe("Visual pane", () => {
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [SIR, PHASE], active: SIR }))
     const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')]
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(["sir", "phase"])
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(["◆sir", "◆phase"])
     expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false"])
 
     tabs[1].click()
@@ -265,5 +296,147 @@ describe("Visual pane", () => {
     await frames()
     expect(fake.calls).toEqual([["exportAs", "ses_a", "png"]])
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn’t export PNG: not yet available")
+  })
+  test("visual and website tabs share one row; switching calls the bridge", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [SIR, PHASE], active: SIR, web: { tabs: [ARXIV, UNTITLED], active: ARXIV.id } }))
+    expect(host.querySelectorAll('[role="tablist"]')).toHaveLength(1)
+    const tabs = () => [...host.querySelectorAll<HTMLElement>('[role="tab"]')]
+    // A website tab shows the page title, falling back to the host.
+    expect(tabs().map((tab) => tab.textContent?.trim())).toEqual([
+      "◆sir",
+      "◆phase",
+      "🌐A paper on arXiv",
+      "🌐www.example.org",
+    ])
+    expect(tabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"])
+    expect(host.textContent).toContain("Page written by the agent")
+
+    tabs()[2].click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "switch_tab", { tab: ARXIV.id }])
+
+    // The shell shows the website: the visual tab is no longer the selected one.
+    fake.push(
+      state({ tabs: [SIR, PHASE], active: SIR, view: "web", web: { tabs: [ARXIV, UNTITLED], active: ARXIV.id } }),
+    )
+    expect(tabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false"])
+    expect(host.textContent).not.toContain("Page written by the agent")
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Address"]')?.value).toBe(ARXIV.url)
+
+    // Back to the visual already open, then to another one.
+    tabs()[0].click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "switch_visual", {}])
+    tabs()[1].click()
+    expect(fake.calls.at(-1)).toEqual(["control", "ses_a", "switch_tab", PHASE])
+
+    host.querySelector<HTMLElement>('[aria-label="Close www.example.org"]')!.click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "close_tab", { tab: UNTITLED.id }])
+
+    // A new tab while the person may browse; not while the agent's command runs.
+    const add = () => host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!
+    add().click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "new_tab", {}])
+    fake.push(state({ busy: "browser_open", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    expect(add().disabled).toBe(true)
+    expect(tabs().every((tab) => (tab as HTMLButtonElement).disabled)).toBe(true)
+    fake.push(state({ busy: "browser_open", control: "person", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    expect(add().disabled).toBe(false)
+  })
+
+  test("the person can open a website tab from an empty pane", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [], active: undefined }))
+    expect(host.textContent).toContain("Visuals and websites the agent opens in this conversation appear here.")
+    host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
+    expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
+  })
+
+  test("a website tab's export offers a capture and the current file, not the paper figures", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    buttonNamed(host, "Export")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    await frames()
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(items().map((item) => item.textContent?.trim())).toEqual(["Save a capture", "Download this file"])
+    items()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    await frames()
+    expect(fake.calls).toEqual([["exportAs", "ses_a", "capture"]])
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn’t save a capture: not yet available")
+  })
+
+  test("the person's download shows on the website tab, and its error says why", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id }, download: { ok: false, error: "size" } }))
+    expect(host.textContent).toContain("Couldn’t download the file: it is larger than 200 MB")
+    // The next state carries no download: the line stays until another download.
+    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    expect(host.textContent).toContain("Couldn’t download the file: it is larger than 200 MB")
+    fake.push(
+      state({
+        view: "web",
+        web: { tabs: [ARXIV], active: ARXIV.id },
+        download: { ok: true, path: "/home/me/Downloads/2401.00001.pdf" },
+      }),
+    )
+    expect(host.textContent).toContain("Downloaded to /home/me/Downloads/2401.00001.pdf")
+    expect(host.textContent).not.toContain("larger than 200 MB")
+  })
+
+  test("Open in the link bar creates a website tab through the shell", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const url = "https://www.nature.com/articles/s41586-024-00001?ref=visual"
+    fake.push(state({ link: { url, agent: false } }))
+    await until(() => buttonNamed(host, "Open") !== undefined)
+    buttonNamed(host, "Open")!.click()
+    await until(() => fake.calls.length > 0)
+    expect(fake.calls).toEqual([["web", "ses_a", "open_link", { url }]])
+
+    fake.push(state({ link: { url, agent: false } }))
+    await until(() => host.querySelector('[aria-label="Dismiss link"]') !== null)
+    host.querySelector<HTMLElement>('[aria-label="Dismiss link"]')!.click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "dismiss_link", {}])
+  })
+
+  test("a link to an origin in linkSites opens without the bar, unless the agent caused it", async () => {
+    const fake = fakeBridge()
+    const { sites } = fakeSites(["https://www.nature.com"])
+    const { host } = mount(fake.bridge, () => true, sites)
+    const url = "https://www.nature.com/articles/s41586-024-00001"
+    fake.push(state({ link: { url, agent: false } }))
+    await until(() => fake.calls.length > 0)
+    expect(fake.calls).toEqual([["web", "ses_a", "open_link", { url }]])
+    expect(buttonNamed(host, "Open")).toBeUndefined()
+
+    // The agent's click always asks, whatever the person chose for their own clicks.
+    fake.calls.length = 0
+    const other = "https://www.nature.com/articles/s41586-024-00002"
+    fake.push(state({ link: { url: other, agent: true } }))
+    await until(() => buttonNamed(host, "Open") !== undefined)
+    await frames()
+    expect(fake.calls).toEqual([])
+    expect(buttonNamed(host, "Open")).toBeDefined()
+  })
+
+  test("the right-pane tab is labelled Browser and a saved 'visual' layout still restores it", () => {
+    const values = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    }
+    const saved = store.createContextState({ storage })
+    saved.activateScope("project-a", "session-a")
+    saved.openContext("visual")
+
+    const restored = store.createContextState({ storage })
+    restored.activateScope("project-a", "session-a")
+    expect(restored.context()).toBe("visual")
+    const tab = restored.workTabs().find((item) => item.id === "view:visual")!
+    expect(tab).toBeDefined()
+    expect(rightPane.workTabLabel(tab)).toBe("Browser")
   })
 })
