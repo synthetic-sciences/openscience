@@ -10,6 +10,11 @@
 //   OPENSCIENCE_VISUAL_SMOKE_ARGS=<switches> more Electron switches, e.g. "--ozone-platform=x11"
 //   OPENSCIENCE_VISUAL_SMOKE_STRACE=<file>  runs the app under strace, writing the log there: the
 //     evidence for [4]'s "no lookup of the canary names" and the packaged app's library opens
+//   OPENSCIENCE_VISUAL_SMOKE_SOURCE=<dir>   the source run copies this folder instead of
+//     frontend/desktop/src: a patched copy, to break a check on purpose
+//   OPENSCIENCE_VISUAL_SMOKE_BUN=<bun>      the bun that runs [w8]'s kernelSensitivePaths probe
+//   OPENSCIENCE_VISUAL_SMOKE_DEBUG=1        a failed website check prints the gate's decisions and the fixture's hits
+// The website checks [w1]-[w9] are in web-smoke-checks.mjs.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
@@ -34,6 +39,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { setTimeout as pause } from "node:timers/promises"
 import { dnsQueryPattern } from "./strace-dns.mjs"
+import { webChecks } from "./web-smoke-checks.mjs"
 
 const desktop = fileURLToPath(new URL("../", import.meta.url))
 const require = createRequire(new URL("../package.json", import.meta.url))
@@ -92,7 +98,8 @@ const executable = !appDir
 if (appDir) console.log(`Packaged app: ${executable}`)
 
 if (!appDir) {
-  await cp(path.join(desktop, "src"), path.join(source, "src"), { recursive: true })
+  const src = path.resolve(process.env.OPENSCIENCE_VISUAL_SMOKE_SOURCE ?? path.join(desktop, "src"))
+  await cp(src, path.join(source, "src"), { recursive: true })
   await writeFile(
     path.join(source, "package.json"),
     JSON.stringify({ name: "openscience-visual-smoke", version: packaged.version, type: "module", main: "smoke.mjs" }),
@@ -310,6 +317,8 @@ async function harness(app) {
 const electron = await launch({ sandbox: true })
 let sidecar
 let exited = false
+/** The website checks' second part, run after the app quits ([w2]'s restart). */
+let web
 electron.process().once("exit", () => (exited = true))
 
 try {
@@ -2386,6 +2395,23 @@ window.visualState = async () => ({
     },
   )
 
+  // The website checks, unless the filter cannot name one (their names start [w1]..[w9]).
+  if (!only || only.source.includes("w"))
+    web = await webChecks({
+      app: electron,
+      check,
+      harness,
+      command,
+      root,
+      projectA,
+      sidecarPort,
+      sidecarEnv: sidecar.env,
+      launch,
+      started,
+      sidecarOf,
+      alive,
+    })
+
   await check(
     "no input reached the workspace and nothing tried to open a browser",
     async () => {
@@ -2420,6 +2446,8 @@ window.visualState = async () => ({
     },
     { always: true },
   )
+
+  await web?.afterQuit()
 
   // [5] Without the renderer sandbox the engine stays off: no channel reaches the sidecar.
   await check(
