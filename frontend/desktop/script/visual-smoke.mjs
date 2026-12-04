@@ -14,7 +14,7 @@
 //     frontend/desktop/src: a patched copy, to break a check on purpose
 //   OPENSCIENCE_VISUAL_SMOKE_BUN=<bun>      the bun that runs [w8]'s kernelSensitivePaths probe
 //   OPENSCIENCE_VISUAL_SMOKE_DEBUG=1        a failed website check prints the gate's decisions and the fixture's hits
-// The website checks [w1]-[w10] are in web-smoke-checks.mjs.
+// The website checks [w1]-[w11] are in web-smoke-checks.mjs.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"

@@ -1,4 +1,4 @@
-// The website checks [w1]-[w10] of the visual smoke (spec "Platform checks for
+// The website checks [w1]-[w11] of the visual smoke (spec "Platform checks for
 // websites"), run by visual-smoke.mjs in the app it launched, after the phase 1
 // checks. Nothing reaches the internet: inside the app's main process the web
 // session's https is answered by an in-memory fixture (protocol.handle) and its
@@ -125,6 +125,11 @@ window.probe = async () => ({
       "Cursor",
       `<button id="one" style="position:absolute;left:40px;top:60px;width:120px;height:40px">one</button><button id="two" style="position:absolute;left:300px;top:260px;width:120px;height:40px">two</button>`,
     ),
+    "docs.smoke.test/wide": page(
+      "Wide",
+      `<div style="position:fixed;inset:0;background:linear-gradient(90deg,#fde,#def)"></div><a id="next" href="/wide-next" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">next page</a>`,
+    ),
+    "docs.smoke.test/wide-next": page("Wide next", `<p>next</p>`),
     "docs.smoke.test/net": page("Net", `<p>net</p>${probes}`),
     "docs.smoke.test/sw.js": {
       body: `self.addEventListener("install", () => self.skipWaiting())
@@ -390,6 +395,54 @@ export async function webChecks({
       },
       { sessionID, rect: RECT },
     )
+  const report = (sessionID, rect) =>
+    engine(
+      ({ BrowserWindow }, input) => {
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        globalThis.__visualSmoke
+          .engine()
+          .report(window, { sessionID: input.sessionID, rect: input.rect, visible: true, occluded: false })
+      },
+      { sessionID, rect },
+    )
+  /**
+   * `rect` of the workspace window as the display shows it, every view
+   * composited, from a capture of the screen: the share of near-black pixels,
+   * the agent cursor's ring pixels and the colours. Undefined where the screen
+   * cannot be captured from the app (Wayland asks through a portal).
+   */
+  const screenRegion = (rect) =>
+    engine(async ({ BrowserWindow, desktopCapturer, screen }, rect) => {
+      const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+      const display = screen.getDisplayMatching(window.getBounds())
+      const scale = display.scaleFactor
+      const size = { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) }
+      const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: size }).catch(() => [])
+      const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0]
+      if (!source || source.thumbnail.isEmpty()) return undefined
+      const content = window.getContentBounds()
+      const image = source.thumbnail.crop({
+        x: Math.round((content.x - display.bounds.x + rect.x) * scale),
+        y: Math.round((content.y - display.bounds.y + rect.y) * scale),
+        width: Math.round(rect.width * scale),
+        height: Math.round(rect.height * scale),
+      })
+      const bitmap = image.toBitmap()
+      const colours = new Set()
+      let dark = 0
+      let ring = 0
+      let samples = 0
+      for (let i = 0; i + 3 < bitmap.length; i += 4) {
+        // BGRA; the ring is #4f8cff.
+        const [b, g, r] = [bitmap[i], bitmap[i + 1], bitmap[i + 2]]
+        if (Math.abs(r - 0x4f) < 30 && Math.abs(g - 0x8c) < 30 && b > 220) ring++
+        if ((i / 4) % 5) continue
+        samples++
+        colours.add(bitmap.readUInt32LE(i))
+        if (r < 30 && g < 30 && b < 30) dark++
+      }
+      return { dark: Number((dark / samples).toFixed(3)), ring, colours: colours.size, ...image.getSize() }
+    }, rect)
   const pushes = (sessionID) =>
     engine((_electron, id) => globalThis.__webSmokePushes.filter((state) => state.sessionID === id), sessionID)
   const clearPushes = () => engine(() => void (globalThis.__webSmokePushes.length = 0))
@@ -1606,7 +1659,7 @@ export async function webChecks({
 
   // --- [w10] -----------------------------------------------------------------
   await debugCheck(
-    "[w10] the agent's cursor is drawn above a website tab from the first act after the pane reveals it, stays at its target, glides to the next, and goes at the turn's end and on take-over",
+    "[w10] the agent's cursor is drawn above a website tab from the first act after the pane reveals it, stays at its target, glides to the next, and goes at the turn's end and on take-over; on screen it shows after the reveal, a pane resize, a new tab and a tab switch",
     async () => {
       const sessionID = "ses_w10"
       const overlay = () =>
@@ -1665,6 +1718,17 @@ export async function webChecks({
       assert.equal(first.label, "Click one")
       // The arrow's tip (2, 2) at the button's centre (100, 80).
       assert.ok(Math.abs(first.x - 98) < 2 && Math.abs(first.y - 78) < 2, JSON.stringify(first))
+      // On screen, every view composited: the page drawn and the cursor over it.
+      const onScreen = async (label, rect = RECT) => {
+        // The ring shows once the cursor has arrived (250 ms).
+        await pause(500)
+        const region = await screenRegion(rect)
+        if (!region) return `${label}: no screen capture here`
+        assert.ok(region.dark < 0.5, `${label}: the page is dark on screen: ${JSON.stringify(region)}`)
+        assert.ok(region.ring > 0, `${label}: no cursor on screen: ${JSON.stringify(region)}`)
+        return `${label}: ${region.ring} ring px, ${region.dark} dark`
+      }
+      const screens = [await onScreen("after the reveal")]
       const started = Date.now()
       await act("#two", "Click two")
       const took = Date.now() - started
@@ -1673,6 +1737,35 @@ export async function webChecks({
       assert.ok(Math.abs(second.x - 358) < 2 && Math.abs(second.y - 278) < 2, JSON.stringify(second))
       // The glide (250 ms) and the pause (500 ms) come before the click.
       assert.ok(took >= 750, `the second act took ${took} ms`)
+      // The pane narrows: the cursor stays over the page.
+      const narrower = { ...RECT, x: RECT.x + 100, width: RECT.width - 100 }
+      await report(sessionID, narrower)
+      await act("#one", "Click one")
+      screens.push(await onScreen("after a pane resize", narrower))
+      await report(sessionID, RECT)
+      // A new tab comes forward in the pane, and the agent acts on it.
+      const other = await ok(sessionID, projectA, "browser_open", {
+        url: "https://docs.smoke.test/cursor?tab=2",
+        sites: sites(),
+      })
+      await ok(sessionID, projectA, "browser_act", {
+        tab: other.tab,
+        selector: "#two",
+        act: { kind: "click", label: "Click two" },
+        sites: sites(),
+      })
+      screens.push(await onScreen("on a new tab"))
+      // The person switches back to the first tab; the agent acts there.
+      await engine(
+        (_electron, input) => globalThis.__visualSmoke.engine().browse(input.id, "switch_tab", { tab: input.tab }),
+        {
+          id: sessionID,
+          tab: opened.tab,
+        },
+      )
+      await act("#one", "Click one")
+      assert.ok((await overlay()).top.endsWith("/overlay.html"), "the overlay is not above the tab switched to")
+      screens.push(await onScreen("after a tab switch"))
       await engine((_electron, id) => globalThis.__visualSmoke.engine().act(id, "turn_end"), sessionID)
       const ended = await until(overlay, (value) => value.visible === "false", 2_000, 50)
       assert.equal(ended.visible, "false", `the cursor stayed after the turn ended: ${JSON.stringify(ended)}`)
@@ -1689,7 +1782,90 @@ export async function webChecks({
       await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
       await forget(sessionID)
       await show(undefined)
-      return `overlay on top; first act after the reveal drew the cursor at (${first.x}, ${first.y}); it stayed and moved to (${second.x}, ${second.y}) in a ${took} ms act; hidden at turn end and on take-over`
+      return `overlay on top; first act after the reveal drew the cursor at (${first.x}, ${first.y}); it stayed and moved to (${second.x}, ${second.y}) in a ${took} ms act; hidden at turn end and on take-over; ${screens.join("; ")}`
+    },
+  )
+
+  // --- [w11] -----------------------------------------------------------------
+  await debugCheck(
+    "[w11] under the person's control a website tab and a visual stay drawn on screen while the pane widens from narrow to near the window's width and narrows back; a click on the page's link works; handed back, still drawn",
+    async () => {
+      const width = await engine(
+        ({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+            .getContentSize()[0],
+      )
+      const at = (paneWidth) => ({ x: width - paneWidth - 10, y: RECT.y, width: paneWidth, height: RECT.height })
+      const steps = [320, Math.round(width * 0.45), Math.round(width * 0.7), width - 20]
+      const notes = []
+      // Drawn on screen: not dark, more than a flat colour. The overlay is out of the window by then.
+      const drawn = async (label, rect) => {
+        await pause(900)
+        const region = await screenRegion(rect)
+        if (!region) return void notes.push(`${label}: no screen capture here`)
+        assert.ok(region.dark < 0.3 && region.colours >= 4, `${label}: not drawn on screen: ${JSON.stringify(region)}`)
+        notes.push(`${label} ${rect.width}px: ${region.dark} dark`)
+      }
+      const overlayOut = () =>
+        engine(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows().find((w) =>
+            w.webContents.getURL().startsWith("http://127.0.0.1:"),
+          )
+          return !window.contentView.children.some((view) => view.webContents?.getURL?.().endsWith("/overlay.html"))
+        })
+
+      // The website tab.
+      const sessionID = "ses_w11"
+      await report(sessionID, at(steps[0]))
+      const opened = await ok(sessionID, projectA, "browser_open", {
+        url: "https://docs.smoke.test/wide",
+        sites: sites(),
+      })
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().takeOver(id), sessionID)
+      for (const paneWidth of steps) {
+        await report(sessionID, at(paneWidth))
+        await drawn("website, person, wider", at(paneWidth))
+      }
+      for (const paneWidth of [...steps].reverse().slice(1)) {
+        await report(sessionID, at(paneWidth))
+        await drawn("website, person, narrower", at(paneWidth))
+      }
+      assert.equal(await overlayOut(), true, "the overlay stayed over the person's page")
+      // The person's click on the page's link loads the next page.
+      await personClick(sessionID, opened.tab, "#next")
+      const next = await until(
+        () => tabURL(sessionID, opened.tab),
+        (url) => url.endsWith("/wide-next"),
+        5_000,
+      )
+      assert.ok(next.endsWith("/wide-next"), `the link did not load: ${next}`)
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
+      await drawn("website, handed back", at(steps[0]))
+      await forget(sessionID)
+
+      // A visual.
+      const visualID = "ses_w11v"
+      const file = path.join(projectA, "visuals", "wide", "index.html")
+      await mkdir(path.dirname(file), { recursive: true })
+      await writeFile(
+        file,
+        `<!doctype html><title>Wide</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#efe,#fee)"><p>wide</p></body>`,
+      )
+      await report(visualID, at(steps[0]))
+      await ok(visualID, projectA, "open", { file })
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().takeOver(id), visualID)
+      for (const paneWidth of steps) {
+        await report(visualID, at(paneWidth))
+        await drawn("visual, person, wider", at(paneWidth))
+      }
+      await report(visualID, at(steps[0]))
+      await drawn("visual, person, narrower", at(steps[0]))
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), visualID)
+      await drawn("visual, handed back", at(steps[0]))
+      await forget(visualID)
+      await show(undefined)
+      return `the link loaded ${next}; ${notes.join("; ")}`
     },
   )
 
