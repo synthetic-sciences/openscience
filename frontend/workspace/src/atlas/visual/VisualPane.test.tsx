@@ -218,6 +218,27 @@ describe("Visual pane", () => {
     expect(fake.reports.at(-1)).toMatchObject({ visible: true, occluded: false })
   })
 
+  test("the indicator reads Agent driving for the agent's whole turn, between its commands too", async () => {
+    const fake = fakeBridge()
+    const [working, setWorking] = runtime.createSignal(false)
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, { working })
+    const indicator = () => host.querySelector(".visual-pane__indicator")!.textContent
+    fake.push(state())
+    expect(indicator()).toBe("Agent idle")
+    // The turn runs: between two acts no command is busy, and the agent still drives.
+    setWorking(true)
+    expect(indicator()).toBe("Agent driving")
+    fake.push(state({ busy: "browser_act" }))
+    expect(indicator()).toBe("Agent driving")
+    fake.push(state())
+    expect(indicator()).toBe("Agent driving")
+    setWorking(false)
+    expect(indicator()).toBe("Agent idle")
+    // A command outside a turn still shows as driving.
+    fake.push(state({ busy: "act" }))
+    expect(indicator()).toBe("Agent driving")
+  })
+
   test("Take over and Hand back call the bridge and follow the pushed state", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)

@@ -14,6 +14,8 @@ export const dict = {
   "visual.control.continueUnnoted": "돌려주었지만 에이전트에게 알리지 못했습니다. 입력창에서 계속하라고 요청하세요.",
   "visual.control.takeOver": "넘겨받기",
   "visual.control.inControl": "내가 제어 중",
+  "visual.control.agentDriving": "에이전트가 조작 중",
+  "visual.control.agentIdle": "에이전트 대기 중",
   "command.category.suggested": "추천",
   "command.category.view": "보기",
   "command.category.project": "프로젝트",

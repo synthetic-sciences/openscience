@@ -16,6 +16,8 @@ export const dict = {
     "Main rendue, mais l’agent n’a pas pu être prévenu. Demandez-lui de continuer depuis la zone de saisie.",
   "visual.control.takeOver": "Prendre la main",
   "visual.control.inControl": "Vous avez la main",
+  "visual.control.agentDriving": "L'agent pilote",
+  "visual.control.agentIdle": "Agent en attente",
   "command.category.suggested": "Suggéré",
   "command.category.view": "Affichage",
   "command.category.project": "Projet",

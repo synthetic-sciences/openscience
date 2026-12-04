@@ -17,6 +17,8 @@ export const dict = {
   "visual.control.continueUnnoted": "Gitt tilbake, men agenten kunne ikke varsles. Be den fortsette fra skrivefeltet.",
   "visual.control.takeOver": "Ta over",
   "visual.control.inControl": "Du har kontrollen",
+  "visual.control.agentDriving": "Agenten styrer",
+  "visual.control.agentIdle": "Agenten venter",
   "command.category.suggested": "Foreslått",
   "command.category.view": "Visning",
   "command.category.project": "Prosjekt",

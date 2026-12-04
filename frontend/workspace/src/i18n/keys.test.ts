@@ -68,6 +68,8 @@ describe("the Browser pane's hand-back copy", () => {
       "visual.control.continueUnnoted",
       "visual.control.takeOver",
       "visual.control.inControl",
+      "visual.control.agentDriving",
+      "visual.control.agentIdle",
     ])
     const dir = fileURLToPath(new URL(".", import.meta.url))
     const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts")
@@ -79,5 +81,6 @@ describe("the Browser pane's hand-back copy", () => {
     const { dict: zh } = (await import("./zh")) as { dict: Record<string, string> }
     expect(zh["visual.control.takeOver"]).toBe("接管")
     expect(zh["visual.control.inControl"]).toBe("由你控制")
+    expect(zh["visual.control.agentDriving"]).toBe("智能体正在操作")
   })
 })

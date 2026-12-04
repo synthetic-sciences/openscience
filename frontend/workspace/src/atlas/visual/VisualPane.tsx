@@ -39,6 +39,8 @@ const ENGLISH: Record<PaneKey, string> = {
     "Handed back, but the agent could not be told. Ask it to continue from the composer.",
   "visual.control.takeOver": "Take over",
   "visual.control.inControl": "You're in control",
+  "visual.control.agentDriving": "Agent driving",
+  "visual.control.agentIdle": "Agent idle",
 }
 
 interface ExportItem {
@@ -435,12 +437,14 @@ export function VisualPane(props: {
             <span class="visual-pane__spacer" />
           </Show>
           <span class="visual-pane__indicator" data-control={control()}>
-            {/* While the agent is idle the address bar and tabs are the person's to use. */}
+            {/* The agent drives for its whole turn, not only while a command runs:
+                between its steps it is still working. While it is idle the
+                address bar and tabs are the person's to use. */}
             {control() === "person"
               ? text("visual.control.inControl")
-              : pane.state?.busy
-                ? "Agent driving"
-                : "Agent idle"}
+              : pane.state?.busy || props.working
+                ? text("visual.control.agentDriving")
+                : text("visual.control.agentIdle")}
           </span>
           <button
             type="button"

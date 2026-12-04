@@ -14,6 +14,8 @@ export const dict = {
     "Handed back, but the agent could not be told. Ask it to continue from the composer.",
   "visual.control.takeOver": "Take over",
   "visual.control.inControl": "You're in control",
+  "visual.control.agentDriving": "Agent driving",
+  "visual.control.agentIdle": "Agent idle",
   "terminal.claude.open": "Open Claude Code",
   "terminal.claude.description":
     "Run the installed Claude CLI in your working folder using its own login and permissions",

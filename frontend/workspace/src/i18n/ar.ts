@@ -13,6 +13,8 @@ export const dict = {
   "visual.control.continueUnnoted": "أُعيد التحكم، لكن تعذّر إبلاغ الوكيل. اطلب منه المتابعة من مربع الكتابة.",
   "visual.control.takeOver": "تولَّ التحكم",
   "visual.control.inControl": "أنت المتحكم",
+  "visual.control.agentDriving": "الوكيل يتحكم",
+  "visual.control.agentIdle": "الوكيل في انتظار",
   "command.category.suggested": "مقترح",
   "command.category.view": "عرض",
   "command.category.project": "مشروع",

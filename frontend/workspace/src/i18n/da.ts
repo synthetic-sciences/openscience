@@ -15,6 +15,8 @@ export const dict = {
     "Givet tilbage, men agenten kunne ikke få besked. Bed den fortsætte fra indtastningsfeltet.",
   "visual.control.takeOver": "Overtag",
   "visual.control.inControl": "Du har kontrollen",
+  "visual.control.agentDriving": "Agenten styrer",
+  "visual.control.agentIdle": "Agenten venter",
   "command.category.suggested": "Foreslået",
   "command.category.view": "Vis",
   "command.category.project": "Projekt",

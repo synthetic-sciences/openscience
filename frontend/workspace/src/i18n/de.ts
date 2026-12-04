@@ -20,6 +20,8 @@ export const dict = {
     "Zurückgegeben, aber der Agent konnte nicht benachrichtigt werden. Bitte ihn über das Eingabefeld, weiterzumachen.",
   "visual.control.takeOver": "Übernehmen",
   "visual.control.inControl": "Du hast die Kontrolle",
+  "visual.control.agentDriving": "Agent steuert",
+  "visual.control.agentIdle": "Agent wartet",
   "command.category.suggested": "Vorgeschlagen",
   "command.category.view": "Ansicht",
   "command.category.project": "Projekt",

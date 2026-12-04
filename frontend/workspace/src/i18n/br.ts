@@ -15,6 +15,8 @@ export const dict = {
     "Devolvido, mas não foi possível avisar o agente. Peça para ele continuar pela caixa de mensagem.",
   "visual.control.takeOver": "Assumir o controle",
   "visual.control.inControl": "Você está no controle",
+  "visual.control.agentDriving": "Agente no controle",
+  "visual.control.agentIdle": "Agente ocioso",
   "command.category.suggested": "Sugerido",
   "command.category.view": "Visualizar",
   "command.category.project": "Projeto",

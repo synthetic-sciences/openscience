@@ -17,6 +17,8 @@ export const dict = {
   "visual.control.continueUnnoted": "已交还，但未能通知智能体。请在输入框中让它继续。",
   "visual.control.takeOver": "接管",
   "visual.control.inControl": "由你控制",
+  "visual.control.agentDriving": "智能体正在操作",
+  "visual.control.agentIdle": "智能体空闲",
   "terminal.claude.open": "打开 Claude Code",
   "terminal.claude.description": "在工作目录中运行已安装的 Claude CLI，使用其自身的登录信息和权限",
   "settings.shell.title": "设置",

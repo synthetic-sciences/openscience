@@ -16,6 +16,8 @@ export const dict = {
     "Управление возвращено, но агента не удалось уведомить. Попросите его продолжить из поля ввода.",
   "visual.control.takeOver": "Взять управление",
   "visual.control.inControl": "Управляете вы",
+  "visual.control.agentDriving": "Управляет агент",
+  "visual.control.agentIdle": "Агент ожидает",
   "command.category.suggested": "Предложено",
   "command.category.view": "Просмотр",
   "command.category.project": "Проект",

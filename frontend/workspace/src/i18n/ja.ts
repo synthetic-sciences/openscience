@@ -15,6 +15,8 @@ export const dict = {
     "返しましたが、エージェントに伝えられませんでした。入力欄から続けるよう伝えてください。",
   "visual.control.takeOver": "引き継ぐ",
   "visual.control.inControl": "あなたが操作中",
+  "visual.control.agentDriving": "エージェントが操作中",
+  "visual.control.agentIdle": "エージェント待機中",
   "command.category.suggested": "おすすめ",
   "command.category.view": "表示",
   "command.category.project": "プロジェクト",

@@ -15,6 +15,8 @@ export const dict = {
     "Oddano, ale nie udało się powiadomić agenta. Poproś go o kontynuację w polu wiadomości.",
   "visual.control.takeOver": "Przejmij",
   "visual.control.inControl": "Masz kontrolę",
+  "visual.control.agentDriving": "Agent steruje",
+  "visual.control.agentIdle": "Agent czeka",
   "command.category.suggested": "Sugerowane",
   "command.category.view": "Widok",
   "command.category.project": "Projekt",

@@ -13,6 +13,8 @@ export const dict = {
   "visual.control.continueUnnoted": "ส่งคืนแล้ว แต่แจ้งเอเจนต์ไม่ได้ ขอให้ทำต่อจากช่องพิมพ์",
   "visual.control.takeOver": "เข้าควบคุม",
   "visual.control.inControl": "คุณกำลังควบคุม",
+  "visual.control.agentDriving": "เอเจนต์กำลังควบคุม",
+  "visual.control.agentIdle": "เอเจนต์รออยู่",
   "command.category.suggested": "แนะนำ",
   "command.category.view": "มุมมอง",
   "command.category.project": "โปรเจกต์",
