@@ -39,6 +39,7 @@ export const WEB_WORLD = 1_001
 /** The isolated world the debugger creates in every other frame. */
 export const WEB_WORLD_NAME = "openscience-web"
 export const PASSWORD_COPY = "Typing into a password field is refused. Use the handover action so the person signs in."
+export const UNCHECKED_COPY = "Could not check this frame, so nothing was typed. Try again."
 /** An act whose tab never drew (no animation frames within two waits): no input was sent. */
 export const NOT_DRAWN_COPY = "The page had not drawn yet, so nothing was clicked or typed. Try the action again."
 
@@ -612,23 +613,29 @@ export function createWebExecutor({
   }
 
   /**
-   * Whether the frame that has the focus has it on a tracked password field.
-   * A frame that could not be checked (its check threw or gave no answer, or
-   * its tree could not be read) counts as one: over-refusing is the safe side.
+   * What the frame that has the focus has on it: "password" (a tracked
+   * password field), "unchecked" (the check threw or gave no answer, or the
+   * frame tree could not be read: still refused, the safe side) or false.
    */
   async function focusedPassword(ctx, contents) {
     const own = await inWorld(ctx, contents, inFrames(FOCUSED_PASSWORD))
-    if (!Array.isArray(own) || own.length === 0) return true
-    if (own.some((entry) => entry.value === true || typeof entry.value !== "boolean")) return true
+    if (!Array.isArray(own) || own.length === 0) return "unchecked"
+    if (own.some((entry) => entry.value === true)) return "password"
+    if (own.some((entry) => typeof entry.value !== "boolean")) return "unchecked"
+    let unchecked = false
     for (const frame of await debuggerFrames(ctx, contents)) {
-      if (frame.unread) return true
+      if (frame.unread) {
+        unchecked = true
+        continue
+      }
       const value = await evalIn(ctx, frame, FOCUSED_PASSWORD).catch((error) => {
         if (ctx.stopped) throw error
         return undefined
       })
-      if (value !== false) return true
+      if (value === true) return "password"
+      if (value !== false) unchecked = true
     }
-    return false
+    return unchecked ? "unchecked" : false
   }
 
   // The page's reads, merged: the main frame's title, its text and links first,
@@ -999,7 +1006,10 @@ export function createWebExecutor({
               await ctx.call("Runtime.callFunctionOn", { objectId, functionDeclaration: FOCUS })
             }
             // Whatever the target, the keys go where the focus is: in the frame that has it.
-            if (typing && (await focusedPassword(ctx, contents))) throw new Error(PASSWORD_COPY)
+            if (typing) {
+              const focus = await focusedPassword(ctx, contents)
+              if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
+            }
             // A tab nobody sees was just parked: input sent before its first frames
             // is dropped (no hit-test data yet), so it draws first, as for a capture.
             // Still not drawn after a second bounded wait: nothing is sent, and the

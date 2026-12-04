@@ -140,7 +140,7 @@ export const dict = {
   "ui.permission.download": "下载 {{name}}？",
   "ui.permission.upload": "将 {{name}} 上传到 {{host}}？",
   "ui.permission.siteNote":
-    "“始终允许”会把该网站加入 设置 → 浏览器。“阻止”会在所有对话中拒绝它，直到你在那里将其移除。",
+    "“始终允许”会把该网站加入 自定义 → 浏览器。“阻止”会在所有对话中拒绝它，直到你在那里将其移除。",
 
   "ui.message.expand": "展开消息",
   "ui.message.collapse": "收起消息",

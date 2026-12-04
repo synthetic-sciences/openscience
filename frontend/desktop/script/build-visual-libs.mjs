@@ -79,7 +79,9 @@ async function walk(dir, prefix = "") {
   return out
 }
 
-if (ifMissing && (await exists(path.join(outDir, "manifest.json")))) process.exit(0)
+// A lib/ built before the licence files were added has a manifest but no licenses/: rebuild it.
+if (ifMissing && (await exists(path.join(outDir, "manifest.json"))) && (await exists(path.join(outDir, "licenses"))))
+  process.exit(0)
 
 const versions = new Map()
 const version = async (name) => {
