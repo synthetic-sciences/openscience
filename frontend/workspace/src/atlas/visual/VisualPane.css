@@ -299,7 +299,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text-interactive-base);
+  color: var(--color-text-interactive);
   text-decoration: underline;
   cursor: pointer;
 }
