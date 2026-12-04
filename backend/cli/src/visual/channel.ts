@@ -43,24 +43,32 @@ export namespace VisualChannel {
   }
 
   /**
-   * Whether the shell still answers on its channel: any HTTP reply counts. A
-   * refused connection (the shell quit or restarted on another port) is
-   * gone; a shell too busy to reply in time is given the benefit of the doubt.
+   * Whether the shell still answers on its channel: any HTTP reply is "up".
+   * A refused connection (the shell quit, or restarted on another port) is
+   * "refused"; anything else that fails (a dropped connection, a shell too
+   * busy to reply in time) is "failed", which alone does not mean it is gone.
    */
-  export async function alive(): Promise<boolean> {
-    if (!available()) return false
-    const timeout = AbortSignal.timeout(5_000)
+  export async function probe(): Promise<"up" | "refused" | "failed"> {
+    if (!available()) return "refused"
     try {
       const response = await fetch(`${process.env.OPENSCIENCE_DESKTOP_VISUAL_URL}/command`, {
         method: "GET",
         headers: { Authorization: `Bearer ${process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN}` },
-        signal: timeout,
+        signal: AbortSignal.timeout(5_000),
       })
       await response.body?.cancel().catch(() => {})
-      return true
-    } catch {
-      return timeout.aborted
+      return "up"
+    } catch (error) {
+      return refusedConnection(error) ? "refused" : "failed"
     }
+  }
+
+  // Bun names a refused connection ConnectionRefused; Node's fetch ECONNREFUSED on its cause.
+  function refusedConnection(error: unknown) {
+    const codes = [error, (error as { cause?: unknown } | null)?.cause].map(
+      (value) => (value as { code?: unknown } | null)?.code,
+    )
+    return codes.some((code) => code === "ConnectionRefused" || code === "ECONNREFUSED")
   }
 
   export async function send(

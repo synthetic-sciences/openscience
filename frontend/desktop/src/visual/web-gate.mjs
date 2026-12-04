@@ -207,6 +207,8 @@ async function setFilesByDebugger(contents, selector, file) {
  *   control: { has(sessionID: string): boolean },
  *   downloadsDir: () => string,
  *   downloadTemp: () => string,
+ *   uploadTemp?: () => string,
+ *   privatePaths?: () => string[],
  *   budget?: ReturnType<typeof createDownloadBudget>,
  *   setFiles?: (contents: any, selector: string, file: string) => Promise<void>,
  *   sessionOf?: (contents: any) => string | undefined,
@@ -216,6 +218,10 @@ async function setFilesByDebugger(contents, selector, file) {
  *
  * `downloadTemp()` is the private folder downloads are received in
  * (`<userData>/web-downloads`, made 0o700 and emptied on first use);
+ * `uploadTemp()` the private folder upload snapshots are kept in
+ * (`<userData>/web-uploads`, default beside `downloadTemp()`, emptied when the
+ * gate starts); `privatePaths()` folders never uploaded from (default the
+ * user-data folder `downloadTemp()` sits in);
  * `downloadsDir()` the system Downloads folder for the person's own downloads;
  * `sessionOf(contents)` the conversation a website tab belongs to (for the
  * person's downloads in a tab the agent never drove); `onPersonDownload`
@@ -231,6 +237,8 @@ export function createGate({
   control,
   downloadsDir,
   downloadTemp,
+  uploadTemp = () => path.join(path.dirname(downloadTemp()), "web-uploads"),
+  privatePaths = () => [path.dirname(downloadTemp())],
   budget = createDownloadBudget(),
   setFiles = setFilesByDebugger,
   sessionOf = () => undefined,
@@ -270,6 +278,18 @@ export function createGate({
     prepareTemp()
   } catch {
     // Tried again on the first download.
+  }
+  // The same for upload snapshots: what a previous run left is never set again.
+  function prepareUploads() {
+    const dir = uploadTemp()
+    fs.rmSync(dir, { recursive: true, force: true })
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    fs.chmodSync(dir, 0o700)
+  }
+  try {
+    prepareUploads()
+  } catch {
+    // Tried again on the first upload.
   }
 
   // --- Windows ---------------------------------------------------------------
@@ -893,13 +913,92 @@ export function createGate({
 
   // --- Uploads ---------------------------------------------------------------------
 
+  /** Whether `child` is `parent` or inside it (both resolved). */
+  function within(parent, child) {
+    const relative = path.relative(parent, child)
+    return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  }
+
   /**
-   * The agent's upload: a pending item; on allow the file is set into the
-   * input `selector` (in the frame `setFiles` reaches), but only while the tab
-   * is still on the site the person confirmed.
-   * @returns {Pending | undefined} the item (also returned by take), or undefined when refused
+   * A private copy of the file the agent uploads, taken when the upload is
+   * held: Chromium reads a picked file lazily (after Allow, and whenever the
+   * page reads it), so the project file could be swapped for a link to the
+   * web profile or a secret by then. The file is opened without following a
+   * link at its name, must be a regular file whose real path (from the open
+   * descriptor) is inside the project and outside the private folders, and
+   * is copied from that descriptor.
+   * @returns {Promise<{ dir: string, file: string, name: string, size: number }>}
    */
-  function upload(sessionID, contents, selector, file, lists) {
+  async function snapshot(file, directory) {
+    if (typeof directory !== "string" || !path.isAbsolute(directory))
+      throw new Error("The upload names no project folder; nothing was uploaded")
+    let source
+    try {
+      source = await fsp.open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
+    } catch (error) {
+      const code = /** @type {NodeJS.ErrnoException} */ (error).code
+      throw new Error(
+        code === "ELOOP" ? "The upload file is a link; nothing was uploaded" : "The upload file cannot be read",
+      )
+    }
+    let dir
+    try {
+      const stat = await source.stat()
+      if (!stat.isFile()) throw new Error("The upload file is not a regular file; nothing was uploaded")
+      const real = await fdPath(source).catch(() => fsp.realpath(file))
+      const root = await fsp.realpath(directory)
+      if (!within(root, real)) throw new Error("The upload file is not inside the project; nothing was uploaded")
+      if (
+        path
+          .relative(root, real)
+          .split(path.sep)
+          .some((segment) => segment.startsWith("."))
+      )
+        throw new Error("The upload file is in a hidden folder; nothing was uploaded")
+      for (const entry of privatePaths()) {
+        const resolved = await fsp.realpath(entry).catch(() => path.resolve(entry))
+        if (within(resolved, real) || within(path.resolve(entry), real))
+          throw new Error("The upload file is in the browser's private storage; nothing was uploaded")
+      }
+      const base = uploadTemp()
+      if (!fs.existsSync(base)) prepareUploads()
+      const folder = fs.lstatSync(base)
+      if (!folder.isDirectory() || (folder.mode & 0o777) !== 0o700) throw new Error("The upload folder is not private")
+      dir = path.join(base, randomUUID())
+      await fsp.mkdir(dir, { mode: 0o700 })
+      const name = path.basename(real)
+      const target = path.join(dir, name)
+      const copy = await fsp.open(target, CREATE, 0o600)
+      let size = 0
+      try {
+        const buffer = Buffer.allocUnsafe(COPY_CHUNK)
+        for (;;) {
+          const { bytesRead } = await source.read(buffer, 0, buffer.length, size)
+          if (bytesRead === 0) break
+          await copy.write(buffer, 0, bytesRead)
+          size += bytesRead
+        }
+      } finally {
+        await copy.close()
+      }
+      return { dir, file: target, name, size }
+    } catch (error) {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true })
+      throw error
+    } finally {
+      await source.close()
+    }
+  }
+
+  /**
+   * The agent's upload: a pending item; on allow the file's private snapshot
+   * (taken now) is set into the input `selector` (in the frame `setFiles`
+   * reaches), but only while the tab is still on the site the person
+   * confirmed. The snapshot is removed when the hold is denied or expires, or
+   * when the tab it was given to closes.
+   * @returns {Promise<Pending | undefined>} the item (also returned by take), or undefined when refused
+   */
+  async function upload(sessionID, contents, selector, file, lists, directory) {
     const url = contents.getURL()
     const host = hostOf(url)
     if (!host) throw new Error("Files are uploaded only to a website")
@@ -909,13 +1008,14 @@ export function createGate({
       else note(sessionID, "refused", { reason: "blocked", host })
       return
     }
-    const info = { name: path.basename(file) }
-    try {
-      info.size = fs.statSync(file).size
-    } catch {
-      // The backend checked the file; a size is shown only when known.
+    const copy = await snapshot(file, directory)
+    let removed = false
+    const remove = () => {
+      if (removed) return
+      removed = true
+      fs.rmSync(copy.dir, { recursive: true, force: true })
     }
-    const pending = { id: randomUUID(), kind: "upload", url, host, file: info }
+    const pending = { id: randomUUID(), kind: "upload", url, host, file: { name: copy.name, size: copy.size } }
     const confirmed = originOf(url)
     newHold({
       win,
@@ -925,13 +1025,22 @@ export function createGate({
       host,
       pending,
       act: async (allow) => {
-        if (!allow) return
+        if (!allow) return remove()
         const current = originOf(contents.getURL?.() ?? "")
         if (!confirmed || current !== confirmed) {
+          remove()
           note(sessionID, "errors", "The tab left the site the upload was confirmed for; no file was set")
           return
         }
-        await setFiles(contents, selector, file)
+        try {
+          await setFiles(contents, selector, copy.file)
+        } catch (error) {
+          remove()
+          throw error
+        }
+        // The page may read the file until the tab closes.
+        if (contents.isDestroyed?.()) remove()
+        else contents.once?.("destroyed", remove)
       },
     })
     return pending

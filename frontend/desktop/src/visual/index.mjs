@@ -244,6 +244,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     control: { has: (sessionID) => control.state(sessionID).control === "person" },
     downloadsDir: () => app.getPath("downloads"),
     downloadTemp: () => path.join(userDir, "web-downloads"),
+    uploadTemp: () => path.join(userDir, "web-uploads"),
+    // Never uploaded, whatever folder the agent names: the app's own data (the web profile).
+    privatePaths: () => [userDir],
     budget,
     setFiles: (contents, selector, file) => webExecutor.setFiles(contents, selector, file),
     sessionOf: (contents) => tabSessions.get(contents),

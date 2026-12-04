@@ -31,6 +31,7 @@ describe("BrowserProfile.paths", () => {
         "/data/shell/web-state",
         "/data/shell/web-signins.json",
         "/data/shell/web-downloads",
+        "/data/shell/web-uploads",
       ].sort(),
     )
   })
@@ -44,6 +45,7 @@ describe("BrowserProfile.paths", () => {
       expect(paths).toContain(path.join(base, "web-state"))
       expect(paths).toContain(path.join(base, "web-signins.json"))
       expect(paths).toContain(path.join(base, "web-downloads"))
+      expect(paths).toContain(path.join(base, "web-uploads"))
     }
   })
 
@@ -57,6 +59,7 @@ describe("BrowserProfile.paths", () => {
       expect(paths).not.toContain(path.resolve("Partitions"))
       expect(paths).toContain("/h/.config/@synsci/desktop/Partitions")
       expect(paths).toContain("/h/.config/@synsci/desktop/web-downloads")
+      expect(paths).toContain("/h/.config/@synsci/desktop/web-uploads")
       expect(paths.every((value) => value.startsWith("/h/.config/"))).toBe(true)
     },
   )

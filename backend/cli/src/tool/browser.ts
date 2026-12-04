@@ -100,19 +100,24 @@ export const BrowserTool = Tool.define("browser", {
       head: { url?: string; title?: string } = {},
       tab?: unknown,
       note?: string,
+      extra: Record<string, unknown> = {},
     ): { title: string; output: string; metadata: Metadata } => ({
       title,
       output: `${reason === "person" ? BrowserGuard.Refusal.control : BrowserApproval.refusal(reason)}\n${Untrusted.json(
         "website",
         head,
         // The person's note is their own text, kept out of the fixed copy.
-        { ...tabOf(tab), refused: reason, ...(note ? { personNote: note } : {}) },
+        { ...tabOf(tab), refused: reason, ...(note ? { personNote: note } : {}), ...extra },
       )}`,
       metadata: { action, refused: reason, images: 0 },
     })
-    const engineStopped = (head: { url?: string; title?: string }, tab?: unknown) => ({
+    const engineStopped = (
+      head: { url?: string; title?: string },
+      tab?: unknown,
+      extra: Record<string, unknown> = {},
+    ) => ({
       title,
-      output: `${ENGINE_STOPPED}\n${Untrusted.json("website", head, { ...tabOf(tab), stopped: true })}`,
+      output: `${ENGINE_STOPPED}\n${Untrusted.json("website", head, { ...tabOf(tab), stopped: true, ...extra })}`,
       metadata: { action, images: 0, stopped: true } as Metadata,
     })
 
@@ -137,7 +142,7 @@ export const BrowserTool = Tool.define("browser", {
       ctx.metadata({ title: "browser handover", metadata: { action, images: 0, note } })
       const before = await send("browser_tabs", { op: "list" })
       const start = before.kind === "ok" ? before.result : {}
-      const asked = hostOf(start.url)
+      const asked = originOf(start.url)
       // Listening before the handover is sent, so a quick hand-back is not missed.
       const cancel = new AbortController()
       const waiting = VisualNotes.waitHandBack(
@@ -166,10 +171,9 @@ export const BrowserTool = Tool.define("browser", {
       const after = await send("browser_tabs", { op: "list" })
       if (after.kind !== "ok") return refused("person")
       const tab = after.result
-      // Only the site the person was asked to sign in to is approved by the hand-back.
-      if (asked && hostOf(tab.url) === asked) {
-        await PermissionNext.grant(ctx.sessionID, "browser_site", [Sites.origin(tab.url as string)])
-      }
+      // Only the site the person was asked to sign in to (the same origin) is
+      // approved by the hand-back.
+      if (asked && originOf(tab.url) === asked) await PermissionNext.grant(ctx.sessionID, "browser_site", [asked])
       const body: Record<string, unknown> = {}
       for (const key of BODY) if (tab[key] !== undefined) body[key] = tab[key]
       body.handedBack = true
@@ -208,7 +212,13 @@ export const BrowserTool = Tool.define("browser", {
     // Files the shell saved under sources/ in this call, with where they came from.
     const saved: { file: string; url?: string }[] = []
     const keep = (from: Record<string, unknown>, url?: string) => {
-      if (typeof from.saved === "string" && from.saved) saved.push({ file: from.saved, url })
+      const files = Array.isArray(from.saved) ? from.saved : [from.saved]
+      for (const file of files) if (typeof file === "string" && file) saved.push({ file, url })
+    }
+    // What was saved, recorded and listed, also when the call ends early.
+    const savedBody = async (): Promise<Record<string, unknown>> => {
+      const files = await recordSaved(ctx.sessionID, saved)
+      return files.length ? { saved: files } : {}
     }
     keep(result, action === "download" ? (params.url ?? head(result).url) : undefined)
 
@@ -228,7 +238,7 @@ export const BrowserTool = Tool.define("browser", {
       try {
         return await send("browser_confirm", { id, allow, reason, ...(tab ? { tab } : {}) })
       } catch (error) {
-        if (ctx.abort.aborted || (await VisualChannel.alive())) throw error
+        if (ctx.abort.aborted || (await VisualChannel.probe()) !== "refused") throw error
         return "stopped" as const
       }
     }
@@ -269,9 +279,10 @@ export const BrowserTool = Tool.define("browser", {
         for (let left = MAX_CONFIRMS; queue.length && left > 0; left--) {
           const rest = queue.shift()!
           const answer = await confirm(rest.id, false, "stopped")
-          if (answer === "stopped") return engineStopped(head(result), result.tab)
-          if (answer.kind !== "ok") return refused("person", head(result), result.tab)
+          if (answer === "stopped") return engineStopped(head(result), result.tab, await savedBody())
+          if (answer.kind !== "ok") return refused("person", head(result), result.tab, undefined, await savedBody())
           result = answer.result
+          keep(result, rest.kind === "download" ? rest.url : undefined)
           queue.push(...heldSteps(result))
         }
         break
@@ -290,17 +301,17 @@ export const BrowserTool = Tool.define("browser", {
         let note: string | undefined
         const earlier = refusedHere.get(host)
         if (earlier) outcome = earlier
-        else if (unanswered) {
-          await BrowserGuard.refuse(ctx.sessionID, item.host)
-          outcome = "not answered"
-        } else {
+        // Refused for this call only: nobody was asked about this host.
+        else if (unanswered) outcome = "not answered"
+        else {
           const watch = watchShell()
           try {
             const answer = await ask(item as Held & { kind: Kind; url: string; host: string }, watch.signal)
             outcome = answer.outcome
             note = answer.note
           } catch (error) {
-            if (watch.signal.aborted && !ctx.abort.aborted) return engineStopped(head(result), result.tab)
+            if (watch.signal.aborted && !ctx.abort.aborted)
+              return engineStopped(head(result), result.tab, await savedBody())
             throw error
           } finally {
             watch.stop()
@@ -312,15 +323,15 @@ export const BrowserTool = Tool.define("browser", {
         } else {
           reason = outcome
           refusedHere.set(host, outcome)
-          if (outcome === "not answered") unanswered = true
+          if (outcome === "not answered" && !earlier) unanswered = true
           firstRefusal ??= outcome
           line(BrowserApproval.refusal(outcome))
           declined.push({ kind: item.kind, host: item.host, refused: outcome, ...(note ? { personNote: note } : {}) })
         }
       }
       const answer = await confirm(item.id, allow, reason)
-      if (answer === "stopped") return engineStopped(head(result), result.tab)
-      if (answer.kind !== "ok") return refused("person", head(result), result.tab)
+      if (answer === "stopped") return engineStopped(head(result), result.tab, await savedBody())
+      if (answer.kind !== "ok") return refused("person", head(result), result.tab, undefined, await savedBody())
       result = answer.result
       keep(result, item.kind === "download" ? item.url : undefined)
       queue.push(...heldSteps(result))
@@ -330,9 +341,12 @@ export const BrowserTool = Tool.define("browser", {
     const gate = refusal(result.refused)
     if (gate?.reason === "blocked") {
       await BrowserGuard.refuse(ctx.sessionID, gate.host)
-      return refused("blocked", head(result), result.tab)
+      return refused("blocked", head(result), result.tab, undefined, await savedBody())
     }
-    if (gate) throw new Error("The tab is on a site that is not approved; nothing was done on it.")
+    if (gate) {
+      await savedBody()
+      throw new Error("The tab is on a site that is not approved; nothing was done on it.")
+    }
 
     const shown = head(result)
     // A read, an extract or an image of a page where the person is signed in.
@@ -390,13 +404,16 @@ function heldSteps(result: Record<string, unknown>): Held[] {
 function watchShell() {
   const gone = new AbortController()
   let stopped = false
+  let failures = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   const schedule = () => {
     timer = setTimeout(async () => {
-      const alive = await VisualChannel.alive()
+      const state = await VisualChannel.probe()
       if (stopped) return
-      if (alive) schedule()
-      else gone.abort(new Error(ENGINE_STOPPED))
+      failures = state === "failed" ? failures + 1 : 0
+      // A refused connection, or two failed checks in a row.
+      if (state === "refused" || failures >= 2) gone.abort(new Error(ENGINE_STOPPED))
+      else schedule()
     }, SHELL_PROBE_MS)
   }
   schedule()
@@ -423,11 +440,11 @@ function hostKey(host: string) {
   return name.endsWith(".") ? name.slice(0, -1) : name
 }
 
-/** The canonical host of an http(s) address, or undefined. */
-function hostOf(url: unknown) {
+/** The canonical origin of an http(s) address, or undefined. */
+function originOf(url: unknown) {
   if (typeof url !== "string") return undefined
   try {
-    return new URL(Sites.origin(url)).hostname
+    return Sites.origin(url)
   } catch {
     return undefined
   }
@@ -451,6 +468,8 @@ async function recordSaved(sessionID: string, saved: { file: string; url?: strin
     if (!path.isAbsolute(entry.file)) continue
     const canonical = await Filesystem.canonical(entry.file)
     if (!canonical || canonical === sources || !Filesystem.contains(sources, canonical) || seen.has(canonical)) continue
+    // Only a file that is there: a path the shell names but never wrote is left out.
+    if (!(await fs.stat(canonical).catch(() => undefined))?.isFile()) continue
     seen.add(canonical)
     const relative = path.relative(root, canonical).split(path.sep).join("/")
     const url = (() => {

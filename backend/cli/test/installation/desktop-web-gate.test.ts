@@ -208,6 +208,7 @@ async function nextReport(gate: any, sessionID: string) {
 }
 
 const project = () => path.join(tmp, "project")
+const uploads = () => path.join(tmp, "userData", "web-uploads")
 const CANCEL = { cancel: true }
 const PASS = { cancel: false }
 
@@ -748,7 +749,7 @@ test("an upload asks with the file and the site, and on allow sets the file inpu
   const file = path.join(project(), "data.csv")
   fs.writeFileSync(file, "a,b\n")
   gate.agentWindow("s1", tab, LISTS, [], project())
-  gate.upload("s1", tab, "#file", file, LISTS)
+  await gate.upload("s1", tab, "#file", file, LISTS, project())
   const [pending] = gate.take("s1")
   expect(pending).toEqual({
     id: expect.any(String),
@@ -759,12 +760,21 @@ test("an upload asks with the file and the site, and on allow sets the file inpu
   })
   expect(filesSet).toEqual([])
   await gate.answer(pending.id, true)
-  expect(filesSet).toEqual([{ contents: tab, selector: "#file", file }])
-  // Denied: nothing is set.
-  gate.upload("s1", tab, "#file", file, LISTS)
+  // The private snapshot taken at hold time is set, not the project file.
+  expect(filesSet).toEqual([{ contents: tab, selector: "#file", file: expect.any(String) }])
+  expect(filesSet[0].file).not.toBe(file)
+  expect(path.dirname(path.dirname(filesSet[0].file))).toBe(uploads())
+  expect(fs.readFileSync(filesSet[0].file, "utf8")).toBe("a,b\n")
+  // Denied: nothing is set, and its snapshot is gone.
+  await gate.upload("s1", tab, "#file", file, LISTS, project())
   const [second] = gate.take("s1")
+  expect(fs.readdirSync(uploads())).toHaveLength(2)
   await gate.answer(second.id, false)
   expect(filesSet.length).toBe(1)
+  expect(fs.readdirSync(uploads())).toHaveLength(1)
+  // The tab closes: the snapshot it was given is removed.
+  tab.emit("destroyed")
+  expect(fs.readdirSync(uploads())).toEqual([])
 })
 
 test("while the agent drives, the file chooser is intercepted after the first load and reported", async () => {
@@ -817,7 +827,7 @@ test("an upload is not set when the tab has left the confirmed site", async () =
   const file = path.join(project(), "data.csv")
   fs.writeFileSync(file, "a,b\n")
   gate.agentWindow("s1", tab, LISTS, [], project())
-  gate.upload("s1", tab, "#file", file, LISTS)
+  await gate.upload("s1", tab, "#file", file, LISTS, project())
   const [pending] = gate.take("s1")
   tab.url = "https://elsewhere.net/upload"
   await gate.answer(pending.id, true)
@@ -1026,4 +1036,77 @@ test("the receiving folder is emptied when the gate starts, and a failed save le
   const report = await nextReport(gate, "s1")
   expect(report.errors).toHaveLength(1)
   expect(fs.readdirSync(path.join(project(), "sources"))).toEqual([])
+})
+
+// --- Task 14 fix round 1: upload snapshots ----------------------------------------
+
+test.skipIf(process.platform === "win32")(
+  "a symlink swapped in after the hold uploads the original bytes",
+  async () => {
+    const gate = make()
+    const tab = new FakeContents()
+    tab.url = "https://approved.org/submit"
+    const file = path.join(project(), "data.csv")
+    fs.writeFileSync(file, "a,b\n")
+    const secret = path.join(tmp, "userData", "Partitions", "Cookies")
+    fs.mkdirSync(path.dirname(secret), { recursive: true })
+    fs.writeFileSync(secret, "session=secret")
+    gate.agentWindow("s1", tab, LISTS, [], project())
+    await gate.upload("s1", tab, "#file", file, LISTS, project())
+    const [pending] = gate.take("s1")
+    // Swapped for a link to the web profile while the card is open.
+    fs.rmSync(file)
+    fs.symlinkSync(secret, file)
+    await gate.answer(pending.id, true)
+    expect(filesSet).toHaveLength(1)
+    expect(fs.readFileSync(filesSet[0].file, "utf8")).toBe("a,b\n")
+    expect(fs.lstatSync(filesSet[0].file).isSymbolicLink()).toBe(false)
+    expect(fs.statSync(path.dirname(filesSet[0].file)).mode & 0o777).toBe(0o700)
+    expect(fs.statSync(uploads()).mode & 0o777).toBe(0o700)
+  },
+)
+
+test.skipIf(process.platform === "win32")(
+  "a symlink, a file outside the project or one in the web profile at hold time is refused",
+  async () => {
+    const gate = make()
+    const tab = new FakeContents()
+    tab.url = "https://approved.org/submit"
+    const secret = path.join(tmp, "userData", "Partitions", "Cookies")
+    fs.mkdirSync(path.dirname(secret), { recursive: true })
+    fs.writeFileSync(secret, "session=secret")
+    const link = path.join(project(), "data.csv")
+    fs.symlinkSync(secret, link)
+    const outside = path.join(tmp, "outside.csv")
+    fs.writeFileSync(outside, "x")
+    gate.agentWindow("s1", tab, LISTS, [], project())
+    await expect(gate.upload("s1", tab, "#file", link, LISTS, project())).rejects.toThrow()
+    await expect(gate.upload("s1", tab, "#file", outside, LISTS, project())).rejects.toThrow()
+    // A project folder that holds the user data: the profile is still refused.
+    await expect(gate.upload("s1", tab, "#file", secret, LISTS, tmp)).rejects.toThrow()
+    await expect(gate.upload("s1", tab, "#file", project(), LISTS, project())).rejects.toThrow()
+    expect(gate.take("s1")).toEqual([])
+    expect(fs.existsSync(uploads()) ? fs.readdirSync(uploads()) : []).toEqual([])
+  },
+)
+
+test("an upload hold that expires removes its snapshot", async () => {
+  const gate = make()
+  const tab = new FakeContents()
+  tab.url = "https://approved.org/submit"
+  const file = path.join(project(), "data.csv")
+  fs.writeFileSync(file, "a,b\n")
+  gate.agentWindow("s1", tab, LISTS, [], project())
+  await gate.upload("s1", tab, "#file", file, LISTS, project())
+  expect(fs.readdirSync(uploads())).toHaveLength(1)
+  await clock.advance(HOLD)
+  expect(fs.readdirSync(uploads())).toEqual([])
+  expect(filesSet).toEqual([])
+})
+
+test("the upload folder is emptied when the gate starts", () => {
+  fs.mkdirSync(path.join(uploads(), "old"), { recursive: true })
+  fs.writeFileSync(path.join(uploads(), "old", "left.csv"), "x")
+  make()
+  expect(fs.readdirSync(uploads())).toEqual([])
 })

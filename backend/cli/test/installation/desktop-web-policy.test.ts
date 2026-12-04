@@ -213,7 +213,12 @@ test.skipIf(process.platform === "win32")("the web profile folders exist, privat
     const profile = prepareWebProfile(userData)
     expect(profile.signIns).toBe(path.join(userData, "web-state", "signins.json"))
     expect(fs.existsSync(path.join(userData, "web-signins.json"))).toBe(false)
-    for (const name of ["Partitions", "web-downloads", "web-state"]) {
+    fs.mkdirSync(path.join(userData, "web-uploads", "old"), { recursive: true })
+    fs.writeFileSync(path.join(userData, "web-uploads", "old", "left.csv"), "x")
+    prepareWebProfile(userData)
+    // What an earlier run left to upload is gone.
+    expect(fs.readdirSync(path.join(userData, "web-uploads"))).toEqual([])
+    for (const name of ["Partitions", "web-downloads", "web-uploads", "web-state"]) {
       const stat = fs.statSync(path.join(userData, name))
       expect(stat.isDirectory()).toBe(true)
       expect(stat.mode & 0o777).toBe(0o700)
@@ -237,11 +242,11 @@ test.skipIf(process.platform === "win32")(
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-web-elsewhere-"))
     try {
       fs.chmodSync(elsewhere, 0o755)
-      for (const name of ["Partitions", "web-downloads", "web-state"])
+      for (const name of ["Partitions", "web-downloads", "web-uploads", "web-state"])
         fs.symlinkSync(elsewhere, path.join(userData, name))
       fs.symlinkSync(path.join(elsewhere, "gone"), path.join(userData, "web-signins.json"))
       const profile = prepareWebProfile(userData)
-      for (const name of ["Partitions", "web-downloads", "web-state"]) {
+      for (const name of ["Partitions", "web-downloads", "web-uploads", "web-state"]) {
         const stat = fs.lstatSync(path.join(userData, name))
         expect(stat.isSymbolicLink()).toBe(false)
         expect(stat.isDirectory()).toBe(true)

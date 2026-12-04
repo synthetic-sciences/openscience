@@ -24,8 +24,9 @@ export function webPartition(backend, platform = process.platform) {
 }
 
 // The sidecar's command sandbox hides only folders that exist when it starts,
-// so the web partition's folder, the download folder and the folder of the
-// sign-ins record are made, private, before the sidecar is spawned. The record
+// so the web partition's folder, the download folder, the folder of upload
+// snapshots and the folder of the sign-ins record are made, private, before
+// the sidecar is spawned. Snapshots an earlier run left are removed. The record
 // once sat beside them as web-signins.json, which no folder mask covered; a
 // leftover is removed. A symbolic link at any of these names is removed, not
 // followed: chmod and the writes that follow would otherwise land wherever it
@@ -40,7 +41,7 @@ export function prepareWebProfile(userData) {
       throw error
     }
   }
-  for (const name of ["Partitions", "web-downloads", "web-state"]) {
+  for (const name of ["Partitions", "web-downloads", "web-uploads", "web-state"]) {
     const dir = path.join(userData, name)
     const stat = existing(dir)
     if (stat?.isSymbolicLink()) fs.unlinkSync(dir)
@@ -48,6 +49,8 @@ export function prepareWebProfile(userData) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     fs.chmodSync(dir, 0o700)
   }
+  const uploads = path.join(userData, "web-uploads")
+  for (const entry of fs.readdirSync(uploads)) fs.rmSync(path.join(uploads, entry), { recursive: true, force: true })
   const old = path.join(userData, "web-signins.json")
   const stat = existing(old)
   if (stat && !stat.isDirectory()) fs.unlinkSync(old)

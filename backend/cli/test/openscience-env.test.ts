@@ -288,11 +288,13 @@ test("the web profile paths are in the kernel's sensitive paths", () => {
     expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-state"))
     expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-signins.json"))
     expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-downloads"))
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-uploads"))
     if (process.platform === "linux") {
       const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
       expect(paths).toContain(path.join(config, "@synsci", "desktop", "Partitions"))
       expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-state"))
       expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-downloads"))
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-uploads"))
     }
   } finally {
     if (saved === undefined) delete process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS

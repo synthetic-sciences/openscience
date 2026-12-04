@@ -693,7 +693,7 @@ export function createWebExecutor({
     const result = base(tab, contents, extra)
     if (ctx.pending.length) result.pending = ctx.pending
     if (report.refused?.length && result.refused === undefined) result.refused = report.refused[0]
-    if (report.saved?.length) result.saved = report.saved.at(-1)
+    if (report.saved?.length) result.saved = report.saved
     if (report.fileChooser) result.fileChooser = true
     return images ? { result, images } : { result }
   }
@@ -1054,7 +1054,10 @@ export function createWebExecutor({
         await ctx.race(attachWeb(ctx, contents))
         const close = gate.agentWindow(command.sessionID, contents, lists, [], command.directory)
         try {
-          gate.upload(command.sessionID, contents, selector, file, lists)
+          // The file is copied to a private snapshot now; the backend's checks are made again on it.
+          await ctx.race(
+            Promise.resolve(gate.upload(command.sessionID, contents, selector, file, lists, command.directory)),
+          )
           return finish(ctx, command.sessionID, tab, contents)
         } finally {
           close()

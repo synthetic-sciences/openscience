@@ -1407,8 +1407,14 @@ test("take-over cancels the conversation's holds, detaches the debugger, and han
   expect(contents.commands).toContain("Target.setAutoAttach")
 
   // An upload waiting for the person's answer in each conversation.
-  engine.web.gate.upload("ses_a", contents, "#file", "/tmp/paper.pdf", SITES)
-  engine.web.gate.upload("ses_b", otherContents, "#file", "/tmp/paper.pdf", SITES)
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "os-engine-upload-"))
+  try {
+    await fs.writeFile(path.join(folder, "paper.pdf"), "%PDF")
+    await engine.web.gate.upload("ses_a", contents, "#file", path.join(folder, "paper.pdf"), SITES, folder)
+    await engine.web.gate.upload("ses_b", otherContents, "#file", path.join(folder, "paper.pdf"), SITES, folder)
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true })
+  }
 
   await engine.act("ses_a", "take_over")
   expect(contents.debugger.isAttached()).toBe(false)

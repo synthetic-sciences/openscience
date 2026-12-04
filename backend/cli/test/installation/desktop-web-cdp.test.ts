@@ -566,3 +566,23 @@ test("a second attach while the first is still enabling waits for it instead of 
   expect(tab.calls.filter((call) => call.method === "Runtime.enable")).toHaveLength(1)
   expect(tab.calls.filter((call) => call.method === "Target.setAutoAttach" && !call.sessionId)).toHaveLength(1)
 })
+
+// --- Task 14 fix round 1 ------------------------------------------------------------
+
+test("a result lists every file the gate saved in the command, and an upload names the project folder", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: "<main><p>Hello</p></main>" })
+  const { command, gate } = setup(tab)
+  gate.report = () => ({ saved: ["/project/sources/a.pdf", "/project/sources/b.pdf"] }) as any
+  const read = await command("browser_read")
+  expect(read.result.saved).toEqual(["/project/sources/a.pdf", "/project/sources/b.pdf"])
+
+  gate.report = () => ({})
+  const calls: unknown[][] = []
+  gate.upload = (async (...args: unknown[]) => {
+    calls.push(args)
+  }) as any
+  await command("browser_upload", { selector: "#f", file: "/project/data.csv" })
+  expect(calls).toHaveLength(1)
+  expect(calls[0].slice(2, 4)).toEqual(["#f", "/project/data.csv"])
+  expect(calls[0][5]).toBe("/project")
+})

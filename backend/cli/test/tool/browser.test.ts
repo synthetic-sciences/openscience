@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test"
 import fs from "node:fs/promises"
+import net from "node:net"
 import path from "node:path"
 import { BrowserTool, SHELL_PROBE_MS } from "../../src/tool/browser"
 import { VisualTool } from "../../src/tool/visual"
@@ -15,6 +16,7 @@ import { Global } from "../../src/global"
 import { Truncate } from "../../src/tool/truncation"
 import type { Tool } from "../../src/tool/tool"
 import { VisualNotes } from "../../src/visual/notes"
+import { VisualChannel } from "../../src/visual/channel"
 import { VisualUnit } from "../../src/harness/visual"
 import type { PluginInput } from "@synsci/plugin"
 import { tmpdir } from "../fixture/fixture"
@@ -45,6 +47,8 @@ beforeAll(() => {
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
+      // The shell's channel answers only POST /command; a liveness check gets a 404.
+      if (request.method !== "POST") return Response.json({ ok: false, error: "Not found" }, { status: 404 })
       const command = (await request.json()) as Command
       commands.push(command)
       return shell(command)
@@ -929,6 +933,141 @@ describe("browser confirmations, downloads, uploads and handover", () => {
       const result = await running
       expect(json(result.output)).toMatchObject({ url: "https://evil.example/", handedBack: true })
       expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
+    })
+  })
+})
+
+describe("browser tool task 14 fix round 1", () => {
+  test("after an unanswered card, later hosts are refused for this call only, not for the conversation", async () => {
+    shell = holding([held("h1", "submit", "a.example"), held("h2", "submit", "b.example")])
+    const asked: Request[] = []
+    await project(async () => {
+      jest.useFakeTimers()
+      let result: Awaited<ReturnType<typeof browse>> | undefined
+      void browse(click, context({ asked, answer: "none" })).then((value) => (result = value))
+      while (!(await PermissionNext.list()).length) await tick()
+      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS)
+      for (let i = 0; i < 500 && !result; i++) await tick()
+      expect(result!.output.split("\n")[0]).toBe(UNANSWERED)
+      expect(asked).toHaveLength(1)
+      expect(confirms()).toEqual([
+        ["h1", false],
+        ["h2", false],
+      ])
+      expect(await BrowserGuard.refused("ses_browser_a", "a.example")).toBe(true)
+      expect(await BrowserGuard.refused("ses_browser_a", "b.example")).toBe(false)
+    })
+  })
+
+  test("only a refused connection (or two failed checks in a row) counts as the shell gone", async () => {
+    const live = process.env.OPENSCIENCE_DESKTOP_VISUAL_URL
+    try {
+      expect(await VisualChannel.probe()).toBe("up")
+      const dead = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() })
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = `http://127.0.0.1:${dead.port}`
+      dead.stop(true)
+      expect(await VisualChannel.probe()).toBe("refused")
+      // A connection the shell drops is a failure, not "gone" by itself.
+      const dropping = net.createServer((socket) => socket.destroy())
+      await new Promise<void>((resolve) => dropping.listen(0, "127.0.0.1", resolve))
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = `http://127.0.0.1:${(dropping.address() as net.AddressInfo).port}`
+      try {
+        expect(await VisualChannel.probe()).toBe("failed")
+      } finally {
+        await new Promise((resolve) => dropping.close(resolve))
+      }
+    } finally {
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = live
+    }
+  })
+
+  test("every saved file in a call is recorded, also from decline replies and when the call ends early", async () => {
+    await project(async () => {
+      const sources = path.join(Instance.directory, "sources")
+      await fs.mkdir(sources, { recursive: true })
+      for (const name of ["a.pdf", "b.pdf", "c.pdf"]) await fs.writeFile(path.join(sources, name), "%PDF")
+      // One reply naming two saves; then the person takes over.
+      let confirmsSeen = 0
+      shell = (command) => {
+        if (command.action !== "browser_confirm")
+          return page({ pending: [held("d1", "download", "example.org"), held("h2", "submit", "example.org")] })
+        confirmsSeen++
+        if (confirmsSeen === 1) return page({ saved: [path.join(sources, "a.pdf"), path.join(sources, "b.pdf")] })
+        return Response.json({ ok: false, refused: "person" }, { status: 409 })
+      }
+      const result = await browse(click, context({ answer: "once" }))
+      expect(result.output.split("\n")[0]).toBe(PERSON)
+      expect(json(result.output).saved.map((entry: { path: string }) => entry.path)).toEqual([
+        "sources/a.pdf",
+        "sources/b.pdf",
+      ])
+
+      // Past the bound: a decline reply's save is recorded too.
+      commands.length = 0
+      shell = (command) =>
+        command.action !== "browser_confirm"
+          ? page({ pending: Array.from({ length: 9 }, (_, i) => held(`h${i}`, "submit", `s${i}.example`)) })
+          : command.args.id === "h8"
+            ? page({ saved: path.join(sources, "c.pdf") })
+            : page()
+      const stopped = await browse(click, context({ answer: "once" }))
+      expect(stopped.output.split("\n")[0]).toBe(STOP)
+      expect(json(stopped.output).saved.map((entry: { path: string }) => entry.path)).toEqual(["sources/c.pdf"])
+
+      const graph = await Provenance.project({ projectID: Instance.project.id, directory: Instance.directory })
+      expect(
+        graph.nodes
+          .filter((node) => node.kind === "source")
+          .map((node) => node.label)
+          .sort(),
+      ).toEqual(["sources/a.pdf", "sources/b.pdf", "sources/c.pdf"])
+    })
+  })
+
+  test("a saved path that does not exist is not recorded", async () => {
+    await project(async () => {
+      const missing = path.join(Instance.directory, "sources", "missing.pdf")
+      shell = () => page({ saved: missing })
+      const result = await browse({ action: "download" }, context({}))
+      expect(json(result.output).saved).toBeUndefined()
+      const graph = await Provenance.project({ projectID: Instance.project.id, directory: Instance.directory })
+      expect(graph.nodes.filter((node) => node.kind === "source")).toEqual([])
+    })
+  })
+
+  test("a hand-back on the same host but another origin leaves it unapproved", async () => {
+    let lists = 0
+    shell = (command) => {
+      if (command.action === "browser_handover") return Response.json({ ok: true, result: { handover: true } })
+      lists++
+      return page({ url: lists === 1 ? "https://wiley.example/login" : "http://wiley.example/library" })
+    }
+    await project(async () => {
+      const running = browse({ action: "handover", note: "Please sign in" }, context({}))
+      while (!commands.some((command) => command.action === "browser_handover")) await tick()
+      VisualNotes.push("ses_browser_a", "handed_back")
+      const result = await running
+      expect(json(result.output).handedBack).toBe(true)
+      expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
+    })
+  })
+
+  test("a confirm reply that brings a fresh pending each time stops at the bound", async () => {
+    let next = 0
+    shell = (command) => {
+      next++
+      return page({ pending: [held(`h${next}`, "site", `loop${next}.example`)] })
+    }
+    const asked: Request[] = []
+    await project(async () => {
+      const result = await browse(click, context({ asked, answer: "once" }))
+      expect(asked).toHaveLength(8)
+      const answered = confirms()
+      expect(answered.slice(0, 8).every(([, allow]) => allow === true)).toBe(true)
+      expect(answered.slice(8).every(([, allow]) => allow === false)).toBe(true)
+      // The declines are bounded too.
+      expect(answered.length).toBeLessThanOrEqual(16)
+      expect(result.output.split("\n")[0]).toBe(STOP)
     })
   })
 })
