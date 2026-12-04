@@ -1,26 +1,36 @@
-// The agent cursor and the page as the person's screen shows them, in the app
-// launched WITHOUT Playwright. Playwright's Electron driver turns on focus
-// emulation in every page it attaches to, which keeps each page visible, so the
-// visual smoke cannot see a page or the overlay left hidden (no frames: black,
-// no cursor) after it left the window and came back. This check launches the
-// app from source itself, drives it through the shell's channel (the agent) and
-// a loopback endpoint of its own wrapper (the person's take-over, hand-back and
-// the pane's reports), and captures the screen with grim.
+// The agent cursor and the page as a screen shows them, in the app launched
+// WITHOUT Playwright. Playwright's Electron driver turns on focus emulation in
+// every page it attaches to, which keeps each page visible, so the visual smoke
+// cannot see a page or the overlay left hidden (no frames: black, no cursor)
+// after it left the window and came back. This check launches the app from
+// source itself, drives it through the shell's channel (the agent) and a
+// loopback endpoint of its own wrapper (the person's take-over, hand-back, the
+// pane's reports and real input), and captures the screen.
 //
-// Runs only on a Hyprland (Wayland) desktop with grim: Hyprland tells where the
-// window is. Elsewhere it says so and exits 0. Its window floats at 40,40.
+// The screen is a headless weston of the check's own (GL renderer, desktop
+// shell, nothing on the person's displays): weston-screenshooter captures it
+// and weston-debug's scene graph tells where the window is. With
+// OPENSCIENCE_SCREEN_CHECK_DISPLAY=hyprland it uses the running Hyprland
+// instead: a virtual (headless) monitor of its own, far from the person's
+// monitors, scaled 1.25, whose workspace a window rule sends the check's
+// windows to before they map; grim captures that monitor. The monitor and the
+// rule go away when the check ends (a workspace rule naming the gone monitor
+// stays until Hyprland reloads its config).
+// Without the tools it says so and exits 0.
 // Usage: OPENSCIENCE_DESKTOP_SIDECAR=<built CLI> node frontend/desktop/script/visual-screen-check.mjs
 // Optional: OPENSCIENCE_VISUAL_SMOKE_SOURCE=<dir>, a patched copy of
-// frontend/desktop/src to run instead (to see the check fail).
+// frontend/desktop/src to run instead (to see the check fail);
+// OPENSCIENCE_SCREEN_CHECK_SHOTS=<dir> keeps each capture there (PPM).
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
+import { inflateSync } from "node:zlib"
 
 const desktop = fileURLToPath(new URL("../", import.meta.url))
 const require = createRequire(new URL("../package.json", import.meta.url))
@@ -32,14 +42,58 @@ const has = (command) => {
     return false
   }
 }
-if (process.platform !== "linux" || !process.env.WAYLAND_DISPLAY || !process.env.HYPRLAND_INSTANCE_SIGNATURE) {
-  console.log("Screen check skipped: it needs a Hyprland (Wayland) desktop")
+const hyprland = process.env.OPENSCIENCE_SCREEN_CHECK_DISPLAY === "hyprland"
+const needs = hyprland ? ["grim", "hyprctl"] : ["weston", "weston-screenshooter", "weston-debug"]
+if (process.platform !== "linux" || (hyprland && !process.env.HYPRLAND_INSTANCE_SIGNATURE)) {
+  console.log("Screen check skipped: it needs Linux (and, with hyprland, a Hyprland desktop)")
   process.exit(0)
 }
-if (!has("grim") || !has("hyprctl")) {
-  console.log("Screen check skipped: grim or hyprctl is not installed")
+if (!needs.every(has)) {
+  console.log(`Screen check skipped: it needs ${needs.join(", ")}`)
   process.exit(0)
 }
+
+/** An 8-bit, non-interlaced RGB or RGBA PNG (what weston-screenshooter writes), decoded. */
+function png(bytes) {
+  let at = 8
+  let width = 0
+  let height = 0
+  let channels = 0
+  const idat = []
+  while (at < bytes.length) {
+    const length = bytes.readUInt32BE(at)
+    const type = bytes.toString("latin1", at + 4, at + 8)
+    const body = bytes.subarray(at + 8, at + 8 + length)
+    if (type === "IHDR") {
+      width = body.readUInt32BE(0)
+      height = body.readUInt32BE(4)
+      assert.equal(body[8], 8, "PNG bit depth")
+      assert.equal(body[12], 0, "PNG interlace")
+      channels = { 2: 3, 6: 4 }[body[9]]
+      assert.ok(channels, `PNG colour type ${body[9]}`)
+    }
+    if (type === "IDAT") idat.push(body)
+    at += length + 12
+  }
+  const raw = inflateSync(Buffer.concat(idat))
+  const stride = width * channels
+  const data = Buffer.alloc(stride * height)
+  for (let row = 0; row < height; row++) {
+    const filter = raw[row * (stride + 1)]
+    const line = raw.subarray(row * (stride + 1) + 1, (row + 1) * (stride + 1))
+    for (let i = 0; i < stride; i++) {
+      const left = i >= channels ? data[row * stride + i - channels] : 0
+      const up = row > 0 ? data[(row - 1) * stride + i] : 0
+      const corner = row > 0 && i >= channels ? data[(row - 1) * stride + i - channels] : 0
+      const guess = left + up - corner
+      const [pa, pb, pc] = [Math.abs(guess - left), Math.abs(guess - up), Math.abs(guess - corner)]
+      const predicted = [0, left, up, (left + up) >> 1, pa <= pb && pa <= pc ? left : pb <= pc ? up : corner][filter]
+      data[row * stride + i] = (line[i] + predicted) & 0xff
+    }
+  }
+  return { width, height, channels, data }
+}
+
 const binary = process.env.OPENSCIENCE_DESKTOP_SIDECAR
 if (!binary) throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
 
@@ -63,10 +117,25 @@ const token = randomBytes(16).toString("hex")
 // that runs the check's steps in the main process.
 await writeFile(
   path.join(source, "check.mjs"),
-  `import electron, { app, shell } from "electron"
+  `import electron, { app, dialog, shell } from "electron"
 import { createServer } from "node:http"
-import { writeFileSync } from "node:fs"
+import { appendFileSync, writeFileSync } from "node:fs"
 shell.openExternal = async () => {}
+// No native dialog ever opens (it would show wherever the desktop puts it):
+// each one, and an error the app does not catch, is written down instead, and
+// such an error ends the app.
+const said = (...words) => appendFileSync(${JSON.stringify(path.join(root, "dialogs.log"))}, words.join(" ") + "\\n")
+process.on("uncaughtException", (error) => {
+  said("uncaught:", error?.stack ?? String(error))
+  app.exit(1)
+})
+dialog.showErrorBox = (title, content) => said("error box:", title, content)
+dialog.showMessageBox = async (...args) => (said("message box:", JSON.stringify(args.at(-1)?.message ?? "")), { response: 0, checkboxChecked: false })
+dialog.showMessageBoxSync = (...args) => (said("message box:", JSON.stringify(args.at(-1)?.message ?? "")), 0)
+dialog.showOpenDialog = async () => (said("open dialog"), { canceled: true, filePaths: [] })
+dialog.showOpenDialogSync = () => (said("open dialog"), undefined)
+dialog.showSaveDialog = async () => (said("save dialog"), { canceled: true, filePath: "" })
+dialog.showSaveDialogSync = () => (said("save dialog"), undefined)
 app.setPath("userData", ${JSON.stringify(path.join(root, "electron"))})
 app.setPath("logs", ${JSON.stringify(path.join(root, "logs"))})
 const visual = await import("./src/visual/index.mjs")
@@ -92,7 +161,92 @@ await import("./src/main.mjs")
 `,
 )
 
-const env = { ...process.env }
+// The check's own screen: a headless weston, 2560x1440, no panel.
+const screenEnv = {}
+let weston
+if (!hyprland) {
+  const run = path.join(root, "run")
+  await mkdir(run, { recursive: true })
+  await chmod(run, 0o700)
+  await mkdir(path.join(root, "shots"), { recursive: true })
+  await writeFile(path.join(root, "weston.ini"), "[shell]\npanel-position=none\nbackground-color=0xff204060\n")
+  Object.assign(screenEnv, { XDG_RUNTIME_DIR: run, WAYLAND_DISPLAY: "screen-check" })
+  weston = spawn(
+    "weston",
+    [
+      "--backend=headless",
+      "--renderer=gl",
+      "--shell=desktop",
+      "--debug",
+      "--socket=screen-check",
+      "--width=2560",
+      "--height=1440",
+      `--config=${path.join(root, "weston.ini")}`,
+      `--log=${path.join(root, "weston.log")}`,
+    ],
+    { env: { ...process.env, XDG_RUNTIME_DIR: run }, stdio: "ignore" },
+  )
+  for (let i = 0; i < 40; i++) {
+    if (
+      await readdir(run).then(
+        (names) => names.includes("screen-check"),
+        () => false,
+      )
+    )
+      break
+    await pause(250)
+  }
+}
+// On Hyprland: a monitor of the check's own, its workspace, and a rule that
+// sends the check's windows (app id openscience-screen-check) there.
+const MONITOR = `SCREEN-CHECK-${process.pid}`
+const SCALE = 1.25
+const hypr = (...args) => execFileSync("hyprctl", args, { encoding: "utf8" }).trim()
+let monitor
+const unhyprland = () => {
+  if (!hyprland) return
+  for (const rule of ["openscience-screen-check", "openscience-screen-check-dialog"])
+    try {
+      hypr("keyword", `windowrule[${rule}]:enable`, "false")
+    } catch {}
+  if (monitor)
+    try {
+      hypr("output", "remove", MONITOR)
+    } catch {}
+  monitor = undefined
+}
+if (hyprland) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+    process.once(signal, () => {
+      unhyprland()
+      process.exit(130)
+    })
+  hypr("keyword", "workspace", `name:${MONITOR}, monitor:${MONITOR}, default:true`)
+  hypr("keyword", "windowrule[openscience-screen-check]:match:class", "^(openscience-screen-check)$")
+  hypr("keyword", "windowrule[openscience-screen-check]:workspace", `name:${MONITOR} silent`)
+  hypr("keyword", "windowrule[openscience-screen-check]:enable", "true")
+  // A native dialog of Electron's that slips through anyway: class electron.
+  hypr("keyword", "windowrule[openscience-screen-check-dialog]:match:class", "^(electron)$")
+  hypr("keyword", "windowrule[openscience-screen-check-dialog]:match:title", "^(Error|Warning|Info|Question)$")
+  hypr("keyword", "windowrule[openscience-screen-check-dialog]:workspace", `name:${MONITOR} silent`)
+  hypr("keyword", "windowrule[openscience-screen-check-dialog]:enable", "true")
+  hypr("output", "create", "headless", MONITOR)
+  monitor = MONITOR
+  // Far right of every monitor of the person's: the pointer never crosses to it.
+  const right = Math.max(...JSON.parse(hypr("monitors", "-j")).map((m) => m.x + m.width)) + 4000
+  hypr("keyword", "monitor", `${MONITOR}, 2560x1440@60, ${right}x0, ${SCALE}`)
+  await pause(1000)
+}
+// weston-screenshooter saves into XDG_PICTURES_DIR: the check's own folder.
+const tools = {
+  ...process.env,
+  ...screenEnv,
+  HOME: path.join(root, "shots"),
+  XDG_PICTURES_DIR: path.join(root, "shots"),
+}
+
+const env = { ...process.env, ...screenEnv }
+if (!hyprland) delete env.DISPLAY
 for (const name of ["ELECTRON_RUN_AS_NODE", "NODE_OPTIONS", "ELECTRON_DISABLE_SANDBOX"]) delete env[name]
 for (const name of Object.keys(env)) if (name.startsWith("OPENSCIENCE_DESKTOP_VISUAL_")) delete env[name]
 Object.assign(env, {
@@ -138,13 +292,8 @@ try {
     if (!ready) await pause(500)
   }
   if (!ready) throw new Error("the workspace did not load")
-  // Out of the person's tiling: its own window, by its PID.
-  for (const dispatch of [
-    ["setfloating", `pid:${child.pid}`],
-    ["resizewindowpixel", "exact", "1440", `900,pid:${child.pid}`],
-    ["movewindowpixel", "exact", "40", `40,pid:${child.pid}`],
-  ])
-    execFileSync("hyprctl", ["dispatch", ...dispatch], { stdio: "ignore" })
+  // On Hyprland the window fills its monitor, tiled; on weston it gets a size.
+  if (!hyprland) await main(`${WINDOW}; w.setSize(2000, 1100)`)
   await pause(800)
 
   // A conversation in a project, onboarding done.
@@ -164,9 +313,9 @@ try {
     made,
   )
   await pause(3000)
-  // Websites answered in memory: a gradient page with two buttons.
+  // Websites answered in memory: a gradient page with two buttons and a link.
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="/next" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
     engine.web.session.resolveHost = async () => ({ endpoints: [{ address: "93.184.215.14", family: "ipv4" }] })
@@ -226,33 +375,96 @@ try {
       { id: sessionID, visible, rect },
     ).then((value) => (rect = value))
 
-  // The pane as the screen shows it: grim at the window's place, which Hyprland gives.
+  // Where the screen shows the app's workspace window.
+  const windowAt = async () => {
+    if (hyprland) {
+      const title = await main(`${WINDOW}; return w.getTitle()`)
+      const placed = JSON.parse(hypr("clients", "-j")).find(
+        (client) => client.pid === child.pid && client.title === title,
+      )
+      assert.equal(placed?.workspace?.name, MONITOR, "the check's window is not on its own monitor")
+      const screen = JSON.parse(hypr("monitors", "-j")).find((m) => m.name === MONITOR)
+      // Pixels of that monitor: grim captures it at its scale.
+      return placed && { x: (placed.at[0] - screen.x) * SCALE, y: (placed.at[1] - screen.y) * SCALE, scale: SCALE }
+    }
+    const graph = path.join(root, "scene-graph.txt")
+    // weston-debug appends: one dump per file.
+    await rm(graph, { force: true })
+    execFileSync("weston-debug", ["-o", graph, "scene-graph"], { env: tools, stdio: "ignore", timeout: 5000 })
+    const text = await readFile(graph, "utf8")
+    const title = await main(`${WINDOW}; return w.getTitle()`)
+    const view = [
+      ...text.matchAll(
+        /role xdg_toplevel, PID (\d+)[^\n]*top-level window '([^\n]*)' of [^\n]*\n\s*position: \((-?\d+), (-?\d+)\)/g,
+      ),
+    ].find((match) => Number(match[1]) === child.pid && match[2] === title)
+    return view && { x: Number(view[3]), y: Number(view[4]) }
+  }
+  // The screen's pixels in a rectangle, as RGB.
   let shots = 0
-  const screen = async () => {
-    const placed = JSON.parse(execFileSync("hyprctl", ["clients", "-j"], { encoding: "utf8" }))
-      .filter((client) => client.pid === child.pid)
-      .sort((a, b) => b.size[0] * b.size[1] - a.size[0] * a.size[1])[0]
-    assert.ok(placed, "Hyprland lists no window of the app")
-    // The website tab's view, where the pane put it.
+  let kept = 0
+  const keep = process.env.OPENSCIENCE_SCREEN_CHECK_SHOTS
+  if (keep) await mkdir(keep, { recursive: true })
+  const grab = async (x, y, width, height) => {
+    if (hyprland) {
+      const file = path.join(root, `screen-${++shots}.ppm`)
+      execFileSync("grim", ["-t", "ppm", "-o", MONITOR, file])
+      const bytes = await readFile(file)
+      const [, w, h] = bytes.toString("latin1", 0, 40).split(/\s+/).map(Number)
+      return crop(
+        { width: w, height: h, channels: 3, data: bytes.subarray(bytes.length - w * h * 3) },
+        x,
+        y,
+        width,
+        height,
+        false,
+      )
+    }
+    const dir = path.join(root, "shots")
+    for (const name of await readdir(dir)) if (name.endsWith(".png")) await rm(path.join(dir, name))
+    execFileSync("weston-screenshooter", [], { cwd: dir, env: tools, stdio: "ignore", timeout: 10_000 })
+    const name = (await readdir(dir)).find((entry) => entry.endsWith(".png"))
+    assert.ok(name, "weston-screenshooter wrote no picture")
+    const picture = await readFile(path.join(dir, name))
+    // The whole screen too, as weston wrote it (upside down).
+    if (keep) await writeFile(path.join(keep, `${String(kept + 1).padStart(2, "0")} screen.png`), picture)
+    // weston's GL capture comes bottom row first.
+    return crop(png(picture), x, y, width, height, true)
+  }
+  // Only what lies on the screen: a window may reach past its edge.
+  const crop = (full, x, y, width, height, flipped) => {
+    ;[x, y, width, height] = [x, y, width, height].map(Math.round)
+    const [left, top] = [Math.max(0, x), Math.max(0, y)]
+    const [right, bottom] = [Math.min(full.width, x + width), Math.min(full.height, y + height)]
+    const out = []
+    for (let row = top; row < bottom; row++)
+      for (let col = left; col < right; col++) {
+        const from = ((flipped ? full.height - 1 - row : row) * full.width + col) * full.channels
+        out.push(full.data.subarray(from, from + 3))
+      }
+    return { pixels: Buffer.concat(out), width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
+  }
+  // The website tab's view as the screen shows it: dark share and cursor pixels.
+  const screen = async (label) => {
+    const placed = await windowAt()
+    assert.ok(placed, "the screen shows no window of the app")
     const at = await main(`${WINDOW}; const b = w.getBounds(), c = w.getContentBounds()
       const view = w.contentView.children.find((v) => v.webContents?.getURL().startsWith("https://"))
       if (!view) return undefined
       const r = view.getBounds()
       return { x: c.x - b.x + r.x, y: c.y - b.y + r.y, width: r.width, height: r.height }`)
-    assert.ok(at, "the website tab is not in the window")
-    const file = path.join(root, `screen-${++shots}.ppm`)
-    execFileSync("grim", [
-      "-s",
-      "1",
-      "-t",
-      "ppm",
-      "-g",
-      `${placed.at[0] + at.x},${placed.at[1] + at.y} ${at.width}x${at.height}`,
-      file,
-    ])
-    const bytes = await readFile(file)
-    const [, width, height] = bytes.toString("latin1", 0, 40).split(/\s+/)
-    const pixels = bytes.subarray(bytes.length - Number(width) * Number(height) * 3)
+    if (!at) return undefined
+    const scale = placed.scale ?? 1
+    const shot = await grab(placed.x + at.x * scale, placed.y + at.y * scale, at.width * scale, at.height * scale)
+    const pixels = shot.pixels
+    // Too little of it on the screen to tell.
+    if (shot.width * shot.height < (at.width * at.height * scale * scale) / 3) return { offscreen: true }
+    // Each capture as a picture, to look at.
+    if (keep)
+      await writeFile(
+        path.join(keep, `${String(++kept).padStart(2, "0")} ${label.replace(/[^\w -]+/g, "")}.ppm`),
+        Buffer.concat([Buffer.from(`P6\n${shot.width} ${shot.height}\n255\n`), pixels]),
+      )
     let dark = 0
     let cursor = 0
     for (let i = 0; i + 2 < pixels.length; i += 3) {
@@ -270,22 +482,62 @@ try {
   const duringAct = async (label, tab, selector) => {
     const running = command("browser_act", { tab, selector, act: { kind: "click", label: "Click" } })
     await pause(450)
-    const seen = await screen()
+    const seen = await screen(label)
     await running
+    if (!seen) return void problems.push(`${label}: the website tab is not in the window`)
     results.push(`${label}: ${seen.cursor} cursor px, ${seen.dark} dark`)
     if (seen.dark >= 0.5) problems.push(`${label}: the page is black on screen (${seen.dark} dark)`)
     if (seen.cursor === 0) problems.push(`${label}: no cursor on screen`)
   }
-  const drawn = async (label) => {
+  // `narrow`: the window may be too narrow for the pane, which then closes.
+  const drawn = async (label, narrow = false) => {
     await pause(1200)
-    const seen = await screen()
+    const seen = await screen(label)
+    if (!seen && narrow) return void results.push(`${label}: no pane at this width`)
+    if (!seen) return void problems.push(`${label}: the website tab is not in the window`)
+    if (seen.offscreen) return void results.push(`${label}: off the screen`)
     results.push(`${label}: ${seen.dark} dark`)
     if (seen.dark >= 0.5) problems.push(`${label}: the page is black on screen (${seen.dark} dark)`)
+  }
+
+  // The window resized as a desktop resizes it. Hyprland: other windows
+  // come beside it on its monitor (a tiling change), or the split moves.
+  // weston: the app gives it a new size (weston's maximise blanks the whole
+  // window for a moment, page or not, so it is left out).
+  const neighbours = []
+  const resizeWindow = async (how) => {
+    if (how === "open")
+      neighbours.push(
+        await main(
+          `const w = new electron.BrowserWindow({ width: 600, height: 400, show: true }); w.loadURL("about:blank"); return w.id`,
+        ),
+      )
+    else if (how === "close") await main(`electron.BrowserWindow.fromId(arg)?.destroy()`, neighbours.pop())
+    else if (hyprland) hypr("dispatch", "resizewindowpixel", "exact", String(how[0]), `${how[1]},pid:${child.pid}`)
+    else await main(`${WINDOW}; w.setSize(arg[0], arg[1])`, how)
+    await pause(1000)
+  }
+  const windowResizes = async (who) => {
+    const steps = hyprland
+      ? ["open", "open", [700, 1000], "close", "close"]
+      : [
+          [1500, 900],
+          [1800, 1000],
+          [2000, 1100],
+        ]
+    for (const how of steps) {
+      await resizeWindow(how)
+      const [width, height] = await main(`${WINDOW}; return w.getSize()`)
+      const what = typeof how === "string" ? `a window beside it ${how === "open" ? "opened" : "closed"}` : "resized"
+      await drawn(`${who}, ${what}: window ${width}x${height}`, width < 1200)
+    }
   }
 
   const { tab } = await command("browser_open", { url: "https://docs.check.test/a" })
   await pause(2500)
   await duringAct("first act", tab, "#one")
+  await windowResizes("agent's tab")
+  await duringAct("act after the window resizes", tab, "#two")
   await main(`engine.takeOver(arg)`, sessionID)
   await pause(1200)
   // The pane hides and shows again under the person's control: the tab leaves the window and comes back.
@@ -293,14 +545,78 @@ try {
   await pause(800)
   await pane(true)
   await drawn("person's tab, back in the window")
+
+  // The person drags the workspace's pane resizer (the handle at the pane's
+  // edge), as they widen the pane: real pointer input in the workspace page.
+  const tabBox = () =>
+    main(
+      `${WINDOW}; const view = w.contentView.children.find((v) => v.webContents?.getURL().startsWith("https://")); return view?.getBounds()`,
+    )
+  const handleX = async () =>
+    main(
+      `${WINDOW}; return await w.webContents.executeJavaScript(\`(() => {
+        const handles = [...document.querySelectorAll("[data-pane-resizer]")].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0)
+        const best = handles.sort((a, b) => Math.abs(a.x + a.width / 2 - \${arg}) - Math.abs(b.x + b.width / 2 - \${arg}))[0]
+        return best && { x: Math.round(best.x + best.width / 2), y: Math.round(best.y + best.height / 2) }
+      })()\`)`,
+      (await tabBox()).x,
+    )
+  const drag = async (toX) => {
+    const from = await handleX()
+    assert.ok(from, "no pane resizer in the workspace")
+    await main(
+      `${WINDOW}
+      const send = (type, x, extra = {}) => w.webContents.sendInputEvent({ type, x, y: arg.y, ...extra })
+      send("mouseMove", arg.x)
+      send("mouseDown", arg.x, { button: "left", clickCount: 1 })
+      for (let i = 1; i <= 10; i++) {
+        send("mouseMove", Math.round(arg.x + ((arg.to - arg.x) * i) / 10), { modifiers: ["leftButtonDown"] })
+        await new Promise((done) => setTimeout(done, 30))
+      }
+      send("mouseUp", arg.to, { button: "left", clickCount: 1 })`,
+      { ...from, to: toX },
+    )
+  }
+  const contentWidth = await main(`${WINDOW}; return w.getContentSize()[0]`)
+  const start = await tabBox()
+  const right = start.x + start.width
+  for (const width of [900, 1200, 1500, contentWidth - 120]) {
+    await drag(right - width)
+    await pause(300)
+    const box = await tabBox()
+    await drawn(`person widened the pane to ${box?.width ?? "?"} px`)
+  }
+  await windowResizes("person's wide tab")
+  // A click on the page's link under the person's control loads the next page.
+  await main(
+    `const contents = engine.web.pages.contents(arg.id, arg.tab)
+    for (const type of ["mouseMove", "mouseDown", "mouseUp"]) contents.sendInputEvent({ type, x: 100, y: 40, button: "left", clickCount: 1 })`,
+    { id: sessionID, tab },
+  )
+  let loaded = ""
+  for (let i = 0; i < 30 && !loaded.endsWith("/next"); i++) {
+    await pause(200)
+    loaded = await main(`return engine.web.pages.contents(arg.id, arg.tab).getURL()`, { id: sessionID, tab })
+  }
+  results.push(`the person's click loaded ${loaded}`)
+  if (!loaded.endsWith("/next")) problems.push(`the person's click on the link did not load it (${loaded})`)
+  await drawn("the next page, pane wide")
+  await drag(right - start.width)
+  await pause(300)
+  await drawn(`person narrowed the pane back to ${(await tabBox())?.width ?? "?"} px`)
   await main(`engine.handBack(arg)`, sessionID)
-  await pause(800)
+  await drawn("handed back, before the agent acts")
   await duringAct("act after the take-over and hand-back", tab, "#two")
   assert.deepEqual(problems, [], `${problems.join("; ")} [${results.join("; ")}]`)
-  console.log(`PASS the cursor and the page on screen (grim, no Playwright): ${results.join("; ")}`)
+  const dialogs = await readFile(path.join(root, "dialogs.log"), "utf8").catch(() => "")
+  assert.equal(dialogs, "", "the app opened a dialog or threw")
+  console.log(`PASS the cursor and the page on screen (no Playwright): ${results.join("; ")}`)
 } catch (error) {
   failure = error
-  console.log(`FAIL the cursor and the page on screen (grim, no Playwright): ${error?.message ?? error}`)
+  const dialogs = await readFile(path.join(root, "dialogs.log"), "utf8").catch(() => "")
+  console.log(
+    `FAIL the cursor and the page on screen (no Playwright): ${error?.message ?? error}${dialogs ? `\nThe app's dialogs and errors:\n${dialogs}` : ""}`,
+  )
 } finally {
   if (child.exitCode === null) child.kill("SIGTERM")
   await Promise.race([exited, pause(10_000)])
@@ -310,6 +626,8 @@ try {
     try {
       process.kill(sidecar, "SIGKILL")
     } catch {}
+  if (weston && weston.exitCode === null) weston.kill("SIGTERM")
+  unhyprland()
   await rm(root, { recursive: true, force: true })
 }
 process.exit(failure ? 1 : 0)
