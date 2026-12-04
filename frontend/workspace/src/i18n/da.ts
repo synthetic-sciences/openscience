@@ -11,6 +11,10 @@ export const dict = {
   "visual.control.handBackContinue": "Giv tilbage og fortsæt",
   "visual.control.continueMessage": "Fortsæt.",
   "visual.control.continueFailed": "Givet tilbage, men beskeden kunne ikke sendes. Send den fra indtastningsfeltet.",
+  "visual.control.continueUnnoted":
+    "Givet tilbage, men agenten kunne ikke få besked. Bed den fortsætte fra indtastningsfeltet.",
+  "visual.control.takeOver": "Overtag",
+  "visual.control.inControl": "Du har kontrollen",
   "command.category.suggested": "Foreslået",
   "command.category.view": "Vis",
   "command.category.project": "Projekt",

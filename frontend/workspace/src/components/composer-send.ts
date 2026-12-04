@@ -19,16 +19,18 @@ export function sendFromComposer(sessionID: string, text: string) {
 
 /**
  * The composer's side: `send(text)` runs for a request naming `sessionID()`,
- * once, by the first composer of that conversation. Returns the remover.
+ * once, by the first composer of that conversation that takes it. `send`
+ * answers whether it took the message (false while the composer is still
+ * sending the person's own); one not taken is reported as not sent. Returns
+ * the remover.
  */
-export function listenComposerSend(sessionID: () => string | undefined, send: (text: string) => void) {
+export function listenComposerSend(sessionID: () => string | undefined, send: (text: string) => boolean) {
   const listener = (event: Event) => {
     if (!(event instanceof CustomEvent) || event.defaultPrevented) return
     const detail = event.detail as Partial<ComposerSend> | undefined
     const id = sessionID()
     if (!id || detail?.sessionID !== id || typeof detail.text !== "string" || !detail.text.trim()) return
-    event.preventDefault()
-    send(detail.text)
+    if (send(detail.text)) event.preventDefault()
   }
   globalThis.addEventListener(COMPOSER_SEND_EVENT, listener)
   return () => globalThis.removeEventListener(COMPOSER_SEND_EVENT, listener)

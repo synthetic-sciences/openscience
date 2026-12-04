@@ -1,4 +1,4 @@
-import { createEffect, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { IconDownload, IconPlus, IconX } from "@/atlas/shared/Icon"
@@ -35,6 +35,10 @@ const ENGLISH: Record<PaneKey, string> = {
   "visual.control.handBackContinue": "Hand back and continue",
   "visual.control.continueMessage": "Continue.",
   "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
+  "visual.control.continueUnnoted":
+    "Handed back, but the agent could not be told. Ask it to continue from the composer.",
+  "visual.control.takeOver": "Take over",
+  "visual.control.inControl": "You're in control",
 }
 
 interface ExportItem {
@@ -235,20 +239,29 @@ export function VisualPane(props: {
     if (!current || (current.tab !== undefined && current.tab !== webTab()?.id)) return undefined
     return current.line
   }
-  // While the person holds the browser: the agent did not ask for it (no
-  // handover waits) and no turn runs, so handing it back can also tell the
-  // agent to carry on. A waiting handover resumes the agent by itself.
-  const continuable = () => control() === "person" && !pane.state?.handover && !props.working && Boolean(props.send)
+  // While the person holds the browser and no turn runs, handing it back can
+  // also tell the agent to carry on. A handover the agent still waits on keeps
+  // its turn running (its hand-back resumes the agent by itself); one whose
+  // wait ended (timed out, Stop) leaves none, so the button is offered then.
+  const [continuing, setContinuing] = createSignal(false)
+  const continuable = () => control() === "person" && !props.working && Boolean(props.send)
   const handBackAndContinue = () => {
+    if (continuing()) return
+    setContinuing(true)
     setPane("message", undefined)
     props.bridge
       .control(props.sessionID, "hand_back")
-      .then(() => {
+      .then((answer) => {
+        // Handed back already, or taken back by the person during the wait: nothing to continue.
+        if (!answer || answer.control !== "agent" || props.working) return
+        // The note never reached the conversation: "Continue." alone would leave the agent unaware.
+        if (!answer.noted) return setPane("message", text("visual.control.continueUnnoted"))
         // The hand-back's note has reached the conversation: it rides this message.
         if (!props.send?.(text("visual.control.continueMessage")))
           setPane("message", text("visual.control.continueFailed"))
       })
       .catch((error) => setPane("message", bridgeError(error)))
+      .finally(() => setContinuing(false))
   }
   const act = (action: VisualAction, file?: string) => {
     setPane("message", undefined)
@@ -423,17 +436,22 @@ export function VisualPane(props: {
           </Show>
           <span class="visual-pane__indicator" data-control={control()}>
             {/* While the agent is idle the address bar and tabs are the person's to use. */}
-            {control() === "person" ? "You're in control" : pane.state?.busy ? "Agent driving" : "Agent idle"}
+            {control() === "person"
+              ? text("visual.control.inControl")
+              : pane.state?.busy
+                ? "Agent driving"
+                : "Agent idle"}
           </span>
           <button
             type="button"
             class="visual-pane__button"
+            disabled={continuing()}
             onClick={() => act(control() === "agent" ? "take_over" : "hand_back")}
           >
-            {control() === "agent" ? "Take over" : text("visual.control.handBack")}
+            {control() === "agent" ? text("visual.control.takeOver") : text("visual.control.handBack")}
           </button>
           <Show when={continuable()}>
-            <button type="button" class="visual-pane__button" onClick={handBackAndContinue}>
+            <button type="button" class="visual-pane__button" disabled={continuing()} onClick={handBackAndContinue}>
               {text("visual.control.handBackContinue")}
             </button>
           </Show>

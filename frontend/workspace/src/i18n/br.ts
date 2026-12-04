@@ -11,6 +11,10 @@ export const dict = {
   "visual.control.handBackContinue": "Devolver e continuar",
   "visual.control.continueMessage": "Continue.",
   "visual.control.continueFailed": "Devolvido, mas não foi possível enviar a mensagem. Envie-a pela caixa de mensagem.",
+  "visual.control.continueUnnoted":
+    "Devolvido, mas não foi possível avisar o agente. Peça para ele continuar pela caixa de mensagem.",
+  "visual.control.takeOver": "Assumir o controle",
+  "visual.control.inControl": "Você está no controle",
   "command.category.suggested": "Sugerido",
   "command.category.view": "Visualizar",
   "command.category.project": "Projeto",

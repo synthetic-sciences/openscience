@@ -99,22 +99,25 @@ describe("Visual pane wiring", () => {
     expect(pane).toContain("send={(text) => sendFromComposer(sessionID, text)}")
     expect(pane).toContain('working={(sync.data.session_status?.[sessionID]?.type ?? "idle") !== "idle"}')
     const composer = await read("../../components/prompt-input.tsx")
-    expect(composer).toContain('(text) => void handleSubmit(new Event("submit"), undefined, text)')
+    // A composer still sending the person's own message takes nothing: the pane is told it was not sent.
+    expect(composer).toMatch(
+      /\(text\) => \{\s*if \(submitting\(\)\) return false\s*void handleSubmit\(new Event\("submit"\), undefined, text\)\s*return true\s*\}/,
+    )
   })
 
   test("a composer takes a send for its own conversation once; none for it says so", () => {
     const got: string[] = []
     const stopA = listenComposerSend(
       () => "ses_a",
-      (text) => got.push(`a:${text}`),
+      (text) => got.push(`a:${text}`) > 0,
     )
     const stopAgain = listenComposerSend(
       () => "ses_a",
-      (text) => got.push(`a2:${text}`),
+      (text) => got.push(`a2:${text}`) > 0,
     )
     const stopNew = listenComposerSend(
       () => undefined,
-      (text) => got.push(`new:${text}`),
+      (text) => got.push(`new:${text}`) > 0,
     )
     try {
       expect(sendFromComposer("ses_a", "Continue.")).toBe(true)
@@ -127,6 +130,27 @@ describe("Visual pane wiring", () => {
       stopA()
       stopAgain()
       stopNew()
+    }
+  })
+
+  test("a composer busy with a send declines one: it is reported as not sent", () => {
+    let busy = true
+    const got: string[] = []
+    const stop = listenComposerSend(
+      () => "ses_a",
+      (text) => {
+        if (busy) return false
+        got.push(text)
+        return true
+      },
+    )
+    try {
+      expect(sendFromComposer("ses_a", "Continue.")).toBe(false)
+      busy = false
+      expect(sendFromComposer("ses_a", "Continue.")).toBe(true)
+      expect(got).toEqual(["Continue."])
+    } finally {
+      stop()
     }
   })
 })

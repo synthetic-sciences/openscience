@@ -75,8 +75,6 @@ export interface VisualState {
   shownElsewhere: boolean
   /** The agent's command in flight. */
   busy?: string
-  /** The agent handed the browser over (a sign-in) and waits for it back: its hand-back resumes the agent. */
-  handover?: boolean
   /** The agent just opened a visual: show the Browser tab. */
   reveal?: boolean
   /** What the pane shows: the active visual, or the active website tab. */
@@ -91,9 +89,20 @@ export interface VisualState {
 
 export type VisualExportResult = { ok: true; path: string } | { ok: false; error: string }
 
+/**
+ * The shell's answer to "hand_back", once the sidecar has its note or the wait
+ * for it ended: whether the conversation was told, and who holds the browser
+ * then (the person again if they took it back meanwhile). None when the
+ * person did not hold it.
+ */
+export interface HandBackAnswer {
+  noted: boolean
+  control: VisualControl
+}
+
 export interface VisualBridge {
   report(report: VisualReport): void
-  control(sessionID: string, action: VisualAction, file?: string): Promise<void>
+  control(sessionID: string, action: VisualAction, file?: string): Promise<HandBackAnswer | void>
   open(sessionID: string, directory: string, file: string): Promise<void>
   exportAs(sessionID: string, kind: VisualExportKind, options?: Record<string, unknown>): Promise<VisualExportResult>
   onState(listener: (state: VisualState) => void): () => void

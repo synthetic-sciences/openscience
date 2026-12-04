@@ -12,6 +12,10 @@ export const dict = {
   "visual.control.continueMessage": "Continue.",
   "visual.control.continueFailed":
     "Main rendue, mais le message n’a pas pu être envoyé. Envoyez-le depuis la zone de saisie.",
+  "visual.control.continueUnnoted":
+    "Main rendue, mais l’agent n’a pas pu être prévenu. Demandez-lui de continuer depuis la zone de saisie.",
+  "visual.control.takeOver": "Prendre la main",
+  "visual.control.inControl": "Vous avez la main",
   "command.category.suggested": "Suggéré",
   "command.category.view": "Affichage",
   "command.category.project": "Projet",

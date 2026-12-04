@@ -12,6 +12,10 @@ export const dict = {
   "visual.control.continueMessage": "Продолжай.",
   "visual.control.continueFailed":
     "Управление возвращено, но сообщение не удалось отправить. Отправьте его из поля ввода.",
+  "visual.control.continueUnnoted":
+    "Управление возвращено, но агента не удалось уведомить. Попросите его продолжить из поля ввода.",
+  "visual.control.takeOver": "Взять управление",
+  "visual.control.inControl": "Управляете вы",
   "command.category.suggested": "Предложено",
   "command.category.view": "Просмотр",
   "command.category.project": "Проект",

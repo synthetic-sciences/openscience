@@ -10,6 +10,10 @@ export const dict = {
   "visual.control.handBackContinue": "Hand back and continue",
   "visual.control.continueMessage": "Continue.",
   "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
+  "visual.control.continueUnnoted":
+    "Handed back, but the agent could not be told. Ask it to continue from the composer.",
+  "visual.control.takeOver": "Take over",
+  "visual.control.inControl": "You're in control",
   "terminal.claude.open": "Open Claude Code",
   "terminal.claude.description":
     "Run the installed Claude CLI in your working folder using its own login and permissions",

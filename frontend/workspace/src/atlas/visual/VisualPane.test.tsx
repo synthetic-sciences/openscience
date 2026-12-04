@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 import { createTestServer as createServer } from "../../../test/vite"
 import solid from "vite-plugin-solid"
-import type { VisualBridge, VisualReport, VisualState, WebTab } from "./bridge"
+import type { HandBackAnswer, VisualBridge, VisualReport, VisualState, WebTab } from "./bridge"
 import type { LinkSites } from "./LinkBar"
 
 const server = await createServer({
@@ -39,7 +39,11 @@ function fakeBridge(zoom = 1) {
   const listeners = new Set<(state: VisualState) => void>()
   const bridge: VisualBridge = {
     report: (report) => void reports.push(structuredClone(report)),
-    control: async (...args) => void calls.push(["control", ...args]),
+    control: async (...args) => {
+      calls.push(["control", ...args])
+      // The shell's hand-back answers once the sidecar has its note, with who holds the browser then.
+      return args[1] === "hand_back" ? { noted: true, control: "agent" as const } : undefined
+    },
     open: async (...args) => void calls.push(["open", ...args]),
     exportAs: async (...args) => {
       calls.push(["exportAs", ...args])
@@ -270,23 +274,78 @@ describe("Visual pane", () => {
     expect(sent).toHaveLength(1)
   })
 
-  test("Hand back and continue is not offered while the agent waits on its handover or a turn runs", async () => {
+  test("Hand back and continue is not offered while a turn runs, and is once it has ended", async () => {
     const fake = fakeBridge()
-    const [working, setWorking] = runtime.createSignal(false)
+    const [working, setWorking] = runtime.createSignal(true)
     const { host } = mount(fake.bridge, () => true, fakeSites().sites, { send: () => true, working })
-    // The agent asked for the browser (a sign-in): handing it back already resumes the agent.
-    fake.push(state({ control: "person", handover: true }))
+    // The agent asked for the browser (a sign-in) and its turn waits on the hand-back:
+    // handing it back already resumes the agent.
+    fake.push({ ...state({ control: "person" }), handover: true } as VisualState)
     expect(buttonNamed(host, "Hand back")).toBeDefined()
     expect(buttonNamed(host, "Hand back and continue")).toBeUndefined()
-
-    fake.push(state({ control: "person" }))
+    // The handover's wait ended (it timed out, or the person pressed Stop): nothing resumes
+    // the agent any more, so the person may hand back and tell it to carry on.
+    setWorking(false)
     expect(buttonNamed(host, "Hand back and continue")).toBeDefined()
     // A turn runs: the message would only queue behind it.
     setWorking(true)
     expect(buttonNamed(host, "Hand back and continue")).toBeUndefined()
     expect(buttonNamed(host, "Hand back")).toBeDefined()
-    setWorking(false)
-    expect(buttonNamed(host, "Hand back and continue")).toBeDefined()
+  })
+
+  test("Hand back and continue runs once: a second click or a take-over during the wait sends nothing more", async () => {
+    const fake = fakeBridge()
+    const answers: Array<(answer: HandBackAnswer | void) => void> = []
+    fake.bridge.control = (...args) => {
+      fake.calls.push(["control", ...args])
+      return new Promise((resolve) => answers.push(resolve))
+    }
+    const sent: string[] = []
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, {
+      send: (text) => {
+        sent.push(text)
+        return true
+      },
+    })
+    fake.push(state({ control: "person" }))
+    const button = buttonNamed(host, "Hand back and continue")!
+    button.click()
+    button.click()
+    await frames()
+    expect(fake.calls).toEqual([["control", "ses_a", "hand_back"]])
+    // While the hand-back waits, the control buttons wait too.
+    expect(buttonNamed(host, "Hand back")!.disabled).toBe(true)
+    expect(buttonNamed(host, "Hand back and continue")!.disabled).toBe(true)
+    // The person took the browser again (a click on the page) before the hand-back answered.
+    answers[0]({ noted: true, control: "person" })
+    await frames()
+    expect(sent).toEqual([])
+    expect(buttonNamed(host, "Hand back and continue")!.disabled).toBe(false)
+
+    // Handed back already (the shell answers nothing): nothing to continue either.
+    buttonNamed(host, "Hand back and continue")!.click()
+    answers[1](undefined)
+    await frames()
+    expect(sent).toEqual([])
+  })
+
+  test("a hand-back the agent could not be told about says so, and sends nothing", async () => {
+    const fake = fakeBridge()
+    fake.bridge.control = async () => ({ noted: false, control: "agent" as const })
+    const sent: string[] = []
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, {
+      send: (text) => {
+        sent.push(text)
+        return true
+      },
+    })
+    fake.push(state({ control: "person" }))
+    buttonNamed(host, "Hand back and continue")!.click()
+    await until(() => host.textContent?.includes("could not be told") === true)
+    expect(host.textContent).toContain(
+      "Handed back, but the agent could not be told. Ask it to continue from the composer.",
+    )
+    expect(sent).toEqual([])
   })
 
   test("a message that could not be sent after the hand-back says so", async () => {
@@ -321,6 +380,9 @@ describe("Visual pane", () => {
     fake.push(state({ control: "person" }))
     expect(buttonNamed(host, "«visual.control.handBack»")).toBeDefined()
     expect(buttonNamed(host, "«visual.control.handBackContinue»")).toBeDefined()
+    expect(host.textContent).toContain("«visual.control.inControl»")
+    fake.push(state())
+    expect(buttonNamed(host, "«visual.control.takeOver»")).toBeDefined()
   })
 
   test("the end of the agent's turn tells the shell, so the agent's cursor goes", async () => {

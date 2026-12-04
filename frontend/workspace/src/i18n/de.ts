@@ -16,6 +16,10 @@ export const dict = {
   "visual.control.continueMessage": "Weiter.",
   "visual.control.continueFailed":
     "Zurückgegeben, aber die Nachricht konnte nicht gesendet werden. Sende sie über das Eingabefeld.",
+  "visual.control.continueUnnoted":
+    "Zurückgegeben, aber der Agent konnte nicht benachrichtigt werden. Bitte ihn über das Eingabefeld, weiterzumachen.",
+  "visual.control.takeOver": "Übernehmen",
+  "visual.control.inControl": "Du hast die Kontrolle",
   "command.category.suggested": "Vorgeschlagen",
   "command.category.view": "Ansicht",
   "command.category.project": "Projekt",

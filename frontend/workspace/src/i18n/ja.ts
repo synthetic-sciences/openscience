@@ -11,6 +11,10 @@ export const dict = {
   "visual.control.handBackContinue": "返して続行",
   "visual.control.continueMessage": "続けてください。",
   "visual.control.continueFailed": "返しましたが、メッセージを送信できませんでした。入力欄から送信してください。",
+  "visual.control.continueUnnoted":
+    "返しましたが、エージェントに伝えられませんでした。入力欄から続けるよう伝えてください。",
+  "visual.control.takeOver": "引き継ぐ",
+  "visual.control.inControl": "あなたが操作中",
   "command.category.suggested": "おすすめ",
   "command.category.view": "表示",
   "command.category.project": "プロジェクト",
