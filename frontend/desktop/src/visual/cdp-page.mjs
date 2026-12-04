@@ -22,9 +22,63 @@ export function describeElements(elements) {
   })
 }
 
-/** @param {string} selector */
-function gatherElements(selector) {
-  return Array.from(document.querySelectorAll(selector))
+/**
+ * Every element a model-given selector names, in document order. Plain CSS goes to
+ * querySelectorAll unchanged; `<css>:has-text("…")` and `text="…"` / `text=…` match
+ * the innermost visible elements whose text contains the string (case-insensitive,
+ * whitespace-collapsed). Self-contained: its source is sent into the page beside
+ * the script that uses it. A selector that is no CSS throws "Not a valid selector".
+ * @param {string} selector
+ */
+export function findAll(selector) {
+  const invalid = () =>
+    new Error(
+      `Not a valid selector: ${selector}. Use CSS (e.g. a[href*="login"]) or text="Log in" / a:has-text("Log in").`,
+    )
+  const unquote = (raw) => {
+    const t = raw.trim()
+    const q = t[0]
+    return (q === '"' || q === "'") && t.length > 1 && t[t.length - 1] === q
+      ? t.slice(1, -1).replace(/\\(.)/g, "$1")
+      : t
+  }
+  const hasText = /^([\s\S]*?):has-text\(\s*((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))\s*\)\s*$/.exec(selector)
+  const bare = /^\s*text=([\s\S]*)$/.exec(selector)
+  if (!hasText && !bare) {
+    try {
+      return Array.from(document.querySelectorAll(selector))
+    } catch {
+      throw invalid()
+    }
+  }
+  const css = hasText ? hasText[1].trim() : ""
+  const words = (text) => text.replace(/\s+/g, " ").trim().toLowerCase()
+  const needle = words(unquote(hasText ? hasText[2] : bare[1]))
+  let pool
+  try {
+    pool = Array.from(document.querySelectorAll(css || "*"))
+  } catch {
+    throw invalid()
+  }
+  const visible = (el) => {
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      if (/^(script|style|noscript|template|head)$/i.test(node.localName)) return false
+      const style = window.getComputedStyle(node)
+      if (style.display === "none" || style.visibility === "hidden") return false
+    }
+    return true
+  }
+  const matches = pool.filter((el) => words(el.textContent ?? "").includes(needle) && visible(el))
+  const outer = new Set()
+  for (const el of matches) {
+    for (let up = el.parentElement; up && !outer.has(up); up = up.parentElement) outer.add(up)
+  }
+  return matches.filter((el) => !outer.has(el))
+}
+
+/** @param {string} selector @param {typeof findAll} find */
+function gatherElements(selector, find) {
+  return find(selector)
     .slice(0, 50)
     .map((el) => {
       const r = el.getBoundingClientRect()
@@ -39,7 +93,7 @@ function gatherElements(selector) {
 }
 
 /** The viewport (selector null), or the box of the first match, scrolled into view when asked. */
-function locate(selector, scroll) {
+function locate(selector, scroll, find) {
   const view = () => ({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -51,7 +105,7 @@ function locate(selector, scroll) {
     const v = view()
     return { box: { x: 0, y: 0, width: v.width, height: v.height }, view: v }
   }
-  const el = document.querySelector(selector)
+  const el = find(selector)[0]
   if (!el) return { box: null, view: view() }
   if (scroll) el.scrollIntoView({ block: "nearest", inline: "nearest" })
   const r = el.getBoundingClientRect()
@@ -85,13 +139,13 @@ export const TWO_FRAMES = `(${twoFrames})(${FRAME_WAIT_MS})`
 
 /** Every match's tag, text, box and value (never a password's), at most 50. */
 export const describeExpression = (selector) =>
-  `(${describeElements})((${gatherElements})(${JSON.stringify(selector)}))`
+  `(${describeElements})((${gatherElements})(${JSON.stringify(selector)}, ${findAll}))`
 
 /** @param {string | null} selector @param {boolean} scroll */
-export const locateExpression = (selector, scroll) => `(${locate})(${JSON.stringify(selector)}, ${scroll})`
+export const locateExpression = (selector, scroll) => `(${locate})(${JSON.stringify(selector)}, ${scroll}, ${findAll})`
 
 /** The first match, as an object handle (evaluate with returnByValue: false). */
-export const queryExpression = (selector) => `document.querySelector(${JSON.stringify(selector)})`
+export const queryExpression = (selector) => `((${findAll})(${JSON.stringify(selector)})[0] ?? null)`
 
 // Main-world expressions: the page's own JavaScript lives there, so whatever
 // they return is page data.

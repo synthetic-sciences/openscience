@@ -778,3 +778,15 @@ test("a read whose main frame gives no answer fails as a read, never as an unapp
   const { command } = setup(tab)
   await expect(command("browser_read")).rejects.toThrow("Could not read the page")
 })
+
+test("a selector that is not valid CSS reaches the model as a selector error, not a failed read", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<a href="/x">Log in</a>` })
+  const { command } = setup(tab)
+  const bad = command("browser_extract", { selector: "a[[", kind: "links" })
+  await expect(bad).rejects.toThrow('Not a valid selector: a[[. Use CSS (e.g. a[href*="login"]) or text="Log in"')
+  await expect(command("browser_extract", { selector: "a[[", kind: "links" })).rejects.not.toThrow(
+    "Could not read the page",
+  )
+  const ok = await command("browser_extract", { selector: 'a:has-text("log in")', kind: "links" })
+  expect(ok.result.data.items).toEqual([{ text: "Log in", href: "https://journal.example/x" }])
+})

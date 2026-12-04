@@ -18,7 +18,7 @@
 // No "electron" import: tabs, contents and the gate are passed in, so this is
 // tested from bun.
 import path from "node:path"
-import { CURSOR_PAUSE_MS, createCore, delay, exceptionText, selectorOf } from "./cdp-core.mjs"
+import { CURSOR_PAUSE_MS, createCore, delay, exceptionText, pageError, selectorOf } from "./cdp-core.mjs"
 import { inputEvents } from "./cdp-input.mjs"
 import { FOCUS, TWO_FRAMES } from "./cdp-page.mjs"
 import {
@@ -451,7 +451,7 @@ export function createWebExecutor({
       )
     } catch (error) {
       if (ctx.stopped) throw error
-      throw new Error(`Could not read the page: ${error instanceof Error ? error.message : String(error)}`)
+      throw pageError(error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -491,7 +491,7 @@ export function createWebExecutor({
       returnByValue: true,
       awaitPromise: true,
     })
-    if (reply?.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    if (reply?.exceptionDetails) throw pageError(exceptionText(reply.exceptionDetails))
     return reply?.result?.value
   }
 

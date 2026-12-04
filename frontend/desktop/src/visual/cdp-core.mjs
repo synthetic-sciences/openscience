@@ -84,6 +84,12 @@ function consoleText(method, params) {
   return String(text).slice(0, ERROR_CHARS)
 }
 
+/** The error for a failed page script: a bad selector says so plainly, anything else is a failed read. */
+export function pageError(text) {
+  const at = String(text).indexOf("Not a valid selector:")
+  return new Error(at >= 0 ? String(text).slice(at).split("\n")[0] : `Could not read the page: ${text}`)
+}
+
 /** @param {unknown} selector */
 export function selectorOf(selector) {
   if (selector === undefined) return undefined
@@ -306,7 +312,7 @@ export function createCore({
       returnByValue: true,
       awaitPromise: true,
     })
-    if (reply.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    if (reply.exceptionDetails) throw pageError(exceptionText(reply.exceptionDetails))
     return reply.result?.value
   }
 
@@ -327,7 +333,7 @@ export function createCore({
       returnByValue: false,
       objectGroup: ctx.group,
     })
-    if (reply.exceptionDetails) throw new Error(`Could not read the page: ${exceptionText(reply.exceptionDetails)}`)
+    if (reply.exceptionDetails) throw pageError(exceptionText(reply.exceptionDetails))
     if (!reply.result?.objectId) throw new Error(`No element matches ${selector}`)
     return reply.result.objectId
   }

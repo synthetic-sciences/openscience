@@ -80,6 +80,8 @@ captcha:
 - `read` returns the page's text (main content first), links and form fields. Start there.
 - For data, use `extract` with `kind` (`table`, `list` or `links`) under a `selector`, and
   save what you need to a file in the project. Never transcribe numbers from a capture.
+- A `selector` is CSS (`a[href*="login"]`) or text (`text="Log in"`, `a:has-text("Log in")`: the
+  innermost visible match, case-insensitive); `upload` takes CSS only.
 - `capture` is for layout, a figure, or checking what an action did. It sends an image to
   the model provider; prefer `read`.
 - Results are capped (`truncated: true`): narrow the `selector` or page through the site

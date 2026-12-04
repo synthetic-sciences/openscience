@@ -18,6 +18,8 @@
 // string already built. Each function is self-contained (it is stringified and
 // sent alone), so small helpers repeat between them.
 
+import { findAll } from "./cdp-page.mjs"
+
 export const READ_CAPS = { text: 20_000, links: 200, fields: 100 }
 export const EXTRACT_CAPS = { rows: 500, chars: 50_000 }
 
@@ -392,9 +394,9 @@ export function readPage(caps) {
  * Tables, lists or links inside the elements matching a selector, as data.
  * Read-only; reads text only, never a field's value.
  * @param {string} selector @param {"table" | "list" | "links"} kind
- * @param {{ rows: number, chars: number }} caps
+ * @param {{ rows: number, chars: number }} caps @param {(selector: string) => Element[]} find
  */
-export function extractPage(selector, kind, caps) {
+export function extractPage(selector, kind, caps, find) {
   if (kind !== "table" && kind !== "list" && kind !== "links") throw new Error(`unknown kind: ${kind}`)
   const element = window.Element.prototype
   const attr = (el, name) => element.getAttribute.call(el, name)
@@ -434,7 +436,7 @@ export function extractPage(selector, kind, caps) {
     truncated = true
     return true
   }
-  const matches = Array.from(document.querySelectorAll(selector)).slice(0, 200)
+  const matches = find(selector).slice(0, 200)
   // A matched table or list is taken whole; inside any other match, only the
   // outermost ones (a nested one stays part of its cell or item).
   const outermost = (tags, from) => {
@@ -549,9 +551,9 @@ export function extractPage(selector, kind, caps) {
  * True when typing at the target would go into a tracked password field: the
  * element there, the element under its centre (where the executor clicks), or the
  * control of a label the element is in (by `for` or by wrapping). With no target, the element focused in this frame.
- * @param {{ selector?: string, point?: { x: number, y: number } }} target
+ * @param {{ selector?: string, point?: { x: number, y: number } }} target @param {(selector: string) => Element[]} find
  */
-export function refusePassword(target) {
+export function refusePassword(target, find) {
   const state = window[Symbol.for("openscience.web")]
   if (!state) throw new Error("the password tracker is not installed in this world")
   const element = window.Element.prototype
@@ -575,7 +577,7 @@ export function refusePassword(target) {
     )
   }
   if (typeof target.selector === "string") {
-    const el = document.querySelector(target.selector)
+    const el = find(target.selector)[0]
     if (!el) return false
     if (refused(el)) return true
     const box = element.getBoundingClientRect.call(el)
@@ -665,10 +667,11 @@ export const readExpression = (caps = READ_CAPS) => `((${passwordTracker})(), ($
 
 /** @param {string} selector @param {"table" | "list" | "links"} kind @param {{ rows: number, chars: number }} [caps] */
 export const extractExpression = (selector, kind, caps = EXTRACT_CAPS) =>
-  `(${extractPage})(${JSON.stringify(selector)}, ${JSON.stringify(kind)}, ${JSON.stringify(caps)})`
+  `(${extractPage})(${JSON.stringify(selector)}, ${JSON.stringify(kind)}, ${JSON.stringify(caps)}, ${findAll})`
 
 /** @param {{ selector?: string, point?: { x: number, y: number } }} target */
-export const refuseExpression = (target) => `((${passwordTracker})(), (${refusePassword})(${JSON.stringify(target)}))`
+export const refuseExpression = (target) =>
+  `((${passwordTracker})(), (${refusePassword})(${JSON.stringify(target)}, ${findAll}))`
 
 /** A promise for the frame's next submission; the tab host re-arms it after each. */
 export const SUBMIT_WATCH = `((${passwordTracker})(), (${submitWatch})())`
