@@ -421,6 +421,63 @@ test("an act waits for a tab the pane is revealing, then the cursor glides to th
   expect([...order].sort((a, b) => a - b)).toEqual(order)
 })
 
+test("a hover moves the pointer onto the target, shows the cursor there and leaves it: no press, no focus, no keys", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="search" data-box="200,40,80,30">Search</button><button id="off" disabled data-box="10,10,20,20">Off</button>`,
+  })
+  const search = tab.page.document.getElementById("search")!
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => search
+  let focused = 0
+  ;(search as any).focus = () => void focused++
+  const shown: any[] = []
+  const hidden: string[] = []
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: {
+      show: async (label: string, box: any) => void shown.push({ label, box }),
+      hide: (sessionID: string) => void hidden.push(sessionID),
+    } as any,
+  })
+  const outcome = await command("browser_act", {
+    selector: "#search",
+    act: { kind: "hover", label: "Point at search" },
+  })
+  expect(outcome.result).toMatchObject({ done: "hover" })
+  const input = tab.calls.filter((call) => call.method.startsWith("Input."))
+  expect(input.map((call) => [call.method, call.params.type, call.params.x, call.params.y])).toEqual([
+    ["Input.dispatchMouseEvent", "mouseMoved", 240, 55],
+  ])
+  expect(focused).toBe(0)
+  expect(shown).toEqual([{ label: "Point at search", box: { x: 200, y: 40, width: 80, height: 30 } }])
+  expect(hidden).toEqual([])
+  // The same aim as a click: a disabled match is not usable.
+  await expect(command("browser_act", { selector: "#off", act: { kind: "hover", label: "x" } })).rejects.toThrow(
+    "(button#off: disabled)",
+  )
+})
+
+test("a field that turns into a password field during the cursor's pause is refused before it is focused", async () => {
+  const tab = fakeTab({ url: "https://journal.example/login", html: `<input id="user" data-box="20,20,200,24">` })
+  const user = tab.page.document.getElementById("user") as any
+  let focused = 0
+  const focus = user.focus.bind(user)
+  user.focus = () => {
+    focused++
+    focus()
+  }
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async () => {} },
+    sleep: async (ms) => void (ms === CURSOR_PAUSE_MS && user.setAttribute("type", "password")),
+  })
+  await expect(command("browser_act", { selector: "#user", act: { kind: "type", text: "secret" } })).rejects.toThrow(
+    PASSWORD_COPY,
+  )
+  expect(focused).toBe(0)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
 test("act into a cross-site frame whose origin is not approved is refused", async () => {
   const tab = fakeTab({
     url: "https://journal.example/paper",
@@ -627,6 +684,28 @@ test("frames that finish loading while the page still loads start one frame scan
   expect(scans).toBe(3)
 })
 
+test("a frame scan that never settles is given up after its time: later frames are scanned again", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>text</p>` })
+  let scans = 0
+  // The renderer was swapped between the call and its reply: no answer ever comes.
+  tab.contents.executeJavaScriptInIsolatedWorld = (_world: number, scripts: { code: string }[]) => {
+    if (scripts[0].code.includes("function passwordTracker")) scans++
+    return new Promise(() => {})
+  }
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {}, scanMs: 20 })
+  tab.contents.emit("did-frame-finish-load", {}, false)
+  tab.contents.emit("did-frame-finish-load", {}, false)
+  await Bun.sleep(5)
+  expect(scans).toBe(1)
+  await Bun.sleep(40)
+  // Given up: the frame that finished meanwhile is scanned, and so is the next one.
+  expect(scans).toBe(2)
+  await Bun.sleep(40)
+  tab.contents.emit("did-frame-finish-load", {}, false)
+  await Bun.sleep(5)
+  expect(scans).toBe(3)
+})
+
 // --- Fix round 1 ---------------------------------------------------------------
 
 test("typing is refused while a frame's focused element is a password field, even when the tab has no window focus", async () => {
@@ -749,6 +828,7 @@ test("extract without a selector reads the whole page: every link or list, or th
     url: "https://journal.example/paper",
     html:
       `<nav><a href="/a">A</a></nav><main><a href="/b">B</a><ul><li>one</li></ul><ol><li>two</li></ol>` +
+      `<div style="display:none"><table><tr><th>layout</th></tr></table></div>` +
       `<table><tr><th>k</th></tr><tr><td>1</td></tr></table><table><tr><th>other</th></tr></table></main>`,
   })
   const { command } = setup(tab)
@@ -756,8 +836,10 @@ test("extract without a selector reads the whole page: every link or list, or th
   expect(links.result.data.items.map((item: any) => item.text)).toEqual(["A", "B"])
   const lists = await command("browser_extract", { kind: "list" })
   expect(lists.result.data.items).toHaveLength(2)
+  // The first table drawn: a hidden layout table before it is passed over.
   const tables = await command("browser_extract", { kind: "table" })
   expect(tables.result.data.items).toHaveLength(1)
+  expect(tables.result.data.items[0].headers).toEqual(["k"])
 })
 
 test("a second attach while the first is still enabling waits for it instead of attaching again", async () => {

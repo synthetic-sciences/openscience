@@ -808,8 +808,16 @@ await import("./src/main.mjs")
     for (let i = 1; i < frames.length; i++)
       if (frames[i - 1].cursor > 0 && frames[i].cursor > 0) shown += frames[i].at - frames[i - 1].at
     const late = frames.filter((frame) => frame.after !== undefined && frame.after >= 500)
+    // Before the act answered, on its own: the glide and the pause must be
+    // followable, not only the rest after. From the first frame that shows the
+    // cursor to the answer, every frame shows it.
+    const answeredAt = answered - started
+    const early = frames.filter((frame) => frame.after === undefined)
+    const first = early.findIndex((frame) => frame.cursor > 0)
+    const before =
+      first >= 0 && early.slice(first).every((frame) => frame.cursor > 0) ? answeredAt - early[first].at : 0
     results.push(
-      `${label}: ${error ? `failed: ${error}` : result?.done}, now ${url}; ${frames.length} frames, cursor seen ${shown} ms; ` +
+      `${label}: ${error ? `failed: ${error}` : result?.done}, now ${url}; ${frames.length} frames, cursor seen ${shown} ms (${before} ms before the answer); ` +
         `after the new page: ${late.map((frame) => frame.cursor).join(",")} cursor px`,
     )
     if (error || !String(url).endsWith("/next"))
@@ -817,6 +825,8 @@ await import("./src/main.mjs")
     if (frames.length < 4) problems.push(`${label}: too few frames to tell (${frames.length})`)
     if (shown < 1000)
       problems.push(`${label}: the cursor was on screen ${shown} ms, too short to follow (at least 1000)`)
+    if (before < 1000)
+      problems.push(`${label}: the cursor was on screen ${before} ms before the act answered (at least 1000)`)
     if (late.length === 0 || late.some((frame) => frame.cursor === 0))
       problems.push(`${label}: the cursor is gone from the new page`)
     // Back to the first page, where the steps below expect the tab.

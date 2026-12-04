@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-l3iPMX8Y9uwcl0e8q4cwy1tos/qEKMp/SPgSnt42hgw='"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-bEo0FWLZUHtK6PX7/LedZHsbeC8nGG4+vmn5Zl8eG00='"
     />
     <title>OpenScience visual overlay</title>
     <style>
@@ -178,7 +178,9 @@
         const modifiers = ["shift", "control", "alt", "meta"].filter(
           (m) => event[m === "control" ? "ctrlKey" : m + "Key"],
         )
-        const button = ["left", "middle", "right"][event.button] ?? "left"
+        // A move names a button only while one is held (event.buttons: 1 left, 4 middle, 2 right).
+        const held = event.buttons & 1 ? "left" : event.buttons & 4 ? "middle" : event.buttons & 2 ? "right" : undefined
+        const button = event.type === "mousemove" ? held : (["left", "middle", "right"][event.button] ?? "left")
         if (event.type === "wheel")
           overlay.forward({
             type: "mouseWheel",

@@ -90,7 +90,8 @@ captcha:
 
 ## Acting
 
-- `act` clicks, types, presses keys, scrolls, drags or sets a value with the visible cursor.
+- `act` clicks, hovers, types, presses keys, scrolls, drags or sets a value with the visible cursor.
+  `hover` only moves the pointer onto the target (hover menus, tooltips, pointing something out).
   Write each `label` for the person watching ("Searching PubMed for CRISPR off-target").
 - `read` or `capture` after an action before relying on what it did.
 - Close tabs you no longer need (`tabs` with `op: "close"`); at most 6 stay open and the

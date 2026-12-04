@@ -576,6 +576,32 @@ describe("browser tool", () => {
   })
 })
 
+describe("browser tool hover", () => {
+  test("act takes kind hover at a target; the description and the skill list it", async () => {
+    shell = () => page({ done: "hover" })
+    await project(async () => {
+      await browse(
+        { action: "act", act: { kind: "hover", label: "Point at search" }, selector: "#search" } as any,
+        context({}),
+      )
+      const sent = commands.at(-1)!
+      expect(sent.action).toBe("browser_act")
+      expect(sent.args.act.kind).toBe("hover")
+      await expect(
+        browse({ action: "act", act: { kind: "hover", label: "Point" } } as any, context({})),
+      ).rejects.toThrow("act `hover` needs a `selector` or `point`")
+    })
+    const text = await Bun.file(path.join(import.meta.dir, "../../src/tool/browser.txt")).text()
+    expect(text).toMatch(/`act` clicks, hovers/)
+    const skill = await Bun.file(path.join(import.meta.dir, "../../skills/core/web-browsing/SKILL.md")).text()
+    expect(skill).toMatch(/`act` clicks, hovers/)
+    // upload takes CSS only, as the description and the skill say.
+    const selector = ((await BrowserTool.init()) as any).parameters.shape.selector.description as string
+    expect(selector).toContain("upload: CSS")
+    expect(selector).not.toMatch(/upload: a CSS or text/)
+  })
+})
+
 describe("browser tool fix round 1", () => {
   test("an act with a capture on a signed-in page sets the signed-in-read flag", async () => {
     await project(async () => {

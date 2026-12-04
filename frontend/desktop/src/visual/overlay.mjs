@@ -24,6 +24,9 @@ export function forwardedInput(input) {
   if (input.type === "mouseWheel") {
     out.deltaX = number(input.deltaX)
     out.deltaY = number(input.deltaY)
+  } else if (input.type === "mouseMove") {
+    // A plain move carries no button: with one, the page sees a drag.
+    if (BUTTONS.has(input.button)) out.button = input.button
   } else {
     out.button = BUTTONS.has(input.button) ? input.button : "left"
     out.clickCount = Math.max(0, Math.min(3, Math.round(number(input.clickCount))))

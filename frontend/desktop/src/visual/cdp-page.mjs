@@ -80,35 +80,66 @@ export function findAll(selector) {
   const hiddenTag = (el) => /^(script|style|noscript|template|head)$/i.test(nameOf.call(el))
   // Whether an element and every ancestor are drawn; remembered per element.
   const drawn = new Map()
+  // Up to the first ancestor already judged (or the top), then down again,
+  // each element judged once; a loop, so no depth of nesting overflows the stack.
   const visible = (el) => {
-    if (!el || typeOf.call(el) !== 1) return true
-    if (drawn.has(el)) return drawn.get(el)
-    const style = styleOf(el)
-    const out =
-      !hiddenTag(el) && style.display !== "none" && style.visibility !== "hidden" && visible(parentOf.call(el))
-    drawn.set(el, out)
+    const chain = []
+    let out = true
+    for (let at = el; at && typeOf.call(at) === 1; at = parentOf.call(at)) {
+      if (drawn.has(at)) {
+        out = drawn.get(at)
+        break
+      }
+      chain.push(at)
+    }
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const node = chain[i]
+      if (out) {
+        const style = styleOf(node)
+        out = !hiddenTag(node) && style.display !== "none" && style.visibility !== "hidden"
+      }
+      drawn.set(node, out)
+    }
     return out
   }
   // An element's visible text: its text nodes and its children's, leaving out
   // what is not drawn (display:none, visibility:hidden, scripts and styles).
   const shown = new Map()
-  const textIn = (el) => {
-    if (shown.has(el)) return shown.get(el)
-    let out = ""
-    if (!hiddenTag(el)) {
-      const style = styleOf(el)
-      if (style.display !== "none") {
-        const kids = childrenOf.call(el)
-        for (let i = 0; i < kids.length; i++) {
-          const type = typeOf.call(kids[i])
-          // A text node has no named controls to shadow its data.
-          if (type === 3 && style.visibility !== "hidden") out += kids[i].data
-          else if (type === 1) out += textIn(kids[i])
-        }
+  // Children first, without recursion (a stack): an element's text once its
+  // children's are known.
+  const textIn = (start) => {
+    const stack = [start]
+    while (stack.length > 0) {
+      const el = stack[stack.length - 1]
+      if (shown.has(el)) {
+        stack.pop()
+        continue
       }
+      const style = hiddenTag(el) ? undefined : styleOf(el)
+      if (!style || style.display === "none") {
+        shown.set(el, "")
+        stack.pop()
+        continue
+      }
+      const kids = childrenOf.call(el)
+      let waiting = false
+      for (let i = kids.length - 1; i >= 0; i--)
+        if (typeOf.call(kids[i]) === 1 && !shown.has(kids[i])) {
+          stack.push(kids[i])
+          waiting = true
+        }
+      if (waiting) continue
+      let out = ""
+      for (let i = 0; i < kids.length; i++) {
+        const type = typeOf.call(kids[i])
+        // A text node has no named controls to shadow its data.
+        if (type === 3 && style.visibility !== "hidden") out += kids[i].data
+        else if (type === 1) out += shown.get(kids[i])
+      }
+      shown.set(el, out)
+      stack.pop()
     }
-    shown.set(el, out)
-    return out
+    return shown.get(start)
   }
   // Text the page does not show anywhere matches nothing: one walk, no per-element work.
   const root = document.documentElement
@@ -244,10 +275,23 @@ function aim(request, find) {
         .join("")
     )
   }
-  const pointer = kind === "click" || kind === "dblclick" || kind === "drag" || kind === "drop" || kind === "scroll"
-  const hits = kind === "click" || kind === "dblclick" || kind === "drag" || kind === "drop"
+  // A hover is aimed as a click is: visible, enabled, the point on it.
+  const pointer =
+    kind === "click" ||
+    kind === "dblclick" ||
+    kind === "hover" ||
+    kind === "drag" ||
+    kind === "drop" ||
+    kind === "scroll"
+  const hits = kind === "click" || kind === "dblclick" || kind === "hover" || kind === "drag" || kind === "drop"
   const input =
-    kind === "click" || kind === "dblclick" || kind === "drag" || kind === "type" || kind === "key" || kind === "set"
+    kind === "click" ||
+    kind === "dblclick" ||
+    kind === "hover" ||
+    kind === "drag" ||
+    kind === "type" ||
+    kind === "key" ||
+    kind === "set"
   // A set writes the value by script: a transparent native control under a
   // styled one (a slider's input) takes it. Anything a person would see needs
   // to be drawn.
@@ -386,19 +430,22 @@ function aim(request, find) {
 function onAimed(slot, op, value) {
   const el = window[Symbol.for("openscience.aimed")]?.[slot]
   if (!el) throw new Error("The element the act aimed at is gone")
+  // Became a password field meanwhile (during the cursor's glide and pause):
+  // neither set nor focused. The tracker's world knows it, any world sees its type.
+  const tracker = window[Symbol.for("openscience.web")]
+  const password = (tracker && tracker.tracked(el)) || String(el.type ?? "").toLowerCase() === "password"
   if (op === "set") {
     // Judged in the same script that writes: the page runs nothing in between.
     // Removed or replaced meanwhile (a re-render): nothing is set.
     if (el.isConnected === false) return "gone"
-    // Became a password field meanwhile: the tracker's world knows it, any world sees its type.
-    const tracker = window[Symbol.for("openscience.web")]
-    if ((tracker && tracker.tracked(el)) || String(el.type ?? "").toLowerCase() === "password") return "password"
+    if (password) return "password"
     const Event = window.Event ?? globalThis.Event
     el.value = value
     el.dispatchEvent(new Event("input", { bubbles: true }))
     el.dispatchEvent(new Event("change", { bubbles: true }))
     return true
   }
+  if (password) return "password"
   el.focus()
   let active = el.ownerDocument?.activeElement
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement

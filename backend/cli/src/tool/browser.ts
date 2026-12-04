@@ -18,6 +18,9 @@ import { Tool } from "./tool"
 import { Truncate } from "./truncation"
 import DESCRIPTION from "./browser.txt"
 
+/** The browser's acts: the visual tool's, and a hover (the pointer onto a target, nothing pressed). */
+const BrowserAct = Act.extend({ kind: z.enum([...Act.shape.kind.options, "hover"]) })
+
 const Parameters = z.object({
   action: z.enum([
     "open",
@@ -40,11 +43,11 @@ const Parameters = z.object({
     .string()
     .optional()
     .describe(
-      "extract (default: the whole page; a table: its first table), capture, act, upload: a CSS or text selector",
+      "extract (default: the whole page; a table: its first table drawn), capture, act: a CSS or text selector; upload: CSS",
     ),
   kind: z.enum(["table", "list", "links"]).optional().describe("extract: what to take"),
   point: Point.optional(),
-  act: Act.optional(),
+  act: BrowserAct.optional(),
   op: z.enum(["list", "switch", "close"]).optional().describe("tabs: default list"),
   file: z.string().optional().describe("upload: a file inside the project"),
   note: z.string().max(200).optional().describe("handover: what the person should do, shown to them"),
@@ -732,7 +735,7 @@ function validate(params: Params) {
     if (act.kind === "drag" && (!target || (!act.to?.selector && !act.to?.point))) {
       fail(`act \`drag\` needs a source \`selector\` or \`point\` beside \`act\`, and \`act.to\`, e.g. ${ACT_EXAMPLE}`)
     }
-    if ((act.kind === "click" || act.kind === "dblclick") && !target) fail(noTarget(act.kind))
+    if ((act.kind === "click" || act.kind === "dblclick" || act.kind === "hover") && !target) fail(noTarget(act.kind))
   }
   if (action === "tabs" && (params.op === "switch" || params.op === "close") && !params.tab) {
     fail(`browser tabs ${params.op} needs \`tab\``)

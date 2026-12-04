@@ -188,6 +188,8 @@ function inFrames(body) {
 
 /** The tracker, installed in every frame the shell's world reaches. */
 const TRACK_FRAMES = inFrames(PASSWORD_TRACKER)
+/** How long a tab's frame scan may take before the next one may start. */
+const FRAME_SCAN_MS = 5_000
 
 /**
  * True when the frame's focused element is a tracked password field. Asked of
@@ -376,9 +378,9 @@ const watchedTabs = new WeakSet()
  * gate (re-armed after each), and the sign-in watch tells `onSignIn(contents,
  * url)` once per page. Frames that load later get the tracker too.
  * @param {any} contents
- * @param {{ gate: { submitted(contents: any, record: any): void }, onSignIn(contents: any, url: string): void, world?: number }} options
+ * @param {{ gate: { submitted(contents: any, record: any): void }, onSignIn(contents: any, url: string): void, world?: number, scanMs?: number }} options
  */
-export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD }) {
+export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD, scanMs = FRAME_SCAN_MS }) {
   if (watchedTabs.has(contents)) return
   watchedTabs.add(contents)
   let generation = 0
@@ -394,14 +396,19 @@ export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD }) {
   const trackFrames = () => {
     if (scanning) return void (again = true)
     scanning = true
-    run(TRACK_FRAMES)
-      .catch(() => {})
-      .finally(() => {
-        scanning = false
-        if (!again || contents.isDestroyed()) return
-        again = false
-        trackFrames()
-      })
+    // One that never answers (a renderer swapped mid-call) is given up after
+    // scanMs: the next frames are scanned all the same.
+    let timer
+    Promise.race([
+      run(TRACK_FRAMES).catch(() => {}),
+      new Promise((done) => (timer = setTimeout(done, scanMs))),
+    ]).finally(() => {
+      clearTimeout(timer)
+      scanning = false
+      if (!again || contents.isDestroyed()) return
+      again = false
+      trackFrames()
+    })
   }
   const submits = (gen) => {
     run(SUBMIT_WATCH).then(
@@ -1307,7 +1314,8 @@ export function createWebExecutor({
           const run = (expression) => inWorld(ctx, contents, expression)
           const budget = core.aimBudget()
           const typing = act.kind === "type" || act.kind === "key"
-          const pointer = act.kind === "click" || act.kind === "dblclick" || act.kind === "drag"
+          // A hover is the pointer's move alone: judged like a click's, nothing pressed or focused.
+          const pointer = act.kind === "click" || act.kind === "dblclick" || act.kind === "hover" || act.kind === "drag"
           // Aimed again once when the target changed during the checks, the glide and the pause.
           for (let round = 0; ; round++) {
             // The first match the act can use (visible, enabled, not covered),
@@ -1367,7 +1375,7 @@ export function createWebExecutor({
             )
             try {
               await showCursor(ctx, sessionID, tab, String(act.label ?? ""), box)
-              if (typing && aimed) await core.focusAimed(run, "target", selector)
+              if (typing && aimed) await core.focusAimed(run, "target", selector, PASSWORD_COPY)
               // Whatever the target, the keys go where the focus is: in the frame that has it.
               if (typing) {
                 const focus = await focusedPassword(ctx, contents)

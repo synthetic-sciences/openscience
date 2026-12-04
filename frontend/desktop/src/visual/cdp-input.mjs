@@ -122,6 +122,8 @@ export function inputEvents(act, box, toBox) {
         mouse("mousePressed", at, { ...LEFT_DOWN, clickCount: 1 }),
         mouse("mouseReleased", at, { ...LEFT_UP, clickCount: 1 }),
       ]
+    case "hover":
+      return [mouse("mouseMoved", at, { button: "none", buttons: 0 })]
     case "dblclick":
       return [
         mouse("mouseMoved", at, { button: "none", buttons: 0 }),

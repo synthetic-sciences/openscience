@@ -1442,6 +1442,9 @@ test("handover sets person control and returns at once", async () => {
   expect(engine.control.state("ses_a").control).toBe("person")
   // The person has the browser: the agent's website commands are refused.
   expect((await browser(started, "ses_a", "browser_read")).status).toBe(409)
+  // A hover too: read-like for the site checks, but still the agent's input.
+  const hover = { selector: "#search", act: { kind: "hover", label: "Point at search" } }
+  expect((await browser(started, "ses_a", "browser_act", hover)).status).toBe(409)
   // Another conversation is untouched.
   expect(engine.control.state("ses_b").control).toBe("agent")
 })
@@ -2254,15 +2257,52 @@ test("the person's click while the overlay leaves after a take-over reaches the 
   forward(overlay.webContents, { type: "mouseUp", x: 10, y: 20, button: "left", clickCount: 1 })
   forward(overlay.webContents, { type: "keyDown", keyCode: "a" })
   forward(page.webContents, { type: "mouseDown", x: 1, y: 1, button: "left", clickCount: 1 })
+  // A plain move carries no button (not a drag); a move with one held does.
+  forward(overlay.webContents, { type: "mouseMove", x: 11, y: 21 })
+  forward(overlay.webContents, { type: "mouseMove", x: 12, y: 22, button: "left" })
   expect(received).toEqual([
     { type: "mouseDown", x: 10, y: 20, button: "left", clickCount: 1, modifiers: [] },
     { type: "mouseUp", x: 10, y: 20, button: "left", clickCount: 1, modifiers: [] },
+    { type: "mouseMove", x: 11, y: 21, modifiers: [] },
+    { type: "mouseMove", x: 12, y: 22, button: "left", modifiers: [] },
   ])
   expect(focused).toBe(1)
   idle.shift()!()
   await settle(() => !window.children.includes(overlay))
   forward(overlay.webContents, { type: "mouseDown", x: 10, y: 20, button: "left", clickCount: 1 })
-  expect(received).toHaveLength(2)
+  expect(received).toHaveLength(4)
+})
+
+test("on a website tab, the person's click while the overlay leaves goes to that tab", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper" })
+  await settle(() => engine.web.pages.isAttached("ses_a", "w1"))
+  const tab = engine.web.pages.contents("ses_a", "w1") as any
+  const received: any[] = []
+  tab.sendInputEvent = (input: any) => void received.push(input)
+  const overlay = window.children.find(isOverlay) as FakeView
+  const idle: Array<() => void> = []
+  ;(overlay.webContents as any).executeJavaScript = () => new Promise<void>((resolve) => idle.push(resolve))
+  await engine.act("ses_a", "take_over")
+  await settle(() => idle.length > 0)
+  const sender = overlay.webContents as any
+  ipcMain.emit(
+    "visual-overlay:forward",
+    { sender, senderFrame: sender.mainFrame },
+    {
+      type: "mouseDown",
+      x: 30,
+      y: 40,
+      button: "left",
+      clickCount: 1,
+    },
+  )
+  expect(received).toEqual([{ type: "mouseDown", x: 30, y: 40, button: "left", clickCount: 1, modifiers: [] }])
+  idle.shift()!()
 })
 
 test("a page view that goes into the window later (a parked page, its shield) goes under the overlay", async () => {

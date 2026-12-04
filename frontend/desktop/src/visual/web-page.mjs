@@ -453,8 +453,14 @@ export function extractPage(selector, kind, caps, find, first = false) {
     truncated = true
     return true
   }
-  // No selector: the whole page (its first table, for a table).
-  const matches = find(selector).slice(0, first ? 1 : 200)
+  // No selector: the whole page (its first table drawn, for a table: a hidden
+  // layout table before it is passed over).
+  const drawn = (el) => {
+    for (let at = el; at && at.nodeType === 1; at = at.parentElement)
+      if (window.getComputedStyle(at).display === "none") return false
+    return window.getComputedStyle(el).visibility !== "hidden"
+  }
+  const matches = first ? find(selector).filter(drawn).slice(0, 1) : find(selector).slice(0, 200)
   // A matched table or list is taken whole; inside any other match, only the
   // outermost ones (a nested one stays part of its cell or item).
   const outermost = (tags, from) => {

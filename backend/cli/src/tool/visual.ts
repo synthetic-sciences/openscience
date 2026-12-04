@@ -46,9 +46,13 @@ export const ACT_EXAMPLE = `{"action":"act","selector":"#search","act":{"kind":"
  * where the shell reads the target. The same target in both places is fine;
  * two different ones are refused.
  */
-export function actTarget<T extends { selector?: string; point?: z.infer<typeof Point>; act?: z.infer<typeof Act> }>(
-  params: T,
-): T {
+export function actTarget<
+  T extends {
+    selector?: string
+    point?: z.infer<typeof Point>
+    act?: { selector?: string; point?: z.infer<typeof Point> }
+  },
+>(params: T): T {
   if (!params.act || (params.act.selector === undefined && params.act.point === undefined)) return params
   const { selector, point, ...act } = params.act
   const same = (a: unknown, b: unknown) => a === undefined || b === undefined || JSON.stringify(a) === JSON.stringify(b)

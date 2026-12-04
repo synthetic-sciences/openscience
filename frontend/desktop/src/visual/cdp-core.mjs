@@ -458,8 +458,10 @@ export function createCore({
   }
 
   /** Focuses the kept element; the focus must land in it, or nothing is typed. */
-  async function focusAimed(run, slot, selector) {
-    if ((await run(onAimedExpression(slot, "focus"))) !== true) {
+  async function focusAimed(run, slot, selector, passwordCopy = "Typing into a password field is refused.") {
+    const outcome = await run(onAimedExpression(slot, "focus"))
+    if (outcome === "password") throw new Error(passwordCopy)
+    if (outcome !== true) {
       throw new Error(
         `The focus did not go into ${selector} (the page kept it elsewhere), so nothing was typed. ` +
           "Click the field first, or pick another element.",
