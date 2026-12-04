@@ -74,6 +74,8 @@ export interface ReportTrace {
   hidden?: "inactive" | "disconnected" | "empty"
   /** The placeholder's box before the resize handles are cut from it, in CSS pixels. */
   box?: { x: number; y: number; width: number; height: number }
+  /** What the workspace draws over the pane (the first one found), when anything is. */
+  occluder?: { kind: string; label: string; box: { x: number; y: number; width: number; height: number } }
 }
 
 /** Whether the person is dragging a pane divider now. */
@@ -146,12 +148,13 @@ export function bridgeError(error: unknown) {
 }
 
 /** Native views always draw above the page, so any of these over the pane hides it. */
+// Not tooltips: one hangs over the page while the pointer rests on a control,
+// and the page leaving the window for it reads as a flicker (B8).
 const OCCLUDERS = [
   '[role="dialog"]',
   '[role="alertdialog"]',
   '[role="menu"]',
   '[role="listbox"]',
-  '[role="tooltip"]',
   '[data-component="dialog"]',
   '[data-component="popover-content"]',
   '[data-component="dropdown-menu-content"]',
@@ -159,8 +162,25 @@ const OCCLUDERS = [
   '[data-component="toast"]',
 ].join(", ")
 
-/** Whether a dialog, menu, popover or toast of the workspace is drawn over `element`. */
-export function occluded(element: HTMLElement, box: Box = element.getBoundingClientRect()) {
+/**
+ * How long something must stay over the pane before the page gets out of its
+ * way: one that flaps over its edge (moved a frame late as the layout moves)
+ * never takes the page out and puts it back. A dialog does at once.
+ */
+export const OCCLUDE_SETTLE_MS = 120
+
+// Drawn, but not seen: content kept mounted while closed (Kobalte's
+// forceMount), or faded out, is over nothing.
+function invisible(element: HTMLElement) {
+  if (element.hasAttribute("data-closed")) return true
+  const style = getComputedStyle(element)
+  return (
+    style.display === "none" || style.visibility === "hidden" || (style.opacity !== "" && Number(style.opacity) === 0)
+  )
+}
+
+/** The dialog, menu, popover or toast of the workspace drawn over `element`, if any. */
+export function occluder(element: HTMLElement, box: Box = element.getBoundingClientRect()) {
   for (const candidate of document.querySelectorAll<HTMLElement>(OCCLUDERS)) {
     // The inspector itself is a dialog in a narrow window; it holds the pane.
     if (candidate.contains(element)) continue
@@ -170,11 +190,33 @@ export function occluded(element: HTMLElement, box: Box = element.getBoundingCli
       other.left < box.left + box.width &&
       box.left < other.left + other.width &&
       other.top < box.top + box.height &&
-      box.top < other.top + other.height
+      box.top < other.top + other.height &&
+      !invisible(candidate)
     )
-      return true
+      return candidate
   }
-  return false
+  return undefined
+}
+
+/** Whether a dialog, menu, popover or toast of the workspace is drawn over `element`. */
+export function occluded(element: HTMLElement, box?: Box) {
+  return occluder(element, box) !== undefined
+}
+
+/** A dialog: always meant to be over everything, so the page gets out of its way at once. */
+export function modal(element: HTMLElement) {
+  const role = element.getAttribute("role")
+  return role === "dialog" || role === "alertdialog" || element.getAttribute("data-component") === "dialog"
+}
+
+/** An occluder as the trace names it: its kind, a short label, its box. */
+export function describeOccluder(element: HTMLElement): NonNullable<ReportTrace["occluder"]> {
+  const box = element.getBoundingClientRect()
+  return {
+    kind: element.getAttribute("role") ?? element.getAttribute("data-component") ?? element.tagName.toLowerCase(),
+    label: (element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 40),
+    box: { x: box.left, y: box.top, width: box.width, height: box.height },
+  }
 }
 
 /** The pane resize handles: a native view never covers them, or they could not be grabbed. */

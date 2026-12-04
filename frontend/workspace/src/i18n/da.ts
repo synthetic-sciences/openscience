@@ -18,6 +18,7 @@ export const dict = {
   "visual.control.agentDriving": "Agenten styrer",
   "visual.control.agentIdle": "Agenten venter",
   "visual.control.waiting": "Venter på din godkendelse til at åbne {{origin}} – svar i samtalen",
+  "visual.control.waitingSubmit": "Venter på din godkendelse til at sende en formular til {{origin}} – svar i samtalen",
   "command.category.suggested": "Foreslået",
   "command.category.view": "Vis",
   "command.category.project": "Projekt",

@@ -17,6 +17,7 @@ export const dict = {
   "visual.control.agentDriving": "에이전트가 조작 중",
   "visual.control.agentIdle": "에이전트 대기 중",
   "visual.control.waiting": "{{origin}}을(를) 열려면 승인이 필요합니다 — 대화에서 응답하세요",
+  "visual.control.waitingSubmit": "{{origin}}(으)로 양식을 보내려면 승인이 필요합니다 — 대화에서 응답하세요",
   "command.category.suggested": "추천",
   "command.category.view": "보기",
   "command.category.project": "프로젝트",

@@ -17,6 +17,7 @@ export const dict = {
   "visual.control.agentDriving": "Agent driving",
   "visual.control.agentIdle": "Agent idle",
   "visual.control.waiting": "Waiting for your approval to open {{origin}} — answer in the conversation",
+  "visual.control.waitingSubmit": "Waiting for your approval to send a form to {{origin}} — answer in the conversation",
   "terminal.claude.open": "Open Claude Code",
   "terminal.claude.description":
     "Run the installed Claude CLI in your working folder using its own login and permissions",

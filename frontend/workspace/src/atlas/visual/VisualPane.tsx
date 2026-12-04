@@ -5,8 +5,11 @@ import { IconDownload, IconPlus, IconX } from "@/atlas/shared/Icon"
 import {
   bridgeError,
   clearOfHandles,
-  occluded,
   resizing,
+  modal,
+  occluder,
+  describeOccluder,
+  OCCLUDE_SETTLE_MS,
   type ReportTrace,
   paneHandles,
   relativeToProject,
@@ -44,6 +47,7 @@ const ENGLISH: Record<PaneKey, string> = {
   "visual.control.agentDriving": "Agent driving",
   "visual.control.agentIdle": "Agent idle",
   "visual.control.waiting": "Waiting for your approval to open {{origin}} — answer in the conversation",
+  "visual.control.waitingSubmit": "Waiting for your approval to send a form to {{origin}} — answer in the conversation",
 }
 
 interface ExportItem {
@@ -133,6 +137,9 @@ export function VisualPane(props: {
   let placeholder: HTMLDivElement | undefined
   let frame = 0
   let sent = ""
+  // Since when something has been over the pane, and the measure that comes back to it.
+  let coveredSince: number | undefined
+  let settle: ReturnType<typeof setTimeout> | undefined
 
   const report = (value: VisualReport) => {
     const key = JSON.stringify(value)
@@ -156,12 +163,23 @@ export function VisualPane(props: {
     // The native view never covers a resize handle: the person could not grab it there.
     const box = clearOfHandles(whole, paneHandles())
     if (box.width <= 0 || box.height <= 0) return hidden("empty", raw)
+    // While the person drags a divider nothing can be meant to cover the
+    // page: what passes under the pointer is incidental (B8).
+    const dragging = resizing()
+    const over = dragging ? undefined : occluder(placeholder, box)
+    const now = performance.now()
+    if (!over) coveredSince = undefined
+    else coveredSince ??= now
+    const waited = coveredSince === undefined ? 0 : now - coveredSince
+    const covered = over !== undefined && (modal(over) || waited >= OCCLUDE_SETTLE_MS)
+    clearTimeout(settle)
+    if (over && !covered) settle = setTimeout(schedule, OCCLUDE_SETTLE_MS - waited + 1)
     report({
       sessionID: props.sessionID,
       rect: scaledRect(box, props.bridge.zoomFactor()),
       visible: true,
-      occluded: occluded(placeholder, box),
-      trace: { resizing: resizing(), box: raw },
+      occluded: covered,
+      trace: { resizing: dragging, box: raw, ...(over ? { occluder: describeOccluder(over) } : {}) },
     })
   }
   // At most one report per frame, however many layout changes there were.
@@ -227,6 +245,7 @@ export function VisualPane(props: {
   })
   onCleanup(() => {
     stop()
+    clearTimeout(settle)
     if (frame) cancelAnimationFrame(frame)
     hidden()
   })
@@ -452,7 +471,11 @@ export function VisualPane(props: {
                 can show black until it draws again), and stays as it was drawn. */}
             <Show when={pane.state?.web?.waiting} fallback={<span class="visual-pane__spacer" />}>
               {(waiting) => {
-                const line = () => text("visual.control.waiting").replace("{{origin}}", waiting().origin)
+                const line = () =>
+                  text(waiting().kind === "submit" ? "visual.control.waitingSubmit" : "visual.control.waiting").replace(
+                    "{{origin}}",
+                    waiting().origin,
+                  )
                 return (
                   <button
                     type="button"

@@ -53,6 +53,7 @@ describe("the Browser entry's copy", () => {
       for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
       // The site goes where the copy names it.
       expect(dict["visual.control.waiting"], file).toContain("{{origin}}")
+      expect(dict["visual.control.waitingSubmit"], file).toContain("{{origin}}")
     }
     const { dict: zh } = (await import("./zh")) as { dict: Record<string, string> }
     expect(zh["session.context.browser"]).toBe("浏览器")
@@ -73,6 +74,7 @@ describe("the Browser pane's hand-back copy", () => {
       "visual.control.agentDriving",
       "visual.control.agentIdle",
       "visual.control.waiting",
+      "visual.control.waitingSubmit",
     ])
     const dir = fileURLToPath(new URL(".", import.meta.url))
     const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts")

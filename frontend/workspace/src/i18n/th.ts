@@ -16,6 +16,7 @@ export const dict = {
   "visual.control.agentDriving": "เอเจนต์กำลังควบคุม",
   "visual.control.agentIdle": "เอเจนต์รออยู่",
   "visual.control.waiting": "กำลังรอการอนุมัติจากคุณเพื่อเปิด {{origin}} — ตอบในการสนทนา",
+  "visual.control.waitingSubmit": "กำลังรอการอนุมัติจากคุณเพื่อส่งแบบฟอร์มไปยัง {{origin}} — ตอบในการสนทนา",
   "command.category.suggested": "แนะนำ",
   "command.category.view": "มุมมอง",
   "command.category.project": "โปรเจกต์",

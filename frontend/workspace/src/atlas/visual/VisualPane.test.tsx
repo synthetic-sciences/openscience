@@ -225,6 +225,84 @@ describe("Visual pane", () => {
     expect(fake.reports.at(-1)).toMatchObject({ visible: true, occluded: false })
   })
 
+  test("B8: a tooltip never hides the page, nor does anything drawn invisible (a closed tooltip kept mounted)", async () => {
+    const fake = fakeBridge()
+    mount(fake.bridge)
+    await until(() => last(fake)?.visible === true)
+    // The composer's Stop button keeps its tooltip mounted while closed (opacity 0):
+    // repositioned a frame late as the divider moves, it lay over the pane's edge.
+    const closed = document.createElement("div")
+    closed.setAttribute("role", "tooltip")
+    closed.setAttribute("data-component", "tooltip")
+    closed.setAttribute("data-closed", "")
+    closed.style.opacity = "0"
+    closed.textContent = "Stop Esc"
+    closed.getBoundingClientRect = rect(90, 300, 60, 24)
+    // An open tooltip over the page (a pane button's) does not hide it either.
+    const open = document.createElement("div")
+    open.setAttribute("role", "tooltip")
+    open.getBoundingClientRect = rect(200, 60, 80, 24)
+    // A popover drawn invisible (closing, opacity 0) is not over the page.
+    const fading = document.createElement("div")
+    fading.setAttribute("data-component", "popover-content")
+    fading.style.opacity = "0"
+    fading.getBoundingClientRect = rect(150, 100, 100, 100)
+    for (const element of [closed, open, fading]) document.body.append(element)
+    relayout()
+    await frames()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    relayout()
+    await frames()
+    expect(fake.reports.every((report) => report.occluded === false)).toBe(true)
+    for (const element of [closed, open, fading]) element.remove()
+  })
+
+  test("B8: while the divider is dragged nothing hides the page; a dialog does at once otherwise", async () => {
+    const fake = fakeBridge()
+    mount(fake.bridge)
+    await until(() => last(fake)?.visible === true)
+    const shield = document.createElement("div")
+    shield.setAttribute("data-pane-resize-shield", "")
+    document.body.append(shield)
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    dialog.getBoundingClientRect = rect(300, 200, 400, 200)
+    document.body.append(dialog)
+    relayout()
+    await frames()
+    expect(fake.reports.every((report) => report.occluded === false)).toBe(true)
+    // The drag ends: the dialog hides the page on the next frame (no settling for a dialog).
+    shield.remove()
+    relayout()
+    await frames()
+    expect(last(fake)).toMatchObject({ visible: true, occluded: true })
+    dialog.remove()
+  })
+
+  test("B8: a menu flapping over the pane's edge never takes the page out; one that stays does", async () => {
+    const fake = fakeBridge()
+    mount(fake.bridge)
+    await until(() => last(fake)?.visible === true)
+    const menu = document.createElement("div")
+    menu.setAttribute("role", "menu")
+    menu.getBoundingClientRect = rect(80, 100, 40, 100)
+    // Over, away, over again: each within the settle time.
+    for (let i = 0; i < 4; i++) {
+      document.body.append(menu)
+      relayout()
+      await frames()
+      menu.remove()
+      relayout()
+      await frames()
+    }
+    expect(fake.reports.every((report) => report.occluded === false)).toBe(true)
+    // A menu the person opened and that stays: the page gets out of its way.
+    document.body.append(menu)
+    relayout()
+    await until(() => last(fake)?.occluded === true)
+    menu.remove()
+  })
+
   test("the indicator reads Agent driving for the agent's whole turn, between its commands too", async () => {
     const fake = fakeBridge()
     const [working, setWorking] = runtime.createSignal(false)
@@ -277,6 +355,16 @@ describe("Visual pane", () => {
     )
     expect(strip()?.textContent).toBe(
       "Waiting for your approval to open https://elsewhere.example — answer in the conversation",
+    )
+    // A form waiting to be sent says so.
+    fake.push(
+      state({
+        view: "web",
+        web: { tabs: [ARXIV], active: ARXIV.id, waiting: { kind: "submit", origin: "https://elsewhere.example" } },
+      }),
+    )
+    expect(strip()?.textContent).toBe(
+      "Waiting for your approval to send a form to https://elsewhere.example — answer in the conversation",
     )
     // In the bar, not a row of its own above the page: the page keeps its size and place.
     expect(strip()!.closest(".visual-pane__bar")).not.toBeNull()

@@ -20,6 +20,7 @@ export const dict = {
   "visual.control.agentDriving": "代理正在操作",
   "visual.control.agentIdle": "代理閒置中",
   "visual.control.waiting": "正在等待你核准開啟 {{origin}}——請在對話中回覆",
+  "visual.control.waitingSubmit": "正在等待你核准將表單傳送到 {{origin}}——請在對話中回覆",
   "command.category.suggested": "建議",
   "command.category.view": "檢視",
   "command.category.project": "專案",

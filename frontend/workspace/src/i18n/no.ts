@@ -20,6 +20,7 @@ export const dict = {
   "visual.control.agentDriving": "Agenten styrer",
   "visual.control.agentIdle": "Agenten venter",
   "visual.control.waiting": "Venter på godkjenningen din for å åpne {{origin}} – svar i samtalen",
+  "visual.control.waitingSubmit": "Venter på godkjenningen din for å sende et skjema til {{origin}} – svar i samtalen",
   "command.category.suggested": "Foreslått",
   "command.category.view": "Visning",
   "command.category.project": "Prosjekt",

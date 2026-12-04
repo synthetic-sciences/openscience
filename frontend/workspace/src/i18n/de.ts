@@ -23,6 +23,8 @@ export const dict = {
   "visual.control.agentDriving": "Agent steuert",
   "visual.control.agentIdle": "Agent wartet",
   "visual.control.waiting": "Wartet auf deine Zustimmung, {{origin}} zu öffnen – antworte im Gespräch",
+  "visual.control.waitingSubmit":
+    "Wartet auf deine Zustimmung, ein Formular an {{origin}} zu senden – antworte im Gespräch",
   "command.category.suggested": "Vorgeschlagen",
   "command.category.view": "Ansicht",
   "command.category.project": "Projekt",

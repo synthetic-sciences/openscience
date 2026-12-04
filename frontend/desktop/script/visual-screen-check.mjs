@@ -26,6 +26,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
+import { createServer } from "node:http"
 import { readdirSync, readFileSync, rmSync } from "node:fs"
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
@@ -149,7 +150,34 @@ const kill = (pid, signal = "SIGKILL") => {
   } catch {}
 }
 /** The app's tree (its sidecar included), weston, and the Hyprland monitor and rules. */
+// The check's own model: it only streams text, slowly (a turn that runs as long as a step needs).
+const modelStreams = new Set()
+const model = createServer(async (request, response) => {
+  for await (const _ of request);
+  response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" })
+  modelStreams.add(response)
+  const chunk = (delta, finish = null) =>
+    response.write(
+      `data: ${JSON.stringify({ id: "check", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: "slow-model", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
+    )
+  chunk({ role: "assistant", content: "" })
+  let n = 0
+  const timer = setInterval(() => {
+    if (++n <= 600) return void chunk({ content: `Machine learning learns from data, part ${n}. ` })
+    clearInterval(timer)
+    chunk({}, "stop")
+    response.end("data: [DONE]\n\n")
+  }, 100)
+  response.on("close", () => {
+    clearInterval(timer)
+    modelStreams.delete(response)
+  })
+})
+model.unref()
+
 function stopAll() {
+  for (const response of modelStreams) response.destroy()
+  model.close()
   if (child?.pid && child.exitCode === null) for (const pid of treeOf(child.pid)) kill(pid)
   if (sidecar) kill(sidecar)
   if (weston?.pid && weston.exitCode === null) kill(weston.pid, "SIGTERM")
@@ -320,6 +348,27 @@ await import("./src/main.mjs")
     OPENSCIENCE_DISABLE_MODELS_FETCH: "true",
     OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "true",
   })
+  // The app's model is the check's own (no account, no key, nothing leaves the machine).
+  await new Promise((listening) => model.listen(0, "127.0.0.1", listening))
+  await mkdir(path.join(root, "config"), { recursive: true })
+  await writeFile(
+    path.join(root, "config", "openscience.json"),
+    JSON.stringify({
+      model: "slow/slow-model",
+      small_model: "slow/slow-model",
+      enabled_providers: ["slow"],
+      billing: { llm: "byok" },
+      provider: {
+        slow: {
+          name: "Slow text",
+          npm: "@ai-sdk/openai-compatible",
+          env: [],
+          options: { apiKey: "check-local-only", baseURL: `http://127.0.0.1:${model.address().port}/v1` },
+          models: { "slow-model": { name: "Slow text", tool_call: false, limit: { context: 128_000, output: 4_096 } } },
+        },
+      },
+    }),
+  )
   if (packaged) delete env.OPENSCIENCE_DESKTOP_SIDECAR
   else env.OPENSCIENCE_DESKTOP_SIDECAR = path.resolve(binary)
   // --password-store=basic: the app never reads the person's keyring.
@@ -894,6 +943,101 @@ await import("./src/main.mjs")
     await drawn(`person widened the pane to ${box?.width ?? "?"} px`, false, hyprland)
   }
   await windowResizes("person's wide tab")
+
+  // B8: a turn runs (the model streams text; no browser tool) while the person
+  // drags the divider. Nothing the turn shows takes the page out of the
+  // window: a tooltip kept mounted while closed (and repositioned a frame
+  // late as the divider moves) once did, every other frame.
+  const turnStarted = await main(
+    `${WINDOW}; return await w.webContents.executeJavaScript(\`fetch("/session/" + \${JSON.stringify(arg.session)} + "/prompt_async?directory=" + encodeURIComponent(\${JSON.stringify(arg.dir)}), { method: "POST", headers: { "content-type": "application/json", "x-openscience-directory": \${JSON.stringify(arg.dir)} }, body: JSON.stringify({ parts: [{ type: "text", text: "What is machine learning?" }] }) }).then((r) => r.status)\`)`,
+    { session: sessionID, dir: project },
+  )
+  for (let i = 0; i < 75 && modelStreams.size === 0; i++) await pause(200)
+  if (!modelStreams.size) problems.push(`the turn never reached the model (prompt answered ${turnStarted})`)
+  await pause(2000)
+  // The page's removals from the window, and what the workspace drew over the pane, while dragging.
+  await main(
+    `${WINDOW}; globalThis.removedDuringTurn = []
+    const content = w.contentView
+    if (!content.watchedRemovals) {
+      content.watchedRemovals = true
+      const remove = content.removeChildView.bind(content)
+      content.removeChildView = (view) => {
+        if (view.webContents?.getURL?.().startsWith("https://")) globalThis.removedDuringTurn?.push(Date.now())
+        return remove(view)
+      }
+    }
+    await w.webContents.executeJavaScript(\`(() => {
+      const seen = (window.overPane = new Map())
+      const selector = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-component="dialog"], [data-component="popover-content"], [data-component="dropdown-menu-content"], [data-component="toast"]'
+      const tick = () => {
+        if (window.overPane !== seen) return
+        const pane = document.querySelector('[data-slot="visual-placeholder"]')?.getBoundingClientRect()
+        if (pane) for (const element of document.querySelectorAll(selector)) {
+          const box = element.getBoundingClientRect()
+          if (box.width <= 0 || box.height <= 0 || box.right <= pane.left || box.left >= pane.right || box.bottom <= pane.top || box.top >= pane.bottom) continue
+          const label = (element.getAttribute("role") ?? element.getAttribute("data-component")) + (element.hasAttribute("data-closed") ? " closed" : "") + " opacity " + getComputedStyle(element).opacity + ' "' + (element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 40) + '"'
+          seen.set(label, (seen.get(label) ?? 0) + 1)
+        }
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })()\`)`,
+  )
+  // Before any drag the page is in the window (the turn's own UI covers nothing).
+  if (!(await tabBox())) problems.push("a turn running took the page out of the window before any drag")
+  // The pane's place from the workspace (the page may be out of the window).
+  const paneBox = () =>
+    main(
+      `${WINDOW}; return await w.webContents.executeJavaScript(\`(() => { const r = document.querySelector('[data-slot="visual-placeholder"]').getBoundingClientRect(); return { x: Math.round(r.left), width: Math.round(r.width) } })()\`)`,
+    )
+  const wide = await paneBox()
+  const dragPane = async (toX) => {
+    const pane = await paneBox()
+    const from = await main(
+      `${WINDOW}; return await w.webContents.executeJavaScript(\`(() => {
+        const handles = [...document.querySelectorAll("[data-pane-resizer]")].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0)
+        const best = handles.sort((a, b) => Math.abs(a.x + a.width / 2 - \${arg}) - Math.abs(b.x + b.width / 2 - \${arg}))[0]
+        return best && { x: Math.round(best.x + best.width / 2), y: Math.round(best.y + best.height / 2) }
+      })()\`)`,
+      pane.x,
+    )
+    assert.ok(from, "no pane resizer in the workspace")
+    await main(
+      `${WINDOW}
+      const send = (type, x, extra = {}) => w.webContents.sendInputEvent({ type, x, y: arg.y, ...extra })
+      send("mouseMove", arg.x)
+      send("mouseDown", arg.x, { button: "left", clickCount: 1 })
+      for (let i = 1; i <= 20; i++) {
+        send("mouseMove", Math.round(arg.x + ((arg.to - arg.x) * i) / 20), { modifiers: ["leftButtonDown"] })
+        await new Promise((done) => setTimeout(done, 20))
+      }
+      send("mouseUp", arg.to, { button: "left", clickCount: 1 })`,
+      { ...from, to: toX },
+    )
+  }
+  for (const width of [900, wide.width, 1100, wide.width]) {
+    await dragPane(wide.x + wide.width - width)
+    await pause(200)
+  }
+  const removed = await main(
+    `const removed = globalThis.removedDuringTurn; globalThis.removedDuringTurn = undefined; return removed.length`,
+  )
+  const over = await main(
+    `${WINDOW}; return await w.webContents.executeJavaScript("(() => { const seen = [...window.overPane]; window.overPane = undefined; return seen.map(([label, frames]) => label + ' x' + frames) })()")`,
+  )
+  results.push(
+    `dragging during a turn: the page left the window ${removed} times; over the pane: ${over.join("; ") || "nothing"}`,
+  )
+  if (removed > 0)
+    problems.push(`dragging during a turn took the page out of the window ${removed} times (${over.join("; ")})`)
+  await drawn("after dragging during a turn", false, hyprland)
+  await main(
+    `${WINDOW}; await w.webContents.executeJavaScript(\`fetch("/session/" + \${JSON.stringify(arg.session)} + "/abort?directory=" + encodeURIComponent(\${JSON.stringify(arg.dir)}), { method: "POST", headers: { "x-openscience-directory": \${JSON.stringify(arg.dir)} } }).then((r) => r.status)\`)`,
+    { session: sessionID, dir: project },
+  )
+  await pause(1000)
+
   // The person's clicks on the page's link: the next page, then another site.
   const click = (y) =>
     main(

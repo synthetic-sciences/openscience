@@ -19,6 +19,7 @@ export const dict = {
   "visual.control.agentDriving": "Управляет агент",
   "visual.control.agentIdle": "Агент ожидает",
   "visual.control.waiting": "Ожидается ваше разрешение открыть {{origin}} — ответьте в разговоре",
+  "visual.control.waitingSubmit": "Ожидается ваше разрешение отправить форму на {{origin}} — ответьте в разговоре",
   "command.category.suggested": "Предложено",
   "command.category.view": "Просмотр",
   "command.category.project": "Проект",
