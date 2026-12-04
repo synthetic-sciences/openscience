@@ -35,6 +35,8 @@ export const SUBMIT_SETTLE_MS = 100
 export const EXPECT_DOWNLOAD_MS = 30_000
 /** An agent window whose command never closed it closes after this long. */
 export const COMMAND_MS = 10 * 60_000
+/** The largest file the agent may upload. */
+export const UPLOAD_MAX_BYTES = 512 * 1024 * 1024
 
 const PASS = Object.freeze({ cancel: false })
 const CANCEL = Object.freeze({ cancel: true })
@@ -214,6 +216,7 @@ async function setFilesByDebugger(contents, selector, file) {
  *   sessionOf?: (contents: any) => string | undefined,
  *   onPersonDownload?: (outcome: PersonDownload, sessionID: string) => void,
  *   commandMs?: number,
+ *   fdPath?: ((handle: import("node:fs/promises").FileHandle) => Promise<string>) | null,
  * }} options
  *
  * `downloadTemp()` is the private folder downloads are received in
@@ -226,7 +229,9 @@ async function setFilesByDebugger(contents, selector, file) {
  * `sessionOf(contents)` the conversation a website tab belongs to (for the
  * person's downloads in a tab the agent never drove); `onPersonDownload`
  * hears how each of the person's own downloads ended, and in which conversation's tab (Task 15 shows it);
- * `commandMs` closes an agent window whose command never closed it.
+ * `commandMs` closes an agent window whose command never closed it;
+ * `fdPath` names the file an open descriptor reads (Linux's /proc; null where
+ * there is none, and the name is resolved again).
  */
 export function createGate({
   now = Date.now,
@@ -244,6 +249,7 @@ export function createGate({
   sessionOf = () => undefined,
   onPersonDownload = () => {},
   commandMs = COMMAND_MS,
+  fdPath: openedPath = fdPath,
 }) {
   // contents -> its open agent window (a pop-up shares its opener's).
   const windows = new Map()
@@ -934,7 +940,8 @@ export function createGate({
       throw new Error("The upload names no project folder; nothing was uploaded")
     let source
     try {
-      source = await fsp.open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
+      // O_NOFOLLOW is not defined on Windows; the identity check below still holds there.
+      source = await fsp.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     } catch (error) {
       const code = /** @type {NodeJS.ErrnoException} */ (error).code
       throw new Error(
@@ -945,7 +952,16 @@ export function createGate({
     try {
       const stat = await source.stat()
       if (!stat.isFile()) throw new Error("The upload file is not a regular file; nothing was uploaded")
-      const real = await fdPath(source).catch(() => fsp.realpath(file))
+      if (stat.size > UPLOAD_MAX_BYTES)
+        throw new Error("The upload file is too large to upload (over 512 MiB); nothing was uploaded")
+      const real =
+        (openedPath ? await openedPath(source).catch(() => undefined) : undefined) ?? (await fsp.realpath(file))
+      // The path checked below must name the very file the descriptor reads:
+      // resolving the name again (off Linux) could follow a parent link
+      // swapped in after the open.
+      const named = await fsp.stat(real).catch(() => undefined)
+      if (!named || named.dev !== stat.dev || named.ino !== stat.ino)
+        throw new Error("The upload file changed while it was checked; nothing was uploaded")
       const root = await fsp.realpath(directory)
       if (!within(root, real)) throw new Error("The upload file is not inside the project; nothing was uploaded")
       if (
@@ -1014,6 +1030,13 @@ export function createGate({
       if (removed) return
       removed = true
       fs.rmSync(copy.dir, { recursive: true, force: true })
+    }
+    // The copy took a while: no card for a command that ended or a person
+    // who took control meanwhile.
+    // (A window whose commands all ended has no tokens left, though it lingers for its grace.)
+    if ((win && (win.closed || win.tokens === 0)) || control.has(sessionID)) {
+      remove()
+      return
     }
     const pending = { id: randomUUID(), kind: "upload", url, host, file: { name: copy.name, size: copy.size } }
     const confirmed = originOf(url)

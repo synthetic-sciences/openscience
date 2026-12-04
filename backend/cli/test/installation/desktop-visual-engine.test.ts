@@ -1410,8 +1410,13 @@ test("take-over cancels the conversation's holds, detaches the debugger, and han
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "os-engine-upload-"))
   try {
     await fs.writeFile(path.join(folder, "paper.pdf"), "%PDF")
+    // Inside the agent window its browser_upload command opens.
+    const closeA = engine.web.gate.agentWindow("ses_a", contents, SITES, [], folder)
+    const closeB = engine.web.gate.agentWindow("ses_b", otherContents, SITES, [], folder)
     await engine.web.gate.upload("ses_a", contents, "#file", path.join(folder, "paper.pdf"), SITES, folder)
     await engine.web.gate.upload("ses_b", otherContents, "#file", path.join(folder, "paper.pdf"), SITES, folder)
+    closeA()
+    closeB()
   } finally {
     await fs.rm(folder, { recursive: true, force: true })
   }

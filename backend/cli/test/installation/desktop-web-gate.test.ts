@@ -4,7 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { DOWNLOAD_MAX_BYTES, createDownloadBudget } from "../../../../frontend/desktop/src/visual/downloads.mjs"
-import { createGate } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
+import { UPLOAD_MAX_BYTES, createGate } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
 
 // The gate takes the clock, timers, control lock and folders as injected
 // dependencies; contents, requests and DownloadItems are fakes. Real Electron
@@ -1108,5 +1108,77 @@ test("the upload folder is emptied when the gate starts", () => {
   fs.mkdirSync(path.join(uploads(), "old"), { recursive: true })
   fs.writeFileSync(path.join(uploads(), "old", "left.csv"), "x")
   make()
+  expect(fs.readdirSync(uploads())).toEqual([])
+})
+
+// --- Task 14 fix round 2 ----------------------------------------------------------
+
+test.skipIf(process.platform === "win32")(
+  "a snapshot whose resolved path names another file than the one opened is refused",
+  async () => {
+    const tab = new FakeContents()
+    tab.url = "https://approved.org/submit"
+    const file = path.join(project(), "data.csv")
+    const other = path.join(project(), "other.csv")
+    fs.writeFileSync(file, "a,b\n")
+    fs.writeFileSync(other, "x")
+    // No descriptor path (off Linux): the fallback resolves the name again.
+    const fallback = make({ fdPath: null })
+    fallback.agentWindow("s1", tab, LISTS, [], project())
+    await fallback.upload("s1", tab, "#file", file, LISTS, project())
+    expect(fallback.take("s1")).toHaveLength(1)
+    // A resolution that lands on another file (a parent link swapped in between) is refused.
+    const swapped = make({ fdPath: async () => fs.realpathSync(other) })
+    swapped.agentWindow("s2", tab, LISTS, [], project())
+    await expect(swapped.upload("s2", tab, "#file", file, LISTS, project())).rejects.toThrow("changed")
+    expect(swapped.take("s2")).toEqual([])
+  },
+)
+
+test("an upload over the size cap is refused before anything is copied", async () => {
+  expect(UPLOAD_MAX_BYTES).toBe(512 * 1024 * 1024)
+  const gate = make()
+  const tab = new FakeContents()
+  tab.url = "https://approved.org/submit"
+  const file = path.join(project(), "huge.bin")
+  fs.writeFileSync(file, "")
+  // Sparse: nothing is written to disk.
+  fs.truncateSync(file, UPLOAD_MAX_BYTES + 1)
+  gate.agentWindow("s1", tab, LISTS, [], project())
+  await expect(gate.upload("s1", tab, "#file", file, LISTS, project())).rejects.toThrow("too large to upload")
+  expect(gate.take("s1")).toEqual([])
+  expect(fs.readdirSync(uploads())).toEqual([])
+})
+
+test("a take-over or the command ending during the copy leaves no card and no snapshot", async () => {
+  const tab = new FakeContents()
+  tab.url = "https://approved.org/submit"
+  const file = path.join(project(), "data.csv")
+  fs.writeFileSync(file, "a,b\n")
+  // The person takes control while the file is being snapshotted.
+  const taken = make({
+    fdPath: async () => {
+      controlled.add("s1")
+      return fs.realpathSync(file)
+    },
+  })
+  taken.agentWindow("s1", tab, LISTS, [], project())
+  expect(await taken.upload("s1", tab, "#file", file, LISTS, project())).toBeUndefined()
+  expect(taken.take("s1")).toEqual([])
+  expect(fs.readdirSync(uploads())).toEqual([])
+
+  // The command's window closes while the file is being snapshotted.
+  let close = () => {}
+  const ended = make({
+    fdPath: async () => {
+      close()
+      return fs.realpathSync(file)
+    },
+  })
+  const other = new FakeContents()
+  other.url = "https://approved.org/submit"
+  close = ended.agentWindow("s2", other, LISTS, [], project())
+  expect(await ended.upload("s2", other, "#file", file, LISTS, project())).toBeUndefined()
+  expect(ended.take("s2")).toEqual([])
   expect(fs.readdirSync(uploads())).toEqual([])
 })
