@@ -1031,8 +1031,11 @@ export namespace PermissionNext {
   /** The person declined a site, a confirmation or web egress. Not a halt:
    * the agent gets the refusal copy and carries on. */
   export class RefusedError extends Error {
+    /** The note the person sent with the refusal, if any. */
+    readonly note?: string
     constructor(note?: string) {
       super(note ? `${BrowserGuard.Refusal.denied} The person's note: ${note}` : BrowserGuard.Refusal.denied)
+      if (note) this.note = note
     }
   }
 

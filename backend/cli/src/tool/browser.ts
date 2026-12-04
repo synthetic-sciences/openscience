@@ -1,11 +1,17 @@
+import fs from "node:fs/promises"
+import path from "node:path"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { BrowserApproval, BrowserSites } from "../browser/approval"
 import { BrowserGuard } from "../browser/guard"
+import { BrowserProfile } from "../browser/profile"
 import { Sites } from "../browser/sites"
+import { PermissionNext } from "../permission/next"
 import { Provenance } from "../science/provenance/store"
+import { Filesystem } from "../util/filesystem"
 import { VisualChannel } from "../visual/channel"
+import { VisualNotes } from "../visual/notes"
 import { Untrusted } from "../visual/untrusted"
 import { Act, Point } from "./visual"
 import { Tool } from "./tool"
@@ -27,21 +33,33 @@ const Parameters = z.object({
     "upload",
     "handover",
   ]),
-  url: z.string().optional().describe("open: the http(s) address"),
+  url: z.string().optional().describe("open: the http(s) address; download: the file's address (default the tab's)"),
   tab: z.string().optional().describe("a website tab id from `tabs`; default the current tab"),
   new_tab: z.boolean().optional().describe("open: in a new tab"),
-  selector: z.string().optional().describe("extract, capture, act: a CSS selector"),
+  selector: z.string().optional().describe("extract, capture, act, upload: a CSS selector"),
   kind: z.enum(["table", "list", "links"]).optional().describe("extract: what to take"),
   point: Point.optional(),
   act: Act.optional(),
   op: z.enum(["list", "switch", "close"]).optional().describe("tabs: default list"),
-  file: z.string().optional(),
-  note: z.string().max(200).optional(),
+  file: z.string().optional().describe("upload: a file inside the project"),
+  note: z.string().max(200).optional().describe("handover: what the person should do, shown to them"),
 })
 type Params = z.infer<typeof Parameters>
 type Action = Params["action"]
 type Refused = "denied" | "blocked" | "not answered" | "person"
-type Metadata = { action: Action; images: number; refused?: Refused; truncated?: boolean }
+type Answer = Exclude<Refused, "person">
+type Metadata = {
+  action: Action
+  images: number
+  refused?: Refused
+  truncated?: boolean
+  stopped?: true
+  handedBack?: boolean
+  note?: string
+}
+type Kind = "site" | "submit" | "download" | "upload"
+/** A step the shell held, as it reported it. Hosts and URLs are page-controlled. */
+type Held = { id: string; kind?: Kind; url?: string; host?: string; pending: Record<string, unknown> }
 
 // What a website result carries besides its url and title, all of it inside
 // the untrusted JSON.
@@ -54,9 +72,18 @@ const SOURCES = new Set<Action>(["open", "read", "extract"])
 const ON_PAGE = new Set<Action>(["read", "extract", "act", "capture", "back", "forward", "reload"])
 // Site questions one call may ask for a page that keeps moving.
 const ASKS = 3
+const KINDS = new Set<string>(["site", "submit", "download", "upload"])
+// The fields of a held step the confirmation card shows.
+const HELD_FIELDS = ["id", "kind", "url", "host", "method", "values", "file", "frame"] as const
+/** Held steps one call answers; past that the call ends with STOP. */
+const MAX_CONFIRMS = 8
+const STOP = `Stopped after ${MAX_CONFIRMS} confirmations in one step; act again to continue.`
+const ENGINE_STOPPED = "The browser engine stopped; nothing was sent."
 const DECLINED = "A step the page held was declined."
 // Room for the output: the generic cap less a margin for the lines around the JSON.
 const OUTPUT_BYTES = Truncate.MAX_BYTES - 1024
+/** How often the shell is checked while a confirmation card is open. */
+export const SHELL_PROBE_MS = 5_000
 
 export const BrowserTool = Tool.define("browser", {
   description: DESCRIPTION,
@@ -66,24 +93,33 @@ export const BrowserTool = Tool.define("browser", {
     const action = params.action
     const title = `browser ${action}`
     const turn = BrowserSites.turn(ctx)
+    // Checked before anything is asked or sent.
+    const file = action === "upload" ? await uploadFile(params.file!) : undefined
     const refused = (
       reason: Refused,
       head: { url?: string; title?: string } = {},
       tab?: unknown,
+      note?: string,
     ): { title: string; output: string; metadata: Metadata } => ({
       title,
       output: `${reason === "person" ? BrowserGuard.Refusal.control : BrowserApproval.refusal(reason)}\n${Untrusted.json(
         "website",
         head,
-        { ...(typeof tab === "string" && tab ? { tab } : {}), refused: reason },
+        // The person's note is their own text, kept out of the fixed copy.
+        { ...tabOf(tab), refused: reason, ...(note ? { personNote: note } : {}) },
       )}`,
       metadata: { action, refused: reason, images: 0 },
+    })
+    const engineStopped = (head: { url?: string; title?: string }, tab?: unknown) => ({
+      title,
+      output: `${ENGINE_STOPPED}\n${Untrusted.json("website", head, { ...tabOf(tab), stopped: true })}`,
+      metadata: { action, images: 0, stopped: true } as Metadata,
     })
 
     let sites = await BrowserSites.effective(ctx.sessionID, turn)
     if (action === "open") {
-      const outcome = await BrowserApproval.site(ctx, params.url!)
-      if (outcome !== "allowed") return refused(outcome, { url: params.url })
+      const asked = await BrowserApproval.question(ctx, params.url!)
+      if (asked.outcome !== "allowed") return refused(asked.outcome, { url: params.url }, undefined, asked.note)
       sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), params.url!)
     }
 
@@ -92,7 +128,61 @@ export const BrowserTool = Tool.define("browser", {
         { sessionID: ctx.sessionID, directory: Instance.directory, action: name, args: { ...args, sites } },
         ctx.abort,
       )
+
+    if (action === "handover") {
+      // Nobody is there to sign in.
+      if (BrowserApproval.unattended(ctx)) return refused("not answered")
+      const note = params.note!
+      // The note reaches the chat through the tool's metadata, never a harness note.
+      ctx.metadata({ title: "browser handover", metadata: { action, images: 0, note } })
+      const before = await send("browser_tabs", { op: "list" })
+      const start = before.kind === "ok" ? before.result : {}
+      const asked = hostOf(start.url)
+      // Listening before the handover is sent, so a quick hand-back is not missed.
+      const cancel = new AbortController()
+      const waiting = VisualNotes.waitHandBack(
+        ctx.sessionID,
+        AbortSignal.any([ctx.abort, cancel.signal]),
+        BrowserApproval.HANDOVER_MS,
+      )
+      waiting.catch(() => {})
+      try {
+        const sent = await send("browser_handover", { note })
+        if (sent.kind !== "ok") throw new Error("The browser could not be handed over")
+      } catch (error) {
+        cancel.abort()
+        throw error
+      }
+      if ((await waiting) === "timeout") {
+        return {
+          title,
+          output: `${BrowserGuard.Refusal.handover}\n${Untrusted.json("website", head(start), {
+            ...tabOf(start.tab),
+            handedBack: false,
+          })}`,
+          metadata: { action, images: 0, handedBack: false } as Metadata,
+        }
+      }
+      const after = await send("browser_tabs", { op: "list" })
+      if (after.kind !== "ok") return refused("person")
+      const tab = after.result
+      // Only the site the person was asked to sign in to is approved by the hand-back.
+      if (asked && hostOf(tab.url) === asked) {
+        await PermissionNext.grant(ctx.sessionID, "browser_site", [Sites.origin(tab.url as string)])
+      }
+      const body: Record<string, unknown> = {}
+      for (const key of BODY) if (tab[key] !== undefined) body[key] = tab[key]
+      body.handedBack = true
+      const fitted = fit((json) => json, head(tab), body)
+      return {
+        title,
+        output: fitted.output,
+        metadata: { action, images: 0, handedBack: true, truncated: fitted.truncated },
+      }
+    }
+
     const args = commandArgs(params)
+    if (file) args.file = file
     let reply = await send(`browser_${action}` as VisualChannel.Action, args)
     if (reply.kind !== "ok") return refused("person")
 
@@ -105,30 +195,135 @@ export const BrowserTool = Tool.define("browser", {
       if (asked === ASKS) throw new Error("The page kept moving to other sites; nothing was done on it.")
       const url = siteURL(reply.result.url, moved)
       if (!url) throw new Error("The tab is on a site the browser cannot ask about; nothing was done on it.")
-      const outcome = await BrowserApproval.site(ctx, url)
-      if (outcome !== "allowed") return refused(outcome, head(reply.result), reply.result.tab)
+      const question = await BrowserApproval.question(ctx, url)
+      if (question.outcome !== "allowed")
+        return refused(question.outcome, head(reply.result), reply.result.tab, question.note)
       sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), url)
       reply = await send(`browser_${action}` as VisualChannel.Action, args)
       if (reply.kind !== "ok") return refused("person")
     }
 
-    const result = reply.result
-    // Confirmations arrive in a later version: until then every held step
-    // (a new site, a submission, a download, an upload) is declined.
-    let declined = false
-    if (Array.isArray(result.pending)) {
-      for (const item of result.pending) {
-        const id = (item as { id?: unknown } | null)?.id
-        if (typeof id !== "string") continue
-        const answered = await send("browser_confirm", {
-          id,
-          allow: false,
-          reason: "denied",
-          ...(typeof result.tab === "string" && result.tab ? { tab: result.tab } : {}),
-        })
-        if (answered.kind !== "ok") return refused("person")
-        declined = true
+    let result = reply.result
+    const images = reply.images
+    // Files the shell saved under sources/ in this call, with where they came from.
+    const saved: { file: string; url?: string }[] = []
+    const keep = (from: Record<string, unknown>, url?: string) => {
+      if (typeof from.saved === "string" && from.saved) saved.push({ file: from.saved, url })
+    }
+    keep(result, action === "download" ? (params.url ?? head(result).url) : undefined)
+
+    // The steps the shell held (a new site, a submission, a download, an
+    // upload): each is put to the person, in order, and answered. An answer
+    // may let the page go on to hold more; at most MAX_CONFIRMS are answered.
+    const lines: string[] = []
+    const line = (text: string) => lines.includes(text) || lines.push(text)
+    const declined: Record<string, unknown>[] = []
+    // Hosts refused in this call: their later steps are refused at once.
+    const refusedHere = new Map<string, Answer>()
+    let firstRefusal: Answer | undefined
+    // A card nobody answered: nobody is there, so the rest are not asked.
+    let unanswered = false
+    const confirm = async (id: string, allow: boolean, reason: string) => {
+      const tab = typeof result.tab === "string" && result.tab ? result.tab : params.tab
+      try {
+        return await send("browser_confirm", { id, allow, reason, ...(tab ? { tab } : {}) })
+      } catch (error) {
+        if (ctx.abort.aborted || (await VisualChannel.alive())) throw error
+        return "stopped" as const
       }
+    }
+    const ask = async (item: Held & { kind: Kind; url: string; host: string }, cancel: AbortSignal) => {
+      if (item.kind === "site") {
+        const question = await BrowserApproval.question(ctx, item.url, cancel)
+        if (question.outcome === "allowed")
+          sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), item.url)
+        return question
+      }
+      const outcome = async (answer: Answer, note?: string) => {
+        await BrowserGuard.refuse(ctx.sessionID, item.host)
+        return { outcome: answer, ...(note ? { note } : {}) }
+      }
+      if (BrowserApproval.unattended(ctx)) return outcome("not answered")
+      const deadline = AbortSignal.timeout(BrowserApproval.ANSWER_MS)
+      try {
+        await ctx.ask(
+          { permission: "browser_confirm", patterns: [item.host], always: [], metadata: { confirm: item.pending } },
+          { signal: AbortSignal.any([deadline, cancel]) },
+        )
+        return { outcome: "allowed" as const }
+      } catch (error) {
+        if (error instanceof PermissionNext.RefusedError) return outcome("denied", error.note)
+        if (error instanceof PermissionNext.BlockedError) return outcome("blocked")
+        if (deadline.aborted && !ctx.abort.aborted && !cancel.aborted) return outcome("not answered")
+        throw error
+      }
+    }
+
+    const queue = heldSteps(result)
+    let answered = 0
+    while (queue.length) {
+      if (answered === MAX_CONFIRMS) {
+        // The rest are declined, so the shell drops them now; what those
+        // answers hold in turn is declined too, within the same bound.
+        line(STOP)
+        for (let left = MAX_CONFIRMS; queue.length && left > 0; left--) {
+          const rest = queue.shift()!
+          const answer = await confirm(rest.id, false, "stopped")
+          if (answer === "stopped") return engineStopped(head(result), result.tab)
+          if (answer.kind !== "ok") return refused("person", head(result), result.tab)
+          result = answer.result
+          queue.push(...heldSteps(result))
+        }
+        break
+      }
+      const item = queue.shift()!
+      answered++
+      let allow = false
+      let reason: string
+      if (!item.kind || !item.url || !item.host || (item.kind === "site" && !canAsk(item.url))) {
+        // Nothing the person could be asked about.
+        reason = "declined"
+        line(DECLINED)
+      } else {
+        const host = hostKey(item.host)
+        let outcome: BrowserApproval.Outcome
+        let note: string | undefined
+        const earlier = refusedHere.get(host)
+        if (earlier) outcome = earlier
+        else if (unanswered) {
+          await BrowserGuard.refuse(ctx.sessionID, item.host)
+          outcome = "not answered"
+        } else {
+          const watch = watchShell()
+          try {
+            const answer = await ask(item as Held & { kind: Kind; url: string; host: string }, watch.signal)
+            outcome = answer.outcome
+            note = answer.note
+          } catch (error) {
+            if (watch.signal.aborted && !ctx.abort.aborted) return engineStopped(head(result), result.tab)
+            throw error
+          } finally {
+            watch.stop()
+          }
+        }
+        if (outcome === "allowed") {
+          allow = true
+          reason = "allowed"
+        } else {
+          reason = outcome
+          refusedHere.set(host, outcome)
+          if (outcome === "not answered") unanswered = true
+          firstRefusal ??= outcome
+          line(BrowserApproval.refusal(outcome))
+          declined.push({ kind: item.kind, host: item.host, refused: outcome, ...(note ? { personNote: note } : {}) })
+        }
+      }
+      const answer = await confirm(item.id, allow, reason)
+      if (answer === "stopped") return engineStopped(head(result), result.tab)
+      if (answer.kind !== "ok") return refused("person", head(result), result.tab)
+      result = answer.result
+      keep(result, item.kind === "download" ? item.url : undefined)
+      queue.push(...heldSteps(result))
     }
 
     // The gate's one refusal shape: a blocked site.
@@ -141,21 +336,24 @@ export const BrowserTool = Tool.define("browser", {
 
     const shown = head(result)
     // A read, an extract or an image of a page where the person is signed in.
-    const sawPage = READS.has(action) || (action === "act" && reply.images.length > 0)
+    const sawPage = READS.has(action) || (action === "act" && images.length > 0)
     if (result.signedIn === true && sawPage) await BrowserGuard.markSignedInRead(ctx.sessionID)
     const source = SOURCES.has(action) && shown.url ? await evidence(ctx.sessionID, shown.url, shown.title) : undefined
+    const files = await recordSaved(ctx.sessionID, saved)
 
     const body: Record<string, unknown> = {}
     for (const key of BODY) if (result[key] !== undefined) body[key] = result[key]
     if (source) body.evidence = source
-    const metadata: Metadata = { action, images: reply.images.length }
-    const fitted = fit((json) => (declined ? `${DECLINED}\n${json}` : json), shown, body)
+    if (files.length) body.saved = files
+    if (declined.length) body.declined = declined
+    const metadata: Metadata = { action, images: images.length, ...(firstRefusal ? { refused: firstRefusal } : {}) }
+    const fitted = fit((json) => [...lines, json].join("\n"), shown, body)
     return {
       title,
       output: fitted.output,
       // Set, so the generic truncation never cuts the JSON line.
       metadata: { ...metadata, truncated: fitted.truncated },
-      attachments: reply.images.map((image) => ({
+      attachments: images.map((image) => ({
         id: Identifier.ascending("part"),
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,
@@ -166,6 +364,142 @@ export const BrowserTool = Tool.define("browser", {
     }
   },
 })
+
+/** The held steps a shell result carries; one without an id cannot be answered. */
+function heldSteps(result: Record<string, unknown>): Held[] {
+  if (!Array.isArray(result.pending)) return []
+  const out: Held[] = []
+  for (const value of result.pending) {
+    if (!value || typeof value !== "object") continue
+    const raw = value as Record<string, unknown>
+    if (typeof raw.id !== "string" || !raw.id) continue
+    const pending: Record<string, unknown> = {}
+    for (const key of HELD_FIELDS) if (raw[key] !== undefined) pending[key] = raw[key]
+    out.push({
+      id: raw.id,
+      ...(typeof raw.kind === "string" && KINDS.has(raw.kind) ? { kind: raw.kind as Kind } : {}),
+      ...(typeof raw.url === "string" && raw.url ? { url: raw.url } : {}),
+      ...(typeof raw.host === "string" && raw.host ? { host: raw.host } : {}),
+      pending,
+    })
+  }
+  return out
+}
+
+/** Checks the shell while a card is open: a shell that went away aborts the signal. */
+function watchShell() {
+  const gone = new AbortController()
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const schedule = () => {
+    timer = setTimeout(async () => {
+      const alive = await VisualChannel.alive()
+      if (stopped) return
+      if (alive) schedule()
+      else gone.abort(new Error(ENGINE_STOPPED))
+    }, SHELL_PROBE_MS)
+  }
+  schedule()
+  return {
+    signal: gone.signal,
+    stop() {
+      stopped = true
+      clearTimeout(timer)
+    },
+  }
+}
+
+function canAsk(url: string) {
+  try {
+    Sites.origin(url)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function hostKey(host: string) {
+  const name = host.toLowerCase()
+  return name.endsWith(".") ? name.slice(0, -1) : name
+}
+
+/** The canonical host of an http(s) address, or undefined. */
+function hostOf(url: unknown) {
+  if (typeof url !== "string") return undefined
+  try {
+    return new URL(Sites.origin(url)).hostname
+  } catch {
+    return undefined
+  }
+}
+
+function tabOf(tab: unknown) {
+  return typeof tab === "string" && tab ? { tab } : {}
+}
+
+/**
+ * The files the shell saved, recorded as sources when they are inside the
+ * project's sources/ folder; anything else it names is left out.
+ */
+async function recordSaved(sessionID: string, saved: { file: string; url?: string }[]) {
+  if (!saved.length) return []
+  const root = (await Filesystem.canonical(Instance.directory)) ?? path.resolve(Instance.directory)
+  const sources = path.join(root, "sources")
+  const out: { path: string; evidence: string }[] = []
+  const seen = new Set<string>()
+  for (const entry of saved) {
+    if (!path.isAbsolute(entry.file)) continue
+    const canonical = await Filesystem.canonical(entry.file)
+    if (!canonical || canonical === sources || !Filesystem.contains(sources, canonical) || seen.has(canonical)) continue
+    seen.add(canonical)
+    const relative = path.relative(root, canonical).split(path.sep).join("/")
+    const url = (() => {
+      if (!entry.url) return undefined
+      try {
+        return Sites.evidenceURL(entry.url)
+      } catch {
+        return undefined
+      }
+    })()
+    const node = await Provenance.recordOwned(
+      { projectID: Instance.project.id, directory: Instance.directory },
+      {
+        kind: "source",
+        label: relative,
+        meta: { path: canonical, ...(url ? { url } : {}), at: new Date().toISOString(), sessionID, via: "browser" },
+      },
+    )
+    out.push({ path: relative, evidence: node.id })
+  }
+  return out
+}
+
+/** The project file an upload names, canonical; refused before anything is asked. */
+async function uploadFile(file: string) {
+  const resolved = path.resolve(Instance.directory, file)
+  if (
+    !Filesystem.contains(Instance.directory, resolved) ||
+    !(await Filesystem.containsCanonical(Instance.directory, resolved))
+  ) {
+    throw new Error("The upload file must be inside the project folder")
+  }
+  const canonical = (await Filesystem.canonical(resolved))!
+  const root = (await Filesystem.canonical(Instance.directory))!
+  const hidden = (base: string, target: string) =>
+    path
+      .relative(base, target)
+      .split(path.sep)
+      .some((segment) => segment.startsWith("."))
+  if (hidden(Instance.directory, resolved) || hidden(root, canonical)) {
+    throw new Error("The upload file cannot be in or under a hidden (dot) folder or have a dot-prefixed name")
+  }
+  if (await BrowserProfile.contains(resolved)) {
+    throw new Error("The upload file cannot be in the built-in browser's sign-in storage")
+  }
+  const stat = await fs.stat(canonical).catch(() => undefined)
+  if (!stat?.isFile()) throw new Error("The upload file must be an existing file")
+  return canonical
+}
 
 /**
  * The output with its JSON under the cap. Over it, the largest string or
@@ -288,9 +622,18 @@ function validate(params: Params) {
     throw new Error(message)
   }
   const action = params.action
-  if (action === "download" || action === "upload" || action === "handover") {
-    fail(`browser ${action} is not available yet`)
+  if (action === "download" && params.url !== undefined) {
+    try {
+      Sites.origin(params.url)
+    } catch {
+      fail("browser download needs `url` as an http(s) address")
+    }
   }
+  if (action === "upload") {
+    if (!params.selector) fail("browser upload needs `selector`: the file field")
+    if (!params.file) fail("browser upload needs `file`: a file inside the project")
+  }
+  if (action === "handover" && !params.note?.trim()) fail("browser handover needs `note`: what the person should do")
   if (action === "open") {
     if (!params.url) fail("browser open needs `url`")
     try {

@@ -54,6 +54,8 @@ export namespace BrowserSites {
 export namespace BrowserApproval {
   /** How long a site question waits for the person. */
   export const ANSWER_MS = 5 * 60_000
+  /** How long a handover waits for the person to hand the browser back. */
+  export const HANDOVER_MS = 10 * 60_000
 
   export type Outcome = "allowed" | "denied" | "blocked" | "not answered"
 
@@ -71,16 +73,27 @@ export namespace BrowserApproval {
   }
 
   export async function site(ctx: Tool.Context, url: string): Promise<Outcome> {
+    return (await question(ctx, url)).outcome
+  }
+
+  /** The site question, with the note the person sent when refusing. A
+   * `cancel` signal (an engine that stopped) withdraws the card; that abort
+   * is rethrown, as the tool call's own is. */
+  export async function question(
+    ctx: Tool.Context,
+    url: string,
+    cancel?: AbortSignal,
+  ): Promise<{ outcome: Outcome; note?: string }> {
     const origin = Sites.origin(url)
     const host = new URL(origin).hostname
     const turn = BrowserSites.turn(ctx)
-    const refuse = async (outcome: Exclude<Outcome, "allowed">) => {
+    const refuse = async (outcome: Exclude<Outcome, "allowed">, note?: string) => {
       await BrowserGuard.refuse(ctx.sessionID, host)
-      return outcome
+      return { outcome, ...(note ? { note } : {}) }
     }
     const state = Sites.matches(url, await BrowserSites.effective(ctx.sessionID, turn))
     if (state === "blocked") return refuse("blocked")
-    if (state === "approved") return "allowed"
+    if (state === "approved") return { outcome: "allowed" }
     if (unattended(ctx)) return refuse("not answered")
     const offer = Sites.subdomainOffer(host)
     // The address as the prompt shows it: the real host, no credentials.
@@ -97,13 +110,13 @@ export namespace BrowserApproval {
           always: offer ? [origin, `*.${offer}`] : [origin],
           metadata: { browser: { url: shown.href, origin, host, turn, ...(offer ? { subdomains: offer } : {}) } },
         },
-        { signal: deadline },
+        { signal: cancel ? AbortSignal.any([deadline, cancel]) : deadline },
       )
-      return "allowed"
+      return { outcome: "allowed" }
     } catch (error) {
       if (error instanceof PermissionNext.BlockedError) return refuse("blocked")
-      if (error instanceof PermissionNext.RefusedError) return refuse("denied")
-      if (deadline.aborted && !ctx.abort.aborted) return refuse("not answered")
+      if (error instanceof PermissionNext.RefusedError) return refuse("denied", error.note)
+      if (deadline.aborted && !ctx.abort.aborted && !cancel?.aborted) return refuse("not answered")
       throw error
     }
   }

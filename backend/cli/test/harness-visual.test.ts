@@ -74,3 +74,12 @@ test("harness.visual=false removes the unit", async () => {
     },
   })
 })
+
+test("a hand-back the handover waited for leaves no line, not even an earlier take-over", async () => {
+  const unit = await VisualUnit({} as PluginInput)
+  VisualNotes.push("ses_v", "took_over", at(9, 5))
+  const waiting = VisualNotes.waitHandBack("ses_v", new AbortController().signal, 60_000)
+  VisualNotes.push("ses_v", "handed_back", at(9, 7))
+  expect(await waiting).toBe("handed_back")
+  expect(await lines(unit)).toEqual([])
+})

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { BrowserTool } from "../../src/tool/browser"
+import { BrowserTool, SHELL_PROBE_MS } from "../../src/tool/browser"
 import { VisualTool } from "../../src/tool/visual"
 import { WebFetchTool } from "../../src/tool/webfetch"
 import { BrowserApproval, BrowserSites } from "../../src/browser/approval"
@@ -14,6 +14,9 @@ import { Instance } from "../../src/project/instance"
 import { Global } from "../../src/global"
 import { Truncate } from "../../src/tool/truncation"
 import type { Tool } from "../../src/tool/tool"
+import { VisualNotes } from "../../src/visual/notes"
+import { VisualUnit } from "../../src/harness/visual"
+import type { PluginInput } from "@synsci/plugin"
 import { tmpdir } from "../fixture/fixture"
 
 const REFRAIN =
@@ -21,6 +24,10 @@ const REFRAIN =
 const DENIED = `The person refused this. ${REFRAIN}`
 const BLOCKED = `This site is blocked; the person can undo that in Settings > Browser. ${REFRAIN}`
 const UNANSWERED = `Nobody answered in time, so this was refused (not answered). ${REFRAIN}`
+const STOP = "Stopped after 8 confirmations in one step; act again to continue."
+const ENGINE_STOPPED = "The browser engine stopped; nothing was sent."
+const NOT_SIGNED_IN =
+  "Not signed in yet: the person did not hand the browser back within 10 minutes. Carry on without this site."
 const PERSON = `The person has control of the browser. ${REFRAIN} Carry on with other work; you will be told when they hand it back.`
 
 // The fake shell: every command it receives, and a handler for its reply.
@@ -62,7 +69,10 @@ afterEach(async () => {
   jest.useRealTimers()
   commands.length = 0
   shell = () => Response.json({ ok: true, result: {} })
-  for (const id of ["ses_browser_a", "ses_browser_b"]) BrowserGuard.clear(id)
+  for (const id of ["ses_browser_a", "ses_browser_b"]) {
+    BrowserGuard.clear(id)
+    VisualNotes.clear(id)
+  }
   for (const host of (await Network.get()).blocked) await Network.unblock(host)
   await Network.set({ allowlistEnabled: false, enabled: ["package-management"], custom: [] })
   await fs.rm(path.join(Global.Path.data, "settings", "browser.json"), { force: true })
@@ -106,6 +116,10 @@ function context(input: {
   asked?: Request[]
   /** Questions of these kinds fail at once, before anything is fetched. */
   stop?: string[]
+  /** The note sent with a reject. */
+  message?: string
+  /** What the tool sets as its metadata while it runs. */
+  shown?: unknown[]
 }): Tool.Context {
   const sessionID = input.sessionID ?? "ses_browser_a"
   const abort = new AbortController()
@@ -116,7 +130,7 @@ function context(input: {
     abort: abort.signal,
     extra: input.autonomy ? { delegationSettings: { autonomy: input.autonomy } } : {},
     messages: (input.messages ?? [user("msg_u1")]) as Tool.Context["messages"],
-    metadata: () => {},
+    metadata: (value) => input.shown?.push(value),
     async ask(request, options) {
       input.asked?.push(request)
       if (input.stop?.includes(request.permission)) throw new Error(`stopped at ${request.permission}`)
@@ -129,7 +143,11 @@ function context(input: {
       if (answer !== "none") {
         void (async () => {
           while (!(await PermissionNext.list()).some((item) => item.id === id)) await tick()
-          await PermissionNext.reply({ requestID: id, reply: answer })
+          await PermissionNext.reply({
+            requestID: id,
+            reply: answer,
+            ...(input.message && answer === "reject" ? { message: input.message } : {}),
+          })
         })()
       }
       return pending
@@ -381,33 +399,6 @@ describe("browser tool", () => {
     })
   })
 
-  test("held items are declined until confirmations arrive", async () => {
-    shell = (command) =>
-      command.action === "browser_confirm"
-        ? page()
-        : page({
-            pending: [
-              { id: "h1", kind: "submit", url: "https://example.org/form", host: "example.org" },
-              { id: "h2", kind: "site", url: "https://other.example/", host: "other.example" },
-            ],
-          })
-    await project(async () => {
-      const result = await browse(
-        { action: "act", act: { kind: "click", label: "Submit" }, selector: "#go" },
-        context({}),
-      )
-      const confirms = commands.filter((command) => command.action === "browser_confirm")
-      expect(confirms.map((command) => [command.args.id, command.args.allow, command.args.reason])).toEqual([
-        ["h1", false, "denied"],
-        ["h2", false, "denied"],
-      ])
-      expect(confirms[0].args.sites).toEqual({ origins: [], domains: [], blocked: [] })
-      expect(JSON.stringify(json(result.output))).not.toContain('"pending"')
-      // The model is told, outside the page's JSON, that the step did not happen.
-      expect(result.output.split("\n")[0]).toBe("A step the page held was declined.")
-    })
-  })
-
   test("a grant for this turn survives a harness continuation and ends at the next real user message", async () => {
     shell = () => page()
     const asked: Request[] = []
@@ -642,6 +633,302 @@ describe("browser tool fix round 1", () => {
       await expect(running).rejects.toThrow(UNANSWERED)
       expect(await PermissionNext.list()).toEqual([])
       expect(await BrowserGuard.refused("ses_browser_a", "slow.example")).toBe(true)
+    })
+  })
+})
+
+/** A pending item as the shell reports it. */
+function held(id: string, kind: string, host: string, extra: Record<string, unknown> = {}) {
+  return { id, kind, url: `https://${host}/x`, host, ...extra }
+}
+
+/** A shell whose command holds `items`; each confirmation answers with the tab. */
+function holding(items: unknown[]) {
+  return (command: Command) => (command.action === "browser_confirm" ? page() : page({ pending: items }))
+}
+
+const click = { action: "act", act: { kind: "click", label: "Submit" }, selector: "#go" }
+const confirms = () =>
+  commands
+    .filter((command) => command.action === "browser_confirm")
+    .map((command) => [command.args.id, command.args.allow])
+
+describe("browser confirmations, downloads, uploads and handover", () => {
+  test("a submit pending asks browser_confirm and sends allow; deny sends allow:false and returns the denied copy", async () => {
+    const item = held("h1", "submit", "example.org", { method: "POST", values: [{ field: "q", value: "x" }] })
+    shell = holding([item])
+    const asked: Request[] = []
+    await project(async () => {
+      const allowed = await browse(click, context({ asked, answer: "once" }))
+      expect(asked).toEqual([
+        { permission: "browser_confirm", patterns: ["example.org"], always: [], metadata: { confirm: item } },
+      ])
+      expect(confirms()).toEqual([["h1", true]])
+      expect(commands.at(-1)!.args).toMatchObject({ id: "h1", allow: true, tab: "t1" })
+      expect(allowed.output.split("\n")).toHaveLength(1)
+      expect(JSON.stringify(json(allowed.output))).not.toContain('"pending"')
+
+      commands.length = 0
+      const denied = await browse(click, context({ asked, answer: "reject", message: "not <that> form" }))
+      expect(confirms()).toEqual([["h1", false]])
+      expect(commands.at(-1)!.args.reason).toBe("denied")
+      expect(denied.output.split("\n")[0]).toBe(DENIED)
+      // The person's note reaches the model inside the JSON, not in the fixed copy.
+      expect(json(denied.output).declined).toEqual([
+        { kind: "submit", host: "example.org", refused: "denied", personNote: "not <that> form" },
+      ])
+      expect(denied.output).not.toContain("<")
+      expect(denied.metadata).toMatchObject({ refused: "denied" })
+      expect(await BrowserGuard.refused("ses_browser_a", "example.org")).toBe(true)
+
+      // Nobody there to answer: refused at once, no card.
+      commands.length = 0
+      const before = asked.length
+      const unattended = await browse(click, context({ asked, autonomy: "autonomous" }))
+      expect(asked).toHaveLength(before)
+      expect(confirms()).toEqual([["h1", false]])
+      expect(unattended.output.split("\n")[0]).toBe(UNANSWERED)
+    })
+  })
+
+  test("a site question refused with a note passes the note inside the JSON, not the copy", async () => {
+    await project(async () => {
+      const result = await browse(
+        { action: "open", url: "https://nope.example/" },
+        context({ answer: "reject", message: "use the <library> copy" }),
+      )
+      expect(result.output.split("\n")[0]).toBe(DENIED)
+      expect(json(result.output)).toMatchObject({ refused: "denied", personNote: "use the <library> copy" })
+    })
+  })
+
+  test("a site pending asks the site question and lets the approved site through", async () => {
+    shell = holding([held("s1", "site", "journal.example")])
+    const asked: Request[] = []
+    await project(async () => {
+      await browse(click, context({ asked, answer: "once" }))
+      expect(asked.map((request) => [request.permission, request.patterns])).toEqual([
+        ["browser_site", ["https://journal.example"]],
+      ])
+      expect(confirms()).toEqual([["s1", true]])
+      expect(commands.at(-1)!.args.sites.origins).toContain("https://journal.example")
+    })
+  })
+
+  test("nine pendings in one call stop after eight with the stop note", async () => {
+    shell = holding(Array.from({ length: 9 }, (_, i) => held(`h${i}`, "submit", `s${i}.example`)))
+    const asked: Request[] = []
+    await project(async () => {
+      const result = await browse(click, context({ asked, answer: "once" }))
+      expect(asked).toHaveLength(8)
+      expect(confirms()).toEqual([...Array.from({ length: 8 }, (_, i) => [`h${i}`, true]), ["h8", false]])
+      expect(result.output.split("\n")[0]).toBe(STOP)
+      expect(JSON.parse(result.output.split("\n")[1]).source).toBe("website")
+    })
+  })
+
+  test("a host denied in a call is refused at once for its later pendings without a new card", async () => {
+    shell = holding([
+      held("h1", "submit", "a.example"),
+      held("h2", "download", "a.example"),
+      held("h3", "site", "a.example"),
+      held("h4", "submit", "b.example"),
+    ])
+    const asked: Request[] = []
+    await project(async () => {
+      const result = await browse(click, context({ asked, answer: "reject" }))
+      expect(asked.map((request) => request.patterns)).toEqual([["a.example"], ["b.example"]])
+      expect(confirms()).toEqual([
+        ["h1", false],
+        ["h2", false],
+        ["h3", false],
+        ["h4", false],
+      ])
+      expect(result.output.split("\n")[0]).toBe(DENIED)
+      expect(await BrowserGuard.refused("ses_browser_a", "a.example")).toBe(true)
+    })
+  })
+
+  test("the shell going away while a card is open cancels the card and returns the engine-stopped text", async () => {
+    shell = holding([held("h1", "submit", "example.org")])
+    const dead = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() })
+    const gone = `http://127.0.0.1:${dead.port}`
+    dead.stop(true)
+    const live = process.env.OPENSCIENCE_DESKTOP_VISUAL_URL
+    await project(async () => {
+      jest.useFakeTimers()
+      try {
+        let result: Awaited<ReturnType<typeof browse>> | undefined
+        void browse(click, context({ answer: "none" })).then((value) => (result = value))
+        while (!(await PermissionNext.list()).length) await tick()
+        process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = gone
+        jest.advanceTimersByTime(SHELL_PROBE_MS)
+        for (let i = 0; i < 5000 && !result; i++) await tick()
+        expect(result!.output.split("\n")[0]).toBe(ENGINE_STOPPED)
+        expect(await PermissionNext.list()).toEqual([])
+        expect(confirms()).toEqual([])
+      } finally {
+        process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = live
+      }
+    })
+  })
+
+  test("a download saved to sources/ is recorded as a provenance source with its path", async () => {
+    const url = "https://example.org/files/paper.pdf?token=abc"
+    const item = held("d1", "download", "example.org", { url, file: { name: "paper.pdf", size: 1234 } })
+    const asked: Request[] = []
+    await project(async () => {
+      const target = path.join(Instance.directory, "sources", "paper.pdf")
+      await fs.mkdir(path.dirname(target), { recursive: true })
+      await fs.writeFile(target, "%PDF")
+      shell = (command) => (command.action === "browser_confirm" ? page({ saved: target }) : page({ pending: [item] }))
+      const result = await browse({ action: "download", url }, context({ asked, answer: "once" }))
+      expect(commands[0]).toMatchObject({ action: "browser_download", args: { url } })
+      expect(asked).toEqual([
+        { permission: "browser_confirm", patterns: ["example.org"], always: [], metadata: { confirm: item } },
+      ])
+      expect(confirms()).toEqual([["d1", true]])
+      const parsed = json(result.output)
+      expect(parsed.saved).toEqual([{ path: "sources/paper.pdf", evidence: expect.any(String) }])
+      const graph = await Provenance.project({ projectID: Instance.project.id, directory: Instance.directory })
+      const node = graph.nodes.find((entry) => entry.id === parsed.saved[0].evidence)
+      expect(node).toMatchObject({
+        kind: "source",
+        label: "sources/paper.pdf",
+        meta: {
+          path: await fs.realpath(target),
+          url: "https://example.org/files/paper.pdf",
+          sessionID: "ses_browser_a",
+          via: "browser",
+        },
+      })
+
+      // A file the shell names outside sources/ is neither listed nor recorded.
+      const outside = path.join(Instance.directory, "elsewhere.pdf")
+      await fs.writeFile(outside, "%PDF")
+      shell = () => page({ saved: outside })
+      const other = await browse({ action: "download" }, context({}))
+      expect(json(other.output).saved).toBeUndefined()
+      const after = await Provenance.project({ projectID: Instance.project.id, directory: Instance.directory })
+      expect(after.nodes.filter((entry) => entry.kind === "source")).toHaveLength(1)
+    })
+  })
+
+  test("upload refuses a file outside the project or in the web profile before asking", async () => {
+    const before = process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+    shell = holding([held("u1", "upload", "example.org", { file: { name: "data.csv", size: 3 } })])
+    const asked: Request[] = []
+    await project(async () => {
+      const partitions = path.join(Instance.directory, "web", "Partitions")
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = partitions
+      try {
+        await fs.mkdir(partitions, { recursive: true })
+        await fs.writeFile(path.join(partitions, "Cookies"), "x")
+        await fs.mkdir(path.join(Instance.directory, "notes", ".private"), { recursive: true })
+        await fs.writeFile(path.join(Instance.directory, "notes", ".private", "a.csv"), "x")
+        await fs.writeFile(path.join(Instance.directory, "data.csv"), "a,b")
+        for (const file of ["../outside.csv", "/etc/hostname", "web/Partitions/Cookies", "notes/.private/a.csv"]) {
+          await expect(
+            browse({ action: "upload", selector: "input[type=file]", file }, context({ asked })),
+          ).rejects.toThrow()
+        }
+        expect(asked).toEqual([])
+        expect(commands).toEqual([])
+
+        await browse({ action: "upload", selector: "#f", file: "data.csv" }, context({ asked, answer: "once" }))
+        expect(commands[0]).toMatchObject({
+          action: "browser_upload",
+          args: { selector: "#f", file: await fs.realpath(path.join(Instance.directory, "data.csv")) },
+        })
+        expect(asked.map((request) => request.permission)).toEqual(["browser_confirm"])
+        expect(confirms()).toEqual([["u1", true]])
+      } finally {
+        if (before === undefined) delete process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+        else process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = before
+      }
+    })
+  })
+
+  /** A shell for a handover: the tab is on `first` before and on `after` once handed back. */
+  function handing(first: string, after: string) {
+    let lists = 0
+    return (command: Command) => {
+      if (command.action === "browser_handover") return Response.json({ ok: true, result: { handover: true } })
+      lists++
+      return page({ url: lists === 1 ? first : after, title: "Library", tabs: [{ id: "t1" }] })
+    }
+  }
+  const handover = { action: "handover", note: "Please sign in to wiley.example" }
+  const handedOver = () => commands.some((command) => command.action === "browser_handover")
+
+  test("handover waits for hand-back, approves the same host for the conversation, and leaves no took_over line behind", async () => {
+    expect(BrowserApproval.HANDOVER_MS).toBe(10 * 60_000)
+    shell = handing("https://wiley.example/login?return=1", "https://wiley.example/library")
+    await project(async () => {
+      // Nobody there to hand over to: refused at once.
+      const unattended = await browse(handover, context({ autonomy: "autonomous" }))
+      expect(unattended.output.split("\n")[0]).toBe(UNANSWERED)
+      expect(commands).toEqual([])
+
+      const shown: unknown[] = []
+      VisualNotes.push("ses_browser_a", "took_over")
+      let result: Awaited<ReturnType<typeof browse>> | undefined
+      const running = browse(handover, context({ shown })).then((value) => (result = value))
+      while (!handedOver()) await tick()
+      expect(commands.find((command) => command.action === "browser_handover")!.args.note).toBe(handover.note)
+      expect(shown).toContainEqual({
+        title: "browser handover",
+        metadata: expect.objectContaining({ note: handover.note }),
+      })
+      for (let i = 0; i < 20; i++) await tick()
+      expect(result).toBeUndefined()
+      VisualNotes.push("ses_browser_a", "handed_back")
+      await running
+      expect(commands.map((command) => command.action)).toEqual(["browser_tabs", "browser_handover", "browser_tabs"])
+      expect(result!.output.split("\n")).toHaveLength(1)
+      expect(json(result!.output)).toMatchObject({
+        source: "website",
+        url: "https://wiley.example/library",
+        tab: "t1",
+        handedBack: true,
+      })
+      expect((await BrowserSites.effective("ses_browser_a")).origins).toContain("https://wiley.example")
+      // No harness line for this hand-back or the earlier take-over.
+      const unit = await VisualUnit({} as PluginInput)
+      const output = { lines: [] as string[], status: [] as string[], rules: [] as string[] }
+      await unit["env.lines"]!({ sessionID: "ses_browser_a", model: {} as never }, output)
+      expect(output.status).toEqual([])
+    })
+  })
+
+  test("handover times out after 10 minutes with the timeout copy (fake timers)", async () => {
+    shell = handing("https://wiley.example/login", "https://wiley.example/library")
+    await project(async () => {
+      jest.useFakeTimers()
+      let result: Awaited<ReturnType<typeof browse>> | undefined
+      void browse(handover, context({})).then((value) => (result = value))
+      while (!handedOver()) await tick()
+      for (let i = 0; i < 20; i++) await tick()
+      jest.advanceTimersByTime(BrowserApproval.HANDOVER_MS - 1)
+      for (let i = 0; i < 20; i++) await tick()
+      expect(result).toBeUndefined()
+      jest.advanceTimersByTime(1)
+      for (let i = 0; i < 500 && !result; i++) await tick()
+      expect(result!.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
+      expect(json(result!.output).handedBack).toBe(false)
+      expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
+    })
+  })
+
+  test("a hand-back on a different host leaves it unapproved", async () => {
+    shell = handing("https://wiley.example/login", "https://evil.example/")
+    await project(async () => {
+      const running = browse(handover, context({}))
+      while (!handedOver()) await tick()
+      VisualNotes.push("ses_browser_a", "handed_back")
+      const result = await running
+      expect(json(result.output)).toMatchObject({ url: "https://evil.example/", handedBack: true })
+      expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
     })
   })
 })

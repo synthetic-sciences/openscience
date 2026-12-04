@@ -42,6 +42,27 @@ export namespace VisualChannel {
     )
   }
 
+  /**
+   * Whether the shell still answers on its channel: any HTTP reply counts. A
+   * refused connection (the shell quit or restarted on another port) is
+   * gone; a shell too busy to reply in time is given the benefit of the doubt.
+   */
+  export async function alive(): Promise<boolean> {
+    if (!available()) return false
+    const timeout = AbortSignal.timeout(5_000)
+    try {
+      const response = await fetch(`${process.env.OPENSCIENCE_DESKTOP_VISUAL_URL}/command`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN}` },
+        signal: timeout,
+      })
+      await response.body?.cancel().catch(() => {})
+      return true
+    } catch {
+      return timeout.aborted
+    }
+  }
+
   export async function send(
     input: { sessionID: string; directory: string; action: Action; args: Record<string, unknown> },
     signal?: AbortSignal,
