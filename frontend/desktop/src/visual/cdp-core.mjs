@@ -3,7 +3,7 @@
 // and website tabs (web-cdp.mjs). Every command runs under a guard (a timer
 // and the abort signal); a page that hangs is crashed and loaded again. No
 // "electron" import: contents and pages are passed in, so this is tested from bun.
-import { FOCUS, TWO_FRAMES, aimExpression, locateExpression, queryExpression } from "./cdp-page.mjs"
+import { TWO_FRAMES, aimExpression, locateExpression, onAimedExpression, queryExpression } from "./cdp-page.mjs"
 import { releaseFor } from "./cdp-input.mjs"
 import { HOOK_WAIT_MS } from "./figure.mjs"
 
@@ -100,8 +100,20 @@ export function noMatch(selector) {
 export function notActionable(selector, count, reasons) {
   const why = reasons.length ? reasons.join("; ") : "none is visible"
   return new Error(
-    `Found ${count} match${count === 1 ? "" : "es"} for ${selector}, but none is visible and usable (${why}). ` +
+    `Found ${count} match${count === 1 ? "" : "es"} for ${selector}, but none is visible/clickable (${why}). ` +
       "Open what reveals it first, or pick another element.",
+  )
+}
+
+/**
+ * The element aimed at changed between the aim and the input (covered, moved,
+ * gone), and aiming again did not help: nothing is sent.
+ * @param {string} selector @param {string} reason
+ */
+export function changedBeforeInput(selector, reason) {
+  return new Error(
+    `Nothing was sent: just before the input, the element for ${selector} was no longer usable (${reason}). ` +
+      "Close what covers it, or pick another element.",
   )
 }
 
@@ -346,11 +358,11 @@ export function createCore({
     return reply.result?.value
   }
 
-  async function elementHandle(ctx, selector, index = 0) {
+  async function elementHandle(ctx, selector) {
     const contextId = await world(ctx)
     ctx.grouped = true
     const reply = await ctx.call("Runtime.evaluate", {
-      expression: queryExpression(selector, index),
+      expression: queryExpression(selector),
       contextId,
       returnByValue: false,
       objectGroup: ctx.group,
@@ -379,15 +391,66 @@ export function createCore({
     return (await locateIn(ctx, null, false)).box
   }
 
-  /** Puts the focus in the match at `index`; it must land there, or nothing is typed. */
-  async function focusIn(ctx, selector, index) {
-    const objectId = await elementHandle(ctx, selector, index)
-    const reply = await ctx.call("Runtime.callFunctionOn", {
-      objectId,
-      functionDeclaration: FOCUS,
-      returnByValue: true,
-    })
-    if (reply?.result?.value !== true) {
+  /** Polls an act may spend aiming, shared by its targets and a second aim. */
+  const aimBudget = () => ({ polls: Math.ceil(aimWaitMs / AIM_POLL_MS) })
+
+  /**
+   * Where an act of `kind` lands. For a selector: the first match it can use
+   * (see aim in cdp-page.mjs), looked for again each AIM_POLL_MS while the
+   * budget lasts; the element is kept under `slot` in the world `run`
+   * evaluates in, and every later step uses that one element. A point or the
+   * viewport as targetBox has them. No usable match: throws, and nothing is sent.
+   * @param {(expression: string) => Promise<any>} run evaluates in the act's isolated world
+   * @param {{ polls: number }} budget
+   * @returns {Promise<{ box: any, aimed: boolean }>}
+   */
+  async function aimAt(ctx, target, kind, { run, slot, budget, scroll }) {
+    const selector = selectorOf(target.selector)
+    if (selector === undefined) return { box: await targetBox(ctx, target, scroll), aimed: false }
+    // Scrolled into view on the first look only: polling never scrolls the page back and forth.
+    for (let first = true; ; first = false) {
+      const found = await run(aimExpression({ selector, kind, slot, scroll: scroll && first }))
+      if (found?.box) return { box: found.box, aimed: true }
+      if (budget.polls <= 0) {
+        if (!found?.count) throw noMatch(selector)
+        throw notActionable(selector, found.count, found.reasons ?? [])
+      }
+      // Counted in polls, not by the clock: the injected sleep is the clock.
+      budget.polls--
+      await ctx.race(sleep(AIM_POLL_MS))
+    }
+  }
+
+  /**
+   * The kept element just before the input: undefined when it is still usable
+   * where the cursor showed it (`box`), else why not.
+   * @returns {Promise<string | undefined>}
+   */
+  async function changed(run, slot, kind, box) {
+    const now = await run(aimExpression({ recheck: slot, kind, box }))
+    return now?.box ? undefined : String(now?.reason ?? "the element is gone")
+  }
+
+  /**
+   * The first of an act's kept targets that changed before the input: the
+   * pointer target (`target`, when hit-tested) and a drag's drop target (`to`).
+   * @returns {Promise<{ selector: string, reason: string } | undefined>}
+   */
+  async function changedTargets(run, kind, target, to) {
+    if (target) {
+      const reason = await changed(run, "target", kind, target.box)
+      if (reason) return { selector: target.selector, reason }
+    }
+    if (to?.aimed) {
+      const reason = await changed(run, "to", "drop", to.box)
+      if (reason) return { selector: to.selector, reason }
+    }
+    return undefined
+  }
+
+  /** Focuses the kept element; the focus must land in it, or nothing is typed. */
+  async function focusAimed(run, slot, selector) {
+    if ((await run(onAimedExpression(slot, "focus"))) !== true) {
       throw new Error(
         `The focus did not go into ${selector} (the page kept it elsewhere), so nothing was typed. ` +
           "Click the field first, or pick another element.",
@@ -395,27 +458,8 @@ export function createCore({
     }
   }
 
-  /**
-   * Where an act of `kind` lands: for a selector, the first match it can use
-   * (see aim in cdp-page.mjs), waited for up to aimWaitMs; its `index` names
-   * that match for elementHandle. A point or the viewport as targetBox has them.
-   * No usable match: throws, and nothing is sent.
-   * @returns {Promise<{ box: any, index?: number }>}
-   */
-  async function aimAt(ctx, target, kind, scroll) {
-    const selector = selectorOf(target.selector)
-    if (selector === undefined) return { box: await targetBox(ctx, target, scroll) }
-    // Counted in polls, not by the clock: the injected sleep is the clock.
-    for (let left = Math.ceil(aimWaitMs / AIM_POLL_MS); ; left--) {
-      const found = await isolated(ctx, aimExpression(selector, kind, scroll))
-      if (found?.box) return { box: found.box, index: found.index }
-      if (left <= 0) {
-        if (!found?.count) throw noMatch(selector)
-        throw notActionable(selector, found.count, found.reasons ?? [])
-      }
-      await ctx.race(sleep(AIM_POLL_MS))
-    }
-  }
+  /** Writes a value into the kept element by script. */
+  const setAimed = (run, slot, value) => run(onAimedExpression(slot, "set", value))
 
   /**
    * An image of the view or of one element. `freeze()` puts a still over the
@@ -594,8 +638,12 @@ export function createCore({
     elementHandle,
     locateIn,
     targetBox,
+    aimBudget,
     aimAt,
-    focusIn,
+    changed,
+    changedTargets,
+    focusAimed,
+    setAimed,
     captureImage,
     guarded,
     recover,

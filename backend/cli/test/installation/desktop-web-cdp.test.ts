@@ -621,7 +621,7 @@ test("a selector's click fails, sending nothing, when a frame of an unapproved s
   ;(tab.page as any).Document.prototype.elementFromPoint = () => cover
   // The frame takes the click, not the button: the act fails, saying what covers it.
   await expect(command("browser_act", { selector: "#go", act: { kind: "click" } })).rejects.toThrow(
-    "Found 1 match for #go, but none is visible and usable (button#go: covered by iframe#cover)",
+    "Found 1 match for #go, but none is visible/clickable (button#go: covered by iframe#cover)",
   )
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })
@@ -873,12 +873,12 @@ test("an act with no usable match fails saying why, after waiting, with no input
       act: { kind: "type", text: "diffusion models", label: "Type 'diffusion models'" },
     }),
   ).rejects.toThrow(
-    'Found 3 matches for input[name="query"], but none is visible and usable ' +
+    'Found 3 matches for input[name="query"], but none is visible/clickable ' +
       "(input#q1: hidden (display: none); input.input.is-small: zero size; input: disabled). " +
       "Open what reveals it first, or pick another element.",
   )
   await expect(command("browser_act", { selector: "#hidden", act: { kind: "click" } })).rejects.toThrow(
-    "Found 1 match for #hidden, but none is visible and usable (button#hidden: covered by button#cover)",
+    "Found 1 match for #hidden, but none is visible/clickable (button#hidden: covered by button#cover)",
   )
   await expect(command("browser_act", { selector: "#clipped", act: { kind: "click" } })).rejects.toThrow(
     "(a#clipped: cut off inside nav#menu.collapsed)",
@@ -921,7 +921,7 @@ test("type fails, sending no keys, into an element that cannot take the focus or
   })
   const { command } = setup(tab)
   await expect(command("browser_act", { selector: "#label", act: { kind: "type", text: "x" } })).rejects.toThrow(
-    "(div#label: cannot take the focus)",
+    "(div#label: not a text field)",
   )
   await expect(command("browser_act", { selector: "#r", act: { kind: "type", text: "x" } })).rejects.toThrow(
     "(input#r: read-only)",
@@ -932,4 +932,124 @@ test("type fails, sending no keys, into an element that cannot take the focus or
     "The focus did not go into #q (the page kept it elsewhere), so nothing was typed.",
   )
   expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("an act's password check judges the element it aims at: a hidden first match does not let set, type or key into a password field", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/login",
+    html: `<div style="display: none"><input class="f" id="hidden"></div><input class="f" id="pw" type="password">`,
+  })
+  const { command } = setup(tab, { isAttached: () => true })
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  tab.contents.emit("dom-ready")
+  await Bun.sleep(10)
+  const pw = tab.page.document.getElementById("pw") as any
+
+  await expect(command("browser_act", { selector: ".f", act: { kind: "set", value: "hunter2" } })).rejects.toThrow(
+    PASSWORD_COPY,
+  )
+  expect(pw.value).toBe("")
+  // Refused before the focus moves into the field: the page sees no focus there.
+  for (const act of [
+    { kind: "type", text: "hunter2" },
+    { kind: "key", key: "Enter" },
+  ]) {
+    await expect(command("browser_act", { selector: ".f", act })).rejects.toThrow(PASSWORD_COPY)
+    expect(tab.page.document.activeElement).not.toBe(pw)
+  }
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+
+  // A click may put the focus there; typing after it, with no selector, is still refused.
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => pw
+  const clicked = await command("browser_act", { selector: ".f", act: { kind: "click" } })
+  expect(clicked.result.done).toBe("click")
+  pw.focus()
+  await expect(command("browser_act", { act: { kind: "type", text: "hunter2" } })).rejects.toThrow(PASSWORD_COPY)
+  expect(tab.calls.some((call) => call.method === "Input.insertText")).toBe(false)
+  expect(pw.value).toBe("")
+})
+
+test("an overlay that appears during the cursor's pause takes no click: the act aims again, then fails saying what covers it", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="go" data-box="200,300,80,30">Go</button><div id="late" class="cookie-wall"></div>`,
+  })
+  const doc = tab.page.document
+  let covered = false
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById(covered ? "late" : "go")
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async () => {} },
+    // The cookie wall comes up while the cursor pauses on the button.
+    sleep: async (ms) => void (ms === CURSOR_PAUSE_MS && (covered = true)),
+  })
+  await expect(command("browser_act", { selector: "#go", act: { kind: "click" } })).rejects.toThrow(
+    "Found 1 match for #go, but none is visible/clickable (button#go: covered by div#late.cookie-wall)",
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("a target that moves during the cursor's pause is aimed at again and clicked where it is now", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="go" data-box="200,300,80,30">Go</button>`,
+  })
+  const go = tab.page.document.getElementById("go")!
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => go
+  const shown: any[] = []
+  let pauses = 0
+  const { command } = setup(tab, {
+    isAttached: () => true,
+    cursor: { show: async (_label: string, box: any) => void shown.push(box) },
+    // A banner above pushes the button down while the cursor pauses on it the first time.
+    sleep: async (ms) =>
+      void (ms === CURSOR_PAUSE_MS && ++pauses === 1 && go.setAttribute("data-box", "200,360,80,30")),
+  })
+  const outcome = await command("browser_act", { selector: "#go", act: { kind: "click" } })
+  expect(outcome.result.done).toBe("click")
+  expect(shown).toEqual([
+    { x: 200, y: 300, width: 80, height: 30 },
+    { x: 200, y: 360, width: 80, height: 30 },
+  ])
+  const presses = tab.calls.filter((call) => call.method === "Input.dispatchMouseEvent")
+  expect(presses.map((call) => [call.params.x, call.params.y])).toEqual([
+    [240, 375],
+    [240, 375],
+    [240, 375],
+  ])
+})
+
+test("type goes only into a text field; a display:contents wrapper is judged by its children; polling scrolls once", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: [
+      `<a id="link" href="/search">Search</a><button id="btn">Go</button>`,
+      `<div id="wrap" style="display: contents"><button id="inner" data-box="100,100,50,20">In</button></div>`,
+      `<button id="far" data-box="10,5000,50,20">Far</button>`,
+    ].join(""),
+  })
+  const doc = tab.page.document
+  const { command } = setup(tab)
+  for (const target of ["#link", "#btn"]) {
+    await expect(command("browser_act", { selector: target, act: { kind: "type", text: "x" } })).rejects.toThrow(
+      `: not a text field)`,
+    )
+  }
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById("inner")
+  const clicked = await command("browser_act", { selector: "#wrap", act: { kind: "click" } })
+  expect(clicked.result.done).toBe("click")
+  expect(tab.calls.filter((call) => call.method === "Input.dispatchMouseEvent")[1].params).toMatchObject({
+    x: 125,
+    y: 110,
+  })
+
+  // Out of view, and the page does not scroll it in: scrolled once, not on every poll.
+  let scrolls = 0
+  ;(doc.getElementById("far") as any).scrollIntoView = () => void scrolls++
+  await expect(command("browser_act", { selector: "#far", act: { kind: "click" } })).rejects.toThrow(
+    "(button#far: outside the page)",
+  )
+  expect(scrolls).toBe(1)
 })

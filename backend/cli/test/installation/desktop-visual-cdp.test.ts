@@ -90,6 +90,8 @@ function harness(
     reloadMs?: number
     /** Killing the renderer's process makes it gone. */
     killWorks?: boolean
+    /** Runs at each of the executor's sleeps (the cursor's pause, an aim's poll). */
+    onSleep?: (ms: number) => void
   } = {},
 ) {
   const log: string[] = []
@@ -331,6 +333,7 @@ function harness(
 
   const sleep = async (ms: number) => {
     log.push(`sleep:${ms}`)
+    options.onSleep?.(ms)
   }
 
   const kill = (pid: number) => {
@@ -796,7 +799,7 @@ test("a visual act aims at the first match it can use; with none it fails saying
   await expect(
     h.execute(command("act", { selector: ".none", act: { kind: "click", label: "Press Go" } }), signal()),
   ).rejects.toThrow(
-    "Found 4 matches for .none, but none is visible and usable (button#empty: zero size; button#off: disabled; " +
+    "Found 4 matches for .none, but none is visible/clickable (button#empty: zero size; button#off: disabled; " +
       "button#gone: hidden (display: none); button#under: covered by div.veil). " +
       "Open what reveals it first, or pick another element.",
   )
@@ -821,6 +824,43 @@ test("a visual set takes a transparent native control (a styled slider's input),
     h.execute(command("act", { selector: "#beta", act: { kind: "set", value: "0.9" } }), signal()),
   ).rejects.toThrow("(input: hidden (display: none))")
   expect(slider.value).toBe("0.4")
+})
+
+test("a visual click is checked again after the cursor's pause: a cover that came up meanwhile takes no click", async () => {
+  const button = element("BUTTON", { id: "go" }, { x: 200, y: 300, width: 80, height: 30 })
+  const wall = element("DIV", { id: "wall" })
+  let covered = false
+  let onSleep = (ms: number) => void (ms === CURSOR_PAUSE_MS && (covered = true))
+  const h = harness({
+    elements: { "#go": [button] },
+    document: { elementFromPoint: () => (covered ? wall : button) },
+    onSleep: (ms) => onSleep(ms),
+  })
+  h.state.attached = true
+  await expect(h.execute(command("act", { selector: "#go", act: { kind: "click" } }), signal())).rejects.toThrow(
+    "Found 1 match for #go, but none is visible/clickable (button#go: covered by div#wall)",
+  )
+  expect(h.inputs()).toEqual([])
+
+  // Covered only for a moment: aimed again, then clicked.
+  covered = false
+  let pauses = 0
+  onSleep = (ms) => {
+    if (ms === CURSOR_PAUSE_MS) covered = ++pauses === 1
+    if (ms === AIM_POLL_MS) covered = false
+  }
+  const out = await h.execute(command("act", { selector: "#go", act: { kind: "click" } }), signal())
+  expect(out).toEqual({ result: { done: "click" } })
+  expect(h.inputs().map((c) => c.params.type)).toEqual(["mouseMoved", "mousePressed", "mouseReleased"])
+})
+
+test("a visual set writes into the match it aimed at, not the first one", async () => {
+  const hidden = element("INPUT", { id: "a", type: "range", value: "0" }, { x: 0, y: 0, width: 0, height: 0 })
+  const shown = element("INPUT", { id: "b", type: "range", value: "0" })
+  const h = harness({ elements: { ".beta": [hidden, shown] } })
+  await h.execute(command("act", { selector: ".beta", act: { kind: "set", value: "0.7" } }), signal())
+  expect(hidden.value).toBe("0")
+  expect(shown.value).toBe("0.7")
 })
 
 test("a visual type sends no keys when the focus does not land in the field", async () => {
@@ -861,7 +901,7 @@ test("act drag goes from the source to the target box", async () => {
   expect(inputs.at(-1)!.params).toMatchObject({ type: "mouseReleased", x: 110, y: 10 })
 })
 
-test("act set calls the setter on the element in the isolated world", async () => {
+test("act set writes the value into the element it aimed at, in the isolated world", async () => {
   const slider = element("INPUT", { type: "range", value: "0" })
   const h = harness({ elements: { "#beta": [slider] } })
   await h.execute(
@@ -870,19 +910,17 @@ test("act set calls the setter on the element in the isolated world", async () =
   )
   expect(slider.value).toBe("0.4")
   expect(slider.events).toEqual(["input", "change"])
-  const handle = h.calls.find((c) => c.method === "Runtime.evaluate" && c.params.returnByValue === false)!
-  expect(handle.params.contextId).toBe(ISOLATED)
-  const call = h.calls.find((c) => c.method === "Runtime.callFunctionOn")!
-  expect(call.params.objectId).toBe("object-1")
+  // The aim and the write run in the isolated world, on the element the aim kept there.
+  const evaluated = h.calls.filter((c) => c.method === "Runtime.evaluate")
+  const write = evaluated.find((c) => c.params.expression.includes('"set"'))!
+  expect(write.params.contextId).toBe(ISOLATED)
+  expect(evaluated.every((c) => c.params.contextId === ISOLATED)).toBe(true)
 })
 
 test("element handles live in an object group per command, released when the command ends", async () => {
   const slider = element("INPUT", { type: "range", value: "0" })
   const h = harness({ elements: { "#beta": [slider] } })
-  await h.execute(
-    command("act", { selector: "#beta", act: { kind: "set", label: "Set beta", value: "0.4" } }),
-    signal(),
-  )
+  await h.execute(command("frames", { positions: [0.4], selector: "#beta" }), signal())
   const handle = h.calls.find((c) => c.method === "Runtime.evaluate" && c.params.returnByValue === false)!
   const group = handle.params.objectGroup
   expect(typeof group).toBe("string")
@@ -891,17 +929,16 @@ test("element handles live in an object group per command, released when the com
   expect(h.calls.indexOf(released[0])).toBe(h.calls.length - 1)
 
   // A second command uses a fresh group, and a command that fails still releases its group.
-  const field = element("INPUT", { type: "text", value: "" })
-  const failing = harness({ elements: { "#name": [field] } })
+  const failing = harness({ elements: { "#beta": [element("INPUT", { type: "range", value: "0" })] } })
+  await failing.execute(command("frames", { positions: [0.1], selector: "#beta" }), signal())
   const send = failing.dbg.sendCommand
   failing.dbg.sendCommand = async (method: string, params: any) => {
-    if (method === "Input.insertText") throw new Error("Target closed")
+    if (method === "Page.captureScreenshot") throw new Error("Target closed")
     return send(method, params)
   }
-  await failing.execute(command("act", { selector: "#name", act: { kind: "set", label: "x", value: "a" } }), signal())
-  await expect(
-    failing.execute(command("act", { selector: "#name", act: { kind: "type", label: "x", text: "SIR" } }), signal()),
-  ).rejects.toThrow("Target closed")
+  await expect(failing.execute(command("frames", { positions: [0.2], selector: "#beta" }), signal())).rejects.toThrow(
+    "Target closed",
+  )
   const groups = failing.calls
     .filter((c) => c.method === "Runtime.evaluate" && c.params.returnByValue === false)
     .map((c) => c.params.objectGroup)
@@ -910,9 +947,10 @@ test("element handles live in an object group per command, released when the com
     failing.calls.filter((c) => c.method === "Runtime.releaseObjectGroup").map((c) => c.params.objectGroup),
   ).toEqual(groups)
 
-  // A command that made no handles releases nothing.
-  const plain = harness()
+  // A command that made no handles releases nothing, an act included (it keeps its element in the world).
+  const plain = harness({ elements: { "#beta": [element("INPUT", { type: "range", value: "0" })] } })
   await plain.execute(command("inspect"), signal())
+  await plain.execute(command("act", { selector: "#beta", act: { kind: "set", value: "0.5" } }), signal())
   expect(plain.calls.some((c) => c.method === "Runtime.releaseObjectGroup")).toBe(false)
 })
 

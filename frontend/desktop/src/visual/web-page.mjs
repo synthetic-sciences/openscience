@@ -549,9 +549,9 @@ export function extractPage(selector, kind, caps, find) {
 
 /**
  * True when typing at the target would go into a tracked password field: the
- * element there, the element under its centre (where the executor clicks), or the
+ * element there (`aimed`: the one an act kept under that slot), the element under its centre (where the executor clicks), or the
  * control of a label the element is in (by `for` or by wrapping). With no target, the element focused in this frame.
- * @param {{ selector?: string, point?: { x: number, y: number } }} target @param {(selector: string) => Element[]} find
+ * @param {{ aimed?: string, selector?: string, point?: { x: number, y: number } }} target @param {(selector: string) => Element[]} find
  */
 export function refusePassword(target, find) {
   const state = window[Symbol.for("openscience.web")]
@@ -576,8 +576,12 @@ export function refusePassword(target, find) {
       state.tracked(label.control)
     )
   }
-  if (typeof target.selector === "string") {
-    const el = find(target.selector)[0]
+  // The element an act aimed at (kept by aim in cdp-page.mjs, in this world), or a selector's first match.
+  if (typeof target.aimed === "string" || typeof target.selector === "string") {
+    const el =
+      typeof target.aimed === "string"
+        ? window[Symbol.for("openscience.aimed")]?.[target.aimed]
+        : find(target.selector)[0]
     if (!el) return false
     if (refused(el)) return true
     const box = element.getBoundingClientRect.call(el)
@@ -669,7 +673,7 @@ export const readExpression = (caps = READ_CAPS) => `((${passwordTracker})(), ($
 export const extractExpression = (selector, kind, caps = EXTRACT_CAPS) =>
   `(${extractPage})(${JSON.stringify(selector)}, ${JSON.stringify(kind)}, ${JSON.stringify(caps)}, ${findAll})`
 
-/** @param {{ selector?: string, point?: { x: number, y: number } }} target */
+/** @param {{ aimed?: string, selector?: string, point?: { x: number, y: number } }} target */
 export const refuseExpression = (target) =>
   `((${passwordTracker})(), (${refusePassword})(${JSON.stringify(target)}, ${findAll}))`
 

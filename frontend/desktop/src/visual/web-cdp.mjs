@@ -18,7 +18,16 @@
 // No "electron" import: tabs, contents and the gate are passed in, so this is
 // tested from bun.
 import path from "node:path"
-import { CURSOR_PAUSE_MS, createCore, delay, exceptionText, noMatch, pageError, selectorOf } from "./cdp-core.mjs"
+import {
+  CURSOR_PAUSE_MS,
+  changedBeforeInput,
+  createCore,
+  delay,
+  exceptionText,
+  noMatch,
+  pageError,
+  selectorOf,
+} from "./cdp-core.mjs"
 import { inputEvents } from "./cdp-input.mjs"
 import { TWO_FRAMES } from "./cdp-page.mjs"
 import {
@@ -955,91 +964,109 @@ export function createWebExecutor({
           const top = refusal(contents.getURL(), lists)
           if (top) return { result: base(tab, contents, { refused: top }) }
           await ctx.race(attachWeb(ctx, contents))
-          // The first match the act can use (visible, enabled, not covered),
-          // waited for briefly; none: the act fails before any input.
-          const { box, index } = await core.aimAt(ctx, args, act.kind, true)
-          // The target is not scrolled: that could move the source out of view.
-          const toBox = act.kind === "drag" ? (await core.aimAt(ctx, act.to, "drop", false)).box : undefined
-          // Input lands only in frames of approved sites: the frame under each
-          // point, or under the centre of each element a selector names.
-          const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
-          let hit
-          for (const [target, targetBox] of [
-            [args, box],
-            [act.to, toBox],
-          ]) {
-            if (!target || !targetBox) continue
-            const point = target.point ?? (selectorOf(target.selector) !== undefined ? centre(targetBox) : undefined)
-            if (!point) continue
-            const at = await frameAt(ctx, contents, point)
-            const refused = at.frame.main ? undefined : refusal(judgedURL(at.frame), lists)
-            if (refused) return { result: base(tab, contents, { refused }) }
-            if (target === args && args.point) hit ??= at
+          // A tab nobody sees was just parked: it draws first, so that its size,
+          // the hit test and the input all hold (input sent before its first
+          // frames is dropped). Still not drawn after a second bounded wait:
+          // nothing is sent, and the command asks for a retry rather than
+          // reporting a lost click done.
+          if (!pages.isAttached(sessionID, tab)) {
+            const drawn =
+              (await core.isolated(ctx, TWO_FRAMES)) === true || (await core.isolated(ctx, TWO_FRAMES)) === true
+            if (!drawn) throw new Error(NOT_DRAWN_COPY)
           }
+          // The act's element is kept in the world the password tracker lives in:
+          // the password check, the focus, a set and the check before the input
+          // all judge that one element.
+          const run = (expression) => inWorld(ctx, contents, expression)
+          const budget = core.aimBudget()
           const typing = act.kind === "type" || act.kind === "key"
-          if (typing || act.kind === "set") {
-            const target =
-              selector !== undefined
-                ? await inWorld(ctx, contents, refuseExpression({ selector }))
+          const pointer = act.kind === "click" || act.kind === "dblclick" || act.kind === "drag"
+          // Aimed again once when the target changed during the checks, the glide and the pause.
+          for (let round = 0; ; round++) {
+            // The first match the act can use (visible, enabled, not covered),
+            // waited for briefly; none: the act fails before any input.
+            const { box, aimed } = await core.aimAt(ctx, args, act.kind, { run, slot: "target", budget, scroll: true })
+            // The target is not scrolled: that could move the source out of view.
+            const to =
+              act.kind === "drag"
+                ? {
+                    ...(await core.aimAt(ctx, act.to, "drop", { run, slot: "to", budget, scroll: false })),
+                    selector: selectorOf(act.to.selector),
+                  }
+                : undefined
+            // Input lands only in frames of approved sites: the frame under each
+            // point, or under the centre of each element a selector names.
+            const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
+            let hit
+            for (const [target, targetBox] of [
+              [args, box],
+              [act.to, to?.box],
+            ]) {
+              if (!target || !targetBox) continue
+              const point = target.point ?? (selectorOf(target.selector) !== undefined ? centre(targetBox) : undefined)
+              if (!point) continue
+              const at = await frameAt(ctx, contents, point)
+              const refused = at.frame.main ? undefined : refusal(judgedURL(at.frame), lists)
+              if (refused) return { result: base(tab, contents, { refused }) }
+              if (target === args && args.point) hit ??= at
+            }
+            // A password field is refused before anything moves the focus into it.
+            if (typing || act.kind === "set") {
+              const target = aimed
+                ? await run(refuseExpression({ aimed: "target" }))
                 : hit?.frame.reachable
-                  ? await inWorld(ctx, contents, refuseAtPoint(args.point))
+                  ? await run(refuseAtPoint(args.point))
                   : hit
                     ? await evalIn(ctx, hit.frame, refuseExpression({ point: hit.point }))
                     : false
-            if (target === true) throw new Error(PASSWORD_COPY)
-          }
-          const typed =
-            act.kind === "type"
-              ? [{ field: selector ?? "the focused field", value: String(act.text ?? "") }]
-              : act.kind === "set"
-                ? [{ field: selector, value: String(act.value ?? "") }]
-                : []
-          const frame = hit && !hit.frame.main ? frameNode(contents, hit.frame.url) : undefined
-          // The same window, now with what is typed and where.
-          const close = gate.agentWindow(
-            sessionID,
-            contents,
-            lists,
-            typed,
-            command.directory,
-            frame === undefined ? {} : { frame },
-          )
-          try {
-            await showCursor(ctx, sessionID, tab, String(act.label ?? ""), box)
-            let events = inputEvents(act, box, toBox)
-            if (act.kind === "set") {
-              const objectId = await core.elementHandle(ctx, selector, index)
-              events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
+              if (target === true) throw new Error(PASSWORD_COPY)
             }
-            if (typing && selector !== undefined) await core.focusIn(ctx, selector, index)
-            // Whatever the target, the keys go where the focus is: in the frame that has it.
-            if (typing) {
-              const focus = await focusedPassword(ctx, contents)
-              if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
-            }
-            // A tab nobody sees was just parked: input sent before its first frames
-            // is dropped (no hit-test data yet), so it draws first, as for a capture.
-            // Still not drawn after a second bounded wait: nothing is sent, and the
-            // command fails asking for a retry rather than reporting a lost click done.
-            if (!pages.isAttached(sessionID, tab)) {
-              const drawn =
-                (await core.isolated(ctx, TWO_FRAMES)) === true || (await core.isolated(ctx, TWO_FRAMES)) === true
-              if (!drawn) throw new Error(NOT_DRAWN_COPY)
-            }
-            // The tab may have left the approved site while the checks ran: judged again, last, before any input.
-            const moved = refusal(contents.getURL(), lists)
-            if (moved) return { result: base(tab, contents, { refused: moved }) }
-            const watch = loadWatch(contents)
+            const typed =
+              act.kind === "type"
+                ? [{ field: selector ?? "the focused field", value: String(act.text ?? "") }]
+                : act.kind === "set"
+                  ? [{ field: selector, value: String(act.value ?? "") }]
+                  : []
+            const frame = hit && !hit.frame.main ? frameNode(contents, hit.frame.url) : undefined
+            // The same window, now with what is typed and where.
+            const close = gate.agentWindow(
+              sessionID,
+              contents,
+              lists,
+              typed,
+              command.directory,
+              frame === undefined ? {} : { frame },
+            )
             try {
-              for (const event of events) await ctx.send(event)
-              await settleAfter(ctx, sessionID, contents, watch)
+              await showCursor(ctx, sessionID, tab, String(act.label ?? ""), box)
+              if (typing && aimed) await core.focusAimed(run, "target", selector)
+              // Whatever the target, the keys go where the focus is: in the frame that has it.
+              if (typing) {
+                const focus = await focusedPassword(ctx, contents)
+                if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
+              }
+              // The tab may have left the approved site while the checks ran: judged again, last, before any input.
+              const moved = refusal(contents.getURL(), lists)
+              if (moved) return { result: base(tab, contents, { refused: moved }) }
+              // Still the element hit, where the cursor showed it, now that the input goes.
+              const changed = await core.changedTargets(run, act.kind, pointer && aimed && { selector, box }, to)
+              if (changed) {
+                if (round === 0 && budget.polls > 0) continue
+                throw changedBeforeInput(changed.selector, changed.reason)
+              }
+              const watch = loadWatch(contents)
+              try {
+                if (act.kind === "set") await core.setAimed(run, "target", String(act.value ?? ""))
+                else for (const event of inputEvents(act, box, to?.box)) await ctx.send(event)
+                await settleAfter(ctx, sessionID, contents, watch)
+              } finally {
+                watch.stop()
+              }
+              const images = act.capture ? [await core.captureImage(ctx, null)] : undefined
+              return finish(ctx, sessionID, tab, contents, { done: act.kind }, images)
             } finally {
-              watch.stop()
+              close()
             }
-            const images = act.capture ? [await core.captureImage(ctx, null)] : undefined
-            return finish(ctx, sessionID, tab, contents, { done: act.kind }, images)
-          } finally {
-            close()
           }
         } finally {
           opened()

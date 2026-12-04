@@ -3,7 +3,7 @@
 // pages, control and cursor are passed in, so the module is tested from bun.
 import fs from "node:fs/promises"
 import path from "node:path"
-import { CURSOR_PAUSE_MS, HUNG, createCore, selectorOf } from "./cdp-core.mjs"
+import { CURSOR_PAUSE_MS, HUNG, changedBeforeInput, createCore, selectorOf } from "./cdp-core.mjs"
 import { inputEvents } from "./cdp-input.mjs"
 import { LOAD_TIMEOUT_CODE } from "./policy.mjs"
 import { HAS_CLOCK, STATE, TWO_FRAMES, describeExpression, setTimeExpression } from "./cdp-page.mjs"
@@ -314,20 +314,37 @@ export function createExecutor({
       if (act.kind === "drag" && !act.to?.selector && !act.to?.point) throw new Error("act drag needs `act.to`")
       await bindPage(ctx, command)
       return rendering(ctx, command, async () => {
-        // The first match the act can use (visible, enabled, not covered),
-        // waited for briefly; none: the act fails before any input.
-        const { box, index } = await aimAt(ctx, args, act.kind, true)
-        // The target is not scrolled: that could move the source out of view.
-        const toBox = act.kind === "drag" ? (await aimAt(ctx, act.to, "drop", false)).box : undefined
-        await showCursor(ctx, sessionID, String(act.label ?? ""), box)
-        let events = inputEvents(act, box, toBox)
-        if (act.kind === "set") {
-          const objectId = await elementHandle(ctx, selector, index)
-          events = events.map((e) => ({ ...e, params: { ...e.params, objectId } }))
+        const run = (expression) => isolated(ctx, expression)
+        const budget = core.aimBudget()
+        const pointer = act.kind === "click" || act.kind === "dblclick" || act.kind === "drag"
+        let events
+        // Aimed again once when the target changed during the cursor's glide and pause.
+        for (let round = 0; ; round++) {
+          // The first match the act can use (visible, enabled, not covered),
+          // waited for briefly; none: the act fails before any input. Each
+          // step after uses that one element.
+          const { box, aimed } = await aimAt(ctx, args, act.kind, { run, slot: "target", budget, scroll: true })
+          // The target is not scrolled: that could move the source out of view.
+          const to =
+            act.kind === "drag"
+              ? {
+                  ...(await aimAt(ctx, act.to, "drop", { run, slot: "to", budget, scroll: false })),
+                  selector: selectorOf(act.to.selector),
+                }
+              : undefined
+          await showCursor(ctx, sessionID, String(act.label ?? ""), box)
+          if ((act.kind === "type" || act.kind === "key") && aimed) await core.focusAimed(run, "target", selector)
+          // Still the element hit, where the cursor showed it, now that the input goes.
+          const moved = await core.changedTargets(run, act.kind, pointer && aimed && { selector, box }, to)
+          if (moved) {
+            if (round === 0 && budget.polls > 0) continue
+            throw changedBeforeInput(moved.selector, moved.reason)
+          }
+          if (act.kind === "set") await core.setAimed(run, "target", String(act.value ?? ""))
+          else events = inputEvents(act, box, to?.box)
+          break
         }
-        if ((act.kind === "type" || act.kind === "key") && selector !== undefined)
-          await core.focusIn(ctx, selector, index)
-        for (const event of events) await ctx.send(event)
+        for (const event of events ?? []) await ctx.send(event)
         if (!act.capture) return { result: { done: act.kind } }
         return { result: { done: act.kind }, images: [await captureImage(ctx, null)] }
       })
