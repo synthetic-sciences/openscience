@@ -3,12 +3,34 @@
 // still of the page while an operation distorts it (a freeze-frame).
 import { fileURLToPath } from "node:url"
 import { WebContentsView } from "electron"
-import { CURSOR_GLIDE_MS } from "./cdp-core.mjs"
+import { glideMs } from "./cdp-core.mjs"
 import { traceView } from "./trace.mjs"
 
 export const CURSOR_CHANNEL = "visual-overlay:cursor"
 export const MODE_CHANNEL = "visual-overlay:mode"
 export const TAKE_OVER_CHANNEL = "visual-overlay:take-over"
+/** The person's pointer input on an overlay that is leaving: it goes to the page under it. */
+export const FORWARD_CHANNEL = "visual-overlay:forward"
+
+const FORWARDED = new Set(["mouseDown", "mouseUp", "mouseMove", "mouseWheel"])
+const BUTTONS = new Set(["left", "middle", "right"])
+const MODIFIERS = new Set(["shift", "control", "alt", "meta"])
+
+/** A forwarded pointer event as the page receives it (sendInputEvent), or undefined for anything else. */
+export function forwardedInput(input) {
+  if (!input || typeof input !== "object" || !FORWARDED.has(input.type)) return undefined
+  const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0)
+  const out = { type: input.type, x: Math.round(number(input.x)), y: Math.round(number(input.y)) }
+  if (input.type === "mouseWheel") {
+    out.deltaX = number(input.deltaX)
+    out.deltaY = number(input.deltaY)
+  } else {
+    out.button = BUTTONS.has(input.button) ? input.button : "left"
+    out.clickCount = Math.max(0, Math.min(3, Math.round(number(input.clickCount))))
+  }
+  out.modifiers = Array.isArray(input.modifiers) ? input.modifiers.filter((m) => MODIFIERS.has(m)) : []
+  return out
+}
 export const FREEZE_CHANNEL = "visual-overlay:freeze"
 export const STILL_CHANNEL = "visual-overlay:still"
 // How long a still is waited for before the operation goes ahead anyway.
@@ -101,13 +123,19 @@ export function createCursor(overlayView) {
   return {
     async show(label, box) {
       const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-      const glide = at && (at.x !== point.x || at.y !== point.y) ? CURSOR_GLIDE_MS : 0
+      const glide = at && (at.x !== point.x || at.y !== point.y) ? glideMs(at, point) : 0
       at = point
       await send(overlayView, CURSOR_CHANNEL, {
         label: String(label),
         box: { x: box.x, y: box.y, width: box.width, height: box.height },
+        glide,
       })
       return glide
+    },
+    // The page under it changed (the click navigated): the arrow rests where it
+    // is, the mark of the old target goes. Shown again, it glides from there.
+    rest() {
+      if (at) void send(overlayView, CURSOR_CHANNEL, { rest: true })
     },
     // Queued behind any show still waiting for the page, so it is never overtaken.
     hide() {

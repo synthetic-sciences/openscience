@@ -694,7 +694,7 @@ await import("./src/main.mjs")
   results = []
   // Every step runs; the problems are told together at the end.
   const problems = []
-  // During the act: the cursor has glided (250 ms) and pauses (500 ms) before the click.
+  // During the act: the cursor has appeared (or glided, 450-700 ms) and pauses (600 ms) before the click.
   const duringAct = async (label, tab, selector) => {
     const running = command("browser_act", { tab, selector, act: { kind: "click", label: "Click" } })
     await pause(450)
@@ -771,6 +771,58 @@ await import("./src/main.mjs")
     await pause(500)
   }
   await duringAct("first act", tab, "#one")
+  // A click that goes to another page, filmed (every capture the screen gives,
+  // back to back, until 1.5 s after the act answered): the person must be able
+  // to follow the cursor, so it is on screen for at least 1 s around the act,
+  // and it stays on the new page where it was until the turn ends. One capture
+  // in the pause (duringAct) passed while the person saw a cursor too quick to
+  // follow and gone with the page.
+  {
+    const label = "navigating click, filmed"
+    const started = Date.now()
+    let answered
+    const running = failing("browser_act", {
+      tab,
+      selector: "#next",
+      act: { kind: "click", label: "Open the next page" },
+    }).finally(() => (answered = Date.now()))
+    const frames = []
+    while ((answered === undefined || Date.now() - answered < 1500) && Date.now() - started < 20_000) {
+      const seen = await screen(`${label} ${frames.length + 1}`)
+      const now = Date.now()
+      frames.push({
+        at: now - started,
+        after: answered === undefined ? undefined : now - answered,
+        cursor: seen?.cursor ?? 0,
+      })
+    }
+    const { result, error } = await running
+    const url = await main(
+      `${WINDOW}; const view = w.contentView.children.find(${pick}); return view?.webContents.getURL()`,
+      {
+        id: sessionID,
+      },
+    )
+    // The time the cursor was seen: between consecutive frames that both show it.
+    let shown = 0
+    for (let i = 1; i < frames.length; i++)
+      if (frames[i - 1].cursor > 0 && frames[i].cursor > 0) shown += frames[i].at - frames[i - 1].at
+    const late = frames.filter((frame) => frame.after !== undefined && frame.after >= 500)
+    results.push(
+      `${label}: ${error ? `failed: ${error}` : result?.done}, now ${url}; ${frames.length} frames, cursor seen ${shown} ms; ` +
+        `after the new page: ${late.map((frame) => frame.cursor).join(",")} cursor px`,
+    )
+    if (error || !String(url).endsWith("/next"))
+      problems.push(`${label}: the click did not go to the next page (${error ?? url})`)
+    if (frames.length < 4) problems.push(`${label}: too few frames to tell (${frames.length})`)
+    if (shown < 1000)
+      problems.push(`${label}: the cursor was on screen ${shown} ms, too short to follow (at least 1000)`)
+    if (late.length === 0 || late.some((frame) => frame.cursor === 0))
+      problems.push(`${label}: the cursor is gone from the new page`)
+    // Back to the first page, where the steps below expect the tab.
+    await command("browser_back", { tab })
+    await pause(1000)
+  }
   // arxiv.org at a narrow width: the search field is collapsed (display:none,
   // and a zero-size copy). The act waits about 2 s for it, then fails saying
   // so: no keys sent, and the cursor is never drawn in the page's corner.

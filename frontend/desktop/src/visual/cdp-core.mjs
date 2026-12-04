@@ -8,12 +8,21 @@ import { releaseFor } from "./cdp-input.mjs"
 import { HOOK_WAIT_MS } from "./figure.mjs"
 
 export const ACTION_TIMEOUT_MS = 30_000
-export const CURSOR_PAUSE_MS = 500
+/** How long the target stays marked (ring and label) before the input lands, so the person sees what is hit. */
+export const CURSOR_PAUSE_MS = 600
 /** How long an act waits for a match it can use (visible, enabled, not covered), polling. */
 export const AIM_WAIT_MS = 2_000
 export const AIM_POLL_MS = 100
-/** How long the agent cursor glides from where it was to the next target, before the pause. */
-export const CURSOR_GLIDE_MS = 250
+/** How long the agent cursor glides from where it was to the next target, before the pause: at least this... */
+export const CURSOR_GLIDE_MS = 450
+/** ...longer over a long way, up to this (paced to be followed, as Codex's cursor is). */
+export const CURSOR_GLIDE_MAX_MS = 700
+/** The glide from `from` to `to` (viewport points), in ms: 450 up to 300 px, then longer, 700 from 1200 px. */
+export function glideMs(from, to) {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y)
+  const extra = ((distance - 300) / 900) * (CURSOR_GLIDE_MAX_MS - CURSOR_GLIDE_MS)
+  return Math.round(Math.min(CURSOR_GLIDE_MAX_MS, CURSOR_GLIDE_MS + Math.max(0, extra)))
+}
 // After a forced crash: how long to wait for the renderer to be gone (asked
 // first, then killed), and for the page to load again.
 const CRASH_MS = 2_000

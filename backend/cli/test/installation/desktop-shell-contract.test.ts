@@ -171,7 +171,7 @@ test("a first load that fails keeps its error box: closing quits only once the e
   expect(failure.indexOf("app.exit(1)")).toBeGreaterThan(-1)
 })
 
-test("the overlay preload exposes only onCursor, onMode, onFreeze, stillShown and takeOver", async () => {
+test("the overlay preload exposes only onCursor, onMode, onFreeze, stillShown, takeOver and forward", async () => {
   const source = await desktopSource("visual/overlay-preload.cjs")
   const exposed: Record<string, any> = {}
   const sent: unknown[][] = []
@@ -189,6 +189,7 @@ test("the overlay preload exposes only onCursor, onMode, onFreeze, stillShown an
   })
   expect(Object.keys(exposed)).toEqual(["visualOverlay"])
   expect(Object.keys(exposed.visualOverlay).sort()).toEqual([
+    "forward",
     "onCursor",
     "onFreeze",
     "onMode",
@@ -215,6 +216,9 @@ test("the overlay preload exposes only onCursor, onMode, onFreeze, stillShown an
   // The still is reported drawn by its token only.
   exposed.visualOverlay.stillShown(3, "ignored")
   expect(sent.at(-1)).toEqual(["visual-overlay:still", 3])
+  // The person's pointer on a leaving overlay: the payload only (the shell checks it).
+  exposed.visualOverlay.forward({ type: "mouseDown", x: 1, y: 2 }, "ignored")
+  expect(sent.at(-1)).toEqual(["visual-overlay:forward", { type: "mouseDown", x: 1, y: 2 }])
   expect(Object.keys(listeners).sort()).toEqual([
     "visual-overlay:cursor",
     "visual-overlay:freeze",

@@ -403,8 +403,8 @@ const command = (action: string, args: Record<string, any> = {}, directory = "/p
 
 // ---------------------------------------------------------------- pure builders
 
-test("the limits are a 500 ms cursor pause and a 30 s action timeout", () => {
-  expect(CURSOR_PAUSE_MS).toBe(500)
+test("the limits are a 600 ms cursor pause and a 30 s action timeout", () => {
+  expect(CURSOR_PAUSE_MS).toBe(600)
   expect(ACTION_TIMEOUT_MS).toBe(30_000)
 })
 
@@ -728,14 +728,16 @@ test("capture of a selector cuts the element's box from the view", async () => {
   )
 })
 
-test("act waits for a page the pane is revealing, then the cursor glides to the target before the 500 ms pause", async () => {
+test("act waits for a page the pane is revealing, then the cursor glides to the target before the 600 ms pause", async () => {
   const h = harness({ elements: { "#play": [element("BUTTON", { textContent: "Play" })] } })
   // Off screen when the act starts; the pane shows it during the reveal wait.
   h.state.onReady = () => (h.state.attached = true)
   h.state.glide = CURSOR_GLIDE_MS
   await h.execute(command("act", { selector: "#play", act: { kind: "click", label: "Press Play" } }), signal())
   const firstInput = h.log.findIndex((l) => l.startsWith("Input."))
-  const order = ["ready", "cursor", `sleep:${CURSOR_GLIDE_MS}`, "sleep:500"].map((step) => h.log.indexOf(step))
+  const order = ["ready", "cursor", `sleep:${CURSOR_GLIDE_MS}`, `sleep:${CURSOR_PAUSE_MS}`].map((step) =>
+    h.log.indexOf(step),
+  )
   expect(order.every((index) => index >= 0)).toBe(true)
   expect([...order].sort((a, b) => a - b)).toEqual(order)
   expect(order.at(-1)!).toBeLessThan(firstInput)
@@ -746,10 +748,10 @@ test("act waits for a page the pane is revealing, then the cursor glides to the 
   still.state.attached = true
   still.state.glide = 0
   await still.execute(command("act", { selector: "#play", act: { kind: "click", label: "Press Play" } }), signal())
-  expect(still.log.filter((l) => l.startsWith("sleep:"))).toEqual(["sleep:500"])
+  expect(still.log.filter((l) => l.startsWith("sleep:"))).toEqual([`sleep:${CURSOR_PAUSE_MS}`])
 })
 
-test("act shows the cursor and pauses 500 ms before the first input event, only when the page is on screen", async () => {
+test("act shows the cursor and pauses 600 ms before the first input event, only when the page is on screen", async () => {
   const button = element("BUTTON", { textContent: "Play" })
   const on = harness({ elements: { "#play": [button] } })
   on.state.attached = true
@@ -762,15 +764,15 @@ test("act shows the cursor and pauses 500 ms before the first input event, only 
     { label: "Press Play", box: { x: 10, y: 20, width: 100, height: 40 }, sessionID: "conv-1" },
   ])
   const firstInput = on.log.findIndex((l) => l.startsWith("Input."))
-  expect(on.log.indexOf("cursor")).toBeLessThan(on.log.indexOf("sleep:500"))
-  expect(on.log.indexOf("sleep:500")).toBeLessThan(firstInput)
+  expect(on.log.indexOf("cursor")).toBeLessThan(on.log.indexOf(`sleep:${CURSOR_PAUSE_MS}`))
+  expect(on.log.indexOf(`sleep:${CURSOR_PAUSE_MS}`)).toBeLessThan(firstInput)
   expect(on.inputs().map((c) => c.params.type)).toEqual(["mouseMoved", "mousePressed", "mouseReleased"])
   expect(on.inputs()[1].params).toMatchObject({ x: 60, y: 40 })
 
   const off = harness({ elements: { "#play": [element("BUTTON")] } })
   await off.execute(command("act", { selector: "#play", act: { kind: "click", label: "Press Play" } }), signal())
   expect(off.shown).toEqual([])
-  expect(off.log).not.toContain("sleep:500")
+  expect(off.log).not.toContain(`sleep:${CURSOR_PAUSE_MS}`)
   expect(off.inputs()).toHaveLength(3)
 })
 
@@ -1017,7 +1019,7 @@ test("frames uses visualTime.set when the page exposes it, otherwise the scrubbe
   expect(slider.value).toBe("2")
   // A scrubber that moves is shown by the cursor first, like act.
   expect(scrubbed.shown.map((s) => s.label)).toEqual(["t=1", "t=2"])
-  expect(scrubbed.log.indexOf("sleep:500")).toBeLessThan(scrubbed.log.indexOf("Runtime.callFunctionOn"))
+  expect(scrubbed.log.indexOf(`sleep:${CURSOR_PAUSE_MS}`)).toBeLessThan(scrubbed.log.indexOf("Runtime.callFunctionOn"))
 
   const neither = harness()
   await expect(neither.execute(command("frames", { positions: [1] }), signal())).rejects.toThrow(

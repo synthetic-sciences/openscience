@@ -5,7 +5,12 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { GlobalWindow } from "happy-dom"
-import { CURSOR_GLIDE_MS } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
+import {
+  CURSOR_GLIDE_MAX_MS,
+  CURSOR_GLIDE_MS,
+  CURSOR_PAUSE_MS,
+  glideMs,
+} from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
 import { AGENT_GRACE_MS } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
 
 // The engine's modules import "electron"; these fakes stand in for the parts
@@ -378,6 +383,7 @@ test("a second engine cannot start while one runs, and stop releases everything"
   await engine.stop()
   running = undefined
   expect(ipcMain.listenerCount("visual-overlay:take-over")).toBe(0)
+  expect(ipcMain.listenerCount("visual-overlay:forward")).toBe(0)
   expect(host.destroyed).toBe(true)
   expect(overlay.webContents.closed).toBe(true)
   expect(window.children).toEqual([])
@@ -483,7 +489,7 @@ test("the cursor goes to the overlay of the window showing that conversation, an
 
   await engine.cursor.show("Drag the slider", box, "ses_b")
   const cursorOf = (view: FakeView) => view.webContents.sent.filter(([channel]) => channel === "visual-overlay:cursor")
-  expect(cursorOf(overlayTwo)).toEqual([["visual-overlay:cursor", { label: "Drag the slider", box }]])
+  expect(cursorOf(overlayTwo)).toEqual([["visual-overlay:cursor", { label: "Drag the slider", box, glide: 0 }]])
   expect(cursorOf(overlayOne)).toEqual([])
 
   await engine.cursor.show("parked", box, "ses_c")
@@ -521,7 +527,7 @@ test("the cursor is drawn only at a real target: never for a missing, empty or u
   expect(cursorOf()).toEqual([])
   const box = { x: 40, y: 40, width: 120, height: 30 }
   await engine.cursor.show("Type 'diffusion models'", box, "ses_a")
-  expect(cursorOf()).toEqual([["visual-overlay:cursor", { label: "Type 'diffusion models'", box }]])
+  expect(cursorOf()).toEqual([["visual-overlay:cursor", { label: "Type 'diffusion models'", box, glide: 0 }]])
 })
 
 test("a window switched to another conversation no longer shows the last one's cursor; re-attaching the same one keeps it", async () => {
@@ -2011,8 +2017,15 @@ test("the agent cursor stays at its last target and glides to the next: show ans
   expect(await engine.cursor.show("Click one", one, "ses_a")).toBe(0)
   // Still shown at the same spot: nothing to glide.
   expect(await engine.cursor.show("Click one again", one, "ses_a")).toBe(0)
-  // Moving on from where it is: it glides there.
-  expect(await engine.cursor.show("Click two", two, "ses_a")).toBe(CURSOR_GLIDE_MS)
+  // Moving on from where it is: it glides there, slowly enough to follow.
+  const glide = await engine.cursor.show("Click two", two, "ses_a")
+  expect(glide).toBe(glideMs({ x: 25, y: 40 }, { x: 215, y: 240 }))
+  expect(glide).toBeGreaterThanOrEqual(450)
+  expect(cursorSent(overlay).at(-1)).toMatchObject({ label: "Click two", glide })
+  // Far: longer, up to the cap.
+  expect(await engine.cursor.show("Far", { x: 3000, y: 2000, width: 10, height: 10 }, "ses_a")).toBe(
+    CURSOR_GLIDE_MAX_MS,
+  )
   // Never hidden between acts.
   expect(cursorSent(overlay)).not.toContain(null)
   // Hidden, it appears again where it is drawn next.
@@ -2150,11 +2163,13 @@ test("the agent cursor goes when the website tab it marked goes to another page"
   contents.emit("page-title-updated")
   await Bun.sleep(30)
   expect(cursorSent(overlay).at(-1)).toMatchObject({ label: "Click" })
-  // The tab goes to another page: the cursor marked a spot on the one that left.
+  // The tab goes to another page (the click navigated): the cursor stays where
+  // it was, so the person can follow it; only the mark of the old target goes.
   contents.url = "https://journal.example/next"
   contents.emit("did-navigate")
-  await settle(() => cursorSent(overlay).at(-1) === null)
-  expect(cursorSent(overlay).at(-1)).toBeNull()
+  await settle(() => cursorSent(overlay).at(-1)?.rest === true)
+  expect(cursorSent(overlay).at(-1)).toEqual({ rest: true })
+  expect(cursorSent(overlay)).not.toContain(null)
 })
 
 test("the overlay's glide lasts as long as the executors wait for it", async () => {
@@ -2162,9 +2177,14 @@ test("the overlay's glide lasts as long as the executors wait for it", async () 
     path.join(import.meta.dir, "../../../../frontend/desktop/src/visual/overlay.html"),
     "utf8",
   )
-  const durations = [...html.matchAll(/transform (\d+)ms|setTimeout\(mark, (\d+)\)/g)].map((m) => Number(m[1] ?? m[2]))
-  expect(durations.length).toBeGreaterThanOrEqual(2)
-  for (const ms of durations) expect(ms).toBe(CURSOR_GLIDE_MS)
+  // The page takes each glide's length from the shell (value.glide), for the move and the mark after it.
+  expect(html).not.toMatch(/transform \d+ms|setTimeout\(mark, \d+\)/)
+  expect(html).toContain("setTimeout(mark, glide)")
+  expect(html).toMatch(/transform \$\{glide\}ms ease-in-out/)
+  // Codex-like pacing: a glide of at least 450 ms, the target marked for 600 ms before the input.
+  expect(CURSOR_GLIDE_MS).toBe(450)
+  expect(CURSOR_GLIDE_MAX_MS).toBe(700)
+  expect(CURSOR_PAUSE_MS).toBe(600)
 })
 
 test("the overlay leaves the window only once it has drawn its last change; a hand-back meanwhile keeps it", async () => {
@@ -2206,6 +2226,43 @@ test("the overlay leaves the window only once it has drawn its last change; a ha
   idle.shift()!()
   await Bun.sleep(30)
   expect(window.children.at(-1)).toBe(overlay)
+})
+
+test("the person's click while the overlay leaves after a take-over reaches the page (no lost click)", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_a", os.tmpdir()) as unknown as FakeView
+  const received: any[] = []
+  let focused = 0
+  ;(page.webContents as any).sendInputEvent = (input: any) => void received.push(input)
+  ;(page.webContents as any).focus = () => void focused++
+  engine.report(window, { sessionID: "ses_a", rect: RECT, visible: true, occluded: false })
+  const overlay = window.children.find(isOverlay) as FakeView
+  const idle: Array<() => void> = []
+  ;(overlay.webContents as any).executeJavaScript = () => new Promise<void>((resolve) => idle.push(resolve))
+  const forward = (sender: any, input: unknown) =>
+    ipcMain.emit("visual-overlay:forward", { sender, senderFrame: sender.mainFrame }, input)
+  // While the agent drives, nothing is forwarded (its first click takes over instead).
+  forward(overlay.webContents, { type: "mouseDown", x: 10, y: 20, button: "left", clickCount: 1 })
+  expect(received).toEqual([])
+
+  await engine.act("ses_a", "take_over")
+  await settle(() => idle.length > 0)
+  // The overlay is still on top, leaving: the person's press and release go to the page under it.
+  forward(overlay.webContents, { type: "mouseDown", x: 10, y: 20, button: "left", clickCount: 1, extra: "x" })
+  forward(overlay.webContents, { type: "mouseUp", x: 10, y: 20, button: "left", clickCount: 1 })
+  forward(overlay.webContents, { type: "keyDown", keyCode: "a" })
+  forward(page.webContents, { type: "mouseDown", x: 1, y: 1, button: "left", clickCount: 1 })
+  expect(received).toEqual([
+    { type: "mouseDown", x: 10, y: 20, button: "left", clickCount: 1, modifiers: [] },
+    { type: "mouseUp", x: 10, y: 20, button: "left", clickCount: 1, modifiers: [] },
+  ])
+  expect(focused).toBe(1)
+  idle.shift()!()
+  await settle(() => !window.children.includes(overlay))
+  forward(overlay.webContents, { type: "mouseDown", x: 10, y: 20, button: "left", clickCount: 1 })
+  expect(received).toHaveLength(2)
 })
 
 test("a page view that goes into the window later (a parked page, its shield) goes under the overlay", async () => {

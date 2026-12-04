@@ -18,4 +18,7 @@ contextBridge.exposeInMainWorld("visualOverlay", {
   takeOver() {
     ipcRenderer.send("visual-overlay:take-over")
   },
+  forward(input) {
+    ipcRenderer.send("visual-overlay:forward", input)
+  },
 })

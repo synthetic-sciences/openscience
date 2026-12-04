@@ -14,8 +14,10 @@ import { BROWSER, createControl } from "./control.mjs"
 import { createDownloadBudget } from "./downloads.mjs"
 import { assertVisualRoot, createRoots } from "./files.mjs"
 import {
+  FORWARD_CHANNEL,
   TAKE_OVER_CHANNEL,
   createCursor,
+  forwardedInput,
   createOverlayView,
   overlayIdle,
   setOverlayMode,
@@ -361,13 +363,14 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       queueMicrotask(() => relocate(sessionID))
       return
     }
-    // The shown tab went to another page (the agent's navigation, a link): the
-    // cursor marked a spot on the page that left.
+    // The shown tab went to another page (the agent's click navigated, a link):
+    // the cursor rests where it was, so the person can follow it to the new
+    // page; the mark of the target that left goes.
     const window = shownIn(sessionID)
     const entry = window && overlays.get(window)
     if (entry && entry.page === `web:${active}`) {
       const url = tabs.find((tab) => tab.id === active)?.url
-      if (entry.url !== undefined && url !== entry.url) entry.cursor.hide()
+      if (entry.url !== undefined && url !== entry.url) entry.cursor.rest()
       entry.url = url
     }
     push(sessionID)
@@ -1039,6 +1042,29 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   }
   ipcMain.on(TAKE_OVER_CHANNEL, onTakeOver)
 
+  // The person's pointer on an overlay that is leaving after a take-over (it
+  // waits to draw its last frame, see sync): the page under it gets the input,
+  // so the first click after Take over is not lost. Only then, only from the
+  // overlay's own top frame, only pointer events.
+  function onForward(event, value) {
+    for (const entry of overlays.values()) {
+      if (entry.contents !== event.sender) continue
+      if (event.senderFrame !== event.sender.mainFrame || !entry.leaving || entry.sessionID === undefined) return
+      const input = forwardedInput(value)
+      if (!input) return
+      const sessionID = entry.sessionID
+      const contents =
+        viewOf(sessionID) === "web"
+          ? webPages.contents(sessionID, activeTabs.get(sessionID))
+          : pages.contents(sessionID)
+      if (!contents || contents.isDestroyed?.()) return
+      if (input.type === "mouseDown") contents.focus?.()
+      contents.sendInputEvent(input)
+      return
+    }
+  }
+  ipcMain.on(FORWARD_CHANNEL, onForward)
+
   const unsubscribe = control.onChange((sessionID) => {
     const window = shownIn(sessionID)
     if (window) sync(window)
@@ -1341,6 +1367,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     stop() {
       stopping ??= (async () => {
         ipcMain.removeListener(TAKE_OVER_CHANNEL, onTakeOver)
+        ipcMain.removeListener(FORWARD_CHANNEL, onForward)
         unsubscribe()
         notes.close()
         await channel.close()

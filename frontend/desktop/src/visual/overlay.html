@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-I8ZRnk+qCOsBC7xZD4JhmAQ5hI0yZNWubVZWj5C08eg='"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-l3iPMX8Y9uwcl0e8q4cwy1tos/qEKMp/SPgSnt42hgw='"
     />
     <title>OpenScience visual overlay</title>
     <style>
@@ -27,11 +27,9 @@
         pointer-events: none;
         transition: opacity 150ms ease-out;
       }
-      /* Shown again, the cursor glides from where it was to the next target (CURSOR_GLIDE_MS). */
+      /* Shown again, the cursor glides from where it was to the next target, as long as the shell says (glideMs). */
       #cursor {
-        transition:
-          transform 250ms ease-in-out,
-          opacity 150ms ease-out;
+        transition: opacity 150ms ease-out;
       }
       #cursor {
         width: 22px;
@@ -108,19 +106,29 @@
       overlay.onCursor((value) => {
         if (!value || mode !== "agent") return hide()
         clearTimeout(marking)
+        // The page under it changed: the arrow stays, the old target's mark goes.
+        if (value.rest) {
+          ring.dataset.visible = "false"
+          label.dataset.visible = "false"
+          return
+        }
+        const glide = Math.max(0, Math.min(2000, Number(value.glide) || 0))
         const box = value.box
         const x = box.x + box.width / 2
         const y = box.y + box.height / 2
         // The arrow's tip is at (2, 2) in its box.
         const target = `translate(${x - 2}px, ${y - 2}px)`
-        const glides = shown && cursor.style.transform !== target
-        if (!shown) {
+        const glides = shown && cursor.style.transform !== target && glide > 0
+        if (!glides) {
           // Appearing: drawn at the target, not slid in from where it was last.
           cursor.style.transition = "none"
           cursor.style.transform = target
           cursor.getBoundingClientRect()
           cursor.style.transition = ""
-        } else cursor.style.transform = target
+        } else {
+          cursor.style.transition = `transform ${glide}ms ease-in-out, opacity 150ms ease-out`
+          cursor.style.transform = target
+        }
         ring.style.transform = `translate(${box.x - 4}px, ${box.y - 4}px)`
         ring.style.width = `${box.width + 8}px`
         ring.style.height = `${box.height + 8}px`
@@ -135,7 +143,7 @@
         if (!glides) return mark()
         ring.dataset.visible = "false"
         label.dataset.visible = "false"
-        marking = setTimeout(mark, 250)
+        marking = setTimeout(mark, glide)
       })
 
       // A still of the page, or none; reported once drawn (two frames after it decoded).
@@ -161,6 +169,37 @@
         mode = value
         if (mode !== "agent") hide()
       })
+
+      // Not the agent's turn (the overlay is leaving after a take-over): the
+      // person's pointer goes on to the page under it (the shell checks it is leaving).
+      const forward = (event) => {
+        if (mode === "agent") return
+        event.preventDefault()
+        const modifiers = ["shift", "control", "alt", "meta"].filter(
+          (m) => event[m === "control" ? "ctrlKey" : m + "Key"],
+        )
+        const button = ["left", "middle", "right"][event.button] ?? "left"
+        if (event.type === "wheel")
+          overlay.forward({
+            type: "mouseWheel",
+            x: event.clientX,
+            y: event.clientY,
+            deltaX: -event.deltaX,
+            deltaY: -event.deltaY,
+            modifiers,
+          })
+        else
+          overlay.forward({
+            type: { mousedown: "mouseDown", mouseup: "mouseUp", mousemove: "mouseMove" }[event.type],
+            x: event.clientX,
+            y: event.clientY,
+            button,
+            clickCount: event.detail || 1,
+            modifiers,
+          })
+      }
+      for (const type of ["mousedown", "mouseup", "mousemove"]) window.addEventListener(type, forward, true)
+      window.addEventListener("wheel", forward, { capture: true, passive: false })
 
       // The person's first click while the agent drives takes the page over; it never reaches the page.
       window.addEventListener(
