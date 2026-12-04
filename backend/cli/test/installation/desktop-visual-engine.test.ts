@@ -2223,6 +2223,42 @@ test("a page that goes into a window is kept shown, and may be hidden again only
   engine.forget("ses_shown")
 })
 
+test("a page kept shown is shown again at each new document, until it leaves", async () => {
+  // The person follows a link: the next document may get a new widget, hidden
+  // like the page, which the throttling set before never reached (black).
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const page = engine.pages.ensure("ses_next", os.tmpdir()) as unknown as FakeView
+  engine.attach("ses_next", window, RECT)
+  const calls = page.webContents.throttling.length
+  page.webContents.emit("did-navigate")
+  expect(page.webContents.throttling.length).toBe(calls + 1)
+  expect(page.webContents.throttling.at(-1)).toEqual({ allowed: false, inWindow: true })
+  // Out of the window it may freeze: a navigation then changes nothing.
+  engine.detach("ses_next")
+  const left = page.webContents.throttling.length
+  page.webContents.emit("did-navigate")
+  expect(page.webContents.throttling.length).toBe(left)
+  // Back in, one listener still: one call per navigation.
+  engine.attach("ses_next", window, RECT)
+  const back = page.webContents.throttling.length
+  page.webContents.emit("did-navigate")
+  expect(page.webContents.throttling.length).toBe(back + 1)
+  engine.forget("ses_next")
+})
+
+test("keepShown leaves a page alone that cannot set its throttling, or is gone", async () => {
+  const { keepShown } = await import("../../../../frontend/desktop/src/visual/parking.mjs")
+  const bare = new EventEmitter() as EventEmitter & { isDestroyed(): boolean }
+  bare.isDestroyed = () => false
+  expect(() => keepShown({ webContents: bare }, true)).not.toThrow()
+  expect(() => keepShown({ webContents: bare }, false)).not.toThrow()
+  expect(bare.listenerCount("did-navigate")).toBe(0)
+  const gone = { isDestroyed: () => true, setBackgroundThrottling: () => expect.unreachable() }
+  expect(() => keepShown({ webContents: gone }, true)).not.toThrow()
+  expect(() => keepShown(undefined, true)).not.toThrow()
+})
+
 test("stopping the engine takes out an overlay still waiting to leave", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const started = await start()

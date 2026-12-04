@@ -16,21 +16,36 @@ const MOVED = ["closed", "minimize", "hide", "resize"]
 // hostWindow -> the page sources (one per host of pages) that may put pages in it.
 const hosts = new WeakMap()
 
+// The pages keepShown() holds shown, and those it watches for a new document.
+const held = new WeakSet()
+const watched = new WeakSet()
+
 /**
  * Electron 44 leaves a view's page hidden once it has left a window and is
  * added again: no frames, so the person sees black or a stale frame, and an
  * overlay draws nothing (measured on Hyprland and on weston, Wayland and X11).
  * Only something that keeps the page visible brings it back: the engine's
- * debugger does while the agent drives a website tab, background throttling
- * off does always. So a page in a window runs with throttling off, and gets it
- * back as it leaves, so a page out of every window still freezes. The cost:
- * with throttling off the view keeps its window drawing frames, also while the
- * window is minimised and the pane has not yet reported itself hidden (then
- * the page leaves the window); that costs power, not correctness.
+ * debugger does while the agent drives a website tab (focus emulation),
+ * background throttling off does always. So a page in a window runs with
+ * throttling off, and gets it back as it leaves, so a page out of every window
+ * still freezes. Throttling off reaches only the widget the page has now; the
+ * next document (the person follows a link) may get a new widget, hidden like
+ * the page, so it is turned off again on every navigation while held. The
+ * cost: with throttling off the view keeps its window drawing frames, also
+ * while the window is minimised and the pane has not yet reported itself
+ * hidden (then the page leaves the window); that costs power, not correctness.
  */
 export function keepShown(view, shown) {
   const contents = view?.webContents
-  if (contents && !contents.isDestroyed()) contents.setBackgroundThrottling(!shown)
+  if (!contents || contents.isDestroyed() || typeof contents.setBackgroundThrottling !== "function") return
+  if (shown) held.add(contents)
+  else held.delete(contents)
+  contents.setBackgroundThrottling(!shown)
+  if (!shown || watched.has(contents) || typeof contents.on !== "function") return
+  watched.add(contents)
+  contents.on("did-navigate", () => {
+    if (held.has(contents) && !contents.isDestroyed()) contents.setBackgroundThrottling(false)
+  })
 }
 
 /** Whether the person can see `window`: shown and not minimised. */
