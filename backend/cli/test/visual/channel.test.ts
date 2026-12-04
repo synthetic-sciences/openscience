@@ -91,3 +91,23 @@ test("send throws when unavailable", async () => {
     process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN = token
   }
 })
+
+test("a shell that is gone is told as the visual engine being unavailable, not the raw connect error", async () => {
+  const closed = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") })
+  const port = closed.port
+  closed.stop(true)
+  const before = process.env.OPENSCIENCE_DESKTOP_VISUAL_URL
+  process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = `http://127.0.0.1:${port}`
+  try {
+    await expect(VisualChannel.send(input)).rejects.toThrow(
+      "The visual engine is unavailable (the desktop app may have closed)",
+    )
+    // The call's own abort stays an abort.
+    const abort = new AbortController()
+    abort.abort()
+    const error = await VisualChannel.send(input, abort.signal).catch((e) => e)
+    expect(String(error)).not.toContain("unavailable")
+  } finally {
+    process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = before
+  }
+})

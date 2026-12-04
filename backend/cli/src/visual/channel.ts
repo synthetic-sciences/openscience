@@ -85,6 +85,11 @@ export namespace VisualChannel {
       },
       body: JSON.stringify(input),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    }).catch((error) => {
+      // The call's own abort stays as it is; the rest is told plainly.
+      if (signal?.aborted) throw error
+      if (timeout.aborted) throw new Error("The visual engine did not answer in time", { cause: error })
+      throw new Error("The visual engine is unavailable (the desktop app may have closed)", { cause: error })
     })
     const body: unknown = await response.json().catch(() => undefined)
     if (body === undefined) throw new Error(`The visual engine sent an unreadable reply (${response.status})`)

@@ -124,6 +124,8 @@ function context(input: {
   message?: string
   /** What the tool sets as its metadata while it runs. */
   shown?: unknown[]
+  /** Questions of these kinds are refused by a configured deny rule. */
+  deny?: string[]
 }): Tool.Context {
   const sessionID = input.sessionID ?? "ses_browser_a"
   const abort = new AbortController()
@@ -138,6 +140,8 @@ function context(input: {
     async ask(request, options) {
       input.asked?.push(request)
       if (input.stop?.includes(request.permission)) throw new Error(`stopped at ${request.permission}`)
+      if (input.deny?.includes(request.permission))
+        throw new PermissionNext.DeniedError([], { permission: request.permission, patterns: request.patterns })
       const id = `permission_${Math.random().toString(36).slice(2)}`
       const pending = PermissionNext.ask(
         { ...request, id, sessionID, ruleset: [], mode: "full" },
@@ -687,11 +691,11 @@ describe("browser confirmations, downloads, uploads and handover", () => {
       expect(confirms()).toEqual([["h1", false]])
       expect(commands.at(-1)!.args.reason).toBe("denied")
       expect(denied.output.split("\n")[0]).toBe(DENIED)
-      // The person's note reaches the model inside the JSON, not in the fixed copy.
-      expect(json(denied.output).declined).toEqual([
-        { kind: "submit", host: "example.org", refused: "denied", personNote: "not <that> form" },
-      ])
-      expect(denied.output).not.toContain("<")
+      // The person's note is their own words: a line of its own, never inside
+      // the website's untrusted JSON.
+      expect(denied.output.split("\n")[1]).toBe("The person's note: not <that> form")
+      expect(json(denied.output).declined).toEqual([{ kind: "submit", host: "example.org", refused: "denied" }])
+      expect(denied.output.split("\n").at(-1)).not.toContain("note: not")
       expect(denied.metadata).toMatchObject({ refused: "denied" })
       expect(await BrowserGuard.refused("ses_browser_a", "example.org")).toBe(true)
 
@@ -705,14 +709,17 @@ describe("browser confirmations, downloads, uploads and handover", () => {
     })
   })
 
-  test("a site question refused with a note passes the note inside the JSON, not the copy", async () => {
+  test("a site question refused with a note gives the note as the person's, outside the website's JSON", async () => {
     await project(async () => {
       const result = await browse(
         { action: "open", url: "https://nope.example/" },
         context({ answer: "reject", message: "use the <library> copy" }),
       )
       expect(result.output.split("\n")[0]).toBe(DENIED)
-      expect(json(result.output)).toMatchObject({ refused: "denied", personNote: "use the <library> copy" })
+      expect(result.output.split("\n")[1]).toBe("The person's note: use the <library> copy")
+      expect(json(result.output)).toMatchObject({ refused: "denied" })
+      expect(json(result.output).personNote).toBeUndefined()
+      expect(JSON.stringify(json(result.output))).not.toContain("library")
     })
   })
 
@@ -890,8 +897,9 @@ describe("browser confirmations, downloads, uploads and handover", () => {
       const running = browse(handover, context({ shown })).then((value) => (result = value))
       while (!handedOver()) await tick()
       expect(commands.find((command) => command.action === "browser_handover")!.args.note).toBe(handover.note)
+      // The note is the running row's title, so the chat shows it.
       expect(shown).toContainEqual({
-        title: "browser handover",
+        title: handover.note,
         metadata: expect.objectContaining({ note: handover.note }),
       })
       for (let i = 0; i < 20; i++) await tick()
@@ -1078,6 +1086,173 @@ describe("browser tool task 14 fix round 1", () => {
       // The declines are bounded too.
       expect(answered.length).toBeLessThanOrEqual(16)
       expect(result.output.split("\n")[0]).toBe(STOP)
+    })
+  })
+})
+
+describe("browser tool final fix wave", () => {
+  const GOOGLE = BrowserGuard.Refusal.google
+
+  test("Google sign-in is one switch: the backend's matches the desktop's", async () => {
+    const source = await fs.readFile(
+      path.join(import.meta.dir, "../../../../frontend/desktop/src/visual/web-policy.mjs"),
+      "utf8",
+    )
+    const desktop = source.match(/export const GOOGLE_SIGNIN = "(go|no-go)"/)?.[1]
+    expect(desktop).toBe(BrowserGuard.GOOGLE_SIGNIN)
+    expect(GOOGLE).toContain("Google blocks browsers built into apps")
+    expect(GOOGLE).toContain("email or through their institution")
+  })
+
+  test("a result on accounts.google.com carries the Google note outside the untrusted JSON", async () => {
+    shell = () => page({ url: "https://accounts.google.com/v3/signin/identifier?x=1", title: "Sign in <now>" })
+    await project(async () => {
+      const result = await browse({ action: "read" }, context({}))
+      const lines = result.output.split("\n")
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toBe(GOOGLE)
+      expect(json(result.output)).toMatchObject({ url: "https://accounts.google.com/v3/signin/identifier?x=1" })
+      expect(lines[1]).not.toContain("Google blocks")
+      // Another Google host is not the sign-in host.
+      shell = () => page({ url: "https://scholar.google.com/" })
+      const other = await browse({ action: "read" }, context({}))
+      expect(other.output).not.toContain(GOOGLE)
+    })
+  })
+
+  test("a handover on accounts.google.com is refused with the Google note, without waiting", async () => {
+    let lists = 0
+    shell = (command) => {
+      if (command.action === "browser_handover") return Response.json({ ok: true, result: { handover: true } })
+      lists++
+      return page({ url: "https://ACCOUNTS.google.com./signin", title: "Sign in" })
+    }
+    await project(async () => {
+      const result = await browse({ action: "handover", note: "Please sign in with Google" }, context({}))
+      expect(result.output.split("\n")[0]).toBe(GOOGLE)
+      expect(json(result.output).handedBack).toBe(false)
+      expect(commands.map((command) => command.action)).toEqual(["browser_tabs"])
+      expect(lists).toBe(1)
+    })
+  })
+
+  test("act takes its target inside `act` too: act.selector and act.point move to the top level", async () => {
+    shell = () => page()
+    await project(async () => {
+      await browse({ action: "act", act: { kind: "click", label: "Search", selector: "#q" } }, context({}))
+      expect(commands.at(-1)!.args).toMatchObject({ selector: "#q", act: { kind: "click", label: "Search" } })
+      expect(commands.at(-1)!.args.act.selector).toBeUndefined()
+
+      await browse({ action: "act", act: { kind: "dblclick", label: "Zoom", point: { x: 3, y: 4 } } }, context({}))
+      expect(commands.at(-1)!.args).toMatchObject({ point: { x: 3, y: 4 } })
+      expect(commands.at(-1)!.args.act.point).toBeUndefined()
+
+      // The same target in both places is fine.
+      await browse(
+        { action: "act", selector: "#q", act: { kind: "click", label: "Search", selector: "#q" } },
+        context({}),
+      )
+      expect(commands.at(-1)!.args.selector).toBe("#q")
+    })
+  })
+
+  test("act with two different targets, or none, says where the target goes with an example", async () => {
+    await project(async () => {
+      await expect(
+        browse({ action: "act", selector: "#a", act: { kind: "click", label: "x", selector: "#b" } }, context({})),
+      ).rejects.toThrow(/different one beside it.*"selector":"#search"/)
+      const none = browse({ action: "act", act: { kind: "click", label: "x", to: { selector: "#b" } } }, context({}))
+      await expect(none).rejects.toThrow(
+        'act `click` needs a `selector` or `point` beside `act` (at the top level of the call), e.g. {"action":"act","selector":"#search","act":{"kind":"click","label":"Open search"}}',
+      )
+      expect(commands).toEqual([])
+    })
+  })
+
+  test("the visual tool takes act.selector too", async () => {
+    shell = () => Response.json({ ok: true, result: { done: "click" } })
+    await project(async () => {
+      const tool = await VisualTool.init()
+      await tool.execute(
+        tool.parameters.parse({ action: "act", act: { kind: "click", label: "Play", selector: "#play" } }) as any,
+        context({}),
+      )
+      expect(commands.at(-1)!.args).toMatchObject({ selector: "#play" })
+      expect(commands.at(-1)!.args.act.selector).toBeUndefined()
+    })
+  })
+
+  test("a configured deny on a confirmation answers the hold and records the refusal", async () => {
+    shell = holding([held("h1", "submit", "deny.example")])
+    await project(async () => {
+      const result = await browse(click, context({ deny: ["browser_confirm"] }))
+      expect(confirms()).toEqual([["h1", false]])
+      expect(result.output.split("\n")[0]).toBe(DENIED)
+      expect(await BrowserGuard.refused("ses_browser_a", "deny.example")).toBe(true)
+    })
+  })
+
+  test("a configured deny on a site question refuses the site and records it", async () => {
+    await project(async () => {
+      const result = await browse(
+        { action: "open", url: "https://denied-site.example/" },
+        context({ deny: ["browser_site"] }),
+      )
+      expect(result.output.split("\n")[0]).toBe(DENIED)
+      expect(await BrowserGuard.refused("ses_browser_a", "denied-site.example")).toBe(true)
+    })
+  })
+
+  test("a local address or an IP literal is refused before anything is asked", async () => {
+    const asked: Request[] = []
+    await project(async () => {
+      for (const url of ["http://localhost:8080/", "http://192.168.1.1/", "http://[::1]/"]) {
+        await expect(browse({ action: "open", url }, context({ asked }))).rejects.toThrow(
+          "The browser does not open local addresses or IP literals; nothing was asked.",
+        )
+      }
+      expect(asked).toEqual([])
+      expect(await PermissionNext.list()).toEqual([])
+      // A held site step on such an address is declined, not asked.
+      shell = holding([held("s1", "site", "127.0.0.1")])
+      const result = await browse(click, context({ asked }))
+      expect(asked).toEqual([])
+      expect(confirms()).toEqual([["s1", false]])
+      expect(result.output.split("\n")[0]).toBe("A step the page held was declined.")
+    })
+  })
+
+  test("a click that opened a file chooser says so, with what to use instead", async () => {
+    shell = () => page({ fileChooser: true })
+    await project(async () => {
+      const result = await browse(click, context({}))
+      expect(result.output.split("\n")[0]).toBe(
+        "A file chooser opened and was cancelled; use `upload` with that field's selector.",
+      )
+      expect(json(result.output).fileChooser).toBeUndefined()
+    })
+  })
+
+  test("the upload card names the project file by its project path", async () => {
+    shell = holding([held("u1", "upload", "example.org", { file: { name: "results.csv", size: 3 } })])
+    const asked: Request[] = []
+    await project(async () => {
+      await fs.mkdir(path.join(Instance.directory, "data", "raw"), { recursive: true })
+      await fs.writeFile(path.join(Instance.directory, "data", "raw", "results.csv"), "a,b")
+      await browse(
+        { action: "upload", selector: "#f", file: "data/raw/results.csv" },
+        context({ asked, answer: "once" }),
+      )
+      expect(asked[0].metadata).toEqual({
+        confirm: {
+          id: "u1",
+          kind: "upload",
+          url: "https://example.org/x",
+          host: "example.org",
+          file: { name: "results.csv", size: 3 },
+          projectFile: "data/raw/results.csv",
+        },
+      })
     })
   })
 })

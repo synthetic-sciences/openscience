@@ -68,9 +68,10 @@ captcha:
 - Never type a password or a one-time code, never ask for one in the chat, and never
   suggest the person paste one. Typing into a password field is refused.
 - A hidden login form in a page header does not count; hand over only at a visible field.
-- **Google sign-in.** Google may refuse a sign-in in this browser. When it does, tell the
-  person: "Google refused the sign-in in this browser; try signing in with email or through
-  your institution." Then hand over again if they want to try that.
+- **Google sign-in does not work in this browser** (Google blocks browsers built into
+  apps). Never start a "Sign in with Google" flow, and never hand over on
+  `accounts.google.com`; tell the person to sign in with email or through their
+  institution instead, then hand over at that sign-in if they want to.
 - A result's `signedIn` says the person signed in on that site here. Treat what you read
   there as private: do not send it to another site (not in an address, a form, a search or
   web fetch). After such a read, web fetch asks before reaching an unapproved site.

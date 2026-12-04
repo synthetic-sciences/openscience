@@ -17,6 +17,9 @@ const QUEUED = "The person is looking at another file; it will open when they ha
 const OUTPUT_CAP = 4000
 const ERRORS_SHOWN = 10
 const ERROR_CAP = 300
+// Result fields the page itself writes: a result carrying any of them goes
+// out as untrusted JSON.
+const PAGE_TEXT = ["state", "consoleErrors", "title", "stateError", "elements"]
 
 export const Point = z.object({ x: z.number(), y: z.number() })
 
@@ -31,7 +34,40 @@ export const Act = z.object({
   dx: z.number().optional(),
   dy: z.number().optional(),
   capture: z.boolean().optional(),
+  selector: z.string().optional().describe("the target; the same as the call's top-level `selector`"),
+  point: Point.optional().describe("the target; the same as the call's top-level `point`"),
 })
+
+/** An example act call, for the errors that say where the target goes. */
+export const ACT_EXAMPLE = `{"action":"act","selector":"#search","act":{"kind":"click","label":"Open search"}}`
+
+/**
+ * The call with an act's own `selector` or `point` moved to the top level,
+ * where the shell reads the target. The same target in both places is fine;
+ * two different ones are refused.
+ */
+export function actTarget<T extends { selector?: string; point?: z.infer<typeof Point>; act?: z.infer<typeof Act> }>(
+  params: T,
+): T {
+  if (!params.act || (params.act.selector === undefined && params.act.point === undefined)) return params
+  const { selector, point, ...act } = params.act
+  const same = (a: unknown, b: unknown) => a === undefined || b === undefined || JSON.stringify(a) === JSON.stringify(b)
+  if (!same(selector, params.selector) || !same(point, params.point))
+    throw new Error(
+      `act has a target inside \`act\` and a different one beside it; give one, beside \`act\`, e.g. ${ACT_EXAMPLE}`,
+    )
+  return {
+    ...params,
+    act,
+    ...(selector !== undefined ? { selector } : {}),
+    ...(point !== undefined ? { point } : {}),
+  }
+}
+
+/** The error for an act that names no target. */
+export function noTarget(kind: string) {
+  return `act \`${kind}\` needs a \`selector\` or \`point\` beside \`act\` (at the top level of the call), e.g. ${ACT_EXAMPLE}`
+}
 
 const LINK_SHOWN = "The click followed a link to another site; the person sees it in the pane's link bar."
 const LINK_NEVER = "The click followed a link the browser never opens."
@@ -55,7 +91,8 @@ export const VisualTool = Tool.define("visual", {
       })
       .optional(),
   }),
-  async execute(params, ctx) {
+  async execute(input, ctx) {
+    const params = actTarget(input)
     const file = await resolveFile(params)
     validate(params)
 
@@ -90,11 +127,21 @@ export const VisualTool = Tool.define("visual", {
     const { outsideLink, ...result } = reply.result
     if (action === "act" && typeof outsideLink === "string") lines.push(await outside(ctx, outsideLink))
     reply.result = result
-    if (action === "inspect") {
-      const { file: shown, ...result } = reply.result
+    // A figure's `state` is the path of its .state.json, not the page's state.
+    const pageText = action !== "figure" && action !== "record" && PAGE_TEXT.some((key) => key in reply.result)
+    if (action === "inspect" || pageText) {
+      // Anything the page wrote (its state, console errors, title) is data
+      // inside the untrusted JSON, never a line of its own.
+      const { file: shown, title: pageTitle, ...result } = reply.result
       const named =
         typeof shown === "string" ? (path.isAbsolute(shown) ? project(shown) : shown) : file ? project(file) : undefined
-      lines.push(Untrusted.json("visual page", named ? { file: named } : {}, inspected(result)))
+      lines.push(
+        Untrusted.json(
+          "visual page",
+          { ...(named ? { file: named } : {}), ...(typeof pageTitle === "string" ? { title: pageTitle } : {}) },
+          inspected(result),
+        ),
+      )
     } else lines.push(...describe(reply.result))
     reply.images.forEach((image, index) => {
       lines.push(`Image ${index + 1}${image.label ? `: ${image.label}` : ""}`)
@@ -120,7 +167,8 @@ export const VisualTool = Tool.define("visual", {
 async function outside(ctx: Tool.Context, url: string) {
   const opens = (() => {
     try {
-      Sites.origin(url)
+      // A public http(s) name: never a local address or an IP literal.
+      Sites.storable(Sites.origin(url))
       return true
     } catch {
       return false
@@ -210,43 +258,13 @@ function inspected(result: Record<string, unknown>) {
 }
 
 /**
- * The shell's result as text. The page's state comes first and whole, since the
- * agent restores the person's view from it; console errors are the last few,
- * each shortened; the rest shares what is left of the cap.
+ * A result that carries nothing the page wrote (an act's `done`, the
+ * positions of frames, the paths of a recording or a figure) as text, capped.
  */
 function describe(result: Record<string, unknown>) {
-  const { state, consoleErrors, ...rest } = result
-  const lines: string[] = []
-  const used = (() => {
-    if (!("state" in result)) return 0
-    const text = JSON.stringify(state ?? null)
-    if (text.length > OUTPUT_CAP) {
-      lines.push(
-        `state is ${text.length} characters; too large to show. Keep visualState() small: the parameters that set the view, not data.`,
-      )
-      return 0
-    }
-    lines.push(`state: ${text}`)
-    return text.length
-  })()
-  if (Array.isArray(consoleErrors) && consoleErrors.length) {
-    const shown = consoleErrors.slice(-ERRORS_SHOWN)
-    lines.push(
-      consoleErrors.length > shown.length
-        ? `console errors: ${consoleErrors.length}, the last ${shown.length} shown`
-        : `console errors: ${consoleErrors.length}`,
-    )
-    for (const error of shown) {
-      const text = String(error)
-      lines.push(`- ${text.length > ERROR_CAP ? `${text.slice(0, ERROR_CAP)}…` : text}`)
-    }
-  }
-  if (Object.keys(rest).length) {
-    const text = JSON.stringify(rest, null, 2)
-    const cap = Math.max(500, OUTPUT_CAP - used)
-    lines.push(text.length > cap ? `${text.slice(0, cap)}\n[truncated]` : text)
-  }
-  return lines
+  if (!Object.keys(result).length) return []
+  const text = JSON.stringify(result, null, 2)
+  return [text.length > OUTPUT_CAP ? `${text.slice(0, OUTPUT_CAP)}\n[truncated]` : text]
 }
 
 /** The project-relative form of a path, as edit permission patterns use. */
@@ -292,15 +310,13 @@ function validate(params: Tool.InferParameters<typeof VisualTool>) {
     if (act.kind === "type" && !act.text) fail("act `type` needs `text`")
     if (act.kind === "key" && !act.key) fail("act `key` needs `key`")
     if (act.kind === "set" && (!params.selector || act.value === undefined)) {
-      fail("act `set` needs `selector` and `value`")
+      fail("act `set` needs `selector` (beside `act`) and `act.value`")
     }
     if (act.kind === "drag") {
-      if (!hasTarget) fail("act `drag` needs a source `selector` or `point`")
+      if (!hasTarget) fail(`act \`drag\` needs a source \`selector\` or \`point\` beside \`act\`, e.g. ${ACT_EXAMPLE}`)
       if (!act.to?.selector && !act.to?.point) fail("act `drag` needs `act.to` with a `selector` or `point`")
     }
-    if ((act.kind === "click" || act.kind === "dblclick") && !hasTarget) {
-      fail(`act \`${act.kind}\` needs a \`selector\` or \`point\``)
-    }
+    if ((act.kind === "click" || act.kind === "dblclick") && !hasTarget) fail(noTarget(act.kind))
   }
   if (params.action === "frames" && !params.positions?.length) fail("visual frames needs `positions` (1 to 8 values)")
   if (params.action === "record" && !params.duration) fail("visual record needs `duration` in seconds (at most 60)")

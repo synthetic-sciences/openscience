@@ -13,7 +13,7 @@ import { Filesystem } from "../util/filesystem"
 import { VisualChannel } from "../visual/channel"
 import { VisualNotes } from "../visual/notes"
 import { Untrusted } from "../visual/untrusted"
-import { Act, Point } from "./visual"
+import { Act, Point, actTarget, noTarget, ACT_EXAMPLE } from "./visual"
 import { Tool } from "./tool"
 import { Truncate } from "./truncation"
 import DESCRIPTION from "./browser.txt"
@@ -80,6 +80,7 @@ const MAX_CONFIRMS = 8
 const STOP = `Stopped after ${MAX_CONFIRMS} confirmations in one step; act again to continue.`
 const ENGINE_STOPPED = "The browser engine stopped; nothing was sent."
 const DECLINED = "A step the page held was declined."
+const FILE_CHOOSER = "A file chooser opened and was cancelled; use `upload` with that field's selector."
 // Room for the output: the generic cap less a margin for the lines around the JSON.
 const OUTPUT_BYTES = Truncate.MAX_BYTES - 1024
 /** How often the shell is checked while a confirmation card is open. */
@@ -88,7 +89,8 @@ export const SHELL_PROBE_MS = 5_000
 export const BrowserTool = Tool.define("browser", {
   description: DESCRIPTION,
   parameters: Parameters,
-  async execute(params, ctx) {
+  async execute(input, ctx) {
+    const params = actTarget(input)
     validate(params)
     const action = params.action
     const title = `browser ${action}`
@@ -103,12 +105,13 @@ export const BrowserTool = Tool.define("browser", {
       extra: Record<string, unknown> = {},
     ): { title: string; output: string; metadata: Metadata } => ({
       title,
-      output: `${reason === "person" ? BrowserGuard.Refusal.control : BrowserApproval.refusal(reason)}\n${Untrusted.json(
-        "website",
-        head,
-        // The person's note is their own text, kept out of the fixed copy.
-        { ...tabOf(tab), refused: reason, ...(note ? { personNote: note } : {}), ...extra },
-      )}`,
+      output: [
+        reason === "person" ? BrowserGuard.Refusal.control : BrowserApproval.refusal(reason),
+        // The person's own words: never inside the website's untrusted JSON.
+        ...(note ? [personNote(note)] : []),
+        ...googleLines(head.url),
+        Untrusted.json("website", head, { ...tabOf(tab), refused: reason, ...extra }),
+      ].join("\n"),
       metadata: { action, refused: reason, images: 0 },
     })
     const engineStopped = (
@@ -117,7 +120,11 @@ export const BrowserTool = Tool.define("browser", {
       extra: Record<string, unknown> = {},
     ) => ({
       title,
-      output: `${ENGINE_STOPPED}\n${Untrusted.json("website", head, { ...tabOf(tab), stopped: true, ...extra })}`,
+      output: [
+        ENGINE_STOPPED,
+        ...googleLines(head.url),
+        Untrusted.json("website", head, { ...tabOf(tab), stopped: true, ...extra }),
+      ].join("\n"),
       metadata: { action, images: 0, stopped: true } as Metadata,
     })
 
@@ -138,10 +145,20 @@ export const BrowserTool = Tool.define("browser", {
       // Nobody is there to sign in.
       if (BrowserApproval.unattended(ctx)) return refused("not answered")
       const note = params.note!
-      // The note reaches the chat through the tool's metadata, never a harness note.
-      ctx.metadata({ title: "browser handover", metadata: { action, images: 0, note } })
+      // The note reaches the chat through the tool's metadata, never a harness
+      // note: as the running row's title, which the chat shows.
+      ctx.metadata({ title: note, metadata: { action, images: 0, note } })
       const before = await send("browser_tabs", { op: "list" })
       const start = before.kind === "ok" ? before.result : {}
+      // Google refuses sign-in here: nothing to wait for.
+      const google = BrowserGuard.googleNote(start.url)
+      if (google) {
+        return {
+          title,
+          output: `${google}\n${Untrusted.json("website", head(start), { ...tabOf(start.tab), handedBack: false })}`,
+          metadata: { action, images: 0, handedBack: false } as Metadata,
+        }
+      }
       const asked = originOf(start.url)
       // Listening before the handover is sent, so a quick hand-back is not missed.
       const cancel = new AbortController()
@@ -177,7 +194,7 @@ export const BrowserTool = Tool.define("browser", {
       const body: Record<string, unknown> = {}
       for (const key of BODY) if (tab[key] !== undefined) body[key] = tab[key]
       body.handedBack = true
-      const fitted = fit((json) => json, head(tab), body)
+      const fitted = fit((json) => [...googleLines(tab.url), json].join("\n"), head(tab), body)
       return {
         title,
         output: fitted.output,
@@ -255,15 +272,21 @@ export const BrowserTool = Tool.define("browser", {
       }
       if (BrowserApproval.unattended(ctx)) return outcome("not answered")
       const deadline = AbortSignal.timeout(BrowserApproval.ANSWER_MS)
+      // The upload card names the project file the backend checked, not only
+      // the shell's base name.
+      const confirm =
+        item.kind === "upload" && file ? { ...item.pending, projectFile: await projectPath(file) } : item.pending
       try {
         await ctx.ask(
-          { permission: "browser_confirm", patterns: [item.host], always: [], metadata: { confirm: item.pending } },
+          { permission: "browser_confirm", patterns: [item.host], always: [], metadata: { confirm } },
           { signal: AbortSignal.any([deadline, cancel]) },
         )
         return { outcome: "allowed" as const }
       } catch (error) {
         if (error instanceof PermissionNext.RefusedError) return outcome("denied", error.note)
         if (error instanceof PermissionNext.BlockedError) return outcome("blocked")
+        // A configured deny refuses the step; the hold is still answered.
+        if (error instanceof PermissionNext.DeniedError) return outcome("denied")
         if (deadline.aborted && !ctx.abort.aborted && !cancel.aborted) return outcome("not answered")
         throw error
       }
@@ -326,7 +349,9 @@ export const BrowserTool = Tool.define("browser", {
           if (outcome === "not answered" && !earlier) unanswered = true
           firstRefusal ??= outcome
           line(BrowserApproval.refusal(outcome))
-          declined.push({ kind: item.kind, host: item.host, refused: outcome, ...(note ? { personNote: note } : {}) })
+          // The person's own words: a line of their own, outside the website's JSON.
+          if (note) lines.push(personNote(note))
+          declined.push({ kind: item.kind, host: item.host, refused: outcome })
         }
       }
       const answer = await confirm(item.id, allow, reason)
@@ -360,8 +385,10 @@ export const BrowserTool = Tool.define("browser", {
     if (source) body.evidence = source
     if (files.length) body.saved = files
     if (declined.length) body.declined = declined
+    // The shell cancels a file chooser a click opens.
+    if (result.fileChooser === true) line(FILE_CHOOSER)
     const metadata: Metadata = { action, images: images.length, ...(firstRefusal ? { refused: firstRefusal } : {}) }
-    const fitted = fit((json) => [...lines, json].join("\n"), shown, body)
+    const fitted = fit((json) => [...lines, ...googleLines(shown.url), json].join("\n"), shown, body)
     return {
       title,
       output: fitted.output,
@@ -426,9 +453,11 @@ function watchShell() {
   }
 }
 
+/** A site the person can be asked about: a public http(s) name, never a
+ * local address or an IP literal (the shell refuses those anyway). */
 function canAsk(url: string) {
   try {
-    Sites.origin(url)
+    Sites.storable(Sites.origin(url))
     return true
   } catch {
     return false
@@ -448,6 +477,22 @@ function originOf(url: unknown) {
   } catch {
     return undefined
   }
+}
+
+function personNote(note: string) {
+  return `The person's note: ${note}`
+}
+
+/** The Google sign-in note for a page on Google's sign-in host, as harness text. */
+function googleLines(url: unknown) {
+  const note = BrowserGuard.googleNote(url)
+  return note ? [note] : []
+}
+
+/** A project file as the person reads it: relative to the project, with `/`. */
+async function projectPath(file: string) {
+  const root = (await Filesystem.canonical(Instance.directory)) ?? path.resolve(Instance.directory)
+  return path.relative(root, file).split(path.sep).join("/")
 }
 
 function tabOf(tab: unknown) {
@@ -671,13 +716,11 @@ function validate(params: Params) {
     if (act.kind === "type" && !act.text) fail("act `type` needs `text`")
     if (act.kind === "key" && !act.key) fail("act `key` needs `key`")
     if (act.kind === "set" && (!params.selector || act.value === undefined))
-      fail("act `set` needs `selector` and `value`")
+      fail("act `set` needs `selector` (beside `act`) and `act.value`")
     if (act.kind === "drag" && (!target || (!act.to?.selector && !act.to?.point))) {
-      fail("act `drag` needs a source `selector` or `point` and `act.to`")
+      fail(`act \`drag\` needs a source \`selector\` or \`point\` beside \`act\`, and \`act.to\`, e.g. ${ACT_EXAMPLE}`)
     }
-    if ((act.kind === "click" || act.kind === "dblclick") && !target) {
-      fail(`act \`${act.kind}\` needs a \`selector\` or \`point\``)
-    }
+    if ((act.kind === "click" || act.kind === "dblclick") && !target) fail(noTarget(act.kind))
   }
   if (action === "tabs" && (params.op === "switch" || params.op === "close") && !params.tab) {
     fail(`browser tabs ${params.op} needs \`tab\``)

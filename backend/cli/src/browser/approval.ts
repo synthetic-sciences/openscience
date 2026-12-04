@@ -9,7 +9,7 @@ import { BrowserGuard } from "./guard"
 import { Sites } from "./sites"
 
 // The sites the browser may use right now in one conversation: the browser's
-// own approved list and blocks (Settings > Browser), plus what the person
+// own approved list and blocks (Customize → Browser), plus what the person
 // approved in this conversation and in this turn.
 export namespace BrowserSites {
   /** This turn: the id of the last user message the person wrote. Harness
@@ -59,6 +59,8 @@ export namespace BrowserApproval {
 
   export type Outcome = "allowed" | "denied" | "blocked" | "not answered"
 
+  const LOCAL = "The browser does not open local addresses or IP literals; nothing was asked."
+
   /** Whether nobody is there to answer: an autonomous run, whether or not
    * the unattended harness unit is switched on (a safety floor). */
   export function unattended(ctx: Pick<Tool.Context, "extra">): boolean {
@@ -86,6 +88,13 @@ export namespace BrowserApproval {
   ): Promise<{ outcome: Outcome; note?: string }> {
     const origin = Sites.origin(url)
     const host = new URL(origin).hostname
+    // Only a public name can be approved or blocked: a local address or an IP
+    // literal is refused before anything is asked (the shell never opens one).
+    try {
+      Sites.storable(origin)
+    } catch {
+      throw new Error(LOCAL)
+    }
     const turn = BrowserSites.turn(ctx)
     const refuse = async (outcome: Exclude<Outcome, "allowed">, note?: string) => {
       await BrowserGuard.refuse(ctx.sessionID, host)
@@ -116,6 +125,8 @@ export namespace BrowserApproval {
     } catch (error) {
       if (error instanceof PermissionNext.BlockedError) return refuse("blocked")
       if (error instanceof PermissionNext.RefusedError) return refuse("denied", error.note)
+      // A configured deny refuses the site like the person's own refusal.
+      if (error instanceof PermissionNext.DeniedError) return refuse("denied")
       if (deadline.aborted && !ctx.abort.aborted && !cancel?.aborted) return refuse("not answered")
       throw error
     }

@@ -130,7 +130,7 @@ The browser has its own profile, shared by all projects. It never touches your o
 - At the first visible password or two-factor field, or a captcha, it hands over: the pane switches to you, and the conversation shows a note such as "Please sign in to wiley.com". Sign in, then choose **Hand back**. The agent waits up to 10 minutes, then carries on without that site.
 - The agent never types a password, and never sees one.
 - A **Signed in** badge shows on a website tab after you signed in to that site in the pane.
-- **Google** may refuse to sign you in inside this browser. When it does, the agent tells you: "Google refused the sign-in in this browser; try signing in with email or through your institution."
+- **Google sign-in does not work in this browser**: Google blocks browsers built into apps. The agent doesn't start a "Sign in with Google" flow and doesn't hand over on Google's sign-in page; sign in with email or through your institution instead.
 
 After the agent reads a page where you are signed in, web fetch asks before it reaches a site you haven't approved, for the rest of the conversation, so what it read there isn't sent elsewhere without you.
 

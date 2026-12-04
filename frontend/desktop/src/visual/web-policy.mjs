@@ -8,7 +8,10 @@ import fs from "node:fs"
 import path from "node:path"
 
 // Flipped to "go" by the Google sign-in spike (plan Task 1) only on a go. It
-// drives the user agent and nothing else.
+// drives the user agent here. The backend's BrowserGuard.GOOGLE_SIGNIN
+// (backend/cli/src/browser/guard.ts) must hold the same value: while "no-go"
+// it notes Google's sign-in host to the agent and refuses a handover there. A
+// test checks the two agree, so flip both together.
 export const GOOGLE_SIGNIN = "no-go"
 
 // The OSCrypt backends that encrypt cookies with a real keyring. Without one
