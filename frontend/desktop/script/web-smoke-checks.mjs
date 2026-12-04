@@ -777,12 +777,15 @@ export async function webChecks({
       })
       await step("redirect over the network stack", async () => {
         // Plain http through a local proxy: Chromium's own loader and redirect handling, not the fixture's intercept.
+        // On an explicit port, which HTTPS-Upgrades leaves alone: upgraded, the https request
+        // follows from the network service and never reaches the fixture's protocol handler
+        // (it would connect to the fixture's placeholder address and wait there).
         const proxied = []
         const proxy = createServer((request, response) => {
           proxied.push(`${request.method} ${request.url}`)
           const url = new URL(request.url)
-          if (url.host === "docs.smoke.test" && url.pathname === "/redirect") {
-            response.writeHead(302, { location: "http://other.smoke.test/landed" })
+          if (url.host === "docs.smoke.test:8080" && url.pathname === "/redirect") {
+            response.writeHead(302, { location: "http://other.smoke.test:8080/landed" })
             return response.end()
           }
           response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
@@ -795,15 +798,15 @@ export async function webChecks({
           proxy.address().port,
         )
         try {
-          const lists = sites({ origins: ["http://docs.smoke.test"] })
+          const lists = sites({ origins: ["http://docs.smoke.test:8080"] })
           const result = await ok(sessionID, projectA, "browser_open", {
-            url: "http://docs.smoke.test/redirect",
+            url: "http://docs.smoke.test:8080/redirect",
             sites: lists,
             newTab: true,
           })
           assert.deepEqual(
             result.pending?.map((item) => [item.kind, item.host, item.url]),
-            [["site", "other.smoke.test", "http://other.smoke.test/landed"]],
+            [["site", "other.smoke.test", "http://other.smoke.test:8080/landed"]],
             `${JSON.stringify(result)}; proxied ${JSON.stringify(proxied)}`,
           )
           await pause(500)
