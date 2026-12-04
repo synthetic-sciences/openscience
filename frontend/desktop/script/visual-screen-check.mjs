@@ -26,6 +26,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
+import { readdirSync, readFileSync, rmSync } from "node:fs"
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import os from "node:os"
@@ -103,32 +104,96 @@ const binary = process.env.OPENSCIENCE_DESKTOP_SIDECAR
 if (!packaged && !binary) throw new Error("Build and set OPENSCIENCE_DESKTOP_SIDECAR first")
 
 const root = await mkdtemp(path.join(os.tmpdir(), "openscience-screen-check-"))
-const source = path.join(root, "app")
-const project = path.join(root, "project")
-await mkdir(project, { recursive: true })
-if (!packaged) {
-  await cp(
-    path.resolve(process.env.OPENSCIENCE_VISUAL_SMOKE_SOURCE ?? path.join(desktop, "src")),
-    path.join(source, "src"),
-    { recursive: true },
-  )
-  await writeFile(
-    path.join(source, "package.json"),
-    JSON.stringify({ name: "openscience-screen-check", version: "0.0.0", type: "module", main: "check.mjs" }),
-  )
+
+// On Hyprland: a monitor of the check's own, its workspace, and a rule that
+// sends the check's windows (app id openscience-screen-check) there.
+const MONITOR = `SCREEN-CHECK-${process.pid}`
+const SCALE = 1.25
+const hypr = (...args) => execFileSync("hyprctl", args, { encoding: "utf8" }).trim()
+const unhyprland = () => {
+  if (!hyprland) return
+  try {
+    hypr("keyword", "windowrule[openscience-screen-check]:enable", "false")
+  } catch {}
+  if (monitor)
+    try {
+      hypr("output", "remove", MONITOR)
+    } catch {}
+  monitor = undefined
 }
-const token = randomBytes(16).toString("hex")
-// The hook, loaded before the app's main module (into a packaged build
-// through the inspector, see below): a loopback endpoint (this token only) that runs the
-// check's steps in the main process, and no native dialog ever (it would
-// show wherever the desktop puts it): each one, and an error the app does not
-// catch, is written down instead, and such an error ends the app.
-const engineModule = packaged
-  ? path.join(packaged, "resources", "app.asar", "src", "visual", "index.mjs")
-  : path.join(source, "src", "visual", "index.mjs")
-await writeFile(
-  path.join(root, "hook.cjs"),
-  `const electron = require("electron")
+// Everything the check starts, by its own handle: every way out ends it all
+// (a failed step, a throw during setup, a signal).
+let child
+let weston
+let sidecar
+let monitor
+let failure
+let exited = Promise.resolve()
+/** The process and every process under it (by parent PID), deepest last. */
+function treeOf(pid) {
+  const parents = new Map()
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const stat = readFileSync(`/proc/${entry}/stat`, "utf8")
+      parents.set(Number(entry), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]))
+    } catch {}
+  }
+  const tree = [pid]
+  for (let i = 0; i < tree.length; i++) for (const [id, parent] of parents) if (parent === tree[i]) tree.push(id)
+  return tree
+}
+const kill = (pid, signal = "SIGKILL") => {
+  try {
+    process.kill(pid, signal)
+  } catch {}
+}
+/** The app's tree (its sidecar included), weston, and the Hyprland monitor and rules. */
+function stopAll() {
+  if (child?.pid && child.exitCode === null) for (const pid of treeOf(child.pid)) kill(pid)
+  if (sidecar) kill(sidecar)
+  if (weston?.pid && weston.exitCode === null) kill(weston.pid, "SIGTERM")
+  unhyprland()
+}
+// The last way out: an error no step catches (Node still emits exit).
+process.once("exit", () => {
+  stopAll()
+  rmSync(root, { recursive: true, force: true })
+})
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+  process.once(signal, () => {
+    stopAll()
+    rmSync(root, { recursive: true, force: true })
+    process.exit(130)
+  })
+
+try {
+  const source = path.join(root, "app")
+  const project = path.join(root, "project")
+  await mkdir(project, { recursive: true })
+  if (!packaged) {
+    await cp(
+      path.resolve(process.env.OPENSCIENCE_VISUAL_SMOKE_SOURCE ?? path.join(desktop, "src")),
+      path.join(source, "src"),
+      { recursive: true },
+    )
+    await writeFile(
+      path.join(source, "package.json"),
+      JSON.stringify({ name: "openscience-screen-check", version: "0.0.0", type: "module", main: "check.mjs" }),
+    )
+  }
+  const token = randomBytes(16).toString("hex")
+  // The hook, loaded before the app's main module (into a packaged build
+  // through the inspector, see below): a loopback endpoint (this token only) that runs the
+  // check's steps in the main process, and no native dialog ever (it would
+  // show wherever the desktop puts it): each one, and an error the app does not
+  // catch, is written down instead, and such an error ends the app.
+  const engineModule = packaged
+    ? path.join(packaged, "resources", "app.asar", "src", "visual", "index.mjs")
+    : path.join(source, "src", "visual", "index.mjs")
+  await writeFile(
+    path.join(root, "hook.cjs"),
+    `const electron = require("electron")
 const { app, dialog, shell } = electron
 const { createServer } = require("node:http")
 const { appendFileSync, writeFileSync } = require("node:fs")
@@ -146,6 +211,8 @@ dialog.showOpenDialog = async () => (said("open dialog"), { canceled: true, file
 dialog.showOpenDialogSync = () => (said("open dialog"), undefined)
 dialog.showSaveDialog = async () => (said("save dialog"), { canceled: true, filePath: "" })
 dialog.showSaveDialogSync = () => (said("save dialog"), undefined)
+// Only the dialog module: Chromium's own choosers (a file input, a colour
+// input, print, the portal's file picker) open as before; no step uses them.
 // The app id its windows get (Electron takes it from the desktop name): the
 // window rules know it, and the person's own app has another.
 app.setDesktopName("openscience-screen-check.desktop")
@@ -171,182 +238,155 @@ app.whenReady().then(async () => {
   )
 })
 `,
-)
-if (!packaged)
-  await writeFile(
-    path.join(source, "check.mjs"),
-    `import { createRequire } from "node:module"
+  )
+  if (!packaged)
+    await writeFile(
+      path.join(source, "check.mjs"),
+      `import { createRequire } from "node:module"
 createRequire(import.meta.url)(${JSON.stringify(path.join(root, "hook.cjs"))})
 await import("./src/main.mjs")
 `,
-  )
-
-// The check's own screen: a headless weston, 2560x1440, no panel.
-const screenEnv = {}
-let weston
-if (!hyprland) {
-  const run = path.join(root, "run")
-  await mkdir(run, { recursive: true })
-  await chmod(run, 0o700)
-  await mkdir(path.join(root, "shots"), { recursive: true })
-  await writeFile(path.join(root, "weston.ini"), "[shell]\npanel-position=none\nbackground-color=0xff204060\n")
-  Object.assign(screenEnv, { XDG_RUNTIME_DIR: run, WAYLAND_DISPLAY: "screen-check" })
-  weston = spawn(
-    "weston",
-    [
-      "--backend=headless",
-      "--renderer=gl",
-      "--shell=desktop",
-      "--debug",
-      "--socket=screen-check",
-      "--width=2560",
-      "--height=1440",
-      `--config=${path.join(root, "weston.ini")}`,
-      `--log=${path.join(root, "weston.log")}`,
-    ],
-    { env: { ...process.env, XDG_RUNTIME_DIR: run }, stdio: "ignore" },
-  )
-  for (let i = 0; i < 40; i++) {
-    if (
-      await readdir(run).then(
-        (names) => names.includes("screen-check"),
-        () => false,
-      )
     )
-      break
-    await pause(250)
-  }
-}
-// On Hyprland: a monitor of the check's own, its workspace, and a rule that
-// sends the check's windows (app id openscience-screen-check) there.
-const MONITOR = `SCREEN-CHECK-${process.pid}`
-let stopApp
-const SCALE = 1.25
-const hypr = (...args) => execFileSync("hyprctl", args, { encoding: "utf8" }).trim()
-let monitor
-const unhyprland = () => {
-  if (!hyprland) return
-  for (const rule of ["openscience-screen-check", "openscience-screen-check-dialog"])
-    try {
-      hypr("keyword", `windowrule[${rule}]:enable`, "false")
-    } catch {}
-  if (monitor)
-    try {
-      hypr("output", "remove", MONITOR)
-    } catch {}
-  monitor = undefined
-}
-if (hyprland) {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
-    process.once(signal, () => {
-      // The app first (its windows), then the monitor and rules.
-      try {
-        stopApp?.()
-      } catch {}
-      unhyprland()
-      process.exit(130)
-    })
-  hypr("keyword", "workspace", `name:${MONITOR}, monitor:${MONITOR}, default:true`)
-  hypr("keyword", "windowrule[openscience-screen-check]:match:class", "^(openscience-screen-check.*)$")
-  hypr("keyword", "windowrule[openscience-screen-check]:workspace", `name:${MONITOR} silent`)
-  hypr("keyword", "windowrule[openscience-screen-check]:enable", "true")
-  // A native dialog of Electron's that slips through anyway: class electron.
-  hypr("keyword", "windowrule[openscience-screen-check-dialog]:match:class", "^(electron)$")
-  hypr("keyword", "windowrule[openscience-screen-check-dialog]:match:title", "^(Error|Warning|Info|Question)$")
-  hypr("keyword", "windowrule[openscience-screen-check-dialog]:workspace", `name:${MONITOR} silent`)
-  hypr("keyword", "windowrule[openscience-screen-check-dialog]:enable", "true")
-  hypr("output", "create", "headless", MONITOR)
-  monitor = MONITOR
-  // Far right of every monitor of the person's: the pointer never crosses to it.
-  const right = Math.max(...JSON.parse(hypr("monitors", "-j")).map((m) => m.x + m.width)) + 4000
-  hypr("keyword", "monitor", `${MONITOR}, 2560x1440@60, ${right}x0, ${SCALE}`)
-  await pause(1000)
-}
-// weston-screenshooter saves into XDG_PICTURES_DIR: the check's own folder.
-const tools = {
-  ...process.env,
-  ...screenEnv,
-  HOME: path.join(root, "shots"),
-  XDG_PICTURES_DIR: path.join(root, "shots"),
-}
 
-const env = { ...process.env, ...screenEnv }
-if (!hyprland) delete env.DISPLAY
-for (const name of ["ELECTRON_RUN_AS_NODE", "NODE_OPTIONS", "ELECTRON_DISABLE_SANDBOX"]) delete env[name]
-for (const name of Object.keys(env)) if (name.startsWith("OPENSCIENCE_DESKTOP_VISUAL_")) delete env[name]
-Object.assign(env, {
-  XDG_CONFIG_HOME: path.join(root, "xdg-config"),
-  XDG_DATA_HOME: path.join(root, "xdg-data"),
-  XDG_CACHE_HOME: path.join(root, "xdg-cache"),
-  XDG_STATE_HOME: path.join(root, "xdg-state"),
-  OPENSCIENCE_CONFIG_DIR: path.join(root, "config"),
-  OPENSCIENCE_DATA_DIR: path.join(root, "data"),
-  OPENSCIENCE_TEST_HOME: path.join(root, "home"),
-  OPENSCIENCE_DISABLE_MODELS_FETCH: "true",
-  OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "true",
-})
-if (packaged) delete env.OPENSCIENCE_DESKTOP_SIDECAR
-else env.OPENSCIENCE_DESKTOP_SIDECAR = path.resolve(binary)
-// A packaged build takes no --require: it starts paused under the inspector
-// (its fuses allow that), the check loads the hook, then lets it run.
-const child = packaged
-  ? spawn(path.join(packaged, "openscience"), ["--ozone-platform=wayland", "--inspect-brk=127.0.0.1:0"], {
-      env,
-      stdio: ["ignore", "ignore", "pipe"],
-    })
-  : spawn(require("electron"), ["--ozone-platform=wayland", source], { env, stdio: "ignore" })
-if (packaged) {
-  const address = await new Promise((resolve, reject) => {
-    let text = ""
-    const timer = setTimeout(() => reject(new Error("the packaged app opened no inspector")), 30_000)
-    child.stderr.on("data", (chunk) => {
-      text += chunk
-      const found = text.match(/ws:\/\/127\.0\.0\.1:\d+\/[\w-]+/)
-      if (found) {
-        clearTimeout(timer)
-        resolve(found[0])
-      }
-    })
-  })
-  child.stderr.resume()
-  const socket = new WebSocket(address)
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve
-    socket.onerror = reject
-  })
-  let id = 0
-  const waiting = new Map()
-  let paused
-  const pausedOnce = new Promise((resolve) => (paused = resolve))
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data)
-    if (message.method === "Debugger.paused") paused(message.params)
-    if (message.id && waiting.has(message.id)) waiting.get(message.id)(message)
+  // The check's own screen: a headless weston, 2560x1440, no panel.
+  const screenEnv = {}
+  if (!hyprland) {
+    const run = path.join(root, "run")
+    await mkdir(run, { recursive: true })
+    await chmod(run, 0o700)
+    await mkdir(path.join(root, "shots"), { recursive: true })
+    await writeFile(path.join(root, "weston.ini"), "[shell]\npanel-position=none\nbackground-color=0xff204060\n")
+    Object.assign(screenEnv, { XDG_RUNTIME_DIR: run, WAYLAND_DISPLAY: "screen-check" })
+    weston = spawn(
+      "weston",
+      [
+        "--backend=headless",
+        "--renderer=gl",
+        "--shell=desktop",
+        "--debug",
+        "--socket=screen-check",
+        "--width=2560",
+        "--height=1440",
+        `--config=${path.join(root, "weston.ini")}`,
+        `--log=${path.join(root, "weston.log")}`,
+      ],
+      { env: { ...process.env, XDG_RUNTIME_DIR: run }, stdio: "ignore" },
+    )
+    for (let i = 0; i < 40; i++) {
+      if (
+        await readdir(run).then(
+          (names) => names.includes("screen-check"),
+          () => false,
+        )
+      )
+        break
+      await pause(250)
+    }
   }
-  const call = (method, params = {}) =>
-    new Promise((resolve) => {
-      waiting.set(++id, resolve)
-      socket.send(JSON.stringify({ id, method, params }))
-    })
-  await call("Runtime.enable")
-  await call("Debugger.enable")
-  await call("Runtime.runIfWaitingForDebugger")
-  const stop = await pausedOnce
-  const loaded = await call("Debugger.evaluateOnCallFrame", {
-    callFrameId: stop.callFrames[0].callFrameId,
-    expression: `require(${JSON.stringify(path.join(root, "hook.cjs"))}), "hooked"`,
-    includeCommandLineAPI: true,
-  })
-  assert.equal(loaded.result?.result?.value, "hooked", `the hook did not load: ${JSON.stringify(loaded)}`)
-  await call("Debugger.resume")
-  socket.close()
-}
-const exited = new Promise((resolve) => child.once("exit", resolve))
-stopApp = () => child.kill("SIGKILL")
+  if (hyprland) {
+    hypr("keyword", "workspace", `name:${MONITOR}, monitor:${MONITOR}, default:true`)
+    hypr("keyword", "windowrule[openscience-screen-check]:match:class", "^(openscience-screen-check.*)$")
+    hypr("keyword", "windowrule[openscience-screen-check]:workspace", `name:${MONITOR} silent`)
+    hypr("keyword", "windowrule[openscience-screen-check]:enable", "true")
+    hypr("output", "create", "headless", MONITOR)
+    monitor = MONITOR
+    // Far right of every monitor of the person's: the pointer never crosses to it.
+    const right = Math.max(...JSON.parse(hypr("monitors", "-j")).map((m) => m.x + m.width)) + 4000
+    hypr("keyword", "monitor", `${MONITOR}, 2560x1440@60, ${right}x0, ${SCALE}`)
+    await pause(1000)
+  }
+  // weston-screenshooter saves into XDG_PICTURES_DIR: the check's own folder.
+  const tools = {
+    ...process.env,
+    ...screenEnv,
+    HOME: path.join(root, "shots"),
+    XDG_PICTURES_DIR: path.join(root, "shots"),
+  }
 
-let failure
-let sidecar
-try {
+  const env = { ...process.env, ...screenEnv }
+  if (!hyprland) delete env.DISPLAY
+  for (const name of ["ELECTRON_RUN_AS_NODE", "NODE_OPTIONS", "ELECTRON_DISABLE_SANDBOX"]) delete env[name]
+  for (const name of Object.keys(env)) if (name.startsWith("OPENSCIENCE_DESKTOP_VISUAL_")) delete env[name]
+  Object.assign(env, {
+    XDG_CONFIG_HOME: path.join(root, "xdg-config"),
+    XDG_DATA_HOME: path.join(root, "xdg-data"),
+    XDG_CACHE_HOME: path.join(root, "xdg-cache"),
+    XDG_STATE_HOME: path.join(root, "xdg-state"),
+    OPENSCIENCE_CONFIG_DIR: path.join(root, "config"),
+    OPENSCIENCE_DATA_DIR: path.join(root, "data"),
+    OPENSCIENCE_TEST_HOME: path.join(root, "home"),
+    OPENSCIENCE_DISABLE_MODELS_FETCH: "true",
+    OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "true",
+  })
+  if (packaged) delete env.OPENSCIENCE_DESKTOP_SIDECAR
+  else env.OPENSCIENCE_DESKTOP_SIDECAR = path.resolve(binary)
+  // --password-store=basic: the app never reads the person's keyring.
+  // A packaged build takes no --require: it starts paused under the inspector
+  // (its fuses allow that), the check loads the hook, then lets it run.
+  child = packaged
+    ? spawn(
+        path.join(packaged, "openscience"),
+        ["--ozone-platform=wayland", "--password-store=basic", "--inspect-brk=127.0.0.1:0"],
+        {
+          env,
+          stdio: ["ignore", "ignore", "pipe"],
+        },
+      )
+    : spawn(require("electron"), ["--ozone-platform=wayland", "--password-store=basic", source], {
+        env,
+        stdio: "ignore",
+      })
+  exited = new Promise((resolve) => child.once("exit", resolve))
+  const spawnFailed = new Promise((_, reject) => child.once("error", reject))
+  spawnFailed.catch(() => {})
+  if (packaged) {
+    const address = await new Promise((resolve, reject) => {
+      spawnFailed.catch(reject)
+      let text = ""
+      const timer = setTimeout(() => reject(new Error("the packaged app opened no inspector")), 30_000)
+      child.stderr.on("data", (chunk) => {
+        text += chunk
+        const found = text.match(/ws:\/\/127\.0\.0\.1:\d+\/[\w-]+/)
+        if (found) {
+          clearTimeout(timer)
+          resolve(found[0])
+        }
+      })
+    })
+    child.stderr.resume()
+    const socket = new WebSocket(address)
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve
+      socket.onerror = reject
+    })
+    let id = 0
+    const waiting = new Map()
+    let paused
+    const pausedOnce = new Promise((resolve) => (paused = resolve))
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data)
+      if (message.method === "Debugger.paused") paused(message.params)
+      if (message.id && waiting.has(message.id)) waiting.get(message.id)(message)
+    }
+    const call = (method, params = {}) =>
+      new Promise((resolve) => {
+        waiting.set(++id, resolve)
+        socket.send(JSON.stringify({ id, method, params }))
+      })
+    await call("Runtime.enable")
+    await call("Debugger.enable")
+    await call("Runtime.runIfWaitingForDebugger")
+    const stop = await pausedOnce
+    const loaded = await call("Debugger.evaluateOnCallFrame", {
+      callFrameId: stop.callFrames[0].callFrameId,
+      expression: `require(${JSON.stringify(path.join(root, "hook.cjs"))}), "hooked"`,
+      includeCommandLineAPI: true,
+    })
+    assert.equal(loaded.result?.result?.value, "hooked", `the hook did not load: ${JSON.stringify(loaded)}`)
+    await call("Debugger.resume")
+    socket.close()
+  }
+
   let control
   for (let i = 0; i < 240 && !control; i++) {
     control = await readFile(path.join(root, "control.json"), "utf8").then(JSON.parse, () => undefined)
@@ -393,13 +433,15 @@ try {
     made,
   )
   await pause(3000)
-  // Websites answered in memory: a gradient page with two buttons and a link.
-  // Its link goes to /next, and from there to another site (a new process).
+  // Websites answered in memory: a gradient page with two buttons and links:
+  // to /next and from there to another site (a new process), to a new tab
+  // (target=_blank), and to a host that does not resolve (an error page).
   await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
-      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a></body>',
+      '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
-    engine.web.session.resolveHost = async () => ({ endpoints: [{ address: "93.184.215.14", family: "ipv4" }] })
+    engine.web.session.resolveHost = async (host) =>
+      host.endsWith(".invalid") ? { endpoints: [] } : { endpoints: [{ address: "93.184.215.14", family: "ipv4" }] }
     // The workspace opens its Browser pane on the first state with a tab, as an agent's open reveals it.
     ${WINDOW}
     const send = w.webContents.send.bind(w.webContents)
@@ -430,7 +472,11 @@ try {
     sidecar = Number(entry)
   }
   if (!channel) throw new Error("no sidecar with the shell's channel")
-  const sites = { origins: ["https://docs.check.test", "https://other.check.test"], domains: [], blocked: [] }
+  const sites = {
+    origins: ["https://docs.check.test", "https://other.check.test", "https://nowhere.invalid"],
+    domains: [],
+    blocked: [],
+  }
   const command = async (action, args) => {
     const reply = await fetch(`${channel.OPENSCIENCE_DESKTOP_VISUAL_URL}/command`, {
       method: "POST",
@@ -446,10 +492,14 @@ try {
   }
   // The pane reported hidden, then shown again where it was (as the workspace reports it).
   let rect
+  // The view the check looks at: a website tab (an error page included), or the visual.
+  const WEB = `(v) => /^(https?|chrome-error):/.test(v.webContents?.getURL() ?? "")`
+  const VISUAL = `(v) => v.webContents === engine.pages.contents(arg.id)`
+  let pick = WEB
   const pane = (visible) =>
     main(
       `${WINDOW}
-      const view = w.contentView.children.find((v) => v.webContents?.getURL().startsWith("https://"))
+      const view = w.contentView.children.find(${pick})
       const rect = arg.rect ?? view.getBounds()
       engine.report(w, arg.visible ? { sessionID: arg.id, rect, visible: true, occluded: false } : { visible: false, occluded: false })
       return rect`,
@@ -529,11 +579,14 @@ try {
   const screen = async (label) => {
     const placed = await windowAt()
     assert.ok(placed, "the screen shows no window of the app")
-    const at = await main(`${WINDOW}; const b = w.getBounds(), c = w.getContentBounds()
-      const view = w.contentView.children.find((v) => v.webContents?.getURL().startsWith("https://"))
+    const at = await main(
+      `${WINDOW}; const b = w.getBounds(), c = w.getContentBounds()
+      const view = w.contentView.children.find(${pick})
       if (!view) return undefined
       const r = view.getBounds()
-      return { x: c.x - b.x + r.x, y: c.y - b.y + r.y, width: r.width, height: r.height }`)
+      return { x: c.x - b.x + r.x, y: c.y - b.y + r.y, width: r.width, height: r.height }`,
+      { id: sessionID },
+    )
     if (!at) return undefined
     const scale = placed.scale ?? 1
     // The page, and the pane's bar just above it: the bar black too means the
@@ -634,9 +687,9 @@ try {
       await resizeWindow(how)
       const [width, height] = await main(`${WINDOW}; return w.getSize()`)
       const what = typeof how === "string" ? `a window beside it ${how === "open" ? "opened" : "closed"}` : "resized"
-      // weston's GL renderer at times leaves a resized window's page part
-      // unredrawn, with this fix or without it (never seen on Hyprland): there
-      // a window resize is told, not judged.
+      // weston's GL renderer at times leaves a resized page unredrawn (a
+      // window resize or a pane widened), with or without the fixes, never on
+      // Hyprland: there a resize is told, not judged.
       await drawn(`${who}, ${what}: window ${width}x${height}`, width < 1200, hyprland)
     }
   }
@@ -692,16 +745,19 @@ try {
     await drag(right - width)
     await pause(300)
     const box = await tabBox()
-    await drawn(`person widened the pane to ${box?.width ?? "?"} px`)
+    // The pane's page resized: on weston told, not judged (as a window resize).
+    await drawn(`person widened the pane to ${box?.width ?? "?"} px`, false, hyprland)
   }
   await windowResizes("person's wide tab")
   // The person's clicks on the page's link: the next page, then another site.
-  const follow = async (ending) => {
-    await main(
+  const click = (y) =>
+    main(
       `const contents = engine.web.pages.contents(arg.id, arg.tab)
-      for (const type of ["mouseMove", "mouseDown", "mouseUp"]) contents.sendInputEvent({ type, x: 100, y: 40, button: "left", clickCount: 1 })`,
-      { id: sessionID, tab },
+      for (const type of ["mouseMove", "mouseDown", "mouseUp"]) contents.sendInputEvent({ type, x: 100, y: arg.y, button: "left", clickCount: 1 })`,
+      { id: sessionID, tab, y },
     )
+  const follow = async (ending, y = 40) => {
+    await click(y)
     let loaded = ""
     for (let i = 0; i < 30 && !loaded.endsWith(ending); i++) {
       await pause(200)
@@ -714,12 +770,68 @@ try {
   await drawn("the next page, pane wide")
   await follow("other.check.test/c")
   await drawn("another site, pane wide")
+  // A host that does not resolve: the request is refused, an error page commits.
+  await follow("nowhere.invalid/", 160)
+  await drawn("an error page (a host that does not resolve)")
+  // The pane's back, forward and reload buttons.
+  const history = async (action, ending) => {
+    await main(`await engine.browse(arg.id, arg.action, { tab: arg.tab })`, { id: sessionID, action, tab })
+    let at = ""
+    for (let i = 0; i < 30 && !at.endsWith(ending); i++) {
+      await pause(200)
+      at = await main(`return engine.web.pages.contents(arg.id, arg.tab).getURL()`, { id: sessionID, tab })
+    }
+    if (!at.endsWith(ending)) problems.push(`${action} did not reach ${ending} (${at})`)
+    await drawn(`${action} to ${at}`)
+  }
+  await history("back", "other.check.test/c")
+  await history("forward", "nowhere.invalid/")
+  await history("back", "other.check.test/c")
+  await history("reload", "other.check.test/c")
+  // A target=_blank link the person follows: a new tab, adopted while they are in control.
+  const before = (await main(`return engine.web.pages.list(arg).map((t) => t.id)`, sessionID)).length
+  await click(100)
+  let tabs = []
+  for (let i = 0; i < 30 && tabs.length <= before; i++) {
+    await pause(200)
+    tabs = await main(`return engine.web.pages.list(arg).map((t) => t.url)`, sessionID)
+  }
+  results.push(`the person's new-tab link: tabs ${tabs.join(", ")}`)
+  if (tabs.length <= before) problems.push("the person's target=_blank link opened no tab")
+  await drawn("the new tab the person opened")
+  // Back to the first tab, as the person's tab strip does.
+  await main(`await engine.browse(arg.id, "switch_tab", { tab: arg.tab })`, { id: sessionID, tab })
+  await drawn("back on the first tab")
   await drag(right - start.width)
   await pause(300)
   await drawn(`person narrowed the pane back to ${(await tabBox())?.width ?? "?"} px`)
   await main(`engine.handBack(arg)`, sessionID)
   await drawn("handed back, before the agent acts")
   await duringAct("act after the take-over and hand-back", tab, "#two")
+
+  // A visual the agent opens: shown in the pane, out of the window and back,
+  // then navigating to its second page (a new document).
+  const visuals = path.join(project, "visuals", "check")
+  await mkdir(visuals, { recursive: true })
+  const page = (title, next) =>
+    `<!doctype html><title>${title}</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#efd,#dfe)">${next ? `<a href="${next}" style="display:block;width:160px;height:40px;background:#cde">Second</a>` : title}</body>`
+  await writeFile(path.join(visuals, "index.html"), page("Visual", "second.html"))
+  await writeFile(path.join(visuals, "second.html"), page("Second"))
+  await command("open", { file: path.join(visuals, "index.html") })
+  await pause(2500)
+  pick = VISUAL
+  rect = undefined
+  await drawn("the visual in the pane")
+  await pane(false)
+  await pause(800)
+  await pane(true)
+  await drawn("the visual, back in the window")
+  await main(
+    `const contents = engine.pages.contents(arg)
+    await contents.loadURL(new URL("second.html", contents.getURL()).href)`,
+    sessionID,
+  )
+  await drawn("the visual's second page")
   assert.deepEqual(problems, [], `${problems.join("; ")} [${results.join("; ")}]`)
   const dialogs = await readFile(path.join(root, "dialogs.log"), "utf8").catch(() => "")
   assert.equal(dialogs, "", "the app opened a dialog or threw")
@@ -731,16 +843,15 @@ try {
     `FAIL the cursor and the page on screen (no Playwright): ${error?.message ?? error}${dialogs ? `\nThe app's dialogs and errors:\n${dialogs}` : ""}`,
   )
 } finally {
-  if (child.exitCode === null) child.kill("SIGTERM")
+  // The app gets a moment to quit by itself, then everything goes.
+  if (child?.exitCode === null) child.kill("SIGTERM")
   await Promise.race([exited, pause(10_000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
-  // The app's own sidecar, if it outlived the app.
-  if (sidecar)
-    try {
-      process.kill(sidecar, "SIGKILL")
-    } catch {}
-  if (weston && weston.exitCode === null) weston.kill("SIGTERM")
-  unhyprland()
+  stopAll()
+  if (weston)
+    await Promise.race([
+      new Promise((done) => (weston.exitCode === null ? weston.once("exit", done) : done())),
+      pause(5000),
+    ])
   await rm(root, { recursive: true, force: true })
 }
 process.exit(failure ? 1 : 0)
