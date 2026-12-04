@@ -90,6 +90,12 @@ captcha:
 
 ## Acting
 
+- Every page-changing result (`open`, `act`, `back`, `forward`, `reload`, a `tabs` switch) and `read`
+  carry a `snapshot`: the page's headings and visible links, buttons and fields, each with a `ref`
+  (e12). Act by `ref` from the latest snapshot. Don't `read` after an act unless the snapshot is not
+  enough; after a navigation, use the new page's refs.
+- For a site's search, open its search address when you know it: `https://arxiv.org/search/?query=…&searchtype=all`,
+  `https://pubmed.ncbi.nlm.nih.gov/?term=…`, `https://scholar.google.com/scholar?q=…`.
 - `act` clicks, hovers, types, presses keys, scrolls, drags or sets a value with the visible cursor.
   `hover` only moves the pointer onto the target (hover menus, tooltips, pointing something out).
   Write each `label` for the person watching ("Searching PubMed for CRISPR off-target").

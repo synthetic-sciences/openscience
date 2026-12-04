@@ -576,6 +576,45 @@ describe("browser tool", () => {
   })
 })
 
+describe("browser tool refs and snapshots", () => {
+  test("ref is a target for act, capture, extract and upload, one target only; the snapshot reaches the model", async () => {
+    await BrowserSettings.allowSite("https://example.org", false)
+    shell = () =>
+      page({ done: "click", snapshot: { headings: ["A paper"], elements: [{ ref: "e1", role: "link", name: "PDF" }] } })
+    await project(async () => {
+      const result = await browse(
+        { action: "act", ref: "e3", act: { kind: "click", label: "Open" } } as any,
+        context({}),
+      )
+      expect(commands.at(-1)!.args.selector).toBe("ref=e3")
+      // The page's snapshot, inside the website's untrusted JSON.
+      expect(result.output).toContain('"ref":"e1"')
+      await browse({ action: "extract", ref: "e4", kind: "table" } as any, context({}))
+      expect(commands.at(-1)!.args.selector).toBe("ref=e4")
+      await browse({ action: "capture", ref: "e5" } as any, context({}))
+      expect(commands.at(-1)!.args.selector).toBe("ref=e5")
+      for (const extra of [{ selector: "#a" }, { point: { x: 1, y: 2 } }])
+        await expect(
+          browse({ action: "act", ref: "e3", ...extra, act: { kind: "click", label: "Open" } } as any, context({})),
+        ).rejects.toThrow("one target")
+      await expect(
+        browse({ action: "act", ref: "#a", act: { kind: "click", label: "Open" } } as any, context({})),
+      ).rejects.toThrow()
+    })
+  })
+
+  test("the description and the skill: act by refs from the latest snapshot, no read after an act, search URLs", async () => {
+    const text = await Bun.file(path.join(import.meta.dir, "../../src/tool/browser.txt")).text()
+    const skill = await Bun.file(path.join(import.meta.dir, "../../skills/core/web-browsing/SKILL.md")).text()
+    for (const doc of [text, skill]) {
+      expect(doc).toContain("`ref`")
+      expect(doc).toContain("snapshot")
+      expect(doc).toContain("arxiv.org/search/?query=")
+    }
+    expect(skill).toMatch(/[Dd]on't `read` after an act/)
+  })
+})
+
 describe("browser tool hover", () => {
   test("act takes kind hover at a target; the description and the skill list it", async () => {
     shell = () => page({ done: "hover" })
@@ -588,7 +627,7 @@ describe("browser tool hover", () => {
       expect(sent.action).toBe("browser_act")
       expect(sent.args.act.kind).toBe("hover")
       await expect(browse({ action: "act", act: { kind: "hover", label: "Point" } }, context({}))).rejects.toThrow(
-        "act `hover` needs a `selector` or `point`",
+        "act `hover` needs a `ref`, `selector` or `point`",
       )
     })
     const text = await Bun.file(path.join(import.meta.dir, "../../src/tool/browser.txt")).text()
@@ -1229,7 +1268,7 @@ describe("browser tool final fix wave", () => {
       ).rejects.toThrow(/different one beside it.*"selector":"#search"/)
       const none = browse({ action: "act", act: { kind: "click", label: "x", to: { selector: "#b" } } }, context({}))
       await expect(none).rejects.toThrow(
-        'act `click` needs a `selector` or `point` beside `act` (at the top level of the call), e.g. {"action":"act","selector":"#search","act":{"kind":"click","label":"Open search"}}',
+        'act `click` needs a `ref`, `selector` or `point` beside `act` (at the top level of the call), e.g. {"action":"act","selector":"#search","act":{"kind":"click","label":"Open search"}}',
       )
       expect(commands).toEqual([])
     })

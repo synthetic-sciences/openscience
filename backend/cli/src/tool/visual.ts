@@ -69,8 +69,8 @@ export function actTarget<
 }
 
 /** The error for an act that names no target. */
-export function noTarget(kind: string) {
-  return `act \`${kind}\` needs a \`selector\` or \`point\` beside \`act\` (at the top level of the call), e.g. ${ACT_EXAMPLE}`
+export function noTarget(kind: string, targets = "a `selector` or `point`") {
+  return `act \`${kind}\` needs ${targets} beside \`act\` (at the top level of the call), e.g. ${ACT_EXAMPLE}`
 }
 
 const LINK_SHOWN = "The click followed a link to another site; the person sees it in the pane's link bar."

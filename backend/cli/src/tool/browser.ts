@@ -45,6 +45,11 @@ const Parameters = z.object({
     .describe(
       "extract (default: the whole page; a table: its first table drawn), capture, act: a CSS or text selector; upload: CSS",
     ),
+  ref: z
+    .string()
+    .regex(/^e\d+$/, "a ref is like e12, from the page's latest snapshot")
+    .optional()
+    .describe("act, capture, extract, upload: an element's ref from the page's latest snapshot (e.g. e12)"),
   kind: z.enum(["table", "list", "links"]).optional().describe("extract: what to take"),
   point: Point.optional(),
   act: BrowserAct.optional(),
@@ -71,7 +76,7 @@ type Held = { id: string; kind?: Kind; url?: string; host?: string; pending: Rec
 
 // What a website result carries besides its url and title, all of it inside
 // the untrusted JSON.
-const BODY = ["tab", "status", "signedIn", "notApproved", "data", "tabs", "closed", "done"] as const
+const BODY = ["tab", "status", "signedIn", "notApproved", "data", "tabs", "closed", "done", "snapshot"] as const
 // Results the person's sign-in can show in: reading one is a signed-in read.
 const READS = new Set<Action>(["read", "extract", "capture"])
 // Results recorded as evidence.
@@ -633,6 +638,8 @@ function commandArgs(params: Params) {
   if (params.tab !== undefined) args.tab = params.tab
   if (params.new_tab !== undefined) args.newTab = params.new_tab
   if (params.selector !== undefined) args.selector = params.selector
+  // A ref is a selector the page's own snapshot resolves (findAll's `ref=`).
+  if (params.ref !== undefined) args.selector = `ref=${params.ref}`
   if (params.kind !== undefined) args.kind = params.kind
   if (params.point !== undefined) args.point = params.point
   if (params.act !== undefined) args.act = params.act
@@ -702,6 +709,8 @@ function validate(params: Params) {
     throw new Error(message)
   }
   const action = params.action
+  if ([params.ref, params.selector, params.point].filter((target) => target !== undefined).length > 1)
+    fail("Give one target: `ref`, `selector` or `point`, not two: input goes to one target.")
   if (action === "download" && params.url !== undefined) {
     try {
       Sites.origin(params.url)
@@ -710,7 +719,7 @@ function validate(params: Params) {
     }
   }
   if (action === "upload") {
-    if (!params.selector) fail("browser upload needs `selector`: the file field")
+    if (!params.selector && !params.ref) fail("browser upload needs `ref` or `selector`: the file field")
     if (!params.file) fail("browser upload needs `file`: a file inside the project")
   }
   if (action === "handover" && !params.note?.trim()) fail("browser handover needs `note`: what the person should do")
@@ -727,15 +736,16 @@ function validate(params: Params) {
   }
   if (action === "act") {
     const act = params.act ?? fail("browser act needs `act`")
-    const target = !!params.selector || !!params.point
+    const target = !!params.selector || !!params.point || !!params.ref
     if (act.kind === "type" && !act.text) fail("act `type` needs `text`")
     if (act.kind === "key" && !act.key) fail("act `key` needs `key`")
-    if (act.kind === "set" && (!params.selector || act.value === undefined))
-      fail("act `set` needs `selector` (beside `act`) and `act.value`")
+    if (act.kind === "set" && ((!params.selector && !params.ref) || act.value === undefined))
+      fail("act `set` needs `ref` or `selector` (beside `act`) and `act.value`")
     if (act.kind === "drag" && (!target || (!act.to?.selector && !act.to?.point))) {
       fail(`act \`drag\` needs a source \`selector\` or \`point\` beside \`act\`, and \`act.to\`, e.g. ${ACT_EXAMPLE}`)
     }
-    if ((act.kind === "click" || act.kind === "dblclick" || act.kind === "hover") && !target) fail(noTarget(act.kind))
+    if ((act.kind === "click" || act.kind === "dblclick" || act.kind === "hover") && !target)
+      fail(noTarget(act.kind, "a `ref`, `selector` or `point`"))
   }
   if (action === "tabs" && (params.op === "switch" || params.op === "close") && !params.tab) {
     fail(`browser tabs ${params.op} needs \`tab\``)
