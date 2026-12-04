@@ -163,20 +163,21 @@ const OCCLUDERS = [
 ].join(", ")
 
 /**
- * How long something must stay over the pane before the page gets out of its
- * way: one that flaps over its edge (moved a frame late as the layout moves)
- * never takes the page out and puts it back. A dialog does at once.
+ * How long a popover or toast must stay over the pane before the page gets
+ * out of its way: one that flaps over its edge (moved a frame late as the
+ * layout moves) never takes the page out and puts it back. A dialog, menu or
+ * listbox (opened by the person) does at once.
  */
 export const OCCLUDE_SETTLE_MS = 120
 
 // Drawn, but not seen: content kept mounted while closed (Kobalte's
-// forceMount), or faded out, is over nothing.
+// forceMount marks it, or its container, data-closed, at opacity 0), or
+// hidden. Opacity 0 alone is not enough: a popover or toast fades in from it,
+// and nothing would measure again once the animation ran.
 function invisible(element: HTMLElement) {
-  if (element.hasAttribute("data-closed")) return true
+  if (element.closest("[data-closed], [hidden]")) return true
   const style = getComputedStyle(element)
-  return (
-    style.display === "none" || style.visibility === "hidden" || (style.opacity !== "" && Number(style.opacity) === 0)
-  )
+  return style.display === "none" || style.visibility === "hidden"
 }
 
 /** The dialog, menu, popover or toast of the workspace drawn over `element`, if any. */
@@ -203,10 +204,19 @@ export function occluded(element: HTMLElement, box?: Box) {
   return occluder(element, box) !== undefined
 }
 
-/** A dialog: always meant to be over everything, so the page gets out of its way at once. */
-export function modal(element: HTMLElement) {
-  const role = element.getAttribute("role")
-  return role === "dialog" || role === "alertdialog" || element.getAttribute("data-component") === "dialog"
+const AT_ONCE = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[data-component="dialog"]',
+  '[data-component="dropdown-menu-content"]',
+  '[data-component="dropdown-menu-sub-content"]',
+].join(", ")
+
+/** A dialog, menu or listbox: opened by the person, never flapping, so the page gets out of its way at once. */
+export function atOnce(element: HTMLElement) {
+  return element.matches(AT_ONCE)
 }
 
 /** An occluder as the trace names it: its kind, a short label, its box. */

@@ -6,7 +6,7 @@ import {
   bridgeError,
   clearOfHandles,
   resizing,
-  modal,
+  atOnce,
   occluder,
   describeOccluder,
   OCCLUDE_SETTLE_MS,
@@ -147,13 +147,17 @@ export function VisualPane(props: {
     sent = key
     props.bridge.report(value)
   }
-  const hidden = (why?: ReportTrace["hidden"], box?: ReportTrace["box"]) =>
+  const hidden = (why?: ReportTrace["hidden"], box?: ReportTrace["box"]) => {
+    // Nothing is over a pane that is not shown: a later occluder starts its settling afresh.
+    coveredSince = undefined
+    clearTimeout(settle)
     report({
       sessionID: props.sessionID,
       visible: false,
       occluded: false,
       trace: { resizing: resizing(), ...(why ? { hidden: why } : {}), ...(box ? { box } : {}) },
     })
+  }
   const measure = () => {
     frame = 0
     if (!props.active) return hidden("inactive")
@@ -171,7 +175,7 @@ export function VisualPane(props: {
     if (!over) coveredSince = undefined
     else coveredSince ??= now
     const waited = coveredSince === undefined ? 0 : now - coveredSince
-    const covered = over !== undefined && (modal(over) || waited >= OCCLUDE_SETTLE_MS)
+    const covered = over !== undefined && (atOnce(over) || waited >= OCCLUDE_SETTLE_MS)
     clearTimeout(settle)
     if (over && !covered) settle = setTimeout(schedule, OCCLUDE_SETTLE_MS - waited + 1)
     report({
@@ -221,7 +225,7 @@ export function VisualPane(props: {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["class", "style", "hidden", "open", "role", "data-expanded"],
+      attributeFilter: ["class", "style", "hidden", "open", "role", "data-expanded", "data-opened", "data-closed"],
     })
     window.addEventListener("resize", schedule)
     // A zoom change moves the device pixel ratio; the query is re-armed for the new one.

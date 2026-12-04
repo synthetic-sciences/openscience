@@ -242,11 +242,20 @@ describe("Visual pane", () => {
     const open = document.createElement("div")
     open.setAttribute("role", "tooltip")
     open.getBoundingClientRect = rect(200, 60, 80, 24)
-    // A popover drawn invisible (closing, opacity 0) is not over the page.
+    // A popover closing (data-closed, fading to opacity 0) is not over the page,
+    // nor is one inside a closed container.
     const fading = document.createElement("div")
     fading.setAttribute("data-component", "popover-content")
+    fading.setAttribute("data-closed", "")
     fading.style.opacity = "0"
     fading.getBoundingClientRect = rect(150, 100, 100, 100)
+    const container = document.createElement("div")
+    container.setAttribute("data-closed", "")
+    const inner = document.createElement("div")
+    inner.setAttribute("data-component", "popover-content")
+    inner.getBoundingClientRect = rect(150, 200, 100, 100)
+    container.append(inner)
+    document.body.append(container)
     for (const element of [closed, open, fading]) document.body.append(element)
     relayout()
     await frames()
@@ -254,7 +263,7 @@ describe("Visual pane", () => {
     relayout()
     await frames()
     expect(fake.reports.every((report) => report.occluded === false)).toBe(true)
-    for (const element of [closed, open, fading]) element.remove()
+    for (const element of [closed, open, fading, container]) element.remove()
   })
 
   test("B8: while the divider is dragged nothing hides the page; a dialog does at once otherwise", async () => {
@@ -279,12 +288,12 @@ describe("Visual pane", () => {
     dialog.remove()
   })
 
-  test("B8: a menu flapping over the pane's edge never takes the page out; one that stays does", async () => {
+  test("B8: a popover flapping over the pane's edge never takes the page out; one that stays does", async () => {
     const fake = fakeBridge()
     mount(fake.bridge)
     await until(() => last(fake)?.visible === true)
     const menu = document.createElement("div")
-    menu.setAttribute("role", "menu")
+    menu.setAttribute("data-component", "popover-content")
     menu.getBoundingClientRect = rect(80, 100, 40, 100)
     // Over, away, over again: each within the settle time.
     for (let i = 0; i < 4; i++) {
@@ -301,6 +310,40 @@ describe("Visual pane", () => {
     relayout()
     await until(() => last(fake)?.occluded === true)
     menu.remove()
+  })
+
+  test("B8: a menu or listbox the person opens moves the page at once", async () => {
+    const fake = fakeBridge()
+    mount(fake.bridge)
+    await until(() => last(fake)?.visible === true)
+    for (const role of ["menu", "listbox"]) {
+      const element = document.createElement("div")
+      element.setAttribute("role", role)
+      element.getBoundingClientRect = rect(150, 100, 100, 100)
+      document.body.append(element)
+      relayout()
+      await frames()
+      expect(last(fake)).toMatchObject({ visible: true, occluded: true })
+      element.remove()
+      relayout()
+      await until(() => last(fake)?.occluded === false)
+    }
+  })
+
+  test("B8: a popover or toast that fades in from opacity 0 (no data-closed) still takes the page out of its way", async () => {
+    const fake = fakeBridge()
+    mount(fake.bridge)
+    await until(() => last(fake)?.visible === true)
+    // Its enter animation starts at opacity 0; nothing in the DOM changes as it runs.
+    const toast = document.createElement("div")
+    toast.setAttribute("data-component", "toast")
+    toast.style.opacity = "0"
+    toast.getBoundingClientRect = rect(300, 250, 150, 60)
+    document.body.append(toast)
+    relayout()
+    await until(() => last(fake)?.occluded === true)
+    expect(last(fake)).toMatchObject({ visible: true, occluded: true })
+    toast.remove()
   })
 
   test("the indicator reads Agent driving for the agent's whole turn, between its commands too", async () => {
