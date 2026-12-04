@@ -215,7 +215,7 @@ describe("tool row lifecycle", () => {
 })
 
 describe("website tool rows", () => {
-  test("the Browser row shows each address as origin and path, the full address on hover", async () => {
+  test("the Browser row shows each address as origin and path, and keeps no full address in the page", async () => {
     const full = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Fwww.overleaf.com&as=S1&dsh=D3"
     const host = document.createElement("div")
     document.body.append(host)
@@ -235,7 +235,7 @@ describe("website tool rows", () => {
     await settle()
     const code = host.querySelector('[data-component="tool-output"] code')!
     expect(code.textContent).toBe('{"url":"https://accounts.google.com/v3/signin/identifier","title":"Sign in"}')
-    expect(code.querySelector("span")?.getAttribute("title")).toBe(full)
+    expect(host.innerHTML).not.toContain("dsh=")
     expect(host.textContent).toContain("Open")
   })
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { shortURL, urlSegments } from "./website-urls"
+import { shortURL, shortURLs } from "./website-urls"
 
 describe("website addresses in the chat", () => {
   test("show as origin and path: the query and fragment go", () => {
@@ -14,15 +14,9 @@ describe("website addresses in the chat", () => {
     expect(shortURL("not a url")).toBe("not a url")
   })
 
-  test("split a tool's output into text and addresses, each address with its full form", () => {
+  test("every address in a tool's output shows short, the rest as it is", () => {
     const output = '{"url":"https://a.org/p?q=1&token=2","title":"A","links":["http://b.org/"]} done'
-    expect(urlSegments(output)).toEqual([
-      { text: '{"url":"' },
-      { text: "https://a.org/p", url: "https://a.org/p?q=1&token=2" },
-      { text: '","title":"A","links":["' },
-      { text: "http://b.org/", url: "http://b.org/" },
-      { text: '"]} done' },
-    ])
-    expect(urlSegments("no address")).toEqual([{ text: "no address" }])
+    expect(shortURLs(output)).toBe('{"url":"https://a.org/p","title":"A","links":["http://b.org/"]} done')
+    expect(shortURLs("no address")).toBe("no address")
   })
 })
