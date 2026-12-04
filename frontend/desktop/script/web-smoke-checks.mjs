@@ -10,7 +10,7 @@
 // pointed at the smoke's temporary root.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
@@ -270,6 +270,33 @@ async function installFixture(app, input) {
  * }} options
  * @returns {Promise<{ afterQuit(): Promise<void> }>} afterQuit runs [w2]'s restart once the first app has quit
  */
+/** Whether `grim` (wlroots screen capture) is installed. */
+function hasGrim() {
+  try {
+    execFileSync("sh", ["-c", "command -v grim"], { stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The share of near-black pixels, the agent cursor's ring pixels (#4f8cff) and the colours of an RGB image. */
+function inkOf(pixels, step) {
+  const colours = new Set()
+  let dark = 0
+  let ring = 0
+  let samples = 0
+  for (let i = 0; i + 2 < pixels.length; i += step) {
+    const [r, g, b] = step === 4 ? [pixels[i + 2], pixels[i + 1], pixels[i]] : [pixels[i], pixels[i + 1], pixels[i + 2]]
+    if (Math.abs(r - 0x4f) < 30 && Math.abs(g - 0x8c) < 30 && b > 220) ring++
+    if ((i / step) % 5) continue
+    samples++
+    colours.add((r << 16) | (g << 8) | b)
+    if (r < 30 && g < 30 && b < 30) dark++
+  }
+  return { dark: Number((dark / samples).toFixed(3)), ring, colours: colours.size }
+}
+
 export async function webChecks({
   app,
   check,
@@ -407,42 +434,65 @@ export async function webChecks({
     )
   /**
    * `rect` of the workspace window as the display shows it, every view
-   * composited, from a capture of the screen: the share of near-black pixels,
-   * the agent cursor's ring pixels and the colours. Undefined where the screen
-   * cannot be captured from the app (Wayland asks through a portal).
+   * composited: the share of near-black pixels, the agent cursor's ring pixels
+   * and the colours, and how it was captured. On X11 the display server's
+   * capture of the window; on Wayland, where the app cannot capture its window
+   * (a portal asks), grim's capture of the screen at the window's place, which
+   * Hyprland tells. Undefined only with neither (then the check says so); on a
+   * Wayland desktop with grim, a capture that fails fails the check.
    */
-  const screenRegion = (rect) =>
-    engine(async ({ BrowserWindow, desktopCapturer, screen }, rect) => {
+  const grim = Boolean(process.env.WAYLAND_DISPLAY) && hasGrim()
+  let captures = 0
+  const screenRegion = async (rect) => {
+    const x11 = await engine(
+      async ({ BrowserWindow, desktopCapturer, screen }, input) => {
+        const { rect, ink } = input
+        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
+        const bounds = window.getBounds()
+        const scale = screen.getDisplayMatching(bounds).scaleFactor
+        const size = { width: Math.round(bounds.width * scale), height: Math.round(bounds.height * scale) }
+        const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: size }).catch(() => [])
+        const source = sources.find((s) => s.id === window.getMediaSourceId())
+        // The window's own capture at its size: a scaled one would not line up.
+        if (!source || source.thumbnail.isEmpty()) return undefined
+        const got = source.thumbnail.getSize()
+        if (got.width !== size.width || got.height !== size.height) return undefined
+        const content = window.getContentBounds()
+        const image = source.thumbnail.crop({
+          x: Math.round((content.x - bounds.x + rect.x) * scale),
+          y: Math.round((content.y - bounds.y + rect.y) * scale),
+          width: Math.round(rect.width * scale),
+          height: Math.round(rect.height * scale),
+        })
+        return { ...new Function(`return (${ink})`)()(image.toBitmap(), 4), ...image.getSize() }
+      },
+      { rect, ink: String(inkOf) },
+    )
+    if (x11) return { via: "window capture", ...x11 }
+    if (!grim) return undefined
+    const offset = await engine(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
-      const display = screen.getDisplayMatching(window.getBounds())
-      const scale = display.scaleFactor
-      const size = { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) }
-      const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: size }).catch(() => [])
-      const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0]
-      if (!source || source.thumbnail.isEmpty()) return undefined
+      const bounds = window.getBounds()
       const content = window.getContentBounds()
-      const image = source.thumbnail.crop({
-        x: Math.round((content.x - display.bounds.x + rect.x) * scale),
-        y: Math.round((content.y - display.bounds.y + rect.y) * scale),
-        width: Math.round(rect.width * scale),
-        height: Math.round(rect.height * scale),
-      })
-      const bitmap = image.toBitmap()
-      const colours = new Set()
-      let dark = 0
-      let ring = 0
-      let samples = 0
-      for (let i = 0; i + 3 < bitmap.length; i += 4) {
-        // BGRA; the ring is #4f8cff.
-        const [b, g, r] = [bitmap[i], bitmap[i + 1], bitmap[i + 2]]
-        if (Math.abs(r - 0x4f) < 30 && Math.abs(g - 0x8c) < 30 && b > 220) ring++
-        if ((i / 4) % 5) continue
-        samples++
-        colours.add(bitmap.readUInt32LE(i))
-        if (r < 30 && g < 30 && b < 30) dark++
-      }
-      return { dark: Number((dark / samples).toFixed(3)), ring, colours: colours.size, ...image.getSize() }
-    }, rect)
+      return [content.x - bounds.x, content.y - bounds.y]
+    })
+    if (!process.env.HYPRLAND_INSTANCE_SIGNATURE)
+      throw new Error("grim is here, but only Hyprland tells where the window is on screen")
+    const pid = app.process().pid
+    const placed = JSON.parse(execFileSync("hyprctl", ["clients", "-j"], { encoding: "utf8" }))
+      .filter((client) => client.pid === pid)
+      .sort((a, b) => b.size[0] * b.size[1] - a.size[0] * a.size[1])[0]
+    if (!placed) throw new Error(`Hyprland lists no window of the app (pid ${pid})`)
+    const file = path.join(root, `screen-${++captures}.ppm`)
+    const x = placed.at[0] + offset[0] + rect.x
+    const y = placed.at[1] + offset[1] + rect.y
+    execFileSync("grim", ["-s", "1", "-t", "ppm", "-g", `${x},${y} ${rect.width}x${rect.height}`, file])
+    const bytes = await readFile(file)
+    await rm(file, { force: true })
+    const [, width, height] = bytes.toString("latin1", 0, 40).split(/\s+/)
+    const pixels = bytes.subarray(bytes.length - Number(width) * Number(height) * 3)
+    return { via: "grim", ...inkOf(pixels, 3), width: Number(width), height: Number(height) }
+  }
   const pushes = (sessionID) =>
     engine((_electron, id) => globalThis.__webSmokePushes.filter((state) => state.sessionID === id), sessionID)
   const clearPushes = () => engine(() => void (globalThis.__webSmokePushes.length = 0))
@@ -1659,7 +1709,7 @@ export async function webChecks({
 
   // --- [w10] -----------------------------------------------------------------
   await debugCheck(
-    "[w10] the agent's cursor is drawn above a website tab from the first act after the pane reveals it, stays at its target, glides to the next, and goes at the turn's end and on take-over; on screen it shows after the reveal, a pane resize, a new tab and a tab switch",
+    "[w10] the agent's cursor is drawn above a website tab from the first act after the pane reveals it, stays at its target, glides to the next, and goes at the turn's end and on take-over; on screen, during an act, it is drawn over the drawn page after the reveal, a pane resize, a new tab, a tab switch and a take-over and hand-back",
     async () => {
       const sessionID = "ses_w10"
       const overlay = () =>
@@ -1718,20 +1768,24 @@ export async function webChecks({
       assert.equal(first.label, "Click one")
       // The arrow's tip (2, 2) at the button's centre (100, 80).
       assert.ok(Math.abs(first.x - 98) < 2 && Math.abs(first.y - 78) < 2, JSON.stringify(first))
-      // On screen, every view composited: the page drawn and the cursor over it.
-      const onScreen = async (label, rect = RECT) => {
-        // The ring shows once the cursor has arrived (250 ms).
-        await pause(500)
+      // On screen, every view composited, while the act runs (its cursor glides
+      // 250 ms, then pauses 500 ms before the click): the page drawn under the
+      // overlay and the cursor on it.
+      const during = async (label, running, rect = RECT) => {
+        await until(overlay, (value) => value.visible === "true", 2_000, 25)
+        await pause(330)
         const region = await screenRegion(rect)
-        if (!region) return `${label}: no screen capture here`
-        assert.ok(region.dark < 0.5, `${label}: the page is dark on screen: ${JSON.stringify(region)}`)
-        assert.ok(region.ring > 0, `${label}: no cursor on screen: ${JSON.stringify(region)}`)
-        return `${label}: ${region.ring} ring px, ${region.dark} dark`
+        const result = await running
+        if (!region) return { result, note: `${label}: SCREEN NOT CHECKED (no capture on this display)` }
+        assert.ok(region.dark < 0.5, `${label}: the page is dark on screen during the act: ${JSON.stringify(region)}`)
+        assert.ok(region.ring > 0, `${label}: no cursor on screen during the act: ${JSON.stringify(region)}`)
+        return { result, note: `${label}: ${region.ring} cursor px, ${region.dark} dark (${region.via})` }
       }
-      const screens = [await onScreen("after the reveal")]
+      const screens = []
       const started = Date.now()
-      await act("#two", "Click two")
+      const secondAct = await during("an act after the reveal", act("#two", "Click two"))
       const took = Date.now() - started
+      screens.push(secondAct.note)
       const second = await overlay()
       assert.equal(second.visible, "true", `the cursor did not stay after the act: ${JSON.stringify(second)}`)
       assert.ok(Math.abs(second.x - 358) < 2 && Math.abs(second.y - 278) < 2, JSON.stringify(second))
@@ -1740,21 +1794,20 @@ export async function webChecks({
       // The pane narrows: the cursor stays over the page.
       const narrower = { ...RECT, x: RECT.x + 100, width: RECT.width - 100 }
       await report(sessionID, narrower)
-      await act("#one", "Click one")
-      screens.push(await onScreen("after a pane resize", narrower))
+      screens.push((await during("after a pane resize", act("#one", "Click one"), narrower)).note)
       await report(sessionID, RECT)
       // A new tab comes forward in the pane, and the agent acts on it.
       const other = await ok(sessionID, projectA, "browser_open", {
         url: "https://docs.smoke.test/cursor?tab=2",
         sites: sites(),
       })
-      await ok(sessionID, projectA, "browser_act", {
+      const onNew = ok(sessionID, projectA, "browser_act", {
         tab: other.tab,
         selector: "#two",
         act: { kind: "click", label: "Click two" },
         sites: sites(),
       })
-      screens.push(await onScreen("on a new tab"))
+      screens.push((await during("on a new tab", onNew)).note)
       // The person switches back to the first tab; the agent acts there.
       await engine(
         (_electron, input) => globalThis.__visualSmoke.engine().browse(input.id, "switch_tab", { tab: input.tab }),
@@ -1763,9 +1816,13 @@ export async function webChecks({
           tab: opened.tab,
         },
       )
-      await act("#one", "Click one")
+      screens.push((await during("after a tab switch", act("#one", "Click one"))).note)
       assert.ok((await overlay()).top.endsWith("/overlay.html"), "the overlay is not above the tab switched to")
-      screens.push(await onScreen("after a tab switch"))
+      // Taken over and handed back: the overlay left the window and came back, and still draws.
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().takeOver(id), sessionID)
+      await pause(800)
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
+      screens.push((await during("after a take-over and hand-back", act("#two", "Click two"))).note)
       await engine((_electron, id) => globalThis.__visualSmoke.engine().act(id, "turn_end"), sessionID)
       const ended = await until(overlay, (value) => value.visible === "false", 2_000, 50)
       assert.equal(ended.visible, "false", `the cursor stayed after the turn ended: ${JSON.stringify(ended)}`)
@@ -1800,12 +1857,14 @@ export async function webChecks({
       const steps = [320, Math.round(width * 0.45), Math.round(width * 0.7), width - 20]
       const notes = []
       // Drawn on screen: not dark, more than a flat colour. The overlay is out of the window by then.
+      // A blackout lasts (until the hand-back, as the person saw it); a first draw may take a moment.
       const drawn = async (label, rect) => {
-        await pause(900)
-        const region = await screenRegion(rect)
-        if (!region) return void notes.push(`${label}: no screen capture here`)
-        assert.ok(region.dark < 0.3 && region.colours >= 4, `${label}: not drawn on screen: ${JSON.stringify(region)}`)
-        notes.push(`${label} ${rect.width}px: ${region.dark} dark`)
+        await pause(600)
+        const ok = (region) => !region || (region.dark < 0.3 && region.colours >= 4)
+        const region = await until(() => screenRegion(rect), ok, 3_000, 300)
+        if (!region) return void notes.push(`${label}: SCREEN NOT CHECKED (no capture on this display)`)
+        assert.ok(ok(region), `${label}: not drawn on screen: ${JSON.stringify(region)}`)
+        notes.push(`${label} ${rect.width}px: ${region.dark} dark (${region.via})`)
       }
       const overlayOut = () =>
         engine(({ BrowserWindow }) => {

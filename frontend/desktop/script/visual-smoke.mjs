@@ -890,10 +890,17 @@ window.visualState = async () => {
       // The click stayed in the overlay, and the overlay left the window.
       const after = await state("ses_smoke", projectA)
       assert.equal(after.clicks, before.clicks, "the take-over click reached the page")
-      const children = await engine(({ BrowserWindow }) => {
-        const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith("http://127.0.0.1:"))
-        return window.contentView.children.map((view) => view.webContents?.getURL() ?? "")
-      })
+      // It leaves once it has drawn its last change (at most 600 ms).
+      let children = []
+      for (const deadline = Date.now() + 2_000; Date.now() < deadline; await pause(50)) {
+        children = await engine(({ BrowserWindow }) => {
+          const window = BrowserWindow.getAllWindows().find((w) =>
+            w.webContents.getURL().startsWith("http://127.0.0.1:"),
+          )
+          return window.contentView.children.map((view) => view.webContents?.getURL() ?? "")
+        })
+        if (!children.some((url) => url.endsWith("/overlay.html"))) break
+      }
       assert.ok(!children.some((url) => url.endsWith("/overlay.html")), `the overlay is still shown: ${children}`)
       return `sidecar answered ${notes[0].status} to took_over`
     },
