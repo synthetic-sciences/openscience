@@ -93,7 +93,8 @@ export const BrowserTool = Tool.define("browser", {
     const params = actTarget(input)
     validate(params)
     const action = params.action
-    const title = `browser ${action}`
+    // Shown beside the tool's name in the chat ("Browser", then "Read").
+    const title = action.charAt(0).toUpperCase() + action.slice(1)
     const turn = BrowserSites.turn(ctx)
     // Checked before anything is asked or sent.
     const file = action === "upload" ? await uploadFile(params.file!) : undefined

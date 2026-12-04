@@ -240,7 +240,7 @@ describe("browser tool", () => {
       const result = await browse({ action: "open", url: "https://Blocked.Example./x" }, context({ asked }))
       expect(asked).toEqual([])
       expect(commands).toEqual([])
-      expect(result.title).toBe("browser open")
+      expect(result.title).toBe("Open")
       const [copy] = result.output.split("\n")
       expect(copy).toBe(BLOCKED)
       expect(json(result.output)).toMatchObject({ source: "website", refused: "blocked" })
@@ -304,7 +304,7 @@ describe("browser tool", () => {
     shell = () => page({ title, data: { title, text: "Body <b>text</b>", links: [], fields: [], truncated: false } })
     await project(async () => {
       const result = await browse({ action: "read" }, context({}))
-      expect(result.title).toBe("browser read")
+      expect(result.title).toBe("Read")
       expect(result.output).not.toContain("<")
       expect(result.output.split("\n")).toHaveLength(1)
       const parsed = JSON.parse(result.output)

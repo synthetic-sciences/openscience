@@ -259,8 +259,9 @@ export namespace Sites {
     }
   }
 
+  // `as`, `rart` and `dsh`: the one-time session values of Google's sign-in pages.
   const SECRET =
-    /^(?:code|state|nonce|ticket|token|.*_token|session.*|sid|sig|signature|auth.*|key|api_?key|secret|password|samlrequest|samlresponse|relaystate|x-amz-(?:signature|credential|security-token))$/i
+    /^(?:code|state|nonce|ticket|token|.*_token|session.*|sid|sig|signature|auth.*|key|api_?key|secret|password|samlrequest|samlresponse|relaystate|x-amz-(?:signature|credential|security-token)|as|rart|dsh)$/i
 
   // Matched by auth.* but needed to cite the page.
   const CITATION = /^authors?$/i

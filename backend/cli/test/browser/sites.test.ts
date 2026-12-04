@@ -84,6 +84,10 @@ test("evidenceURL drops secret-looking parameters and the fragment", () => {
     ),
   ).toBe("https://a.org/p?doi=10.1%2Fx&page=2")
   expect(Sites.evidenceURL("https://user:pw@a.org/x?token=1")).toBe("https://a.org/x")
+  // Google sign-in's one-time session values.
+  expect(
+    Sites.evidenceURL("https://accounts.google.com/v3/signin/identifier?as=S1&rart=R2&dsh=D3&flowName=GlifWebSignIn"),
+  ).toBe("https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn")
   expect(Sites.evidenceURL("https://a.org/x?keyword=cells")).toBe("https://a.org/x?keyword=cells")
   // Citation URLs keep their authors.
   expect(Sites.evidenceURL("https://a.org/s?author=Curie&authors=Curie%2CPierre&auth=1")).toBe(

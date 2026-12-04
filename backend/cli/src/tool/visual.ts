@@ -115,7 +115,8 @@ export const VisualTool = Tool.define("visual", {
       { sessionID: ctx.sessionID, directory: Instance.directory, action, args },
       ctx.abort,
     )
-    const title = `visual ${action}`
+    // Shown beside the tool's name in the chat ("Visual", then "Open").
+    const title = action.charAt(0).toUpperCase() + action.slice(1)
     const metadata = (images: number) => ({ action, ...(file ? { file } : {}), images })
 
     if (reply.kind === "refused") return { title, output: REFUSED, metadata: metadata(0) }

@@ -214,6 +214,46 @@ describe("tool row lifecycle", () => {
   })
 })
 
+describe("website tool rows", () => {
+  test("the Browser row shows each address as origin and path, the full address on hover", async () => {
+    const full = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Fwww.overleaf.com&as=S1&dsh=D3"
+    const host = document.createElement("div")
+    document.body.append(host)
+    cleanups.push(
+      web.render(
+        () =>
+          subject.GenericTool({
+            tool: "browser",
+            status: "completed",
+            title: "Open",
+            output: `{"url":"${full}","title":"Sign in"}`,
+            forceOpen: true,
+          }),
+        host,
+      ),
+    )
+    await settle()
+    const code = host.querySelector('[data-component="tool-output"] code')!
+    expect(code.textContent).toBe('{"url":"https://accounts.google.com/v3/signin/identifier","title":"Sign in"}')
+    expect(code.querySelector("span")?.getAttribute("title")).toBe(full)
+    expect(host.textContent).toContain("Open")
+  })
+
+  test("another tool's output is shown as it is", async () => {
+    const host = document.createElement("div")
+    document.body.append(host)
+    cleanups.push(
+      web.render(
+        () =>
+          subject.GenericTool({ tool: "custom", status: "completed", output: "https://a.org/x?y=1", forceOpen: true }),
+        host,
+      ),
+    )
+    await settle()
+    expect(host.querySelector('[data-component="tool-output"] code')!.textContent).toBe("https://a.org/x?y=1")
+  })
+})
+
 describe("trajectory strings", () => {
   test("every running verb, status label and receipt exists in English, and translations keep its placeholders", async () => {
     const keys = Object.keys(en).filter(

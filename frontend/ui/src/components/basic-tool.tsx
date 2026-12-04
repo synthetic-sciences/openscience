@@ -4,6 +4,7 @@ import { Card } from "./card"
 import { Collapsible } from "./collapsible"
 import { Icon, IconProps } from "./icon"
 import { Spinner } from "./spinner"
+import { urlSegments } from "./website-urls"
 import {
   errorLine,
   humanizeToolName,
@@ -268,7 +269,14 @@ export function GenericTool(props: {
         {(output) => (
           <div data-component="tool-output" data-scrollable>
             <pre>
-              <code>{output()}</code>
+              <code>
+                {/* Website addresses show as origin and path; the full address is the hover title. */}
+                <Show when={WEBSITE_TOOLS.has(props.tool)} fallback={output()}>
+                  <For each={urlSegments(output())}>
+                    {(segment) => (segment.url ? <span title={segment.url}>{segment.text}</span> : segment.text)}
+                  </For>
+                </Show>
+              </code>
             </pre>
           </div>
         )}
@@ -276,3 +284,6 @@ export function GenericTool(props: {
     </BasicTool>
   )
 }
+
+/** Tools whose output carries website addresses (a sign-in page's can run to hundreds of characters). */
+const WEBSITE_TOOLS = new Set(["browser"])

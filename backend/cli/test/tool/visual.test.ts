@@ -139,6 +139,8 @@ describe("visual tool", () => {
     })
     expect(result.output).toContain("full page")
     expect(result.metadata).toMatchObject({ action: "capture", images: 2 })
+    // The chat titles the row "Visual" and shows this beside it.
+    expect(result.title).toBe("Capture")
   })
 
   test("inspect returns one untrusted JSON object with the page's state, elements and console errors", async () => {
