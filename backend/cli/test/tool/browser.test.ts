@@ -247,11 +247,27 @@ function steadyShell() {
  */
 async function advance(ms: number) {
   await quiet()
+  // Diagnostics for CI (temporary): which part of a step is slow there.
+  const start = os.uptime()
+  let steps = 0
+  let advanceCpu = 0
+  let quietCpu = 0
+  let timers = jest.getTimerCount()
   while (ms > 0) {
     const step = Math.min(ms, SHELL_PROBE_MS)
+    const c0 = process.cpuUsage()
     jest.advanceTimersByTime(step)
+    const c1 = process.cpuUsage(c0)
+    advanceCpu += (c1.user + c1.system) / 1000
+    timers = Math.max(timers, jest.getTimerCount())
     ms -= step
+    const q0 = process.cpuUsage()
     await quiet()
+    const q1 = process.cpuUsage(q0)
+    quietCpu += (q1.user + q1.system) / 1000
+    steps++
+    if (os.uptime() - start >= 2 && steps % 10 === 0)
+      console.warn("advance slow:", { steps, left: ms, wall: os.uptime() - start, advanceCpu, quietCpu, timers })
   }
 }
 
