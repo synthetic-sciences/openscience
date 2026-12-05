@@ -64,3 +64,64 @@ test("requires a current reading state, preserves evidence across reopening and 
     },
   })
 })
+
+test("deleting a conversation removes its browser data: sources it recorded, its handoff, its local traces", async () => {
+  const { Provenance } = await import("../../src/science/provenance/store")
+  const { TraceQueue } = await import("../../src/session/trace-queue")
+  const { UsageLogging } = await import("../../src/session/usage-logging")
+  const { traceEvent } = await import("../fixture/trace-event")
+  const { resetTraceQueue } = await import("../fixture/trace-queue")
+  const path = await import("node:path")
+  await resetTraceQueue()
+  await using folder = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: folder.path,
+    fn: async () => {
+      const scope = { projectID: Instance.project.id, directory: Instance.directory }
+      const doomed = await Session.create({})
+      const kept = await Session.create({})
+      const source = (sessionID: string, url: string) =>
+        Provenance.recordOwned(scope, {
+          kind: "source",
+          label: url,
+          meta: { url, at: new Date().toISOString(), sessionID, via: "browser" },
+        })
+      const gone = await source(doomed.id, "https://mail.example/inbox")
+      const stays = await source(kept.id, "https://arxiv.org/abs/1706.03762")
+      const finding = await Provenance.recordOwned(scope, { kind: "claim", label: "A finding" })
+      await Provenance.linkOwned(scope, { from: gone.id, to: finding.id, relation: "supports" })
+      const handoffs = path.join(folder.path, ".openscience", "handoffs")
+      await Bun.write(path.join(handoffs, `${doomed.id}.md`), "handoff of the doomed conversation")
+      await Bun.write(path.join(handoffs, `${kept.id}.md`), "handoff of the kept conversation")
+      // Local traces: one queued, one acknowledged for the doomed conversation, one for the other.
+      const revision = (await TraceQueue.read()).revision
+      const row = async (index: number, sessionID: string) => {
+        const value = traceEvent(index)
+        value.event.session_id = await UsageLogging.telemetrySessionID(sessionID)
+        expect(await TraceQueue.enqueue(value, revision)).toBe(true)
+        return value
+      }
+      await row(1, doomed.id)
+      const acked = await row(2, doomed.id)
+      await row(3, kept.id)
+      await TraceQueue.beginDelivery("d1", acked.account, [acked], revision)
+      await TraceQueue.response("d1", 200)
+      await TraceQueue.acknowledge("d1", [acked.event.event_id], [], true, revision)
+
+      await Session.remove(doomed.id)
+
+      const ids = (await Provenance.list()).map((node) => node.id)
+      expect(ids).not.toContain(gone.id)
+      expect(ids).toContain(stays.id)
+      expect(ids).toContain(finding.id)
+      expect((await Provenance.project(scope)).edges.some((edge) => edge.from === gone.id)).toBe(false)
+      expect(await Bun.file(path.join(handoffs, `${doomed.id}.md`)).exists()).toBe(false)
+      expect(await Bun.file(path.join(handoffs, `${kept.id}.md`)).exists()).toBe(true)
+      const left = await (
+        await Storage.research()
+      ).query((db) => db.query<{ id: string }, []>("SELECT id FROM trace_event ORDER BY id").all())
+      expect(left.map((r) => r.id)).toEqual([traceEvent(3).event.event_id])
+    },
+  })
+  await resetTraceQueue()
+})

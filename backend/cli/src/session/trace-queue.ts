@@ -244,6 +244,16 @@ export namespace TraceQueue {
     })
     await discardBackup()
   }
+  /** Remove a deleted conversation's local traces, queued and acknowledged
+   * (by its telemetry id), and its open bindings (by its own id). */
+  export async function removeSession(sessionID: string, telemetryID: string) {
+    await (
+      await database()
+    ).transaction((db) => {
+      db.query("DELETE FROM trace_event WHERE session_id=?").run(telemetryID)
+      db.query("DELETE FROM trace_binding WHERE session_id=?").run(sessionID)
+    })
+  }
   export async function clear() {
     await (
       await database()

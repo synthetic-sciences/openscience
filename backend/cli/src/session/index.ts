@@ -1,5 +1,6 @@
 import { Slug } from "@synsci/util/slug"
 import path from "path"
+import fs from "node:fs/promises"
 import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import { Decimal } from "decimal.js"
@@ -606,6 +607,15 @@ export namespace Session {
         await SessionResearch.remove(sessionID)
         await Storage.remove(["github_publication", project.id, sessionID])
         await Storage.remove(["browser_reference", project.id, sessionID])
+        // Its browser data: the sources it recorded, its handoff file and its
+        // local usage traces (queued and acknowledged). A /handoff file the
+        // person named is theirs and stays. The telemetry service
+        // offers no delete call, so acknowledged uploads stay there.
+        const { Provenance } = await import("@/science/provenance/store")
+        await Provenance.removeSessionSources(sessionID)
+        await fs.rm(path.join(Instance.worktree, ".openscience", "handoffs", `${sessionID}.md`), { force: true })
+        const { TraceQueue } = await import("./trace-queue")
+        await TraceQueue.removeSession(sessionID, await UsageLogging.telemetrySessionID(sessionID))
         await Storage.remove(["report_review", project.id, sessionID])
         // Records kept for imported Claude Code / Codex conversations.
         await Storage.remove(["foreign_import", project.id, sessionID]).catch(() => undefined)
