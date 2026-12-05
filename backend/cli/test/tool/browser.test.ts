@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test"
 import fs from "node:fs/promises"
 import net from "node:net"
+import os from "node:os"
 import path from "node:path"
 import { BrowserTool, SHELL_PROBE_MS } from "../../src/tool/browser"
 import { VisualTool } from "../../src/tool/visual"
@@ -44,7 +45,20 @@ const saved = {
   token: process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN,
 }
 
+// Real requests still in flight (to the fake shell). See `advance`.
+const inflight = new Set<Promise<unknown>>()
+const realFetch = globalThis.fetch
+
 beforeAll(() => {
+  globalThis.fetch = Object.assign(
+    (...args: Parameters<typeof fetch>) => {
+      const request = realFetch(...args)
+      inflight.add(request)
+      request.finally(() => inflight.delete(request)).catch(() => {})
+      return request
+    },
+    { preconnect: realFetch.preconnect },
+  ) as typeof fetch
   server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -61,6 +75,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
+  globalThis.fetch = realFetch
   server.stop(true)
   for (const [key, value] of [
     ["OPENSCIENCE_DESKTOP_VISUAL_URL", saved.url],
@@ -166,6 +181,44 @@ function context(input: {
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+/** Waits until no real request is in flight. */
+async function quiet() {
+  while (inflight.size) {
+    await Promise.allSettled([...inflight])
+    await tick()
+  }
+  for (let i = 0; i < 5; i++) await tick()
+}
+
+/**
+ * Waits until `done()` holds, at most about `seconds` of real time. Bounded by
+ * the clock, not a count of turns: on a busy machine the work after a deadline
+ * (file writes, replies to the shell) can outlast hundreds of turns. os.uptime
+ * is the clock fake timers leave alone (Date, performance, hrtime and
+ * Bun.nanoseconds all follow the fake clock); it counts whole seconds.
+ */
+async function until(done: () => boolean, seconds = 5) {
+  const end = os.uptime() + seconds + 1
+  while (!done() && os.uptime() < end) await quiet()
+}
+
+/**
+ * Moves the fake clock by `ms` the way real time would: in steps no longer than
+ * the shell check, letting real requests finish before and after each step. One
+ * long jump would fire a request's own timeout (the shell check's 5 s, a
+ * command's 90 s) while a slow machine still has that request in flight, and
+ * aborting it mid-flight there stalled the run (CI on Bun 1.3.14).
+ */
+async function advance(ms: number) {
+  await quiet()
+  while (ms > 0) {
+    const step = Math.min(ms, SHELL_PROBE_MS)
+    jest.advanceTimersByTime(step)
+    ms -= step
+    await quiet()
+  }
+}
 
 async function project<R>(fn: () => Promise<R>) {
   await using tmp = await tmpdir({ git: true })
@@ -288,10 +341,13 @@ describe("browser tool", () => {
       let settled = false
       void running.finally(() => (settled = true))
       while (!(await PermissionNext.list()).length) await tick()
-      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS - 1)
+      await advance(BrowserApproval.ANSWER_MS - 1)
       for (let i = 0; i < 5; i++) await tick()
       expect(settled).toBe(false)
-      jest.advanceTimersByTime(1)
+      await advance(1)
+      // Bounded: a question without a deadline fails here instead of hanging.
+      await until(() => settled)
+      expect(settled).toBe(true)
       const result = await running
       expect(result.output.split("\n")[0]).toBe(UNANSWERED)
       // The card is withdrawn.
@@ -770,12 +826,12 @@ describe("browser tool fix round 1", () => {
       )
       while (!(await PermissionNext.list()).length) await tick()
       expect((await PermissionNext.list())[0].permission).toBe("web_egress")
-      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS - 1)
+      await advance(BrowserApproval.ANSWER_MS - 1)
       for (let i = 0; i < 5; i++) await tick()
       expect(settled).toBe(false)
-      jest.advanceTimersByTime(1)
+      await advance(1)
       // Bounded: a question without a deadline fails here instead of hanging.
-      for (let i = 0; i < 500 && !settled; i++) await tick()
+      await until(() => settled)
       expect(settled).toBe(true)
       await expect(running).rejects.toThrow(UNANSWERED)
       expect(await PermissionNext.list()).toEqual([])
@@ -912,8 +968,8 @@ describe("browser confirmations, downloads, uploads and handover", () => {
         void browse(click, context({ answer: "none" })).then((value) => (result = value))
         while (!(await PermissionNext.list()).length) await tick()
         process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = gone
-        jest.advanceTimersByTime(SHELL_PROBE_MS)
-        for (let i = 0; i < 5000 && !result; i++) await tick()
+        await advance(SHELL_PROBE_MS)
+        await until(() => result !== undefined)
         expect(result!.output.split("\n")[0]).toBe(ENGINE_STOPPED)
         expect(await PermissionNext.list()).toEqual([])
         expect(confirms()).toEqual([])
@@ -1060,11 +1116,11 @@ describe("browser confirmations, downloads, uploads and handover", () => {
       void browse(handover, context({})).then((value) => (result = value))
       while (!handedOver()) await tick()
       for (let i = 0; i < 20; i++) await tick()
-      jest.advanceTimersByTime(BrowserApproval.HANDOVER_MS - 1)
+      await advance(BrowserApproval.HANDOVER_MS - 1)
       for (let i = 0; i < 20; i++) await tick()
       expect(result).toBeUndefined()
-      jest.advanceTimersByTime(1)
-      for (let i = 0; i < 500 && !result; i++) await tick()
+      await advance(1)
+      await until(() => result !== undefined)
       expect(result!.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
       expect(json(result!.output).handedBack).toBe(false)
       expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
@@ -1093,8 +1149,8 @@ describe("browser tool task 14 fix round 1", () => {
       let result: Awaited<ReturnType<typeof browse>> | undefined
       void browse(click, context({ asked, answer: "none" })).then((value) => (result = value))
       while (!(await PermissionNext.list()).length) await tick()
-      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS)
-      for (let i = 0; i < 500 && !result; i++) await tick()
+      await advance(BrowserApproval.ANSWER_MS)
+      await until(() => result !== undefined)
       expect(result!.output.split("\n")[0]).toBe(UNANSWERED)
       expect(asked).toHaveLength(1)
       expect(confirms()).toEqual([
