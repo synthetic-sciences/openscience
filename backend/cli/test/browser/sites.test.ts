@@ -183,6 +183,9 @@ test("the research sites are approved by default, https only, until the person r
     "https://gist.github.com/x",
     "https://evil-arxiv.org/",
     "https://nih.gov/",
+    // NCBI: PubMed, PMC and www only.
+    "https://account.ncbi.nlm.nih.gov/",
+    "https://ncbi.nlm.nih.gov/",
   ])
     expect([url, Sites.matches(url, lists)]).toEqual([url, "unknown"])
   // Removed entries stay removed.
@@ -192,7 +195,9 @@ test("the research sites are approved by default, https only, until the person r
   expect(Sites.matches("https://arxiv.org/abs/1", removed)).toBe("approved")
   expect(Sites.RESEARCH.map((site) => site.origin)).toEqual([
     "https://arxiv.org",
-    "https://ncbi.nlm.nih.gov",
+    "https://pubmed.ncbi.nlm.nih.gov",
+    "https://pmc.ncbi.nlm.nih.gov",
+    "https://www.ncbi.nlm.nih.gov",
     "https://biorxiv.org",
     "https://medrxiv.org",
     "https://doi.org",

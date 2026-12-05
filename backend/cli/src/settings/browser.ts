@@ -165,18 +165,6 @@ export namespace BrowserSettings {
     })
   }
 
-  /** Remove one built-in research site from the default approved list, for good. */
-  export async function removeResearch(origin: string): Promise<State> {
-    if (!Sites.RESEARCH.some((site) => site.origin === origin))
-      throw new Error(`${origin} is not a built-in research site`)
-    return update((state) => ({ ...state, researchRemoved: [...state.researchRemoved, origin] }))
-  }
-
-  /** The privacy notice was dismissed: not shown again on this machine. */
-  export async function dismissNotice(): Promise<State> {
-    return update((state) => ({ ...state, noticeDismissed: true }))
-  }
-
   /** Approve a site for the browser, stored as its canonical origin. For "and
    * its subdomains" pass the origin of the offered parent domain, not the
    * requested host's origin. */

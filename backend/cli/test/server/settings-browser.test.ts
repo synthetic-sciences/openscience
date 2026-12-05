@@ -71,8 +71,7 @@ test("PUT /settings/browser saves the whole state and rejects a non-canonical or
   expect(await BrowserSettings.get()).toEqual(saved)
 
   // A save from an earlier client, without the newer fields, keeps a removal and the notice.
-  await BrowserSettings.removeResearch("https://github.com")
-  await BrowserSettings.dismissNotice()
+  await BrowserSettings.set({ ...saved, researchRemoved: ["https://github.com"], noticeDismissed: true })
   const earlier = await app.request("/", {
     method: "PUT",
     headers: { "content-type": "application/json" },

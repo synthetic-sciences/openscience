@@ -193,19 +193,26 @@ test("an earlier version 1 file without the newer fields still reads, with resea
   })
 })
 
-test("removing a research site and dismissing the notice persist; a research site is restored by taking it out of the removed list", async () => {
-  await BrowserSettings.removeResearch("https://github.com")
-  await BrowserSettings.removeResearch("https://github.com")
-  await BrowserSettings.dismissNotice()
+test("a removed research site and a dismissed notice persist through the panel's save", async () => {
+  const state = await BrowserSettings.get()
+  await BrowserSettings.set({
+    ...state,
+    researchRemoved: ["https://github.com", "https://github.com"],
+    noticeDismissed: true,
+  })
   expect(await BrowserSettings.get()).toMatchObject({ researchRemoved: ["https://github.com"], noticeDismissed: true })
   expect(await Bun.file(file).json()).toMatchObject({ researchRemoved: ["https://github.com"], noticeDismissed: true })
-  // Only the built-in research sites can be removed this way.
-  await expect(BrowserSettings.removeResearch("https://example.org")).rejects.toThrow()
+  // There is no separate writer for them: the panel and the pane save the whole state.
+  expect("removeResearch" in BrowserSettings).toBe(false)
+  expect("dismissNotice" in BrowserSettings).toBe(false)
 })
 
 test("a save that does not name the newer fields (an earlier client) keeps the stored removals and notice", async () => {
-  await BrowserSettings.removeResearch("https://github.com")
-  await BrowserSettings.dismissNotice()
+  await BrowserSettings.set({
+    ...(await BrowserSettings.get()),
+    researchRemoved: ["https://github.com"],
+    noticeDismissed: true,
+  })
   await BrowserSettings.set({ web: true, visuals: true, sites: [], scholarly: false, linkSites: [] })
   expect(await BrowserSettings.get()).toMatchObject({ researchRemoved: ["https://github.com"], noticeDismissed: true })
 })

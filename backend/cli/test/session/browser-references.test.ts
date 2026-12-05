@@ -121,6 +121,14 @@ test("deleting a conversation removes its browser data: sources it recorded, its
         await Storage.research()
       ).query((db) => db.query<{ id: string }, []>("SELECT id FROM trace_event ORDER BY id").all())
       expect(left.map((r) => r.id)).toEqual([traceEvent(3).event.event_id])
+      // A model call still in flight when the conversation went: its late events are not kept.
+      const late = traceEvent(4)
+      late.event.session_id = await UsageLogging.telemetrySessionID(doomed.id)
+      expect(await TraceQueue.enqueue(late, revision)).toBe(false)
+      const after = await (
+        await Storage.research()
+      ).query((db) => db.query<{ id: string }, []>("SELECT id FROM trace_event ORDER BY id").all())
+      expect(after.map((r) => r.id)).toEqual([traceEvent(3).event.event_id])
     },
   })
   await resetTraceQueue()

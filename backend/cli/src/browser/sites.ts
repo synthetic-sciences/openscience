@@ -91,8 +91,10 @@ export namespace Sites {
    */
   export const RESEARCH: { origin: string; subdomains: boolean }[] = [
     { origin: "https://arxiv.org", subdomains: true },
-    // pubmed., www. (PMC under /pmc) and pmc.
-    { origin: "https://ncbi.nlm.nih.gov", subdomains: true },
+    // NCBI: PubMed, PMC, and www (PMC under /pmc), each exactly.
+    { origin: "https://pubmed.ncbi.nlm.nih.gov", subdomains: false },
+    { origin: "https://pmc.ncbi.nlm.nih.gov", subdomains: false },
+    { origin: "https://www.ncbi.nlm.nih.gov", subdomains: false },
     { origin: "https://biorxiv.org", subdomains: true },
     { origin: "https://medrxiv.org", subdomains: true },
     { origin: "https://doi.org", subdomains: true },
