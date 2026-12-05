@@ -45,16 +45,30 @@ const saved = {
   token: process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN,
 }
 
-// Real requests still in flight (to the fake shell). See `advance`.
-const inflight = new Set<Promise<unknown>>()
+// Real requests to the fake shell (any 127.0.0.1 address) still in flight. See `advance`.
+// Other requests the code under test may make (usage logging and such) are not
+// waited for: on CI they can be slow or never settle.
+const inflight = new Map<Promise<unknown>, string>()
 const realFetch = globalThis.fetch
+
+const address = (input: Parameters<typeof fetch>[0]) => (input instanceof Request ? input.url : String(input))
+
+function local(input: Parameters<typeof fetch>[0]) {
+  try {
+    return new URL(address(input)).hostname === "127.0.0.1"
+  } catch {
+    return false
+  }
+}
 
 beforeAll(() => {
   globalThis.fetch = Object.assign(
     (...args: Parameters<typeof fetch>) => {
       const request = realFetch(...args)
-      inflight.add(request)
-      request.finally(() => inflight.delete(request)).catch(() => {})
+      if (local(args[0])) {
+        inflight.set(request, `${args[1]?.method ?? "GET"} ${address(args[0])}`)
+        request.finally(() => inflight.delete(request)).catch(() => {})
+      }
       return request
     },
     { preconnect: realFetch.preconnect },
@@ -182,12 +196,16 @@ function context(input: {
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-/** Waits until no real request is in flight. */
-async function quiet() {
-  while (inflight.size) {
-    await Promise.allSettled([...inflight])
-    await tick()
-  }
+/**
+ * Waits until no request to the fake shell is in flight, at most about
+ * `seconds` of real time (see `until` for the clock). Turning the event loop
+ * lets the requests' I/O complete; a request still open at the bound is
+ * named, so a stuck one shows in the log instead of stalling the test.
+ */
+async function quiet(seconds = 3) {
+  const end = os.uptime() + seconds + 1
+  while (inflight.size && os.uptime() < end) await tick()
+  if (inflight.size) console.warn("still in flight after the wait:", [...inflight.values()])
   for (let i = 0; i < 5; i++) await tick()
 }
 
