@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import net from "node:net"
 import os from "node:os"
@@ -102,6 +102,7 @@ afterAll(() => {
 
 afterEach(async () => {
   jest.useRealTimers()
+  mock.restore()
   commands.length = 0
   shell = () => Response.json({ ok: true, result: {} })
   for (const id of ["ses_browser_a", "ses_browser_b"]) {
@@ -219,6 +220,17 @@ async function quiet(seconds = 3) {
 async function until(done: () => boolean, seconds = 5) {
   const end = os.uptime() + seconds + 1
   while (!done() && os.uptime() < end) await quiet()
+}
+
+/**
+ * The shell check answers "up" without a request. On CI a real request to the
+ * fake shell made while the clock is fake could sit unanswered (seen: the
+ * check's GET /command never settled), so the tests that move the clock
+ * minutes ahead use this. The shell-check tests keep the real one; afterEach
+ * restores it.
+ */
+function steadyShell() {
+  spyOn(VisualChannel, "probe").mockResolvedValue("up")
 }
 
 /**
@@ -354,6 +366,7 @@ describe("browser tool", () => {
     expect(BrowserApproval.ANSWER_MS).toBe(5 * 60_000)
     const asked: Request[] = []
     await project(async () => {
+      steadyShell()
       jest.useFakeTimers()
       const running = browse({ action: "open", url: "https://slow.example/x" }, context({ asked, answer: "none" }))
       let settled = false
@@ -832,6 +845,7 @@ describe("browser tool fix round 1", () => {
     await project(async () => {
       await BrowserGuard.markSignedInRead("ses_browser_a")
       const tool = await WebFetchTool.init()
+      steadyShell()
       jest.useFakeTimers()
       const running = tool.execute(
         { url: "https://slow.example/a", format: "text" },
@@ -1129,6 +1143,7 @@ describe("browser confirmations, downloads, uploads and handover", () => {
   test("handover times out after 10 minutes with the timeout copy (fake timers)", async () => {
     shell = handing("https://wiley.example/login", "https://wiley.example/library")
     await project(async () => {
+      steadyShell()
       jest.useFakeTimers()
       let result: Awaited<ReturnType<typeof browse>> | undefined
       void browse(handover, context({})).then((value) => (result = value))
@@ -1163,6 +1178,7 @@ describe("browser tool task 14 fix round 1", () => {
     shell = holding([held("h1", "submit", "a.example"), held("h2", "submit", "b.example")])
     const asked: Request[] = []
     await project(async () => {
+      steadyShell()
       jest.useFakeTimers()
       let result: Awaited<ReturnType<typeof browse>> | undefined
       void browse(click, context({ asked, answer: "none" })).then((value) => (result = value))
