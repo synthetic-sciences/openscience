@@ -35,6 +35,7 @@ import { createWebPages } from "./web-pages.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
 import { webSession } from "./web-session.mjs"
 import { createTabPolicy } from "./web-tabs.mjs"
+import { createPersonSites } from "./person-sites.mjs"
 
 const HOST_WINDOW_TITLE = "OpenScience visual host"
 /** The workspace's channel for the pane state the shell pushes. */
@@ -289,6 +290,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     // A navigation starts or stops waiting for the person's answer: the pane says so.
     onHolds: (sessionID) => push(sessionID),
   })
+  const personSites = createPersonSites({
+    personNavigation: (contents, sessionID) => gate.personNavigation(contents, sessionID),
+  })
   webHooks.gate = gate
   webHooks.sidecar = sidecar
   const shared = sharedWebSession()
@@ -320,6 +324,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     onViewAdded: (window) => raise(window),
     // A first page the gate refused: the tab shows a plain "Not opened" page.
     refused: (contents) => gate.lastRefused(contents),
+    // A page the person opened in a conversation's tab is approved for its agent.
+    onCommit: (sessionID, contents, url) => personSites.committed(sessionID, contents, url),
     electron: { WebContentsView, View, app },
     loadMs: WEB_LOAD_MS,
   })
@@ -729,7 +735,14 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     let opened = false
     try {
       if (BROWSER.has(command.action)) {
-        const value = await webExecutor.execute(command, signal)
+        // Pages the person opened in this conversation's tabs count as approved:
+        // the command is judged with them, and its result names them so the
+        // sidecar records them in the conversation's approvals.
+        const own = personSites.of(sessionID)
+        const sites = personSites.merge(sessionID, command.args?.sites)
+        const judged = sites === command.args?.sites ? command : { ...command, args: { ...command.args, sites } }
+        const value = await webExecutor.execute(judged, signal)
+        if (own.length > 0 && value?.result && typeof value.result === "object") value.result.personSites = own
         opened = command.action === "browser_open"
         return value
       }
@@ -1099,6 +1112,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (!personKeeps) reattachWeb(sessionID)
     } else {
       gate.cancelAll(sessionID, "stopped")
+      personSites.forget(sessionID)
       webPages.forget(sessionID)
       budget.forget(sessionID)
       activeTabs.delete(sessionID)

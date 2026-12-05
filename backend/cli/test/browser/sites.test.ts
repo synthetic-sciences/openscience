@@ -103,12 +103,16 @@ test("evidenceURL drops secret-looking parameters and the fragment", () => {
   expect(Sites.evidenceURL("https://a.org/x?session+id=1&page+no=2")).toBe("https://a.org/x?page+no=2")
 })
 
+// The person's own entries, with every built-in research site removed.
+const NO_RESEARCH = Sites.RESEARCH.map((site) => site.origin)
+
 test("fromSettings maps a subdomains entry to a domain and a plain entry to an origin", () => {
   const state = {
     web: true,
     visuals: true,
     scholarly: false,
     linkSites: [],
+    researchRemoved: NO_RESEARCH,
     sites: [
       { origin: "https://login.uni.edu", subdomains: false },
       { origin: "https://ezproxy.uni.edu", subdomains: true },
@@ -136,6 +140,7 @@ test("fromSettings ignores a subdomains entry on a shared domain, a suffix or a 
       visuals: true,
       scholarly: false,
       linkSites: [],
+      researchRemoved: NO_RESEARCH,
       sites: [
         { origin: "https://google.com", subdomains: true },
         { origin: "https://user.github.io", subdomains: true },
@@ -151,4 +156,49 @@ test("fromSettings ignores a subdomains entry on a shared domain, a suffix or a 
   expect(lists).toEqual({ origins: [], domains: ["https://ezproxy.uni.edu"], blocked: [] })
   expect(Sites.matches("https://docs.google.com/", lists)).toBe("unknown")
   expect(Sites.matches("https://www.cs.ox.ac.uk/", lists)).toBe("unknown")
+})
+
+test("the research sites are approved by default, https only, until the person removes one", () => {
+  const state = { web: true, visuals: true, scholarly: false, linkSites: [], sites: [], researchRemoved: [] }
+  const lists = Sites.fromSettings(state, [])
+  for (const url of [
+    "https://arxiv.org/abs/1706.03762",
+    "https://pubmed.ncbi.nlm.nih.gov/1234/",
+    "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1/",
+    "https://pmc.ncbi.nlm.nih.gov/articles/PMC1/",
+    "https://www.biorxiv.org/content/1",
+    "https://www.medrxiv.org/content/1",
+    "https://doi.org/10.1000/1",
+    "https://www.semanticscholar.org/paper/1",
+    "https://scholar.google.com/scholar?q=x",
+    "https://en.wikipedia.org/wiki/Protein",
+    "https://de.wikipedia.org/wiki/Protein",
+    "https://github.com/owner/repo",
+  ])
+    expect([url, Sites.matches(url, lists)]).toEqual([url, "approved"])
+  for (const url of [
+    "http://arxiv.org/abs/1",
+    "http://en.wikipedia.org/wiki/x",
+    "https://www.google.com/search?q=x",
+    "https://gist.github.com/x",
+    "https://evil-arxiv.org/",
+    "https://nih.gov/",
+  ])
+    expect([url, Sites.matches(url, lists)]).toEqual([url, "unknown"])
+  // Removed entries stay removed.
+  const removed = Sites.fromSettings({ ...state, researchRemoved: ["https://github.com", "https://wikipedia.org"] }, [])
+  expect(Sites.matches("https://github.com/owner/repo", removed)).toBe("unknown")
+  expect(Sites.matches("https://en.wikipedia.org/wiki/x", removed)).toBe("unknown")
+  expect(Sites.matches("https://arxiv.org/abs/1", removed)).toBe("approved")
+  expect(Sites.RESEARCH.map((site) => site.origin)).toEqual([
+    "https://arxiv.org",
+    "https://ncbi.nlm.nih.gov",
+    "https://biorxiv.org",
+    "https://medrxiv.org",
+    "https://doi.org",
+    "https://semanticscholar.org",
+    "https://scholar.google.com",
+    "https://wikipedia.org",
+    "https://github.com",
+  ])
 })

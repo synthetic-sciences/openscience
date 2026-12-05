@@ -11412,6 +11412,14 @@ export type SettingsBrowserGetResponses = {
       }>
       scholarly: boolean
       linkSites: Array<string>
+      /**
+       * Built-in research sites the person removed from the default approved list
+       */
+      researchRemoved?: Array<string>
+      /**
+       * Whether the browser's privacy notice was dismissed
+       */
+      noticeDismissed?: boolean
     }
     /**
      * Hosts blocked for the browser and web fetch, exact host each
@@ -11421,6 +11429,13 @@ export type SettingsBrowserGetResponses = {
      * Domains of the opt-in scholarly publishers and university sign-in group
      */
     scholarly: Array<string>
+    /**
+     * The built-in research sites approved by default unless removed
+     */
+    research: Array<{
+      origin: string
+      subdomains: boolean
+    }>
   }
 }
 
@@ -11436,6 +11451,14 @@ export type SettingsBrowserSetData = {
     }>
     scholarly: boolean
     linkSites: Array<string>
+    /**
+     * Built-in research sites the person removed from the default approved list
+     */
+    researchRemoved?: Array<string>
+    /**
+     * Whether the browser's privacy notice was dismissed
+     */
+    noticeDismissed?: boolean
   }
   path?: never
   query?: never
@@ -11465,6 +11488,14 @@ export type SettingsBrowserSetResponses = {
       }>
       scholarly: boolean
       linkSites: Array<string>
+      /**
+       * Built-in research sites the person removed from the default approved list
+       */
+      researchRemoved?: Array<string>
+      /**
+       * Whether the browser's privacy notice was dismissed
+       */
+      noticeDismissed?: boolean
     }
     /**
      * Hosts blocked for the browser and web fetch, exact host each
@@ -11474,6 +11505,13 @@ export type SettingsBrowserSetResponses = {
      * Domains of the opt-in scholarly publishers and university sign-in group
      */
     scholarly: Array<string>
+    /**
+     * The built-in research sites approved by default unless removed
+     */
+    research: Array<{
+      origin: string
+      subdomains: boolean
+    }>
   }
 }
 
@@ -11511,6 +11549,14 @@ export type SettingsBrowserUnblockResponses = {
       }>
       scholarly: boolean
       linkSites: Array<string>
+      /**
+       * Built-in research sites the person removed from the default approved list
+       */
+      researchRemoved?: Array<string>
+      /**
+       * Whether the browser's privacy notice was dismissed
+       */
+      noticeDismissed?: boolean
     }
     /**
      * Hosts blocked for the browser and web fetch, exact host each
@@ -11520,6 +11566,13 @@ export type SettingsBrowserUnblockResponses = {
      * Domains of the opt-in scholarly publishers and university sign-in group
      */
     scholarly: Array<string>
+    /**
+     * The built-in research sites approved by default unless removed
+     */
+    research: Array<{
+      origin: string
+      subdomains: boolean
+    }>
   }
 }
 

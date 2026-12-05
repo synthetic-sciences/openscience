@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { BrowserSettings } from "../../src/settings/browser"
 import { Global } from "../../src/global"
+import { Sites } from "../../src/browser/sites"
 
 const file = path.join(Global.Path.data, "settings", "browser.json")
 
@@ -18,6 +19,8 @@ test("browser settings default to web on, visuals on, no sites, scholarly off", 
     sites: [],
     scholarly: false,
     linkSites: [],
+    researchRemoved: [],
+    noticeDismissed: false,
   })
   expect(await Bun.file(file).exists()).toBe(false)
 })
@@ -38,12 +41,15 @@ test("a malformed browser settings file turns web browsing off", async () => {
     }),
   ]) {
     await Bun.write(file, value)
+    // Closed: browsing off, no sites, the research sites not approved either.
     expect(await BrowserSettings.get(), value).toEqual({
       web: false,
       visuals: true,
       sites: [],
       scholarly: false,
       linkSites: [],
+      researchRemoved: Sites.RESEARCH.map((site) => site.origin),
+      noticeDismissed: false,
     })
     expect(await Bun.file(file).text()).toBe(value)
   }
@@ -56,6 +62,8 @@ test("set persists a version 1 file readable only by the owner and round-trips",
     sites: [{ origin: "https://www.overleaf.com", subdomains: false }],
     scholarly: true,
     linkSites: ["https://arxiv.org"],
+    researchRemoved: ["https://github.com"],
+    noticeDismissed: true,
   }
   expect(await BrowserSettings.set(state)).toEqual(state)
   expect(await BrowserSettings.get()).toEqual(state)
@@ -169,4 +177,35 @@ test("no change is built on the closed state of an unreadable file: allowSite, l
   await expect(BrowserSettings.removeSite("https://keep.example")).rejects.toThrow(refused)
   await expect(BrowserSettings.set({ ...(await BrowserSettings.get()), visuals: false })).rejects.toThrow(refused)
   expect(await Bun.file(file).text()).toBe(value)
+})
+
+test("an earlier version 1 file without the newer fields still reads, with research defaults kept and the notice not yet dismissed", async () => {
+  const earlier = { version: 1, web: true, visuals: true, sites: [], scholarly: false, linkSites: [] }
+  await Bun.write(file, JSON.stringify(earlier))
+  expect(await BrowserSettings.get()).toEqual({
+    web: true,
+    visuals: true,
+    sites: [],
+    scholarly: false,
+    linkSites: [],
+    researchRemoved: [],
+    noticeDismissed: false,
+  })
+})
+
+test("removing a research site and dismissing the notice persist; a research site is restored by taking it out of the removed list", async () => {
+  await BrowserSettings.removeResearch("https://github.com")
+  await BrowserSettings.removeResearch("https://github.com")
+  await BrowserSettings.dismissNotice()
+  expect(await BrowserSettings.get()).toMatchObject({ researchRemoved: ["https://github.com"], noticeDismissed: true })
+  expect(await Bun.file(file).json()).toMatchObject({ researchRemoved: ["https://github.com"], noticeDismissed: true })
+  // Only the built-in research sites can be removed this way.
+  await expect(BrowserSettings.removeResearch("https://example.org")).rejects.toThrow()
+})
+
+test("a save that does not name the newer fields (an earlier client) keeps the stored removals and notice", async () => {
+  await BrowserSettings.removeResearch("https://github.com")
+  await BrowserSettings.dismissNotice()
+  await BrowserSettings.set({ web: true, visuals: true, sites: [], scholarly: false, linkSites: [] })
+  expect(await BrowserSettings.get()).toMatchObject({ researchRemoved: ["https://github.com"], noticeDismissed: true })
 })

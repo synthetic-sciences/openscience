@@ -2430,3 +2430,27 @@ test("stopping the engine takes out an overlay still waiting to leave", async ()
   running = undefined
   expect(window.children).not.toContain(overlay)
 })
+
+test("a page the person opened in the conversation's tab is judged approved for its agent, and the result names it", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const { tab } = await engine.browse("ses_a", "new_tab")
+  await engine.browse("ses_a", "navigate", { tab, url: "https://mail.example/inbox" })
+  await settle(() => engine.web.pages.contents("ses_a", tab)?.getURL?.() === "https://mail.example/inbox")
+  // The fake commits nothing by itself: the load commits as Electron reports it.
+  engine.web.pages.contents("ses_a", tab).emit("did-navigate", {}, "https://mail.example/inbox", 200, "OK")
+  // The command's own lists do not name it; the person's opening does.
+  // (Opening another page there would wait for the person's answer if it were not approved.)
+  const read = await browser(started, "ses_a", "browser_open", { tab, url: "https://mail.example/sent" })
+  expect(read.status).toBe(200)
+  expect(read.body.result.refused).toBeUndefined()
+  expect(read.body.result.personSites).toEqual(["https://mail.example"])
+  // Another conversation's agent gains nothing from it.
+  await engine.browse("ses_b", "new_tab")
+  const other = await browser(started, "ses_b", "browser_open", { url: "https://journal.example/x" })
+  expect(other.body.result.personSites).toBeUndefined()
+  // The agent's own page is not the person's.
+  const opened = await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper", newTab: true })
+  expect(opened.body.result.personSites).toEqual(["https://mail.example"])
+})

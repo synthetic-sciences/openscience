@@ -2521,6 +2521,8 @@ export class Browser extends HeyApiClient {
       }>
       scholarly: boolean
       linkSites: Array<string>
+      researchRemoved?: Array<string>
+      noticeDismissed?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -2534,6 +2536,8 @@ export class Browser extends HeyApiClient {
             { in: "body", key: "sites" },
             { in: "body", key: "scholarly" },
             { in: "body", key: "linkSites" },
+            { in: "body", key: "researchRemoved" },
+            { in: "body", key: "noticeDismissed" },
           ],
         },
       ],

@@ -84,6 +84,25 @@ export namespace Sites {
   ]
 
   /** The opt-in "Scholarly publishers and university sign-in" group, matched with subdomains. */
+  /**
+   * Research sites approved by default, https only (Customize → Browser lists
+   * them; the person can remove any, and a removal is kept for good). With
+   * subdomains, the entry covers the domain and every host under it.
+   */
+  export const RESEARCH: { origin: string; subdomains: boolean }[] = [
+    { origin: "https://arxiv.org", subdomains: true },
+    // pubmed., www. (PMC under /pmc) and pmc.
+    { origin: "https://ncbi.nlm.nih.gov", subdomains: true },
+    { origin: "https://biorxiv.org", subdomains: true },
+    { origin: "https://medrxiv.org", subdomains: true },
+    { origin: "https://doi.org", subdomains: true },
+    { origin: "https://semanticscholar.org", subdomains: true },
+    { origin: "https://scholar.google.com", subdomains: false },
+    // Every language's wikipedia.
+    { origin: "https://wikipedia.org", subdomains: true },
+    { origin: "https://github.com", subdomains: false },
+  ]
+
   export const SCHOLARLY = [
     "sciencedirect.com",
     "sciencedirectassets.com",
@@ -261,12 +280,20 @@ export namespace Sites {
   /** The lists a browser setting state approves. A subdomain entry the
    * prompt would never offer (a shared domain, a suffix, a whole university)
    * is ignored: the settings file and its PUT route are other ways in. */
-  export function fromSettings(state: BrowserSettings.State, blocked: string[]): Lists {
+  export function fromSettings(
+    state: Omit<BrowserSettings.State, "researchRemoved" | "noticeDismissed"> & { researchRemoved?: string[] },
+    blocked: string[],
+  ): Lists {
+    const research = RESEARCH.filter((site) => !(state.researchRemoved ?? []).includes(site.origin))
     const domains = state.sites
       .filter((site) => site.subdomains && offerable(new URL(site.origin).hostname))
       .map((site) => site.origin)
+    domains.push(...research.filter((site) => site.subdomains).map((site) => site.origin))
     return {
-      origins: state.sites.filter((site) => !site.subdomains).map((site) => site.origin),
+      origins: [
+        ...state.sites.filter((site) => !site.subdomains).map((site) => site.origin),
+        ...research.filter((site) => !site.subdomains).map((site) => site.origin),
+      ],
       domains: state.scholarly ? [...domains, ...SCHOLARLY.map((domain) => `https://${domain}`)] : domains,
       blocked,
     }

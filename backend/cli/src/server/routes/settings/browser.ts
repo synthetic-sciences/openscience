@@ -11,6 +11,9 @@ const Payload = z.object({
   state: BrowserSettings.State,
   blocked: z.array(z.string()).describe("Hosts blocked for the browser and web fetch, exact host each"),
   scholarly: z.array(z.string()).describe("Domains of the opt-in scholarly publishers and university sign-in group"),
+  research: z
+    .array(z.object({ origin: z.string(), subdomains: z.boolean() }))
+    .describe("The built-in research sites approved by default unless removed"),
 })
 
 async function payload(blocked?: string[]): Promise<z.input<typeof Payload>> {
@@ -18,6 +21,7 @@ async function payload(blocked?: string[]): Promise<z.input<typeof Payload>> {
     state: await BrowserSettings.get(),
     blocked: blocked ?? (await Network.get()).blocked,
     scholarly: Sites.SCHOLARLY,
+    research: Sites.RESEARCH,
   }
 }
 
@@ -51,7 +55,9 @@ export const BrowserSettingsRoutes = lazy(() =>
       }),
       validator("json", BrowserSettings.State),
       async (c) => {
-        await BrowserSettings.set(c.req.valid("json"))
+        // The body as sent (validated above): fields an earlier client leaves
+        // out keep their stored values instead of taking the defaults.
+        await BrowserSettings.set(await c.req.json())
         return c.json(await payload())
       },
     )

@@ -158,11 +158,16 @@ export const BrowserTool = Tool.define("browser", {
       sites = BrowserSites.including(await BrowserSites.effective(ctx.sessionID, turn), target)
     }
 
-    const send = (name: VisualChannel.Action, args: Record<string, unknown>) =>
-      VisualChannel.send(
+    const send = async (name: VisualChannel.Action, args: Record<string, unknown>) => {
+      const reply = await VisualChannel.send(
         { sessionID: ctx.sessionID, directory: Instance.directory, action: name, args: { ...args, sites } },
         ctx.abort,
       )
+      // Pages the person opened in this conversation's tabs (the shell names
+      // them): recorded in its approvals, so later calls do not ask either.
+      if (reply.kind === "ok") await personSites(ctx.sessionID, reply.result?.personSites)
+      return reply
+    }
 
     if (action === "handover") {
       // Nobody is there to sign in.
@@ -742,6 +747,21 @@ function siteURL(current: unknown, refused: Refusal): string | undefined {
 }
 
 /** Records the page as a source in the task record; returns its id. */
+// The https origins the shell says the person opened in the conversation's
+// tabs, each a storable origin, granted for the conversation.
+async function personSites(sessionID: string, value: unknown) {
+  if (!Array.isArray(value)) return
+  const origins = value.flatMap((entry) => {
+    if (typeof entry !== "string" || !entry.startsWith("https://")) return []
+    try {
+      return Sites.storable(entry) === entry ? [entry] : []
+    } catch {
+      return []
+    }
+  })
+  if (origins.length > 0) await PermissionNext.grant(sessionID, "browser_site", origins)
+}
+
 async function evidence(sessionID: string, url: string, title: string | undefined) {
   const recorded = (() => {
     try {

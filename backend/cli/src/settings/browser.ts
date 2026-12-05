@@ -9,7 +9,8 @@ import { Sites } from "@/browser/sites"
 // The browser's own settings: whether the agent may browse websites and use
 // visuals, the sites the person approved for the browser (separate from web
 // fetch's Network allow-list), the opt-in scholarly group, and the sites a
-// visual may open links to. Blocked hosts live with Network (blocked.json),
+// visual may open links to, the built-in research sites the person removed,
+// and whether the browser's privacy notice was dismissed. Blocked hosts live with Network (blocked.json),
 // which web fetch shares. Like Network, this store is an enforcement input: a
 // malformed file fails closed, and no change is built on that closed state.
 export namespace BrowserSettings {
@@ -36,12 +37,21 @@ export namespace BrowserSettings {
       sites: z.array(Site),
       scholarly: z.boolean(),
       linkSites: z.array(Origin),
+      // The built-in research sites (Sites.RESEARCH) the person removed: never
+      // approved again, even when an update changes the list.
+      researchRemoved: z
+        .array(Origin)
+        .default([])
+        .describe("Built-in research sites the person removed from the default approved list"),
+      // The privacy notice the Browser pane shows the first time the agent browses.
+      noticeDismissed: z.boolean().default(false).describe("Whether the browser's privacy notice was dismissed"),
     })
     .strict()
     .transform((state) => ({
       ...state,
       sites: merge(state.sites),
       linkSites: [...new Set(state.linkSites)],
+      researchRemoved: [...new Set(state.researchRemoved)],
     }))
   export type State = z.output<typeof State>
 
@@ -55,7 +65,15 @@ export namespace BrowserSettings {
   })
 
   export function defaults(): State {
-    return { web: true, visuals: true, sites: [], scholarly: false, linkSites: [] }
+    return {
+      web: true,
+      visuals: true,
+      sites: [],
+      scholarly: false,
+      linkSites: [],
+      researchRemoved: [],
+      noticeDismissed: false,
+    }
   }
 
   /** The fail-closed state of a file that cannot be read; `closed` marks it. */
@@ -63,7 +81,18 @@ export namespace BrowserSettings {
 
   function closed(reason: unknown): Read {
     log.error("invalid persisted browser settings; turning web browsing off", { reason })
-    return { state: { web: false, visuals: true, sites: [], scholarly: false, linkSites: [] }, closed: true }
+    return {
+      state: {
+        web: false,
+        visuals: true,
+        sites: [],
+        scholarly: false,
+        linkSites: [],
+        researchRemoved: Sites.RESEARCH.map((site) => site.origin),
+        noticeDismissed: false,
+      },
+      closed: true,
+    }
   }
 
   // One entry per origin. Approving a site again never narrows an earlier
@@ -120,11 +149,32 @@ export namespace BrowserSettings {
    * while the stored file cannot be read: the panel's copy of the closed
    * state would otherwise be saved as the person's choice. */
   export async function set(input: z.input<typeof State>): Promise<State> {
-    const state = State.parse(input)
+    State.parse(input)
     return store.mutation(async () => {
-      if ((await read()).closed) throw unreadable()
-      return store.persist(state)
+      const current = await read()
+      if (current.closed) throw unreadable()
+      // A save that does not name the removed research sites or the notice
+      // (an earlier client) keeps what is stored: a removal is never undone by it.
+      return store.persist(
+        State.parse({
+          researchRemoved: current.state.researchRemoved,
+          noticeDismissed: current.state.noticeDismissed,
+          ...input,
+        }),
+      )
     })
+  }
+
+  /** Remove one built-in research site from the default approved list, for good. */
+  export async function removeResearch(origin: string): Promise<State> {
+    if (!Sites.RESEARCH.some((site) => site.origin === origin))
+      throw new Error(`${origin} is not a built-in research site`)
+    return update((state) => ({ ...state, researchRemoved: [...state.researchRemoved, origin] }))
+  }
+
+  /** The privacy notice was dismissed: not shown again on this machine. */
+  export async function dismissNotice(): Promise<State> {
+    return update((state) => ({ ...state, noticeDismissed: true }))
   }
 
   /** Approve a site for the browser, stored as its canonical origin. For "and

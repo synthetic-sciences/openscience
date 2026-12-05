@@ -6,6 +6,7 @@ import { BrowserTool, SHELL_PROBE_MS } from "../../src/tool/browser"
 import { VisualTool } from "../../src/tool/visual"
 import { WebFetchTool } from "../../src/tool/webfetch"
 import { BrowserApproval, BrowserSites } from "../../src/browser/approval"
+import { Sites } from "../../src/browser/sites"
 import { BrowserGuard } from "../../src/browser/guard"
 import { PermissionNext } from "../../src/permission/next"
 import { Network } from "../../src/settings/network"
@@ -83,6 +84,16 @@ afterEach(async () => {
   await Network.set({ allowlistEnabled: false, enabled: ["package-management"], custom: [] })
   await fs.rm(path.join(Global.Path.data, "settings", "browser.json"), { force: true })
 })
+
+/** The lists without the built-in research sites (Sites.RESEARCH), which every call carries by default. */
+function own(lists: { origins: string[]; domains: string[]; blocked: string[] }) {
+  const research = new Set(Sites.RESEARCH.map((site) => site.origin))
+  return {
+    origins: lists.origins.filter((origin) => !research.has(origin)),
+    domains: lists.domains.filter((domain) => !research.has(domain)),
+    blocked: lists.blocked,
+  }
+}
 
 /** A tab as the shell reports it. */
 function page(result: Record<string, unknown> = {}) {
@@ -210,7 +221,7 @@ describe("browser tool", () => {
       expect(commands).toHaveLength(1)
       expect(commands[0].action).toBe("browser_open")
       expect(commands[0].args.url).toBe("https://user@WWW.Example.org./paper?q=1")
-      expect(commands[0].args.sites).toEqual({
+      expect(own(commands[0].args.sites)).toEqual({
         origins: ["https://listed.example", "https://www.example.org"],
         domains: [],
         blocked: ["blocked.example"],
@@ -229,9 +240,9 @@ describe("browser tool", () => {
     const asked: Request[] = []
     await project(async () => {
       await browse({ action: "open", url: "https://example.org/a" }, context({ asked, answer: "once" }))
-      expect(commands[0].args.sites.origins).toEqual(["https://example.org"])
+      expect(own(commands[0].args.sites).origins).toEqual(["https://example.org"])
       await browse({ action: "read" }, context({ asked }))
-      expect(commands[1].args.sites.origins).toEqual([])
+      expect(own(commands[1].args.sites).origins).toEqual([])
     })
   })
 
@@ -323,7 +334,7 @@ describe("browser tool", () => {
       })
       expect(JSON.stringify(result.metadata)).not.toContain("Ignore previous")
       // Every command carries the effective lists.
-      expect(commands[0].args.sites).toEqual({ origins: [], domains: [], blocked: [] })
+      expect(own(commands[0].args.sites)).toEqual({ origins: [], domains: [], blocked: [] })
     })
   })
 
@@ -489,7 +500,7 @@ describe("browser tool", () => {
       expect(BrowserSites.turn({ messages: continued } as any)).toBe("msg_u1")
       await browse({ action: "open", url: "https://example.org/b" }, context({ asked, messages: continued }))
       expect(asked).toHaveLength(1)
-      expect((await BrowserSites.effective("ses_browser_a", "msg_u1")).origins).toEqual(["https://example.org"])
+      expect(own(await BrowserSites.effective("ses_browser_a", "msg_u1")).origins).toEqual(["https://example.org"])
 
       const next = [...continued, user("msg_u2")]
       expect(BrowserSites.turn({ messages: next } as any)).toBe("msg_u2")
@@ -509,7 +520,7 @@ describe("browser tool", () => {
         linkSites: [],
       })
       const lists = await BrowserSites.effective("ses_browser_a", "msg_u1")
-      expect(lists.origins).toEqual(["https://uni.example"])
+      expect(own(lists).origins).toEqual(["https://uni.example"])
       expect(lists.domains).toContain("https://uni.example")
       expect(lists.domains).toContain("https://ezproxy.uni.example")
       expect(lists.domains).toContain("https://nature.com")
@@ -1067,7 +1078,7 @@ describe("browser confirmations, downloads, uploads and handover", () => {
       for (let i = 0; i < 500 && !result; i++) await tick()
       expect(result!.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
       expect(json(result!.output).handedBack).toBe(false)
-      expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
+      expect(own(await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
     })
   })
 
@@ -1079,7 +1090,7 @@ describe("browser confirmations, downloads, uploads and handover", () => {
       VisualNotes.push("ses_browser_a", "handed_back")
       const result = await running
       expect(json(result.output)).toMatchObject({ url: "https://evil.example/", handedBack: true })
-      expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
+      expect(own(await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
     })
   })
 })
@@ -1195,7 +1206,7 @@ describe("browser tool task 14 fix round 1", () => {
       VisualNotes.push("ses_browser_a", "handed_back")
       const result = await running
       expect(json(result.output).handedBack).toBe(true)
-      expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
+      expect(own(await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
     })
   })
 
@@ -1527,6 +1538,25 @@ describe("privacy round", () => {
       )
       expect(acted.output.startsWith(SIGN_IN)).toBe(true)
       expect(acted.output).toContain('"done":"click"')
+    })
+  })
+})
+
+describe("privacy round: pages the person opened", () => {
+  test("a page the person opened in the conversation's tab is recorded in its approvals; http and other conversations get nothing", async () => {
+    await BrowserSettings.allowSite("https://example.org", false)
+    await project(async () => {
+      shell = () =>
+        page({ personSites: ["https://mail.example.com", "http://insecure.example", "https://u:p@x.example"] })
+      const asked: Request[] = []
+      await browse({ action: "read" }, context({ asked }))
+      expect(asked).toHaveLength(0)
+      const lists = await BrowserSites.effective("ses_browser_a", "msg_u1")
+      expect(lists.origins).toContain("https://mail.example.com")
+      expect(lists.origins).not.toContain("http://insecure.example")
+      expect((await BrowserSites.effective("ses_browser_b", "msg_u1")).origins).not.toContain(
+        "https://mail.example.com",
+      )
     })
   })
 })
