@@ -2313,8 +2313,10 @@ test("typing into a search field says so (for the agent's own search terms in us
   const cases: [string, boolean][] = [
     [`<input id="f" type="search" data-box="10,10,200,24">`, true],
     [`<input id="f" role="searchbox" data-box="10,10,200,24">`, true],
-    [`<input id="f" name="q" data-box="10,10,200,24">`, true],
-    [`<input id="f" aria-label="Search PubMed" data-box="10,10,200,24">`, true],
+    // A page's own words do not make a field a search field.
+    [`<input id="f" name="q" data-box="10,10,200,24">`, false],
+    [`<input id="f" aria-label="Search PubMed" data-box="10,10,200,24">`, false],
+    [`<input id="f" placeholder="Search…" name="email" data-box="10,10,200,24">`, false],
     [`<input id="f" name="email" data-box="10,10,200,24">`, false],
     [`<textarea id="f" aria-label="Message" data-box="10,10,200,48"></textarea>`, false],
   ]

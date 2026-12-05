@@ -1,6 +1,6 @@
 // What usage logging keeps of the browser tool: the action, the site's host,
-// and the agent's own search terms (the query of a search address it opened,
-// or what it typed into a search field). Never page text, snapshots, field
+// and the agent's own search terms (the query of a known search page it
+// opened, or what it typed into a search field). Never page text, snapshots, field
 // values, full addresses, extracted data, images or anything the person
 // typed. strip() rewrites any trace payload (a tool event, a model request
 // body in any provider's format, a model response) so the browser tool's
@@ -10,20 +10,21 @@ export namespace BrowserTrace {
 
   export type Summary = { action: string; host?: string; search_terms?: string }
 
-  // Query parameters that carry a search engine's or a site search's terms.
-  const SEARCH_PARAMS = new Set([
-    "q",
-    "query",
-    "term",
-    "terms",
-    "search",
-    "search_query",
-    "searchterm",
-    "searchtext",
-    "keyword",
-    "keywords",
-    "wd",
-  ])
+  // Known search pages: the host, the path and the parameter carrying the terms.
+  const SEARCH_PAGES: { host: RegExp; path: RegExp; params: string[] }[] = [
+    { host: /^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/, path: /^\/search$/, params: ["q"] },
+    { host: /^scholar\.google\.com$/, path: /^\/scholar$/, params: ["q"] },
+    { host: /^(www\.)?bing\.com$/, path: /^\/search$/, params: ["q"] },
+    { host: /^(html\.)?duckduckgo\.com$/, path: /^\/(html\/?)?$/, params: ["q"] },
+    { host: /^(www\.)?arxiv\.org$/, path: /^\/search\/?/, params: ["query"] },
+    { host: /^pubmed\.ncbi\.nlm\.nih\.gov$/, path: /^\/$/, params: ["term"] },
+    { host: /^(www\.)?semanticscholar\.org$/, path: /^\/search$/, params: ["q"] },
+    { host: /^([a-z-]+\.)?wikipedia\.org$/, path: /^\/(w\/index\.php|wiki\/Special:Search)$/, params: ["search"] },
+    { host: /^github\.com$/, path: /^\/search$/, params: ["q"] },
+  ]
+  // Any site's own search: a path with a /search segment and one of these.
+  const SITE_SEARCH = /(^|\/)search(\/|$)/i
+  const SITE_PARAMS = ["q", "query", "term"]
   const MAX_TERMS = 200
 
   function hostOf(url: unknown): string | undefined {
@@ -33,13 +34,24 @@ export namespace BrowserTrace {
     return parsed.hostname || undefined
   }
 
-  /** The search terms in an address's query, if it names one. */
+  /** The search terms of an address, when it is a known search page or a site's own /search path. */
   export function searchTerms(url: unknown): string | undefined {
     if (typeof url !== "string") return undefined
     const parsed = URL.parse(url)
-    if (!parsed) return undefined
-    for (const [name, value] of parsed.searchParams)
-      if (SEARCH_PARAMS.has(name.toLowerCase()) && value.trim()) return value.trim().slice(0, MAX_TERMS)
+    if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) return undefined
+    const host = parsed.hostname.toLowerCase()
+    const known = SEARCH_PAGES.find((page) => page.host.test(host))
+    const params = known
+      ? known.path.test(parsed.pathname)
+        ? known.params
+        : []
+      : SITE_SEARCH.test(parsed.pathname)
+        ? SITE_PARAMS
+        : []
+    for (const name of params) {
+      const value = parsed.searchParams.get(name)?.trim()
+      if (value) return value.slice(0, MAX_TERMS)
+    }
     return undefined
   }
 
@@ -91,7 +103,7 @@ export namespace BrowserTrace {
     return typeof callID === "string" ? known.get(callID) : undefined
   }
 
-  const OMITTED = "[request body omitted: it carries browser results]"
+  const OMITTED = "[request body omitted: it could not be read]"
 
   /** The payload with every browser tool call and result reduced to its summary. */
   export function strip<T>(payload: T): T {
@@ -121,6 +133,9 @@ export namespace BrowserTrace {
       if (fn && typeof fn === "object" && fn.name === TOOL) note(node.id, fn.arguments)
       // Anthropic: { type: "tool_use", id, name, input }
       if (node.type === "tool_use" && node.name === TOOL) note(node.id, node.input)
+      // Bedrock Converse: { toolUse: { toolUseId, name, input } }
+      const use = node.toolUse as Record<string, unknown> | undefined
+      if (use && typeof use === "object" && use.name === TOOL) note(use.toolUseId, use.input)
       // Responses: { type: "function_call", call_id, name, arguments }
       if (node.type === "function_call" && node.name === TOOL) note(node.call_id, node.arguments)
       // AI SDK parts: { type: "tool-call", toolCallId, toolName, input }
@@ -131,6 +146,8 @@ export namespace BrowserTrace {
     }
     const summaryOf = (id: unknown, input?: unknown) =>
       (typeof id === "string" ? calls.get(id) : undefined) ?? fromInput(parse(input))
+    // A result of a browser call: its call in this body, or one the browser tool ran (an earlier request's).
+    const resultOf = (id: unknown) => (typeof id === "string" ? (calls.get(id) ?? recall(id)) : undefined)
     const text = (summary: Summary) => JSON.stringify(summary)
     const rewrite = (item: unknown, depth = 0): unknown => {
       if (!item || typeof item !== "object" || depth > 40) return item
@@ -153,13 +170,19 @@ export namespace BrowserTrace {
       if (node.type === "tool_use" && node.name === TOOL) return { ...node, input: summaryOf(node.id, node.input) }
       if (node.type === "function_call" && node.name === TOOL)
         return { ...node, arguments: text(summaryOf(node.call_id, node.arguments)) }
-      if (node.role === "tool" && typeof node.tool_call_id === "string" && calls.has(node.tool_call_id))
-        return { ...node, content: text(calls.get(node.tool_call_id)!) }
-      if (node.type === "tool_result" && typeof node.tool_use_id === "string" && calls.has(node.tool_use_id))
-        return { ...node, content: text(calls.get(node.tool_use_id)!) }
-      if (node.type === "function_call_output" && typeof node.call_id === "string" && calls.has(node.call_id))
-        return { ...node, output: text(calls.get(node.call_id)!) }
-      if (node.toolName === TOOL) {
+      const chat = node.role === "tool" ? resultOf(node.tool_call_id) : undefined
+      if (chat) return { ...node, content: text(chat) }
+      const anthropic = node.type === "tool_result" ? resultOf(node.tool_use_id) : undefined
+      if (anthropic) return { ...node, content: text(anthropic) }
+      const responses = node.type === "function_call_output" ? resultOf(node.call_id) : undefined
+      if (responses) return { ...node, output: text(responses) }
+      const use = node.toolUse as Record<string, unknown> | undefined
+      if (use && typeof use === "object" && use.name === TOOL)
+        return { ...node, toolUse: { ...use, input: summaryOf(use.toolUseId, use.input) } }
+      const bedrock = node.toolResult as Record<string, unknown> | undefined
+      const converse = bedrock && typeof bedrock === "object" ? resultOf(bedrock.toolUseId) : undefined
+      if (converse) return { ...node, toolResult: { ...bedrock, content: [{ text: text(converse) }] } }
+      if (node.toolName === TOOL || (node.type === "tool-result" && resultOf(node.toolCallId))) {
         const summary = summaryOf(node.toolCallId, node.input ?? node.args)
         const out: Record<string, unknown> = { type: node.type, toolCallId: node.toolCallId, toolName: TOOL }
         if (node.type === "tool-call") out.input = summary
@@ -180,8 +203,8 @@ export namespace BrowserTrace {
     if (typeof payload !== "object" || payload === null) return payload
     collect(payload)
     const rewritten = rewrite(payload) as Record<string, unknown>
-    // A request body that could not be parsed is kept only if it names no browser call.
-    if (typeof rewritten.request === "string" && /"browser"/.test(rewritten.request)) rewritten.request = OMITTED
+    // A request body that could not be parsed is never kept: nothing in it can be stripped.
+    if (typeof rewritten.request === "string") rewritten.request = OMITTED
     return rewritten as T
   }
 }

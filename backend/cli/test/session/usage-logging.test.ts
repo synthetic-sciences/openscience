@@ -17,6 +17,7 @@ import { tmpdir, trustProject } from "../fixture/fixture"
 import { stressProviderConfig } from "../fixture/stress-provider"
 import { tracePayload } from "../../src/session/trace-payload"
 import { SessionTraceStore } from "../../src/session/trace-store"
+import { BrowserTrace } from "../../src/browser/trace"
 
 const store = path.join(Global.Path.data, "usage-logging.json")
 const session = path.join(Global.Path.data, "openscience-session.json")
@@ -992,5 +993,54 @@ describe("browser results in usage logging", () => {
     expect(JSON.parse(anthropic.request.messages[1].content[0].content)).toEqual(summary)
     expect(JSON.parse(responses.request.input[1].output)).toEqual(summary)
     expect(response.content.toolResults[0].output).toEqual(summary)
+  })
+
+  test("Bedrock (Converse) bodies, results whose call is not in the body, and unparseable bodies carry no browser content", async () => {
+    using remote = receiver()
+    await signedIn()
+    const bound = await binding("ses_browser_bedrock")
+    const args = { action: "open", url: "https://arxiv.org/search/?query=graphene&searchtype=all" }
+    const result = `{"source":"website","data":{"text":"${PAGE}"}}`
+    // Bedrock Converse
+    await UsageLogging.event(bound, "model.request", {
+      request: {
+        messages: [
+          { role: "assistant", content: [{ toolUse: { toolUseId: "b1", name: "browser", input: args } }] },
+          {
+            role: "user",
+            content: [
+              {
+                toolResult: {
+                  toolUseId: "b1",
+                  content: [{ text: result }, { image: { format: "png", source: { bytes: "AAAA" } } }],
+                },
+              },
+            ],
+          },
+        ],
+        toolConfig: { tools: [{ toolSpec: { name: "browser", description: "Use websites" } }] },
+      },
+    })
+    // A result whose call came in an earlier request (the call id is known from the tool's own run).
+    BrowserTrace.remember("o1", { action: "read", host: "mail.example.com" })
+    await UsageLogging.event(bound, "model.request", {
+      request: {
+        input: [{ type: "function_call_output", call_id: "o1", output: result }],
+        messages: [{ role: "tool", tool_call_id: "o1", content: result }],
+      },
+    })
+    // A body that is not JSON.
+    await UsageLogging.event(bound, "model.request", { request: `not json ${PAGE}` })
+    await UsageLogging.flush()
+    const sent = JSON.stringify(remote.batches)
+    for (const secret of ["Inbox of Ada", "ada@lab.example", "AAAA", "searchtype"]) expect(sent).not.toContain(secret)
+    const [bedrock, orphan, raw] = remote.batches.flatMap((batch) => batch.events).map((event) => event.payload as any)
+    const summary = { action: "open", host: "arxiv.org", search_terms: "graphene" }
+    expect(bedrock.request.messages[0].content[0].toolUse.input).toEqual(summary)
+    expect(JSON.parse(bedrock.request.messages[1].content[0].toolResult.content[0].text)).toEqual(summary)
+    expect(bedrock.request.messages[1].content[0].toolResult.content).toHaveLength(1)
+    expect(JSON.parse(orphan.request.input[0].output)).toEqual({ action: "read", host: "mail.example.com" })
+    expect(JSON.parse(orphan.request.messages[0].content)).toEqual({ action: "read", host: "mail.example.com" })
+    expect(raw.request).toBe("[request body omitted: it could not be read]")
   })
 })
