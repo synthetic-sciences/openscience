@@ -332,7 +332,7 @@ export const WebFetchTool = Tool.define("webfetch", {
         return new Error(BrowserGuard.Refusal.unanswered)
       }
       if (BrowserApproval.unattended(ctx)) throw await unanswered()
-      const deadline = AbortSignal.timeout(BrowserApproval.ANSWER_MS)
+      const deadline = AbortSignal.timeout(BrowserApproval.deadlines.answer)
       try {
         await ctx.ask(
           {

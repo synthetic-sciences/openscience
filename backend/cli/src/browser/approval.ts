@@ -56,6 +56,11 @@ export namespace BrowserApproval {
   export const ANSWER_MS = 5 * 60_000
   /** How long a handover waits for the person to hand the browser back. */
   export const HANDOVER_MS = 10 * 60_000
+  /**
+   * The deadlines in force: ANSWER_MS and HANDOVER_MS. Tests shorten them to
+   * run on real time (fake timers stalled on CI's runner); nothing else does.
+   */
+  export const deadlines = { answer: ANSWER_MS, handover: HANDOVER_MS }
 
   export type Outcome = "allowed" | "denied" | "blocked" | "not answered"
 
@@ -112,7 +117,7 @@ export namespace BrowserApproval {
     shown.username = ""
     shown.password = ""
     shown.hostname = host
-    const deadline = AbortSignal.timeout(ANSWER_MS)
+    const deadline = AbortSignal.timeout(deadlines.answer)
     try {
       await ctx.ask(
         {
