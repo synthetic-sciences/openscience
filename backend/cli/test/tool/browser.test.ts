@@ -1,7 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test"
 import fs from "node:fs/promises"
 import net from "node:net"
-import os from "node:os"
 import path from "node:path"
 import { BrowserTool, SHELL_PROBE_MS } from "../../src/tool/browser"
 import { VisualTool } from "../../src/tool/visual"
@@ -45,34 +44,7 @@ const saved = {
   token: process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN,
 }
 
-// Real requests to the fake shell (any 127.0.0.1 address) still in flight. See `advance`.
-// Other requests the code under test may make (usage logging and such) are not
-// waited for: on CI they can be slow or never settle.
-const inflight = new Map<Promise<unknown>, string>()
-const realFetch = globalThis.fetch
-
-const address = (input: Parameters<typeof fetch>[0]) => (input instanceof Request ? input.url : String(input))
-
-function local(input: Parameters<typeof fetch>[0]) {
-  try {
-    return new URL(address(input)).hostname === "127.0.0.1"
-  } catch {
-    return false
-  }
-}
-
 beforeAll(() => {
-  globalThis.fetch = Object.assign(
-    (...args: Parameters<typeof fetch>) => {
-      const request = realFetch(...args)
-      if (local(args[0])) {
-        inflight.set(request, `${args[1]?.method ?? "GET"} ${address(args[0])}`)
-        request.finally(() => inflight.delete(request)).catch(() => {})
-      }
-      return request
-    },
-    { preconnect: realFetch.preconnect },
-  ) as typeof fetch
   server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -89,7 +61,6 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-  globalThis.fetch = realFetch
   server.stop(true)
   for (const [key, value] of [
     ["OPENSCIENCE_DESKTOP_VISUAL_URL", saved.url],
@@ -102,7 +73,10 @@ afterAll(() => {
 
 afterEach(async () => {
   jest.useRealTimers()
-  mock.restore()
+  Object.assign(BrowserApproval.deadlines, {
+    answer: BrowserApproval.ANSWER_MS,
+    handover: BrowserApproval.HANDOVER_MS,
+  })
   commands.length = 0
   shell = () => Response.json({ ok: true, result: {} })
   for (const id of ["ses_browser_a", "ses_browser_b"]) {
@@ -195,81 +169,18 @@ function context(input: {
   }
 }
 
-/**
- * One turn of the event loop, by a small file read rather than setImmediate:
- * under fake timers on CI's runner setImmediate could stall for the rest of
- * the test. I/O needs no timer, so the fake clock cannot hold it back.
- */
-const tick = () => fs.stat(import.meta.path).then(() => {})
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 /**
- * Waits until no request to the fake shell is in flight, at most about
- * `seconds` of real time (see `until` for the clock). Turning the event loop
- * lets the requests' I/O complete; a request still open at the bound is
- * named, so a stuck one shows in the log instead of stalling the test.
+ * Shortens the browser deadlines for one test, which then runs on real time
+ * (afterEach restores them). Fake timers stalled these tests on CI's runner.
  */
-async function quiet(seconds = 3) {
-  const end = os.uptime() + seconds + 1
-  while (inflight.size && os.uptime() < end) await tick()
-  if (inflight.size) console.warn("still in flight after the wait:", [...inflight.values()])
-  for (let i = 0; i < 5; i++) await tick()
+const SHORT_MS = 300
+function shorten(next: Partial<typeof BrowserApproval.deadlines>) {
+  Object.assign(BrowserApproval.deadlines, next)
 }
-
-/**
- * Waits until `done()` holds, at most about `seconds` of real time. Bounded by
- * the clock, not a count of turns: on a busy machine the work after a deadline
- * (file writes, replies to the shell) can outlast hundreds of turns. os.uptime
- * is the clock fake timers leave alone (Date, performance, hrtime and
- * Bun.nanoseconds all follow the fake clock); it counts whole seconds.
- */
-async function until(done: () => boolean, seconds = 5) {
-  const end = os.uptime() + seconds + 1
-  while (!done() && os.uptime() < end) await quiet()
-}
-
-/**
- * The shell check answers "up" without a request. On CI a real request to the
- * fake shell made while the clock is fake could sit unanswered (seen: the
- * check's GET /command never settled), so the tests that move the clock
- * minutes ahead use this. The shell-check tests keep the real one; afterEach
- * restores it.
- */
-function steadyShell() {
-  spyOn(VisualChannel, "probe").mockResolvedValue("up")
-}
-
-/**
- * Moves the fake clock by `ms` the way real time would: in steps no longer than
- * the shell check, letting real requests finish before and after each step. One
- * long jump would fire a request's own timeout (the shell check's 5 s, a
- * command's 90 s) while a slow machine still has that request in flight, and
- * aborting it mid-flight there stalled the run (CI on Bun 1.3.14).
- */
-async function advance(ms: number) {
-  await quiet()
-  // Diagnostics for CI (temporary): which part of a step is slow there.
-  const start = os.uptime()
-  let steps = 0
-  let advanceCpu = 0
-  let quietCpu = 0
-  let timers = jest.getTimerCount()
-  while (ms > 0) {
-    const step = Math.min(ms, SHELL_PROBE_MS)
-    const c0 = process.cpuUsage()
-    jest.advanceTimersByTime(step)
-    const c1 = process.cpuUsage(c0)
-    advanceCpu += (c1.user + c1.system) / 1000
-    timers = Math.max(timers, jest.getTimerCount())
-    ms -= step
-    const q0 = process.cpuUsage()
-    await quiet()
-    const q1 = process.cpuUsage(q0)
-    quietCpu += (q1.user + q1.system) / 1000
-    steps++
-    if (os.uptime() - start >= 2 && steps % 10 === 0)
-      console.warn("advance slow:", { steps, left: ms, wall: os.uptime() - start, advanceCpu, quietCpu, timers })
-  }
-}
+/** Timer jitter allowed when checking a deadline was waited out. */
+const JITTER_MS = 20
 
 async function project<R>(fn: () => Promise<R>) {
   await using tmp = await tmpdir({ git: true })
@@ -383,24 +294,18 @@ describe("browser tool", () => {
     })
   })
 
-  test("a site question nobody answers is refused after 5 minutes (fake timers) and the host recorded as refused", async () => {
+  test("a site question nobody answers is refused after 5 minutes (shortened here) and the host recorded as refused", async () => {
     expect(BrowserApproval.ANSWER_MS).toBe(5 * 60_000)
+    expect(BrowserApproval.deadlines.answer).toBe(BrowserApproval.ANSWER_MS)
     const asked: Request[] = []
     await project(async () => {
-      steadyShell()
-      jest.useFakeTimers()
+      shorten({ answer: SHORT_MS })
+      const started = performance.now()
       const running = browse({ action: "open", url: "https://slow.example/x" }, context({ asked, answer: "none" }))
-      let settled = false
-      void running.finally(() => (settled = true))
       while (!(await PermissionNext.list()).length) await tick()
-      await advance(BrowserApproval.ANSWER_MS - 1)
-      for (let i = 0; i < 5; i++) await tick()
-      expect(settled).toBe(false)
-      await advance(1)
-      // Bounded: a question without a deadline fails here instead of hanging.
-      await until(() => settled)
-      expect(settled).toBe(true)
       const result = await running
+      // Refused once the deadline passed, not before.
+      expect(performance.now() - started).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
       expect(result.output.split("\n")[0]).toBe(UNANSWERED)
       // The card is withdrawn.
       expect(await PermissionNext.list()).toEqual([])
@@ -861,13 +766,13 @@ describe("browser tool fix round 1", () => {
     })
   })
 
-  test("web fetch's egress question nobody answers is refused after 5 minutes (fake timers)", async () => {
+  test("web fetch's egress question nobody answers is refused after 5 minutes (shortened here)", async () => {
     await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
     await project(async () => {
       await BrowserGuard.markSignedInRead("ses_browser_a")
       const tool = await WebFetchTool.init()
-      steadyShell()
-      jest.useFakeTimers()
+      shorten({ answer: SHORT_MS })
+      const started = performance.now()
       const running = tool.execute(
         { url: "https://slow.example/a", format: "text" },
         context({ answer: "none", stop: ["network", "webfetch"] }),
@@ -879,14 +784,10 @@ describe("browser tool fix round 1", () => {
       )
       while (!(await PermissionNext.list()).length) await tick()
       expect((await PermissionNext.list())[0].permission).toBe("web_egress")
-      await advance(BrowserApproval.ANSWER_MS - 1)
-      for (let i = 0; i < 5; i++) await tick()
-      expect(settled).toBe(false)
-      await advance(1)
-      // Bounded: a question without a deadline fails here instead of hanging.
-      await until(() => settled)
-      expect(settled).toBe(true)
       await expect(running).rejects.toThrow(UNANSWERED)
+      expect(settled).toBe(true)
+      // Refused once the deadline passed, not before.
+      expect(performance.now() - started).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
       expect(await PermissionNext.list()).toEqual([])
       expect(await BrowserGuard.refused("ses_browser_a", "slow.example")).toBe(true)
     })
@@ -1021,8 +922,8 @@ describe("browser confirmations, downloads, uploads and handover", () => {
         void browse(click, context({ answer: "none" })).then((value) => (result = value))
         while (!(await PermissionNext.list()).length) await tick()
         process.env.OPENSCIENCE_DESKTOP_VISUAL_URL = gone
-        await advance(SHELL_PROBE_MS)
-        await until(() => result !== undefined)
+        jest.advanceTimersByTime(SHELL_PROBE_MS)
+        for (let i = 0; i < 5000 && !result; i++) await tick()
         expect(result!.output.split("\n")[0]).toBe(ENGINE_STOPPED)
         expect(await PermissionNext.list()).toEqual([])
         expect(confirms()).toEqual([])
@@ -1161,22 +1062,19 @@ describe("browser confirmations, downloads, uploads and handover", () => {
     })
   })
 
-  test("handover times out after 10 minutes with the timeout copy (fake timers)", async () => {
+  test("handover times out after 10 minutes (shortened here) with the timeout copy", async () => {
+    expect(BrowserApproval.HANDOVER_MS).toBe(10 * 60_000)
+    expect(BrowserApproval.deadlines.handover).toBe(BrowserApproval.HANDOVER_MS)
     shell = handing("https://wiley.example/login", "https://wiley.example/library")
     await project(async () => {
-      steadyShell()
-      jest.useFakeTimers()
-      let result: Awaited<ReturnType<typeof browse>> | undefined
-      void browse(handover, context({})).then((value) => (result = value))
-      while (!handedOver()) await tick()
-      for (let i = 0; i < 20; i++) await tick()
-      await advance(BrowserApproval.HANDOVER_MS - 1)
-      for (let i = 0; i < 20; i++) await tick()
-      expect(result).toBeUndefined()
-      await advance(1)
-      await until(() => result !== undefined)
-      expect(result!.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
-      expect(json(result!.output).handedBack).toBe(false)
+      shorten({ handover: SHORT_MS })
+      const started = performance.now()
+      const result = await browse(handover, context({}))
+      expect(handedOver()).toBe(true)
+      // Timed out once the deadline passed, not before.
+      expect(performance.now() - started).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
+      expect(result.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
+      expect(json(result.output).handedBack).toBe(false)
       expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
     })
   })
@@ -1199,14 +1097,9 @@ describe("browser tool task 14 fix round 1", () => {
     shell = holding([held("h1", "submit", "a.example"), held("h2", "submit", "b.example")])
     const asked: Request[] = []
     await project(async () => {
-      steadyShell()
-      jest.useFakeTimers()
-      let result: Awaited<ReturnType<typeof browse>> | undefined
-      void browse(click, context({ asked, answer: "none" })).then((value) => (result = value))
-      while (!(await PermissionNext.list()).length) await tick()
-      await advance(BrowserApproval.ANSWER_MS)
-      await until(() => result !== undefined)
-      expect(result!.output.split("\n")[0]).toBe(UNANSWERED)
+      shorten({ answer: SHORT_MS })
+      const result = await browse(click, context({ asked, answer: "none" }))
+      expect(result.output.split("\n")[0]).toBe(UNANSWERED)
       expect(asked).toHaveLength(1)
       expect(confirms()).toEqual([
         ["h1", false],
