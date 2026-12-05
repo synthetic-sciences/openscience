@@ -494,10 +494,17 @@ export function createCore({
    * page while a clip capture distorts it, and returns its removal.
    * @param {() => Promise<() => Promise<void>>} [freeze]
    */
-  async function captureImage(ctx, selector, label, freeze = async () => async () => {}, locate = locateIn) {
+  /**
+   * `refuse(area)`, when given, sees the area about to be captured (viewport
+   * coordinates, after the element was scrolled into view; past the viewport
+   * when a clip draws beyond it) and returns true to take no image: the
+   * capture then answers undefined.
+   */
+  async function captureImage(ctx, selector, label, freeze = async () => async () => {}, locate = locateIn, refuse) {
     const { box, view } = await locate(ctx, selector, true)
     if (!box) throw noMatch(selector)
     if (!(box.width > 0 && box.height > 0)) throw new Error(`The element matching ${selector} has no size`)
+    if (refuse && (await refuse({ x: box.x, y: box.y, width: box.width, height: box.height }))) return undefined
     const scale = scaleFor(box.width * view.dpr, box.height * view.dpr)
     const inside =
       box.x >= -0.5 && box.y >= -0.5 && box.x + box.width <= view.width + 0.5 && box.y + box.height <= view.height + 0.5

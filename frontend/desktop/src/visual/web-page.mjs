@@ -151,7 +151,7 @@ export function passwordTracker() {
  * The frame's text (main content first), links and form fields, capped while
  * walking. Never a field's value; a tracked password field is reported as
  * type "password" even when a reveal toggle made it type=text.
- * @param {{ text: number, links: number, fields: number, viewport?: boolean }} caps
+ * @param {{ text: number, links: number, fields: number, viewport?: boolean, region?: { x: number, y: number, width: number, height: number } }} caps
  */
 export function readPage(caps) {
   const state = window[Symbol.for("openscience.web")]
@@ -204,18 +204,21 @@ export function readPage(caps) {
     return true
   }
   // A page cannot scroll above or left of its origin: a box wholly there is never seen.
-  // With `caps.viewport`, on screen is in the viewport now (what a capture would show).
+  // With `caps.viewport`, on screen is in the viewport now; with `caps.region`
+  // (viewport coordinates, possibly past its edges), in the area a capture takes.
   const onScreen = (el) => {
     const box = element.getBoundingClientRect.call(el)
-    if (caps.viewport)
+    if (caps.viewport || caps.region) {
+      const area = caps.region ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }
       return (
         box.width > 0 &&
         box.height > 0 &&
-        box.right > 0 &&
-        box.bottom > 0 &&
-        box.left < window.innerWidth &&
-        box.top < window.innerHeight
+        box.right > area.x &&
+        box.bottom > area.y &&
+        box.left < area.x + area.width &&
+        box.top < area.y + area.height
       )
+    }
     return box.right + window.scrollX >= 0 && box.bottom + window.scrollY >= 0
   }
   // Bounded text of a subtree, for link text, labels and measuring.
@@ -318,7 +321,8 @@ export function readPage(caps) {
   }
 
   const fields = []
-  const signIn = { password: false, otp: false }
+  // `incomplete`: the walk ran out before the end, so no field found is no clearance.
+  const signIn = { password: false, otp: false, incomplete: false }
   // A field that could take a short code: numeric keyboard, tel/number, a
   // digits-only pattern, or a short text box.
   const codeShaped = (el) => {
@@ -364,6 +368,7 @@ export function readPage(caps) {
       if (node === QUIET_END) continue
       if (budget-- <= 0) {
         truncated = true
+        signIn.incomplete = true
         return
       }
       if (node.nodeType === 3) {

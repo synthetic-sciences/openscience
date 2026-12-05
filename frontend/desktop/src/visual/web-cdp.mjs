@@ -161,10 +161,11 @@ function refusal(url, lists) {
  * origin), main frame first: `[{ origin, value?, error? }]`. Globals are taken
  * through each frame's prototypes, which its page cannot change or shadow.
  */
-function inFrames(body) {
+function inFrames(body, child = body) {
   return `(() => {
   const out = []
-  const run = (window, document) => (${body})
+  const top = (window, document) => (${body})
+  const inner = (window, document) => (${child})
   const visit = (win, depth) => {
     const entry = { origin: "", href: "" }
     try {
@@ -172,7 +173,7 @@ function inFrames(body) {
       entry.href = String(win.location.href)
     } catch {}
     try {
-      entry.value = run(win, win.document)
+      entry.value = (depth === 0 ? top : inner)(win, win.document)
     } catch (error) {
       entry.error = String((error && error.message) || error)
     }
@@ -1140,16 +1141,25 @@ export function createWebExecutor({
    * is not taken then: the image would be of a sign-in page. No answer from
    * the main frame is no clearance.
    */
-  async function signInInView(ctx, contents) {
-    const own = await inWorld(ctx, contents, inFrames(readExpression(SIGN_IN_CAPS)))
+  async function signInInView(ctx, contents, area) {
+    // The main frame is judged on the area captured; a frame on its own
+    // viewport (wherever the frame is: refusing more, never less).
+    const main = readExpression({ ...SIGN_IN_CAPS, ...(area ? { region: area } : {}) })
+    const own = await inWorld(ctx, contents, inFrames(main, readExpression(SIGN_IN_CAPS)))
     const entries = Array.isArray(own) ? own : []
     if (!entries[0]?.value) return true
-    const shows = (value) => Boolean(value?.signIn?.password || value?.signIn?.otp)
+    // A field in view, or a walk that could not finish: no image (fail closed).
+    const shows = (value) =>
+      !value?.signIn || Boolean(value.signIn.password || value.signIn.otp || value.signIn.incomplete)
     if (entries.some((entry) => shows(entry.value))) return true
     for (const frame of await debuggerFrames(ctx, contents)) {
-      const value = await evalIn(ctx, frame, readExpression(SIGN_IN_CAPS)).catch((error) => {
+      let value
+      try {
+        value = await evalIn(ctx, frame, readExpression(SIGN_IN_CAPS))
+      } catch (error) {
         if (ctx.stopped) throw error
-      })
+        return true
+      }
       if (shows(value)) return true
     }
     return false
@@ -1474,10 +1484,12 @@ export function createWebExecutor({
         const locate = isRef(selector)
           ? (_ctx, target, scroll) => inWorld(ctx, contents, locateExpression(target, scroll))
           : undefined
-        // A sign-in page is not captured: the agent is told, and can hand over.
-        if (await signInInView(ctx, contents))
-          return finish(ctx, command.sessionID, tab, contents, { notCaptured: true })
-        const image = await core.captureImage(ctx, selector ?? null, selector, undefined, locate)
+        // A sign-in page is not captured: judged on the area the capture takes,
+        // after the element was scrolled into view. The agent is told, and can hand over.
+        const image = await core.captureImage(ctx, selector ?? null, selector, undefined, locate, (area) =>
+          signInInView(ctx, contents, area),
+        )
+        if (!image) return finish(ctx, command.sessionID, tab, contents, { notCaptured: true })
         return finish(ctx, command.sessionID, tab, contents, {}, [image])
       })
     },
@@ -1645,8 +1657,13 @@ export function createWebExecutor({
                 watch.stop()
               }
               // A sign-in page in view after the act: no image of it.
-              const signIn = act.capture ? await signInInView(ctx, contents) : false
-              const images = act.capture && !signIn ? [await core.captureImage(ctx, null)] : undefined
+              const image = act.capture
+                ? await core.captureImage(ctx, null, undefined, undefined, undefined, (area) =>
+                    signInInView(ctx, contents, area),
+                  )
+                : undefined
+              const signIn = act.capture === true && !image
+              const images = image ? [image] : undefined
               const extra = await snapshotted(ctx, sessionID, tab, contents, lists, {
                 done: act.kind,
                 ...(signIn ? { notCaptured: true } : {}),

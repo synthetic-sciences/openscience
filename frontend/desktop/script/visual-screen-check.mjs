@@ -959,9 +959,21 @@ await import("./src/main.mjs")
     results.push(
       `extract and capture by ref ${next?.ref}: ${links.error ?? JSON.stringify(links.result?.data?.items?.map((item) => item.text))}; ${shot.error ?? (shot.result?.notCaptured ? `not captured (a password field is in view), ${shot.images?.length ?? 0} images` : `captured, ${shot.images?.length ?? 0} images`)}`,
     )
-    // The page shows a password field (#secret): no image of it is taken.
-    if (!shot.error && (shot.result?.notCaptured !== true || (shot.images?.length ?? 0) > 0))
-      problems.push(`capture by ref with a password field in view: ${shot.images?.length ?? 0} images, no refusal`)
+    // The page shows a password field (#secret): judged on the area each capture takes.
+    if (!shot.error && (shot.result?.notCaptured === true || (shot.images?.length ?? 0) !== 1))
+      problems.push(`capture by ref of a link away from the password field: ${shot.images?.length ?? 0} images`)
+    for (const [what, args] of [
+      ["the view", {}],
+      ["the page body", { selector: "body" }],
+      ["the password field", { selector: "#secret" }],
+    ]) {
+      const refused = await failing("browser_capture", { tab, ...args })
+      results.push(
+        `capture of ${what} with a password field in it: ${refused.error ?? (refused.result?.notCaptured ? "not captured" : "captured")}, ${refused.images?.length ?? 0} images`,
+      )
+      if (refused.error || refused.result?.notCaptured !== true || (refused.images?.length ?? 0) > 0)
+        problems.push(`capture of ${what} with a password field in it was not refused`)
+    }
     if (links.error || links.result?.data?.items?.[0]?.text !== "Next page")
       problems.push(`extract by ref: ${links.error ?? JSON.stringify(links.result?.data)}`)
     if (shot.error) problems.push(`capture by ref: ${shot.error}`)

@@ -2325,3 +2325,65 @@ test("typing into a search field says so (for the agent's own search terms in us
     expect([html, typed.result.searchField === true]).toEqual([html, search])
   }
 })
+
+// Privacy fixes I1: the check is of the area a capture actually takes.
+
+test("an element capture is refused when the area it captures shows a password field, even below the fold", async () => {
+  const page = (extra: string) =>
+    fakeTab({
+      url: "https://journal.example/login",
+      html: `<main id="main" data-box="0,0,800,6000"><button id="go" data-box="10,10,80,30">Go</button><form id="login" data-box="0,4900,800,300"><input id="pw" type="password" data-box="10,5000,200,24">${extra}</form></main>`,
+    })
+  // (a) the field itself (or its form), below the fold: located, then refused.
+  for (const selector of ["#pw", "#login"]) {
+    const tab = page("")
+    const { command } = setup(tab)
+    const shot = await command("browser_capture", { selector })
+    expect([selector, shot.images, shot.result.notCaptured]).toEqual([selector, undefined, true])
+    expect(tab.calls.some((call) => call.method === "Page.captureScreenshot")).toBe(false)
+  }
+  // (b) a tall element that contains the field: the clip would draw it.
+  for (const selector of ["body", "#main"]) {
+    const tab = page("")
+    // The page is as tall as its content.
+    tab.page.document.body.setAttribute("data-box", "0,0,800,6000")
+    const { command } = setup(tab)
+    const shot = await command("browser_capture", { selector })
+    expect([selector, shot.images, shot.result.notCaptured]).toEqual([selector, undefined, true])
+  }
+  // An element away from the field is captured.
+  const tab = page("")
+  const { command } = setup(tab)
+  const shot = await command("browser_capture", { selector: "#go" })
+  expect(shot.images).toHaveLength(1)
+  expect(shot.result.notCaptured).toBeUndefined()
+})
+
+test("a capture is refused when the sign-in check cannot finish: a page past the node budget, or a cross-site frame that does not answer", async () => {
+  // Many nodes before the field: the walk runs out before it reaches it.
+  const filler = "<span>x</span>".repeat(110_000)
+  const big = fakeTab({
+    url: "https://journal.example/login",
+    html: `<div>${filler}</div><input type="password" data-box="10,10,200,24">`,
+  })
+  const first = setup(big)
+  const shot = await first.command("browser_capture")
+  expect(shot.images).toBeUndefined()
+  expect(shot.result.notCaptured).toBe(true)
+
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>Paper</p>` })
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  const frame = tab.crossFrame("S1", "F1", "https://login.other/frame", `<p>frame</p>`)
+  // The frame's page breaks the check (its document throws when walked).
+  for (const key of ["documentElement", "body"])
+    Object.defineProperty(frame.document, key, {
+      get() {
+        throw new Error("broken")
+      },
+    })
+  await Bun.sleep(10)
+  const second = await command("browser_capture")
+  expect(second.images).toBeUndefined()
+  expect(second.result.notCaptured).toBe(true)
+})
