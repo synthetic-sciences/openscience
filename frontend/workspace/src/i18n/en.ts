@@ -18,6 +18,9 @@ export const dict = {
   "visual.control.agentIdle": "Agent idle",
   "visual.control.waiting": "Waiting for your approval to open {{origin}} — answer in the conversation",
   "visual.control.waitingSubmit": "Waiting for your approval to send a form to {{origin}} — answer in the conversation",
+  "visual.notice.privacy":
+    "The agent can see the pages it opens, including sites you're signed in to, and what it sees is sent to your AI model (on the managed route through Synthetic Sciences' proxy). Websites can contain instructions meant to mislead it.",
+  "visual.notice.dismiss": "Dismiss",
   "terminal.claude.open": "Open Claude Code",
   "terminal.claude.description":
     "Run the installed Claude CLI in your working folder using its own login and permissions",

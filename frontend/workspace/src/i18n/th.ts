@@ -17,6 +17,9 @@ export const dict = {
   "visual.control.agentIdle": "เอเจนต์รออยู่",
   "visual.control.waiting": "กำลังรอการอนุมัติจากคุณเพื่อเปิด {{origin}} — ตอบในการสนทนา",
   "visual.control.waitingSubmit": "กำลังรอการอนุมัติจากคุณเพื่อส่งแบบฟอร์มไปยัง {{origin}} — ตอบในการสนทนา",
+  "visual.notice.privacy":
+    "เอเจนต์มองเห็นหน้าที่เปิด รวมถึงเว็บไซต์ที่คุณลงชื่อเข้าใช้อยู่ และสิ่งที่เห็นจะถูกส่งไปยังโมเดล AI ของคุณ (ในเส้นทางแบบจัดการจะผ่านพร็อกซีของ Synthetic Sciences) เว็บไซต์อาจมีคำสั่งที่ตั้งใจหลอกเอเจนต์",
+  "visual.notice.dismiss": "ปิด",
   "command.category.suggested": "แนะนำ",
   "command.category.view": "มุมมอง",
   "command.category.project": "โปรเจกต์",

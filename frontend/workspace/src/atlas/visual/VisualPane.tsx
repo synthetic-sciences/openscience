@@ -25,12 +25,16 @@ import {
   type WebAction,
 } from "./bridge"
 import { LinkBar, type LinkSites } from "./LinkBar"
+import { BROWSER_PRIVACY } from "./browser-settings"
 import { WebChrome } from "./WebChrome"
 import type { dict as en } from "@/i18n/en"
 import "./VisualPane.css"
 
 /** The pane's translated copy, keyed as in the workspace dictionaries. */
-export type PaneKey = Extract<keyof typeof en, `visual.empty.${string}` | `visual.control.${string}`>
+export type PaneKey = Extract<
+  keyof typeof en,
+  `visual.empty.${string}` | `visual.control.${string}` | `visual.notice.${string}`
+>
 const ENGLISH: Record<PaneKey, string> = {
   "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
   "visual.empty.openWebsite": "Open a website",
@@ -48,6 +52,8 @@ const ENGLISH: Record<PaneKey, string> = {
   "visual.control.agentIdle": "Agent idle",
   "visual.control.waiting": "Waiting for your approval to open {{origin}} — answer in the conversation",
   "visual.control.waitingSubmit": "Waiting for your approval to send a form to {{origin}} — answer in the conversation",
+  "visual.notice.privacy": BROWSER_PRIVACY,
+  "visual.notice.dismiss": "Dismiss",
 }
 
 interface ExportItem {
@@ -122,6 +128,11 @@ export function VisualPane(props: {
    * normal send path; false when it could not. Offers "Hand back and continue".
    */
   send?: (text: string) => boolean
+  /**
+   * The privacy notice shown the first time the agent uses the browser:
+   * whether it was dismissed (on this machine), and dismissing it for good.
+   */
+  notice?: { dismissed: () => Promise<boolean>; dismiss: () => Promise<void> }
 }): JSX.Element {
   const [pane, setPane] = createStore<{
     state?: VisualState
@@ -134,6 +145,26 @@ export function VisualPane(props: {
     focusTab?: string
   }>({})
   const text = (key: PaneKey) => props.t?.(key) ?? ENGLISH[key]
+  // The privacy notice: asked about once, when the agent first runs a browser command here.
+  const [notice, setNotice] = createSignal(false)
+  let noticeAsked = false
+  createEffect(
+    on(
+      () => pane.state?.busy,
+      (busy) => {
+        if (noticeAsked || !props.notice || typeof busy !== "string" || !busy.startsWith("browser_")) return
+        noticeAsked = true
+        props.notice
+          .dismissed()
+          .then((dismissed) => setNotice(!dismissed))
+          .catch(() => setNotice(true))
+      },
+    ),
+  )
+  const dismissNotice = () => {
+    setNotice(false)
+    void props.notice?.dismiss().catch(() => {})
+  }
   let placeholder: HTMLDivElement | undefined
   let frame = 0
   let sent = ""
@@ -545,6 +576,14 @@ export function VisualPane(props: {
               </DropdownMenu.Portal>
             </DropdownMenu>
           </Show>
+        </div>
+      </Show>
+      <Show when={notice()}>
+        <div class="visual-pane__notice" role="note" data-slot="browser-privacy">
+          <p>{text("visual.notice.privacy")}</p>
+          <button type="button" class="visual-pane__button" onClick={dismissNotice}>
+            {text("visual.notice.dismiss")}
+          </button>
         </div>
       </Show>
       <Show when={pane.message}>

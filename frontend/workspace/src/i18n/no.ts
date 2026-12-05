@@ -21,6 +21,9 @@ export const dict = {
   "visual.control.agentIdle": "Agenten venter",
   "visual.control.waiting": "Venter på godkjenningen din for å åpne {{origin}} – svar i samtalen",
   "visual.control.waitingSubmit": "Venter på godkjenningen din for å sende et skjema til {{origin}} – svar i samtalen",
+  "visual.notice.privacy":
+    "Agenten kan se sidene den åpner, også nettsteder du er logget på, og det den ser, sendes til AI-modellen din (på den administrerte ruten via Synthetic Sciences' proxy). Nettsteder kan inneholde instruksjoner som skal villede den.",
+  "visual.notice.dismiss": "Lukk",
   "command.category.suggested": "Foreslått",
   "command.category.view": "Visning",
   "command.category.project": "Prosjekt",

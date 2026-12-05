@@ -54,6 +54,9 @@ describe("the Browser entry's copy", () => {
       // The site goes where the copy names it.
       expect(dict["visual.control.waiting"], file).toContain("{{origin}}")
       expect(dict["visual.control.waitingSubmit"], file).toContain("{{origin}}")
+      // The browser's privacy notice names the proxy in every language.
+      expect(dict["visual.notice.privacy"], file).toContain("Synthetic Sciences")
+      expect(dict["visual.notice.dismiss"], file).toBeTruthy()
     }
     const { dict: zh } = (await import("./zh")) as { dict: Record<string, string> }
     expect(zh["session.context.browser"]).toBe("浏览器")

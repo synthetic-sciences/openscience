@@ -3,7 +3,11 @@ import { Switch } from "@synsci/ui/switch"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { confirmDialog } from "@/atlas/dialogs"
 import { bridgeError, type VisualBridge } from "@/atlas/visual/bridge"
-import { updateBrowserSettings, type BrowserSettingsState } from "@/atlas/visual/browser-settings"
+import {
+  BROWSER_PRIVACY as PRIVACY,
+  updateBrowserSettings,
+  type BrowserSettingsState,
+} from "@/atlas/visual/browser-settings"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { usePlatform } from "@/context/platform"
 import { PanelBody, PanelHeader, PanelScroll, Section } from "./_shared"
@@ -37,6 +41,7 @@ export default function Browser(props: { services?: Services } = {}) {
   const [state, setState] = createSignal<BrowserSettingsState>()
   const [blocked, setBlocked] = createSignal<string[]>([])
   const [scholarly, setScholarly] = createSignal<string[]>([])
+  const [research, setResearch] = createSignal<{ origin: string; subdomains: boolean }[]>([])
   const [persistent, setPersistent] = createSignal<boolean>()
   const [open, setOpen] = createSignal(false)
   const [loading, setLoading] = createSignal(true)
@@ -54,6 +59,7 @@ export default function Browser(props: { services?: Services } = {}) {
       setState(result.data.state)
       setBlocked(result.data.blocked)
       setScholarly(result.data.scholarly)
+      setResearch(result.data.research ?? [])
     } catch (e) {
       setError(bridgeError(e))
     } finally {
@@ -159,6 +165,9 @@ export default function Browser(props: { services?: Services } = {}) {
                   title="Browser"
                   description="Turning web browsing off removes the browser tool from the agent."
                 >
+                  <p class="settings-card-empty" data-slot="browser-privacy">
+                    {PRIVACY}
+                  </p>
                   <div class="settings-card settings-preferences-card">
                     <div class="settings-row settings-preference-row" data-row="web">
                       <div class="settings-row-copy">
@@ -205,6 +214,47 @@ export default function Browser(props: { services?: Services } = {}) {
                             aria-label={`Remove ${site.origin}`}
                             onClick={() =>
                               void edit((s) => ({ ...s, sites: s.sites.filter((x) => x.origin !== site.origin) }))
+                            }
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Section>
+
+                <Section
+                  title="Research sites"
+                  description="Approved by default over https, with their subdomains where shown. A site you remove is asked about again, and is not added back."
+                >
+                  <div class="settings-card settings-preferences-card" data-section="research">
+                    <For
+                      each={research().filter((site) => !(current().researchRemoved ?? []).includes(site.origin))}
+                      fallback={
+                        <p class="settings-card-empty" role="status">
+                          No research sites.
+                        </p>
+                      }
+                    >
+                      {(site) => (
+                        <div class="settings-row settings-preference-row group">
+                          <div class="settings-row-copy min-w-0">
+                            <strong class="break-all">{site.origin}</strong>
+                            <Show when={site.subdomains}>
+                              <span>and subdomains</span>
+                            </Show>
+                          </div>
+                          <button
+                            type="button"
+                            class="settings-preference-action shrink-0"
+                            aria-label={`Remove ${site.origin} from research sites`}
+                            onClick={() =>
+                              void edit((s) =>
+                                (s.researchRemoved ?? []).includes(site.origin)
+                                  ? undefined
+                                  : { ...s, researchRemoved: [...(s.researchRemoved ?? []), site.origin] },
+                              )
                             }
                           >
                             Remove

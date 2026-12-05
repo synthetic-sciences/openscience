@@ -19,6 +19,9 @@ export const dict = {
   "visual.control.agentIdle": "Agent czeka",
   "visual.control.waiting": "Czeka na Twoją zgodę na otwarcie {{origin}} — odpowiedz w rozmowie",
   "visual.control.waitingSubmit": "Czeka na Twoją zgodę na wysłanie formularza do {{origin}} — odpowiedz w rozmowie",
+  "visual.notice.privacy":
+    "Agent widzi strony, które otwiera, w tym witryny, na których jesteś zalogowany, a to, co widzi, jest wysyłane do Twojego modelu AI (na trasie zarządzanej przez serwer proxy Synthetic Sciences). Strony mogą zawierać instrukcje mające wprowadzić go w błąd.",
+  "visual.notice.dismiss": "Zamknij",
   "command.category.suggested": "Sugerowane",
   "command.category.view": "Widok",
   "command.category.project": "Projekt",

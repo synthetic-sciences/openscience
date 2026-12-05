@@ -19,6 +19,9 @@ export const dict = {
   "visual.control.agentIdle": "エージェント待機中",
   "visual.control.waiting": "{{origin}} を開くための承認を待っています — 会話で回答してください",
   "visual.control.waitingSubmit": "{{origin}} にフォームを送信するための承認を待っています — 会話で回答してください",
+  "visual.notice.privacy":
+    "エージェントは、ログイン中のサイトを含め、開いたページを見ることができ、見た内容はあなたの AI モデルに送信されます（マネージドルートでは Synthetic Sciences のプロキシ経由）。ウェブサイトには、エージェントを誤導するための指示が含まれている場合があります。",
+  "visual.notice.dismiss": "閉じる",
   "command.category.suggested": "おすすめ",
   "command.category.view": "表示",
   "command.category.project": "プロジェクト",

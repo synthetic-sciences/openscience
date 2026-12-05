@@ -20,6 +20,9 @@ export const dict = {
   "visual.control.agentIdle": "Агент ожидает",
   "visual.control.waiting": "Ожидается ваше разрешение открыть {{origin}} — ответьте в разговоре",
   "visual.control.waitingSubmit": "Ожидается ваше разрешение отправить форму на {{origin}} — ответьте в разговоре",
+  "visual.notice.privacy":
+    "Агент видит открываемые им страницы, включая сайты, на которых вы вошли в аккаунт, и то, что он видит, отправляется вашей модели ИИ (на управляемом маршруте — через прокси Synthetic Sciences). Сайты могут содержать инструкции, призванные ввести его в заблуждение.",
+  "visual.notice.dismiss": "Закрыть",
   "command.category.suggested": "Предложено",
   "command.category.view": "Просмотр",
   "command.category.project": "Проект",

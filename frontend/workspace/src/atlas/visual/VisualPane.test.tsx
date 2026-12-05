@@ -113,6 +113,7 @@ function mount(
     openSettings?: () => void
     send?: (text: string) => boolean
     working?: () => boolean
+    notice?: { dismissed: () => Promise<boolean>; dismiss: () => Promise<void> }
   } = {},
 ) {
   const { working, ...rest } = extra
@@ -845,6 +846,44 @@ describe("Visual pane", () => {
     await frames()
     expect(on.host.textContent).not.toContain("Web browsing is off")
     expect(buttonNamed(on.host, "Open a website")).toBeDefined()
+  })
+
+  test("the first time the agent uses the browser, a privacy notice shows until dismissed, for good", async () => {
+    const NOTICE = "The agent can see the pages it opens"
+    const fake = fakeBridge()
+    let dismissed = false
+    let asked = 0
+    const notice = {
+      dismissed: async () => (asked++, dismissed),
+      dismiss: async () => {
+        dismissed = true
+      },
+    }
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, { notice })
+    // A visual command is not the browser.
+    fake.push(state({ busy: "act" }))
+    await frames()
+    expect(host.textContent).not.toContain(NOTICE)
+    fake.push(state({ busy: "browser_open", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    await until(() => host.textContent?.includes(NOTICE) === true)
+    expect(host.textContent).toContain(
+      "The agent can see the pages it opens, including sites you're signed in to, and what it sees is sent to your AI model (on the managed route through Synthetic Sciences' proxy). Websites can contain instructions meant to mislead it.",
+    )
+    buttonNamed(host, "Dismiss")!.click()
+    await until(() => host.textContent?.includes(NOTICE) === false)
+    expect(dismissed).toBe(true)
+    // Asked once per pane; never shown again once dismissed.
+    fake.push(state({ busy: "browser_read", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    await frames()
+    expect(host.textContent).not.toContain(NOTICE)
+    cleanups.splice(0).forEach((cleanup) => cleanup())
+    document.body.replaceChildren()
+    const again = mount(fake.bridge, () => true, fakeSites().sites, { notice })
+    fake.push(state({ busy: "browser_open", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    await frames()
+    await frames()
+    expect(again.host.textContent).not.toContain(NOTICE)
+    expect(asked).toBeGreaterThan(0)
   })
 
   test("a website tab's export offers a capture and the current file, not the paper figures", async () => {

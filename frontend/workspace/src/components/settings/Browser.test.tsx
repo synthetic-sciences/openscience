@@ -27,6 +27,8 @@ type State = {
   sites: { origin: string; subdomains: boolean }[]
   scholarly: boolean
   linkSites: string[]
+  researchRemoved?: string[]
+  noticeDismissed?: boolean
 }
 
 async function mount(
@@ -48,13 +50,24 @@ async function mount(
       ],
       scholarly: false,
       linkSites: options.linkSites ?? [],
+      researchRemoved: ["https://doi.org"],
+      noticeDismissed: false,
     } as State,
     blocked: ["evil.example"],
     writes: [] as State[],
     unblocked: [] as string[],
   }
   const reply = () => ({
-    data: { state: structuredClone(server.state), blocked: [...server.blocked], scholarly: ["sciencedirect.com"] },
+    data: {
+      state: structuredClone(server.state),
+      blocked: [...server.blocked],
+      scholarly: ["sciencedirect.com"],
+      research: [
+        { origin: "https://arxiv.org", subdomains: true },
+        { origin: "https://doi.org", subdomains: true },
+        { origin: "https://github.com", subdomains: false },
+      ],
+    },
   })
   const client = {
     settings: {
@@ -123,6 +136,23 @@ afterEach(() => {
 })
 
 describe("Settings > Browser", () => {
+  test("says what the agent sees, and lists the research sites approved by default, each removable for good", async () => {
+    const { server, host, button } = await mount()
+    expect(host.textContent).toContain(
+      "The agent can see the pages it opens, including sites you're signed in to, and what it sees is sent to your AI model (on the managed route through Synthetic Sciences' proxy). Websites can contain instructions meant to mislead it.",
+    )
+    const research = host.querySelector('[data-section="research"]')!
+    expect(research.textContent).toContain("https://arxiv.org")
+    expect(research.textContent).toContain("https://github.com")
+    // A removed one is not listed.
+    expect(research.textContent).not.toContain("https://doi.org")
+    button("Remove https://github.com from research sites")!.click()
+    await ready(() => server.writes.length === 1)
+    expect(server.writes[0].researchRemoved).toEqual(["https://doi.org", "https://github.com"])
+    expect(server.writes[0].sites).toEqual(server.state.sites)
+    await ready(() => !research.textContent?.includes("https://github.com"))
+  })
+
   test("lists approved and blocked sites and removes them through the API", async () => {
     const { server, host, button } = await mount()
     expect(host.textContent).toContain("https://www.nature.com")

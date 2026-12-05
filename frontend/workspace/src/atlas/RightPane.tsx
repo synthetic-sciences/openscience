@@ -23,6 +23,7 @@ import { FileView } from "@/atlas/FilePreview"
 import { TerminalSurface } from "@/atlas/TerminalSurface"
 import { VisualPane } from "@/atlas/visual/VisualPane"
 import { browserLinkSites } from "@/atlas/visual/LinkBar"
+import { updateBrowserSettings } from "@/atlas/visual/browser-settings"
 import { usePlatform } from "@/context/platform"
 import { useLanguage } from "@/context/language"
 import { useDialog } from "@synsci/ui/context/dialog"
@@ -645,6 +646,16 @@ export function RightPane(
                       sites={browserLinkSites(() => sdk.client.settings.browser)}
                       active={visualVisible()}
                       webBrowsing={async () => (await sdk.client.settings.browser.get()).data?.state.web !== false}
+                      notice={{
+                        dismissed: async () =>
+                          (await sdk.client.settings.browser.get()).data?.state.noticeDismissed === true,
+                        dismiss: async () => {
+                          await updateBrowserSettings(
+                            () => sdk.client.settings.browser,
+                            (state) => (state.noticeDismissed ? undefined : { ...state, noticeDismissed: true }),
+                          )
+                        },
+                      }}
                       openSettings={() =>
                         void import("@/components/dialog-settings").then(({ DialogSettings }) =>
                           dialog.show(() => <DialogSettings initial="browser" />),

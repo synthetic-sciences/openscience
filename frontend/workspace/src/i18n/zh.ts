@@ -21,6 +21,9 @@ export const dict = {
   "visual.control.agentIdle": "智能体空闲",
   "visual.control.waiting": "正在等待你批准打开 {{origin}}——请在对话中回复",
   "visual.control.waitingSubmit": "正在等待你批准将表单发送到 {{origin}}——请在对话中回复",
+  "visual.notice.privacy":
+    "智能体可以看到它打开的页面，包括你已登录的网站，它看到的内容会发送给你的 AI 模型（在托管线路上经由 Synthetic Sciences 的代理）。网站可能包含意在误导它的指令。",
+  "visual.notice.dismiss": "关闭",
   "terminal.claude.open": "打开 Claude Code",
   "terminal.claude.description": "在工作目录中运行已安装的 Claude CLI，使用其自身的登录信息和权限",
   "settings.shell.title": "设置",

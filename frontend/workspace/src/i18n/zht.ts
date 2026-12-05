@@ -21,6 +21,9 @@ export const dict = {
   "visual.control.agentIdle": "代理閒置中",
   "visual.control.waiting": "正在等待你核准開啟 {{origin}}——請在對話中回覆",
   "visual.control.waitingSubmit": "正在等待你核准將表單傳送到 {{origin}}——請在對話中回覆",
+  "visual.notice.privacy":
+    "代理可以看到它開啟的頁面，包括你已登入的網站，它看到的內容會傳送給你的 AI 模型（在託管線路上經由 Synthetic Sciences 的代理）。網站可能包含意在誤導它的指示。",
+  "visual.notice.dismiss": "關閉",
   "command.category.suggested": "建議",
   "command.category.view": "檢視",
   "command.category.project": "專案",

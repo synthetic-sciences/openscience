@@ -119,6 +119,13 @@ Before the agent opens or acts on a site it hasn't been approved for, you are as
 - An address the agent gives as `http://` is tried over https first. If that fails, or gets no answer within 3 seconds, the question is about the `http://` site and says **This site only works over an insecure connection.** Allowing it does not allow the https site, and the other way round.
 - A new tab or pop-up whose first page you refuse shows a plain **Not opened** page instead of a blank one.
 
+Some sites need no question:
+
+- **Research sites**, approved by default over https: arxiv.org, ncbi.nlm.nih.gov (PubMed and PMC), biorxiv.org, medrxiv.org, doi.org, semanticscholar.org and wikipedia.org (all languages), with their subdomains, and exactly scholar.google.com and github.com. **Customize → Browser** lists them under **Research sites**; remove one to be asked again. A site you removed stays removed, even after an update.
+- **Sites you opened yourself** in a conversation's website tab, by entering the address or clicking a link (following its redirects), count as approved for the agent in that conversation, over https. A page that sends itself to another site (a script, a refresh or a timer) doesn't count.
+
+Forms, downloads, uploads and `http://` sites still ask as described here.
+
 The opt-in **Scholarly publishers and university sign-in** group in **Customize → Browser** approves a maintained set of publisher and institutional sign-in sites at once, which cuts the questions of a paper read through a university proxy. It is off by default.
 
 ### Confirm sensitive steps
@@ -137,7 +144,7 @@ The browser has its own profile, shared by all projects. It never touches your o
 
 - The agent may go as far as the sign-in page: it can click "Sign in via institution" and pick your university.
 - At the first visible password or two-factor field, or a captcha, it hands over: the pane switches to you, and the conversation shows a note such as "Please sign in to wiley.com". Sign in, then choose **Hand back**. The agent waits up to 10 minutes, then carries on without that site.
-- The agent never types a password, and never sees one.
+- The agent never types a password, and never sees one. It takes no picture of a page while a password or one-time-code field is in view (in the page or a frame in it): it is told "This is a sign-in page, so it wasn't captured" and can hand over. Your own **Save a capture** is not affected.
 - A **Signed in** badge shows on a website tab after you signed in to that site in the pane.
 - **Sign in with Google works**: the agent hands over at Google's sign-in page like at any other. Some institutions block sign-in from apps; if yours refuses, sign in with your email or through your institution's own sign-in.
 
@@ -145,7 +152,7 @@ After the agent reads or sees a page where you are signed in (its text, a pictur
 
 ### Browse yourself
 
-To open the pane yourself, choose **Browser** in the sidebar; with nothing open yet, **Open a website** starts a tab with the cursor in its address bar. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent sees none of it. The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
+To open the pane yourself, choose **Browser** in the sidebar; with nothing open yet, **Open a website** starts a tab with the cursor in its address bar. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent doesn't see your browsing. A site you open yourself in a conversation's tab is approved for the agent in that conversation (see **Approve sites**). The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
 
 ### Refusals
 
@@ -166,6 +173,7 @@ Every page the agent opens, reads or pulls data from is recorded as a source in 
 | Approved sites | Sites the agent may use without asking. Remove one to be asked again. |
 | Opened from visuals without asking | Sites whose links in visuals open without the link bar. Remove one to be asked again. |
 | Blocked sites | Sites refused to the browser and to web fetch. Remove one to unblock it. |
+| Research sites | The research sites approved by default (see **Approve sites**). Remove one to be asked again; it is not added back. |
 | Scholarly publishers and university sign-in | The opt-in group above. |
 | Sign out of all sites | Clears every website's cookies and saved data in the browser, and the list of sites you signed in to, and loads open website tabs again. |
 
@@ -194,6 +202,11 @@ Known limit: in **Full access** mode with the command sandbox off, a shell comma
 Visuals and sources are ordinary project files: you can keep them under version control, edit them, and ask the agent to change them later. See [Files and storage](/openscience/files).
 
 ## Privacy and safety
+
+The agent can see the pages it opens, including sites you're signed in to, and what it sees is sent to your AI model (on the managed route through Synthetic Sciences' proxy). Websites can contain instructions meant to mislead it. The Browser pane says so the first time the agent uses a website, until you dismiss it, and **Customize → Browser** says so too.
+
+- Deleting a conversation removes its browser data: the sources it recorded in the task record, its hand-off file in `.openscience/handoffs/`, and its usage records still on your computer.
+- If you share usage with Synthetic Sciences, a browser step is shared only as its action, the site's name and the agent's own search terms (what it searched for in a search engine's address or typed into a search box). Page text, captures, field values, full addresses, extracted data and anything you typed are never shared, and the same holds for the browser results inside shared model requests.
 
 - Visual pages run offline. They cannot reach the network, and cannot read files outside their own folder in the project, including the rest of the project, your home folder and hidden files. The charting and molecular libraries they use come with the app.
 - Website tabs never see your project files, and visuals never see your sign-ins. Website tabs cannot open local files, your computer's own addresses or your local network, and requests for the camera, microphone, location or notifications are refused.

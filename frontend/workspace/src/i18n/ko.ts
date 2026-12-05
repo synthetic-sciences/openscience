@@ -18,6 +18,9 @@ export const dict = {
   "visual.control.agentIdle": "에이전트 대기 중",
   "visual.control.waiting": "{{origin}}을(를) 열려면 승인이 필요합니다 — 대화에서 응답하세요",
   "visual.control.waitingSubmit": "{{origin}}(으)로 양식을 보내려면 승인이 필요합니다 — 대화에서 응답하세요",
+  "visual.notice.privacy":
+    "에이전트는 로그인한 사이트를 포함해 자신이 연 페이지를 볼 수 있으며, 본 내용은 AI 모델로 전송됩니다(관리형 경로에서는 Synthetic Sciences 프록시를 거침). 웹사이트에는 에이전트를 오도하려는 지시가 포함될 수 있습니다.",
+  "visual.notice.dismiss": "닫기",
   "command.category.suggested": "추천",
   "command.category.view": "보기",
   "command.category.project": "프로젝트",

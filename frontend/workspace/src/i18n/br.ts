@@ -20,6 +20,9 @@ export const dict = {
   "visual.control.waiting": "Aguardando sua aprovação para abrir {{origin}} — responda na conversa",
   "visual.control.waitingSubmit":
     "Aguardando sua aprovação para enviar um formulário para {{origin}} — responda na conversa",
+  "visual.notice.privacy":
+    "O agente pode ver as páginas que abre, incluindo sites em que você está conectado, e o que ele vê é enviado ao seu modelo de IA (na rota gerenciada, pelo proxy da Synthetic Sciences). Sites podem conter instruções feitas para enganá-lo.",
+  "visual.notice.dismiss": "Dispensar",
   "command.category.suggested": "Sugerido",
   "command.category.view": "Visualizar",
   "command.category.project": "Projeto",

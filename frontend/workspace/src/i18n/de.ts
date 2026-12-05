@@ -25,6 +25,9 @@ export const dict = {
   "visual.control.waiting": "Wartet auf deine Zustimmung, {{origin}} zu öffnen – antworte im Gespräch",
   "visual.control.waitingSubmit":
     "Wartet auf deine Zustimmung, ein Formular an {{origin}} zu senden – antworte im Gespräch",
+  "visual.notice.privacy":
+    "Der Agent sieht die Seiten, die er öffnet, auch Websites, bei denen du angemeldet bist, und was er sieht, wird an dein KI-Modell gesendet (auf dem verwalteten Weg über den Proxy von Synthetic Sciences). Websites können Anweisungen enthalten, die ihn in die Irre führen sollen.",
+  "visual.notice.dismiss": "Schließen",
   "command.category.suggested": "Vorgeschlagen",
   "command.category.view": "Ansicht",
   "command.category.project": "Projekt",

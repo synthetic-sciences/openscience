@@ -17,6 +17,9 @@ export const dict = {
   "visual.control.agentIdle": "الوكيل في انتظار",
   "visual.control.waiting": "بانتظار موافقتك لفتح {{origin}} — أجب في المحادثة",
   "visual.control.waitingSubmit": "بانتظار موافقتك لإرسال نموذج إلى {{origin}} — أجب في المحادثة",
+  "visual.notice.privacy":
+    "يمكن للوكيل رؤية الصفحات التي يفتحها، بما في ذلك المواقع التي سجّلت الدخول إليها، ويُرسَل ما يراه إلى نموذج الذكاء الاصطناعي الخاص بك (عبر وكيل Synthetic Sciences في المسار المُدار). قد تحتوي المواقع على تعليمات تهدف إلى تضليله.",
+  "visual.notice.dismiss": "إغلاق",
   "command.category.suggested": "مقترح",
   "command.category.view": "عرض",
   "command.category.project": "مشروع",

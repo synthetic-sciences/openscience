@@ -1,5 +1,9 @@
 import type { OpenScienceClient } from "@synsci/sdk/v2/client"
 
+/** What the agent sees when it browses: the pane's first-use notice and Customize → Browser say it. */
+export const BROWSER_PRIVACY =
+  "The agent can see the pages it opens, including sites you're signed in to, and what it sees is sent to your AI model (on the managed route through Synthetic Sciences' proxy). Websites can contain instructions meant to mislead it."
+
 export type BrowserSettingsClient = Pick<OpenScienceClient["settings"]["browser"], "get" | "set">
 
 /** The settings the server stores (blocked hosts and the scholarly domain list are served beside them). */
