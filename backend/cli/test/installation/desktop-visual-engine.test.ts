@@ -2438,8 +2438,15 @@ test("a page the person opened in the conversation's tab is judged approved for 
   const { tab } = await engine.browse("ses_a", "new_tab")
   await engine.browse("ses_a", "navigate", { tab, url: "https://mail.example/inbox" })
   await settle(() => engine.web.pages.contents("ses_a", tab)?.getURL?.() === "https://mail.example/inbox")
-  // The fake commits nothing by itself: the load commits as Electron reports it.
-  engine.web.pages.contents("ses_a", tab).emit("did-navigate", {}, "https://mail.example/inbox", 200, "OK")
+  // The fake reports nothing by itself: the load starts and commits as Electron 44 reports it.
+  const contents = engine.web.pages.contents("ses_a", tab)
+  const navigate = (url: string) => {
+    contents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false }, url, false, true)
+    contents.emit("did-navigate", {}, url, 200, "OK")
+  }
+  navigate("https://mail.example/inbox")
+  // The page then sends itself elsewhere (script, no gesture): not the person's.
+  navigate("https://redirected-by-script.example/")
   // The command's own lists do not name it; the person's opening does.
   // (Opening another page there would wait for the person's answer if it were not approved.)
   const read = await browser(started, "ses_a", "browser_open", { tab, url: "https://mail.example/sent" })

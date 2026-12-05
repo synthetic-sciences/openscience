@@ -1572,22 +1572,3 @@ test("B7: a refusal that settles after the tab moved on to another navigation do
   expect(await held).toEqual(CANCEL)
   expect(tab.stops).toBe(0)
 })
-
-test("a load counts as the person's only when no agent window drives the tab and the agent has not touched it since the person's input", async () => {
-  const gate = make()
-  const tab = new FakeContents()
-  // A tab the person opened: never driven.
-  expect(gate.personNavigation(tab, "s1")).toBe(true)
-  const close = gate.agentWindow("s1", tab, LISTS, [], project())
-  expect(gate.personNavigation(tab, "s1")).toBe(false)
-  close()
-  await clock.advance(5_000)
-  // The agent's page still loading after its command: still the agent's.
-  expect(gate.personNavigation(tab, "s1")).toBe(false)
-  gate.personInput(tab)
-  expect(gate.personNavigation(tab, "s1")).toBe(true)
-  // While the person has control, loads are theirs even in a driven tab.
-  gate.agentWindow("s1", tab, LISTS, [], project())
-  controlled.add("s1")
-  expect(gate.personNavigation(tab, "s1")).toBe(true)
-})

@@ -520,7 +520,19 @@ await import("./src/main.mjs")
   // Websites answered in memory: a gradient page with two buttons and links:
   // to /next and from there to another site (a new process), to a new tab
   // (target=_blank), and to a host that does not resolve (an error page).
-  await main(`engine.web.session.protocol.handle("https", async (request) => new Response(
+  // Pages for the person-opened check: a link (to a server redirect), a meta
+  // refresh, a timer and a script that send the page to another site.
+  await main(`const personPage = (request) => {
+      const u = new URL(request.url)
+      const html = (body) => new Response("<!doctype html><title>Person check</title>" + body, { headers: { "content-type": "text/html; charset=utf-8" } })
+      if (u.hostname === "hop.person.test") return new Response(null, { status: 302, headers: { location: "https://landed.person.test/x" } })
+      if (u.pathname === "/p/link") return html('<a id="go" href="https://hop.person.test/r" style="position:fixed;left:0;top:0;width:100vw;height:100vh;display:block;background:#cde">Go</a>')
+      if (u.pathname === "/p/meta") return html('<meta http-equiv="refresh" content="0;url=https://meta.person.test/x">')
+      if (u.pathname === "/p/timer") return html('<script>setTimeout(() => { location.href = "https://timer.person.test/x" }, 300)</script>')
+      if (u.pathname === "/p/script") return html('<script>location.href = "https://script.person.test/x"</script>')
+      return undefined
+    }
+    engine.web.session.protocol.handle("https", async (request) => personPage(request) ?? new Response(
       '<!doctype html><title>Check</title><body style="margin:0;height:100vh;background:linear-gradient(90deg,#fde,#def)"><button id="one" style="position:absolute;left:300px;top:300px;width:160px;height:50px">One</button><button id="two" style="position:absolute;left:100px;top:400px;width:160px;height:50px">Two</button><a id="next" href="' + (request.url.endsWith("/next") ? "https://other.check.test/c" : "/next") + '" style="position:absolute;left:20px;top:20px;width:160px;height:40px;display:block;background:#cde">Next page</a><a id="pop" target="_blank" href="https://docs.check.test/popup" style="position:absolute;left:20px;top:80px;width:160px;height:40px;display:block;background:#cde">New tab</a><a id="pop-away" target="_blank" href="https://elsewhere.check.test/opened" style="position:absolute;left:20px;top:200px;width:160px;height:40px;display:block;background:#cde">Elsewhere</a><a id="bad" href="https://nowhere.invalid/" style="position:absolute;left:20px;top:140px;width:160px;height:40px;display:block;background:#cde">Nowhere</a><button id="reveal" aria-controls="search-block" aria-expanded="false" style="position:absolute;left:640px;top:20px;width:70px;height:24px">Search</button><div id="search-block" class="search-block" style="display:none"><input name="query"></div><input name="query" class="collapsed" style="position:absolute;left:600px;top:20px;width:0;height:0;padding:0;border:0"><input id="note" aria-label="Note" style="position:absolute;left:220px;top:200px;width:120px;height:24px"><input id="hop" style="position:absolute;left:220px;top:240px;width:120px;height:24px"><input id="secret" type="password" style="position:absolute;left:220px;top:280px;width:120px;height:14px"><form id="away" action="https://elsewhere.check.test/search" method="get" style="position:absolute;left:600px;top:300px;margin:0"><input id="away-q" name="q" value="diffusion" style="width:120px;height:24px"></form><script>document.getElementById("hop").addEventListener("input", (e) => { if (e.target.value.length >= 40) document.getElementById("secret").focus() })</script></body>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ))
@@ -581,7 +593,7 @@ await import("./src/main.mjs")
   // A command expected to fail: its error, or its result when it did not.
   const failing = async (action, args) => {
     const { status, body } = await post(action, args)
-    return status === 200 ? { result: body.result } : { error: String(body.error) }
+    return status === 200 ? { result: body.result, images: body.images } : { error: String(body.error) }
   }
   // The pane reported hidden, then shown again where it was (as the workspace reports it).
   let rect
@@ -945,8 +957,11 @@ await import("./src/main.mjs")
     const links = await failing("browser_extract", { tab, selector: `ref=${next?.ref}`, kind: "links" })
     const shot = await failing("browser_capture", { tab, selector: `ref=${next?.ref}` })
     results.push(
-      `extract and capture by ref ${next?.ref}: ${links.error ?? JSON.stringify(links.result?.data?.items?.map((item) => item.text))}; ${shot.error ?? "captured"}`,
+      `extract and capture by ref ${next?.ref}: ${links.error ?? JSON.stringify(links.result?.data?.items?.map((item) => item.text))}; ${shot.error ?? (shot.result?.notCaptured ? `not captured (a password field is in view), ${shot.images?.length ?? 0} images` : `captured, ${shot.images?.length ?? 0} images`)}`,
     )
+    // The page shows a password field (#secret): no image of it is taken.
+    if (!shot.error && (shot.result?.notCaptured !== true || (shot.images?.length ?? 0) > 0))
+      problems.push(`capture by ref with a password field in view: ${shot.images?.length ?? 0} images, no refusal`)
     if (links.error || links.result?.data?.items?.[0]?.text !== "Next page")
       problems.push(`extract by ref: ${links.error ?? JSON.stringify(links.result?.data)}`)
     if (shot.error) problems.push(`capture by ref: ${shot.error}`)
@@ -1126,6 +1141,65 @@ await import("./src/main.mjs")
   }
   await main(`engine.takeOver(arg)`, sessionID)
   await pause(1200)
+  // Pages the person opened (person-sites.mjs), in real Electron 44: an
+  // address they entered and a link they clicked (through a server redirect)
+  // count; a meta refresh, a timer and a script sending the page elsewhere do not.
+  {
+    const label = "pages the person opened"
+    const seen = await main(
+      `const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+      const { tab } = await engine.browse(arg.id, "new_tab")
+      const c = () => engine.web.pages.contents(arg.id, tab)
+      const until = async (prefix, ms = 4000) => {
+        for (let i = 0; i < ms / 50; i++) {
+          if ((c()?.getURL() ?? "").startsWith(prefix)) return true
+          await wait(50)
+        }
+        return false
+      }
+      // What Electron reports for each main-frame navigation start (the fields person-sites reads).
+      const starts = []
+      let watched
+      const watch = () => {
+        if (watched === c() || !c()) return
+        watched = c()
+        watched.on("did-start-navigation", (details) => {
+          if (details.isMainFrame) starts.push({ url: details.url, isSameDocument: details.isSameDocument, keys: Object.keys(details).filter((k) => k !== "frame" && k !== "initiator").sort().join(",") })
+        })
+      }
+      const steps = {}
+      await engine.browse(arg.id, "navigate", { tab, url: "https://typed.person.test/p/link" })
+      watch()
+      steps.typed = await until("https://typed.person.test/p/link")
+      await wait(300)
+      // A real click on the link (the page's own input path), well after any pane action.
+      await wait(1200)
+      let mice = 0
+      const mouse = (_e, m) => { if (m?.type === "mouseDown") mice++ }
+      c().on("before-mouse-event", mouse)
+      for (const type of ["mouseMove", "mouseDown", "mouseUp"]) c().sendInputEvent({ type, x: 40, y: 40, button: "left", clickCount: 1 })
+      steps.clicked = await until("https://landed.person.test/")
+      c().removeListener("before-mouse-event", mouse)
+      steps.mouseEvents = mice
+      for (const [page, target] of [["/p/meta", "https://meta.person.test/"], ["/p/timer", "https://timer.person.test/"], ["/p/script", "https://script.person.test/"]]) {
+        await wait(1200)
+        await engine.browse(arg.id, "navigate", { tab, url: "https://typed.person.test" + page })
+        steps[page] = await until(target)
+      }
+      const sites = engine.web.personSites.of(arg.id)
+      await engine.browse(arg.id, "close_tab", { tab })
+      await engine.browse(arg.id, "switch_tab", { tab: arg.tab })
+      return { steps, sites, starts: starts.slice(0, 3) }`,
+      { id: sessionID, tab },
+    )
+    results.push(`${label}: ${JSON.stringify(seen)}`)
+    const want = ["https://typed.person.test", "https://landed.person.test"]
+    if (Object.values(seen.steps).some((step) => step === false))
+      problems.push(`${label}: a page did not load as set up (${JSON.stringify(seen.steps)})`)
+    else if (JSON.stringify(seen.sites) !== JSON.stringify(want))
+      problems.push(`${label}: recorded ${JSON.stringify(seen.sites)}, expected ${JSON.stringify(want)}`)
+  }
+  await drawn("back on the person's tab after the person-opened check")
   // The pane hides and shows again under the person's control: the tab leaves the window and comes back.
   await pane(false)
   await pause(800)

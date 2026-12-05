@@ -195,7 +195,7 @@ function setup(
     parking?: (id: string) => any
     loadMs?: number
     max?: number
-    onCommit?: (sessionID: string, contents: unknown, url: string) => void
+    onContents?: (sessionID: string, tabId: string, contents: unknown) => void
   } = {},
 ) {
   const c = clock()
@@ -217,7 +217,7 @@ function setup(
     electron: { WebContentsView: FakeView, View: FakePlainView, app },
     loadMs: options.loadMs,
     refused: options.refused,
-    onCommit: options.onCommit,
+    onContents: options.onContents,
   })
   running.push(pages)
   return { pages, clock: c, app, hostWindow, adopted, rebuilt, changes }
@@ -1017,15 +1017,11 @@ test("re-review 3: an open in a tab forgets that tab's http fallback for the hos
   ])
 })
 
-test("each committed main-frame load is reported with its conversation, tab contents and address", async () => {
-  const commits: [string, unknown, string][] = []
-  const { pages } = setup({ onCommit: (sessionID, contents, url) => commits.push([sessionID, contents, url]) })
+test("each tab's contents are handed over once, with the tab's conversation and id, for the person-sites watch", async () => {
+  const seen: [string, string, unknown][] = []
+  const { pages } = setup({ onContents: (sessionID, tabId, contents) => seen.push([sessionID, tabId, contents]) })
   const { tabId } = pages.open("s")
   await pages.load("s", tabId, "https://example.org/paper")
-  const contents = contentsOf(pages, "s", tabId)
-  expect(commits).toEqual([["s", contents, "https://example.org/paper"]])
-  // A title change or an in-page move is not a new load.
-  contents.emit("page-title-updated", {}, "New title")
-  contents.emit("did-navigate-in-page", {}, "https://example.org/paper#2", true)
-  expect(commits).toHaveLength(1)
+  await pages.load("s", tabId, "https://example.org/other")
+  expect(seen).toEqual([["s", tabId, contentsOf(pages, "s", tabId)]])
 })

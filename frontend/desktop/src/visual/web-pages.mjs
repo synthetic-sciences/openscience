@@ -89,7 +89,7 @@ function refuseClientCertificates(app) {
  * added, closed, unloaded or reloaded, or its address or title changed);
  * `onViewAdded(window)` runs after a tab's view goes into a window, on top of its views;
  * `refused(contents)` the address of the tab's last navigation the gate refused (gate.lastRefused);
- * `onCommit(sessionID, contents, url)` hears each committed main-frame load of a tab;
+ * `onContents(sessionID, tabId, contents)` gets each tab's contents once (person-sites.mjs watches them);
  * `electron` is `{ WebContentsView, View, app }`.
  *
  * @param {{
@@ -104,7 +104,7 @@ function refuseClientCertificates(app) {
  *   onChange?: (sessionID: string) => void,
  *   onViewAdded?: (window: any) => void,
  *   refused?: (contents: any) => string | undefined,
- *   onCommit?: (sessionID: string, contents: any, url: string) => void,
+ *   onContents?: (sessionID: string, tabId: string, contents: any) => void,
  *   electron: { WebContentsView: any, View: any, app: any },
  *   loadMs?: number,
  * }} options
@@ -121,7 +121,7 @@ export function createWebPages({
   onChange = () => {},
   onViewAdded = () => {},
   refused = () => undefined,
-  onCommit = () => {},
+  onContents = () => {},
   electron,
   loadMs = LOAD_TIMEOUT_MS,
 }) {
@@ -266,10 +266,8 @@ export function createWebPages({
       changed(tab.sessionID)
     }
     contents.on("did-navigate", committed)
-    // Each committed main-frame load, for the pages the person opened (person-sites.mjs).
-    contents.on("did-navigate", (_event, url) => {
-      if (tab.contents === contents && !contents.isDestroyed()) onCommit(tab.sessionID, contents, url)
-    })
+    // Watched for the pages the person opens themselves (person-sites.mjs).
+    onContents(tab.sessionID, tab.id, contents)
     // Its first page refused by the gate (stopped, then cancelled, B7):
     // nothing ever committed, so the tab shows a plain "Not opened" page
     // instead of nothing. A load stopped or timed out for another reason does not.

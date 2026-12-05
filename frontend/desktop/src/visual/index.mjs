@@ -290,9 +290,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     // A navigation starts or stops waiting for the person's answer: the pane says so.
     onHolds: (sessionID) => push(sessionID),
   })
-  const personSites = createPersonSites({
-    personNavigation: (contents, sessionID) => gate.personNavigation(contents, sessionID),
-  })
+  // Never the person's while an agent window drives the tab.
+  const personSites = createPersonSites({ driving: (contents) => gate.driving(contents) })
   webHooks.gate = gate
   webHooks.sidecar = sidecar
   const shared = sharedWebSession()
@@ -325,7 +324,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     // A first page the gate refused: the tab shows a plain "Not opened" page.
     refused: (contents) => gate.lastRefused(contents),
     // A page the person opened in a conversation's tab is approved for its agent.
-    onCommit: (sessionID, contents, url) => personSites.committed(sessionID, contents, url),
+    onContents: (sessionID, tabId, contents) => personSites.attach(sessionID, tabId, contents),
     electron: { WebContentsView, View, app },
     loadMs: WEB_LOAD_MS,
   })
@@ -1150,6 +1149,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const contents = webPages.contents(sessionID, webTab(sessionID, tab))
     if (!contents) return
     gate.personInput(contents)
+    // Marked before it starts: Electron starts a browser-initiated load inside the call.
+    personSites.paneLoad(sessionID, webTab(sessionID, tab), undefined)
     const history = contents.navigationHistory ?? contents
     if (action === "back" && history.canGoBack()) history.goBack()
     else if (action === "forward" && history.canGoForward()) history.goForward()
@@ -1161,6 +1162,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const contents = webPages.contents(sessionID, tab)
     if (contents) gate.personInput(contents)
     showWeb(sessionID, tab)
+    // Marked before it starts: Electron starts a browser-initiated load inside the call.
+    personSites.paneLoad(sessionID, tab, url)
     webPages.load(sessionID, tab, url).catch(() => undefined)
   }
 
@@ -1180,6 +1183,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       persistent: shared.persistent,
       backend: shared.backend,
       signedIn: signIns.hosts,
+      /** The https origins the person opened in each conversation's tabs (person-sites.mjs). */
+      personSites,
     },
     /** Shows the conversation's page (its visual, or its active website tab) in a local window at `rect`, under its overlay. */
     attach(sessionID, window, rect) {

@@ -466,17 +466,6 @@ export function createGate({
     if (!openWindow(windows.get(contents))) touched.delete(contents)
   }
 
-  /**
-   * Whether a load in the tab is the person's: the person has control, or no
-   * agent window drives it and the agent has not touched it since the
-   * person's own input (the rule downloads use, without the running check:
-   * a load in a tab the agent is not driving was started there).
-   */
-  function personNavigation(contents, sessionID) {
-    if (sessionID !== undefined && control.has(sessionID)) return true
-    return !openWindow(windows.get(contents)) && !touched.has(contents)
-  }
-
   /** Whether an agent window (an agent command, or its grace after it) is open on the tab. */
   function driving(contents) {
     return Boolean(openWindow(windows.get(contents)))
@@ -1292,7 +1281,6 @@ export function createGate({
     driving,
     expectPersonDownload,
     personInput,
-    personNavigation,
     carry,
     savePersonFile,
   }
