@@ -321,8 +321,10 @@ export function readPage(caps) {
   }
 
   const fields = []
-  // `incomplete`: the walk ran out before the end, so no field found is no clearance.
-  const signIn = { password: false, otp: false, incomplete: false }
+  // `incomplete` (set only when it happens): the walk ran out before the end,
+  // so no field found is no clearance.
+  /** @type {{ password: boolean, otp: boolean, incomplete?: true }} */
+  const signIn = { password: false, otp: false }
   // A field that could take a short code: numeric keyboard, tel/number, a
   // digits-only pattern, or a short text box.
   const codeShaped = (el) => {
