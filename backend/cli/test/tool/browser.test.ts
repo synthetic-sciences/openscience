@@ -195,7 +195,12 @@ function context(input: {
   }
 }
 
-const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+/**
+ * One turn of the event loop, by a small file read rather than setImmediate:
+ * under fake timers on CI's runner setImmediate could stall for the rest of
+ * the test. I/O needs no timer, so the fake clock cannot hold it back.
+ */
+const tick = () => fs.stat(import.meta.path).then(() => {})
 
 /**
  * Waits until no request to the fake shell is in flight, at most about
