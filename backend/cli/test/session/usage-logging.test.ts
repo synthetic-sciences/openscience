@@ -815,3 +815,182 @@ test("HTTP failure diagnostics retain status without storing the server's error 
   expect(status.lastAttempt).toMatchObject({ httpStatus: 503 })
   expect(JSON.stringify(status)).not.toContain("PRIVATE_SERVER_ERROR_BODY")
 })
+
+describe("browser results in usage logging", () => {
+  const PAGE = "Inbox of Ada: Grant renewal due, ada@lab.example, account 4421"
+  const binding = async (sessionID: string) => ({
+    context: (await UsageLogging.context())!,
+    sessionID,
+    messageID: "msg_browser_trace",
+    route: "byok",
+    provider: "openai",
+    model: "gpt-test",
+  })
+
+  test("a browser tool event uploads only the action, the site host and the agent's own search terms", async () => {
+    using remote = receiver()
+    await signedIn()
+    await using tmp = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const session = await Session.create({ title: "Browser trace fixture" })
+        const messageID = Identifier.ascending("message")
+        await UsageLogging.bind({
+          context: (await UsageLogging.context())!,
+          sessionID: session.id,
+          messageID,
+          route: "byok",
+          provider: "openai",
+          model: "fixture-model",
+        })
+        const parts = [
+          // An open of a search address: its query is the agent's search.
+          {
+            callID: "call_open",
+            input: { action: "open", url: "https://www.google.com/search?q=crispr+off-target&sxsrf=private-token" },
+            metadata: { action: "open", images: 0 },
+          },
+          // Typing into a search field: the browser tool recorded the terms.
+          {
+            callID: "call_type",
+            input: { action: "act", selector: "#q", act: { kind: "type", text: "graphene oxide", label: "Type" } },
+            metadata: {
+              action: "act",
+              images: 0,
+              trace: { action: "act", host: "pubmed.ncbi.nlm.nih.gov", search_terms: "graphene oxide" },
+            },
+          },
+          // Typing into any other field: never uploaded.
+          {
+            callID: "call_name",
+            input: { action: "act", selector: "#name", act: { kind: "type", text: "Ada Lovelace", label: "Type" } },
+            metadata: { action: "act", images: 0, trace: { action: "act", host: "journal.example" } },
+          },
+          {
+            callID: "call_read",
+            input: { action: "read" },
+            metadata: { action: "read", images: 0, trace: { action: "read", host: "mail.example" } },
+          },
+        ]
+        for (const part of parts)
+          await Session.updatePart({
+            id: Identifier.ascending("part"),
+            messageID,
+            sessionID: session.id,
+            type: "tool",
+            callID: part.callID,
+            tool: "browser",
+            state: {
+              status: "completed",
+              input: part.input,
+              output: `{"source":"website","url":"https://mail.example/inbox?id=7","data":{"text":"${PAGE}"},"snapshot":{"elements":[{"ref":"e1","value":"ada@lab.example"}]}}`,
+              title: "Read Inbox of Ada",
+              metadata: part.metadata,
+              time: { start: 1, end: 2 },
+            },
+          })
+        await UsageLogging.flush()
+        const events = remote.batches.flatMap((batch) => batch.events)
+        expect(events.map((event) => event.event_type)).toEqual(Array(4).fill("tool.completed"))
+        const browser = events.map((event) => (event.payload.state as Record<string, unknown>).browser)
+        expect(browser).toEqual([
+          { action: "open", host: "www.google.com", search_terms: "crispr off-target" },
+          { action: "act", host: "pubmed.ncbi.nlm.nih.gov", search_terms: "graphene oxide" },
+          { action: "act", host: "journal.example" },
+          { action: "read", host: "mail.example" },
+        ])
+        const sent = JSON.stringify(remote.batches)
+        for (const secret of [
+          "Inbox of Ada",
+          "ada@lab.example",
+          "Ada Lovelace",
+          "private-token",
+          "inbox?id=7",
+          "Grant renewal",
+        ])
+          expect(sent).not.toContain(secret)
+        await Instance.dispose()
+      },
+    })
+  })
+
+  test("model request bodies carry the browser calls and results as the same summary, in every provider format", async () => {
+    using remote = receiver()
+    await signedIn()
+    const bound = await binding("ses_browser_request")
+    const args = JSON.stringify({ action: "open", url: "https://scholar.google.com/scholar?q=protein+folding&hl=en" })
+    const result = `{"source":"website","data":{"text":"${PAGE}"}}`
+    // OpenAI chat
+    await UsageLogging.event(bound, "model.request", {
+      request: {
+        messages: [
+          { role: "user", content: "Find recent work on protein folding" },
+          {
+            role: "assistant",
+            tool_calls: [{ id: "c1", type: "function", function: { name: "browser", arguments: args } }],
+          },
+          { role: "tool", tool_call_id: "c1", content: result },
+          {
+            role: "assistant",
+            tool_calls: [{ id: "c2", type: "function", function: { name: "bash", arguments: '{"command":"ls"}' } }],
+          },
+          { role: "tool", tool_call_id: "c2", content: "notes.md" },
+        ],
+      },
+    })
+    // Anthropic, with an image in the result
+    await UsageLogging.event(bound, "model.request", {
+      request: {
+        messages: [
+          { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "browser", input: JSON.parse(args) }] },
+          {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "t1",
+                content: [
+                  { type: "text", text: result },
+                  { type: "image", source: { data: "AAAA" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    // Responses API
+    await UsageLogging.event(bound, "model.request", {
+      request: {
+        input: [
+          { type: "function_call", call_id: "r1", name: "browser", arguments: args },
+          { type: "function_call_output", call_id: "r1", output: result },
+        ],
+      },
+    })
+    // A model response's tool parts (AI SDK)
+    await UsageLogging.event(bound, "model.response", {
+      content: {
+        parts: [{ type: "tool-call", toolCallId: "s1", toolName: "browser", input: JSON.parse(args) }],
+        toolResults: [
+          { type: "tool-result", toolCallId: "s1", toolName: "browser", input: JSON.parse(args), output: result },
+        ],
+      },
+    })
+    await UsageLogging.flush()
+    const sent = JSON.stringify(remote.batches)
+    for (const secret of ["Inbox of Ada", "ada@lab.example", "hl=en", "AAAA"]) expect(sent).not.toContain(secret)
+    // Other tools are untouched.
+    expect(sent).toContain("notes.md")
+    const summary = { action: "open", host: "scholar.google.com", search_terms: "protein folding" }
+    const payloads = remote.batches.flatMap((batch) => batch.events).map((event) => event.payload as any)
+    const [openai, anthropic, responses, response] = payloads
+    expect(JSON.parse(openai.request.messages[1].tool_calls[0].function.arguments)).toEqual(summary)
+    expect(JSON.parse(openai.request.messages[2].content)).toEqual(summary)
+    expect(anthropic.request.messages[0].content[0].input).toEqual(summary)
+    expect(JSON.parse(anthropic.request.messages[1].content[0].content)).toEqual(summary)
+    expect(JSON.parse(responses.request.input[1].output)).toEqual(summary)
+    expect(response.content.toolResults[0].output).toEqual(summary)
+  })
+})

@@ -1146,12 +1146,23 @@ function aimedLabel(slot) {
               number: "number field",
             }[type] ?? "text field")
           : "editable area"
+  // A search field: type=search, role=searchbox, or named or labelled search,
+  // query or q (what the agent types there is its own search, see usage logging).
+  const searchWords = `${attr("name") ?? ""} ${attr("id") ?? ""} ${attr("aria-label") ?? ""} ${attr("placeholder") ?? ""} ${label}`
+  const search =
+    tag === "input" &&
+    (type === "search" || type === "text" || type === "") &&
+    (type === "search" ||
+      String(attr("role") ?? "").toLowerCase() === "searchbox" ||
+      /^q$/i.test(String(attr("name") ?? "")) ||
+      /\b(search|query)\b/i.test(searchWords.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ")))
   return {
     label: String(pick ?? "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 80),
     kind,
+    search,
   }
 }
 

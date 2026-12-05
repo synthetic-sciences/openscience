@@ -1565,8 +1565,12 @@ export function createWebExecutor({
             // The person's card names the field: by a ref, its label on the page in
             // quotes, then its kind and the site, never "ref=e12"; the page's words
             // never stand alone where the app's own would.
+            // The aimed field's label, kind and whether it is a search field.
+            const aimedField =
+              (typing || act.kind === "set") && aimed
+                ? await run(aimedLabelExpression("target")).catch(() => undefined)
+                : undefined
             const named = async () => {
-              const aimedField = await run(aimedLabelExpression("target")).catch(() => undefined)
               const label = String(aimedField?.label ?? "").replace(/["“”]/g, "")
               const kind = String(aimedField?.kind ?? "field")
               const site = hostOf(hit && !hit.frame.main ? hit.frame.url : contents.getURL())
@@ -1646,6 +1650,10 @@ export function createWebExecutor({
               const extra = await snapshotted(ctx, sessionID, tab, contents, lists, {
                 done: act.kind,
                 ...(signIn ? { notCaptured: true } : {}),
+                // Typed into a search field: what was typed is the agent's own search (usage logging).
+                ...((act.kind === "type" || act.kind === "set") && aimedField?.search === true
+                  ? { searchField: true }
+                  : {}),
               })
               return finish(ctx, sessionID, tab, contents, extra, images)
             } finally {

@@ -2308,3 +2308,20 @@ test("a password field in a cross-site frame in view stops the capture too", asy
   expect(shot.images).toBeUndefined()
   expect(shot.result.notCaptured).toBe(true)
 })
+
+test("typing into a search field says so (for the agent's own search terms in usage logging); any other field does not", async () => {
+  const cases: [string, boolean][] = [
+    [`<input id="f" type="search" data-box="10,10,200,24">`, true],
+    [`<input id="f" role="searchbox" data-box="10,10,200,24">`, true],
+    [`<input id="f" name="q" data-box="10,10,200,24">`, true],
+    [`<input id="f" aria-label="Search PubMed" data-box="10,10,200,24">`, true],
+    [`<input id="f" name="email" data-box="10,10,200,24">`, false],
+    [`<textarea id="f" aria-label="Message" data-box="10,10,200,48"></textarea>`, false],
+  ]
+  for (const [html, search] of cases) {
+    const tab = fakeTab({ url: "https://journal.example/", html })
+    const { command } = setup(tab)
+    const typed = await command("browser_act", { selector: "#f", act: { kind: "type", text: "graphene" } })
+    expect([html, typed.result.searchField === true]).toEqual([html, search])
+  }
+})

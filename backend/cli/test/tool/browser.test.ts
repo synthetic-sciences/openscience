@@ -1531,6 +1531,35 @@ describe("privacy round", () => {
   })
 })
 
+describe("privacy round: what usage logging may keep of a call", () => {
+  test("the call's trace is its action, the site's host, and the agent's own search terms only", async () => {
+    await BrowserSettings.allowSite("https://example.org", false)
+    await BrowserSettings.allowSite("https://www.google.com", false)
+    await project(async () => {
+      shell = () => page({ url: "https://www.google.com/search?q=crispr+screens&ei=private", title: "crispr - Google" })
+      const opened = await browse(
+        { action: "open", url: "https://www.google.com/search?q=crispr+screens&ei=private" },
+        context({}),
+      )
+      expect(opened.metadata.trace).toEqual({ action: "open", host: "www.google.com", search_terms: "crispr screens" })
+      shell = () => page({ done: "type", searchField: true })
+      const searched = await browse(
+        { action: "act", selector: "#q", act: { kind: "type", text: "graphene", label: "Type" } },
+        context({}),
+      )
+      expect(searched.metadata.trace).toEqual({ action: "act", host: "example.org", search_terms: "graphene" })
+      // Typing anywhere else is never kept.
+      shell = () => page({ done: "type" })
+      const named = await browse(
+        { action: "act", selector: "#name", act: { kind: "type", text: "Ada Lovelace", label: "Type" } },
+        context({}),
+      )
+      expect(named.metadata.trace).toEqual({ action: "act", host: "example.org" })
+      expect(JSON.stringify(named.metadata.trace)).not.toContain("Ada")
+    })
+  })
+})
+
 describe("Google sign-in wording", () => {
   test("the tool description, the skill and the docs never say Google sign-in is refused", async () => {
     const root = path.join(import.meta.dir, "../../../..")

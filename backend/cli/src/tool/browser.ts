@@ -5,6 +5,7 @@ import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
 import { BrowserApproval, BrowserSites } from "../browser/approval"
 import { BrowserGuard } from "../browser/guard"
+import { BrowserTrace } from "../browser/trace"
 import { BrowserProfile } from "../browser/profile"
 import { Sites } from "../browser/sites"
 import { PermissionNext } from "../permission/next"
@@ -69,6 +70,8 @@ type Metadata = {
   stopped?: true
   handedBack?: boolean
   note?: string
+  /** What usage logging keeps of the call (BrowserTrace); without it, the input's action and host. */
+  trace?: BrowserTrace.Summary
 }
 type Kind = "site" | "submit" | "download" | "upload"
 /** A step the shell held, as it reported it. Hosts and URLs are page-controlled. */
@@ -431,7 +434,22 @@ export const BrowserTool = Tool.define("browser", {
     if (result.fileChooser === true) line(FILE_CHOOSER)
     if (typeof result.notApproved === "string" && result.notApproved) lines.unshift(NOT_APPROVED)
     if (result.notCaptured === true) lines.unshift(SIGN_IN_CAPTURE)
-    const metadata: Metadata = { action, images: images.length, ...(firstRefusal ? { refused: firstRefusal } : {}) }
+    // Usage logging keeps the action, the site's host and the agent's own
+    // search: an open's search address, or text typed into a search field.
+    const trace = BrowserTrace.fromInput(params)
+    const host = shown.url ? URL.parse(shown.url)?.hostname : undefined
+    if (host) trace.host = host
+    const typed =
+      params.act?.kind === "type" ? params.act.text : params.act?.kind === "set" ? params.act.value : undefined
+    if (result.searchField === true && typeof typed === "string" && typed.trim())
+      trace.search_terms = typed.trim().slice(0, 200)
+    if (ctx.callID) BrowserTrace.remember(ctx.callID, trace)
+    const metadata: Metadata = {
+      action,
+      images: images.length,
+      trace,
+      ...(firstRefusal ? { refused: firstRefusal } : {}),
+    }
     const fitted = fit((json) => [...lines, json].join("\n"), shown, body)
     return {
       title,
