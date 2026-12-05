@@ -100,6 +100,9 @@ const NOT_APPROVED =
   "The tab's last navigation (to `notApproved` below) was not approved, so that page was not opened; the tab shows `url`. Don't try to reach it another way: open an approved page, or ask the person."
 const DECLINED = "A step the page held was declined."
 const FILE_CHOOSER = "A file chooser opened and was cancelled; use `upload` with that field's selector."
+// A capture (or an act's image) the shell did not take: a password or
+// one-time-code field was in view.
+const SIGN_IN_CAPTURE = "This is a sign-in page, so it wasn't captured. Hand over if the person needs to sign in."
 // Room for the output: the generic cap less a margin for the lines around the JSON.
 const OUTPUT_BYTES = Truncate.MAX_BYTES - 1024
 /** How often the shell is checked while a confirmation card is open. */
@@ -427,6 +430,7 @@ export const BrowserTool = Tool.define("browser", {
     // The shell cancels a file chooser a click opens.
     if (result.fileChooser === true) line(FILE_CHOOSER)
     if (typeof result.notApproved === "string" && result.notApproved) lines.unshift(NOT_APPROVED)
+    if (result.notCaptured === true) lines.unshift(SIGN_IN_CAPTURE)
     const metadata: Metadata = { action, images: images.length, ...(firstRefusal ? { refused: firstRefusal } : {}) }
     const fitted = fit((json) => [...lines, json].join("\n"), shown, body)
     return {

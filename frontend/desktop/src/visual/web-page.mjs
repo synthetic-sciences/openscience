@@ -23,6 +23,8 @@
 import { findAll } from "./cdp-page.mjs"
 
 export const READ_CAPS = { text: 20_000, links: 200, fields: 100 }
+/** What readPage looks at to tell a sign-in page in view: no text, links or fields kept. */
+export const SIGN_IN_CAPS = { text: 0, links: 0, fields: 0, viewport: true }
 /**
  * A snapshot's size: elements listed (in view first); the longest name, value
  * and heading; candidates looked at and the time spent (then it stops); refs
@@ -149,7 +151,7 @@ export function passwordTracker() {
  * The frame's text (main content first), links and form fields, capped while
  * walking. Never a field's value; a tracked password field is reported as
  * type "password" even when a reveal toggle made it type=text.
- * @param {{ text: number, links: number, fields: number }} caps
+ * @param {{ text: number, links: number, fields: number, viewport?: boolean }} caps
  */
 export function readPage(caps) {
   const state = window[Symbol.for("openscience.web")]
@@ -202,8 +204,18 @@ export function readPage(caps) {
     return true
   }
   // A page cannot scroll above or left of its origin: a box wholly there is never seen.
+  // With `caps.viewport`, on screen is in the viewport now (what a capture would show).
   const onScreen = (el) => {
     const box = element.getBoundingClientRect.call(el)
+    if (caps.viewport)
+      return (
+        box.width > 0 &&
+        box.height > 0 &&
+        box.right > 0 &&
+        box.bottom > 0 &&
+        box.left < window.innerWidth &&
+        box.top < window.innerHeight
+      )
     return box.right + window.scrollX >= 0 && box.bottom + window.scrollY >= 0
   }
   // Bounded text of a subtree, for link text, labels and measuring.

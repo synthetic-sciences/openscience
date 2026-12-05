@@ -34,6 +34,7 @@ import { TWO_FRAMES, locateExpression } from "./cdp-page.mjs"
 import {
   PASSWORD_TRACKER,
   READ_CAPS,
+  SIGN_IN_CAPS,
   SUBMIT_WATCH,
   extractExpression,
   passwordTracker,
@@ -1132,6 +1133,28 @@ export function createWebExecutor({
     }
   }
 
+  /**
+   * Whether a password or one-time-code field is in view now, in the main
+   * frame, a frame it reaches, or a cross-site frame (each judged in its own
+   * world, by the password tracker and readPage's code-field test). A capture
+   * is not taken then: the image would be of a sign-in page. No answer from
+   * the main frame is no clearance.
+   */
+  async function signInInView(ctx, contents) {
+    const own = await inWorld(ctx, contents, inFrames(readExpression(SIGN_IN_CAPS)))
+    const entries = Array.isArray(own) ? own : []
+    if (!entries[0]?.value) return true
+    const shows = (value) => Boolean(value?.signIn?.password || value?.signIn?.otp)
+    if (entries.some((entry) => shows(entry.value))) return true
+    for (const frame of await debuggerFrames(ctx, contents)) {
+      const value = await evalIn(ctx, frame, readExpression(SIGN_IN_CAPS)).catch((error) => {
+        if (ctx.stopped) throw error
+      })
+      if (shows(value)) return true
+    }
+    return false
+  }
+
   function tabOf(sessionID, tabId) {
     const tab = tabId ?? active.get(sessionID)
     if (tab === undefined) throw new Error("No website tab is open in this conversation: open one first.")
@@ -1451,6 +1474,9 @@ export function createWebExecutor({
         const locate = isRef(selector)
           ? (_ctx, target, scroll) => inWorld(ctx, contents, locateExpression(target, scroll))
           : undefined
+        // A sign-in page is not captured: the agent is told, and can hand over.
+        if (await signInInView(ctx, contents))
+          return finish(ctx, command.sessionID, tab, contents, { notCaptured: true })
         const image = await core.captureImage(ctx, selector ?? null, selector, undefined, locate)
         return finish(ctx, command.sessionID, tab, contents, {}, [image])
       })
@@ -1614,8 +1640,13 @@ export function createWebExecutor({
               } finally {
                 watch.stop()
               }
-              const images = act.capture ? [await core.captureImage(ctx, null)] : undefined
-              const extra = await snapshotted(ctx, sessionID, tab, contents, lists, { done: act.kind })
+              // A sign-in page in view after the act: no image of it.
+              const signIn = act.capture ? await signInInView(ctx, contents) : false
+              const images = act.capture && !signIn ? [await core.captureImage(ctx, null)] : undefined
+              const extra = await snapshotted(ctx, sessionID, tab, contents, lists, {
+                done: act.kind,
+                ...(signIn ? { notCaptured: true } : {}),
+              })
               return finish(ctx, sessionID, tab, contents, extra, images)
             } finally {
               close()

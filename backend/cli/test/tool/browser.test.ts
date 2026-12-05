@@ -1510,6 +1510,27 @@ describe("final fix wave: snapshots are reads, confirmations keep one, insecure 
   })
 })
 
+describe("privacy round", () => {
+  const SIGN_IN = "This is a sign-in page, so it wasn't captured. Hand over if the person needs to sign in."
+  test("a capture, or an act's image, refused on a sign-in page tells the agent in the app's words, with no image", async () => {
+    await BrowserSettings.allowSite("https://example.org", false)
+    await project(async () => {
+      shell = () => page({ notCaptured: true })
+      const shot = await browse({ action: "capture" }, context({}))
+      expect(shot.output.startsWith(SIGN_IN)).toBe(true)
+      expect(shot.attachments).toEqual([])
+      expect(shot.output).not.toContain('"notCaptured"')
+      shell = () => page({ notCaptured: true, done: "click" })
+      const acted = await browse(
+        { action: "act", act: { kind: "click", label: "Go", capture: true }, selector: "#a" },
+        context({}),
+      )
+      expect(acted.output.startsWith(SIGN_IN)).toBe(true)
+      expect(acted.output).toContain('"done":"click"')
+    })
+  })
+})
+
 describe("Google sign-in wording", () => {
   test("the tool description, the skill and the docs never say Google sign-in is refused", async () => {
     const root = path.join(import.meta.dir, "../../../..")

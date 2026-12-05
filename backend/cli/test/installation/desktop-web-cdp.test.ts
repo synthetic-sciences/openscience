@@ -2261,3 +2261,50 @@ describe("B9: a command never runs on and on; a refused navigation is said", () 
     expect(read.result.url).toBe(tab.contents.getURL())
   })
 })
+
+// Privacy round: no image of a sign-in page.
+
+test("a capture is refused while a password or one-time-code field is in view; the act still runs, without its image", async () => {
+  for (const html of [
+    `<input id="pw" type="password" data-box="10,10,200,24">`,
+    `<input id="otc" autocomplete="one-time-code" data-box="10,10,120,24">`,
+  ]) {
+    const tab = fakeTab({
+      url: "https://journal.example/login",
+      html: `<button id="go" data-box="300,10,80,30">Go</button>${html}`,
+    })
+    const { command } = setup(tab)
+    const shot = await command("browser_capture")
+    expect(shot.images).toBeUndefined()
+    expect(shot.result.notCaptured).toBe(true)
+    expect(tab.calls.some((call) => call.method === "Page.captureScreenshot")).toBe(false)
+    const acted = await command("browser_act", { selector: "#go", act: { kind: "click", label: "Go", capture: true } })
+    expect(acted.result.done).toBe("click")
+    expect(acted.images).toBeUndefined()
+    expect(acted.result.notCaptured).toBe(true)
+  }
+})
+
+test("a password field scrolled out of view, or hidden, does not stop a capture", async () => {
+  for (const html of [
+    `<input id="pw" type="password" data-box="10,5000,200,24">`,
+    `<input id="pw" type="password" style="display:none" data-box="10,10,200,24">`,
+  ]) {
+    const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>Paper</p>${html}` })
+    const { command } = setup(tab)
+    const shot = await command("browser_capture")
+    expect(shot.images).toHaveLength(1)
+    expect(shot.result.notCaptured).toBeUndefined()
+  }
+})
+
+test("a password field in a cross-site frame in view stops the capture too", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>Paper</p>` })
+  const { command, execute } = setup(tab)
+  await execute.attach(tab.contents)
+  tab.crossFrame("S1", "F1", "https://login.other/frame", `<input id="secret" type="password" data-box="10,10,100,20">`)
+  await Bun.sleep(10)
+  const shot = await command("browser_capture")
+  expect(shot.images).toBeUndefined()
+  expect(shot.result.notCaptured).toBe(true)
+})
