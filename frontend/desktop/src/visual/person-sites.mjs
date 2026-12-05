@@ -4,19 +4,24 @@
 //
 // - their own browsing from the pane (an address they entered, back, forward,
 //   reload, a link from the link bar), marked before the load starts, and
-// - a link or form they activated in the page: a main-frame navigation that
-//   starts within GESTURE_MS of their own mouse button or key in that tab.
-//   Electron 44 reports no user-gesture flag on its navigation events
-//   (WebContentsDidStartNavigationEventParams has url, isSameDocument,
-//   isMainFrame, frame, initiator), so the gesture is the tab's own
-//   before-mouse-event / before-input-event, which the agent's input never
-//   counts as: input and navigations while an agent window drives the tab
-//   are ignored. One gesture starts at most one navigation.
+// - a navigation their click or Enter/Space started: a main-frame
+//   navigation that starts within GESTURE_MS of a primary-button mouseup or
+//   an Enter or Space keydown in that tab (Chrome's user activation,
+//   tightened: no other buttons or keys). What the page does in response
+//   within that second counts too, as in Chrome (its click handler setting
+//   a timer, a keypress handler navigating). Electron 44 reports no
+//   user-gesture flag on its navigation events (WebContentsDidStartNavigation
+//   EventParams has url, isSameDocument, isMainFrame, frame, initiator), so
+//   the gesture is the tab's own before-mouse-event / before-input-event,
+//   which the agent's input never counts as: input and navigations while an
+//   agent window drives the tab are ignored. One gesture starts at most one
+//   navigation.
 //
 // Server redirects within that navigation are part of it: the origin
 // recorded is the one it commits on. A navigation the page starts by
-// itself (script, meta refresh, timer) or an in-page change (pushState) is
-// not the person's, and the agent is asked as before when it acts there.
+// itself with no gesture before it (script on load, meta refresh, a timer)
+// or an in-page change (pushState) is not the person's, and the agent is
+// asked as before when it acts there.
 // Only https origins, without credentials. Kept for the conversation's life
 // in this app run; the sidecar also records each one in the conversation's
 // approvals when a command reports it.
@@ -62,11 +67,13 @@ export function createPersonSites({ driving, now = Date.now }) {
     const gesture = () => {
       if (!driving(contents)) gestures.set(contents, now())
     }
+    // A primary-button release, or Enter or Space pressed: what activates a link or a form.
     contents.on?.("before-mouse-event", (_event, mouse) => {
-      if (mouse?.type === "mouseDown" || mouse?.type === "mouseUp") gesture()
+      if (mouse?.type === "mouseUp" && mouse.button === "left") gesture()
     })
     contents.on?.("before-input-event", (_event, input) => {
-      if (input?.type === "keyDown" || input?.type === "rawKeyDown") gesture()
+      if (input?.type !== "keyDown" && input?.type !== "rawKeyDown") return
+      if (input.key === "Enter" || input.key === " " || input.code === "Space") gesture()
     })
     contents.on?.("did-start-navigation", (details, url, isInPlace, isMainFrame) => {
       const main = details?.isMainFrame ?? isMainFrame

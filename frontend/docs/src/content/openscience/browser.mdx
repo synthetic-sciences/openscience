@@ -121,8 +121,8 @@ Before the agent opens or acts on a site it hasn't been approved for, you are as
 
 Some sites need no question:
 
-- **Research sites**, approved by default over https: arxiv.org, ncbi.nlm.nih.gov (PubMed and PMC), biorxiv.org, medrxiv.org, doi.org, semanticscholar.org and wikipedia.org (all languages), with their subdomains, and exactly scholar.google.com and github.com. **Customize → Browser** lists them under **Research sites**; remove one to be asked again. A site you removed stays removed, even after an update.
-- **Sites you opened yourself** in a conversation's website tab, by entering the address or clicking a link (following its redirects), count as approved for the agent in that conversation, over https. A page that sends itself to another site (a script, a refresh or a timer) doesn't count.
+- **Research sites**, approved by default over https: arxiv.org, biorxiv.org, medrxiv.org, doi.org, semanticscholar.org and wikipedia.org (all languages), with their subdomains, and exactly pubmed.ncbi.nlm.nih.gov, pmc.ncbi.nlm.nih.gov, www.ncbi.nlm.nih.gov, scholar.google.com and github.com. **Customize → Browser** lists them under **Research sites**; remove one to be asked again. A site you removed stays removed, even after an update.
+- **Sites you opened yourself** in a conversation's website tab count as approved for the agent in that conversation, over https: an address you entered, back, forward or reload, and navigations started by your click or Enter/Space, including what the page does in response within a second (following redirects). Only a left click or Enter/Space counts, not other buttons or keys, and never while the agent drives the tab. A page that sends itself to another site without your click or key (a script on load, a refresh, a timer) doesn't count.
 
 Forms, downloads, uploads and `http://` sites still ask as described here.
 

@@ -1149,12 +1149,19 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const contents = webPages.contents(sessionID, webTab(sessionID, tab))
     if (!contents) return
     gate.personInput(contents)
-    // Marked before it starts: Electron starts a browser-initiated load inside the call.
-    personSites.paneLoad(sessionID, webTab(sessionID, tab), undefined)
     const history = contents.navigationHistory ?? contents
-    if (action === "back" && history.canGoBack()) history.goBack()
-    else if (action === "forward" && history.canGoForward()) history.goForward()
-    else if (action === "reload") contents.reload()
+    const step =
+      action === "back" && history.canGoBack()
+        ? () => history.goBack()
+        : action === "forward" && history.canGoForward()
+          ? () => history.goForward()
+          : action === "reload"
+            ? () => contents.reload()
+            : undefined
+    // No step, no mark. Marked before it starts: Electron starts a browser-initiated load inside the call.
+    if (!step) return
+    personSites.paneLoad(sessionID, webTab(sessionID, tab), undefined)
+    step()
   }
 
   // The person's load: shown at once; a failure shows in the page itself.

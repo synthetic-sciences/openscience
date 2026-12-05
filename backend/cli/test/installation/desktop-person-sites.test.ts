@@ -5,12 +5,12 @@ import { GESTURE_MS, createPersonSites } from "../../../../frontend/desktop/src/
 const LISTS = { origins: ["https://approved.org"], domains: ["https://*.wiki.org"], blocked: ["bad.org"] }
 
 class Contents extends EventEmitter {
-  click() {
-    this.emit("before-mouse-event", {}, { type: "mouseDown" })
-    this.emit("before-mouse-event", {}, { type: "mouseUp" })
+  click(button = "left") {
+    this.emit("before-mouse-event", {}, { type: "mouseDown", button })
+    this.emit("before-mouse-event", {}, { type: "mouseUp", button })
   }
-  key() {
-    this.emit("before-input-event", {}, { type: "keyDown", key: "Enter" })
+  key(key = "Enter", code = key) {
+    this.emit("before-input-event", {}, { type: "keyDown", key, code })
   }
   /** One main-frame navigation as Electron 44 reports it: start, redirects, commit. */
   navigate(url: string, redirects: string[] = []) {
@@ -49,6 +49,40 @@ test("an address the person entered in the pane, and a link they clicked (with i
   tab.navigate("https://hop.example/r", ["https://landed.example/paper"])
   expect(sites.of("s1")).toEqual(["https://mail.example.com", "https://clicked.example", "https://landed.example"])
   expect(sites.of("s2")).toEqual([])
+})
+
+test("only a primary-button click or Enter/Space is a gesture: other buttons and keys are not", () => {
+  const { sites, tab, advance } = setup()
+  const tries: [() => void, string][] = [
+    [() => tab.click("right"), "https://right.example/"],
+    [() => tab.click("middle"), "https://middle.example/"],
+    [() => tab.emit("before-mouse-event", {}, { type: "mouseDown", button: "left" }), "https://down-only.example/"],
+    [() => tab.key("Tab"), "https://tab.example/"],
+    [() => tab.key("ArrowDown"), "https://arrow.example/"],
+    [() => tab.key("c"), "https://letter.example/"],
+  ]
+  for (const [gesture, url] of tries) {
+    gesture()
+    tab.navigate(url)
+    advance(GESTURE_MS + 1)
+  }
+  expect(sites.of("s1")).toEqual([])
+  tab.key(" ", "Space")
+  tab.navigate("https://space.example/")
+  expect(sites.of("s1")).toEqual(["https://space.example"])
+})
+
+test("what the page does in response to the person's click within the window counts, as in Chrome: a timer or a script hop", () => {
+  const { sites, tab, advance } = setup()
+  // The page's click handler sets a timer that navigates 300 ms later.
+  tab.click()
+  advance(300)
+  tab.navigate("https://timer-after-click.example/")
+  // A keypress handler that navigates at once.
+  advance(5_000)
+  tab.key("Enter")
+  tab.navigate("https://script-after-key.example/")
+  expect(sites.of("s1")).toEqual(["https://timer-after-click.example", "https://script-after-key.example"])
 })
 
 test("navigations the page starts by itself are not the person's: script, meta refresh, a timer, pushState", () => {

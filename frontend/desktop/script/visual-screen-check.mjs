@@ -529,6 +529,7 @@ await import("./src/main.mjs")
       if (u.pathname === "/p/link") return html('<a id="go" href="https://hop.person.test/r" style="position:fixed;left:0;top:0;width:100vw;height:100vh;display:block;background:#cde">Go</a>')
       if (u.pathname === "/p/meta") return html('<meta http-equiv="refresh" content="0;url=https://meta.person.test/x">')
       if (u.pathname === "/p/timer") return html('<script>setTimeout(() => { location.href = "https://timer.person.test/x" }, 300)</script>')
+      if (u.pathname === "/p/clicktimer") return html('<div style="position:fixed;left:0;top:0;width:100vw;height:100vh;background:#dce"></div><script>document.addEventListener("click", () => setTimeout(() => { location.href = "https://clicktimer.person.test/x" }, 300))</script>')
       if (u.pathname === "/p/script") return html('<script>location.href = "https://script.person.test/x"</script>')
       return undefined
     }
@@ -1154,8 +1155,9 @@ await import("./src/main.mjs")
   await main(`engine.takeOver(arg)`, sessionID)
   await pause(1200)
   // Pages the person opened (person-sites.mjs), in real Electron 44: an
-  // address they entered and a link they clicked (through a server redirect)
-  // count; a meta refresh, a timer and a script sending the page elsewhere do not.
+  // address they entered, a link they clicked (through a server redirect) and
+  // what a page's click handler does within the second after the click
+  // count; a meta refresh, a timer and a script with no click before them do not.
   {
     const label = "pages the person opened"
     const seen = await main(
@@ -1186,13 +1188,24 @@ await import("./src/main.mjs")
       await wait(300)
       // A real click on the link (the page's own input path), well after any pane action.
       await wait(1200)
-      let mice = 0
-      const mouse = (_e, m) => { if (m?.type === "mouseDown") mice++ }
+      // What Electron reports for the click (person-sites counts a left mouseUp).
+      const mice = []
+      const mouse = (_e, m) => { if (m?.type !== "mouseMove") mice.push(m?.type + ":" + m?.button) }
+      const click = () => {
+        for (const type of ["mouseMove", "mouseDown", "mouseUp"]) c().sendInputEvent({ type, x: 40, y: 40, button: "left", clickCount: 1 })
+      }
       c().on("before-mouse-event", mouse)
-      for (const type of ["mouseMove", "mouseDown", "mouseUp"]) c().sendInputEvent({ type, x: 40, y: 40, button: "left", clickCount: 1 })
+      click()
       steps.clicked = await until("https://landed.person.test/")
       c().removeListener("before-mouse-event", mouse)
-      steps.mouseEvents = mice
+      steps.mouseEvents = mice.join(",")
+      // A page whose click handler navigates 300 ms after the click (inside the window).
+      await wait(1200)
+      await engine.browse(arg.id, "navigate", { tab, url: "https://typed.person.test/p/clicktimer" })
+      steps.clickTimerPage = await until("https://typed.person.test/p/clicktimer")
+      await wait(1200)
+      click()
+      steps.clickTimer = await until("https://clicktimer.person.test/")
       for (const [page, target] of [["/p/meta", "https://meta.person.test/"], ["/p/timer", "https://timer.person.test/"], ["/p/script", "https://script.person.test/"]]) {
         await wait(1200)
         await engine.browse(arg.id, "navigate", { tab, url: "https://typed.person.test" + page })
@@ -1205,7 +1218,7 @@ await import("./src/main.mjs")
       { id: sessionID, tab },
     )
     results.push(`${label}: ${JSON.stringify(seen)}`)
-    const want = ["https://typed.person.test", "https://landed.person.test"]
+    const want = ["https://typed.person.test", "https://landed.person.test", "https://clicktimer.person.test"]
     if (Object.values(seen.steps).some((step) => step === false))
       problems.push(`${label}: a page did not load as set up (${JSON.stringify(seen.steps)})`)
     else if (JSON.stringify(seen.sites) !== JSON.stringify(want))

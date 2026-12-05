@@ -2461,3 +2461,22 @@ test("a page the person opened in the conversation's tab is judged approved for 
   const opened = await browser(started, "ses_a", "browser_open", { url: "https://journal.example/paper", newTab: true })
   expect(opened.body.result.personSites).toEqual(["https://mail.example"])
 })
+
+test("back or forward with no history to go to leaves no mark: a page's own navigation right after is not the person's", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const { tab } = await engine.browse("ses_a", "new_tab")
+  await engine.browse("ses_a", "navigate", { tab, url: "https://mail.example/inbox" })
+  const contents = engine.web.pages.contents("ses_a", tab)
+  const navigate = (url: string) => {
+    contents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false }, url, false, true)
+    contents.emit("did-navigate", {}, url, 200, "OK")
+  }
+  navigate("https://mail.example/inbox")
+  contents.navigationHistory = { canGoBack: () => false, canGoForward: () => false, goBack() {}, goForward() {} }
+  await engine.browse("ses_a", "back", { tab })
+  await engine.browse("ses_a", "forward", { tab })
+  navigate("https://script-after-back.example/")
+  expect(engine.web.personSites.of("ses_a")).toEqual(["https://mail.example"])
+})
