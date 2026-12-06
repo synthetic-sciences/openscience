@@ -326,7 +326,7 @@ export const WebFetchTool = Tool.define("webfetch", {
       if (Sites.matches(input.url, sites) === "approved") return
       if (Network.domainAllowed(input.host, await Network.allowlist())) return
       // Like a site question: refused at once when nobody is there to answer,
-      // and after BrowserApproval.ANSWER_MS when nobody does.
+      // and after BrowserApproval.deadlines.answer (ANSWER_MS) when nobody does.
       const unanswered = async () => {
         await BrowserGuard.refuse(ctx.sessionID, input.host)
         return new Error(BrowserGuard.Refusal.unanswered)

@@ -181,6 +181,15 @@ function shorten(next: Partial<typeof BrowserApproval.deadlines>) {
 }
 /** Timer jitter allowed when checking a deadline was waited out. */
 const JITTER_MS = 20
+/** How long after the deadline the refusal may come, generous for a busy CI runner. */
+const LATE_MS = 1_500
+
+/** The call ended once its shortened deadline passed: not before, and not long after. */
+function expectDeadline(started: number) {
+  const elapsed = performance.now() - started
+  expect(elapsed).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
+  expect(elapsed).toBeLessThan(SHORT_MS + LATE_MS)
+}
 
 async function project<R>(fn: () => Promise<R>) {
   await using tmp = await tmpdir({ git: true })
@@ -304,8 +313,8 @@ describe("browser tool", () => {
       const running = browse({ action: "open", url: "https://slow.example/x" }, context({ asked, answer: "none" }))
       while (!(await PermissionNext.list()).length) await tick()
       const result = await running
-      // Refused once the deadline passed, not before.
-      expect(performance.now() - started).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
+      // Refused once the deadline passed: not before, and not long after.
+      expectDeadline(started)
       expect(result.output.split("\n")[0]).toBe(UNANSWERED)
       // The card is withdrawn.
       expect(await PermissionNext.list()).toEqual([])
@@ -786,8 +795,8 @@ describe("browser tool fix round 1", () => {
       expect((await PermissionNext.list())[0].permission).toBe("web_egress")
       await expect(running).rejects.toThrow(UNANSWERED)
       expect(settled).toBe(true)
-      // Refused once the deadline passed, not before.
-      expect(performance.now() - started).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
+      // Refused once the deadline passed: not before, and not long after.
+      expectDeadline(started)
       expect(await PermissionNext.list()).toEqual([])
       expect(await BrowserGuard.refused("ses_browser_a", "slow.example")).toBe(true)
     })
@@ -1071,8 +1080,8 @@ describe("browser confirmations, downloads, uploads and handover", () => {
       const started = performance.now()
       const result = await browse(handover, context({}))
       expect(handedOver()).toBe(true)
-      // Timed out once the deadline passed, not before.
-      expect(performance.now() - started).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
+      // Timed out once the deadline passed: not before, and not long after.
+      expectDeadline(started)
       expect(result.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
       expect(json(result.output).handedBack).toBe(false)
       expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
@@ -1098,7 +1107,10 @@ describe("browser tool task 14 fix round 1", () => {
     const asked: Request[] = []
     await project(async () => {
       shorten({ answer: SHORT_MS })
+      const started = performance.now()
       const result = await browse(click, context({ asked, answer: "none" }))
+      // The card closed once the deadline passed: not before, and not long after.
+      expectDeadline(started)
       expect(result.output.split("\n")[0]).toBe(UNANSWERED)
       expect(asked).toHaveLength(1)
       expect(confirms()).toEqual([
