@@ -390,9 +390,23 @@ const watchedTabs = new WeakSet()
  * @param {any} contents
  * @param {{ gate: { submitted(contents: any, record: any): void }, onSignIn(contents: any, url: string): void, world?: number, scanMs?: number }} options
  */
+// contents -> the count of its main-frame loads (did-navigate: never a move
+// within the page). A result names it as `document`, so the backend keeps a
+// snapshot only for the document it is of, also at the same address.
+const documents = new WeakMap()
+function documentOf(contents) {
+  if (!documents.has(contents)) {
+    documents.set(contents, 1)
+    contents.on?.("did-navigate", () => documents.set(contents, documents.get(contents) + 1))
+  }
+  return documents.get(contents)
+}
+
 export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD, scanMs = FRAME_SCAN_MS }) {
   if (watchedTabs.has(contents)) return
   watchedTabs.add(contents)
+  // Counted from its first page on.
+  documentOf(contents)
   let generation = 0
   const run = (code) =>
     Promise.resolve().then(() => contents.executeJavaScriptInIsolatedWorld(world, [{ code }], false))
@@ -1186,6 +1200,7 @@ export function createWebExecutor({
       url,
       title: live ? contents.getTitle() : "",
       signedIn: signedIn(url),
+      ...(live ? { document: documentOf(contents) } : {}),
       ...(refusedTo ? { notApproved: refusedTo } : {}),
       ...extra,
     }

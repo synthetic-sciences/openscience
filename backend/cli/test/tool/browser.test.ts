@@ -1495,6 +1495,29 @@ describe("final fix wave: snapshots are reads, confirmations keep one, insecure 
     })
   })
 
+  test("cleanup 3: a new document at the same address (a form posting back, a reload) drops the old snapshot", async () => {
+    await project(async () => {
+      const item = { id: "s1", kind: "submit", url: "https://example.org/paper", host: "example.org" }
+      // Refused: nothing loaded, the same document: the act's snapshot is still the page's.
+      shell = (command) =>
+        command.action === "browser_confirm"
+          ? page({ document: 4 })
+          : page({ pending: [item], snapshot: SNAP, document: 4 })
+      const kept = await browse(click, context({ answer: "reject" }))
+      expect(kept.output).toContain("Grant renewal")
+      // Allowed: the form posted back to the same address, a new document without a snapshot.
+      shell = (command) =>
+        command.action === "browser_confirm"
+          ? page({ document: 5 })
+          : page({ pending: [item], snapshot: SNAP, document: 4 })
+      const posted = await browse(click, context({ answer: "once" }))
+      expect(posted.output).not.toContain("Grant renewal")
+      expect(posted.output).not.toContain('"snapshot"')
+      // The document number is the shell's bookkeeping, never shown to the model.
+      expect(posted.output).not.toContain('"document"')
+    })
+  })
+
   test("a page asked about again from the backend says insecure when the shell says the host fell back", async () => {
     await project(async () => {
       let calls = 0

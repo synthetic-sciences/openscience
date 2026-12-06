@@ -265,12 +265,13 @@ export const BrowserTool = Tool.define("browser", {
     let result = reply.result
     const images = reply.images
     // The latest snapshot and the page it is of. A confirmation's result
-    // without one keeps it only while the tab still shows that page (the
-    // person refused, nothing moved); never an older page's for a new one.
-    let snapshot = result.snapshot !== undefined ? { value: result.snapshot, url: pageKey(result.url) } : undefined
+    // without one keeps it only while the tab still shows that document (the
+    // person refused, nothing loaded); never an older page's for a new one,
+    // even at the same address (a form posting back, a reload).
+    let snapshot = result.snapshot !== undefined ? { value: result.snapshot, page: pageKey(result) } : undefined
     const replace = (next: Record<string, unknown>) => {
-      if (next.snapshot !== undefined) snapshot = { value: next.snapshot, url: pageKey(next.url) }
-      else if (snapshot && snapshot.url !== pageKey(next.url)) snapshot = undefined
+      if (next.snapshot !== undefined) snapshot = { value: next.snapshot, page: pageKey(next) }
+      else if (snapshot && snapshot.page !== pageKey(next)) snapshot = undefined
       result = next
     }
     // Files the shell saved under sources/ in this call, with where they came from.
@@ -721,9 +722,12 @@ function refusal(value: unknown): Refusal | undefined {
   }
 }
 
-/** A page's address for matching a snapshot to it: without its fragment. */
-function pageKey(url: unknown): string {
-  return typeof url === "string" ? url.replace(/#.*$/, "") : ""
+/** The document a result is of, for matching a snapshot to it: its address
+ * without the fragment, and the shell's count of the tab's main-frame loads
+ * (a new document at the same address is another page). */
+function pageKey(result: Record<string, unknown>): string {
+  const url = typeof result.url === "string" ? result.url.replace(/#.*$/, "") : ""
+  return typeof result.document === "number" ? `${result.document} ${url}` : url
 }
 
 /** The address to ask about for a refused page: the tab's own URL when the

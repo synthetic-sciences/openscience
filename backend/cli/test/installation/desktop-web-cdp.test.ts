@@ -408,6 +408,19 @@ test("read on an unapproved top-level site is refused unapproved; on an approved
   expect(tab.worlds.every((world) => world === WEB_WORLD)).toBe(true)
 })
 
+test("cleanup 3: every result names the tab's document: a load at the same address is a new one, a fragment move is not", async () => {
+  const tab = fakeTab({ url: "https://journal.example/form", html: `<main><h1>Form</h1></main>`, title: "Form" })
+  const { command } = setup(tab)
+  const first = await command("browser_read")
+  expect(typeof first.result.document).toBe("number")
+  // The page moved within itself: the same document.
+  tab.contents.emit("did-navigate-in-page", {}, "https://journal.example/form#done", true)
+  expect((await command("browser_read")).result.document).toBe(first.result.document)
+  // The form posted back to the same address (or a reload): another document.
+  tab.contents.emit("did-navigate", {}, "https://journal.example/form", 200, "OK")
+  expect((await command("browser_read")).result.document).toBe(first.result.document + 1)
+})
+
 test("an act waits for a tab the pane is revealing, then the cursor glides to the target before the pause and the input", async () => {
   const tab = fakeTab({ url: "https://journal.example/paper", html: `<button id="go">Go</button>` })
   const log: string[] = []
