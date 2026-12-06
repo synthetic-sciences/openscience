@@ -173,7 +173,7 @@ export const BrowserTool = Tool.define("browser", {
       const waiting = VisualNotes.waitHandBack(
         ctx.sessionID,
         AbortSignal.any([ctx.abort, cancel.signal]),
-        BrowserApproval.HANDOVER_MS,
+        BrowserApproval.deadlines.handover,
       )
       waiting.catch(() => {})
       try {
@@ -309,7 +309,7 @@ export const BrowserTool = Tool.define("browser", {
         return { outcome: answer, ...(note ? { note } : {}) }
       }
       if (BrowserApproval.unattended(ctx)) return outcome("not answered")
-      const deadline = AbortSignal.timeout(BrowserApproval.ANSWER_MS)
+      const deadline = AbortSignal.timeout(BrowserApproval.deadlines.answer)
       // The upload card names the project file the backend checked, not only
       // the shell's base name.
       const confirm =

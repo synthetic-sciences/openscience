@@ -16,7 +16,10 @@ describe("openscience run research contract", () => {
     expect(source).toContain('{ value: "reject-continue", label: "Reject and continue" }')
     expect(source).toContain("sdk.permission.reply({")
     expect(source).not.toContain("sdk.permission.respond({")
-    expect(source).toContain('if (response === "reject") rejected = true')
+    // Refusing a person-only kind (e.g. a browser site) does not stop the run.
+    expect(source).toContain(
+      'if (response === "reject" && !PermissionNext.PERSON.includes(permission.permission)) rejected = true',
+    )
     expect(source).toContain("const code = RunEvents.ExitCode[status]")
     expect(source).toContain('{ value: "session", label: "This conversation" }')
     expect(source).toContain('{ value: "project", label: "This project" }')

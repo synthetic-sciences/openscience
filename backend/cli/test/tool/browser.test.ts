@@ -73,6 +73,10 @@ afterAll(() => {
 
 afterEach(async () => {
   jest.useRealTimers()
+  Object.assign(BrowserApproval.deadlines, {
+    answer: BrowserApproval.ANSWER_MS,
+    handover: BrowserApproval.HANDOVER_MS,
+  })
   commands.length = 0
   shell = () => Response.json({ ok: true, result: {} })
   for (const id of ["ses_browser_a", "ses_browser_b"]) {
@@ -166,6 +170,26 @@ function context(input: {
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+/**
+ * Shortens the browser deadlines for one test, which then runs on real time
+ * (afterEach restores them). Fake timers stalled these tests on CI's runner.
+ */
+const SHORT_MS = 300
+function shorten(next: Partial<typeof BrowserApproval.deadlines>) {
+  Object.assign(BrowserApproval.deadlines, next)
+}
+/** Timer jitter allowed when checking a deadline was waited out. */
+const JITTER_MS = 20
+/** How long after the deadline the refusal may come, generous for a busy CI runner. */
+const LATE_MS = 1_500
+
+/** The call ended once its shortened deadline passed: not before, and not long after. */
+function expectDeadline(started: number) {
+  const elapsed = performance.now() - started
+  expect(elapsed).toBeGreaterThanOrEqual(SHORT_MS - JITTER_MS)
+  expect(elapsed).toBeLessThan(SHORT_MS + LATE_MS)
+}
 
 async function project<R>(fn: () => Promise<R>) {
   await using tmp = await tmpdir({ git: true })
@@ -279,20 +303,18 @@ describe("browser tool", () => {
     })
   })
 
-  test("a site question nobody answers is refused after 5 minutes (fake timers) and the host recorded as refused", async () => {
+  test("a site question nobody answers is refused after 5 minutes (shortened here) and the host recorded as refused", async () => {
     expect(BrowserApproval.ANSWER_MS).toBe(5 * 60_000)
+    expect(BrowserApproval.deadlines.answer).toBe(BrowserApproval.ANSWER_MS)
     const asked: Request[] = []
     await project(async () => {
-      jest.useFakeTimers()
+      shorten({ answer: SHORT_MS })
+      const started = performance.now()
       const running = browse({ action: "open", url: "https://slow.example/x" }, context({ asked, answer: "none" }))
-      let settled = false
-      void running.finally(() => (settled = true))
       while (!(await PermissionNext.list()).length) await tick()
-      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS - 1)
-      for (let i = 0; i < 5; i++) await tick()
-      expect(settled).toBe(false)
-      jest.advanceTimersByTime(1)
       const result = await running
+      // Refused once the deadline passed: not before, and not long after.
+      expectDeadline(started)
       expect(result.output.split("\n")[0]).toBe(UNANSWERED)
       // The card is withdrawn.
       expect(await PermissionNext.list()).toEqual([])
@@ -753,12 +775,13 @@ describe("browser tool fix round 1", () => {
     })
   })
 
-  test("web fetch's egress question nobody answers is refused after 5 minutes (fake timers)", async () => {
+  test("web fetch's egress question nobody answers is refused after 5 minutes (shortened here)", async () => {
     await Network.set({ allowlistEnabled: true, enabled: [], custom: [] })
     await project(async () => {
       await BrowserGuard.markSignedInRead("ses_browser_a")
       const tool = await WebFetchTool.init()
-      jest.useFakeTimers()
+      shorten({ answer: SHORT_MS })
+      const started = performance.now()
       const running = tool.execute(
         { url: "https://slow.example/a", format: "text" },
         context({ answer: "none", stop: ["network", "webfetch"] }),
@@ -770,14 +793,10 @@ describe("browser tool fix round 1", () => {
       )
       while (!(await PermissionNext.list()).length) await tick()
       expect((await PermissionNext.list())[0].permission).toBe("web_egress")
-      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS - 1)
-      for (let i = 0; i < 5; i++) await tick()
-      expect(settled).toBe(false)
-      jest.advanceTimersByTime(1)
-      // Bounded: a question without a deadline fails here instead of hanging.
-      for (let i = 0; i < 500 && !settled; i++) await tick()
-      expect(settled).toBe(true)
       await expect(running).rejects.toThrow(UNANSWERED)
+      expect(settled).toBe(true)
+      // Refused once the deadline passed: not before, and not long after.
+      expectDeadline(started)
       expect(await PermissionNext.list()).toEqual([])
       expect(await BrowserGuard.refused("ses_browser_a", "slow.example")).toBe(true)
     })
@@ -1052,21 +1071,19 @@ describe("browser confirmations, downloads, uploads and handover", () => {
     })
   })
 
-  test("handover times out after 10 minutes with the timeout copy (fake timers)", async () => {
+  test("handover times out after 10 minutes (shortened here) with the timeout copy", async () => {
+    expect(BrowserApproval.HANDOVER_MS).toBe(10 * 60_000)
+    expect(BrowserApproval.deadlines.handover).toBe(BrowserApproval.HANDOVER_MS)
     shell = handing("https://wiley.example/login", "https://wiley.example/library")
     await project(async () => {
-      jest.useFakeTimers()
-      let result: Awaited<ReturnType<typeof browse>> | undefined
-      void browse(handover, context({})).then((value) => (result = value))
-      while (!handedOver()) await tick()
-      for (let i = 0; i < 20; i++) await tick()
-      jest.advanceTimersByTime(BrowserApproval.HANDOVER_MS - 1)
-      for (let i = 0; i < 20; i++) await tick()
-      expect(result).toBeUndefined()
-      jest.advanceTimersByTime(1)
-      for (let i = 0; i < 500 && !result; i++) await tick()
-      expect(result!.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
-      expect(json(result!.output).handedBack).toBe(false)
+      shorten({ handover: SHORT_MS })
+      const started = performance.now()
+      const result = await browse(handover, context({}))
+      expect(handedOver()).toBe(true)
+      // Timed out once the deadline passed: not before, and not long after.
+      expectDeadline(started)
+      expect(result.output.split("\n")[0]).toBe(NOT_SIGNED_IN)
+      expect(json(result.output).handedBack).toBe(false)
       expect((await BrowserSites.effective("ses_browser_a")).origins).toEqual([])
     })
   })
@@ -1089,13 +1106,12 @@ describe("browser tool task 14 fix round 1", () => {
     shell = holding([held("h1", "submit", "a.example"), held("h2", "submit", "b.example")])
     const asked: Request[] = []
     await project(async () => {
-      jest.useFakeTimers()
-      let result: Awaited<ReturnType<typeof browse>> | undefined
-      void browse(click, context({ asked, answer: "none" })).then((value) => (result = value))
-      while (!(await PermissionNext.list()).length) await tick()
-      jest.advanceTimersByTime(BrowserApproval.ANSWER_MS)
-      for (let i = 0; i < 500 && !result; i++) await tick()
-      expect(result!.output.split("\n")[0]).toBe(UNANSWERED)
+      shorten({ answer: SHORT_MS })
+      const started = performance.now()
+      const result = await browse(click, context({ asked, answer: "none" }))
+      // The card closed once the deadline passed: not before, and not long after.
+      expectDeadline(started)
+      expect(result.output.split("\n")[0]).toBe(UNANSWERED)
       expect(asked).toHaveLength(1)
       expect(confirms()).toEqual([
         ["h1", false],
