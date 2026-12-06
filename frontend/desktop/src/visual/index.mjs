@@ -35,7 +35,7 @@ import { createWebPages } from "./web-pages.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
 import { webSession } from "./web-session.mjs"
 import { createTabPolicy } from "./web-tabs.mjs"
-import { createPersonSites } from "./person-sites.mjs"
+import { EDITABLE_FOCUS, createPersonSites } from "./person-sites.mjs"
 
 const HOST_WINDOW_TITLE = "OpenScience visual host"
 /** The workspace's channel for the pane state the shell pushes. */
@@ -291,7 +291,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     onHolds: (sessionID) => push(sessionID),
   })
   // Never the person's while an agent window drives the tab.
-  const personSites = createPersonSites({ driving: (contents) => gate.driving(contents) })
+  // A key in an editable field is typing, not a gesture: the page's focus is read in the shell's world.
+  const personSites = createPersonSites({
+    driving: (contents) => gate.driving(contents),
+    editableFocus: async (contents) =>
+      (await contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: EDITABLE_FOCUS }], false)) !== false,
+  })
   webHooks.gate = gate
   webHooks.sidecar = sidecar
   const shared = sharedWebSession()
