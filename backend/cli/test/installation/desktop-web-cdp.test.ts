@@ -2144,6 +2144,27 @@ test("typing with no target: the guard lapsing mid-piece (a slow page) is renewe
   expect((doc.getElementById("pw") as any).value).toBe("")
 })
 
+test("type with no target refuses when the focus is not in a text field (nothing selected or typed); in one it types", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/form",
+    html: `<button id="b">Go</button><input id="q" value="old"><input id="c" type="checkbox"><div id="e" contenteditable="true">x</div>`,
+  })
+  const doc = tab.page.document
+  const { command } = setup(tab)
+  for (const id of [undefined, "b", "c"]) {
+    if (id) (doc.getElementById(id) as any).focus()
+    else (doc.activeElement as any)?.blur?.()
+    await expect(command("browser_act", { act: { kind: "type", text: "graphene" } })).rejects.toThrow(
+      "The focus is not in a text field, so nothing was typed. Click a text field first, or give the field as the target.",
+    )
+  }
+  expect(tab.calls.some((call) => call.method === "Input.dispatchKeyEvent")).toBe(false)
+  ;(doc.getElementById("q") as any).focus()
+  const typed = await command("browser_act", { act: { kind: "type", text: "graphene" } })
+  expect(typed.result.done).toBe("type")
+  expect((doc.getElementById("q") as any).value).toBe("graphene")
+})
+
 test("typing stops at once when the page moves the focus out of the target into another field, and says so", async () => {
   const tab = fakeTab({ url: "https://journal.example/form", html: `<input id="q"><input id="other">` })
   const doc = tab.page.document

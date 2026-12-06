@@ -388,6 +388,23 @@ export const SIGNIN_WATCH = `((${passwordTracker})(), (${signInWatch})((caps) =>
 export const caught = (code) =>
   `(async () => { try { return { value: await (${code}) } } catch (error) { return { thrown: String((error && error.message) || error) } } })()`
 
+/** A `type` with no target, while the focus is not in a text field. */
+export const NOT_EDITABLE_COPY =
+  "The focus is not in a text field, so nothing was typed. Click a text field first, or give the field as the target."
+
+// Whether the focused element (into open shadow roots) takes typed text: a
+// text-like input or a text area that is enabled and writable, or an editable area.
+const FOCUSED_EDITABLE = `(() => {
+  let el = document.activeElement
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement
+  if (!el || el === document.body || el === document.documentElement) return false
+  if (el.isContentEditable) return true
+  const tag = String(el.tagName || "").toLowerCase()
+  if (tag === "textarea") return !el.disabled && !el.readOnly
+  if (tag !== "input" || el.disabled || el.readOnly) return false
+  return !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/i.test(String(el.type || ""))
+})()`
+
 const watchedTabs = new WeakSet()
 
 // contents -> the count of its main-frame loads (did-navigate: never a move
@@ -1717,6 +1734,18 @@ export function createWebExecutor({
               if (pointer || act.kind === "scroll") {
                 const final = await sitesAt(ctx, contents, lists, aims)
                 if (final.refused) return { result: base(tab, contents, { refused: final.refused }) }
+              }
+              // A `type` with no target goes where the focus is: only into a text field,
+              // never a select-all of the page around a button.
+              // A frame of an unapproved site is left to the typing's own refusal.
+              if (act.kind === "type" && !aimed) {
+                const frame = await focusedFrame(ctx, contents)
+                if (frame.main || !refusal(judgedURL(frame), lists)) {
+                  const editable = await evalIn(ctx, frame, FOCUSED_EDITABLE).catch((error) => {
+                    if (ctx.stopped) throw error
+                  })
+                  if (editable !== true) throw new Error(NOT_EDITABLE_COPY)
+                }
               }
               const watch = loadWatch(contents)
               try {
