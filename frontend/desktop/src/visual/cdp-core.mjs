@@ -140,7 +140,13 @@ export function pageError(text) {
   if (at >= 0) return new Error(String(text).slice(at).split("\n")[0])
   // A ref the page's snapshot no longer has: said as it is.
   const ref = /Ref e\d+: [^\n]*/.exec(String(text))
-  return new Error(ref ? ref[0] : `Could not read the page: ${text}`)
+  if (ref) return new Error(ref[0])
+  // Electron's generic answer for a script that threw names no cause: never shown raw.
+  if (/Script failed to execute/.test(String(text)))
+    return new Error(
+      "Could not read the page: its script failed (the page may have changed); try again or read it again.",
+    )
+  return new Error(`Could not read the page: ${text}`)
 }
 
 /** @param {unknown} selector */

@@ -379,6 +379,15 @@ function signInWatch(read) {
 /** A promise for the person signing in on this document (see signInWatch). */
 export const SIGNIN_WATCH = `((${passwordTracker})(), (${signInWatch})((caps) => (${readPage})(caps)))`
 
+/**
+ * `code` (an expression, its value or a promise for it) wrapped so the page
+ * script never throws across the isolated-world boundary: Electron answers a
+ * throw with only "Script failed to execute", so the error comes back as a
+ * value, `{ thrown }`, and the value as `{ value }`.
+ */
+export const caught = (code) =>
+  `(async () => { try { return { value: await (${code}) } } catch (error) { return { thrown: String((error && error.message) || error) } } })()`
+
 const watchedTabs = new WeakSet()
 
 // contents -> the count of its main-frame loads (did-navigate: never a move
@@ -622,14 +631,21 @@ export function createWebExecutor({
 
   /** Runs `code` in the shell's world of the tab's main frame. */
   async function inWorld(ctx, contents, code) {
+    let answer
     try {
-      return await ctx.race(
-        Promise.resolve().then(() => contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code }], false)),
+      answer = await ctx.race(
+        Promise.resolve().then(() =>
+          contents.executeJavaScriptInIsolatedWorld(WEB_WORLD, [{ code: caught(code) }], false),
+        ),
       )
     } catch (error) {
       if (ctx.stopped) throw error
       throw pageError(error instanceof Error ? error.message : String(error))
     }
+    // The page script threw: its own message (a stale ref, a bad selector), which
+    // Electron would have replaced with its generic "Script failed to execute".
+    if (answer && typeof answer === "object" && "thrown" in answer) throw pageError(answer.thrown)
+    return answer?.value
   }
 
   /** A frame's address and security origin as the frame tree reports them now (`frameId` undefined: the session's main frame). */

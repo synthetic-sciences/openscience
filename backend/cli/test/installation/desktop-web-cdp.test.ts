@@ -54,6 +54,10 @@ function windowAt(url: string, html: string) {
   return window
 }
 
+/** What Electron 44 answers for any isolated-world script that threw. */
+const SCRIPT_FAILED =
+  "Script failed to execute, this normally means an error was thrown. Check the renderer console for the error."
+
 const run = (window: GlobalWindow, code: string) =>
   new Function("window", "document", `return (${code})`)(window, window.document)
 
@@ -198,9 +202,15 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
     isLoading: () => contents.loading,
     getOSProcessId: () => 4242,
     mainFrame: { framesInSubtree: [] },
+    // As Electron 44: a script that throws (or whose promise rejects) answers only
+    // Chromium's generic text, never the error the page script threw.
     async executeJavaScriptInIsolatedWorld(world: number, scripts: { code: string }[]) {
       worlds.push(world)
-      return run(page, scripts[0].code)
+      try {
+        return await run(page, scripts[0].code)
+      } catch {
+        throw new Error(SCRIPT_FAILED)
+      }
     },
     loadURL: async (url: string) => {
       contents.url = url
@@ -850,13 +860,13 @@ test("a ref names the element of its snapshot, through the same aim and password
   const next = (await command("browser_read")).result.snapshot.elements
   expect(next.map((el: any) => el.ref)).not.toContain(go)
   await expect(command("browser_act", { selector: `ref=${go}`, act: { kind: "click" } })).rejects.toThrow(
-    `Ref ${go}: that element is from an earlier page; use the refs of the latest snapshot`,
+    `Ref ${go}: that element is from an earlier page or another tab; take a new snapshot (read) and use a current ref.`,
   )
   // Removed from the page since: said so.
   const fresh = next.find((el: any) => el.name === "Go").ref
   doc.getElementById("go")!.remove()
   await expect(command("browser_act", { selector: `ref=${fresh}`, act: { kind: "click" } })).rejects.toThrow(
-    `Ref ${fresh}: that element is no longer on the page`,
+    `Ref ${fresh}: that element is no longer on the page; take a new snapshot (read) and use a current ref.`,
   )
 })
 
@@ -895,6 +905,49 @@ test("open, back, a tab switch carry the new page's snapshot; extract, capture a
   expect(switched.result.snapshot.elements.map((el: any) => el.ref)).toContain(next)
 })
 
+test("S1: a ref from before a reload or a navigation is refused with the clean message, never Electron's raw script error", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/paper",
+    html: `<button id="go" data-box="200,300,80,30">Go</button>`,
+  })
+  const doc = tab.page.document
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => doc.getElementById("go")
+  const { command } = setup(tab, { isAttached: () => true })
+  const refused = async (ref: string) => {
+    const error = await command("browser_act", { selector: `ref=${ref}`, act: { kind: "click" } }).then(
+      () => undefined,
+      (error: Error) => error,
+    )
+    expect(error?.message).toBe(
+      `Ref ${ref}: that element is from an earlier page or another tab; take a new snapshot (read) and use a current ref.`,
+    )
+    expect(error?.message).not.toContain("Script failed")
+  }
+  // A reload: the same address, a new document, so the old refs are gone.
+  const before = (await command("browser_read")).result.snapshot.elements[0].ref
+  delete (tab.page as any)[Symbol.for("openscience.refs")]
+  await refused(before)
+  // A navigation to another page.
+  const reloaded = (await command("browser_read")).result.snapshot.elements[0].ref
+  tab.contents.url = "https://journal.example/next"
+  tab.page.happyDOM.setURL("https://journal.example/next")
+  delete (tab.page as any)[Symbol.for("openscience.refs")]
+  await refused(reloaded)
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("S1: any other page script that throws says what failed, never Electron's raw text", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>x</p>` })
+  const { command } = setup(tab)
+  // A selector the page cannot parse throws inside the page's script.
+  const error = await command("browser_act", { selector: "##bad", act: { kind: "click" } }).then(
+    () => undefined,
+    (error: Error) => error,
+  )
+  expect(error?.message).toContain("Not a valid selector: ##bad")
+  expect(error?.message).not.toContain("Script failed")
+})
+
 test("refs are numbered per conversation: a ref from another tab is refused there, not taken for its element", async () => {
   const one = fakeTab({ url: "https://journal.example/a", html: `<button data-box="10,10,80,20">A</button>` })
   const two = fakeTab({ url: "https://journal.example/b", html: `<button data-box="10,10,80,20">B</button>` })
@@ -905,7 +958,7 @@ test("refs are numbered per conversation: a ref from another tab is refused ther
   expect(fromTwo).not.toBe(fromOne)
   // Tab w2 is the active one now: tab w1's ref names nothing there.
   await expect(command("browser_act", { selector: `ref=${fromOne}`, act: { kind: "click" } })).rejects.toThrow(
-    `Ref ${fromOne}: that element is from an earlier page`,
+    `Ref ${fromOne}: that element is from an earlier page or another tab; take a new snapshot (read) and use a current ref.`,
   )
   expect(two.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
 })

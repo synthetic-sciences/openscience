@@ -49,9 +49,13 @@ export function findAll(selector) {
     const store = window[Symbol.for("openscience.refs")]
     const el = store && store.byRef.get(ref[1])
     if (!el)
-      throw new Error(`Ref ${ref[1]}: that element is from an earlier page; use the refs of the latest snapshot.`)
+      throw new Error(
+        `Ref ${ref[1]}: that element is from an earlier page or another tab; take a new snapshot (read) and use a current ref.`,
+      )
     if (el.isConnected === false)
-      throw new Error(`Ref ${ref[1]}: that element is no longer on the page; use the refs of the latest snapshot.`)
+      throw new Error(
+        `Ref ${ref[1]}: that element is no longer on the page; take a new snapshot (read) and use a current ref.`,
+      )
     return [el]
   }
   const hasText = /^([\s\S]*?):has-text\(\s*((?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'))\s*\)\s*$/.exec(selector)
