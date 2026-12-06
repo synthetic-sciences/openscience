@@ -882,10 +882,11 @@ test("an open whose https upgrade fails loads the http address instead (the load
   expect(contents.loads).toEqual(["http://old.example/page", "http://old.example/page"])
   expect(upgrades.insecure("http://old.example/page", contents.id)).toBe(true)
 
-  // A stopped load is not a failure of https: no fallback, the error stands.
+  // A stopped load is not a failure of https: no fallback, the error stands. As in Electron 44,
+  // a navigation stopped before it commits emits only did-stop-loading.
   contents.onLoad = async (url: string) => {
-    const to = upgrades.upgrade({ url, resourceType: "mainFrame", webContentsId: contents.id }) ?? url
-    contents.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", to, true)
+    upgrades.upgrade({ url, resourceType: "mainFrame", webContentsId: contents.id })
+    contents.emit("did-stop-loading")
     throw Object.assign(new Error("ERR_ABORTED"), { code: "ERR_ABORTED" })
   }
   await expect(pages.load("s1", tabId, "http://new.example/")).rejects.toThrow("ERR_ABORTED")
@@ -975,7 +976,7 @@ test("re-review B: a first load stopped or timed out (not refused) shows no Not 
   const { pages } = setup({ refused: () => undefined })
   const { tabId } = pages.open("s1")
   const contents = contentsOf(pages, "s1", tabId)
-  contents.emit("did-fail-provisional-load", {}, -3, "ERR_ABORTED", "https://slow.example/", true)
+  // Electron 44: a stopped navigation that never committed emits only did-stop-loading.
   contents.emit("did-stop-loading")
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(contents.loads).toEqual([])

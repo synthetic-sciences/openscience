@@ -43,6 +43,9 @@ const PASS = Object.freeze({ cancel: false })
 const CANCEL = Object.freeze({ cancel: true })
 const COPY_CHUNK = 1024 * 1024
 const MAX_SUFFIX = 99
+// Chromium codes: a request the gate cancelled, and a stopped load.
+const ERR_BLOCKED_BY_CLIENT = -20
+const ERR_ABORTED = -3
 // Exclusive create that never follows a link at the final name.
 const CREATE = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
 // link() is refused on file systems without hard links: the copy fallback is used there.
@@ -747,7 +750,9 @@ export function createGate({
   // contents -> the id of its newest main-frame request.
   const latestNavigation = new WeakMap()
 
-  // contents -> the address of its last navigation refused here, until a page commits.
+  // contents -> the address of its last navigation refused here, until a page
+  // commits, a newer main-frame navigation starts or the tab fails for another
+  // reason: what the tab then shows or reports is that, not the refusal.
   const refusedTo = new WeakMap()
   const watchedCommits = new WeakSet()
   function refusedNavigation(contents, url) {
@@ -758,6 +763,16 @@ export function createGate({
       // The plain page shown for a refused first page (web-pages.mjs) is not a move.
       if (url !== NOT_OPENED_PAGE) refusedTo.delete(contents)
     })
+    // Starts after the refusal was recorded: the refused navigation's own start came first.
+    contents.on("did-start-navigation", (details) => {
+      if (details?.isMainFrame && !details.isSameDocument && details.url !== NOT_OPENED_PAGE) refusedTo.delete(contents)
+    })
+    // A refusal's own failure (ERR_BLOCKED_BY_CLIENT) and a stop (ERR_ABORTED) are not another reason.
+    const failed = (_event, code, _description, _url, isMainFrame) => {
+      if (isMainFrame && code !== ERR_BLOCKED_BY_CLIENT && code !== ERR_ABORTED) refusedTo.delete(contents)
+    }
+    contents.on("did-fail-load", failed)
+    contents.on("did-fail-provisional-load", failed)
   }
 
   /** The address of the tab's last navigation the gate refused, while nothing has committed since. */

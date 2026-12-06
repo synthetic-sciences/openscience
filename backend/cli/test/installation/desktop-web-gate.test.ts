@@ -1508,6 +1508,42 @@ test("B9: the tab's last refused navigation is kept until a page commits", async
   expect(gate.lastRefused(tab)).toBeUndefined()
 })
 
+test("cleanup 2: a refusal is forgotten when a newer main-frame navigation starts or the tab fails for another reason", async () => {
+  const gate = make()
+  const refuse = async (tab: FakeContents, url: string) => {
+    const held = gate.request(req(tab, url))
+    await clock.advance(100)
+    const [pending] = gate.take("s1")
+    await gate.answer(pending.id, false)
+    expect(await held).toEqual(CANCEL)
+    expect(gate.lastRefused(tab)).toBe(url)
+  }
+  const tab = Object.assign(new FakeContents(), { stop() {} })
+  gate.agentWindow("s1", tab, LISTS, TYPED, project())
+  await refuse(tab, "http://elsewhere.example/a")
+  // A sub-frame, a same-document move and the plain Not opened page start nothing new.
+  tab.emit("did-start-navigation", { url: "https://frame.example/", isMainFrame: false, isSameDocument: false })
+  tab.emit("did-start-navigation", { url: "https://approved.org/#x", isMainFrame: true, isSameDocument: true })
+  tab.emit("did-start-navigation", { url: NOT_OPENED_PAGE, isMainFrame: true, isSameDocument: false })
+  expect(gate.lastRefused(tab)).toBe("http://elsewhere.example/a")
+  // A new main-frame navigation: whatever it ends in, it is not that refusal.
+  tab.emit("did-start-navigation", { url: "https://dns-fails.example/", isMainFrame: true, isSameDocument: false })
+  expect(gate.lastRefused(tab)).toBeUndefined()
+
+  // A main-frame failure for another reason (DNS, certificate) replaces it too; a refusal's
+  // own failure (ERR_BLOCKED_BY_CLIENT) or a stop (ERR_ABORTED) and a frame's failure do not.
+  await refuse(tab, "http://second.example/b")
+  tab.emit("did-fail-load", {}, -20, "ERR_BLOCKED_BY_CLIENT", "http://second.example/b", true)
+  tab.emit("did-fail-load", {}, -3, "ERR_ABORTED", "http://second.example/b", true)
+  tab.emit("did-fail-load", {}, -105, "ERR_NAME_NOT_RESOLVED", "https://frame.example/", false)
+  expect(gate.lastRefused(tab)).toBe("http://second.example/b")
+  tab.emit("did-fail-provisional-load", {}, -202, "ERR_CERT_AUTHORITY_INVALID", "https://bad-cert.example/", true)
+  expect(gate.lastRefused(tab)).toBeUndefined()
+  await refuse(tab, "http://third.example/c")
+  tab.emit("did-fail-load", {}, -105, "ERR_NAME_NOT_RESOLVED", "https://dns-fails.example/", true)
+  expect(gate.lastRefused(tab)).toBeUndefined()
+})
+
 test("C1: an https site allowed in a window never lets its http fallback through: the insecure fallback always asks", async () => {
   const gate = make()
   const tab = Object.assign(new FakeContents(), { stop() {} })

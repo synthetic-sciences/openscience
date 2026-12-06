@@ -15,6 +15,8 @@ import { traceView } from "./trace.mjs"
 const SWEEP_MS = 60_000
 // Chromium's code for a stopped load: what a stalled upgrade's stop is, to createUpgrades.
 const ERR_ABORTED = -3
+// Chromium's code for a request the gate cancelled.
+const ERR_BLOCKED_BY_CLIENT = -20
 // The longest an upgrade's fallback waits for the stopped load to settle.
 const SETTLE_MS = 2_000
 
@@ -275,8 +277,10 @@ export function createWebPages({
     contents.on("did-navigate", () => (shown = true))
     // Measured in Electron 44 (screen check): the gate's stop of a held first
     // navigation emits neither did-fail-load nor did-fail-provisional-load,
-    // only did-stop-loading, after the gate recorded the refusal. A refusal
-    // Chromium reports as a failure (-3 or -20) comes the provisional way.
+    // only did-stop-loading, after the gate recorded the refusal. A stopped
+    // navigation (ERR_ABORTED) never commits an error page, so it never comes
+    // the provisional way; a request the gate cancelled (ERR_BLOCKED_BY_CLIENT,
+    // -20) does.
     let placing = false
     const notOpened = () => {
       if (shown || placing || !refused(contents)) return
@@ -289,7 +293,7 @@ export function createWebPages({
     }
     contents.on("did-stop-loading", notOpened)
     contents.on("did-fail-provisional-load", (_event, code, _description, _url, isMainFrame) => {
-      if (isMainFrame && (code === -3 || code === -20)) notOpened()
+      if (isMainFrame && code === ERR_BLOCKED_BY_CLIENT) notOpened()
     })
     contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
       if (isMainFrame) committed()
