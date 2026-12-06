@@ -1153,9 +1153,13 @@ function aimedLabel(slot) {
               number: "number field",
             }[type] ?? "text field")
           : "editable area"
-  // A search field: input type=search or role=searchbox only (what the agent
-  // types there is its own search, see usage logging); never the page's words.
-  const search = (tag === "input" && type === "search") || String(attr("role") ?? "").toLowerCase() === "searchbox"
+  // A search field: input type=search, or role=searchbox on a text, search or
+  // untyped input (what the agent types there is its own search, see usage
+  // logging); never the page's words, and never an email or phone field, a
+  // text area or an editable area a page marks as a search box.
+  const textual = tag === "input" && (type === "search" || type === "text" || type === "")
+  const search =
+    (tag === "input" && type === "search") || (textual && String(attr("role") ?? "").toLowerCase() === "searchbox")
   return {
     label: String(pick ?? "")
       .replace(/\s+/g, " ")

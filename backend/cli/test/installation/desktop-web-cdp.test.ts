@@ -2326,6 +2326,14 @@ test("typing into a search field says so (for the agent's own search terms in us
   const cases: [string, boolean][] = [
     [`<input id="f" type="search" data-box="10,10,200,24">`, true],
     [`<input id="f" role="searchbox" data-box="10,10,200,24">`, true],
+    [`<input id="f" type="text" role="searchbox" data-box="10,10,200,24">`, true],
+    [`<input id="f" type="search" role="searchbox" data-box="10,10,200,24">`, true],
+    // role=searchbox counts only on a text, search or untyped input: a page can't make
+    // an email or phone field, a text area or an editable area a search field.
+    [`<input id="f" type="email" role="searchbox" data-box="10,10,200,24">`, false],
+    [`<input id="f" type="tel" role="searchbox" data-box="10,10,200,24">`, false],
+    [`<textarea id="f" role="searchbox" data-box="10,10,200,48"></textarea>`, false],
+    [`<div id="f" contenteditable="true" role="searchbox" data-box="10,10,200,24"></div>`, false],
     // A page's own words do not make a field a search field.
     [`<input id="f" name="q" data-box="10,10,200,24">`, false],
     [`<input id="f" aria-label="Search PubMed" data-box="10,10,200,24">`, false],
