@@ -85,6 +85,9 @@ describe("the Browser pane's hand-back copy", () => {
     for (const file of locales) {
       const { dict } = (await import(join(dir, file))) as { dict: Record<string, string> }
       for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
+      // The indicator's two labels are never left in English.
+      for (const key of ["visual.control.agentDriving", "visual.control.agentIdle"])
+        expect(dict[key], `${file} ${key}`).not.toBe(en[key as keyof typeof en])
     }
     const { dict: zh } = (await import("./zh")) as { dict: Record<string, string> }
     expect(zh["visual.control.takeOver"]).toBe("接管")
