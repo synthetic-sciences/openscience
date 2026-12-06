@@ -25903,6 +25903,19 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "researchRemoved": {
+                          "description": "Built-in research sites the person removed from the default approved list",
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "noticeDismissed": {
+                          "description": "Whether the browser's privacy notice was dismissed",
+                          "default": false,
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -25927,12 +25940,32 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "research": {
+                      "description": "The built-in research sites approved by default unless removed",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "origin": {
+                            "type": "string"
+                          },
+                          "subdomains": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "origin",
+                          "subdomains"
+                        ]
+                      }
                     }
                   },
                   "required": [
                     "state",
                     "blocked",
-                    "scholarly"
+                    "scholarly",
+                    "research"
                   ]
                 }
               }
@@ -25994,6 +26027,19 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "researchRemoved": {
+                          "description": "Built-in research sites the person removed from the default approved list",
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "noticeDismissed": {
+                          "description": "Whether the browser's privacy notice was dismissed",
+                          "default": false,
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -26018,12 +26064,32 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "research": {
+                      "description": "The built-in research sites approved by default unless removed",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "origin": {
+                            "type": "string"
+                          },
+                          "subdomains": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "origin",
+                          "subdomains"
+                        ]
+                      }
                     }
                   },
                   "required": [
                     "state",
                     "blocked",
-                    "scholarly"
+                    "scholarly",
+                    "research"
                   ]
                 }
               }
@@ -26079,6 +26145,19 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "researchRemoved": {
+                    "description": "Built-in research sites the person removed from the default approved list",
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "noticeDismissed": {
+                    "description": "Whether the browser's privacy notice was dismissed",
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -26150,6 +26229,19 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "researchRemoved": {
+                          "description": "Built-in research sites the person removed from the default approved list",
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "noticeDismissed": {
+                          "description": "Whether the browser's privacy notice was dismissed",
+                          "default": false,
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -26174,12 +26266,32 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "research": {
+                      "description": "The built-in research sites approved by default unless removed",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "origin": {
+                            "type": "string"
+                          },
+                          "subdomains": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "origin",
+                          "subdomains"
+                        ]
+                      }
                     }
                   },
                   "required": [
                     "state",
                     "blocked",
-                    "scholarly"
+                    "scholarly",
+                    "research"
                   ]
                 }
               }
