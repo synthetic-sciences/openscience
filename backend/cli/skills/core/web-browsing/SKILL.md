@@ -98,6 +98,8 @@ captcha:
   `https://pubmed.ncbi.nlm.nih.gov/?term=…`, `https://scholar.google.com/scholar?q=…`.
 - `act` clicks, hovers, types, presses keys, scrolls, drags or sets a value with the visible cursor.
   `hover` only moves the pointer onto the target (hover menus, tooltips, pointing something out).
+  `type` replaces the field's text with real keystrokes (autocomplete and the page's key handlers
+  run); `set` writes the value directly, for selects and plain fields.
   Write each `label` for the person watching ("Searching PubMed for CRISPR off-target").
 - Check what an act did in its result's snapshot; `capture` when you need to see the layout.
 - Close tabs you no longer need (`tabs` with `op: "close"`); at most 6 stay open and the

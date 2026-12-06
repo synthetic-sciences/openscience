@@ -58,6 +58,50 @@ function windowAt(url: string, html: string) {
 const SCRIPT_FAILED =
   "Script failed to execute, this normally means an error was thrown. Check the renderer console for the error."
 
+/**
+ * What a key event does to the focused field, as Chromium would: the page sees
+ * keydown and keyup; "selectAll" selects the field's text; a key with text
+ * replaces the selection (or goes in at the caret) unless the page prevented it.
+ */
+function edit(window: GlobalWindow, params: any) {
+  let el: any = window.document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
+  if (!el) return
+  const W = window as any
+  if (params.commands?.includes("selectAll")) selectedAll.add(el)
+  if (params.type === "keyUp")
+    return void el.dispatchEvent(new W.KeyboardEvent("keyup", { key: params.key, bubbles: true }))
+  const down = new W.KeyboardEvent("keydown", { key: params.key, bubbles: true, cancelable: true })
+  el.dispatchEvent(down)
+  const text = params.type === "keyDown" ? params.text : undefined
+  if (!text || down.defaultPrevented || !("value" in el)) return
+  // All selected: the key replaces it; otherwise it goes in at the end (happy-dom keeps no caret here).
+  el.value = selectedAll.delete(el) ? text : String(el.value ?? "") + text
+  el.dispatchEvent(new W.Event("input", { bubbles: true }))
+}
+const selectedAll = new WeakSet<object>()
+
+/** The text an act typed: its keys' characters, in order. */
+const typedText = (calls: Call[]) =>
+  calls
+    .filter((call) => call.method === "Input.dispatchKeyEvent" && call.params.type === "keyDown")
+    .map((call) => call.params.text ?? "")
+    .join("")
+
+/** Where each piece of typing starts: the select-all, then every 40th character. */
+const typedPieces = (calls: Call[]) => {
+  const starts: number[] = []
+  let chars = 0
+  calls.forEach((call, index) => {
+    if (call.method !== "Input.dispatchKeyEvent") return
+    if (call.params.commands?.includes("selectAll")) return void starts.push(index)
+    if (call.params.type !== "keyDown") return
+    if (chars > 0 && chars % 40 === 0) starts.push(index)
+    chars++
+  })
+  return starts
+}
+
 const run = (window: GlobalWindow, code: string) =>
   new Function("window", "document", `return (${code})`)(window, window.document)
 
@@ -101,6 +145,7 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
       onCall({ method, params, sessionId })
       if (method.startsWith("Input.")) onInput({ method, params, sessionId })
       const frameWindow = sessionId ? children.get(sessionId)?.window : page
+      if (method === "Input.dispatchKeyEvent" && frameWindow) edit(frameWindow, params)
       switch (method) {
         case "Page.getFrameTree": {
           if (sessionId) {
@@ -625,7 +670,7 @@ test("act type into a revealed password field fails with the password text", asy
   await expect(command("browser_act", { selector: "#pw", act: { kind: "type", text: "hunter2" } })).rejects.toThrow(
     PASSWORD_COPY,
   )
-  expect(tab.calls.some((call) => call.method === "Input.insertText")).toBe(false)
+  expect(tab.calls.some((call) => call.method === "Input.dispatchKeyEvent")).toBe(false)
 
   // Typing where the focus already is in that field is refused too.
   ;(tab.page.document.getElementById("pw") as any).focus()
@@ -634,10 +679,46 @@ test("act type into a revealed password field fails with the password text", asy
   // Another field takes the text, inside an agent window that saw what was typed.
   const typed = await command("browser_act", { selector: "#q", act: { kind: "type", text: "graphene" } })
   expect(typed.result.done).toBe("type")
-  expect(tab.calls.filter((call) => call.method === "Input.insertText").map((call) => call.params.text)).toEqual([
-    "graphene",
-  ])
+  expect(typedText(tab.calls)).toBe("graphene")
   expect(windows.at(-1)).toMatchObject({ typed: [{ field: "#q", value: "graphene" }], closed: true })
+})
+
+test("S2: type replaces what a filled input or text area holds, with real key events; a password field is refused", async () => {
+  for (const html of [
+    `<input id="f" value="diffusion models" data-box="10,10,200,24">`,
+    `<textarea id="f" data-box="10,10,200,48">old line one\nold line two</textarea>`,
+  ]) {
+    const tab = fakeTab({ url: "https://journal.example/", html })
+    const doc = tab.page.document
+    const field = doc.getElementById("f") as any
+    let keydowns = 0
+    field.addEventListener("keydown", () => keydowns++)
+    let inputs = 0
+    field.addEventListener("input", () => inputs++)
+    const { command } = setup(tab)
+    const typed = await command("browser_act", {
+      selector: "#f",
+      act: { kind: "type", text: "score-based generative model" },
+    })
+    expect(typed.result.done).toBe("type")
+    expect([html, field.value]).toEqual([html, "score-based generative model"])
+    // The field's text is selected first, then each character is a key the page sees.
+    const keys = tab.calls.filter((call) => call.method === "Input.dispatchKeyEvent")
+    expect(keys[0].params.commands).toEqual(["selectAll"])
+    expect(typedText(tab.calls)).toBe("score-based generative model")
+    expect(keydowns).toBe("score-based generative model".length + 1)
+    expect(inputs).toBe("score-based generative model".length)
+  }
+  const login = fakeTab({
+    url: "https://journal.example/",
+    html: `<input id="pw" type="password" value="x" data-box="10,10,100,20">`,
+  })
+  const { command } = setup(login)
+  await expect(command("browser_act", { selector: "#pw", act: { kind: "type", text: "hunter2" } })).rejects.toThrow(
+    PASSWORD_COPY,
+  )
+  expect(login.calls.some((call) => call.method === "Input.dispatchKeyEvent")).toBe(false)
+  expect((login.page.document.getElementById("pw") as any).value).toBe("x")
 })
 
 test("an act lets a tab nobody sees draw two frames before its input", async () => {
@@ -1646,9 +1727,7 @@ test("an act waits for its target to be revealed, then uses it", async () => {
   expect(outcome.result).toMatchObject({ done: "type" })
   expect(polls).toBe(3)
   expect(tab.page.document.activeElement?.id).toBe("q")
-  expect(tab.calls.filter((call) => call.method === "Input.insertText").map((call) => call.params.text)).toEqual([
-    "diffusion models",
-  ])
+  expect(typedText(tab.calls)).toBe("diffusion models")
 })
 
 test("type fails, sending no keys, into an element that cannot take the focus or when the focus does not land", async () => {
@@ -1702,7 +1781,7 @@ test("an act's password check judges the element it aims at: a hidden first matc
   expect(clicked.result.done).toBe("click")
   pw.focus()
   await expect(command("browser_act", { act: { kind: "type", text: "hunter2" } })).rejects.toThrow(PASSWORD_COPY)
-  expect(tab.calls.some((call) => call.method === "Input.insertText")).toBe(false)
+  expect(tab.calls.some((call) => call.method === "Input.dispatchKeyEvent")).toBe(false)
   expect(pw.value).toBe("")
 })
 
@@ -2036,10 +2115,11 @@ test("typing checks the focus before each chunk: a page moving it into a passwor
   tab.contents.emit("dom-ready")
   await Bun.sleep(10)
   // After the first 40 characters the page moves the focus on, into the password field.
-  tab.onInput((call) => void (call.method === "Input.insertText" && (doc.getElementById("pw") as any).focus()))
+  tab.onInput((call) => void (call.params?.type === "keyDown" && (doc.getElementById("pw") as any).focus()))
   const text = "x".repeat(100)
   await expect(command("browser_act", { selector: "#q", act: { kind: "type", text } })).rejects.toThrow(PASSWORD_COPY)
-  expect(tab.calls.filter((call) => call.method === "Input.insertText")).toHaveLength(1)
+  // The first piece went (the select-all and 40 characters); the check before the next one stopped it.
+  expect(typedText(tab.calls)).toHaveLength(40)
 })
 
 // Round 10: the guard never holds the person's keys; every frame owner and
@@ -2061,7 +2141,7 @@ test("N5b: a take-over mid-typing lifts the password guard in every frame: the p
   const abort = new AbortController()
   let armedFor = 0
   tab.onInput((call) => {
-    if (call.method !== "Input.insertText") return
+    if (call.params?.type !== "keyDown") return
     armedFor = guardLeft(child)
     // The person takes over: the act is aborted and the debugger let go, as the engine does.
     abort.abort()
@@ -2090,7 +2170,7 @@ test("the password guard is renewed in the focused frame right before each piece
   await execute.attach(tab.contents)
   await command("browser_act", { selector: "#q", act: { kind: "type", text: "x".repeat(250) } })
   const calls = tab.calls
-  const pieces = calls.flatMap((call, index) => (call.method === "Input.insertText" ? [index] : []))
+  const pieces = typedPieces(calls)
   expect(pieces.length).toBeGreaterThan(1)
   const expression = (call: any) => String(call.params?.expression ?? "")
   for (const piece of pieces) {
@@ -2115,7 +2195,7 @@ test("B2: before each piece the shell world's guard is renewed too (its tracker 
   await execute.attach(tab.contents)
   await command("browser_act", { selector: "#q", act: { kind: "type", text: "x".repeat(250) } })
   const calls = tab.calls
-  const pieces = calls.flatMap((call, index) => (call.method === "Input.insertText" ? [index] : []))
+  const pieces = typedPieces(calls)
   expect(pieces.length).toBeGreaterThan(1)
   const expression = (call: any) => String(call.params?.expression ?? "")
   for (const piece of pieces) {
@@ -2172,7 +2252,7 @@ test("a password field in a same-origin <object> frame is judged, though the she
   })
   const { command } = setup(tab)
   await expect(command("browser_act", { act: { kind: "type", text: "hunter2" } })).rejects.toThrow(PASSWORD_COPY)
-  expect(tab.calls.some((call) => call.method === "Input.insertText")).toBe(false)
+  expect(tab.calls.some((call) => call.method === "Input.dispatchKeyEvent")).toBe(false)
 })
 
 test("N4: a password field inside a closed shadow root is refused, focused or under the point", async () => {
@@ -2190,7 +2270,7 @@ test("N4: a password field inside a closed shadow root is refused, focused or un
   await expect(
     command("browser_act", { point: { x: 200, y: 120 }, act: { kind: "type", text: "hunter2" } }),
   ).rejects.toThrow(PASSWORD_COPY)
-  expect(tab.calls.some((call) => call.method === "Input.insertText")).toBe(false)
+  expect(tab.calls.some((call) => call.method === "Input.dispatchKeyEvent")).toBe(false)
 })
 
 test("N2: frames nested deeper than can be followed are refused, not judged by the last one reached", async () => {

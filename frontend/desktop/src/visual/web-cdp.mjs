@@ -29,7 +29,7 @@ import {
   pageError,
   selectorOf,
 } from "./cdp-core.mjs"
-import { inputEvents } from "./cdp-input.mjs"
+import { inputEvents, replaceTextEvents } from "./cdp-input.mjs"
 import { TWO_FRAMES, locateExpression } from "./cdp-page.mjs"
 import {
   PASSWORD_TRACKER,
@@ -949,11 +949,15 @@ export function createWebExecutor({
    */
   async function typeGuarded(ctx, contents, lists, events) {
     const pieces = []
+    // Events that mark their pieces (a `type`) are split there; a key combo at each key down.
+    const marked = events.some((event) => event.piece)
     for (const event of events) {
       if (
-        event.method === "Input.insertText" ||
-        event.params?.type === "keyDown" ||
-        event.params?.type === "rawKeyDown"
+        marked
+          ? event.piece
+          : event.method === "Input.insertText" ||
+            event.params?.type === "keyDown" ||
+            event.params?.type === "rawKeyDown"
       )
         pieces.push([event])
       else if (pieces.length > 0) pieces.at(-1).push(event)
@@ -1648,7 +1652,13 @@ export function createWebExecutor({
               // The tab may have left the approved site while the checks ran: judged again, last, before any input.
               const moved = pageRefusal(contents, contents.getURL(), lists)
               if (moved) return { result: base(tab, contents, { refused: moved }) }
-              const events = act.kind === "set" ? [] : inputEvents(act, box, to?.box)
+              // A `type` replaces what the field holds, key by key; `set` writes the value by script.
+              const events =
+                act.kind === "set"
+                  ? []
+                  : act.kind === "type"
+                    ? replaceTextEvents(String(act.text ?? ""))
+                    : inputEvents(act, box, to?.box)
               // The pointer arrives (the hover) before the last checks: anything the page
               // does on it (a frame moved under the cursor) is judged before the press.
               // A hover's move is the act itself: sent last, after the checks below,

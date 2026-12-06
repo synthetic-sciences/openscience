@@ -106,6 +106,43 @@ function setValue(value) {
 export const SET_VALUE = setValue.toString()
 
 /**
+ * The browser's `type`: what a person does to replace a field's text. Select
+ * all (Control+A, carried out by the editor's selectAll command whatever the
+ * platform), then one key per character, so the page's key handlers and
+ * autocomplete run as for a person and the selection is replaced. A control
+ * character (a new line, a tab) goes in as text, never as its key: Enter would
+ * submit a form, Tab would move the focus. `piece` marks where each run of
+ * TYPE_CHUNK characters starts (the select-all starts the first); the caller
+ * checks the focus before each.
+ * @param {string} text
+ * @returns {(CdpEvent & { piece?: true })[]}
+ */
+export function replaceTextEvents(text) {
+  const all = { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: MODIFIERS.Control.bit }
+  /** @type {(CdpEvent & { piece?: true })[]} */
+  const events = [
+    { method: "Input.dispatchKeyEvent", params: { type: "rawKeyDown", ...all, commands: ["selectAll"] }, piece: true },
+    { method: "Input.dispatchKeyEvent", params: { type: "keyUp", ...all } },
+  ]
+  let count = 0
+  for (const char of Array.from(text)) {
+    const piece = count > 0 && count % TYPE_CHUNK === 0 ? { piece: /** @type {true} */ (true) } : {}
+    count++
+    if (/[\u0000-\u001f\u007f]/.test(char)) {
+      events.push({ method: "Input.insertText", params: { text: char }, ...piece })
+      continue
+    }
+    events.push({
+      method: "Input.dispatchKeyEvent",
+      params: { type: "keyDown", key: char, text: char, unmodifiedText: char },
+      ...piece,
+    })
+    events.push({ method: "Input.dispatchKeyEvent", params: { type: "keyUp", key: char } })
+  }
+  return events
+}
+
+/**
  * The events an act sends, in order. `set` gives one Runtime.callFunctionOn;
  * the caller adds the element's `objectId`.
  * @param {{ kind: string, label?: string, text?: string, key?: string, value?: string, dx?: number, dy?: number }} act

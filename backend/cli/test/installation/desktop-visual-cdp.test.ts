@@ -16,6 +16,7 @@ import {
   scaleFor,
 } from "../../../../frontend/desktop/src/visual/cdp.mjs"
 import { PASSWORD_COPY } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
+import { replaceTextEvents } from "../../../../frontend/desktop/src/visual/cdp-input.mjs"
 
 const source = (name: string) =>
   Bun.file(new URL(`../../../../frontend/desktop/src/visual/${name}`, import.meta.url)).text()
@@ -482,6 +483,25 @@ test("a key combination holds its modifiers and releases them in reverse order",
   // Ctrl+Shift+z must not type a "z".
   expect(events[2].params.text).toBeUndefined()
   expect(events[2].params.modifiers).toBe(2 | 8)
+})
+
+test("replaceTextEvents: select all, then one key per character in pieces of 40; a new line or a tab goes in as text", () => {
+  const events = replaceTextEvents("a".repeat(41) + "\nb\t")
+  expect(events[0]).toMatchObject({
+    method: "Input.dispatchKeyEvent",
+    params: { type: "rawKeyDown", key: "a", modifiers: 2, commands: ["selectAll"] },
+    piece: true,
+  })
+  const downs = events.filter((event) => event.params.type === "keyDown")
+  expect(downs.map((event) => event.params.text).join("")).toBe("a".repeat(41) + "b")
+  expect(events.filter((event) => event.method === "Input.insertText").map((event) => event.params.text)).toEqual([
+    "\n",
+    "\t",
+  ])
+  // Every key down has its key up; a piece starts at the select-all and at the 41st character.
+  expect(events.filter((event) => event.params.type === "keyUp")).toHaveLength(downs.length + 1)
+  expect(events.filter((event) => event.piece)).toEqual([events[0], downs[40]])
+  expect(releaseFor(events)).toEqual([])
 })
 
 test("typing inserts the text in chunks of 40 characters", () => {
