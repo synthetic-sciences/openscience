@@ -15,11 +15,12 @@
 //   the gesture is the tab's own before-mouse-event / before-input-event,
 //   which the agent's input never counts as: input and navigations while an
 //   agent window drives the tab are ignored. One gesture starts at most one
-//   navigation. Enter or Space counts only when the page's focus is not in
-//   an editable field (a text input, a text area, an editable area): typing
-//   a space in a page's text box opens no window. The focus is read when the
-//   key comes (editableFocus); unread by the time the page commits, or
-//   unreadable, the key does not count.
+//   navigation. Where the page's focus is decides a key: Space counts only
+//   outside any editable field (typing a space in a text box opens no
+//   window); Enter counts outside one and in a single-line text input (a
+//   site's search box sends its search), not in a text area or an editable
+//   area. The focus is read when the key comes (focusKind); unread by the
+//   time the page commits, or unreadable, the key does not count.
 //
 // Server redirects within that navigation are part of it: the origin
 // recorded is the one it commits on. A navigation the page starts by
@@ -31,11 +32,15 @@
 // approvals when a command reports it.
 
 /**
- * Run in the tab's page (the shell's isolated world): whether its focus is in
- * an editable field. Into open shadow roots and same-origin frames; a
- * cross-origin frame's focus can't be seen, so it counts as editable.
+ * Run in the tab's page (the shell's isolated world): where its focus is.
+ * "line": a single-line text input (text, search, url, email, tel, number or
+ * untyped; never a password field); "editable": any other editable field (a
+ * text area, an editable area, another typed input); "none": neither. Into
+ * open shadow roots and same-origin frames; a cross-origin frame's focus
+ * can't be seen, so it counts as "editable".
  */
-export const EDITABLE_FOCUS = `(() => {
+export const FOCUS_KIND = `(() => {
+  const LINE = new Set(["text", "search", "url", "email", "tel", "number"])
   const NOT_TYPED = new Set(["button", "submit", "reset", "image", "checkbox", "radio", "file", "range", "color", "hidden"])
   let el = document.activeElement
   for (let depth = 0; el && depth < 32; depth++) {
@@ -43,15 +48,18 @@ export const EDITABLE_FOCUS = `(() => {
     else if (el.localName === "iframe" || el.localName === "frame") {
       let inner
       try { inner = el.contentDocument } catch {}
-      if (!inner) return true
+      if (!inner) return "editable"
       el = inner.activeElement
     } else break
   }
-  if (!el) return false
-  if (el.isContentEditable) return true
-  if (el.localName === "textarea") return true
-  if (el.localName === "input") return !NOT_TYPED.has(String(el.type || "text").toLowerCase())
-  return false
+  if (!el) return "none"
+  if (el.localName === "input") {
+    const type = String(el.type || "text").toLowerCase()
+    if (LINE.has(type)) return "line"
+    return NOT_TYPED.has(type) ? "none" : "editable"
+  }
+  if (el.isContentEditable || el.localName === "textarea") return "editable"
+  return "none"
 })()`
 
 /** How soon after the person's mouse button or key a navigation counts as theirs. */
@@ -60,10 +68,10 @@ export const GESTURE_MS = 1_000
 export const PANE_MS = 2_000
 
 /**
- * @param {{ driving: (contents: any) => boolean, now?: () => number, editableFocus?: (contents: any) => Promise<boolean> }} options
- *   `editableFocus`: whether the page's focus is in an editable field (without it, no key counts).
+ * @param {{ driving: (contents: any) => boolean, now?: () => number, focusKind?: (contents: any) => Promise<string> }} options
+ *   `focusKind`: where the page's focus is, as FOCUS_KIND answers (without it, no key counts).
  */
-export function createPersonSites({ driving, now = Date.now, editableFocus = async () => true }) {
+export function createPersonSites({ driving, now = Date.now, focusKind = async () => "editable" }) {
   /** sessionID -> https origins the person opened in its tabs, in order. */
   const sites = new Map()
   /** sessionID + tab id -> the pane's own load about to start: its address, or any for a history step. */
@@ -98,8 +106,8 @@ export function createPersonSites({ driving, now = Date.now, editableFocus = asy
   function attach(sessionID, tabId, contents) {
     if (!contents || attached.has(contents) || typeof sessionID !== "string") return
     attached.add(contents)
-    // A primary-button release, or Enter or Space pressed outside an editable
-    // field: what activates a link or a form.
+    // A primary-button release, Enter or Space outside an editable field, or
+    // Enter in a single-line text input: what activates a link or a form.
     contents.on?.("before-mouse-event", (_event, mouse) => {
       if (mouse?.type === "mouseUp" && mouse.button === "left" && !driving(contents))
         gestures.set(contents, { at: now(), counts: true })
@@ -110,10 +118,11 @@ export function createPersonSites({ driving, now = Date.now, editableFocus = asy
       if (driving(contents)) return
       const record = { at: now(), counts: /** @type {boolean | undefined} */ (undefined) }
       gestures.set(contents, record)
+      const enter = input.key === "Enter"
       Promise.resolve()
-        .then(() => editableFocus(contents))
+        .then(() => focusKind(contents))
         .then(
-          (editable) => (record.counts = editable === false),
+          (kind) => (record.counts = kind === "none" || (enter && kind === "line")),
           () => (record.counts = false),
         )
     })

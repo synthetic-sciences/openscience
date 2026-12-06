@@ -533,6 +533,8 @@ await import("./src/main.mjs")
       if (u.pathname === "/p/script") return html('<script>location.href = "https://script.person.test/x"</script>')
       // Typing a space in the page's text box: its key handler navigates (not the person's).
       if (u.pathname === "/p/typespace") return html('<input id="t" style="width:300px"><script>const t = document.getElementById("t"); t.focus(); document.addEventListener("keydown", (e) => { if (e.key === " ") location.href = "https://typespace.person.test/x" })</script>')
+      // Enter in the page's search box (a single-line input) sends the search: the person's.
+      if (u.pathname === "/p/typeenter") return html('<form action="https://searched.person.test/results"><input id="q" name="q" type="search" value="graphene"></form><script>document.getElementById("q").focus()</script>')
       // Enter on a focused link: the person's.
       if (u.pathname === "/p/keylink") return html('<a id="go" href="https://keylink.person.test/x">Go</a><script>document.getElementById("go").focus()</script>')
       return undefined
@@ -1201,9 +1203,10 @@ await import("./src/main.mjs")
   await pause(1200)
   // Pages the person opened (person-sites.mjs), in real Electron 44: an
   // address they entered, a link they clicked (through a server redirect),
-  // what a page's click handler does within the second after the click and
-  // Enter on a focused link count; a meta refresh, a timer and a script with
-  // no click before them, and a space typed in a text box, do not.
+  // what a page's click handler does within the second after the click,
+  // Enter in a search box and Enter on a focused link count; a meta refresh,
+  // a timer and a script with no click before them, and a space typed in a
+  // text box, do not.
   {
     const label = "pages the person opened"
     const seen = await main(
@@ -1253,12 +1256,12 @@ await import("./src/main.mjs")
       click()
       steps.clickTimer = await until("https://clicktimer.person.test/")
       // Keys: a space typed in a text box is not a gesture (its page's move is not the person's);
-      // Enter on a focused link is.
+      // Enter in a search box and Enter on a focused link are.
       const key = (keyCode) => {
         c().focus()
         for (const type of ["keyDown", "char", "keyUp"]) c().sendInputEvent({ type, keyCode })
       }
-      for (const [page, keyCode, target] of [["/p/typespace", "Space", "https://typespace.person.test/"], ["/p/keylink", "Enter", "https://keylink.person.test/"]]) {
+      for (const [page, keyCode, target] of [["/p/typespace", "Space", "https://typespace.person.test/"], ["/p/typeenter", "Enter", "https://searched.person.test/"], ["/p/keylink", "Enter", "https://keylink.person.test/"]]) {
         await wait(1200)
         await engine.browse(arg.id, "navigate", { tab, url: "https://typed.person.test" + page })
         steps[page + " page"] = await until("https://typed.person.test" + page)
@@ -1282,6 +1285,7 @@ await import("./src/main.mjs")
       "https://typed.person.test",
       "https://landed.person.test",
       "https://clicktimer.person.test",
+      "https://searched.person.test",
       "https://keylink.person.test",
     ]
     if (Object.values(seen.steps).some((step) => step === false))

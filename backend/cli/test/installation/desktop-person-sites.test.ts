@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { GlobalWindow } from "happy-dom"
-import { EDITABLE_FOCUS, GESTURE_MS, createPersonSites } from "../../../../frontend/desktop/src/visual/person-sites.mjs"
+import { FOCUS_KIND, GESTURE_MS, createPersonSites } from "../../../../frontend/desktop/src/visual/person-sites.mjs"
 
 const LISTS = { origins: ["https://approved.org"], domains: ["https://*.wiki.org"], blocked: ["bad.org"] }
 
@@ -26,13 +26,14 @@ class Contents extends EventEmitter {
 function setup() {
   let time = 1_000_000
   let agent = false
-  // Where the page's focus is when a key comes: a link or nothing, an editable field, or unreadable.
-  let focus: "other" | "editable" | "error" = "other"
-  const editableFocus = async () => {
+  // Where the page's focus is when a key comes: a link or nothing, a single-line text input,
+  // another editable field (a text area, an editable area), or unreadable.
+  let focus: "none" | "line" | "editable" | "error" = "none"
+  const focusKind = async () => {
     if (focus === "error") throw new Error("the page did not answer")
-    return focus === "editable"
+    return focus
   }
-  const sites = createPersonSites({ driving: () => agent, now: () => time, editableFocus })
+  const sites = createPersonSites({ driving: () => agent, now: () => time, focusKind })
   const tab = new Contents()
   sites.attach("s1", "w1", tab)
   return {
@@ -40,7 +41,7 @@ function setup() {
     tab,
     advance: (ms: number) => (time += ms),
     drive: (on: boolean) => (agent = on),
-    focusIn: (where: "other" | "editable" | "error") => (focus = where),
+    focusIn: (where: "none" | "line" | "editable" | "error") => (focus = where),
   }
 }
 
@@ -82,32 +83,36 @@ test("only a primary-button click or Enter/Space is a gesture: other buttons and
   expect(sites.of("s1")).toEqual(["https://space.example"])
 })
 
-test("cleanup 7: Space or Enter typed in an editable field is not a gesture; a left click there still is", async () => {
+test("cleanup 7: Enter in a single-line text input or on a link is a gesture; Space in a field, and Enter in a text area or editable area, are not", async () => {
   const { sites, tab, advance, focusIn } = setup()
-  // Typing in a page's text box (a space, or Enter in a field): its page's own next move is not the person's.
-  focusIn("editable")
-  await tab.key(" ", "Space")
-  tab.navigate("https://typed-space.example/")
-  advance(GESTURE_MS + 1)
-  await tab.key("Enter")
-  tab.navigate("https://typed-enter.example/")
-  advance(GESTURE_MS + 1)
+  const tryKey = async (where: "none" | "line" | "editable" | "error", key: string, url: string) => {
+    focusIn(where)
+    await tab.key(key, key === " " ? "Space" : key)
+    tab.navigate(url)
+    advance(GESTURE_MS + 1)
+  }
+  // Typing a space in a text box, or Enter in a text area or an editable area: not the person's move.
+  await tryKey("line", " ", "https://space-in-input.example/")
+  await tryKey("editable", " ", "https://space-in-textarea.example/")
+  await tryKey("editable", "Enter", "https://enter-in-textarea.example/")
   // The focus could not be read: not counted either.
-  focusIn("error")
-  await tab.key("Enter")
-  tab.navigate("https://unknown-focus.example/")
-  advance(GESTURE_MS + 1)
+  await tryKey("error", "Enter", "https://unknown-focus.example/")
   expect(sites.of("s1")).toEqual([])
-  // A left click still counts, wherever the focus is.
+  // Enter in a site's search box (a single-line input) sends the search: the person's.
+  await tryKey("line", "Enter", "https://search-results.example/")
+  // Enter or Space on a focused link or button: the person's.
+  await tryKey("none", "Enter", "https://link.example/")
+  await tryKey("none", " ", "https://button.example/")
+  // A left click counts wherever the focus is.
   focusIn("editable")
   tab.click()
   tab.navigate("https://clicked.example/")
-  advance(GESTURE_MS + 1)
-  // Enter on a link (focus outside any editable field) counts.
-  focusIn("other")
-  await tab.key("Enter")
-  tab.navigate("https://link.example/")
-  expect(sites.of("s1")).toEqual(["https://clicked.example", "https://link.example"])
+  expect(sites.of("s1")).toEqual([
+    "https://search-results.example",
+    "https://link.example",
+    "https://button.example",
+    "https://clicked.example",
+  ])
 })
 
 test("what the page does in response to the person's click within the window counts, as in Chrome: a timer or a script hop", async () => {
@@ -183,31 +188,38 @@ test("the person's origins join a command's lists, per conversation, until forgo
   expect(sites.of("s1")).toEqual([])
 })
 
-test("cleanup 7: the page's focus is editable in a text input, a text area or an editable area; not on a link or a button", async () => {
-  const cases: [string, boolean][] = [
-    [`<input id="f">`, true],
-    [`<input id="f" type="search">`, true],
-    [`<input id="f" type="email">`, true],
-    [`<textarea id="f"></textarea>`, true],
-    [`<div id="f" contenteditable="true" tabindex="0">x</div>`, true],
-    [`<a id="f" href="/next">Next</a>`, false],
-    [`<button id="f">Go</button>`, false],
-    [`<input id="f" type="submit">`, false],
-    [`<input id="f" type="checkbox">`, false],
+test("cleanup 7: the page's focus kind: a single-line text input, another editable field, or neither", async () => {
+  const cases: [string, string][] = [
+    [`<input id="f">`, "line"],
+    [`<input id="f" type="text">`, "line"],
+    [`<input id="f" type="search">`, "line"],
+    [`<input id="f" type="url">`, "line"],
+    [`<input id="f" type="email">`, "line"],
+    [`<input id="f" type="tel">`, "line"],
+    [`<input id="f" type="number">`, "line"],
+    // Not a single-line field the ruling counts: a password field, a date, a text area, an editable area.
+    [`<input id="f" type="password">`, "editable"],
+    [`<input id="f" type="date">`, "editable"],
+    [`<textarea id="f"></textarea>`, "editable"],
+    [`<div id="f" contenteditable="true" tabindex="0">x</div>`, "editable"],
+    [`<a id="f" href="/next">Next</a>`, "none"],
+    [`<button id="f">Go</button>`, "none"],
+    [`<input id="f" type="submit">`, "none"],
+    [`<input id="f" type="checkbox">`, "none"],
   ]
-  for (const [html, editable] of cases) {
+  const kind = (window: GlobalWindow) => new Function("document", `return ${FOCUS_KIND}`)(window.document)
+  for (const [html, expected] of cases) {
     const window = new GlobalWindow({ url: "https://page.example/" })
     try {
       window.document.body.innerHTML = html
       ;(window.document.getElementById("f") as unknown as { focus(): void }).focus()
-      const focused = new Function("document", `return ${EDITABLE_FOCUS}`)(window.document)
-      expect([html, focused]).toEqual([html, editable])
+      expect([html, kind(window)]).toEqual([html, expected])
     } finally {
       await window.happyDOM.close()
     }
   }
   // Nothing focused: the body, not a field.
   const window = new GlobalWindow({ url: "https://page.example/" })
-  expect(new Function("document", `return ${EDITABLE_FOCUS}`)(window.document)).toBe(false)
+  expect(kind(window)).toBe("none")
   await window.happyDOM.close()
 })
