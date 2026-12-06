@@ -956,6 +956,46 @@ await import("./src/main.mjs")
     )
     if (typed) problems.push(`${label}: text went into the page anyway ("${typed}")`)
   }
+  // Typing replaces what a filled field holds (an input, a text area, an
+  // editable area), with keys the page's own handlers see. The fields are put
+  // at the top of the page for this step and taken away after it.
+  {
+    const inPage = (code) =>
+      main(
+        `${WINDOW}; const view = w.contentView.children.find(${pick}); return view?.webContents.executeJavaScript(${JSON.stringify(`(() => {${code}\n})()`)})`,
+        { id: sessionID },
+      )
+    await inPage(`
+      const box = document.createElement("div")
+      box.id = "filled"
+      box.innerHTML = '<input id="fill-input" value="diffusion models" style="display:block;width:300px;height:24px">' +
+        '<textarea id="fill-area" style="display:block;width:300px;height:48px">old line one\\nold line two</textarea>' +
+        '<div id="fill-edit" contenteditable="true" style="display:block;width:300px;height:24px;border:1px solid">old words</div>'
+      document.body.prepend(box)
+      window.keysSeen = {}
+      for (const el of box.children) el.addEventListener("keydown", () => (window.keysSeen[el.id] = (window.keysSeen[el.id] ?? 0) + 1))
+    `)
+    const text = "score-based generative model"
+    for (const [id, read] of [
+      ["fill-input", "value"],
+      ["fill-area", "value"],
+      ["fill-edit", "textContent"],
+    ]) {
+      const label = `type into a filled ${id.slice(5)}`
+      const typed = await failing("browser_act", {
+        tab,
+        selector: `#${id}`,
+        act: { kind: "type", text, label: "Type" },
+      })
+      const after = await inPage(
+        `return { value: document.getElementById(${JSON.stringify(id)}).${read}, keys: window.keysSeen[${JSON.stringify(id)}] ?? 0 }`,
+      )
+      results.push(`${label}: ${typed.error ?? typed.result?.done}, now "${after?.value}", ${after?.keys} keys seen`)
+      if (typed.error || after?.value !== text) problems.push(`${label}: ${typed.error ?? `now "${after?.value}"`}`)
+      if (!(after?.keys >= text.length)) problems.push(`${label}: the page's key handler saw ${after?.keys} keys`)
+    }
+    await inPage(`document.getElementById("filled").remove()`)
+  }
   // Typing in the real page: the keys reach a field; and when the page moves
   // the focus into a password field after the first 40 characters, the rest
   // is refused, the password field left empty.
