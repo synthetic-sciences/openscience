@@ -1029,6 +1029,28 @@ test("S1: any other page script that throws says what failed, never Electron's r
   expect(error?.message).not.toContain("Script failed")
 })
 
+test("S1: Electron's raw texts for a page that went away reach the model as a short plain message", async () => {
+  const tab = fakeTab({ url: "https://journal.example/paper", html: `<p>x</p>` })
+  const { command } = setup(tab)
+  for (const raw of [
+    "Render frame was disposed before WebFrameMain could be accessed",
+    "Execution context was destroyed.",
+    "Cannot find context with specified id",
+  ]) {
+    tab.contents.executeJavaScriptInIsolatedWorld = async () => {
+      throw new Error(raw)
+    }
+    const error = await command("browser_read").then(
+      () => undefined,
+      (error: Error) => error,
+    )
+    expect([raw, error?.message]).toEqual([
+      raw,
+      "Could not read the page: it navigated, reloaded or closed meanwhile; read it again.",
+    ])
+  }
+})
+
 test("refs are numbered per conversation: a ref from another tab is refused there, not taken for its element", async () => {
   const one = fakeTab({ url: "https://journal.example/a", html: `<button data-box="10,10,80,20">A</button>` })
   const two = fakeTab({ url: "https://journal.example/b", html: `<button data-box="10,10,80,20">B</button>` })

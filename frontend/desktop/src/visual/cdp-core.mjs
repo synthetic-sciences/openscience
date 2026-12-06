@@ -134,6 +134,13 @@ export function changedBeforeInput(selector, reason) {
   )
 }
 
+/**
+ * Raw Electron and DevTools-Protocol texts for a frame, a document or a
+ * context that went away mid-call (a navigation, a reload, a closed tab).
+ */
+export const GONE =
+  /Render frame was disposed|WebFrameMain could not be|Execution context was destroyed|Cannot find context with specified id|Inspected target navigated or closed|Target closed|No target with given id|Session with given id not found|Object has been destroyed/
+
 /** The error for a failed page script: a bad selector says so plainly, anything else is a failed read. */
 export function pageError(text) {
   const at = String(text).indexOf("Not a valid selector:")
@@ -141,6 +148,9 @@ export function pageError(text) {
   // A ref the page's snapshot no longer has: said as it is.
   const ref = /Ref e\d+: [^\n]*/.exec(String(text))
   if (ref) return new Error(ref[0])
+  // Electron's and the DevTools Protocol's words for a page that went away while it was read.
+  if (GONE.test(String(text)))
+    return new Error("Could not read the page: it navigated, reloaded or closed meanwhile; read it again.")
   // Electron's generic answer for a script that threw names no cause: never shown raw.
   if (/Script failed to execute/.test(String(text)))
     return new Error(

@@ -20,6 +20,7 @@
 import path from "node:path"
 import {
   CURSOR_PAUSE_MS,
+  GONE,
   PASSWORD_COPY,
   changedBeforeInput,
   createCore,
@@ -1443,6 +1444,9 @@ export function createWebExecutor({
           const message = error instanceof Error ? error.message : String(error)
           if (contents.isDestroyed() || /Object has been destroyed/.test(message))
             throw new Error(`Website tab ${tab} was closed`)
+          // Any other raw text for a page that went away mid-command: said plainly.
+          if (GONE.test(message) && !message.startsWith("Could not"))
+            throw new Error("The page navigated, reloaded or closed while the command ran; read it again.")
           throw error
         }
       }),
