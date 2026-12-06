@@ -40,3 +40,29 @@ test("explicit record deletion removes its legacy backup as well as its database
   await expect(Storage.read(key)).rejects.toBeInstanceOf(Storage.NotFoundError)
   expect(await Bun.file(source).exists()).toBe(false)
 })
+
+test("a model call that lands after its conversation was deleted recreates no rows", async () => {
+  const sessionID = `ses_trace_deleted_${crypto.randomUUID()}`
+  const call = (id: string): SessionTraceStore.ModelCall => ({
+    id,
+    sessionID,
+    messageID: "msg_trace",
+    route: "byok",
+    provider: "openai",
+    model: "fixture",
+    occurredAt: 1,
+  })
+  await SessionTraceStore.recordModelCall(call("call_before"))
+  expect((await SessionTraceStore.read(sessionID)).modelCalls).toHaveLength(1)
+  // A call in flight when the conversation went: its record comes after the delete.
+  const inFlight = SessionTraceStore.recordModelCall(call("call_in_flight"))
+  await SessionTraceStore.remove(sessionID)
+  await inFlight
+  await SessionTraceStore.recordModelCall(call("call_after"))
+  expect((await SessionTraceStore.read(sessionID)).modelCalls).toEqual([])
+  // Another conversation records as before.
+  const other = `ses_trace_kept_${crypto.randomUUID()}`
+  await SessionTraceStore.recordModelCall({ ...call("call_other"), sessionID: other })
+  expect((await SessionTraceStore.read(other)).modelCalls).toHaveLength(1)
+  await SessionTraceStore.remove(other)
+})

@@ -247,14 +247,24 @@ export namespace TraceQueue {
     await discardBackup()
   }
   // Conversations deleted in this process (their own and telemetry ids): a
-  // model call still in flight when one went queues nothing for it after.
+  // model call still in flight when one went queues nothing for it after,
+  // and records no model_call row (SessionTraceStore).
   const removed = new Set<string>()
+
+  /** Marks conversations deleted (their own or telemetry ids) for the rest of this process. */
+  export function markRemoved(...ids: string[]) {
+    for (const id of ids) removed.add(id)
+  }
+
+  /** Whether the conversation was deleted in this process. */
+  export function isRemoved(id: string) {
+    return removed.has(id)
+  }
 
   /** Remove a deleted conversation's local traces, queued and acknowledged
    * (by its telemetry id), and its open bindings (by its own id). */
   export async function removeSession(sessionID: string, telemetryID: string) {
-    removed.add(sessionID)
-    removed.add(telemetryID)
+    markRemoved(sessionID, telemetryID)
     await (
       await database()
     ).transaction((db) => {
