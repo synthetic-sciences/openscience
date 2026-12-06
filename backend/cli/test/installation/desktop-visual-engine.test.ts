@@ -12,6 +12,7 @@ import {
   glideMs,
 } from "../../../../frontend/desktop/src/visual/cdp-core.mjs"
 import { AGENT_GRACE_MS } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
+import { SIGNIN_WATCH } from "../../../../frontend/desktop/src/visual/web-cdp.mjs"
 
 // The engine's modules import "electron"; these fakes stand in for the parts
 // they use, so startVisualEngine runs here with its real channel, control lock,
@@ -1976,6 +1977,7 @@ test("a sign-in on one host of a site counts the whole registrable site as signe
   await browser(started, "ses_a", "browser_handover", { note: "Please sign in" })
   // The person signs in on the site's login host and hands back there.
   contents.url = "https://login.journal.example/done"
+  contents.emit("did-navigate", {}, contents.url, 200, "OK")
   await engine.act("ses_a", "hand_back")
   expect([...engine.web.signedIn]).toEqual(["login.journal.example"])
   // The tab lands on the content host.
@@ -1987,6 +1989,61 @@ test("a sign-in on one host of a site counts the whole registrable site as signe
   contents.url = "https://other.example/"
   expect((await browser(started, "ses_a", "browser_tabs", { op: "list" })).body.result.signedIn).toBe(false)
   await engine.signOut()
+})
+
+test("D1: a hand-back after a handover marks the site signed in only when the person signed in or the tab moved", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  await browser(started, "ses_a", "browser_open", { url: "https://github.com/login" })
+  const contents = engine.web.pages.contents("ses_a", "w1")
+  const listed = async () => (await browser(started, "ses_a", "browser_tabs", { op: "list" })).body.result
+  const handOver = () => browser(started, "ses_a", "browser_handover", { note: "Please sign in to GitHub" })
+
+  // Handed back without signing in, the tab still on the login page: nothing is marked.
+  await handOver()
+  await engine.act("ses_a", "hand_back")
+  expect([...engine.web.signedIn]).toEqual([])
+  expect(await listed()).toMatchObject({ url: "https://github.com/login", signedIn: false })
+
+  // A plain take-over and hand-back (no handover) never marks a site either.
+  await engine.act("ses_a", "take_over")
+  contents.url = "https://github.com/settings"
+  contents.emit("did-navigate", {}, contents.url, 200, "OK")
+  await engine.act("ses_a", "hand_back")
+  expect([...engine.web.signedIn]).toEqual([])
+
+  // The person submitted a password there while they had control: marked.
+  contents.url = "https://github.com/login"
+  contents.emit("did-navigate", {}, contents.url, 200, "OK")
+  await handOver()
+  // The page's sign-in watch answers that a password was submitted; its other watches wait, as on a page.
+  contents.isolated = (code) => (code === SIGNIN_WATCH ? true : new Promise(() => {}))
+  contents.emit("dom-ready")
+  await settle(() => engine.web.signedIn.size > 0)
+  contents.isolated = () => undefined
+  await engine.act("ses_a", "hand_back")
+  expect([...engine.web.signedIn]).toEqual(["github.com"])
+  expect((await listed()).signedIn).toBe(true)
+  await engine.signOut()
+
+  // A redirect sign-in (another origin, back to the site): the tab committed another address while they had control.
+  await handOver()
+  contents.url = "https://accounts.google.com/signin"
+  contents.emit("did-navigate", {}, contents.url, 200, "OK")
+  contents.url = "https://github.com/dashboard"
+  contents.emit("did-navigate", {}, contents.url, 200, "OK")
+  await engine.act("ses_a", "hand_back")
+  expect([...engine.web.signedIn]).toEqual(["github.com"])
+  await engine.signOut()
+
+  // A reload of the same address is not a move: not marked.
+  contents.url = "https://github.com/login"
+  contents.emit("did-navigate", {}, contents.url, 200, "OK")
+  await handOver()
+  contents.emit("did-navigate", {}, contents.url, 200, "OK")
+  await engine.act("ses_a", "hand_back")
+  expect([...engine.web.signedIn]).toEqual([])
 })
 
 test("Download this file during the agent's grace on the tab is refused at once, not taken for the agent's", async () => {

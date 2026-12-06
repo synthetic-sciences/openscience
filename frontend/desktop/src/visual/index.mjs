@@ -349,6 +349,25 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   const agentUntil = new Map()
   /** Conversations the agent handed over to the person (a sign-in), until the hand-back. */
   const handovers = new Set()
+  /** Handed-over conversations where a tab committed another address while the person had control. */
+  const handoverMoved = new Set()
+  /** contents -> the address it last committed, to tell a move from a reload. */
+  const committedURL = new WeakMap()
+  const watchedMoves = new WeakSet()
+  // A tab of a handed-over conversation commits another address while the
+  // person has control: a redirect sign-in (Google's, say) ends back on the
+  // site, so the hand-back counts it as a sign-in. A reload is not a move.
+  function watchMoves(sessionID, contents) {
+    if (watchedMoves.has(contents)) return
+    watchedMoves.add(contents)
+    committedURL.set(contents, contents.getURL())
+    contents.on("did-navigate", (_event, url) => {
+      const before = committedURL.get(contents)
+      committedURL.set(contents, url)
+      if (url !== before && handovers.has(sessionID) && control.state(sessionID).control === "person")
+        handoverMoved.add(sessionID)
+    })
+  }
   /** sessionID -> website contents whose debugger the take-over let go. */
   const detached = new Map()
 
@@ -362,6 +381,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       tabSessions.set(contents, sessionID)
       forwardShortcuts(sessionID, contents)
       watchTab(contents, { gate, onSignIn })
+      watchMoves(sessionID, contents)
     }
     const active = activeTabs.get(sessionID)
     if (active !== undefined && !tabs.some((tab) => tab.id === active)) {
@@ -797,6 +817,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // in the tool owns that flow, so no took_over note is pushed.
   function handover(sessionID) {
     handovers.add(sessionID)
+    handoverMoved.delete(sessionID)
     takeOver(sessionID, false)
     // The person is asked to act: the Browser pane comes forward.
     push(sessionID, true)
@@ -811,8 +832,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   async function handBack(sessionID) {
     if (control.state(sessionID).control !== "person") return
     reattachWeb(sessionID)
-    if (handovers.delete(sessionID)) {
-      // The person answered the agent's handover: the page they hand back is where they signed in.
+    // The person answered the agent's handover. A password or two-factor
+    // field they submitted already marked its host (onSignIn). Otherwise the
+    // page they hand back counts as signed in only if a tab committed another
+    // address meanwhile (a redirect sign-in landing back on the site); a
+    // hand-back with neither marks nothing, so the agent is told they did not sign in.
+    if (handovers.delete(sessionID) && handoverMoved.delete(sessionID)) {
       const tab = activeTabs.get(sessionID)
       const contents = tab === undefined ? undefined : webPages.contents(sessionID, tab)
       if (contents && !contents.isDestroyed()) signIns.add(hostOf(contents.getURL()))
@@ -1107,7 +1132,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     actLinks.delete(sessionID)
     agentUntil.delete(sessionID)
     revealed(sessionID)
-    if (!personKeeps) handovers.delete(sessionID)
+    if (!personKeeps) {
+      handovers.delete(sessionID)
+      handoverMoved.delete(sessionID)
+    }
     release(sessionID)
     host.forget(sessionID)
     if (keepWeb) {
