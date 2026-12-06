@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import path from "node:path"
 import { Global } from "../../src/global"
 import { Storage } from "../../src/storage/storage"
@@ -54,10 +54,28 @@ test("a model call that lands after its conversation was deleted recreates no ro
   })
   await SessionTraceStore.recordModelCall(call("call_before"))
   expect((await SessionTraceStore.read(sessionID)).modelCalls).toHaveLength(1)
-  // A call in flight when the conversation went: its record comes after the delete.
-  const inFlight = SessionTraceStore.recordModelCall(call("call_in_flight"))
-  await SessionTraceStore.remove(sessionID)
-  await inFlight
+  // A call in flight when the conversation went: held open (its database not yet open)
+  // until the delete has run, then its write comes after it.
+  const research = Storage.research
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  const spy = spyOn(Storage, "research").mockImplementation(async () => {
+    if (first) {
+      first = false
+      await held
+    }
+    return research()
+  })
+  try {
+    const inFlight = SessionTraceStore.recordModelCall(call("call_in_flight"))
+    await Promise.resolve()
+    await SessionTraceStore.remove(sessionID)
+    release()
+    await inFlight
+  } finally {
+    spy.mockRestore()
+  }
   await SessionTraceStore.recordModelCall(call("call_after"))
   expect((await SessionTraceStore.read(sessionID)).modelCalls).toEqual([])
   // Another conversation records as before.

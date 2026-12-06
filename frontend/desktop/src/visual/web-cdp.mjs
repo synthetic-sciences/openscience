@@ -381,15 +381,6 @@ export const SIGNIN_WATCH = `((${passwordTracker})(), (${signInWatch})((caps) =>
 
 const watchedTabs = new WeakSet()
 
-/**
- * The shell's watch on a website tab's contents, from its first page on and
- * whoever has control: on every dom-ready the password tracker goes into each
- * frame the shell's world reaches, the submit watch hands each record to the
- * gate (re-armed after each), and the sign-in watch tells `onSignIn(contents,
- * url)` once per page. Frames that load later get the tracker too.
- * @param {any} contents
- * @param {{ gate: { submitted(contents: any, record: any): void }, onSignIn(contents: any, url: string): void, world?: number, scanMs?: number }} options
- */
 // contents -> the count of its main-frame loads (did-navigate: never a move
 // within the page). A result names it as `document`, so the backend keeps a
 // snapshot only for the document it is of, also at the same address.
@@ -402,6 +393,15 @@ function documentOf(contents) {
   return documents.get(contents)
 }
 
+/**
+ * The shell's watch on a website tab's contents, from its first page on and
+ * whoever has control: on every dom-ready the password tracker goes into each
+ * frame the shell's world reaches, the submit watch hands each record to the
+ * gate (re-armed after each), and the sign-in watch tells `onSignIn(contents,
+ * url)` once per page. Frames that load later get the tracker too.
+ * @param {any} contents
+ * @param {{ gate: { submitted(contents: any, record: any): void }, onSignIn(contents: any, url: string): void, world?: number, scanMs?: number }} options
+ */
 export function watchTab(contents, { gate, onSignIn, world = WEB_WORLD, scanMs = FRAME_SCAN_MS }) {
   if (watchedTabs.has(contents)) return
   watchedTabs.add(contents)
