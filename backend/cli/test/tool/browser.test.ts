@@ -994,6 +994,32 @@ describe("browser confirmations, downloads, uploads and handover", () => {
     })
   })
 
+  test("S3: a download's result names the file's address, and the tab only when the file came from it", async () => {
+    await project(async () => {
+      const target = path.join(Instance.directory, "sources", "data.csv")
+      await fs.mkdir(path.dirname(target), { recursive: true })
+      await fs.writeFile(target, "a,b")
+      // The active tab shows another page: the result is the file's, not the tab's.
+      const url = "https://files.example/data.csv"
+      shell = () => page({ saved: target, snapshot: { elements: [] } })
+      const elsewhere = json((await browse({ action: "download", url }, context({}))).output)
+      expect(elsewhere).toMatchObject({ source: "website", url })
+      expect(elsewhere.title).toBeUndefined()
+      expect(elsewhere.tab).toBeUndefined()
+      expect(elsewhere.snapshot).toBeUndefined()
+      expect(elsewhere.status).toBeUndefined()
+      expect(elsewhere.saved).toEqual([{ path: "sources/data.csv", evidence: expect.any(String) }])
+
+      // The file open in the tab (no url, or the tab's own address): the tab is named.
+      for (const args of [{}, { url: "https://example.org/paper#page=2" }]) {
+        await fs.writeFile(target, "a,b")
+        const own = json((await browse({ action: "download", ...args }, context({}))).output)
+        expect(own).toMatchObject({ url: "https://example.org/paper", title: "A paper", tab: "t1" })
+        expect(own.saved).toEqual([{ path: "sources/data.csv", evidence: expect.any(String) }])
+      }
+    })
+  })
+
   test("upload refuses a file outside the project or in the web profile before asking", async () => {
     const before = process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
     shell = holding([held("u1", "upload", "example.org", { file: { name: "data.csv", size: 3 } })])

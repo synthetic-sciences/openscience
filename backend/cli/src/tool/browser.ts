@@ -423,8 +423,15 @@ export const BrowserTool = Tool.define("browser", {
       throw new Error("The tab is on a site that is not approved; nothing was done on it.")
     }
 
-    const shown = head(result)
     if (snapshot && result.snapshot === undefined) result = { ...result, snapshot: snapshot.value }
+    // A download is named by the file's address; the tab (its page, its
+    // snapshot) only when the file is the one it shows.
+    const fetched = action === "download" ? downloadedFrom(params.url, result) : undefined
+    if (fetched?.fromTab === false) {
+      const { tab: _tab, title: _title, status: _status, signedIn: _signedIn, snapshot: _snapshot, ...rest } = result
+      result = { ...rest, url: fetched.url }
+    }
+    const shown = head(result)
     // A read, an extract, an image or a snapshot of a page where the person is signed in.
     const sawPage = READS.has(action) || images.length > 0 || result.snapshot !== undefined
     if (result.signedIn === true && sawPage) await BrowserGuard.markSignedInRead(ctx.sessionID)
@@ -694,6 +701,14 @@ function commandArgs(params: Params) {
   if (params.act !== undefined) args.act = params.act
   if (params.op !== undefined) args.op = params.op
   return args
+}
+
+/** The address a download took its file from, and whether that is the page its tab shows (fragments aside). */
+function downloadedFrom(url: string | undefined, result: Record<string, unknown>) {
+  const page = typeof result.url === "string" ? result.url : undefined
+  if (url === undefined) return { url: page, fromTab: true }
+  const bare = (value: string) => value.split("#")[0]
+  return { url, fromTab: page !== undefined && bare(url) === bare(page) }
 }
 
 function head(result: Record<string, unknown>) {
