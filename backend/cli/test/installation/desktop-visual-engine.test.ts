@@ -2018,7 +2018,7 @@ test("D1: a hand-back after a handover marks the site signed in only when the pe
   contents.emit("did-navigate", {}, contents.url, 200, "OK")
   await handOver()
   // The page's sign-in watch answers that a password was submitted; its other watches wait, as on a page.
-  contents.isolated = (code) => (code === SIGNIN_WATCH ? true : new Promise(() => {}))
+  contents.isolated = (code: string) => (code === SIGNIN_WATCH ? true : new Promise(() => {}))
   contents.emit("dom-ready")
   await settle(() => engine.web.signedIn.size > 0)
   contents.isolated = () => undefined
