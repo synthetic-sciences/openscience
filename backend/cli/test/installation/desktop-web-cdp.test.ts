@@ -120,7 +120,7 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
   /** sessionId -> { targetId, window } for cross-site frames. */
   const children = new Map<string, { targetId: string; url: string; window: GlobalWindow }>()
   /** Runs on every input event the executor sends. */
-  let onInput: (call: Call) => void = () => {}
+  let onInput: (call: Call) => void | Promise<void> = () => {}
   /** Runs on every command the executor sends, before it is answered. */
   let onCall: (call: Call) => void = () => {}
   const contexts = new Map<number, GlobalWindow>()
@@ -143,7 +143,7 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
     async sendCommand(method: string, params: any = {}, sessionId?: string) {
       calls.push({ method, params, sessionId })
       onCall({ method, params, sessionId })
-      if (method.startsWith("Input.")) onInput({ method, params, sessionId })
+      if (method.startsWith("Input.")) await onInput({ method, params, sessionId })
       const frameWindow = sessionId ? children.get(sessionId)?.window : page
       if (method === "Input.dispatchKeyEvent" && frameWindow) edit(frameWindow, params)
       switch (method) {
@@ -286,7 +286,7 @@ function fakeTab(options: { url: string; html: string; title?: string; subframes
     childURL(sessionId: string, url: string) {
       children.get(sessionId)!.url = url
     },
-    onInput: (fn: (call: Call) => void) => (onInput = fn),
+    onInput: (fn: (call: Call) => void | Promise<void>) => (onInput = fn),
     onCall: (fn: (call: Call) => void) => (onCall = fn),
     sent: (sessionId?: string) => calls.filter((call) => call.sessionId === sessionId).map((call) => call.method),
   }
@@ -496,7 +496,7 @@ test("an act waits for a tab the pane is revealing, then the cursor glides to th
     sleep: async (ms) => void log.push(`sleep:${ms}`),
   })
   await execute.attach(tab.contents)
-  tab.onInput(() => log.push("input"))
+  tab.onInput(() => void log.push("input"))
   const outcome = await command("browser_act", { selector: "#go", act: { kind: "click", label: "Press Go" } })
   expect(outcome.result).toMatchObject({ tab: "w1", done: "click" })
   const order = ["ready", "cursor:Press Go", `sleep:${CURSOR_GLIDE_MS}`, `sleep:${CURSOR_PAUSE_MS}`, "input"].map(
@@ -2114,12 +2114,57 @@ test("typing checks the focus before each chunk: a page moving it into a passwor
   watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
   tab.contents.emit("dom-ready")
   await Bun.sleep(10)
-  // After the first 40 characters the page moves the focus on, into the password field.
+  // After the first character the page moves the focus on, into the password field.
   tab.onInput((call) => void (call.params?.type === "keyDown" && (doc.getElementById("pw") as any).focus()))
   const text = "x".repeat(100)
   await expect(command("browser_act", { selector: "#q", act: { kind: "type", text } })).rejects.toThrow(PASSWORD_COPY)
-  // The first piece went (the select-all and 40 characters); the check before the next one stopped it.
-  expect(typedText(tab.calls)).toHaveLength(40)
+  // The check before the very next key stopped it: nothing reached the password field.
+  expect(typedText(tab.calls)).toHaveLength(1)
+  expect((doc.getElementById("pw") as any).value).toBe("")
+})
+
+test("typing with no target: the guard lapsing mid-piece (a slow page) is renewed and the focus checked before the next key", async () => {
+  const tab = fakeTab({ url: "https://journal.example/login", html: `<input id="q"><input id="pw" type="password">` })
+  const doc = tab.page.document
+  const { command } = setup(tab)
+  watchTab(tab.contents, { gate: { submitted() {} }, onSignIn() {} })
+  tab.contents.emit("dom-ready")
+  await Bun.sleep(10)
+  ;(doc.getElementById("q") as any).focus()
+  // After the first key the page is slow (longer than the guard lasts) and moves the focus into the password field.
+  let first = true
+  tab.onInput(async (call) => {
+    if (call.params?.type !== "keyUp" || call.params.modifiers || !first) return
+    first = false
+    ;(doc.getElementById("pw") as any).focus()
+    await Bun.sleep(1_600)
+  })
+  await expect(command("browser_act", { act: { kind: "type", text: "x".repeat(20) } })).rejects.toThrow(PASSWORD_COPY)
+  expect(typedText(tab.calls)).toHaveLength(1)
+  expect((doc.getElementById("pw") as any).value).toBe("")
+})
+
+test("typing stops at once when the page moves the focus out of the target into another field, and says so", async () => {
+  const tab = fakeTab({ url: "https://journal.example/form", html: `<input id="q"><input id="other">` })
+  const doc = tab.page.document
+  const { command } = setup(tab)
+  // After the third character the page moves the focus to another field.
+  let keys = 0
+  tab.onInput(
+    (call) =>
+      void (
+        call.params?.type === "keyUp" &&
+        !call.params.modifiers &&
+        ++keys === 3 &&
+        (doc.getElementById("other") as any).focus()
+      ),
+  )
+  await expect(command("browser_act", { selector: "#q", act: { kind: "type", text: "graphene" } })).rejects.toThrow(
+    "The focus left #q while typing, after 3 characters; nothing more was typed.",
+  )
+  expect(typedText(tab.calls)).toBe("gra")
+  expect((doc.getElementById("other") as any).value).toBe("")
+  expect((doc.getElementById("q") as any).value).toBe("gra")
 })
 
 // Round 10: the guard never holds the person's keys; every frame owner and

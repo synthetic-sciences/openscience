@@ -30,7 +30,7 @@ import {
   selectorOf,
 } from "./cdp-core.mjs"
 import { inputEvents, replaceTextEvents } from "./cdp-input.mjs"
-import { TWO_FRAMES, locateExpression } from "./cdp-page.mjs"
+import { TWO_FRAMES, locateExpression, onAimedExpression } from "./cdp-page.mjs"
 import {
   PASSWORD_TRACKER,
   READ_CAPS,
@@ -945,9 +945,15 @@ export function createWebExecutor({
    * unapproved site gives its refusal. Meanwhile the tracker in every frame
    * stops keys bound for a password field (see passwordTracker), for what the
    * page does between a check and the keys.
+   * The checks and the guard's renewal run again whenever half the guard's
+   * time has gone by since the last (a slow page), so the guard never lapses
+   * while keys go. With `stay` (a `type` at an element), before every key the
+   * focus must still be in that element: when the page moved it, nothing more
+   * is sent and the act fails saying how much was typed.
+   * @param {{ check: () => Promise<unknown>, field: string }} [stay]
    * @returns {Promise<object | undefined>} a refusal, when one stopped the keys
    */
-  async function typeGuarded(ctx, contents, lists, events) {
+  async function typeGuarded(ctx, contents, lists, events, stay) {
     const pieces = []
     // Events that mark their pieces (a `type`) are split there; a key combo at each key down.
     const marked = events.some((event) => event.piece)
@@ -963,19 +969,48 @@ export function createWebExecutor({
       else if (pieces.length > 0) pieces.at(-1).push(event)
       else pieces.push([event])
     }
+    let renewed = 0
+    const judge = async () => {
+      // Renewed first, then the checks: the guard holds from before them until after the keys.
+      await guardFrames(ctx, contents, TYPING_GUARD_MS)
+      const focus = await focusedPassword(ctx, contents)
+      if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
+      const frame = await focusedFrame(ctx, contents)
+      const refused = frame.main ? undefined : refusal(judgedURL(frame), lists)
+      if (refused) return refused
+      // Renewed again right before the keys, in the frame that takes them:
+      // the checks above may have used up much of the guard's 1.5 s.
+      await renewGuard(ctx, contents, frame)
+      renewed = Date.now()
+      return undefined
+    }
+    const key = (event) =>
+      event.method === "Input.insertText" || event.params?.type === "keyDown" || event.params?.type === "rawKeyDown"
+    let typed = 0
     try {
       for (const piece of pieces) {
-        // Renewed first, then the checks: the guard holds from before them until after the keys.
-        await guardFrames(ctx, contents, TYPING_GUARD_MS)
-        const focus = await focusedPassword(ctx, contents)
-        if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
-        const frame = await focusedFrame(ctx, contents)
-        const refused = frame.main ? undefined : refusal(judgedURL(frame), lists)
+        const refused = await judge()
         if (refused) return refused
-        // Renewed again right before the keys, in the frame that takes them:
-        // the checks above may have used up much of the guard's 1.5 s.
-        await renewGuard(ctx, contents, frame)
-        for (const event of piece) await ctx.send(event)
+        for (const event of piece) {
+          if (Date.now() - renewed > TYPING_GUARD_MS / 2) {
+            const late = await judge()
+            if (late) return late
+          }
+          if (stay && key(event)) {
+            const inside = await stay.check()
+            if (inside === "password") throw new Error(PASSWORD_COPY)
+            if (inside !== true) {
+              const focus = await focusedPassword(ctx, contents)
+              if (focus) throw new Error(focus === "password" ? PASSWORD_COPY : UNCHECKED_COPY)
+              throw new Error(
+                `The focus left ${stay.field} while typing, after ${typed} characters; nothing more was typed. ` +
+                  "Click the field and type the rest, or read the page.",
+              )
+            }
+          }
+          await ctx.send(event)
+          if (event.method === "Input.insertText" || event.params?.type === "keyDown") typed++
+        }
       }
       return undefined
     } finally {
@@ -1690,7 +1725,12 @@ export function createWebExecutor({
                   if (outcome === "password") throw new Error(PASSWORD_COPY)
                   if (outcome !== true) throw new Error(goneBeforeSet(selector))
                 } else if (typing) {
-                  const refused = await typeGuarded(ctx, contents, lists, events)
+                  // A `type` at an element: the focus must stay in it for every key.
+                  const stay =
+                    act.kind === "type" && aimed
+                      ? { check: () => run(onAimedExpression("target", "inside")), field }
+                      : undefined
+                  const refused = await typeGuarded(ctx, contents, lists, events, stay)
                   if (refused) return { result: base(tab, contents, { refused }) }
                 } else for (const event of events) await ctx.send(event)
                 await settleAfter(ctx, sessionID, contents, watch)

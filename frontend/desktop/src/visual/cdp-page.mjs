@@ -535,8 +535,8 @@ function aim(request, find) {
  * too). "set": writes `value` and tells the page (input and change events),
  * answering true; "gone" when the element left the page. Either answers
  * "password" when it is (or was) a password field, and then neither focuses
- * nor writes.
- * @param {string} slot @param {"focus" | "set"} op @param {string} [value]
+ * nor writes. "inside": whether the focus is in it now, moving nothing.
+ * @param {string} slot @param {"focus" | "set" | "inside"} op @param {string} [value]
  */
 function onAimed(slot, op, value) {
   const el = window[Symbol.for("openscience.aimed")]?.[slot]
@@ -557,7 +557,7 @@ function onAimed(slot, op, value) {
     return true
   }
   if (password) return "password"
-  el.focus()
+  if (op !== "inside") el.focus()
   let active = el.ownerDocument?.activeElement
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
   for (let node = active; node; node = node.parentNode ?? node.host) if (node === el) return true
@@ -567,7 +567,7 @@ function onAimed(slot, op, value) {
 /** @param {{ selector?: string, kind: string, slot?: string, scroll?: boolean, recheck?: string, box?: any }} request */
 export const aimExpression = (request) => `(${aim})(${JSON.stringify(request)}, ${findAll})`
 
-/** @param {string} slot @param {"focus" | "set"} op @param {string} [value] */
+/** @param {string} slot @param {"focus" | "set" | "inside"} op @param {string} [value] */
 export const onAimedExpression = (slot, op, value) =>
   `(${onAimed})(${JSON.stringify(slot)}, ${JSON.stringify(op)}, ${JSON.stringify(value ?? null)})`
 
