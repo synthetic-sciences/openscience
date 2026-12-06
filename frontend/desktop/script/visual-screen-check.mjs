@@ -531,6 +531,10 @@ await import("./src/main.mjs")
       if (u.pathname === "/p/timer") return html('<script>setTimeout(() => { location.href = "https://timer.person.test/x" }, 300)</script>')
       if (u.pathname === "/p/clicktimer") return html('<div style="position:fixed;left:0;top:0;width:100vw;height:100vh;background:#dce"></div><script>document.addEventListener("click", () => setTimeout(() => { location.href = "https://clicktimer.person.test/x" }, 300))</script>')
       if (u.pathname === "/p/script") return html('<script>location.href = "https://script.person.test/x"</script>')
+      // Typing a space in the page's text box: its key handler navigates (not the person's).
+      if (u.pathname === "/p/typespace") return html('<input id="t" style="width:300px"><script>const t = document.getElementById("t"); t.focus(); document.addEventListener("keydown", (e) => { if (e.key === " ") location.href = "https://typespace.person.test/x" })</script>')
+      // Enter on a focused link: the person's.
+      if (u.pathname === "/p/keylink") return html('<a id="go" href="https://keylink.person.test/x">Go</a><script>document.getElementById("go").focus()</script>')
       return undefined
     }
     engine.web.session.protocol.handle("https", async (request) => personPage(request) ?? new Response(
@@ -673,13 +677,21 @@ await import("./src/main.mjs")
     ;[x, y, width, height] = [x, y, width, height].map(Math.round)
     const [left, top] = [Math.max(0, x), Math.max(0, y)]
     const [right, bottom] = [Math.min(full.width, x + width), Math.min(full.height, y + height)]
-    const out = []
-    for (let row = top; row < bottom; row++)
-      for (let col = left; col < right; col++) {
-        const from = ((flipped ? full.height - 1 - row : row) * full.width + col) * full.channels
-        out.push(full.data.subarray(from, from + 3))
-      }
-    return { pixels: Buffer.concat(out), width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
+    const [w, h] = [Math.max(0, right - left), Math.max(0, bottom - top)]
+    const pixels = Buffer.alloc(w * h * 3)
+    for (let row = top; row < bottom; row++) {
+      const start = ((flipped ? full.height - 1 - row : row) * full.width + left) * full.channels
+      const at = (row - top) * w * 3
+      if (full.channels === 3) full.data.copy(pixels, at, start, start + w * 3)
+      else
+        for (let col = 0; col < w; col++) {
+          const from = start + col * full.channels
+          pixels[at + col * 3] = full.data[from]
+          pixels[at + col * 3 + 1] = full.data[from + 1]
+          pixels[at + col * 3 + 2] = full.data[from + 2]
+        }
+    }
+    return { pixels, width: w, height: h }
   }
   // The website tab's view as the screen shows it: dark share and cursor pixels.
   const screen = async (label) => {
@@ -829,6 +841,14 @@ await import("./src/main.mjs")
   // follow and gone with the page.
   {
     const label = "navigating click, filmed"
+    // When the overlay is told to show the cursor (its own events, the
+    // overlay page's clock): sampled frames come too slowly (one capture can
+    // take ~470 ms) to time the glide and the pause from the screen alone.
+    const overlay = `${WINDOW}; const o = w.contentView.children.find((v) => (v.webContents?.getURL() ?? "").endsWith("overlay.html"))`
+    const armed = await main(
+      `${overlay}; if (!o) return false
+      return o.webContents.executeJavaScript("window.__cursorShown = []; window.visualOverlay.onCursor((v) => { if (v) window.__cursorShown.push(Date.now()) }); true")`,
+    )
     const started = Date.now()
     let answered
     const running = failing("browser_act", {
@@ -838,9 +858,11 @@ await import("./src/main.mjs")
     }).finally(() => (answered = Date.now()))
     const frames = []
     while ((answered === undefined || Date.now() - answered < 1500) && Date.now() - started < 20_000) {
+      const from = Date.now() - started
       const seen = await screen(`${label} ${frames.length + 1}`)
       const now = Date.now()
       frames.push({
+        from,
         at: now - started,
         after: answered === undefined ? undefined : now - answered,
         cursor: seen?.cursor ?? 0,
@@ -859,15 +881,21 @@ await import("./src/main.mjs")
       if (frames[i - 1].cursor > 0 && frames[i].cursor > 0) shown += frames[i].at - frames[i - 1].at
     const late = frames.filter((frame) => frame.after !== undefined && frame.after >= 500)
     // Before the act answered, on its own: the glide and the pause must be
-    // followable, not only the rest after. From the first frame that shows the
-    // cursor to the answer, every frame shows it.
+    // followable, not only the rest after. Timed from the overlay's own show
+    // of the cursor to the answer; on screen, every frame captured from then
+    // to the answer shows it (a cursor told but not drawn counts for nothing).
     const answeredAt = answered - started
-    const early = frames.filter((frame) => frame.after === undefined)
-    const first = early.findIndex((frame) => frame.cursor > 0)
+    const shownAt = armed
+      ? (await main(`${overlay}; return o ? o.webContents.executeJavaScript("window.__cursorShown") : []`))?.[0]
+      : undefined
+    const showAt = shownAt === undefined ? undefined : shownAt - started
+    const early = frames.filter(
+      (frame) => frame.after === undefined && showAt !== undefined && frame.from >= showAt + 50,
+    )
     const before =
-      first >= 0 && early.slice(first).every((frame) => frame.cursor > 0) ? answeredAt - early[first].at : 0
+      showAt !== undefined && early.length > 0 && early.every((frame) => frame.cursor > 0) ? answeredAt - showAt : 0
     results.push(
-      `${label}: ${error ? `failed: ${error}` : result?.done}, now ${url}; ${frames.length} frames, cursor seen ${shown} ms (${before} ms before the answer); ` +
+      `${label}: ${error ? `failed: ${error}` : result?.done}, now ${url}; ${frames.length} frames, cursor seen ${shown} ms (${before} ms from its show to the answer, ${early.length} frames in it); ` +
         `after the new page: ${late.map((frame) => frame.cursor).join(",")} cursor px`,
     )
     if (error || !String(url).endsWith("/next"))
@@ -875,7 +903,8 @@ await import("./src/main.mjs")
     if (frames.length < 4) problems.push(`${label}: too few frames to tell (${frames.length})`)
     if (shown < 1000)
       problems.push(`${label}: the cursor was on screen ${shown} ms, too short to follow (at least 1000)`)
-    if (before < 1000)
+    if (showAt === undefined) problems.push(`${label}: the overlay never showed the cursor (armed: ${armed})`)
+    else if (before < 1000)
       problems.push(`${label}: the cursor was on screen ${before} ms before the act answered (at least 1000)`)
     if (late.length === 0 || late.some((frame) => frame.cursor === 0))
       problems.push(`${label}: the cursor is gone from the new page`)
@@ -1048,8 +1077,8 @@ await import("./src/main.mjs")
   }
   // B7 in the real browser: a link the agent follows into a new tab on a site
   // not approved waits for the person; refused, that tab shows a plain "Not
-  // opened" page, drawn, never an empty dark tab. (Electron emits only
-  // did-fail-provisional-load for the gate's stop: no did-fail-load.)
+  // opened" page, drawn, never an empty dark tab. (Electron 44 emits only
+  // did-stop-loading for the gate's stop: no did-fail-load or did-fail-provisional-load.)
   {
     const label = "a new tab whose first site is refused"
     const list = () => main(`return engine.web.pages.list(arg).map((t) => t.id)`, sessionID)
@@ -1095,10 +1124,25 @@ await import("./src/main.mjs")
         seen = await screen(label)
       }
       pick = WEB
-      results.push(`${label}, on screen: ${seen ? `${seen.dark} dark, ${seen.light} light px` : "not in the window"}`)
+      // weston at times shows no frame of the window at all: the tab's own
+      // drawing (what the view would put on screen) is judged instead.
+      const drawnLight = seen?.unshown
+        ? await main(
+            `const c = engine.web.pages.contents(arg.id, arg.tab)
+            const bitmap = (await c.capturePage()).toBitmap()
+            let light = 0
+            for (let i = 0; i + 3 < bitmap.length; i += 4) if (bitmap[i] > 150 && bitmap[i + 1] > 150 && bitmap[i + 2] > 150) light++
+            return light`,
+            { id: sessionID, tab: opened },
+          )
+        : undefined
+      results.push(
+        `${label}, on screen: ${seen ? `${seen.dark} dark, ${seen.light} light px` : "not in the window"}` +
+          (drawnLight === undefined ? "" : `; weston shows no frame, the tab draws ${drawnLight} light px`),
+      )
       if (!seen || seen.offscreen) problems.push(`${label}: the Not opened tab is not in the window`)
-      else if (!seen.unshown && seen.light < 200)
-        problems.push(`${label}: an empty dark tab on screen (${seen.dark} dark, ${seen.light} light px)`)
+      else if ((drawnLight ?? seen.light) < 200)
+        problems.push(`${label}: an empty dark tab (${seen.dark} dark, ${drawnLight ?? seen.light} light px)`)
       await main(`await engine.browse(arg.id, "switch_tab", { tab: arg.tab })`, { id: sessionID, tab })
       await command("browser_tabs", { op: "close", tab: opened })
       await drawn("back on the agent's tab after the refused new tab")
@@ -1136,8 +1180,8 @@ await import("./src/main.mjs")
       for (let i = 0; i < 200 && engine.control.state(arg.id).control !== "person"; i++) await new Promise((r) => setTimeout(r, 5))
       const control = engine.control.state(arg.id).control
       const before = await page.executeJavaScript("window.__clicks")
-      // A person's next click comes a moment later: by then the overlay has its "person" mode.
-      await new Promise((r) => setTimeout(r, 30))
+      // The person's next click, at once: the overlay set its own "person" mode on the
+      // first click and leaves only after its last frame (two frames at least), so it is still there.
       const leaving = overlayView() === overlay
       if (leaving) click()
       await new Promise((r) => setTimeout(r, 600))
@@ -1149,15 +1193,17 @@ await import("./src/main.mjs")
     if (seen.missing) problems.push(`${label}: no ${seen.missing} in the window`)
     else if (seen.control !== "person") problems.push(`${label}: the first click did not take over`)
     else if (seen.before !== 0) problems.push(`${label}: the click that took over reached the page`)
-    else if (seen.leaving && seen.after !== 1)
+    else if (!seen.leaving) problems.push(`${label}: the overlay was gone before the next click, so nothing was tested`)
+    else if (seen.forwarded < 1 || seen.after !== 1)
       problems.push(`${label}: the click while the overlay left was lost (${seen.after} clicks on the page)`)
   }
   await main(`engine.takeOver(arg)`, sessionID)
   await pause(1200)
   // Pages the person opened (person-sites.mjs), in real Electron 44: an
-  // address they entered, a link they clicked (through a server redirect) and
-  // what a page's click handler does within the second after the click
-  // count; a meta refresh, a timer and a script with no click before them do not.
+  // address they entered, a link they clicked (through a server redirect),
+  // what a page's click handler does within the second after the click and
+  // Enter on a focused link count; a meta refresh, a timer and a script with
+  // no click before them, and a space typed in a text box, do not.
   {
     const label = "pages the person opened"
     const seen = await main(
@@ -1206,6 +1252,20 @@ await import("./src/main.mjs")
       await wait(1200)
       click()
       steps.clickTimer = await until("https://clicktimer.person.test/")
+      // Keys: a space typed in a text box is not a gesture (its page's move is not the person's);
+      // Enter on a focused link is.
+      const key = (keyCode) => {
+        c().focus()
+        for (const type of ["keyDown", "char", "keyUp"]) c().sendInputEvent({ type, keyCode })
+      }
+      for (const [page, keyCode, target] of [["/p/typespace", "Space", "https://typespace.person.test/"], ["/p/keylink", "Enter", "https://keylink.person.test/"]]) {
+        await wait(1200)
+        await engine.browse(arg.id, "navigate", { tab, url: "https://typed.person.test" + page })
+        steps[page + " page"] = await until("https://typed.person.test" + page)
+        await wait(1200)
+        key(keyCode)
+        steps[page] = await until(target)
+      }
       for (const [page, target] of [["/p/meta", "https://meta.person.test/"], ["/p/timer", "https://timer.person.test/"], ["/p/script", "https://script.person.test/"]]) {
         await wait(1200)
         await engine.browse(arg.id, "navigate", { tab, url: "https://typed.person.test" + page })
@@ -1218,7 +1278,12 @@ await import("./src/main.mjs")
       { id: sessionID, tab },
     )
     results.push(`${label}: ${JSON.stringify(seen)}`)
-    const want = ["https://typed.person.test", "https://landed.person.test", "https://clicktimer.person.test"]
+    const want = [
+      "https://typed.person.test",
+      "https://landed.person.test",
+      "https://clicktimer.person.test",
+      "https://keylink.person.test",
+    ]
     if (Object.values(seen.steps).some((step) => step === false))
       problems.push(`${label}: a page did not load as set up (${JSON.stringify(seen.steps)})`)
     else if (JSON.stringify(seen.sites) !== JSON.stringify(want))
