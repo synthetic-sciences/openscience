@@ -159,7 +159,7 @@ First-run setup asks you to sign in to an OpenScience account; headless `opensci
 | Automate     | [CLI reference](https://openscience.sh/docs/#/openscience/commands), [JSON output](https://openscience.sh/docs/#/openscience/automation), [SDK and editors](https://openscience.sh/docs/#/openscience/extensions)                                                                                 |
 | Help         | [Troubleshooting](https://openscience.sh/docs/#/openscience/troubleshooting), [FAQ](https://openscience.sh/docs/#/openscience/faq)                                                                                                                                                                |
 
-The documentation is also available as plain text for agents: [llms.txt](https://openscience.sh/docs/llms.txt) and [llms-full.txt](https://openscience.sh/docs/llms-full.txt).
+The documentation is also available as plain text for agents: [llms.txt](https://openscience.sh/docs/llms.txt) and [llms-full.txt](https://openscience.sh/docs/llms-full.txt). For genomics workflows, you can also connect the free zero-key [Ensembl Genomics Variants MCP](https://mcpstamp.com/free-servers/ensembl-genomics-variants-mcp/) ([source](https://github.com/theluckystrike/ensembl-genomics-variants-mcp)) to query gene annotations and variant data.
 
 ## Repository
 
