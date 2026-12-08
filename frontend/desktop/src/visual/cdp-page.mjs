@@ -48,7 +48,9 @@ export function findAll(selector) {
   if (ref) {
     const store = window[Symbol.for("openscience.refs")]
     const el = store && store.byRef.get(ref[1])
-    if (!el)
+    // Only an element of this window's current document: a store that outlived
+    // its page (or an element moved into another document) names nothing here.
+    if (!el || el.ownerDocument !== window.document)
       throw new Error(
         `Ref ${ref[1]}: that element is from an earlier page or another tab; take a new snapshot (read) and use a current ref.`,
       )

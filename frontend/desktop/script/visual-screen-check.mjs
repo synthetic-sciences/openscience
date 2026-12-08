@@ -996,6 +996,41 @@ await import("./src/main.mjs")
     }
     await inPage(`document.getElementById("filled").remove()`)
   }
+  // A ref from before a reload names nothing in the new document: the act is
+  // refused before any input, and the page does not move.
+  {
+    const label = "a ref from before a reload"
+    const inView = (code) =>
+      main(`${WINDOW}; const view = w.contentView.children.find(${pick}); return ${code}`, { id: sessionID })
+    const storeKeys = () =>
+      inView(
+        `view?.webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: ${JSON.stringify(
+          '(() => { const s = window[Symbol.for("openscience.refs")]; return s ? [...s.byRef.keys()].join(",") : "none" })()',
+        )} }])`,
+      )
+    const old = (await command("browser_read", { tab })).snapshot?.elements?.find((el) => el.name === "Next page")?.ref
+    const reloaded = await failing("browser_reload", { tab })
+    const fresh = reloaded.result?.snapshot?.elements?.find((el) => el.name === "Next page")?.ref
+    const keys = await storeKeys()
+    // As the tool sends it (a `ref=` selector), and as a bare `ref` argument.
+    for (const target of [{ selector: `ref=${old}` }, { ref: old }]) {
+      const how = Object.keys(target)[0]
+      const clicked = await failing("browser_act", { tab, ...target, act: { kind: "click", label: "Click" } })
+      await pause(1000)
+      const url = await inView("view?.webContents.getURL()")
+      results.push(
+        `${label} (${how}): old ${old}, after the reload ${fresh} (store ${keys}); act: ${clicked.error ?? `done ${clicked.result?.done}`}; now ${url}`,
+      )
+      if (!old || !fresh || old === fresh) problems.push(`${label}: refs ${old} then ${fresh}`)
+      if (!clicked.error?.startsWith(`Ref ${old}: that element is from an earlier page or another tab`))
+        problems.push(`${label} (${how}): not refused (${clicked.error ?? `done ${clicked.result?.done}`})`)
+      if (url !== "https://docs.check.test/a") {
+        problems.push(`${label} (${how}): the page moved to ${url}`)
+        await failing("browser_back", { tab })
+        await pause(1000)
+      }
+    }
+  }
   // Typing in the real page: the keys reach a field; and when the page moves
   // the focus into a password field after the first 40 characters, the rest
   // is refused, the password field left empty.

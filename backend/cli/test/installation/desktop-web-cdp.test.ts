@@ -1051,6 +1051,74 @@ test("S1: Electron's raw texts for a page that went away reach the model as a sh
   }
 })
 
+test("S1b: a ref from before a reload or a same-address navigation is refused before any input, however the call names it", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/search",
+    html: `<a id="about" href="/about" data-box="200,300,80,30">About</a>`,
+  })
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => tab.page.document.getElementById("about")
+  const { command } = setup(tab, { isAttached: () => true })
+  const refusedAs = (ref: string) =>
+    `Ref ${ref}: that element is from an earlier page or another tab; take a new snapshot (read) and use a current ref.`
+  for (const how of ["reload", "same address"]) {
+    const old = (await command("browser_read")).result.snapshot.elements[0].ref
+    // A new document: a reload, or a navigation to the same address.
+    if (how === "same address") tab.contents.url = "https://journal.example/search"
+    delete (tab.page as any)[Symbol.for("openscience.refs")]
+    const fresh = (await command("browser_read")).result.snapshot.elements[0].ref
+    expect(fresh).not.toBe(old)
+    tab.calls.length = 0
+    // As the tool sends it (a `ref=` selector) and as a bare `ref` argument.
+    for (const args of [{ selector: `ref=${old}` }, { ref: old }]) {
+      const error = await command("browser_act", { ...args, act: { kind: "click", label: "x" } }).then(
+        () => undefined,
+        (error: Error) => error,
+      )
+      expect([how, args, error?.message]).toEqual([how, args, refusedAs(old)])
+    }
+    expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+  }
+})
+
+test("S1b: a ref kept for an element of another document (a store that outlived its page) is refused", async () => {
+  const tab = fakeTab({
+    url: "https://journal.example/search",
+    html: `<a id="about" href="/about" data-box="200,300,80,30">About</a>`,
+  })
+  ;(tab.page as any).Document.prototype.elementFromPoint = () => tab.page.document.getElementById("about")
+  const { command } = setup(tab, { isAttached: () => true })
+  const ref = (await command("browser_read")).result.snapshot.elements[0].ref
+  // The store still names the element, but it belongs to a document that is no longer this window's.
+  const elsewhere = windowAt("https://journal.example/search", `<a href="/about">About</a>`)
+  opened.push(elsewhere)
+  ;(tab.page as any)[Symbol.for("openscience.refs")].byRef.set(ref, elsewhere.document.querySelector("a"))
+  tab.calls.length = 0
+  await expect(command("browser_act", { selector: `ref=${ref}`, act: { kind: "click", label: "x" } })).rejects.toThrow(
+    `Ref ${ref}: that element is from an earlier page or another tab`,
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
+test("S1b: a click, double click, hover or drag with no target is refused; nothing goes to the middle of the view", async () => {
+  const tab = fakeTab({ url: "https://journal.example/search", html: `<a id="about" href="/about">About</a>` })
+  const { command } = setup(tab, { isAttached: () => true })
+  for (const kind of ["click", "dblclick", "hover"]) {
+    await expect(command("browser_act", { act: { kind, label: "x" } })).rejects.toThrow(
+      `act ${kind} needs a target: a ref, a selector or a point`,
+    )
+  }
+  await expect(
+    command("browser_act", { act: { kind: "drag", label: "x", to: { point: { x: 5, y: 5 } } } }),
+  ).rejects.toThrow("act drag needs a target: a ref, a selector or a point")
+  await expect(
+    command("browser_act", { ref: "e1", selector: "#about", act: { kind: "click", label: "x" } }),
+  ).rejects.toThrow("act takes one target")
+  await expect(command("browser_act", { ref: "#about", act: { kind: "click", label: "x" } })).rejects.toThrow(
+    "a ref is like e12",
+  )
+  expect(tab.calls.some((call) => call.method.startsWith("Input."))).toBe(false)
+})
+
 test("refs are numbered per conversation: a ref from another tab is refused there, not taken for its element", async () => {
   const one = fakeTab({ url: "https://journal.example/a", html: `<button data-box="10,10,80,20">A</button>` })
   const two = fakeTab({ url: "https://journal.example/b", html: `<button data-box="10,10,80,20">B</button>` })

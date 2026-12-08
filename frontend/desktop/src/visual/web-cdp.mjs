@@ -1593,6 +1593,13 @@ export function createWebExecutor({
       const selector = selectorOf(args.selector)
       if (act.kind === "set" && selector === undefined) throw new Error("act set needs `selector`")
       if (act.kind === "drag" && !act.to?.selector && !act.to?.point) throw new Error("act drag needs `act.to`")
+      // The pointer goes to a named target only: never the middle of the view.
+      if (
+        (act.kind === "click" || act.kind === "dblclick" || act.kind === "hover" || act.kind === "drag") &&
+        selector === undefined &&
+        !args.point
+      )
+        throw new Error(`act ${act.kind} needs a target: a ref, a selector or a point`)
       // One target each: the site checks judge exactly where the input goes.
       if (selector !== undefined && args.point) throw new Error(BOTH_TARGETS_COPY)
       if (selectorOf(act.to?.selector) !== undefined && act.to?.point) throw new Error(BOTH_TARGETS_COPY)
@@ -1932,6 +1939,17 @@ export function createWebExecutor({
   function execute(command, signal) {
     const action = actions[command.action]
     if (!action) return Promise.reject(new Error(`Unknown website action: ${command.action}`))
+    // A `ref` names its element as the `ref=` selector does (findAll), never
+    // dropped for no target at all.
+    const ref = command.args?.ref
+    if (ref !== undefined) {
+      if (typeof ref !== "string" || !/^e\d+$/.test(ref))
+        return Promise.reject(new Error("a ref is like e12, from the page's latest snapshot"))
+      if (command.args.selector !== undefined || command.args.point !== undefined)
+        return Promise.reject(new Error(BOTH_TARGETS_COPY))
+      const { ref: _ref, ...rest } = command.args
+      command = { ...command, args: { ...rest, selector: `ref=${ref}` } }
+    }
     const tab = typeof command.args?.tab === "string" ? command.args.tab : active.get(command.sessionID)
     const hang = { key: keyOf(command.sessionID, tab ?? ""), pages: recoverPages }
     // A reload after a crash is bounded by its own limits, so it is waited for
