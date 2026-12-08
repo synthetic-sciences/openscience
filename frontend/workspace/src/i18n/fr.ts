@@ -1,4 +1,29 @@
 export const dict = {
+  "session.context.browser": "Navigateur",
+  "session.context.browser.detail": "Sites web et visuels",
+  "session.context.browser.open": "Ouvrir le navigateur",
+  "visual.empty.intro": "Les visuels et sites web que l'agent ouvre dans cette conversation apparaissent ici.",
+  "visual.empty.openWebsite": "Ouvrir un site web",
+  "visual.empty.webOff":
+    "La navigation web est désactivée : l'agent ne peut pas utiliser de sites web. Ses visuels s'affichent toujours ici.",
+  "visual.empty.settings": "Personnaliser → Navigateur",
+  "visual.control.handBack": "Rendre la main",
+  "visual.control.handBackContinue": "Rendre la main et continuer",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed":
+    "Main rendue, mais le message n’a pas pu être envoyé. Envoyez-le depuis la zone de saisie.",
+  "visual.control.continueUnnoted":
+    "Main rendue, mais l’agent n’a pas pu être prévenu. Demandez-lui de continuer depuis la zone de saisie.",
+  "visual.control.takeOver": "Prendre la main",
+  "visual.control.inControl": "Vous avez la main",
+  "visual.control.agentDriving": "L'agent pilote",
+  "visual.control.agentIdle": "Agent en attente",
+  "visual.control.waiting": "En attente de votre accord pour ouvrir {{origin}} — répondez dans la conversation",
+  "visual.control.waitingSubmit":
+    "En attente de votre accord pour envoyer un formulaire à {{origin}} — répondez dans la conversation",
+  "visual.notice.privacy":
+    "L'agent voit les pages qu'il ouvre, y compris les sites où vous êtes connecté, et ce qu'il voit est envoyé à votre modèle d'IA (sur la voie gérée, via le proxy de Synthetic Sciences). Les sites web peuvent contenir des instructions destinées à le tromper.",
+  "visual.notice.dismiss": "Fermer",
   "command.category.suggested": "Suggéré",
   "command.category.view": "Affichage",
   "command.category.project": "Projet",
@@ -371,6 +396,9 @@ export const dict = {
 
   "notification.permission.title": "Permission requise",
   "notification.permission.description": "{{sessionTitle}} dans {{projectName}} a besoin d'une permission",
+  "permission.stale.title": "Cette demande n'attend plus de réponse",
+  "permission.stale.description":
+    "Elle a expiré ou a déjà reçu une réponse ; rien n'a été envoyé. Répondez à la demande en cours, s'il y en a une.",
   "notification.question.title": "Question",
   "notification.question.description": "{{sessionTitle}} dans {{projectName}} a une question",
   "notification.action.goToSession": "Aller à la session",

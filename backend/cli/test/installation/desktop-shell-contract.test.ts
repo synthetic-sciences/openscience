@@ -101,3 +101,307 @@ test("publishes terminal update health only after supervised startup reconciliat
   expect(startup).toContain("await acknowledgeUpdateHealth()")
   expect(startup).not.toContain("await reconcileCurrentUpdate(true)")
 })
+
+const desktopSource = (name: string) =>
+  Bun.file(new URL(`../../../../frontend/desktop/src/${name}`, import.meta.url)).text()
+
+test("the sidecar receives the visual channel variables only when the engine started", async () => {
+  const source = await desktopSource("main.mjs")
+  const start = source.slice(source.indexOf("async function start()"), source.indexOf("function respond("))
+  const startup = source.slice(source.indexOf("app\n  .whenReady()"), source.indexOf('app.on("activate"'))
+
+  // The engine starts in whenReady, before the sidecar it hands its channel to.
+  expect(startup).toContain("state.visual = await startVisualEngine(")
+  expect(startup.indexOf("startVisualEngine(")).toBeLessThan(startup.indexOf("await start()"))
+  // Started: its own URL and token, and the web partition's folder the sidecar
+  // keeps from its file tools. Not started: none, not even inherited ones.
+  expect(start).toContain(
+    '...(state.visual\n          ? {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,\n              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(app.getPath("userData"), "Partitions"),\n            }\n          : {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: undefined,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined,\n              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: undefined,\n            }),',
+  )
+  expect(start.indexOf("...process.env")).toBeLessThan(start.indexOf("OPENSCIENCE_DESKTOP_VISUAL_URL"))
+  // Quitting closes the engine once the sidecar no longer needs it.
+  const stop = source.slice(source.indexOf("function stop()"), source.indexOf("function applicationMenu()"))
+  expect(stop.indexOf("await drainService()")).toBeLessThan(stop.indexOf("state.visual?.stop()"))
+  expect(stop.indexOf("state.visual?.stop()")).toBeLessThan(stop.indexOf("app.exit(0)"))
+})
+
+test("the visual scheme is registered at load, before the app is ready", async () => {
+  const source = await desktopSource("main.mjs")
+  const register = source.indexOf("\nregisterVisualScheme(protocol)\n")
+  expect(register).toBeGreaterThan(-1)
+  expect(register).toBeLessThan(source.indexOf("app\n  .whenReady()"))
+  expect(source).toContain('import { registerVisualScheme } from "./visual/session.mjs"')
+})
+
+test("the engine is gated on Linux, a local window and the renderer sandbox", async () => {
+  const index = await desktopSource("visual/index.mjs")
+  const main = await desktopSource("main.mjs")
+  expect(index).toContain('process.platform === "linux"')
+  expect(index).toContain('process.env.OPENSCIENCE_VISUAL_ENGINE === "1"')
+  expect(index).toContain('app.commandLine.hasSwitch("no-sandbox")')
+  expect(index).toContain("process.env.ELECTRON_DISABLE_SANDBOX === undefined")
+  expect(index).toContain("windows.local(window)")
+  expect(main).toContain("local: (window) => windows.has(window) && !remoteWindows.has(window)")
+})
+
+test("the last workspace window closing quits, though the hidden visual host window remains", async () => {
+  const source = await desktopSource("main.mjs")
+  const closed = source.slice(
+    source.indexOf('window.on("closed"'),
+    source.indexOf("window.webContents.setWindowOpenHandler"),
+  )
+  expect(closed).toContain(
+    'if (!windows.size && process.platform !== "darwin" && !state.exiting && state.visual && state.started) app.quit()',
+  )
+})
+
+test("a first load that fails keeps its error box: closing quits only once the engine runs and startup has finished", async () => {
+  const source = await desktopSource("main.mjs")
+  expect(source).toContain("  started: false,")
+  const ready = source.slice(
+    source.indexOf("state.visual = await startVisualEngine("),
+    source.indexOf("} catch (error) {", source.indexOf("state.visual = await startVisualEngine(")),
+  )
+  // Set last, after the window loaded and the splash is gone, and nowhere else.
+  expect(ready.trimEnd().endsWith("splash.destroy()\n      state.started = true")).toBe(true)
+  expect(source.match(/state\.started = /g)).toHaveLength(1)
+  // The failure path still shows the error box and exits 1.
+  const failure = source.slice(source.indexOf("state.started = true"))
+  expect(failure.indexOf('dialog.showErrorBox("OpenScience could not start", message)')).toBeGreaterThan(-1)
+  expect(failure.indexOf("app.exit(1)")).toBeGreaterThan(-1)
+})
+
+test("the overlay preload exposes only onCursor, onMode, onFreeze, stillShown, takeOver and forward", async () => {
+  const source = await desktopSource("visual/overlay-preload.cjs")
+  const exposed: Record<string, any> = {}
+  const sent: unknown[][] = []
+  const listeners: Record<string, (...args: unknown[]) => void> = {}
+  const electron = {
+    contextBridge: { exposeInMainWorld: (key: string, value: unknown) => (exposed[key] = value) },
+    ipcRenderer: {
+      send: (...args: unknown[]) => sent.push(args),
+      on: (channel: string, listener: (...args: unknown[]) => void) => (listeners[channel] = listener),
+    },
+  }
+  new Function("require", source)((name: string) => {
+    if (name !== "electron") throw new Error(`unexpected require ${name}`)
+    return electron
+  })
+  expect(Object.keys(exposed)).toEqual(["visualOverlay"])
+  expect(Object.keys(exposed.visualOverlay).sort()).toEqual([
+    "forward",
+    "onCursor",
+    "onFreeze",
+    "onMode",
+    "stillShown",
+    "takeOver",
+  ])
+
+  exposed.visualOverlay.takeOver("ignored", "arguments")
+  expect(sent).toEqual([["visual-overlay:take-over"]])
+
+  // The callbacks receive the payload only, never the IPC event (it carries the sender).
+  const cursor: unknown[][] = []
+  const mode: unknown[][] = []
+  exposed.visualOverlay.onCursor((...args: unknown[]) => cursor.push(args))
+  exposed.visualOverlay.onMode((...args: unknown[]) => mode.push(args))
+  listeners["visual-overlay:cursor"]({ sender: "event" }, { label: "x", box: { x: 1, y: 2, width: 3, height: 4 } })
+  listeners["visual-overlay:mode"]({ sender: "event" }, "agent")
+  expect(cursor).toEqual([[{ label: "x", box: { x: 1, y: 2, width: 3, height: 4 } }]])
+  expect(mode).toEqual([["agent"]])
+  const freeze: unknown[][] = []
+  exposed.visualOverlay.onFreeze((...args: unknown[]) => freeze.push(args))
+  listeners["visual-overlay:freeze"]({ sender: "event" }, { token: 3, data: "aW1hZ2U=" })
+  expect(freeze).toEqual([[{ token: 3, data: "aW1hZ2U=" }]])
+  // The still is reported drawn by its token only.
+  exposed.visualOverlay.stillShown(3, "ignored")
+  expect(sent.at(-1)).toEqual(["visual-overlay:still", 3])
+  // The person's pointer on a leaving overlay: the payload only (the shell checks it).
+  exposed.visualOverlay.forward({ type: "mouseDown", x: 1, y: 2 }, "ignored")
+  expect(sent.at(-1)).toEqual(["visual-overlay:forward", { type: "mouseDown", x: 1, y: 2 }])
+  expect(Object.keys(listeners).sort()).toEqual([
+    "visual-overlay:cursor",
+    "visual-overlay:freeze",
+    "visual-overlay:mode",
+  ])
+})
+
+test("the overlay page loads nothing remote and runs only its own hashed script", async () => {
+  const html = await desktopSource("visual/overlay.html")
+  const csp = html.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)?.[1]
+  expect(csp).toBeDefined()
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
+  expect(scripts).toHaveLength(1)
+  const hash = new Bun.CryptoHasher("sha256").update(scripts[0]).digest("base64")
+  // Images from data: only, for the still of the page (a screenshot the shell sends).
+  expect(csp).toBe(`default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-${hash}'`)
+  expect(html).not.toMatch(/\bsrc=|\bhref=|https?:\/\//)
+})
+
+test("visual IPC handlers refuse remote windows and subframes", async () => {
+  const { localWorkspaceSender } = await import("../../../../frontend/desktop/src/local-sender.mjs")
+  const local = { name: "local" }
+  const remote = { name: "remote" }
+  const workspace = { mainFrame: { url: "http://127.0.0.1:4096/project/session/ses_a" } }
+  const remoteContents = { mainFrame: { url: "https://lab.example/project" } }
+  const options = {
+    windowOf: (contents: unknown) =>
+      contents === workspace ? local : contents === remoteContents ? remote : undefined,
+    isLocal: (window: unknown) => window === local,
+    isLocalURL: (url: string) => url.startsWith("http://127.0.0.1:4096/"),
+  }
+  const event = (sender: any, frame = sender.mainFrame) => ({ sender, senderFrame: frame })
+  expect(localWorkspaceSender(event(workspace), options)).toBe(local)
+  // A remote workspace window, a subframe, a page navigated away, a stranger.
+  expect(localWorkspaceSender(event(remoteContents), options)).toBeUndefined()
+  expect(localWorkspaceSender(event(workspace, { url: workspace.mainFrame.url }), options)).toBeUndefined()
+  const away = { mainFrame: { url: "https://elsewhere.example/" } }
+  expect(localWorkspaceSender(event(away), { ...options, windowOf: () => local })).toBeUndefined()
+  expect(localWorkspaceSender(event({ mainFrame: workspace.mainFrame }), options)).toBeUndefined()
+  expect(localWorkspaceSender({ sender: workspace, senderFrame: null }, options)).toBeUndefined()
+
+  // Every workspace channel in the shell goes through that one check first.
+  const source = await desktopSource("main.mjs")
+  expect(source).toContain(
+    "const workspaceSender = (event) =>\n  localWorkspaceSender(event, {\n    windowOf: (contents) => BrowserWindow.fromWebContents(contents),\n    isLocal: (window) => windows.has(window) && !remoteWindows.has(window),\n    isLocalURL: localNavigation,\n  })",
+  )
+  const handlers = [
+    ...source.matchAll(
+      /ipcMain\.(handle|on)\("(openscience:[a-z-]+)", (?:async )?\(event(?:, [^)]*)?\) => \{\n(.*)\n(.*)\n/g,
+    ),
+  ]
+  expect(handlers.map((match) => match[2]).sort()).toEqual([
+    "openscience:browser-profile",
+    "openscience:browser-sign-out",
+    "openscience:browser-web",
+    "openscience:open-workspace",
+    "openscience:visual-control",
+    "openscience:visual-export",
+    "openscience:visual-open",
+    "openscience:visual-report",
+  ])
+  for (const [, , , first, second] of handlers) {
+    expect(first.trim()).toBe("const owner = workspaceSender(event)")
+    expect(second.trim()).toMatch(/^if \(!owner(?: \|\| !state\.visual)?\) (?:throw new Error\(|return$)/)
+  }
+  // No other route into the shell for these channels.
+  expect(source.match(/"openscience:visual-[a-z]+"/g)?.sort()).toEqual([
+    '"openscience:visual-control"',
+    '"openscience:visual-export"',
+    '"openscience:visual-open"',
+    '"openscience:visual-report"',
+  ])
+})
+
+test("zoom menu items act on the workspace webContents, not the focused page", async () => {
+  const source = await desktopSource("main.mjs")
+  const menu = source
+    .slice(source.indexOf("function applicationMenu()"), source.indexOf("async function createWindow("))
+    .replace(/\s+/g, " ")
+  // Roles act on the focused webContents, which can be a visual page.
+  expect(menu).not.toMatch(/role: "(?:resetZoom|zoomIn|zoomOut)"/)
+  for (const [label, accelerator, step] of [
+    ["Actual Size", "CommandOrControl+0", "0"],
+    ["Zoom In", "CommandOrControl+Plus", "0.5"],
+    ["Zoom Out", "CommandOrControl+-", "-0.5"],
+  ])
+    expect(menu).toContain(
+      `label: "${label}", accelerator: "${accelerator}", click: (_item, window) => zoomWorkspace(window, ${step})`,
+    )
+  const zoom = source.slice(source.indexOf("function zoomWorkspace("), source.indexOf("function applicationMenu()"))
+  expect(zoom).toContain("if (!window || window.isDestroyed() || !windows.has(window)) return")
+  expect(zoom).toContain("const contents = window.webContents")
+  expect(zoom).toContain("contents.setZoomLevel(step === 0 ? 0 : contents.getZoomLevel() + step)")
+})
+
+function loadPreload(source: string, argv: string[]) {
+  const exposed: Record<string, any> = {}
+  const calls: unknown[][] = []
+  const listeners = new Map<string, (...args: unknown[]) => void>()
+  const electron = {
+    contextBridge: { exposeInMainWorld: (key: string, value: unknown) => (exposed[key] = value) },
+    ipcRenderer: {
+      invoke: (...args: unknown[]) => (calls.push(["invoke", ...args]), Promise.resolve("answer")),
+      send: (...args: unknown[]) => calls.push(["send", ...args]),
+      on: (channel: string, listener: (...args: unknown[]) => void) => listeners.set(channel, listener),
+      removeListener: (channel: string, listener: unknown) => {
+        if (listeners.get(channel) === listener) listeners.delete(channel)
+      },
+    },
+    webFrame: { getZoomFactor: () => 1.5 },
+  }
+  new Function("require", "process", source)(
+    (name: string) => {
+      if (name !== "electron") throw new Error(`unexpected require ${name}`)
+      return electron
+    },
+    { argv },
+  )
+  return { exposed, calls, listeners }
+}
+
+test("the workspace preload exposes the visual bridge only when the engine runs", async () => {
+  const source = await desktopSource("preload.cjs")
+  const off = loadPreload(source, ["electron"])
+  expect(Object.keys(off.exposed.openscienceDesktop)).toEqual(["openWorkspace"])
+
+  const on = loadPreload(source, ["electron", "--openscience-visual-engine"])
+  const visual = on.exposed.openscienceDesktop.visual
+  expect(Object.keys(visual).sort()).toEqual([
+    "control",
+    "exportAs",
+    "onState",
+    "open",
+    "profile",
+    "report",
+    "signOut",
+    "tracing",
+    "web",
+    "zoomFactor",
+  ])
+  // The pane's reports carry their trace only while the shell's trace is on.
+  expect(visual.tracing()).toBe(false)
+  const traced = loadPreload(source, ["electron", "--openscience-visual-engine", "--openscience-visual-trace"])
+  expect(traced.exposed.openscienceDesktop.visual.tracing()).toBe(true)
+  visual.report({ sessionID: "ses_a", visible: false, occluded: false })
+  await visual.control("ses_a", "switch_tab", "/p/visuals/a/index.html")
+  await visual.open("ses_a", "/p", "/p/visuals/a/index.html")
+  await visual.exportAs("ses_a", "png")
+  await visual.web("ses_a", "navigate", { tab: "w1", url: "https://example.org/" })
+  await visual.signOut()
+  await visual.profile()
+  expect(on.calls).toEqual([
+    ["send", "openscience:visual-report", { sessionID: "ses_a", visible: false, occluded: false }],
+    ["invoke", "openscience:visual-control", "ses_a", "switch_tab", "/p/visuals/a/index.html"],
+    ["invoke", "openscience:visual-open", "ses_a", "/p", "/p/visuals/a/index.html"],
+    ["invoke", "openscience:visual-export", "ses_a", "png", undefined],
+    ["invoke", "openscience:browser-web", "ses_a", "navigate", { tab: "w1", url: "https://example.org/" }],
+    ["invoke", "openscience:browser-sign-out"],
+    ["invoke", "openscience:browser-profile"],
+  ])
+  expect(visual.zoomFactor()).toBe(1.5)
+
+  // The callback receives the state only, never the IPC event (it carries the sender).
+  const states: unknown[][] = []
+  const stop = visual.onState((...args: unknown[]) => states.push(args))
+  on.listeners.get("openscience:visual-state")!({ sender: "event" }, { sessionID: "ses_a" })
+  expect(states).toEqual([[{ sessionID: "ses_a" }]])
+  stop()
+  expect(on.listeners.has("openscience:visual-state")).toBe(false)
+})
+
+test("only local workspace windows learn the engine runs, and pane actions reach the engine", async () => {
+  const source = await desktopSource("main.mjs")
+  const create = source.slice(source.indexOf("async function createWindow("), source.indexOf("windows.add(window)"))
+  expect(create).toContain(
+    '...(remoteSession\n        ? { session: remoteSession }\n        : {\n            preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),\n            ...(state.visual ? { additionalArguments: visualArguments } : {}),\n          }),',
+  )
+  expect(source).toContain(
+    'const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]',
+  )
+  // A deleted conversation's page and roots go (the workspace sends "forget").
+  const control = source.slice(source.indexOf('ipcMain.handle("openscience:visual-control"'))
+  expect(control.slice(0, control.indexOf("\n})"))).toContain("return state.visual.engine.act(sessionID, action, file)")
+  const index = await desktopSource("visual/index.mjs")
+  expect(index).toContain('if (action === "forget") return forget(sessionID)')
+})

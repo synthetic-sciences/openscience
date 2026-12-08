@@ -1,0 +1,350 @@
+.visual-pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+}
+
+.visual-pane__tabs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.visual-pane__tablist {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.visual-pane__tab {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--atlas-radius-xs) var(--atlas-radius-xs) 0 0;
+  color: var(--color-text-muted);
+}
+
+.visual-pane__tab[data-active="true"] {
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+}
+
+.visual-pane__tab-name,
+.visual-pane__tab-close,
+.visual-pane__tab-new,
+.visual-pane__icon-button,
+.visual-pane__button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.visual-pane__tab-name {
+  max-width: 180px;
+  padding: 6px 4px 6px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visual-pane__tab-close {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px 4px 4px;
+}
+
+.visual-pane__tab-kind {
+  margin-right: 6px;
+  font-size: 0.85em;
+}
+
+.visual-pane__tab-new {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 4px 8px;
+  color: var(--color-text-muted);
+}
+
+.visual-pane__tab-name:disabled,
+.visual-pane__tab-close:disabled,
+.visual-pane__tab-new:disabled,
+.visual-pane__icon-button:disabled,
+.visual-pane__button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* A website tab's address bar. */
+.visual-pane__web {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.visual-pane__web-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 10px;
+}
+
+.visual-pane__icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--atlas-radius-xs);
+  color: var(--color-text-muted);
+}
+
+.visual-pane__address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--atlas-radius-xs);
+  background: var(--color-bg);
+}
+
+.visual-pane__address:focus-within {
+  border-color: var(--color-focus);
+}
+
+.visual-pane__address[data-readonly="true"] {
+  background: var(--color-bg-subtle);
+}
+
+.visual-pane__address input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: inherit;
+}
+
+.visual-pane__address[data-readonly="true"] input {
+  color: var(--color-text-muted);
+}
+
+.visual-pane__lock {
+  flex: none;
+  font-size: 0.85em;
+}
+
+.visual-pane__badge {
+  flex: none;
+  margin-left: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--atlas-radius-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.visual-pane__web-error,
+.visual-pane__link-error {
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 0 10px 6px;
+  color: var(--color-error);
+}
+
+/* An outside link from a visual: the host plain, everything else marked. */
+.visual-pane__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+}
+
+.visual-pane__link-label {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.visual-pane__link-address {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+.visual-pane__link-address strong {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.visual-pane__link-address mark {
+  background: var(--color-warning-muted);
+  color: var(--color-text);
+}
+
+.visual-pane__link-error {
+  flex-basis: 100%;
+  padding: 0;
+}
+
+.visual-pane__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.visual-pane__spacer {
+  flex: 1;
+}
+
+.visual-pane__path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visual-pane__label,
+.visual-pane__indicator {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.visual-pane__indicator[data-control="person"] {
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.visual-pane__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--atlas-radius-xs);
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.visual-pane__button:not(:disabled):hover,
+.visual-pane__icon-button:not(:disabled):hover,
+.visual-pane__tab-new:not(:disabled):hover,
+.visual-pane__tab-name:not(:disabled):hover,
+.visual-pane__tab-close:not(:disabled):hover {
+  color: var(--color-text);
+}
+
+/* The privacy notice of the agent's first browser use, until dismissed. */
+.visual-pane__notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.visual-pane__notice p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.visual-pane__message {
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+/* A navigation waiting for the person's answer, in the bar where the spacer was:
+   up to two lines within the buttons' height, so the bar and the page keep their size. */
+.visual-pane__waiting {
+  flex: 1;
+  min-width: 0;
+  max-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 14px;
+  text-align: left;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.visual-pane__waiting:hover {
+  text-decoration: underline;
+}
+
+/* The shell draws the page as a native view over this box; nothing here shows while it does. */
+.visual-pane__page {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  padding: 16px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.visual-pane__page p {
+  margin: 0;
+}
+
+.visual-pane__empty {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  max-width: 36ch;
+}
+
+.visual-pane__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-interactive);
+  text-decoration: underline;
+  cursor: pointer;
+}

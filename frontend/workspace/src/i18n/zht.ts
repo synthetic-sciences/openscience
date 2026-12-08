@@ -3,6 +3,27 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "瀏覽器",
+  "session.context.browser.detail": "網站與視覺化",
+  "session.context.browser.open": "開啟瀏覽器",
+  "visual.empty.intro": "代理在此對話中開啟的視覺化內容與網站會顯示在這裡。",
+  "visual.empty.openWebsite": "開啟網站",
+  "visual.empty.webOff": "網頁瀏覽已關閉，代理無法使用網站。它的視覺化內容仍會顯示在這裡。",
+  "visual.empty.settings": "自訂 → 瀏覽器",
+  "visual.control.handBack": "交還",
+  "visual.control.handBackContinue": "交還並繼續",
+  "visual.control.continueMessage": "繼續。",
+  "visual.control.continueFailed": "已交還，但訊息無法傳送。請從輸入框傳送。",
+  "visual.control.continueUnnoted": "已交還，但無法通知代理。請在輸入框中請它繼續。",
+  "visual.control.takeOver": "接管",
+  "visual.control.inControl": "由你控制",
+  "visual.control.agentDriving": "代理正在操作",
+  "visual.control.agentIdle": "代理閒置中",
+  "visual.control.waiting": "正在等待你核准開啟 {{origin}}——請在對話中回覆",
+  "visual.control.waitingSubmit": "正在等待你核准將表單傳送到 {{origin}}——請在對話中回覆",
+  "visual.notice.privacy":
+    "代理可以看到它開啟的頁面，包括你已登入的網站，它看到的內容會傳送給你的 AI 模型（在託管線路上經由 Synthetic Sciences 的代理）。網站可能包含意在誤導它的指示。",
+  "visual.notice.dismiss": "關閉",
   "command.category.suggested": "建議",
   "command.category.view": "檢視",
   "command.category.project": "專案",
@@ -364,6 +385,8 @@ export const dict = {
 
   "notification.permission.title": "需要權限",
   "notification.permission.description": "{{sessionTitle}}（{{projectName}}）需要權限",
+  "permission.stale.title": "這個請求已不再等待",
+  "permission.stale.description": "它已過期或已被回覆，因此沒有送出任何內容。如有目前的請求，請回覆該請求。",
   "notification.question.title": "問題",
   "notification.question.description": "{{sessionTitle}}（{{projectName}}）有一個問題",
   "notification.action.goToSession": "前往工作階段",

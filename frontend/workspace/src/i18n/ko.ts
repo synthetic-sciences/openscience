@@ -1,4 +1,26 @@
 export const dict = {
+  "session.context.browser": "브라우저",
+  "session.context.browser.detail": "웹사이트 및 시각화",
+  "session.context.browser.open": "브라우저 열기",
+  "visual.empty.intro": "이 대화에서 에이전트가 연 시각화와 웹사이트가 여기에 표시됩니다.",
+  "visual.empty.openWebsite": "웹사이트 열기",
+  "visual.empty.webOff":
+    "웹 탐색이 꺼져 있어 에이전트가 웹사이트를 사용할 수 없습니다. 시각화는 계속 여기에 표시됩니다.",
+  "visual.empty.settings": "사용자 지정 → 브라우저",
+  "visual.control.handBack": "돌려주기",
+  "visual.control.handBackContinue": "돌려주고 계속하기",
+  "visual.control.continueMessage": "계속하세요.",
+  "visual.control.continueFailed": "돌려주었지만 메시지를 보내지 못했습니다. 입력창에서 보내세요.",
+  "visual.control.continueUnnoted": "돌려주었지만 에이전트에게 알리지 못했습니다. 입력창에서 계속하라고 요청하세요.",
+  "visual.control.takeOver": "넘겨받기",
+  "visual.control.inControl": "내가 제어 중",
+  "visual.control.agentDriving": "에이전트가 조작 중",
+  "visual.control.agentIdle": "에이전트 대기 중",
+  "visual.control.waiting": "{{origin}}을(를) 열려면 승인이 필요합니다 — 대화에서 응답하세요",
+  "visual.control.waitingSubmit": "{{origin}}(으)로 양식을 보내려면 승인이 필요합니다 — 대화에서 응답하세요",
+  "visual.notice.privacy":
+    "에이전트는 로그인한 사이트를 포함해 자신이 연 페이지를 볼 수 있으며, 본 내용은 AI 모델로 전송됩니다(관리형 경로에서는 Synthetic Sciences 프록시를 거침). 웹사이트에는 에이전트를 오도하려는 지시가 포함될 수 있습니다.",
+  "visual.notice.dismiss": "닫기",
   "command.category.suggested": "추천",
   "command.category.view": "보기",
   "command.category.project": "프로젝트",
@@ -363,6 +385,9 @@ export const dict = {
 
   "notification.permission.title": "권한 필요",
   "notification.permission.description": "{{projectName}}의 {{sessionTitle}}에서 권한이 필요합니다",
+  "permission.stale.title": "이 요청은 더 이상 대기 중이 아닙니다",
+  "permission.stale.description":
+    "만료되었거나 이미 응답되어 아무것도 보내지 않았습니다. 현재 요청이 있다면 그 요청에 응답하세요.",
   "notification.question.title": "질문",
   "notification.question.description": "{{projectName}}의 {{sessionTitle}}에서 질문이 있습니다",
   "notification.action.goToSession": "세션으로 이동",

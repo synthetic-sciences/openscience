@@ -1,4 +1,28 @@
 export const dict = {
+  "session.context.browser": "Navegador",
+  "session.context.browser.detail": "Sitios web y visualizaciones",
+  "session.context.browser.open": "Abrir el navegador",
+  "visual.empty.intro": "Las visualizaciones y los sitios web que el agente abra en esta conversación aparecen aquí.",
+  "visual.empty.openWebsite": "Abrir un sitio web",
+  "visual.empty.webOff":
+    "La navegación web está desactivada, así que el agente no puede usar sitios web. Sus visualizaciones siguen apareciendo aquí.",
+  "visual.empty.settings": "Personalizar → Navegador",
+  "visual.control.handBack": "Devolver",
+  "visual.control.handBackContinue": "Devolver y continuar",
+  "visual.control.continueMessage": "Continúa.",
+  "visual.control.continueFailed": "Devuelto, pero no se pudo enviar el mensaje. Envíalo desde el cuadro de mensaje.",
+  "visual.control.continueUnnoted":
+    "Devuelto, pero no se pudo avisar al agente. Pídele que continúe desde el cuadro de mensaje.",
+  "visual.control.takeOver": "Tomar el control",
+  "visual.control.inControl": "Tienes el control",
+  "visual.control.agentDriving": "El agente controla",
+  "visual.control.agentIdle": "Agente inactivo",
+  "visual.control.waiting": "Esperando tu aprobación para abrir {{origin}}: responde en la conversación",
+  "visual.control.waitingSubmit":
+    "Esperando tu aprobación para enviar un formulario a {{origin}}: responde en la conversación",
+  "visual.notice.privacy":
+    "El agente puede ver las páginas que abre, incluidos los sitios en los que has iniciado sesión, y lo que ve se envía a tu modelo de IA (en la ruta gestionada, a través del proxy de Synthetic Sciences). Los sitios web pueden contener instrucciones pensadas para engañarlo.",
+  "visual.notice.dismiss": "Cerrar",
   "command.category.suggested": "Sugerido",
   "command.category.view": "Ver",
   "command.category.project": "Proyecto",
@@ -366,6 +390,9 @@ export const dict = {
 
   "notification.permission.title": "Permiso requerido",
   "notification.permission.description": "{{sessionTitle}} en {{projectName}} necesita permiso",
+  "permission.stale.title": "Esa solicitud ya no está esperando",
+  "permission.stale.description":
+    "Caducó o ya se respondió, así que no se envió nada. Responde a la solicitud actual, si la hay.",
   "notification.question.title": "Pregunta",
   "notification.question.description": "{{sessionTitle}} en {{projectName}} tiene una pregunta",
   "notification.action.goToSession": "Ir a sesión",

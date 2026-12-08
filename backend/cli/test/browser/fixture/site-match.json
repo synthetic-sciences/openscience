@@ -1,0 +1,220 @@
+[
+  {
+    "name": "userinfo is not the host: accounts.google.com@evil.com is evil.com",
+    "url": "https://accounts.google.com@evil.com/",
+    "origin": "https://evil.com",
+    "lists": {
+      "origins": ["https://accounts.google.com"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "userinfo does not dodge an approval of the real host",
+    "url": "https://accounts.google.com@evil.com/",
+    "origin": "https://evil.com",
+    "lists": {
+      "origins": ["https://evil.com"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "approved"
+  },
+  {
+    "name": "upper case, trailing dot and default port are one origin",
+    "url": "https://EXAMPLE.com.:443/a",
+    "origin": "https://example.com",
+    "lists": {
+      "origins": ["https://example.com"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "approved"
+  },
+  {
+    "name": "http is not https",
+    "url": "http://example.com",
+    "origin": "http://example.com",
+    "lists": {
+      "origins": ["https://example.com"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "a non-default port is part of the origin",
+    "url": "https://example.com:8443/x",
+    "origin": "https://example.com:8443",
+    "lists": {
+      "origins": ["https://example.com"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "punycode equals the Unicode form",
+    "url": "https://xn--bcher-kva.example/",
+    "origin": "https://xn--bcher-kva.example",
+    "lists": {
+      "origins": ["https://xn--bcher-kva.example"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "approved"
+  },
+  {
+    "name": "the Unicode form matches a punycode approval",
+    "url": "https://bücher.example/",
+    "origin": "https://xn--bcher-kva.example",
+    "lists": {
+      "origins": ["https://xn--bcher-kva.example"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "approved"
+  },
+  {
+    "name": "approving accounts.google.com leaves docs.google.com unknown",
+    "url": "https://docs.google.com/document/d/1",
+    "origin": "https://docs.google.com",
+    "lists": {
+      "origins": ["https://accounts.google.com"],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "a domain entry approves a proxied host under it",
+    "url": "https://www-nature-com.ezproxy.uni.edu/articles/x",
+    "origin": "https://www-nature-com.ezproxy.uni.edu",
+    "lists": {
+      "origins": [],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": []
+    },
+    "expect": "approved"
+  },
+  {
+    "name": "a domain entry approves the domain itself",
+    "url": "https://ezproxy.uni.edu/login",
+    "origin": "https://ezproxy.uni.edu",
+    "lists": {
+      "origins": [],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": []
+    },
+    "expect": "approved"
+  },
+  {
+    "name": "a subdomain grant keeps its scheme: http under an https grant is unknown",
+    "url": "http://www-nature-com.ezproxy.uni.edu/articles/x",
+    "origin": "http://www-nature-com.ezproxy.uni.edu",
+    "lists": {
+      "origins": [],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "a subdomain grant keeps its port",
+    "url": "https://www-nature-com.ezproxy.uni.edu:8443/",
+    "origin": "https://www-nature-com.ezproxy.uni.edu:8443",
+    "lists": {
+      "origins": [],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "a domain entry does not approve a look-alike suffix",
+    "url": "https://evilezproxy.uni.edu/",
+    "origin": "https://evilezproxy.uni.edu",
+    "lists": {
+      "origins": [],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "a domain entry does not approve its parent",
+    "url": "https://uni.edu/",
+    "origin": "https://uni.edu",
+    "lists": {
+      "origins": [],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "blocked wins over an approval",
+    "url": "https://www-nature-com.ezproxy.uni.edu/",
+    "origin": "https://www-nature-com.ezproxy.uni.edu",
+    "lists": {
+      "origins": ["https://www-nature-com.ezproxy.uni.edu"],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": ["www-nature-com.ezproxy.uni.edu"]
+    },
+    "expect": "blocked"
+  },
+  {
+    "name": "a block is for the exact host, not the whole proxy",
+    "url": "https://www-cell-com.ezproxy.uni.edu/",
+    "origin": "https://www-cell-com.ezproxy.uni.edu",
+    "lists": {
+      "origins": [],
+      "domains": ["https://ezproxy.uni.edu"],
+      "blocked": ["www-nature-com.ezproxy.uni.edu"]
+    },
+    "expect": "approved"
+  },
+  {
+    "name": "a block matches through case and a trailing dot",
+    "url": "https://Blocked.Example./x",
+    "origin": "https://blocked.example",
+    "lists": {
+      "origins": [],
+      "domains": [],
+      "blocked": ["blocked.example"]
+    },
+    "expect": "blocked"
+  },
+  {
+    "name": "a block on a userinfo look-alike applies to the real host",
+    "url": "https://trusted.example@blocked.example/",
+    "origin": "https://blocked.example",
+    "lists": {
+      "origins": ["https://trusted.example"],
+      "domains": [],
+      "blocked": ["blocked.example"]
+    },
+    "expect": "blocked"
+  },
+  {
+    "name": "a non-http URL is never approved",
+    "url": "file:///etc/passwd",
+    "lists": {
+      "origins": [],
+      "domains": [],
+      "blocked": []
+    },
+    "expect": "unknown"
+  },
+  {
+    "name": "garbage is never approved",
+    "url": "not a url",
+    "lists": {
+      "origins": [],
+      "domains": ["https://example.com"],
+      "blocked": []
+    },
+    "expect": "unknown"
+  }
+]

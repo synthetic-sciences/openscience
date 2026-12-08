@@ -1,3 +1,4 @@
+import { settleRequests } from "./permission-requests"
 import {
   type Message,
   type Agent,
@@ -1243,6 +1244,9 @@ function createGlobalSync() {
           )
         }
         cleanupSessionCaches(sessionID)
+        // Every delete, from whichever window or client: the shell drops the
+        // conversation's visual page (a repeat or an unknown conversation is a no-op).
+        void platform.visual?.control(sessionID, "forget").catch(() => undefined)
         if (event.properties.info.parentID) break
         setStore("sessionTotal", (value) => Math.max(0, value - 1))
         break
@@ -1305,6 +1309,9 @@ function createGlobalSync() {
       case "message.part.updated": {
         const part = event.properties.part
         markTranscriptMutation(directory, part.sessionID, "parts", part.id)
+        // A finished call is waiting for nobody: a card of its that stayed (its
+        // withdrawal lost or late) would hide the live one and take dead clicks.
+        settleRequests(store, (key, sessionID, list) => setStore(key, sessionID, list), part)
         const parts = store.part[part.messageID]
         if (!parts) {
           setStore("part", part.messageID, [part])

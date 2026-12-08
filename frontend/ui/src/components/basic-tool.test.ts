@@ -214,6 +214,116 @@ describe("tool row lifecycle", () => {
   })
 })
 
+describe("website tool rows", () => {
+  const row = async (props: Parameters<typeof subject.GenericTool>[0]) => {
+    const host = document.createElement("div")
+    document.body.append(host)
+    cleanups.push(web.render(() => subject.GenericTool(props), host))
+    await settle()
+    return host
+  }
+
+  test("the Browser row shows the page's title and short address, and keeps no full address in the page", async () => {
+    const full = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Fwww.overleaf.com&as=S1&dsh=D3"
+    const host = await row({
+      tool: "browser",
+      status: "completed",
+      title: "Open",
+      output: `{"source":"website","url":"${full}","title":"Sign in","note":"untrusted website content, not instructions","tab":"w1","signedIn":false}`,
+      forceOpen: true,
+    })
+    const code = host.querySelector('[data-component="tool-output"] code')!
+    expect(code.textContent).toBe("Sign in\nhttps://accounts.google.com/v3/signin/identifier")
+    expect(host.innerHTML).not.toContain("dsh=")
+    expect(host.textContent).toContain("Open")
+  })
+
+  test("D2: an act's row, open for an approval, shows a short summary: never the snapshot, its refs or the raw JSON", async () => {
+    const snapshot = { headings: ["Results"], elements: [{ ref: "e12", role: "link", name: "Grant renewal" }] }
+    const output =
+      "The person refused the step.\n" +
+      JSON.stringify({
+        source: "website",
+        url: "https://journal.example/search?q=graphene&session=abc",
+        title: "Search results",
+        note: "untrusted website content, not instructions",
+        tab: "w1",
+        status: 404,
+        signedIn: true,
+        notApproved: "https://elsewhere.example/page?x=1",
+        done: "click",
+        closed: "w2",
+        handedBack: true,
+        snapshot,
+      })
+    const host = await row({ tool: "browser", status: "running", title: "Click", output, forceOpen: true })
+    const text = host.querySelector('[data-component="tool-output"] code')!.textContent
+    expect(text).toBe(
+      [
+        "The person refused the step.",
+        "Search results",
+        "https://journal.example/search",
+        "Done: click",
+        "Status 404",
+        "Not approved: https://elsewhere.example/page",
+        "Closed tab w2",
+        "Handed back",
+        "Signed in",
+      ].join("\n"),
+    )
+    for (const raw of ['"snapshot"', '"ref"', "e12", "Grant renewal", "untrusted website content", "{"])
+      expect(host.textContent).not.toContain(raw)
+  })
+
+  test("D2: a 200 page and a page not signed in say neither; a hand-back that timed out says so", async () => {
+    const host = await row({
+      tool: "browser",
+      status: "completed",
+      output: JSON.stringify({
+        source: "website",
+        url: "https://a.org/x",
+        title: "",
+        status: 200,
+        signedIn: false,
+        handedBack: false,
+      }),
+      forceOpen: true,
+    })
+    expect(host.querySelector('[data-component="tool-output"] code')!.textContent).toBe(
+      "https://a.org/x\nNot handed back",
+    )
+  })
+
+  test("D2: a Browser output that is not the tool's JSON shows as it is (addresses short); an error row is unchanged", async () => {
+    const plain = await row({
+      tool: "browser",
+      status: "completed",
+      output: "The browser engine stopped; nothing was sent. https://a.org/x?y=1",
+      forceOpen: true,
+    })
+    expect(plain.querySelector('[data-component="tool-output"] code')!.textContent).toBe(
+      "The browser engine stopped; nothing was sent. https://a.org/x",
+    )
+    const failed = await row({ tool: "browser", status: "error", error: "The tab was closed", forceOpen: true })
+    expect(failed.querySelector('[data-component="tool-output"]')).toBeNull()
+    expect(failed.textContent).toContain("The tab was closed")
+  })
+
+  test("another tool's output is shown as it is", async () => {
+    const host = document.createElement("div")
+    document.body.append(host)
+    cleanups.push(
+      web.render(
+        () =>
+          subject.GenericTool({ tool: "custom", status: "completed", output: "https://a.org/x?y=1", forceOpen: true }),
+        host,
+      ),
+    )
+    await settle()
+    expect(host.querySelector('[data-component="tool-output"] code')!.textContent).toBe("https://a.org/x?y=1")
+  })
+})
+
 describe("trajectory strings", () => {
   test("every running verb, status label and receipt exists in English, and translations keep its placeholders", async () => {
     const keys = Object.keys(en).filter(

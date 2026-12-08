@@ -23,6 +23,7 @@ import { isRetiredProductSkillName, isRetiredProductSkillPath, RETIRED_PRODUCT_S
 import { purgeRetiredAtlasAgentInstall } from "./retired-install"
 import { SkillCatalog } from "./catalog"
 import { PermissionNext } from "@/permission/next"
+import { VisualChannel } from "@/visual/channel"
 
 export namespace Skill {
   const log = Log.create({ service: "skill" })
@@ -854,17 +855,25 @@ export namespace Skill {
     return value
   }
 
+  /** Skills for the desktop app's browser and visuals. Without the desktop
+   * shell's channel their tools are never offered, so the model is not told
+   * about them: they leave the index and cannot be loaded. The channel is set
+   * when the process starts, so the index stays byte-stable within it. */
+  export const DESKTOP_ONLY = new Set(["web-browsing", "visual-engine"])
+
   /** Build the single permission-annotated catalog consumed by every skill
    * discovery surface. Skill contents stay lazy; this snapshot contains only
    * the already-indexed frontmatter metadata. */
   export async function catalog(permission: PermissionNext.Ruleset): Promise<CatalogSnapshot> {
+    const desktop = VisualChannel.available()
     const current = await entries()
     const disabled = await selection()
-    const key = JSON.stringify([permission, [...disabled].sort()])
+    const key = JSON.stringify([permission, [...disabled].sort(), desktop])
     const cached = catalogs.get(current)?.get(key)
     if (cached) return cached
 
-    const library = current.map((skill) => ({
+    const offered = desktop ? current : current.filter((skill) => !DESKTOP_ONLY.has(skill.name))
+    const library = offered.map((skill) => ({
       ...skill,
       permission_action: PermissionNext.evaluate("skill", skill.name, permission).action,
       recommended: recommended.has(skill.name),

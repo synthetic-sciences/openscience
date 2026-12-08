@@ -799,7 +799,7 @@ export type EventPermissionReplied = {
   properties: {
     sessionID: string
     requestID: string
-    reply: "once" | "session" | "project" | "always" | "reject"
+    reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
   }
 }
 
@@ -2796,6 +2796,10 @@ export type Config = {
       | {
           max_usd?: number
         }
+    /**
+     * Tell the agent once, before its next request, when the person takes over or hands back the built-in browser
+     */
+    visual?: boolean
     "durable-jobs"?: boolean
     workers?: boolean
   }
@@ -3499,8 +3503,9 @@ export type RuntimeDecisionInput =
       sessionID: string
       kind: "permission"
       requestID: string
-      reply: "once" | "session" | "project" | "always" | "reject"
+      reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
       message?: string
+      patterns?: Array<string>
     }
   | {
       sessionID: string
@@ -10902,6 +10907,42 @@ export type SettingsUpdatesDisposeResponses = {
 
 export type SettingsUpdatesDisposeResponse = SettingsUpdatesDisposeResponses[keyof SettingsUpdatesDisposeResponses]
 
+export type DesktopVisualNotesData = {
+  body?: {
+    sessionID: string
+    note: "took_over" | "handed_back"
+  }
+  path?: never
+  query?: never
+  url: "/desktop/visual/notes"
+}
+
+export type DesktopVisualNotesErrors = {
+  /**
+   * Invalid note
+   */
+  400: {
+    error: string
+  }
+  /**
+   * The desktop visual token is missing or invalid
+   */
+  401: {
+    error: string
+  }
+}
+
+export type DesktopVisualNotesError = DesktopVisualNotesErrors[keyof DesktopVisualNotesErrors]
+
+export type DesktopVisualNotesResponses = {
+  /**
+   * Note recorded
+   */
+  204: void
+}
+
+export type DesktopVisualNotesResponse = DesktopVisualNotesResponses[keyof DesktopVisualNotesResponses]
+
 export type SettingsCliStatusData = {
   body?: never
   path?: never
@@ -11349,6 +11390,193 @@ export type SettingsVerifySearchResponses = {
 }
 
 export type SettingsVerifySearchResponse = SettingsVerifySearchResponses[keyof SettingsVerifySearchResponses]
+
+export type SettingsBrowserGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/settings/browser"
+}
+
+export type SettingsBrowserGetResponses = {
+  /**
+   * Browser settings, blocked hosts and the scholarly group
+   */
+  200: {
+    state: {
+      web: boolean
+      visuals: boolean
+      sites: Array<{
+        origin: string
+        subdomains: boolean
+      }>
+      scholarly: boolean
+      linkSites: Array<string>
+      /**
+       * Built-in research sites the person removed from the default approved list
+       */
+      researchRemoved?: Array<string>
+      /**
+       * Whether the browser's privacy notice was dismissed
+       */
+      noticeDismissed?: boolean
+    }
+    /**
+     * Hosts blocked for the browser and web fetch, exact host each
+     */
+    blocked: Array<string>
+    /**
+     * Domains of the opt-in scholarly publishers and university sign-in group
+     */
+    scholarly: Array<string>
+    /**
+     * The built-in research sites approved by default unless removed
+     */
+    research: Array<{
+      origin: string
+      subdomains: boolean
+    }>
+  }
+}
+
+export type SettingsBrowserGetResponse = SettingsBrowserGetResponses[keyof SettingsBrowserGetResponses]
+
+export type SettingsBrowserSetData = {
+  body?: {
+    web: boolean
+    visuals: boolean
+    sites: Array<{
+      origin: string
+      subdomains: boolean
+    }>
+    scholarly: boolean
+    linkSites: Array<string>
+    /**
+     * Built-in research sites the person removed from the default approved list
+     */
+    researchRemoved?: Array<string>
+    /**
+     * Whether the browser's privacy notice was dismissed
+     */
+    noticeDismissed?: boolean
+  }
+  path?: never
+  query?: never
+  url: "/settings/browser"
+}
+
+export type SettingsBrowserSetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SettingsBrowserSetError = SettingsBrowserSetErrors[keyof SettingsBrowserSetErrors]
+
+export type SettingsBrowserSetResponses = {
+  /**
+   * Browser settings, blocked hosts and the scholarly group
+   */
+  200: {
+    state: {
+      web: boolean
+      visuals: boolean
+      sites: Array<{
+        origin: string
+        subdomains: boolean
+      }>
+      scholarly: boolean
+      linkSites: Array<string>
+      /**
+       * Built-in research sites the person removed from the default approved list
+       */
+      researchRemoved?: Array<string>
+      /**
+       * Whether the browser's privacy notice was dismissed
+       */
+      noticeDismissed?: boolean
+    }
+    /**
+     * Hosts blocked for the browser and web fetch, exact host each
+     */
+    blocked: Array<string>
+    /**
+     * Domains of the opt-in scholarly publishers and university sign-in group
+     */
+    scholarly: Array<string>
+    /**
+     * The built-in research sites approved by default unless removed
+     */
+    research: Array<{
+      origin: string
+      subdomains: boolean
+    }>
+  }
+}
+
+export type SettingsBrowserSetResponse = SettingsBrowserSetResponses[keyof SettingsBrowserSetResponses]
+
+export type SettingsBrowserUnblockData = {
+  body?: never
+  path: {
+    host: string
+  }
+  query?: never
+  url: "/settings/browser/blocked/{host}"
+}
+
+export type SettingsBrowserUnblockErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type SettingsBrowserUnblockError = SettingsBrowserUnblockErrors[keyof SettingsBrowserUnblockErrors]
+
+export type SettingsBrowserUnblockResponses = {
+  /**
+   * Browser settings, blocked hosts and the scholarly group
+   */
+  200: {
+    state: {
+      web: boolean
+      visuals: boolean
+      sites: Array<{
+        origin: string
+        subdomains: boolean
+      }>
+      scholarly: boolean
+      linkSites: Array<string>
+      /**
+       * Built-in research sites the person removed from the default approved list
+       */
+      researchRemoved?: Array<string>
+      /**
+       * Whether the browser's privacy notice was dismissed
+       */
+      noticeDismissed?: boolean
+    }
+    /**
+     * Hosts blocked for the browser and web fetch, exact host each
+     */
+    blocked: Array<string>
+    /**
+     * Domains of the opt-in scholarly publishers and university sign-in group
+     */
+    scholarly: Array<string>
+    /**
+     * The built-in research sites approved by default unless removed
+     */
+    research: Array<{
+      origin: string
+      subdomains: boolean
+    }>
+  }
+}
+
+export type SettingsBrowserUnblockResponse = SettingsBrowserUnblockResponses[keyof SettingsBrowserUnblockResponses]
 
 export type AuthConnectionData = {
   body?: {
@@ -14282,7 +14510,7 @@ export type SessionTraceResponses = {
         messageID: string
         callID: string
       }
-      reply?: "once" | "session" | "project" | "always" | "reject"
+      reply?: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
       repliedAt?: number
     }>
     external: Array<{
@@ -15662,7 +15890,8 @@ export type SessionUnrevertResponse = SessionUnrevertResponses[keyof SessionUnre
 
 export type PermissionRespondData = {
   body?: {
-    response: "once" | "session" | "project" | "always" | "reject"
+    response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
+    patterns?: Array<string>
   }
   path: {
     sessionID: string
@@ -16292,8 +16521,9 @@ export type SearchQueryResponse = SearchQueryResponses[keyof SearchQueryResponse
 
 export type PermissionReplyData = {
   body?: {
-    reply: "once" | "session" | "project" | "always" | "reject"
+    reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
     message?: string
+    patterns?: Array<string>
   }
   path: {
     requestID: string
@@ -22323,6 +22553,7 @@ export type SettingsNetworkGetResponses = {
       allowlistEnabled: boolean
       enabled: Array<string>
       custom: Array<string>
+      blocked: Array<string>
     }
     allowlist: Array<string>
   }
@@ -22352,6 +22583,7 @@ export type SettingsNetworkSetResponses = {
       allowlistEnabled: boolean
       enabled: Array<string>
       custom: Array<string>
+      blocked: Array<string>
     }
     allowlist: Array<string>
   }

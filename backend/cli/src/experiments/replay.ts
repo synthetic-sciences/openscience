@@ -65,11 +65,19 @@ export namespace StudyReplay {
   async function git(cwd: string) {
     const commit = await GitOutput.text(["rev-parse", "--verify", "HEAD"], cwd)
     if (!commit) return
-    const diff = await GitOutput.run(["diff", "--no-ext-diff", "--binary", "HEAD", "--", "."], cwd, {
-      maxBytes: 4 * 1024 * 1024,
-    })
+    // A project's own fsmonitor command never runs for this read.
+    const diff = await GitOutput.run(
+      ["-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--binary", "HEAD", "--", "."],
+      cwd,
+      {
+        maxBytes: 4 * 1024 * 1024,
+      },
+    )
     if (diff.code !== 0 || diff.timedOut || diff.truncated) return
-    const names = await GitOutput.run(["diff", "--name-only", "--relative", "-z", "HEAD", "--", "."], cwd)
+    const names = await GitOutput.run(
+      ["-c", "core.fsmonitor=false", "diff", "--name-only", "--relative", "-z", "HEAD", "--", "."],
+      cwd,
+    )
     return {
       commit,
       trackedDiffSha256: new Bun.CryptoHasher("sha256").update(diff.bytes).digest("hex"),

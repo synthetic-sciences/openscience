@@ -2,6 +2,28 @@ import { dict as en } from "./en"
 type Keys = keyof typeof en
 
 export const dict = {
+  "session.context.browser": "Nettleser",
+  "session.context.browser.detail": "Nettsteder og visualiseringer",
+  "session.context.browser.open": "Åpne nettleseren",
+  "visual.empty.intro": "Visualiseringer og nettsteder agenten åpner i denne samtalen, vises her.",
+  "visual.empty.openWebsite": "Åpne et nettsted",
+  "visual.empty.webOff":
+    "Nettlesing er slått av, så agenten kan ikke bruke nettsteder. Visualiseringene vises fortsatt her.",
+  "visual.empty.settings": "Tilpass → Nettleser",
+  "visual.control.handBack": "Gi tilbake",
+  "visual.control.handBackContinue": "Gi tilbake og fortsett",
+  "visual.control.continueMessage": "Fortsett.",
+  "visual.control.continueFailed": "Gitt tilbake, men meldingen kunne ikke sendes. Send den fra skrivefeltet.",
+  "visual.control.continueUnnoted": "Gitt tilbake, men agenten kunne ikke varsles. Be den fortsette fra skrivefeltet.",
+  "visual.control.takeOver": "Ta over",
+  "visual.control.inControl": "Du har kontrollen",
+  "visual.control.agentDriving": "Agenten styrer",
+  "visual.control.agentIdle": "Agenten venter",
+  "visual.control.waiting": "Venter på godkjenningen din for å åpne {{origin}} – svar i samtalen",
+  "visual.control.waitingSubmit": "Venter på godkjenningen din for å sende et skjema til {{origin}} – svar i samtalen",
+  "visual.notice.privacy":
+    "Agenten kan se sidene den åpner, også nettsteder du er logget på, og det den ser, sendes til AI-modellen din (på den administrerte ruten via Synthetic Sciences' proxy). Nettsteder kan inneholde instruksjoner som skal villede den.",
+  "visual.notice.dismiss": "Lukk",
   "command.category.suggested": "Foreslått",
   "command.category.view": "Visning",
   "command.category.project": "Prosjekt",
@@ -367,6 +389,9 @@ export const dict = {
 
   "notification.permission.title": "Tillatelse påkrevd",
   "notification.permission.description": "{{sessionTitle}} i {{projectName}} trenger tillatelse",
+  "permission.stale.title": "Den forespørselen venter ikke lenger",
+  "permission.stale.description":
+    "Den har utløpt eller er allerede besvart, så ingenting ble sendt. Svar på den gjeldende forespørselen, hvis det finnes en.",
   "notification.question.title": "Spørsmål",
   "notification.question.description": "{{sessionTitle}} i {{projectName}} har et spørsmål",
   "notification.action.goToSession": "Gå til sesjon",

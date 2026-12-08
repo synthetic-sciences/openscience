@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { spawn } from "node:child_process"
+import { EventEmitter } from "node:events"
+import { readFile, writeFile } from "node:fs/promises"
 import { mkdtemp, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -11,6 +14,22 @@ afterEach(async () => {
 })
 
 describe("desktop parent binding", () => {
+  test("a non-serve launch deletes OPENSCIENCE_DESKTOP_VISUAL_* from the process env", () => {
+    const env: NodeJS.ProcessEnv = {
+      OPENSCIENCE_DESKTOP_PARENT_PID: "42",
+      OPENSCIENCE_DESKTOP_PARENT_TOKEN: "a".repeat(48),
+      OPENSCIENCE_DESKTOP_VISUAL_URL: "http://127.0.0.1:5000",
+      OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "f".repeat(64),
+      SAFE_VALUE: "kept",
+    }
+    DesktopParent.launch({
+      env,
+      argv: ["/path/to/openscience", "/path/to/openscience", "run"],
+      parent: () => 41,
+    })
+    expect(env).toEqual({ SAFE_VALUE: "kept" })
+  })
+
   test("limits inherited desktop authority to the Electron-owned serve process", () => {
     const env: NodeJS.ProcessEnv = {
       OPENSCIENCE_DESKTOP_PARENT_PID: "42",
@@ -65,6 +84,70 @@ describe("desktop parent binding", () => {
       }),
     ).toThrow("not launched by its bound parent")
   })
+
+  test("a closed output pipe drops later writes and ends the sidecar as a lost parent does", async () => {
+    const written: string[] = []
+    const output = () =>
+      Object.assign(new EventEmitter(), {
+        write(chunk: unknown) {
+          written.push(String(chunk))
+          return true
+        },
+      })
+    const streams = [output(), output()]
+    using watcher = DesktopParent.watch({
+      env: { OPENSCIENCE_DESKTOP_PARENT_PID: "42", OPENSCIENCE_DESKTOP_PARENT_TOKEN: "c".repeat(48) },
+      parent: () => 42,
+      intervalMs: 60_000,
+      streams: streams as any,
+    })
+    streams[1].write("before")
+    streams[1].emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" }))
+    await watcher?.exited
+    streams[0].write("after")
+    streams[1].write("after")
+    expect(written).toEqual(["before"])
+  })
+
+  test("a sidecar whose stderr pipe closes stops instead of spinning on EPIPE", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "openscience-desktop-pipe-"))
+    roots.push(root)
+    const marker = path.join(root, "out")
+    const script = path.join(root, "child.ts")
+    // The uncaught-exception logger writes to stderr, as the CLI's does with --print-logs.
+    await writeFile(
+      script,
+      `import { appendFileSync } from "node:fs"
+import { DesktopParent } from ${JSON.stringify(path.resolve(import.meta.dir, "../../src/process/desktop-parent"))}
+let failures = 0
+process.on("uncaughtException", () => {
+  failures++
+  process.stderr.write("exception\\n")
+})
+using parent = DesktopParent.watch({ parent: () => Number(process.env.OPENSCIENCE_DESKTOP_PARENT_PID), intervalMs: 60_000 })
+const timer = setInterval(() => process.stderr.write("log line\\n"), 5)
+await parent!.exited
+clearInterval(timer)
+appendFileSync(${JSON.stringify(marker)}, "exited " + failures)
+process.exit(0)
+`,
+    )
+    const child = spawn(process.execPath, [script], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        OPENSCIENCE_DESKTOP_PARENT_PID: String(process.pid),
+        OPENSCIENCE_DESKTOP_PARENT_TOKEN: "d".repeat(48),
+      },
+    })
+    child.stderr!.once("data", () => {
+      child.stderr!.destroy()
+      child.stdout!.destroy()
+    })
+    const code = await new Promise<number | null>((resolve) => child.on("exit", resolve))
+    expect(code).toBe(0)
+    expect(await readFile(marker, "utf8")).toBe("exited 0")
+  }, 15_000)
 
   test.skipIf(process.platform === "darwin")("refuses the macOS-only runtime receipt on other platforms", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "openscience-desktop-parent-"))

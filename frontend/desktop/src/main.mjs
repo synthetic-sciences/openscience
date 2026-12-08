@@ -1,3 +1,5 @@
+// First: a packaged build refuses debugger switches before anything else runs.
+import "./launch-guard.mjs"
 import { randomBytes, createHash } from "node:crypto"
 import { execFile, spawn } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -6,7 +8,7 @@ import { createServer } from "node:http"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from "electron"
 import {
   apply as applyUpdate,
   current as currentUpdate,
@@ -30,8 +32,16 @@ import { logsDirectory, rotateLogs } from "./log-path.mjs"
 import { readAppearance, resolveAppearance, saveAppearance, splashQuery, sweepAppearance } from "./appearance.mjs"
 
 import { workspaceOrigin, workspaceHealth, workspaceNavigation } from "./remote-workspace.mjs"
+import { localWorkspaceSender } from "./local-sender.mjs"
+import { unpackedPath } from "./visual/files.mjs"
+import { startVisualEngine } from "./visual/index.mjs"
+import { tracing as visualTracing } from "./visual/trace.mjs"
+import { registerVisualScheme } from "./visual/session.mjs"
 
 const execute = promisify(execFile)
+// What a local workspace window is told of the engine: that it runs, and
+// whether the shell's trace is on (the pane's reports carry it only then).
+const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
 const splashPage = fileURLToPath(new URL("./splash/splash.html", import.meta.url))
 const windows = new Set()
@@ -58,6 +68,8 @@ const state = {
   updateRuntimeDisposed: false,
   updateMigrationRequired: false,
   runtimeLifecycle: "never_started",
+  /** Startup finished: the first workspace window loaded and the splash is gone. */
+  started: false,
   updateHelperLaunched: false,
   desktopParentToken: randomBytes(24).toString("hex"),
   updateTrusted: false,
@@ -71,6 +83,8 @@ const state = {
   appearance: undefined,
   /** The tail of the serialized appearance writes, so the quit path can wait for the last one. */
   appearanceTask: undefined,
+  /** The visual engine (built-in browser) and its channel; undefined when it is off. */
+  visual: undefined,
 }
 
 function appearanceFile() {
@@ -140,6 +154,14 @@ function localNavigation(value) {
   if (!state.address || !URL.canParse(value)) return false
   return new URL(value).origin === new URL(state.address).origin
 }
+
+// The window of a local workspace whose top frame sent this message, on the local origin; otherwise nothing.
+const workspaceSender = (event) =>
+  localWorkspaceSender(event, {
+    windowOf: (contents) => BrowserWindow.fromWebContents(contents),
+    isLocal: (window) => windows.has(window) && !remoteWindows.has(window),
+    isLocalURL: localNavigation,
+  })
 
 function html(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
@@ -435,6 +457,21 @@ async function start() {
               OPENSCIENCE_DESKTOP_UPDATE_TOKEN: state.updateToken,
             }
           : {}),
+        // Undefined values are left out of the child's environment, so with the
+        // engine off a channel inherited from a parent process is not passed on.
+        // The web partition's folder (the browser's cookies) is kept from the
+        // sidecar's file tools and sandboxed commands.
+        ...(state.visual
+          ? {
+              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,
+              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,
+              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(app.getPath("userData"), "Partitions"),
+            }
+          : {
+              OPENSCIENCE_DESKTOP_VISUAL_URL: undefined,
+              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined,
+              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: undefined,
+            }),
         OPENSCIENCE_DESKTOP_PARENT_PID: String(process.pid),
         OPENSCIENCE_DESKTOP_PARENT_TOKEN: state.desktopParentToken,
         ...(healthRequest
@@ -870,6 +907,8 @@ function stop() {
       new Promise((resolve) => setTimeout(resolve, 3_000)),
     ])
     await drainService()
+    // After the sidecar, so none of its visual commands is cut off mid-flight.
+    await state.visual?.stop().catch((error) => console.warn(error instanceof Error ? error.message : String(error)))
     if (state.updateStartupFailure) {
       await acknowledgeUpdateFailure(state.updateStartupFailure, true)
     }
@@ -909,6 +948,13 @@ function stop() {
     dialog.showErrorBox("OpenScience could not quit safely", error instanceof Error ? error.message : String(error))
   })
   return state.stopTask
+}
+
+// The workspace's own zoom, never the focused webContents: that can be a visual page.
+function zoomWorkspace(window, step) {
+  if (!window || window.isDestroyed() || !windows.has(window)) return
+  const contents = window.webContents
+  contents.setZoomLevel(step === 0 ? 0 : contents.getZoomLevel() + step)
 }
 
 function applicationMenu() {
@@ -951,9 +997,13 @@ function applicationMenu() {
       label: "View",
       submenu: [
         ...(app.isPackaged ? [] : [{ role: "reload" }, { role: "toggleDevTools" }, { type: "separator" }]),
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        { label: "Actual Size", accelerator: "CommandOrControl+0", click: (_item, window) => zoomWorkspace(window, 0) },
+        {
+          label: "Zoom In",
+          accelerator: "CommandOrControl+Plus",
+          click: (_item, window) => zoomWorkspace(window, 0.5),
+        },
+        { label: "Zoom Out", accelerator: "CommandOrControl+-", click: (_item, window) => zoomWorkspace(window, -0.5) },
         { type: "separator" },
         { role: "togglefullscreen" },
       ],
@@ -986,7 +1036,10 @@ async function createWindow(remote) {
       sandbox: true,
       ...(remoteSession
         ? { session: remoteSession }
-        : { preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)) }),
+        : {
+            preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
+            ...(state.visual ? { additionalArguments: visualArguments } : {}),
+          }),
     },
   })
   windows.add(window)
@@ -1011,6 +1064,10 @@ async function createWindow(remote) {
     windows.delete(window)
     remoteWindows.delete(window)
     if (!state.exiting) dock()
+    // The visual engine's hidden host window would otherwise keep "window-all-closed"
+    // from firing. Only once startup has finished: a first load that fails keeps
+    // its own error box and exit code.
+    if (!windows.size && process.platform !== "darwin" && !state.exiting && state.visual && state.started) app.quit()
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
     external(url)
@@ -1049,20 +1106,16 @@ async function createWindow(remote) {
   throw new Error("The OpenScience workspace did not finish mounting within 30 seconds.")
 }
 
+// Privileged schemes must be registered before the app is ready. Unconditional:
+// without the engine nothing serves the scheme, so the registration is inert.
+registerVisualScheme(protocol)
+
 const lock = app.requestSingleInstanceLock()
 if (!lock) app.exit(0)
 
 ipcMain.handle("openscience:open-workspace", async (event, value) => {
-  const owner = BrowserWindow.fromWebContents(event.sender)
-  if (
-    !owner ||
-    !windows.has(owner) ||
-    remoteWindows.has(owner) ||
-    event.senderFrame !== event.sender.mainFrame ||
-    !localNavigation(event.senderFrame.url)
-  ) {
-    throw new Error("Only the local workspace can open a remote workspace")
-  }
+  const owner = workspaceSender(event)
+  if (!owner) throw new Error("Only the local workspace can open a remote workspace")
   if (connectingWindows.has(owner)) throw new Error("A workspace connection is already being opened")
   connectingWindows.add(owner)
   try {
@@ -1082,6 +1135,60 @@ ipcMain.handle("openscience:open-workspace", async (event, value) => {
   } finally {
     connectingWindows.delete(owner)
   }
+})
+
+// The Browser pane. Each window reports where its pane is; the shell places the
+// conversation's page there and pushes the pane's state back (see visual/index.mjs).
+ipcMain.on("openscience:visual-report", (event, report) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) return
+  state.visual.engine.report(owner, report)
+})
+
+ipcMain.handle("openscience:visual-control", async (event, sessionID, action, file) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can control a visual")
+  return state.visual.engine.act(sessionID, action, file)
+})
+
+ipcMain.handle("openscience:visual-open", async (event, sessionID, directory, file) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can open a visual")
+  await state.visual.engine.open(sessionID, directory, file)
+})
+
+const EXPORT_KINDS = new Set(["png", "svg", "webm", "offline", "capture", "download"])
+ipcMain.handle("openscience:visual-export", async (event, sessionID, kind, options) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can export a visual")
+  if (typeof sessionID !== "string" || !EXPORT_KINDS.has(kind)) throw new Error("Unknown visual export")
+  try {
+    return { ok: true, path: await state.visual.engine.exportAs(sessionID, kind, options) }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+// The Browser pane's website tabs: the person's address bar, history, tabs and
+// link bar (see visual/index.mjs, engine.browse).
+ipcMain.handle("openscience:browser-web", async (event, sessionID, action, args) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can use the browser")
+  return state.visual.engine.browse(sessionID, action, args ?? {})
+})
+
+// Settings > Browser: "Sign out of all sites".
+ipcMain.handle("openscience:browser-sign-out", async (event) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can sign out of the browser")
+  await state.visual.engine.signOut()
+})
+
+// Settings > Browser: whether sign-ins outlive the app (a keyring encrypts them).
+ipcMain.handle("openscience:browser-profile", async (event) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can read the browser profile")
+  return state.visual.engine.profile()
 })
 
 app.on("second-instance", () => {
@@ -1147,10 +1254,21 @@ app
           },
         ])
       }
+      // Before the sidecar starts, which receives the engine's channel. The app
+      // still starts without the engine if it fails.
+      state.visual = await startVisualEngine({
+        windows: { local: (window) => windows.has(window) && !remoteWindows.has(window) },
+        sidecar: () => state.address,
+        libDir: unpackedPath(fileURLToPath(new URL("./visual/lib/", import.meta.url))),
+      }).catch((error) => {
+        console.warn(`The visual engine did not start: ${error instanceof Error ? error.message : String(error)}`)
+        return undefined
+      })
       await start()
       await createWindow()
       await acknowledgeUpdateHealth()
       splash.destroy()
+      state.started = true
     } catch (error) {
       if (state.updateRelaunch) {
         relaunchAfterExit(state.updateRelaunch)

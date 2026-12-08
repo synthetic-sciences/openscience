@@ -6,7 +6,7 @@ import { Instance } from "../../src/project/instance"
 import { PermissionNext } from "../../src/permission/next"
 import { Provider } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
-import { execute, session, type RunInput } from "../../src/cli/cmd/run"
+import { execute, permissionOptions, session, type RunInput } from "../../src/cli/cmd/run"
 import { computeJobTesting } from "../../src/tool/compute-job"
 import { RunEvents } from "../../src/cli/run-events"
 import { Log } from "../../src/util/log"
@@ -580,6 +580,69 @@ describe("openscience run policy loop", () => {
     })
   }, 20_000)
 
+  test("auto-approve never answers a site question, a confirmation or a web egress question: it refuses them", async () => {
+    const gate = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const stub = provider({
+      secret: "",
+      hold: async () => {
+        gate.resolve()
+        await release.promise
+      },
+    })
+    servers.push(stub.server)
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(stub.baseURL) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: async () => {
+        await trustProject()
+        await Provider.invalidate()
+      },
+      fn: async () => {
+        const client = sdk(tmp.path)
+        const root = (await client.session.create({})).data!.id
+        const { out, code } = run({
+          sdk: client,
+          sessionID: root,
+          message: "RUN_HOLD",
+          policy: "allow",
+          autonomy: "balanced",
+        })
+        await gate.promise
+
+        const origin = "https://example.org"
+        const metadata = {
+          browser: { url: `${origin}/x`, origin, host: "example.org", turn: "msg_1" },
+          network: { host: "example.org" },
+        }
+        for (const permission of ["browser_site", "browser_confirm", "web_egress"]) {
+          await expect(
+            PermissionNext.ask({
+              sessionID: root,
+              permission,
+              patterns: [permission === "web_egress" ? "example.org" : origin],
+              always: [permission === "web_egress" ? "example.org" : origin],
+              metadata,
+              ruleset: [],
+            }),
+            permission,
+          ).rejects.toBeInstanceOf(PermissionNext.RefusedError)
+        }
+        release.resolve()
+        expect(await code).toBe(0)
+        const replies = out
+          .events()
+          .filter((event) => event.type === "permission")
+          .map((event) => event.type === "permission" && [event.request.permission, event.reply])
+        expect(replies).toEqual([
+          ["browser_site", "reject"],
+          ["browser_confirm", "reject"],
+          ["web_egress", "reject"],
+        ])
+      },
+    })
+  }, 20_000)
+
   test("an unknown model is a usage error before any request is made", async () => {
     const stub = provider({ secret: "" })
     servers.push(stub.server)
@@ -958,4 +1021,16 @@ describe("openscience run headless harness", () => {
       },
     })
   }, 30_000)
+})
+
+test("run --interactive offers only the replies the server accepts for each permission kind", async () => {
+  const values = (kind: string) => permissionOptions(kind).map((option) => option.value)
+  expect(values("browser_confirm")).toEqual(["once", "reject"])
+  expect(values("web_egress")).toEqual(["once", "session", "reject"])
+  expect(values("browser_site")).toEqual(["turn", "session", "always", "block", "reject"])
+  for (const kind of PermissionNext.PERSON) {
+    expect(values(kind)).not.toContain("project")
+    expect(values(kind)).not.toContain("reject-continue")
+  }
+  expect(values("bash")).toEqual(["once", "session", "project", "always", "reject-continue", "reject"])
 })

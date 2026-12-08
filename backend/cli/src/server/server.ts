@@ -60,6 +60,7 @@ import { SearchRoutes } from "./routes/search"
 import { GlobalRoutes } from "./routes/global"
 import { SettingsSkillsRoutes } from "./routes/settings/skills"
 import { NetworkSettingsRoutes } from "./routes/settings/network"
+import { BrowserSettingsRoutes } from "./routes/settings/browser"
 import { CredentialsRoutes } from "./routes/settings/credentials"
 import { StorageRoutes } from "./routes/settings/storage"
 import { ComputeSettingsRoutes } from "./routes/settings/compute"
@@ -70,6 +71,8 @@ import { LocalModelsRoutes } from "./routes/settings/local"
 import { SandboxSettingsRoutes } from "./routes/settings/sandbox"
 import { CliSettingsRoutes } from "./routes/settings/cli"
 import { UpdatesSettingsRoutes, desktopUpdateShutdownAuthorized } from "./routes/settings/updates"
+import { DesktopVisualRoutes } from "./routes/desktop-visual"
+import { bearerMatches } from "./bearer"
 import { ScientificToolsSettingsRoutes } from "./routes/settings/scientific-tools"
 import { projectSelection } from "./project-selection"
 import { CredentialLifecycle } from "../credentials/lifecycle"
@@ -217,7 +220,11 @@ export namespace Server {
             if (err instanceof Storage.NotFoundError) status = 404
             else if (err instanceof Provider.ModelNotFoundError) status = 400
             else if (err.name === "SessionFilesystemDeniedError") status = 403
-            else if (err.name === "SessionFilesystemInvalidPathError" || err.name === "ForeignSessionEmptyError")
+            else if (
+              err.name === "SessionFilesystemInvalidPathError" ||
+              err.name === "ForeignSessionEmptyError" ||
+              err.name === "PermissionInvalidReplyError"
+            )
               status = 400
             else if (
               err.name === "SessionDirectoryMismatchError" ||
@@ -282,6 +289,11 @@ export namespace Server {
                 c.req.header("authorization"),
                 process.env.OPENSCIENCE_DESKTOP_UPDATE_TOKEN,
               )
+            ) &&
+            !(
+              c.req.method === "POST" &&
+              c.req.path === "/desktop/visual/notes" &&
+              bearerMatches(c.req.header("authorization"), process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN)
             ) &&
             !isDeploymentAuthorized(process.env["OPENSCIENCE_AUTH_TOKEN"], c.req.header("authorization"))
           ) {
@@ -351,11 +363,13 @@ export namespace Server {
         .route("/settings/local", LocalModelsRoutes())
         .route("/settings/sandbox", SandboxSettingsRoutes())
         .route("/settings/updates", UpdatesSettingsRoutes())
+        .route("/desktop/visual", DesktopVisualRoutes())
         .route("/settings/cli", CliSettingsRoutes())
         .route("/settings/scientific-tools", ScientificToolsSettingsRoutes())
         .route("/settings/billing", BillingSettingsRoutes())
         .route("/settings/wallet", WalletSettingsRoutes())
         .route("/settings/search", SearchSettingsRoutes())
+        .route("/settings/browser", BrowserSettingsRoutes())
         .route(
           "/auth",
           ProviderConnectionRoutes(() => Provider.invalidate()),

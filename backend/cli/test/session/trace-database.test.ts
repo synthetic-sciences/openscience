@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import path from "node:path"
 import { Global } from "../../src/global"
 import { Storage } from "../../src/storage/storage"
@@ -39,4 +39,48 @@ test("explicit record deletion removes its legacy backup as well as its database
   await Storage.remove(key)
   await expect(Storage.read(key)).rejects.toBeInstanceOf(Storage.NotFoundError)
   expect(await Bun.file(source).exists()).toBe(false)
+})
+
+test("a model call that lands after its conversation was deleted recreates no rows", async () => {
+  const sessionID = `ses_trace_deleted_${crypto.randomUUID()}`
+  const call = (id: string): SessionTraceStore.ModelCall => ({
+    id,
+    sessionID,
+    messageID: "msg_trace",
+    route: "byok",
+    provider: "openai",
+    model: "fixture",
+    occurredAt: 1,
+  })
+  await SessionTraceStore.recordModelCall(call("call_before"))
+  expect((await SessionTraceStore.read(sessionID)).modelCalls).toHaveLength(1)
+  // A call in flight when the conversation went: held open (its database not yet open)
+  // until the delete has run, then its write comes after it.
+  const research = Storage.research
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  const spy = spyOn(Storage, "research").mockImplementation(async () => {
+    if (first) {
+      first = false
+      await held
+    }
+    return research()
+  })
+  try {
+    const inFlight = SessionTraceStore.recordModelCall(call("call_in_flight"))
+    await Promise.resolve()
+    await SessionTraceStore.remove(sessionID)
+    release()
+    await inFlight
+  } finally {
+    spy.mockRestore()
+  }
+  await SessionTraceStore.recordModelCall(call("call_after"))
+  expect((await SessionTraceStore.read(sessionID)).modelCalls).toEqual([])
+  // Another conversation records as before.
+  const other = `ses_trace_kept_${crypto.randomUUID()}`
+  await SessionTraceStore.recordModelCall({ ...call("call_other"), sessionID: other })
+  expect((await SessionTraceStore.read(other)).modelCalls).toHaveLength(1)
+  await SessionTraceStore.remove(other)
 })

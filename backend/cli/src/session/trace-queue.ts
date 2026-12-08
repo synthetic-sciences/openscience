@@ -126,6 +126,7 @@ export namespace TraceQueue {
   }
   export async function bind(value: Binding) {
     const item = Binding.parse(value)
+    if (removed.has(item.sessionID)) return
     await (
       await database()
     ).transaction((db) => {
@@ -212,6 +213,7 @@ export namespace TraceQueue {
   }
   export async function enqueue(row: Row, revision: string) {
     const value = Row.parse(row)
+    if (removed.has(value.event.session_id)) return false
     return (await database()).transaction((db) => {
       const settings = state(db)
       if (!settings.enabled || settings.revision !== revision) return false
@@ -243,6 +245,32 @@ export namespace TraceQueue {
       save(db, settings)
     })
     await discardBackup()
+  }
+  // Conversations deleted in this process (their own and telemetry ids): a
+  // model call still in flight when one went queues nothing for it after,
+  // and records no model_call row (SessionTraceStore).
+  const removed = new Set<string>()
+
+  /** Marks conversations deleted (their own or telemetry ids) for the rest of this process. */
+  export function markRemoved(...ids: string[]) {
+    for (const id of ids) removed.add(id)
+  }
+
+  /** Whether the conversation was deleted in this process. */
+  export function isRemoved(id: string) {
+    return removed.has(id)
+  }
+
+  /** Remove a deleted conversation's local traces, queued and acknowledged
+   * (by its telemetry id), and its open bindings (by its own id). */
+  export async function removeSession(sessionID: string, telemetryID: string) {
+    markRemoved(sessionID, telemetryID)
+    await (
+      await database()
+    ).transaction((db) => {
+      db.query("DELETE FROM trace_event WHERE session_id=?").run(telemetryID)
+      db.query("DELETE FROM trace_binding WHERE session_id=?").run(sessionID)
+    })
   }
   export async function clear() {
     await (

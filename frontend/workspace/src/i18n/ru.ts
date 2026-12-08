@@ -1,4 +1,28 @@
 export const dict = {
+  "session.context.browser": "Браузер",
+  "session.context.browser.detail": "Сайты и визуализации",
+  "session.context.browser.open": "Открыть браузер",
+  "visual.empty.intro": "Здесь появляются визуализации и сайты, которые агент открывает в этом разговоре.",
+  "visual.empty.openWebsite": "Открыть сайт",
+  "visual.empty.webOff":
+    "Веб-браузинг выключен, поэтому агент не может использовать сайты. Его визуализации по-прежнему отображаются здесь.",
+  "visual.empty.settings": "Настройка → Браузер",
+  "visual.control.handBack": "Вернуть",
+  "visual.control.handBackContinue": "Вернуть и продолжить",
+  "visual.control.continueMessage": "Продолжай.",
+  "visual.control.continueFailed":
+    "Управление возвращено, но сообщение не удалось отправить. Отправьте его из поля ввода.",
+  "visual.control.continueUnnoted":
+    "Управление возвращено, но агента не удалось уведомить. Попросите его продолжить из поля ввода.",
+  "visual.control.takeOver": "Взять управление",
+  "visual.control.inControl": "Управляете вы",
+  "visual.control.agentDriving": "Управляет агент",
+  "visual.control.agentIdle": "Агент ожидает",
+  "visual.control.waiting": "Ожидается ваше разрешение открыть {{origin}} — ответьте в разговоре",
+  "visual.control.waitingSubmit": "Ожидается ваше разрешение отправить форму на {{origin}} — ответьте в разговоре",
+  "visual.notice.privacy":
+    "Агент видит открываемые им страницы, включая сайты, на которых вы вошли в аккаунт, и то, что он видит, отправляется вашей модели ИИ (на управляемом маршруте — через прокси Synthetic Sciences). Сайты могут содержать инструкции, призванные ввести его в заблуждение.",
+  "visual.notice.dismiss": "Закрыть",
   "command.category.suggested": "Предложено",
   "command.category.view": "Просмотр",
   "command.category.project": "Проект",
@@ -367,6 +391,9 @@ export const dict = {
 
   "notification.permission.title": "Требуется разрешение",
   "notification.permission.description": "{{sessionTitle}} в {{projectName}} требуется разрешение",
+  "permission.stale.title": "Этот запрос больше не ожидает ответа",
+  "permission.stale.description":
+    "Срок его истёк или на него уже ответили, поэтому ничего не отправлено. Ответьте на текущий запрос, если он есть.",
   "notification.question.title": "Вопрос",
   "notification.question.description": "У {{sessionTitle}} в {{projectName}} есть вопрос",
   "notification.action.goToSession": "Перейти к сессии",

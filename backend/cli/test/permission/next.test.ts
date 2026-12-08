@@ -1554,3 +1554,693 @@ describe("ShellRisk long option abbreviation", () => {
     expect(ShellRisk.classify("find . -type f -del")).toMatchObject({ level: "contained" })
   })
 })
+
+// Browser site approval, confirmations and web egress.
+
+const ORIGIN = "https://www-x.ezproxy.uni.edu"
+
+function site(input: { id: string; session?: string; turn?: string; origin?: string; offer?: string }) {
+  const origin = input.origin ?? ORIGIN
+  const host = new URL(origin).hostname
+  return {
+    id: input.id,
+    sessionID: input.session ?? "session_browser",
+    permission: "browser_site",
+    patterns: [origin],
+    always: input.offer ? [origin, `*.${input.offer}`] : [origin],
+    metadata: {
+      browser: {
+        url: `${origin}/paper?doi=1#fig2`,
+        origin,
+        host,
+        turn: input.turn ?? "msg_1",
+        ...(input.offer ? { subdomains: input.offer } : {}),
+      },
+    },
+  }
+}
+
+async function pendingIDs() {
+  return (await PermissionNext.list()).map((request) => request.id)
+}
+
+async function browserState() {
+  const { BrowserSettings } = await import("../../src/settings/browser")
+  const { Network } = await import("../../src/settings/network")
+  const { Global } = await import("../../src/global")
+  const path = await import("node:path")
+  const fs = await import("node:fs/promises")
+  return {
+    BrowserSettings,
+    Network,
+    async reset() {
+      await fs.rm(path.join(Global.Path.data, "settings", "browser.json"), { force: true })
+      for (const host of (await Network.get()).blocked) await Network.unblock(host)
+    },
+  }
+}
+
+test("the browser and web egress kinds ask in every access mode, even with a configured allow", async () => {
+  for (const permission of ["browser_site", "browser_confirm", "web_egress"]) {
+    expect(PermissionNext.risk(permission)).toBe("risky")
+    for (const mode of ["ask", "approve", "full"] as const) {
+      expect(PermissionNext.modeAction({ mode, permission, configured: "allow", granted: "ask" })).toBe("ask")
+      expect(PermissionNext.modeAction({ mode, permission, configured: "allow", granted: "allow" })).toBe("allow")
+      expect(PermissionNext.modeAction({ mode, permission, configured: "deny", granted: "allow" })).toBe("deny")
+    }
+  }
+})
+
+test("browser_site asks in full access mode even with a configured allow", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const everything: PermissionNext.Ruleset = [{ permission: "*", pattern: "*", action: "allow" }]
+      for (const [id, permission] of [
+        ["permission_full_site", "browser_site"],
+        ["permission_full_confirm", "browser_confirm"],
+        ["permission_full_egress", "web_egress"],
+      ]) {
+        for (const mode of ["full", undefined] as const) {
+          const asked = PermissionNext.ask({
+            ...site({ id }),
+            permission,
+            ruleset: [...everything, { permission, pattern: "*", action: "allow" }],
+            mode,
+          })
+          expect(await pendingIDs(), `${permission} ${mode}`).toEqual([id])
+          await PermissionNext.reply({ requestID: id, reply: "once" })
+          await asked
+        }
+      }
+      // An explicit deny still refuses without asking.
+      await expect(
+        PermissionNext.ask({
+          ...site({ id: "permission_full_denied" }),
+          ruleset: [{ permission: "browser_site", pattern: "*", action: "deny" }],
+          mode: "full",
+        }),
+      ).rejects.toBeInstanceOf(PermissionNext.DeniedError)
+    },
+  })
+})
+
+test("a turn reply approves the same origin for the rest of that turn only", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const first = PermissionNext.ask({ ...site({ id: "permission_turn_1" }), ruleset: [], mode: "full" })
+      await PermissionNext.reply({ requestID: "permission_turn_1", reply: "turn" })
+      await first
+
+      // Same turn: allowed without a card.
+      await PermissionNext.ask({ ...site({ id: "permission_turn_2" }), ruleset: [], mode: "full" })
+      expect(await pendingIDs()).toEqual([])
+      expect(await PermissionNext.grants("session_browser", "browser_site", "msg_1")).toEqual([ORIGIN])
+      expect(await PermissionNext.grants("session_browser", "browser_site", "msg_2")).toEqual([])
+      expect(await PermissionNext.grants("session_browser", "browser_site")).toEqual([])
+
+      // The next turn asks again, and its turn reply replaces the old entry.
+      const next = PermissionNext.ask({
+        ...site({ id: "permission_turn_3", turn: "msg_2" }),
+        ruleset: [],
+        mode: "full",
+      })
+      expect(await pendingIDs()).toEqual(["permission_turn_3"])
+      await PermissionNext.reply({ requestID: "permission_turn_3", reply: "turn" })
+      await next
+      const back = PermissionNext.ask({ ...site({ id: "permission_turn_4" }), ruleset: [], mode: "full" })
+      expect(await pendingIDs()).toEqual(["permission_turn_4"])
+      await PermissionNext.reply({ requestID: "permission_turn_4", reply: "reject" })
+      await expect(back).rejects.toBeInstanceOf(PermissionNext.RefusedError)
+
+      // Another conversation is unaffected.
+      const other = PermissionNext.ask({
+        ...site({ id: "permission_turn_5", session: "session_other", turn: "msg_2" }),
+        ruleset: [],
+        mode: "full",
+      })
+      expect(await pendingIDs()).toEqual(["permission_turn_5"])
+      await PermissionNext.reply({ requestID: "permission_turn_5", reply: "reject" })
+      await expect(other).rejects.toBeInstanceOf(PermissionNext.RefusedError)
+    },
+  })
+})
+
+test("block persists the exact host in Network state and rejects with BlockedError", async () => {
+  const state = await browserState()
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const asked = PermissionNext.ask({
+        ...site({ id: "permission_block", offer: "ezproxy.uni.edu" }),
+        ruleset: [],
+        mode: "full",
+      })
+      expect(await PermissionNext.reply({ requestID: "permission_block", reply: "block" })).toBe(true)
+      const error = await asked.catch((value) => value)
+      expect(error).toBeInstanceOf(PermissionNext.BlockedError)
+      expect(error.message).toBe(
+        "This site is blocked; the person can undo that in Customize → Browser. Do not try to reach the same result another way (not via web fetch, the terminal, another tab or another tool); explain what you couldn't do and ask.",
+      )
+      expect((await state.Network.get()).blocked).toEqual(["www-x.ezproxy.uni.edu"])
+      expect(await state.Network.isBlocked("ezproxy.uni.edu")).toBe(false)
+      expect(await PermissionNext.standing()).toEqual([])
+
+      // Block is only a site answer.
+      const fetch = PermissionNext.ask({
+        id: "permission_block_fetch",
+        sessionID: "session_browser",
+        permission: "webfetch",
+        patterns: ["https://example.com/a"],
+        always: ["https://example.com/*"],
+        metadata: {},
+        ruleset: [],
+      })
+      await expect(
+        PermissionNext.reply({ requestID: "permission_block_fetch", reply: "block" }),
+      ).rejects.toBeInstanceOf(PermissionNext.InvalidReplyError)
+      expect(await pendingIDs()).toEqual(["permission_block_fetch"])
+      await PermissionNext.reply({ requestID: "permission_block_fetch", reply: "reject" })
+      await expect(fetch).rejects.toBeInstanceOf(PermissionNext.RejectedError)
+    },
+  })
+  await state.reset()
+})
+
+test("always on browser_site writes the browser's list, not the standing approvals or the Network list", async () => {
+  const state = await browserState()
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const network = await state.Network.get()
+      const exact = PermissionNext.ask({
+        ...site({ id: "permission_always_exact", origin: "https://www.nature.com", offer: "nature.com" }),
+        ruleset: [],
+        mode: "full",
+      })
+      await PermissionNext.reply({ requestID: "permission_always_exact", reply: "always" })
+      await exact
+      const sub = PermissionNext.ask({
+        ...site({
+          id: "permission_always_sub",
+          origin: "https://www-x.ezproxy.uni.edu:8443",
+          offer: "ezproxy.uni.edu",
+        }),
+        ruleset: [],
+        mode: "full",
+      })
+      await PermissionNext.reply({
+        requestID: "permission_always_sub",
+        reply: "always",
+        patterns: ["*.ezproxy.uni.edu"],
+      })
+      await sub
+
+      expect((await state.BrowserSettings.get()).sites).toEqual([
+        { origin: "https://www.nature.com", subdomains: false },
+        { origin: "https://ezproxy.uni.edu:8443", subdomains: true },
+      ])
+      expect(await PermissionNext.standing()).toEqual([])
+      expect((await state.Network.get()).custom).toEqual(network.custom)
+      expect(await PermissionNext.grants("session_browser", "browser_site", "msg_1")).toEqual([])
+    },
+  })
+  await state.reset()
+})
+
+test("reply patterns must be a subset of always; the subdomain pattern approves www-x.ezproxy.uni.edu", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const asked = PermissionNext.ask({
+        ...site({ id: "permission_subset", origin: "https://login.ezproxy.uni.edu", offer: "ezproxy.uni.edu" }),
+        ruleset: [],
+        mode: "full",
+      })
+      await expect(
+        PermissionNext.reply({ requestID: "permission_subset", reply: "session", patterns: ["*.uni.edu"] }),
+      ).rejects.toBeInstanceOf(PermissionNext.InvalidReplyError)
+      await expect(
+        PermissionNext.reply({ requestID: "permission_subset", reply: "session", patterns: [] }),
+      ).rejects.toBeInstanceOf(PermissionNext.InvalidReplyError)
+      expect(await pendingIDs()).toEqual(["permission_subset"])
+      await PermissionNext.reply({ requestID: "permission_subset", reply: "session", patterns: ["*.ezproxy.uni.edu"] })
+      await asked
+
+      // A subdomain grant keeps the request's scheme and port.
+      expect(await PermissionNext.grants("session_browser", "browser_site")).toEqual([
+        "https://*.ezproxy.uni.edu",
+        "https://ezproxy.uni.edu",
+      ])
+      await PermissionNext.ask({ ...site({ id: "permission_subset_2", turn: "msg_9" }), ruleset: [], mode: "full" })
+      expect(await pendingIDs()).toEqual([])
+      const insecure = PermissionNext.ask({
+        ...site({ id: "permission_subset_3", origin: "http://www-x.ezproxy.uni.edu" }),
+        ruleset: [],
+        mode: "full",
+      })
+      expect(await pendingIDs()).toEqual(["permission_subset_3"])
+      await PermissionNext.reply({ requestID: "permission_subset_3", reply: "reject" })
+      await expect(insecure).rejects.toBeInstanceOf(PermissionNext.RefusedError)
+    },
+  })
+})
+
+test("the default patterns are all of always for other kinds and the exact origin for browser_site", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const browser = PermissionNext.ask({
+        ...site({ id: "permission_default_site", offer: "ezproxy.uni.edu" }),
+        ruleset: [],
+        mode: "full",
+      })
+      await PermissionNext.reply({ requestID: "permission_default_site", reply: "session" })
+      await browser
+      expect(await PermissionNext.grants("session_browser", "browser_site")).toEqual([ORIGIN])
+
+      const fetch = PermissionNext.ask({
+        id: "permission_default_fetch",
+        sessionID: "session_browser",
+        permission: "webfetch",
+        patterns: ["https://example.com/a"],
+        always: ["https://example.com/*", "https://example.org/*"],
+        metadata: {},
+        ruleset: [],
+      })
+      await PermissionNext.reply({ requestID: "permission_default_fetch", reply: "session" })
+      await fetch
+      expect(await PermissionNext.grants("session_browser", "webfetch")).toEqual([
+        "https://example.com/*",
+        "https://example.org/*",
+      ])
+    },
+  })
+})
+
+test("grant writes a conversation rule that grants() returns", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await PermissionNext.grant("session_browser", "browser_site", ["https://wiley.com"])
+      expect(await PermissionNext.grants("session_browser", "browser_site")).toEqual(["https://wiley.com"])
+      expect(await PermissionNext.grants("session_browser", "browser_site", "msg_3")).toEqual(["https://wiley.com"])
+      expect(await PermissionNext.grants("session_other", "browser_site")).toEqual([])
+      expect(await PermissionNext.grants("session_browser", "network")).toEqual([])
+      await PermissionNext.ask({
+        ...site({ id: "permission_granted", origin: "https://wiley.com" }),
+        ruleset: [],
+        mode: "full",
+      })
+      expect(await pendingIDs()).toEqual([])
+    },
+  })
+})
+
+test("browser_confirm replies are each their own decision", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const confirm = (id: string) =>
+        PermissionNext.ask({
+          id,
+          sessionID: "session_browser",
+          permission: "browser_confirm",
+          patterns: ["login.uni.edu"],
+          always: [],
+          metadata: { confirm: { id, kind: "submit", url: "https://login.uni.edu/post", host: "login.uni.edu" } },
+          ruleset: [],
+          mode: "full",
+        })
+      const first = confirm("permission_confirm_1")
+      const second = confirm("permission_confirm_2")
+      await expect(
+        PermissionNext.reply({ requestID: "permission_confirm_1", reply: "session" }),
+      ).rejects.toBeInstanceOf(PermissionNext.InvalidReplyError)
+      await PermissionNext.reply({ requestID: "permission_confirm_1", reply: "once" })
+      await first
+      expect(await pendingIDs()).toEqual(["permission_confirm_2"])
+      await PermissionNext.reply({ requestID: "permission_confirm_2", reply: "once" })
+      await second
+    },
+  })
+})
+
+test("web_egress honours a configured network deny for its host and records a rejected host as refused", async () => {
+  const { BrowserGuard } = await import("../../src/browser/guard")
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const egress = (id: string, host: string) =>
+        PermissionNext.ask({
+          id,
+          sessionID: "session_egress",
+          permission: "web_egress",
+          patterns: [host],
+          always: [host],
+          metadata: { url: `https://${host}/x`, network: { host }, egress: true },
+          ruleset: [
+            { permission: "*", pattern: "*", action: "allow" },
+            { permission: "network", pattern: "denied.example", action: "deny" },
+          ],
+          mode: "full",
+        })
+      await expect(egress("permission_egress_denied", "denied.example")).rejects.toBeInstanceOf(
+        PermissionNext.DeniedError,
+      )
+      expect(await pendingIDs()).toEqual([])
+
+      const asked = egress("permission_egress_reject", "other.example").catch((error) => error)
+      expect(await pendingIDs()).toEqual(["permission_egress_reject"])
+      await PermissionNext.reply({ requestID: "permission_egress_reject", reply: "reject" })
+      expect(await asked).toBeInstanceOf(PermissionNext.RefusedError)
+      expect(await BrowserGuard.refused("session_egress", "Other.Example")).toBe(true)
+      expect(await BrowserGuard.refused("session_egress", "denied.example")).toBe(false)
+      BrowserGuard.clear("session_egress")
+    },
+  })
+})
+
+// Fix round 1.
+
+const REFUSED =
+  "The person refused this. Do not try to reach the same result another way (not via web fetch, the terminal, another tab or another tool); explain what you couldn't do and ask."
+
+function egressAsk(input: {
+  id: string
+  host: string
+  mode: "ask" | "approve" | "full"
+  session?: string
+  rules?: PermissionNext.Ruleset
+}) {
+  return PermissionNext.ask({
+    id: input.id,
+    sessionID: input.session ?? "session_egress_mode",
+    permission: "web_egress",
+    patterns: [input.host],
+    always: [input.host],
+    metadata: { url: `https://${input.host}/x`, network: { host: input.host }, egress: true },
+    ruleset: input.rules ?? [{ permission: "*", pattern: "*", action: "allow" }],
+    mode: input.mode,
+  })
+}
+
+test("under Ask a granted web_egress still asks every call; under Approve and Full it answers the network question too", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      for (const mode of ["ask", "approve", "full"] as const) {
+        const session = `session_egress_${mode}`
+        const first = egressAsk({ id: `permission_egress_${mode}_1`, host: "data.example", mode, session })
+        expect(await pendingIDs(), mode).toEqual([`permission_egress_${mode}_1`])
+        await PermissionNext.reply({ requestID: `permission_egress_${mode}_1`, reply: "session" })
+        await first
+
+        const second = egressAsk({ id: `permission_egress_${mode}_2`, host: "data.example", mode, session })
+        if (mode === "ask") {
+          // Ask asks for a new network host on every call; the egress card is that question.
+          expect(await pendingIDs(), mode).toEqual([`permission_egress_ask_2`])
+          await PermissionNext.reply({ requestID: "permission_egress_ask_2", reply: "once" })
+        } else expect(await pendingIDs(), mode).toEqual([])
+        await second
+        // The conversation's answer covers the network question for that host as well.
+        expect(await PermissionNext.grants(session, "network"), mode).toEqual(["data.example"])
+      }
+    },
+  })
+})
+
+test("reconsider applies a configured network deny to a pending web_egress", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await PermissionNext.grant("session_reconsider", "web_egress", ["data.example"])
+      const asked = egressAsk({
+        id: "permission_reconsider",
+        host: "data.example",
+        mode: "ask",
+        session: "session_reconsider",
+      })
+      expect(await pendingIDs()).toEqual(["permission_reconsider"])
+      await PermissionNext.reconsider({
+        mode: "full",
+        ruleset: async () => [
+          { permission: "*", pattern: "*", action: "allow" },
+          { permission: "network", pattern: "data.example", action: "deny" },
+        ],
+      })
+      expect(await pendingIDs()).toEqual(["permission_reconsider"])
+      await PermissionNext.reconsider({
+        mode: "approve",
+        ruleset: async () => [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      await PermissionNext.reconsider({
+        mode: "full",
+        ruleset: async () => [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      await asked
+      expect(await pendingIDs()).toEqual([])
+    },
+  })
+})
+
+test("a subdomain reply must be the safe offer for the request's host", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const request = (id: string, always: string[], subdomains: string, origin = "https://login.uni.edu") => ({
+        id,
+        sessionID: "session_offer",
+        permission: "browser_site",
+        patterns: [origin],
+        always,
+        metadata: { browser: { url: `${origin}/`, origin, host: new URL(origin).hostname, turn: "msg_1", subdomains } },
+        ruleset: [],
+        mode: "full" as const,
+      })
+      // A whole university is never offered.
+      const university = PermissionNext.ask(
+        request("permission_offer_1", ["https://login.uni.edu", "*.uni.edu"], "uni.edu"),
+      )
+      await expect(
+        PermissionNext.reply({ requestID: "permission_offer_1", reply: "session", patterns: ["*.uni.edu"] }),
+      ).rejects.toBeInstanceOf(PermissionNext.InvalidReplyError)
+      // The entry must be the offer the metadata names.
+      const mismatch = PermissionNext.ask(
+        request(
+          "permission_offer_2",
+          ["https://www-x.ezproxy.uni.edu", "*.evil.example"],
+          "ezproxy.uni.edu",
+          "https://www-x.ezproxy.uni.edu",
+        ),
+      )
+      await expect(
+        PermissionNext.reply({ requestID: "permission_offer_2", reply: "always", patterns: ["*.evil.example"] }),
+      ).rejects.toBeInstanceOf(PermissionNext.InvalidReplyError)
+      expect(await pendingIDs()).toEqual(["permission_offer_1", "permission_offer_2"])
+      for (const id of ["permission_offer_1", "permission_offer_2"])
+        await PermissionNext.reply({ requestID: id, reply: "once" })
+      await university
+      await mismatch
+      expect(await PermissionNext.grants("session_offer", "browser_site")).toEqual([])
+    },
+  })
+})
+
+test("a browser_site request without its browser metadata is refused before it is asked", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await expect(
+        PermissionNext.ask({
+          id: "permission_bare_site",
+          sessionID: "session_browser",
+          permission: "browser_site",
+          patterns: ["https://example.org"],
+          always: ["https://example.org"],
+          metadata: {},
+          ruleset: [],
+          mode: "full",
+        }),
+      ).rejects.toThrow("browser metadata")
+      expect(await pendingIDs()).toEqual([])
+      expect(await PermissionNext.standing()).toEqual([])
+    },
+  })
+})
+
+test("a subdomain grant for the conversation or the turn also covers the parent origin", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      for (const reply of ["session", "turn"] as const) {
+        const session = `session_parent_${reply}`
+        const asked = PermissionNext.ask({
+          ...site({ id: `permission_parent_${reply}`, session, offer: "ezproxy.uni.edu" }),
+          ruleset: [],
+          mode: "full",
+        })
+        await PermissionNext.reply({ requestID: `permission_parent_${reply}`, reply, patterns: ["*.ezproxy.uni.edu"] })
+        await asked
+        expect(await PermissionNext.grants(session, "browser_site", "msg_1")).toEqual([
+          "https://*.ezproxy.uni.edu",
+          "https://ezproxy.uni.edu",
+        ])
+        await PermissionNext.ask({
+          ...site({ id: `permission_parent_${reply}_2`, session, origin: "https://ezproxy.uni.edu" }),
+          ruleset: [],
+          mode: "full",
+        })
+        expect(await pendingIDs(), reply).toEqual([])
+      }
+    },
+  })
+})
+
+test("Always allow and Block settle the conversation's other questions for the same site", async () => {
+  const state = await browserState()
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const first = PermissionNext.ask({
+        ...site({ id: "permission_settle_1", offer: "ezproxy.uni.edu" }),
+        ruleset: [],
+        mode: "full",
+      })
+      const same = PermissionNext.ask({
+        ...site({ id: "permission_settle_2", turn: "msg_2" }),
+        ruleset: [],
+        mode: "full",
+      })
+      const sibling = PermissionNext.ask({
+        ...site({ id: "permission_settle_3", origin: "https://login.ezproxy.uni.edu" }),
+        ruleset: [],
+        mode: "full",
+      })
+      const other = PermissionNext.ask({
+        ...site({ id: "permission_settle_4", origin: "https://www.nature.com" }),
+        ruleset: [],
+        mode: "full",
+      }).catch((error) => error)
+      await PermissionNext.reply({ requestID: "permission_settle_1", reply: "always", patterns: ["*.ezproxy.uni.edu"] })
+      await first
+      await same
+      await sibling
+      expect(await pendingIDs()).toEqual(["permission_settle_4"])
+
+      const blocked = PermissionNext.ask({
+        ...site({ id: "permission_settle_5", origin: "https://www.nature.com", turn: "msg_3" }),
+        ruleset: [],
+        mode: "full",
+      }).catch((error) => error)
+      await PermissionNext.reply({ requestID: "permission_settle_4", reply: "block" })
+      expect(await other).toBeInstanceOf(PermissionNext.BlockedError)
+      expect(await blocked).toBeInstanceOf(PermissionNext.BlockedError)
+      expect(await pendingIDs()).toEqual([])
+    },
+  })
+  await state.reset()
+})
+
+test("declining a browser or web egress question refuses the call with the refusal copy and does not halt the turn", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      for (const permission of ["browser_site", "browser_confirm", "web_egress"]) {
+        const id = `permission_refuse_${permission}`
+        const asked = PermissionNext.ask({ ...site({ id }), permission, ruleset: [], mode: "full" }).catch(
+          (error) => error,
+        )
+        // An unrelated card in the same conversation is not swept away.
+        const fetch = PermissionNext.ask({
+          id: `${id}_fetch`,
+          sessionID: "session_browser",
+          permission: "webfetch",
+          patterns: ["https://example.com/a"],
+          always: [],
+          metadata: {},
+          ruleset: [],
+          mode: "ask",
+        })
+        await PermissionNext.reply({ requestID: id, reply: "reject" })
+        const error = await asked
+        expect(error, permission).toBeInstanceOf(PermissionNext.RefusedError)
+        expect(error, permission).not.toBeInstanceOf(PermissionNext.RejectedError)
+        expect(error.message, permission).toBe(REFUSED)
+        expect(await pendingIDs(), permission).toEqual([`${id}_fetch`])
+        await PermissionNext.reply({ requestID: `${id}_fetch`, reply: "reject" })
+        await expect(fetch).rejects.toBeInstanceOf(PermissionNext.RejectedError)
+      }
+    },
+  })
+})
+
+// Fix round 2.
+
+test("web_egress is answered once, for the conversation or declined; its conversation answer also approves the network question", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const asked = egressAsk({
+        id: "permission_scope",
+        host: "data.example",
+        mode: "approve",
+        session: "session_scope",
+      })
+      for (const reply of ["project", "always", "turn"] as const) {
+        await expect(PermissionNext.reply({ requestID: "permission_scope", reply }), reply).rejects.toBeInstanceOf(
+          PermissionNext.InvalidReplyError,
+        )
+      }
+      expect(await pendingIDs()).toEqual(["permission_scope"])
+      await PermissionNext.reply({ requestID: "permission_scope", reply: "session" })
+      await asked
+      expect(await PermissionNext.standing()).toEqual([])
+      expect(await PermissionNext.grants("session_scope", "web_egress")).toEqual(["data.example"])
+      expect(await PermissionNext.grants("session_scope", "network")).toEqual(["data.example"])
+    },
+  })
+})
+
+test("declining web egress for a host refuses the conversation's other open questions for that host", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const ask = (id: string, host: string, session = "session_decline") =>
+        egressAsk({ id, host, mode: "full", session }).catch((error) => error)
+      const first = ask("permission_decline_1", "data.example")
+      const same = ask("permission_decline_2", "Data.Example")
+      const other = ask("permission_decline_3", "other.example")
+      const elsewhere = ask("permission_decline_4", "data.example", "session_elsewhere")
+      await PermissionNext.reply({ requestID: "permission_decline_1", reply: "reject" })
+      expect(await first).toBeInstanceOf(PermissionNext.RefusedError)
+      expect(await same).toBeInstanceOf(PermissionNext.RefusedError)
+      expect(await pendingIDs()).toEqual(["permission_decline_3", "permission_decline_4"])
+      for (const id of ["permission_decline_3", "permission_decline_4"])
+        await PermissionNext.reply({ requestID: id, reply: "once" })
+      expect(await other).toBeUndefined()
+      expect(await elsewhere).toBeUndefined()
+      const { BrowserGuard } = await import("../../src/browser/guard")
+      BrowserGuard.clear("session_decline")
+    },
+  })
+})

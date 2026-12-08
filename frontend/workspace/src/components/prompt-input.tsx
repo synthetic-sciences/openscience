@@ -93,6 +93,7 @@ import { canRestoreFailedSubmission } from "./prompt-submission"
 import { getNodeLength, isPillNode, setCursorPosition } from "./prompt-editor-cursor"
 import { applyHighlight, clearHighlight, slashTokenRanges } from "./prompt-highlight"
 import { submitComposerPrompt, type ComposerPromptInput } from "./prompt-runtime"
+import { listenComposerSend } from "./composer-send"
 import { requestFailure, requestStatus } from "@/utils/request-error"
 import {
   slashBlurb,
@@ -1950,7 +1951,10 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     }
   }
 
-  const handleSubmit = async (event: Event, action?: string) => {
+  // `message`: a message sent for the person from elsewhere in the workspace
+  // (composer-send.ts), through this same path; the composer's draft, its
+  // attachments and its mode stay as they are.
+  const handleSubmit = async (event: Event, action?: string, message?: string) => {
     event.preventDefault()
 
     // A first prompt may need to create its session (and sometimes a
@@ -1958,11 +1962,17 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     // flight while the composer is showing its immediate acknowledgement.
     if (submitting()) return
 
+    const direct = message !== undefined
     const currentPrompt = prompt.current()
-    const text = action ? `/${action}` : currentPrompt.map((part) => ("content" in part ? part.content : "")).join("")
-    const images = action ? [] : imageAttachments().slice()
-    const mode = action ? "normal" : store.mode
-    const intent = action ? null : store.intent
+    const text = direct
+      ? message
+      : action
+        ? `/${action}`
+        : currentPrompt.map((part) => ("content" in part ? part.content : "")).join("")
+    const images = action || direct ? [] : imageAttachments().slice()
+    const mode = action || direct ? "normal" : store.mode
+    const intent = action || direct ? null : store.intent
+    const composed = direct ? [] : currentPrompt
 
     const typedIntent = !intent && images.length === 0 ? text.trim().match(/^\/(plan|goal)$/)?.[1] : undefined
     if (typedIntent === "plan" || typedIntent === "goal") {
@@ -1981,6 +1991,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     }
 
     const restoreInput = () => {
+      if (direct) return
       prompt.set(currentPrompt, promptLength(currentPrompt))
       setStore("mode", mode)
       setStore("popover", null)
@@ -1992,7 +2003,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     }
 
     const restoreInputAfterFailure = () => {
-      if (!canRestoreFailedSubmission(prompt.current(), store.mode)) return false
+      if (direct || !canRestoreFailedSubmission(prompt.current(), store.mode)) return false
       restoreInput()
       return true
     }
@@ -2002,6 +2013,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     // keep that work off the input event's critical path.
     const acknowledgeSubmit = () => {
       setSubmitting(true)
+      if (direct) return
       clearInput()
       if (!action) window.setTimeout(() => addToHistory(currentPrompt, mode), 0)
       setStore("historyIndex", -1)
@@ -2281,9 +2293,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     const toAbsolutePath = (path: string) =>
       path.startsWith("/") ? path : (sessionDirectory + "/" + path).replace("//", "/")
 
-    const fileAttachments = currentPrompt.filter((part) => part.type === "file") as FileAttachmentPart[]
-    const agentAttachments = currentPrompt.filter((part) => part.type === "agent") as AgentPart[]
-    const conversationAttachments = currentPrompt.filter(
+    const fileAttachments = composed.filter((part) => part.type === "file") as FileAttachmentPart[]
+    const agentAttachments = composed.filter((part) => part.type === "agent") as AgentPart[]
+    const conversationAttachments = composed.filter(
       (part) => part.type === "conversation",
     ) as ConversationAttachmentPart[]
 
@@ -2345,7 +2357,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
     const usedUrls = new Set(fileAttachmentParts.map((part) => part.url))
 
-    const context = prompt.context.items().slice()
+    const context = direct ? [] : prompt.context.items().slice()
 
     const commentItems = context.filter((item) => item.type === "file" && !!item.comment?.trim())
 
@@ -2636,6 +2648,19 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       restoreSubmission()
     })
   }
+
+  // A message sent for the person from elsewhere (the Browser pane's Hand back and continue).
+  onMount(() => {
+    const stop = listenComposerSend(
+      () => (params.id && params.id !== "new" ? params.id : undefined),
+      (text) => {
+        if (submitting()) return false
+        void handleSubmit(new Event("submit"), undefined, text)
+        return true
+      },
+    )
+    onCleanup(stop)
+  })
 
   createEffect(() => {
     const text = uiStore.prefill()

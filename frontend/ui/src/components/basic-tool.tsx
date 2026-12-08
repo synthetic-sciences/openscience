@@ -4,6 +4,7 @@ import { Card } from "./card"
 import { Collapsible } from "./collapsible"
 import { Icon, IconProps } from "./icon"
 import { Spinner } from "./spinner"
+import { browserSummary, shortURLs } from "./website-urls"
 import {
   errorLine,
   humanizeToolName,
@@ -249,6 +250,17 @@ export function GenericTool(props: {
     const first = input.command ?? input.description ?? input.query ?? input.path ?? input.pattern
     return typeof first === "string" ? first : undefined
   }
+  const i18n = useI18n()
+  const website = (output: string) =>
+    browserSummary(output, {
+      done: (action) => i18n.t("ui.browser.done", { action }),
+      status: (status) => i18n.t("ui.browser.status", { status }),
+      notApproved: (url) => i18n.t("ui.browser.notApproved", { url }),
+      closed: (tab) => i18n.t("ui.browser.closed", { tab }),
+      handedBack: i18n.t("ui.browser.handedBack"),
+      notHandedBack: i18n.t("ui.browser.notHandedBack"),
+      signedIn: i18n.t("ui.browser.signedIn"),
+    }) ?? shortURLs(output)
   return (
     <BasicTool
       icon="mcp"
@@ -268,7 +280,9 @@ export function GenericTool(props: {
         {(output) => (
           <div data-component="tool-output" data-scrollable>
             <pre>
-              <code>{output()}</code>
+              {/* A Browser row: a short summary, never the raw JSON or the page's snapshot;
+                  website addresses show as origin and path (see shortURLs). */}
+              <code>{WEBSITE_TOOLS.has(props.tool) ? website(output()) : output()}</code>
             </pre>
           </div>
         )}
@@ -276,3 +290,6 @@ export function GenericTool(props: {
     </BasicTool>
   )
 }
+
+/** Tools whose output carries website addresses (a sign-in page's can run to hundreds of characters). */
+const WEBSITE_TOOLS = new Set(["browser"])
