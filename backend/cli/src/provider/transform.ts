@@ -544,6 +544,20 @@ export namespace ProviderTransform {
     return id === "gpt-6.2-astra" || id === "gpt-6.2-sol"
   }
 
+  /** ChatGPT sign-in (Codex) variants: one per effort the subscription accepts. */
+  export function codexVariants(id: string, efforts: string[]): Record<string, Record<string, any>> {
+    return Object.fromEntries(
+      efforts.map((effort) => [
+        effort,
+        {
+          reasoningEffort: effort,
+          reasoningSummary: openaiSummary(id.toLowerCase()),
+          include: ["reasoning.encrypted_content"],
+        },
+      ]),
+    )
+  }
+
   export function variants(model: Provider.Model): Record<string, Record<string, any>> {
     if (!model.capabilities.reasoning) return {}
 
@@ -554,19 +568,15 @@ export namespace ProviderTransform {
 
     // The synthesized provider recomputes variants after changing provider id,
     // so this transport-specific contract cannot inherit public-API options.
-    const codexEfforts = model.providerID === "openai-codex" ? ModelFamily.codex(id)?.efforts : undefined
-    if (codexEfforts) {
-      return Object.fromEntries(
-        codexEfforts.map((effort) => [
-          effort,
-          {
-            reasoningEffort: effort,
-            reasoningSummary: openaiSummary(id),
-            include: ["reasoning.encrypted_content"],
-          },
-        ]),
-      )
-    }
+    // ChatGPT sign-in: the efforts Codex's own list gave (marked `source: "codex"`), else the family's.
+    const listed = model.reasoningOptions?.find((option) => option.type === "effort" && option.source === "codex")
+    const codexEfforts =
+      model.providerID === "openai-codex"
+        ? Array.isArray(listed?.values)
+          ? (listed.values as string[])
+          : ModelFamily.codex(id)?.efforts
+        : undefined
+    if (codexEfforts) return codexVariants(id, codexEfforts)
 
     // Reasoning-effort coverage for families that previously had none. On
     // OpenRouter the unified `reasoning.effort` works for reasoning models; native

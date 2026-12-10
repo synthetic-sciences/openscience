@@ -40,6 +40,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   globalThis.fetch = realFetch
+  // Later test files build ChatGPT sign-in models from the hand list.
+  await fs.rm(cacheFile, { force: true })
   await Auth.remove("openai-codex")
   CodexModels.reset()
 })
