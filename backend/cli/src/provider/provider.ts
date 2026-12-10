@@ -55,6 +55,7 @@ import { createPerplexity } from "@ai-sdk/perplexity"
 import { createVercel } from "@ai-sdk/vercel"
 import { createGitLab } from "@gitlab/gitlab-ai-provider"
 import { ProviderTransform } from "./transform"
+import { ModelFamily } from "./family"
 import { LocalProvider } from "./local"
 import { fetchWithFreshConnection } from "../util/fetch"
 import { ManagedH2 } from "./managed-h2"
@@ -738,23 +739,10 @@ export namespace Provider {
     return CODEX_MODEL_IDS.has(modelID)
   }
 
-  // The subscription catalog reports a default window and a larger selectable
-  // window. Its limits are independent of the public API pricing thresholds.
-  const CODEX_CONTEXT: Record<string, number> = {
-    "gpt-6-astra": 272_000,
-    "gpt-6-sol": 272_000,
-    "gpt-6.2-astra": 272_000,
-    "gpt-6.2-sol": 500_000,
-  }
-
+  // The subscription's fast mode is the priority tier; which models offer it is
+  // the model family table's call (provider/family.ts).
   function codexOAuthModes(modelID: string) {
-    if (
-      modelID !== "gpt-6-sol" &&
-      modelID !== "gpt-6.1-sol" &&
-      !ProviderTransform.isGPT62(modelID) &&
-      !/^gpt-5[.-](?:5|6(?:-(?:sol|terra|luna))?)$/.test(modelID)
-    )
-      return undefined
+    if (!ModelFamily.codex(modelID)?.fast) return undefined
     return {
       fast: {
         provider: {
@@ -2820,7 +2808,8 @@ export namespace Provider {
       const codexModels: Record<string, (typeof baseOpenai.models)[string]> = {}
       for (const [id, model] of Object.entries(baseOpenai.models)) {
         if (isCodexOAuthModel(id)) {
-          const context = CODEX_CONTEXT[id]
+          const codexSettings = ModelFamily.codex(id)
+          const context = codexSettings?.contextDefault
           const codexModel = {
             ...model,
             providerID: "openai-codex",
@@ -2845,7 +2834,7 @@ export namespace Provider {
                     {
                       type: "effort",
                       values: ["low", "medium", "high", "xhigh", "max"],
-                      default: ProviderTransform.isGPT62(id) ? "low" : "medium",
+                      default: codexSettings?.defaultEffort ?? "medium",
                     },
                   ],
                 }
