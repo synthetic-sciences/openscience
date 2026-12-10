@@ -250,3 +250,32 @@ describe("SessionProcessor.rejection", () => {
     }
   })
 })
+
+describe("ModelRejection.unavailable", () => {
+  test("a model the signed-in route no longer offers is named with what to use; anything else keeps the generic help", async () => {
+    CodexModels.current = async () => ({ source: "live", entries: [{ id: "gpt-6.2-sol" }] })
+    await withProviders(async () => {
+      const sol = (await Provider.getModel("openai", "gpt-6.2-sol")).name
+      expect(await ModelRejection.unavailable("openai-codex", "gpt-5.5")).toBe(
+        `GPT-5.5 is no longer offered on ChatGPT sign-in. Choose another model, for example ${sol}.`,
+      )
+      expect(await ModelRejection.unavailable("nowhere", "x")).toBe(
+        "Model nowhere/x is not available. Add your own API key (`openscience keys add`) or connect a provider in Customize → Models, then choose a model.",
+      )
+    })
+  })
+})
+
+describe("a model a route stopped offering", () => {
+  test("is not found, with what replaced it as the suggestion", async () => {
+    CodexModels.current = async () => ({
+      source: "live",
+      entries: [{ id: "gpt-6.2-sol" }, { id: "gpt-6.1-terra" }],
+    })
+    await withProviders(async () => {
+      const error = await Provider.getModel("openai-codex", "gpt-5.5").catch((e) => e)
+      expect(Provider.ModelNotFoundError.isInstance(error)).toBe(true)
+      expect(error.data.suggestions).toEqual(["gpt-6.2-sol"])
+    })
+  })
+})

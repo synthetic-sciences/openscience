@@ -100,6 +100,32 @@ export namespace ModelRejection {
     }
   }
 
+  /** What to say when a requested model can't be used: what replaced it on
+   * that route when the route still works, else the generic connect help. */
+  export async function unavailable(providerID: string, modelID: string): Promise<string> {
+    const explained = await notice(providerID, modelID).catch(() => undefined)
+    return (
+      explained ??
+      `Model ${providerID}/${modelID} is not available. Add your own API key (\`openscience keys add\`) or connect a provider in Customize → Models, then choose a model.`
+    )
+  }
+
+  /** The model to use instead of `modelID` on a route: Codex's named
+   * successor when it lists one, else the route's newest model. */
+  export async function replacement(
+    providerID: string,
+    modelID: string,
+    models: Record<string, { id: string; release_date?: string }>,
+  ): Promise<string | undefined> {
+    if (providerID === "openai-codex") {
+      const successor = (await CodexModels.current()).entries.find((item) => item.id === modelID)?.successor?.id
+      if (successor && models[successor]) return successor
+    }
+    return Object.entries(models)
+      .filter(([id]) => id !== modelID)
+      .toSorted(([, a], [, b]) => (b.release_date ?? "").localeCompare(a.release_date ?? ""))[0]?.[0]
+  }
+
   const ROUTE_NAMES: Record<string, string> = { "openai-codex": "ChatGPT sign-in" }
 
   /**
@@ -130,10 +156,8 @@ export namespace ModelRejection {
       Object.values(providers[vendor]?.models ?? {}).find(same) ??
       Object.values(catalog[vendor]?.models ?? {}).find(same)
     const name = known?.name ?? entry?.name ?? modelID
-    const models = Object.values(route.models)
-    const successor =
-      (entry?.successor && route.models[entry.successor.id]) ||
-      models.toSorted((a, b) => (b.release_date ?? "").localeCompare(a.release_date ?? ""))[0]
+    const replacementID = await replacement(providerID, modelID, route.models)
+    const successor = replacementID ? route.models[replacementID] : undefined
     const routeName = ROUTE_NAMES[providerID] ?? route.name
     return `${name} is no longer offered on ${routeName}. Choose another model${successor ? `, for example ${successor.name}` : ""}.`
   }

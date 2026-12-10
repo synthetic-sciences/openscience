@@ -3622,6 +3622,11 @@ export namespace Provider {
     const availableModels = Object.keys(provider.models)
     const matches = fuzzysort.go(modelID, availableModels, { limit: 3, threshold: -10000 })
     const suggestions = matches.map((m) => m.target)
+    // Nothing close (a retired model): suggest what replaced it on this route.
+    if (!suggestions.length) {
+      const replacement = await ModelRejection.replacement(providerID, modelID, provider.models).catch(() => undefined)
+      if (replacement) suggestions.push(replacement)
+    }
     throw new ModelNotFoundError({ providerID, modelID, suggestions })
   }
 
