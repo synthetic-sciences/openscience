@@ -56,6 +56,7 @@ import { createVercel } from "@ai-sdk/vercel"
 import { createGitLab } from "@gitlab/gitlab-ai-provider"
 import { ProviderTransform } from "./transform"
 import { ModelFamily } from "./family"
+import { CodexModels } from "./codex-models"
 import { LocalProvider } from "./local"
 import { fetchWithFreshConnection } from "../util/fetch"
 import { ManagedH2 } from "./managed-h2"
@@ -718,22 +719,8 @@ export namespace Provider {
     return copyResponse(response, body, linked)
   }
 
-  // Models exposed by the ChatGPT / Codex OAuth transport. Keep the dot and
-  // dash spellings because older models.dev snapshots normalized version dots
-  // while current snapshots preserve the upstream ids.
-  const CODEX_MODEL_IDS = new Set([
-    "gpt-6-astra",
-    "gpt-6-sol",
-    "gpt-6.1-sol",
-    "gpt-6.2-astra",
-    "gpt-6.2-sol",
-    "gpt-5.6-sol",
-    "gpt-5-6-sol",
-    "gpt-5.6-terra",
-    "gpt-5-6-terra",
-    "gpt-5.6-luna",
-    "gpt-5-6-luna",
-  ])
+  // The hand list ChatGPT sign-in falls back to lives with Codex's list.
+  const CODEX_MODEL_IDS = new Set(CodexModels.FALLBACK)
 
   export function isCodexOAuthModel(modelID: string): boolean {
     return CODEX_MODEL_IDS.has(modelID)

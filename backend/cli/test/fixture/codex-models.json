@@ -1,0 +1,454 @@
+{
+  "models": [
+    {
+      "slug": "gpt-6.2-sol",
+      "display_name": "GPT-6.2-Sol",
+      "visibility": "list",
+      "minimal_client_version": "0.166.0",
+      "context_window": 500000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "low",
+      "supported_in_api": true,
+      "priority": 1,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-6.2-astra",
+      "display_name": "GPT-6.2-Astra",
+      "visibility": "list",
+      "minimal_client_version": "0.166.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "low",
+      "supported_in_api": true,
+      "priority": 2,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-6.1-terra",
+      "display_name": "GPT-6.1 Terra",
+      "visibility": "list",
+      "minimal_client_version": "0.153.0",
+      "context_window": 500000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "low",
+      "supported_in_api": true,
+      "priority": 3,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-reserve",
+      "display_name": "GPT-Reserve",
+      "visibility": "hide",
+      "minimal_client_version": "0.144.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "medium",
+      "supported_in_api": true,
+      "priority": 4,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-6.1-sol",
+      "display_name": "GPT-6.1-Sol",
+      "visibility": "list",
+      "minimal_client_version": "0.153.0",
+      "context_window": 500000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "low",
+      "supported_in_api": true,
+      "priority": 5,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-6-astra",
+      "display_name": "GPT-6-Astra",
+      "visibility": "list",
+      "minimal_client_version": "0.153.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "medium",
+      "supported_in_api": true,
+      "priority": 6,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-6-sol",
+      "display_name": "GPT-6-Sol",
+      "visibility": "list",
+      "minimal_client_version": "0.155.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "medium",
+      "supported_in_api": true,
+      "priority": 7,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-6-luna",
+      "display_name": "GPT-6-Luna",
+      "visibility": "list",
+      "minimal_client_version": "0.155.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "medium",
+      "supported_in_api": true,
+      "priority": 8,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "gpt-5.6-sol",
+      "display_name": "GPT-5.6-Sol",
+      "visibility": "hide",
+      "minimal_client_version": "0.144.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "low",
+      "supported_in_api": true,
+      "priority": 9,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": {
+        "model": "gpt-6.2-sol",
+        "retirement_at": "2026-12-23T20:00:00Z"
+      }
+    },
+    {
+      "slug": "gpt-5.6-terra",
+      "display_name": "GPT-5.6-Terra",
+      "visibility": "hide",
+      "minimal_client_version": "0.144.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "medium",
+      "supported_in_api": true,
+      "priority": 10,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": {
+        "model": "gpt-6.1-terra",
+        "retirement_at": "2026-12-23T20:00:00Z"
+      }
+    },
+    {
+      "slug": "gpt-5.6-luna",
+      "display_name": "GPT-5.6-Luna",
+      "visibility": "list",
+      "minimal_client_version": "0.144.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "medium",
+      "supported_in_api": true,
+      "priority": 11,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    },
+    {
+      "slug": "codex-auto-review",
+      "display_name": "Codex Auto Review",
+      "visibility": "hide",
+      "minimal_client_version": "0.98.0",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "input_modalities": ["text", "image"],
+      "default_reasoning_level": "medium",
+      "supported_in_api": true,
+      "priority": 12,
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        }
+      ],
+      "service_tiers": [
+        {
+          "id": "priority"
+        }
+      ],
+      "upgrade": null
+    }
+  ]
+}
