@@ -196,6 +196,9 @@ export namespace CodexModels {
     last = { entries, etag, source: "live" }
     // Only a changed list is worth rebuilding provider state for.
     if (JSON.stringify(previous?.raw) === JSON.stringify(raw)) return
+    // What ChatGPT sign-in rejected was judged against the old list.
+    const { ModelRejection } = await import("./model-rejection")
+    await ModelRejection.clear("openai-codex")
     const { Provider } = await import("./provider")
     Provider.invalidate()
   }

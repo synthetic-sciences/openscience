@@ -57,6 +57,7 @@ import { createGitLab } from "@gitlab/gitlab-ai-provider"
 import { ProviderTransform } from "./transform"
 import { ModelFamily } from "./family"
 import { CodexModels } from "./codex-models"
+import { ModelRejection } from "./model-rejection"
 import { LocalProvider } from "./local"
 import { fetchWithFreshConnection } from "../util/fetch"
 import { ManagedH2 } from "./managed-h2"
@@ -3034,6 +3035,7 @@ export namespace Provider {
       mergeProvider(providerID, partial)
     }
 
+    const isRejected = await ModelRejection.active()
     for (const [providerID, provider] of Object.entries(providers)) {
       if (!isProviderAllowed(providerID)) {
         delete providers[providerID]
@@ -3141,6 +3143,8 @@ export namespace Provider {
       for (const [modelID, model] of Object.entries(provider.models)) {
         model.api.id = model.api.id ?? model.id ?? modelID
         if (isRemovedModel(modelID)) delete provider.models[modelID]
+        // This route answered "not served" for it recently (ModelRejection).
+        if (isRejected(providerID, modelID)) delete provider.models[modelID]
         if (modelID === "gpt-5-chat-latest" || (providerID === "openrouter" && modelID === "openai/gpt-5-chat"))
           delete provider.models[modelID]
         if (model.status === "alpha" && !Flag.OPENSCIENCE_ENABLE_EXPERIMENTAL_MODELS) delete provider.models[modelID]

@@ -1,0 +1,140 @@
+import type { APICallError } from "ai"
+import path from "path"
+import { Global } from "../global"
+import { CodexModels } from "./codex-models"
+import { ModelFamily } from "./family"
+
+/**
+ * Models a route answered "not served" for (roadmap #37). A rejected model is
+ * hidden on that route only, so nobody picks it again and gets the same error;
+ * the record lasts a day, and ChatGPT sign-in's clears when Codex's list
+ * changes. The Wallet route is never marked: Ace keeps its own catalog.
+ */
+export namespace ModelRejection {
+  const TTL_MS = 24 * 60 * 60 * 1000
+  const file = () => path.join(Global.Path.data, "model-rejections.json")
+
+  type Records = Record<string, Record<string, string>>
+  let memory: Records | undefined
+
+  /** Forget what was read from disk (tests). */
+  export function reset() {
+    memory = undefined
+  }
+
+  async function load(): Promise<Records> {
+    memory ??= await Bun.file(file())
+      .json()
+      .catch(() => ({}))
+    return memory!
+  }
+
+  async function save(records: Records) {
+    memory = records
+    await Bun.write(file(), JSON.stringify(records))
+  }
+
+  const wallet = (providerID: string) => providerID === "synsci" || providerID.startsWith("synsci-")
+
+  /** Whether `error` is the route saying it doesn't serve the requested model. */
+  export function match(providerID: string, error: APICallError): boolean {
+    if (wallet(providerID)) return false
+    const status = error.statusCode
+    const text = `${error.responseBody ?? ""}\n${error.message ?? ""}`
+    // ChatGPT sign-in (Codex): 400 "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account."
+    if (status === 400 && /model is not supported when using codex/i.test(text)) return true
+    // OpenAI and OpenAI-compatible APIs.
+    if (status === 404 && /"code"\s*:\s*"model_not_found"/.test(text)) return true
+    // Anthropic.
+    if (status === 404 && /not_found_error/.test(text) && /model:/i.test(text)) return true
+    // OpenRouter.
+    if (status === 400 && /is not a valid model id/i.test(text)) return true
+    return false
+  }
+
+  export async function record(providerID: string, modelID: string, at = new Date()) {
+    if (wallet(providerID)) return
+    const records = { ...(await load()) }
+    records[providerID] = { ...records[providerID], [modelID]: at.toISOString() }
+    await save(records)
+  }
+
+  /** A function telling whether a route rejected a model in the last day. */
+  export async function active(): Promise<(providerID: string, modelID: string) => boolean> {
+    const records = await load()
+    const now = Date.now()
+    return (providerID, modelID) => {
+      const at = records[providerID]?.[modelID]
+      return !!at && now - Date.parse(at) < TTL_MS
+    }
+  }
+
+  export async function rejected(providerID: string, modelID: string) {
+    return (await active())(providerID, modelID)
+  }
+
+  export async function clear(providerID: string) {
+    const records = { ...(await load()) }
+    if (!records[providerID]) return
+    delete records[providerID]
+    await save(records)
+  }
+
+  /**
+   * Called with a failed request's error: when it is the route saying it
+   * doesn't serve the model, record that, hide the model, ask Codex for its
+   * list again (ChatGPT sign-in), and return what to tell the person.
+   * Anything else returns undefined and changes nothing. Never throws.
+   */
+  export async function handle(providerID: string, modelID: string, error: unknown): Promise<string | undefined> {
+    try {
+      const { APICallError } = await import("ai")
+      if (!APICallError.isInstance(error) || !match(providerID, error)) return undefined
+      await record(providerID, modelID)
+      if (providerID === "openai-codex") await CodexModels.refresh("rejection")
+      const { Provider } = await import("./provider")
+      Provider.invalidate()
+      return await notice(providerID, modelID)
+    } catch {
+      return undefined
+    }
+  }
+
+  const ROUTE_NAMES: Record<string, string> = { "openai-codex": "ChatGPT sign-in" }
+
+  /**
+   * What to tell someone whose model this route no longer offers: the model,
+   * the route, and what to use instead (Codex's successor, else the route's
+   * newest model). Undefined when the route still offers the model.
+   */
+  export async function notice(providerID: string, modelID: string): Promise<string | undefined> {
+    const { Provider } = await import("./provider")
+    // Recorded now, or no longer in the route's catalog.
+    const offered =
+      !(await rejected(providerID, modelID)) &&
+      (await Provider.getModel(providerID, modelID)
+        .then(() => true)
+        .catch(() => false))
+    if (offered) return undefined
+    const providers = await Provider.list()
+    const route = providers[providerID]
+    if (!route) return undefined
+    const codex = providerID === "openai-codex" ? await CodexModels.current() : undefined
+    const entry = codex?.entries.find((item) => item.id === modelID)
+    const { ModelsDev } = await import("./models")
+    const catalog = await ModelsDev.get()
+    const vendor = providerID === "openai-codex" ? "openai" : providerID
+    // The model's own name: from the vendor's route, else the catalog.
+    const same = (model: { id: string }) => ModelFamily.dotted(model.id) === ModelFamily.dotted(modelID)
+    const known =
+      Object.values(providers[vendor]?.models ?? {}).find(same) ??
+      Object.values(catalog[vendor]?.models ?? {}).find(same)
+    const name = known?.name ?? entry?.name ?? modelID
+    const models = Object.values(route.models)
+    const successor =
+      (entry?.successor && route.models[entry.successor.id]) ||
+      models.toSorted((a, b) => (b.release_date ?? "").localeCompare(a.release_date ?? ""))[0]
+    const routeName = ROUTE_NAMES[providerID] ?? route.name
+    return `${name} is no longer offered on ${routeName}. Choose another model${successor ? `, for example ${successor.name}` : ""}.`
+  }
+}

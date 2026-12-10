@@ -4,6 +4,7 @@ import path from "path"
 import { Auth } from "../../src/auth"
 import { Global } from "../../src/global"
 import { CodexModels } from "../../src/provider/codex-models"
+import { ModelRejection } from "../../src/provider/model-rejection"
 import fixture from "../fixture/codex-models.json"
 
 const realFetch = globalThis.fetch
@@ -141,4 +142,14 @@ describe("CodexModels.refresh", () => {
       Provider.invalidate = original
     }
   })
+})
+
+test("a changed list clears ChatGPT sign-in's rejections; other routes keep theirs", async () => {
+  await ModelRejection.record("openai-codex", "gpt-6.2-sol")
+  await ModelRejection.record("openai", "gpt-6.2-sol")
+  serve(() => ok())
+  await CodexModels.refresh("boot")
+  expect(await ModelRejection.rejected("openai-codex", "gpt-6.2-sol")).toBe(false)
+  expect(await ModelRejection.rejected("openai", "gpt-6.2-sol")).toBe(true)
+  await ModelRejection.clear("openai")
 })
