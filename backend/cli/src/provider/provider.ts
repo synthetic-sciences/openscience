@@ -3252,7 +3252,15 @@ export namespace Provider {
 
   function resolveAvailableModel(s: Awaited<ReturnType<typeof state>>, providerID: string, modelID: string) {
     const exact = s.providers[providerID]?.models[modelID]
-    if (exact || MODEL_SUCCESSORS.has(modelCatalogID(providerID, modelID))) return exact
+    if (exact) return exact
+    // ChatGPT sign-in lists dotted ids; a saved dashed one is the same model.
+    if (providerID === "openai-codex") {
+      const spelled = Object.values(s.providers[providerID]?.models ?? {}).find(
+        (model) => ModelFamily.dotted(model.id) === ModelFamily.dotted(modelID),
+      )
+      if (spelled) return spelled
+    }
+    if (MODEL_SUCCESSORS.has(modelCatalogID(providerID, modelID))) return undefined
     return resolveOpenRouterAlias(s, providerID, modelID)
   }
 

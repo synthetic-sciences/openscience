@@ -90,8 +90,9 @@ export namespace ModelRejection {
     try {
       const { APICallError } = await import("ai")
       if (!APICallError.isInstance(error) || !match(providerID, error)) return undefined
-      await record(providerID, modelID)
+      // Ask Codex first: a changed list clears earlier records, never this one.
       if (providerID === "openai-codex") await CodexModels.refresh("rejection")
+      await record(providerID, modelID)
       const { Provider } = await import("./provider")
       Provider.invalidate()
       return await notice(providerID, modelID)

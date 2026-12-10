@@ -98,3 +98,11 @@ test("Codex's dotted id and the catalog's dashed spelling are one model", async 
     expect(luna.name).toBe((await Provider.getModel("openai", "gpt-5.6-luna")).name)
   })
 })
+
+test("a saved id in the other spelling still resolves to the model Codex lists", async () => {
+  await withList({ source: "live", entries: [{ id: "gpt-5.6-sol" }, { id: "gpt-6.2-sol" }] }, async () => {
+    const model = await Provider.getModel("openai-codex", "gpt-5-6-sol")
+    expect(model.id).toBe("gpt-5.6-sol")
+    expect(model.api.id).toBe("gpt-5.6-sol")
+  })
+})

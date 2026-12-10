@@ -211,6 +211,26 @@ describe("ModelRejection.handle", () => {
     }
   })
 
+  test("a changed list fetched because of the rejection does not erase it", async () => {
+    const originalRefresh = CodexModels.refresh
+    // As a changed list does: clears what ChatGPT sign-in rejected before.
+    CodexModels.refresh = async () => ModelRejection.clear("openai-codex")
+    CodexModels.current = async () => ({ source: "live", entries: [{ id: "gpt-6.2-sol" }, { id: "gpt-6.2-astra" }] })
+    try {
+      await withProviders(async () => {
+        const notice = await ModelRejection.handle(
+          "openai-codex",
+          "gpt-6.2-astra",
+          apiError(400, JSON.stringify({ detail: CODEX_GPT55 })),
+        )
+        expect(await ModelRejection.rejected("openai-codex", "gpt-6.2-astra")).toBe(true)
+        expect(notice).toStartWith("GPT-6.2 Astra is no longer offered on ChatGPT sign-in.")
+      })
+    } finally {
+      CodexModels.refresh = originalRefresh
+    }
+  })
+
   test("any other failure is left alone", async () => {
     const notice = await ModelRejection.handle("openai-codex", "gpt-6.2-sol", apiError(429, "slow down"))
     expect(notice).toBeUndefined()
