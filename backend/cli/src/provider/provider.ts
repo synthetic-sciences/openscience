@@ -3095,13 +3095,11 @@ export namespace Provider {
           // Never present models.dev's unrelated upstream price as Ace pricing.
           const price = catalog.prices[modelID]
           model.name = configured?.name ?? price?.name ?? reviewed?.name ?? modelID
-          model.limit.context =
-            configured?.limit?.context ?? price?.limit.context ?? reviewed?.context ?? model.limit.context
-          model.limit.output =
-            configured?.limit?.output ?? price?.limit.output ?? reviewed?.output ?? model.limit.output
-          const maxInput = price?.limit.input ?? reviewed?.maxInput
-          if (maxInput) model.limit.input = maxInput
-          model.capabilities.temperature = price?.temperature ?? reviewed?.temperature ?? true
+          model.limit.context = configured?.limit?.context ?? reviewed?.context ?? model.limit.context
+          model.limit.output = configured?.limit?.output ?? reviewed?.output ?? model.limit.output
+          if (reviewed?.maxInput) model.limit.input = reviewed.maxInput
+          // A new model's synthetic entry already defaults temperature to true.
+          model.capabilities.temperature = price?.temperature ?? reviewed?.temperature ?? model.capabilities.temperature
           model.api = { ...model.api, ...managedModelRoute(modelID) }
           // The gateway's request envelope carries text and image parts only,
           // whatever the upstream model accepts; a document or media part is
@@ -3117,9 +3115,10 @@ export namespace Provider {
           if (price) {
             model.cost = price.cost
             model.pricing = price.pricing
+            // The priced row's limits are the route's real caps: they beat config.
+            model.limit = { ...model.limit, ...price.limit }
             model.reasoningOptions = price.reasoningOptions
-            const contextOptions = price.contextOptions.filter((value) => value <= model.limit.context)
-            model.contextOptions = contextOptions.length ? contextOptions : [model.limit.context]
+            model.contextOptions = price.contextOptions
             model.modes = price.modes
           } else {
             // Only before Ace answers (offline, first start): the hand list.

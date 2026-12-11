@@ -37,6 +37,8 @@ const catalog = [
   }),
   // Unknown and without the new fields: no image, temperature allowed.
   row("acme/plain-2", { max_output_tokens: 20_000 }),
+  // Unknown, unconfigured and without the new fields: no image, temperature allowed.
+  row("acme/bare-3"),
   // Reviewed, without the new fields: the reviewed entry fills them.
   row("anthropic/claude-opus-5.5", {
     hosting_provider: "anthropic",
@@ -129,7 +131,13 @@ test("the Wallet list is exactly Ace's available, valid, priced rows, with row m
         const provider = (await Provider.list()).openrouter
         expect(provider.source).toBe("managed")
         expect(Object.keys(provider.models).sort()).toEqual(
-          ["acme/plain-2", "acme/vision-1", "anthropic/claude-fable-5.2", "anthropic/claude-opus-5.5"].sort(),
+          [
+            "acme/bare-3",
+            "acme/plain-2",
+            "acme/vision-1",
+            "anthropic/claude-fable-5.2",
+            "anthropic/claude-opus-5.5",
+          ].sort(),
         )
         // A reviewed model Ace does not send is hidden.
         await expect(Provider.getModel("openrouter", "openai/gpt-6-astra")).rejects.toThrow()
@@ -148,11 +156,16 @@ test("the Wallet list is exactly Ace's available, valid, priced rows, with row m
 
         const plain = provider.models["acme/plain-2"]
         expect(plain.name).toBe("My Plain")
-        expect(plain.limit.context).toBe(99_000)
-        expect(plain.limit.output).toBe(7_000)
+        // The priced row's limits are the route's real caps: they beat config.
+        expect(plain.limit.context).toBe(400_000)
+        expect(plain.limit.output).toBe(20_000)
         expect(plain.capabilities.input.image).toBe(false)
         expect(plain.capabilities.attachment).toBe(false)
-        expect(plain.capabilities.temperature).toBe(true)
+
+        const bare = provider.models["acme/bare-3"]
+        expect(bare.name).toBe("acme/bare-3")
+        expect(bare.capabilities.input.image).toBe(false)
+        expect(bare.capabilities.temperature).toBe(true)
 
         const opus = provider.models["anthropic/claude-opus-5.5"]
         const reviewed = MANAGED_MODEL_DETAILS["anthropic/claude-opus-5.5"]

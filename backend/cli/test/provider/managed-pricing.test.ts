@@ -248,6 +248,28 @@ test("Ace rows name any validly identified model and carry its label, input limi
   expect(Object.keys(ManagedPricing.parse({ models: [{ ...entry, id: longest }] }))).toEqual([longest])
 })
 
+test("a malformed new field drops only that field, never the row", () => {
+  const parsed = ManagedPricing.parse({
+    models: [
+      {
+        ...entry,
+        id: "acme/future",
+        label: "x".repeat(200),
+        input_modalities: ["text", "image", "file"],
+        temperature: "no",
+      },
+      { ...entry, id: "acme/many", input_modalities: ["text", "file", "a", "b", "c", "d", "e", "f", "g"] },
+      { ...entry, id: "acme/broken", input_modalities: "image" },
+    ],
+  })
+  expect(Object.keys(parsed).sort()).toEqual(["acme/broken", "acme/future", "acme/many"])
+  expect(parsed["acme/future"].name).toBeUndefined()
+  expect(parsed["acme/future"].image).toBe(true)
+  expect(parsed["acme/future"].temperature).toBeUndefined()
+  expect(parsed["acme/many"].image).toBe(false)
+  expect(parsed["acme/broken"].image).toBeUndefined()
+})
+
 test("long-context prices retain inclusive provider thresholds", () => {
   const parsed = ManagedPricing.parse({
     models: [

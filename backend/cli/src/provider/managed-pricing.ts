@@ -35,18 +35,18 @@ const ModelID = z
   .regex(/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._:-]*$/)
 const Entry = z.object({
   id: ModelID,
-  label: z.string().max(120).optional(),
+  // New fields are advisory: a malformed value drops only that field, never
+  // the row, so a future Ace value cannot hide a model.
+  label: z.string().max(120).optional().catch(undefined),
   available: z.boolean().optional(),
   upstream_provider: z.enum(["anthropic", "gemini", "xai", "meta", "openrouter"]),
   hosting_provider: Host.optional(),
   context_length: Tokens,
   max_output_tokens: Tokens.optional(),
   max_input_tokens: Tokens.optional(),
-  input_modalities: z
-    .array(z.enum(["text", "image", "video", "audio", "pdf"]))
-    .max(8)
-    .optional(),
-  temperature: z.boolean().optional(),
+  // Only "image" matters to the app; unknown values are ignored.
+  input_modalities: z.array(z.string().max(32)).max(16).optional().catch(undefined),
+  temperature: z.boolean().optional().catch(undefined),
   context_options: z.array(Tokens).max(8).optional(),
   capabilities: z
     .object({

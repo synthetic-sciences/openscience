@@ -89,6 +89,8 @@ test("Ace preserves reviewed fallback models but requires approval for new bound
         expect(Object.keys(provider.models)).toHaveLength(21)
         // Offline parity with Ace, which serves GPT-6 Sol.
         expect(provider.models["openai/gpt-6-sol"].name).toBe("GPT-6 Sol")
+        // No row and no reviewed value: the models.dev value stands.
+        expect(provider.models["moonshotai/kimi-k3"].capabilities.temperature).toBe(false)
         expect(provider.models["anthropic/claude-fable-5.1"]).toBeUndefined()
         expect(provider.models["anthropic/claude-fable-5"]).toBeUndefined()
         await expect(Provider.getModel("openrouter", "google/gemini-3.7-flash")).rejects.toThrow()
