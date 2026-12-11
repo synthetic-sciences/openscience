@@ -156,6 +156,14 @@ export const SETTINGS_STYLES = `
   border-color: var(--color-border-hover);
   background: var(--settings-primary-hover);
 }
+.settings-dialog .settings-button[data-variant="primary"] {
+  border-color: transparent;
+  background: var(--settings-primary);
+  color: var(--settings-on-primary);
+}
+.settings-dialog .settings-button[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--settings-primary-hover);
+}
 .settings-dialog [data-component="button"]:is(:disabled, [data-disabled], [aria-disabled="true"]) {
   cursor: not-allowed;
   opacity: 0.48;

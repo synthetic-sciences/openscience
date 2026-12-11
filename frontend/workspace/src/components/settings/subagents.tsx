@@ -120,6 +120,8 @@ export function Subagents(props: { services?: Services } = {}) {
     loading: boolean
     saving: boolean
     saved: boolean
+    /** An edit has not been saved yet: Save stands out until it is. */
+    dirty: boolean
     error?: string
     modelError?: string
   }>({
@@ -141,6 +143,7 @@ export function Subagents(props: { services?: Services } = {}) {
     loading: false,
     saving: false,
     saved: false,
+    dirty: false,
   })
 
   const apply = (config: Config & { subagents?: Settings }) => {
@@ -159,6 +162,7 @@ export function Subagents(props: { services?: Services } = {}) {
       tokenIncrease: (value?.tokenIncrease ?? SubagentDefaults.tokenIncrease).toString(),
       walletCap: (value?.walletCap ?? DEFAULT_WALLET_CAP).toString(),
     })
+    setState("dirty", false)
   }
 
   const load = () => {
@@ -242,11 +246,11 @@ export function Subagents(props: { services?: Services } = {}) {
   const hasWallet = () => [...state.deep, ...state.fast].some((entry) => entry.route === "managed")
 
   const setList = (role: "deep" | "fast", entries: WorkerEntry[]) =>
-    setState({ [role]: entries, saved: false, error: undefined })
+    setState({ [role]: entries, saved: false, dirty: true, error: undefined })
 
   const edit = (key: keyof Fields, value: string) => {
     setState("fields", key, value)
-    setState({ saved: false, error: undefined })
+    setState({ saved: false, dirty: true, error: undefined })
   }
 
   const save = () => {
@@ -339,7 +343,7 @@ export function Subagents(props: { services?: Services } = {}) {
             hideLabel
             checked={state.enabled}
             disabled={!state.loaded || state.saving}
-            onChange={(enabled) => setState({ enabled, saved: false, error: undefined })}
+            onChange={(enabled) => setState({ enabled, saved: false, dirty: true, error: undefined })}
           >
             Enable bounded runs
           </Switch>
@@ -441,9 +445,20 @@ export function Subagents(props: { services?: Services } = {}) {
             </button>
           }
         >
-          <button type="button" class="settings-button" disabled={state.saving || state.newer} onClick={save}>
+          <button
+            type="button"
+            class="settings-button"
+            data-variant={state.dirty ? "primary" : undefined}
+            disabled={state.saving || state.newer}
+            onClick={save}
+          >
             {state.saving ? "Saving…" : "Save subagent defaults"}
           </button>
+        </Show>
+        <Show when={state.dirty && !state.saving}>
+          <p data-unsaved class="text-12-regular text-text-strong">
+            Unsaved changes
+          </p>
         </Show>
         <Show when={state.saved}>
           <p role="status" class="text-12-regular text-text-weak">
