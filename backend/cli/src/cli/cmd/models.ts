@@ -4,6 +4,7 @@ import { Instance } from "../../project/instance"
 import { Provider } from "../../provider/provider"
 import { ModelsDev } from "../../provider/models"
 import { CodexModels } from "../../provider/codex-models"
+import { ManagedPricing } from "../../provider/managed-pricing"
 import { Flag } from "../../flag/flag"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
@@ -95,8 +96,14 @@ export const ModelsCommand = cmd({
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
-        // ChatGPT sign-in's list comes from Codex: fetch it if there's no fresh copy.
-        if (!Flag.OPENSCIENCE_DISABLE_MODELS_FETCH && (await Auth.get("openai-codex"))) await CodexModels.ensure()
+        // Wait for the lists that come from a server, so a one-off listing is not the offline fallback: ChatGPT
+        // sign-in's from Codex (when there is no fresh copy) and the Wallet's from Ace (within the account
+        // deadline; signed out it returns at once).
+        if (!Flag.OPENSCIENCE_DISABLE_MODELS_FETCH)
+          await Promise.all([
+            Auth.get("openai-codex").then((auth) => (auth ? CodexModels.ensure() : undefined)),
+            ManagedPricing.catalog({ force: true }),
+          ])
         const providers = await Provider.list()
 
         function printFlat(providerID: string, verbose?: boolean) {
