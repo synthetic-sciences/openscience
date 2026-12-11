@@ -37,7 +37,13 @@ const Entry = z.object({
   id: ModelID,
   // New fields are advisory: a malformed value drops only that field, never
   // the row, so a future Ace value cannot hide a model.
-  label: z.string().max(120).optional().catch(undefined),
+  // No control or escape characters: they could restyle a terminal.
+  label: z
+    .string()
+    .max(120)
+    .regex(/^[^\p{C}]+$/u)
+    .optional()
+    .catch(undefined),
   available: z.boolean().optional(),
   upstream_provider: z.enum(["anthropic", "gemini", "xai", "meta", "openrouter"]),
   hosting_provider: Host.optional(),
@@ -230,6 +236,7 @@ export namespace ManagedPricing {
    * whose successor Ace has made available. */
   export function admitted(catalog: Catalog): string[] {
     const priced = Object.keys(catalog.prices)
+    // Not `=== true`: a conflicting duplicate row reads false, so it fails closed.
     if (priced.length > 0) return priced.filter((id) => catalog.availability[id] !== false)
     return [...MANAGED_OPENROUTER_MODEL_SET].filter((id) => {
       const successor = MODEL_SUCCESSORS.get(id)

@@ -270,6 +270,16 @@ test("a malformed new field drops only that field, never the row", () => {
   expect(parsed["acme/broken"].image).toBeUndefined()
 })
 
+test("a label with control or escape characters falls back to the reviewed name or id", () => {
+  const parsed = ManagedPricing.parse({ models: [{ ...entry, label: "Opus \u001b[31mred" }] })
+  expect(parsed[entry.id]).toBeDefined()
+  expect(parsed[entry.id].name).toBeUndefined()
+  expect(ManagedPricing.parse({ models: [{ ...entry, label: "Opus\nNext" }] })[entry.id].name).toBeUndefined()
+  expect(ManagedPricing.parse({ models: [{ ...entry, label: "Claude Opus 5.5" }] })[entry.id].name).toBe(
+    "Claude Opus 5.5",
+  )
+})
+
 test("long-context prices retain inclusive provider thresholds", () => {
   const parsed = ManagedPricing.parse({
     models: [

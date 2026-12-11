@@ -192,3 +192,60 @@ test("the Wallet list is exactly Ace's available, valid, priced rows, with row m
     Provider.invalidate()
   }
 })
+
+test("an Ace answer with no priceable row falls back to the hand list without requires-approval models", async () => {
+  const org = "org_ace_unpriced"
+  const unpriced = (id: string) =>
+    row(id, {
+      pricing: {
+        hosting_provider: "openrouter",
+        funding_fee_bps: 550,
+        service_fee_bps: 100,
+        tiers: [{ input: 1, output: 3 }],
+      },
+    })
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input, init) => {
+    const url = new URL(new Request(input, init).url)
+    expect(url.pathname).toEndWith("/model-catalog")
+    return Response.json(
+      { models: [unpriced("anthropic/claude-opus-5.5"), unpriced("acme/vision-1")] },
+      { headers: { ...headers, "OpenScience-Funding-Context": `organization:${org}` } },
+    )
+  }) as typeof fetch
+  try {
+    await using tmp = await tmpdir({ config: { billing: { llm: "managed" } } })
+    await OpenScience.saveSession({
+      api_key: "osk_fixture_ace_unpriced",
+      user_id: "fixture",
+      organization_id: org,
+      workspace_locked: true,
+    })
+    const refreshed = new Promise<void>((resolve) => {
+      const listener = (event: { payload: { type: string } }) => {
+        if (event.payload.type !== "global.disposed") return
+        GlobalBus.off("event", listener)
+        resolve()
+      }
+      GlobalBus.on("event", listener)
+    })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await Provider.list()
+        await refreshed
+        const provider = (await Provider.list()).openrouter
+        const expected = Object.entries(MANAGED_MODEL_DETAILS)
+          .filter(([, model]) => !model.requiresApproval)
+          .map(([id]) => id)
+        expect(Object.keys(provider.models).sort()).toEqual(expected.sort())
+        expect(provider.models["acme/vision-1"]).toBeUndefined()
+        for (const model of Object.values(provider.models)) expect(model.pricing).toBeUndefined()
+      },
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+    await OpenScience.clearSession()
+    Provider.invalidate()
+  }
+})
