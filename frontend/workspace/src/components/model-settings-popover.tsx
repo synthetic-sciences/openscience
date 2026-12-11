@@ -26,6 +26,7 @@ import {
   modelSummary,
   parseModelRoute,
   routeFilters,
+  type ModelFunding,
   type RouteFilter,
 } from "@/context/model-catalog"
 import { DialogSettings } from "./dialog-settings"
@@ -105,6 +106,33 @@ export const providerLabels: Record<string, string> = {
   xai: "xAI",
   zai: "Z.AI",
 }
+
+/** The access filter above a model list: All, then each kind of access that has a connected model. Hidden when
+ * there is only one kind, since a filter with a single choice only takes space. */
+export const RouteFilterChips: Component<{
+  filters: readonly ModelFunding[]
+  value: RouteFilter
+  onChange: (filter: RouteFilter) => void
+}> = (props) => (
+  <Show when={props.filters.length}>
+    <div class="model-settings-filters" role="radiogroup" aria-label="Access" data-model-route-filters>
+      <For each={["All", ...props.filters] as RouteFilter[]}>
+        {(filter) => (
+          <button
+            type="button"
+            role="radio"
+            data-model-route-filter={filter}
+            aria-checked={props.value === filter}
+            class="model-settings-filter"
+            onClick={() => props.onChange(filter)}
+          >
+            {filter}
+          </button>
+        )}
+      </For>
+    </div>
+  </Show>
+)
 
 export const ModelMark: Component<{ id: string; name: string }> = (props) => (
   <span class="model-settings-logo" aria-hidden="true">
@@ -937,24 +965,11 @@ export const ModelSettingsPopover: Component<{
           <Show when={view() === "root"}>
             <div class="model-settings-primary">
               <div data-model-menu-scope class="flex flex-col">
-                <Show when={filters().length}>
-                  <div class="model-settings-filters" role="radiogroup" aria-label="Access" data-model-route-filters>
-                    <For each={["All", ...filters()] as RouteFilter[]}>
-                      {(filter) => (
-                        <button
-                          type="button"
-                          role="radio"
-                          data-model-route-filter={filter}
-                          aria-checked={routeFilter() === filter}
-                          class="model-settings-filter"
-                          onClick={() => local.model.routeFilter?.set(filter)}
-                        >
-                          {filter}
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Show>
+                <RouteFilterChips
+                  filters={filters()}
+                  value={routeFilter()}
+                  onChange={(filter) => local.model.routeFilter?.set(filter)}
+                />
                 <div
                   class="model-settings-models"
                   role="radiogroup"
@@ -1062,24 +1077,11 @@ export const ModelSettingsPopover: Component<{
           <Show when={view() === "models"}>
             <div class="model-settings-secondary">
               <div data-model-menu-scope class="model-settings-browser">
-                <Show when={filters().length}>
-                  <div class="model-settings-filters" role="radiogroup" aria-label="Access" data-model-route-filters>
-                    <For each={["All", ...filters()] as RouteFilter[]}>
-                      {(filter) => (
-                        <button
-                          type="button"
-                          role="radio"
-                          data-model-route-filter={filter}
-                          aria-checked={routeFilter() === filter}
-                          class="model-settings-filter"
-                          onClick={() => local.model.routeFilter?.set(filter)}
-                        >
-                          {filter}
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Show>
+                <RouteFilterChips
+                  filters={filters()}
+                  value={routeFilter()}
+                  onChange={(filter) => local.model.routeFilter?.set(filter)}
+                />
                 <label class="model-settings-search">
                   <Icon name="magnifying-glass" size="small" aria-hidden="true" />
                   <input

@@ -174,3 +174,31 @@ test("a subscription row shows its usage line and an unconnected entry says so",
   expect(app.rows()[1]!.textContent).toContain("(not connected)")
   expect(app.rows()[0]!.textContent).not.toContain("(not connected)")
 })
+
+test("access chips narrow the worker picker to one kind of access", () => {
+  const view = mount()
+  view.open()
+  const chips = () =>
+    [...view.host.querySelectorAll("[data-model-route-filter]")].map(
+      (chip) => `${chip.textContent?.trim()}${chip.getAttribute("aria-checked") === "true" ? "*" : ""}`,
+    )
+  const listed = () =>
+    [...view.host.querySelectorAll("[data-worker-option] strong")].map((label) => label.textContent?.trim())
+  expect(chips()).toEqual(["All*", "Subscription", "Wallet", "Your key"])
+  expect(listed().sort()).toEqual(["GLM-5", "GPT-5.6", "Kimi K3"])
+
+  view.host.querySelector<HTMLButtonElement>('[data-model-route-filter="Wallet"]')!.click()
+  expect(chips()[2]).toBe("Wallet*")
+  expect(listed()).toEqual(["Kimi K3"])
+  view.tick("Kimi K3")
+  expect(view.changes.at(-1)).toEqual([{ providerID: "openrouter", modelID: "moonshotai/kimi-k3", route: "managed" }])
+
+  view.host.querySelector<HTMLButtonElement>('[data-model-route-filter="Subscription"]')!.click()
+  expect(listed()).toEqual(["GPT-5.6"])
+})
+
+test("the worker picker shows no chips when only one kind of access is connected", () => {
+  const view = mount({ options: options.filter((option) => option.route === "managed") })
+  view.open()
+  expect(view.host.querySelector("[data-model-route-filters]")).toBeNull()
+})

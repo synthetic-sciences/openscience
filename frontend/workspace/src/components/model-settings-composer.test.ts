@@ -72,7 +72,7 @@ const subject = (await server.ssrLoadModule(
 )) as typeof import("./model-settings-popover")
 const web = (await server.ssrLoadModule("solid-js/web")) as typeof import("solid-js/web")
 const fixture = (await server.ssrLoadModule("\0composer-state")) as {
-  state: { index: number; effort: Record<string, string>; tier: Record<string, string> }
+  state: { index: number; effort: Record<string, string>; tier: Record<string, string>; routeFilter: string }
   setState: (...args: unknown[]) => void
   events: { refresh: () => Promise<void> }
 }
