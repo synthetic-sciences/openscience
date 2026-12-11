@@ -25,7 +25,7 @@ import { isAtlasProxyURL, managedOpenRouterBaseURL } from "../openscience/synced
 import { CredentialLifecycle } from "../credentials/lifecycle"
 import { ProviderTokenCommand } from "./token-command"
 import { AsyncLocalStorage } from "node:async_hooks"
-import { MANAGED_OPENROUTER_MODEL_SET, MODEL_SUCCESSORS, managedModelDetails } from "./managed-catalog"
+import { MODEL_SUCCESSORS, managedModelDetails } from "./managed-catalog"
 import { managedModelRoute } from "./managed-routing"
 import { ManagedPricing } from "./managed-pricing"
 import { CallLink } from "./call-link"
@@ -2578,6 +2578,7 @@ export namespace Provider {
     advertised: Record<string, Info>
     sdk: Map<number, SDK>
     modelLoaders: { [providerID: string]: CustomModelLoader }
+    managedAdmitted: ReadonlySet<string>
   }> | null = null
   let _stateCacheRevision: string | undefined
 
@@ -2673,6 +2674,9 @@ export namespace Provider {
       [providerID: string]: CustomModelLoader
     } = {}
     const sdk = new Map<number, SDK>()
+    // The Wallet models this build admits: the one answer to "is this an Ace
+    // managed model" for the model filter and the SDK route below.
+    let managedAdmitted: ReadonlySet<string> = new Set()
 
     log.info("init")
 
@@ -3081,34 +3085,31 @@ export namespace Provider {
 
       if (managedRoute) {
         const catalog = await ManagedPricing.catalog()
-        for (const modelID of MANAGED_OPENROUTER_MODEL_SET) {
-          const reviewed = managedModelDetails(modelID)!
-          const successor = MODEL_SUCCESSORS.get(modelID)
-          if (
-            (successor && catalog.availability[successor] === true) ||
-            catalog.availability[modelID] === false ||
-            (reviewed.requiresApproval && catalog.availability[modelID] !== true)
-          ) {
-            delete provider.models[modelID]
-            continue
-          }
+        managedAdmitted = new Set(ManagedPricing.admitted(catalog))
+        for (const modelID of managedAdmitted) {
+          // Ace's row decides; the reviewed entry fills only what the row omits.
+          const reviewed = managedModelDetails(modelID)
           if (!(modelID in provider.models)) provider.models[modelID] = _syntheticOpenRouterModel(modelID)
           const model = provider.models[modelID]
           const configured = configProvider?.models?.[modelID]
-          model.name = configured?.name ?? reviewed.name
-          model.limit.context = configured?.limit?.context ?? reviewed.context
-          model.limit.output = configured?.limit?.output ?? reviewed.output
-          if (reviewed.maxInput) model.limit.input = reviewed.maxInput
-          if (reviewed.temperature !== undefined) model.capabilities.temperature = reviewed.temperature
           // Never present models.dev's unrelated upstream price as Ace pricing.
           const price = catalog.prices[modelID]
+          model.name = configured?.name ?? price?.name ?? reviewed?.name ?? modelID
+          model.limit.context =
+            configured?.limit?.context ?? price?.limit.context ?? reviewed?.context ?? model.limit.context
+          model.limit.output =
+            configured?.limit?.output ?? price?.limit.output ?? reviewed?.output ?? model.limit.output
+          const maxInput = price?.limit.input ?? reviewed?.maxInput
+          if (maxInput) model.limit.input = maxInput
+          model.capabilities.temperature = price?.temperature ?? reviewed?.temperature ?? true
           model.api = { ...model.api, ...managedModelRoute(modelID) }
           // The gateway's request envelope carries text and image parts only,
           // whatever the upstream model accepts; a document or media part is
           // refused with 422, so the route never advertises those inputs.
-          // Image support follows the reviewed route, not models.dev's entry,
-          // which has lagged and left vision models refusing attachments.
-          model.capabilities.input.image = reviewed.input.includes("image")
+          // Image support follows Ace's row, else the reviewed route, never
+          // models.dev's entry, which has lagged and left vision models
+          // refusing attachments.
+          model.capabilities.input.image = price?.image ?? reviewed?.input.includes("image") ?? false
           model.capabilities.attachment = model.capabilities.input.image
           model.capabilities.input.pdf = false
           model.capabilities.input.audio = false
@@ -3116,16 +3117,17 @@ export namespace Provider {
           if (price) {
             model.cost = price.cost
             model.pricing = price.pricing
-            model.limit = { ...model.limit, ...price.limit }
             model.reasoningOptions = price.reasoningOptions
-            model.contextOptions = price.contextOptions
+            const contextOptions = price.contextOptions.filter((value) => value <= model.limit.context)
+            model.contextOptions = contextOptions.length ? contextOptions : [model.limit.context]
             model.modes = price.modes
           } else {
+            // Only before Ace answers (offline, first start): the hand list.
             model.cost = { input: 0, output: 0, cache: { read: 0, write: 0 } }
             delete model.pricing
             // Do not inherit unrelated BYOK capabilities or paid modes while
             // this workspace's route catalogue is unavailable.
-            model.reasoningOptions = reviewed.efforts
+            model.reasoningOptions = reviewed?.efforts
               ? [
                   {
                     type: "effort",
@@ -3149,7 +3151,7 @@ export namespace Provider {
           delete provider.models[modelID]
         if (model.status === "alpha" && !Flag.OPENSCIENCE_ENABLE_EXPERIMENTAL_MODELS) delete provider.models[modelID]
         if (model.status === "deprecated") delete provider.models[modelID]
-        if (managedRoute && !MANAGED_OPENROUTER_MODEL_SET.has(modelID)) delete provider.models[modelID]
+        if (managedRoute && !managedAdmitted.has(modelID)) delete provider.models[modelID]
         if (
           (configProvider?.blacklist && configProvider.blacklist.includes(modelID)) ||
           (configProvider?.whitelist && !configProvider.whitelist.includes(modelID))
@@ -3206,6 +3208,7 @@ export namespace Provider {
       advertised: mapValues(providers, advertised),
       sdk,
       modelLoaders,
+      managedAdmitted,
     }
   }
 
@@ -3382,7 +3385,7 @@ export namespace Provider {
         provider.source === "managed" &&
         Auth.isAtlasApiKey(effectiveKey(provider)) &&
         model.providerID === "openrouter" &&
-        MANAGED_OPENROUTER_MODEL_SET.has(model.id)
+        s.managedAdmitted.has(model.id)
       ) {
         const route = managedModelRoute(model.id)
         if (model.api.npm !== route.npm || model.api.id !== route.id) {

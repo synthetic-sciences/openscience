@@ -86,9 +86,9 @@ test("Ace preserves reviewed fallback models but requires approval for new bound
         expect((await Provider.getModel("openrouter", "openai/gpt-6-astra")).providerID).toBe("openrouter")
         const available = Object.entries(MANAGED_MODEL_DETAILS).filter(([, model]) => !model.requiresApproval)
         expect(Object.keys(provider.models).sort()).toEqual(available.map(([id]) => id).sort())
-        expect(Object.keys(provider.models)).toHaveLength(20)
-        expect(provider.models["openai/gpt-6-sol"]).toBeUndefined()
-        await expect(Provider.getModel("openrouter", "openai/gpt-6-sol")).rejects.toThrow()
+        expect(Object.keys(provider.models)).toHaveLength(21)
+        // Offline parity with Ace, which serves GPT-6 Sol.
+        expect(provider.models["openai/gpt-6-sol"].name).toBe("GPT-6 Sol")
         expect(provider.models["anthropic/claude-fable-5.1"]).toBeUndefined()
         expect(provider.models["anthropic/claude-fable-5"]).toBeUndefined()
         await expect(Provider.getModel("openrouter", "google/gemini-3.7-flash")).rejects.toThrow()

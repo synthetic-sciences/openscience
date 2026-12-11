@@ -4,7 +4,7 @@ import type { Provider } from "./provider"
 import { GlobalBus } from "@/bus/global"
 import { managedApiBase } from "@/endpoints"
 import { OpenScience, type FundingSnapshot } from "@/openscience"
-import { MANAGED_OPENROUTER_MODEL_SET } from "./managed-catalog"
+import { MANAGED_OPENROUTER_MODEL_SET, MODEL_SUCCESSORS, managedModelDetails } from "./managed-catalog"
 
 const Rate = z.number().finite().nonnegative().max(100_000)
 const Tokens = z.number().int().positive().max(20_000_000)
@@ -28,13 +28,25 @@ const Price = z.object({
   verified: z.boolean().optional(),
   tiers: z.array(Tier).min(1).max(8),
 })
+// Ace names the Wallet models; an id outside this shape is never admitted.
+const ModelID = z
+  .string()
+  .max(128)
+  .regex(/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._:-]*$/)
 const Entry = z.object({
-  id: z.string(),
+  id: ModelID,
+  label: z.string().max(120).optional(),
   available: z.boolean().optional(),
   upstream_provider: z.enum(["anthropic", "gemini", "xai", "meta", "openrouter"]),
   hosting_provider: Host.optional(),
   context_length: Tokens,
   max_output_tokens: Tokens.optional(),
+  max_input_tokens: Tokens.optional(),
+  input_modalities: z
+    .array(z.enum(["text", "image", "video", "audio", "pdf"]))
+    .max(8)
+    .optional(),
+  temperature: z.boolean().optional(),
   context_options: z.array(Tokens).max(8).optional(),
   capabilities: z
     .object({
@@ -78,7 +90,11 @@ export namespace ManagedPricing {
       audited_at?: string
       source_url?: string
     }
-    limit: { context: number; output?: number }
+    /** Row metadata; absent when Ace did not send it. */
+    name?: string
+    image?: boolean
+    temperature?: boolean
+    limit: { context: number; output?: number; input?: number }
     contextOptions: number[]
     reasoningOptions: Array<Record<string, unknown>>
     modes: Record<
@@ -102,7 +118,7 @@ export namespace ManagedPricing {
       const parsed = Entry.safeParse(row)
       if (!parsed.success) continue
       const model = parsed.data
-      if (!MANAGED_OPENROUTER_MODEL_SET.has(model.id) || model.available === false) continue
+      if (model.available === false) continue
       const pricing = metadata(model.pricing, model.hosting_provider, model.upstream_provider)
       if (!pricing) continue
       // Token counts start at 1, so an explicit min of 1 is the base tier and
@@ -180,9 +196,13 @@ export namespace ManagedPricing {
           tiers: tiers(model.pricing.tiers),
         },
         pricing,
+        ...(model.label ? { name: model.label } : {}),
+        ...(model.input_modalities ? { image: model.input_modalities.includes("image") } : {}),
+        ...(model.temperature !== undefined ? { temperature: model.temperature } : {}),
         limit: {
           context: model.context_length,
           ...(model.max_output_tokens ? { output: model.max_output_tokens } : {}),
+          ...(model.max_input_tokens ? { input: model.max_input_tokens } : {}),
         },
       }
     }
@@ -190,18 +210,33 @@ export namespace ManagedPricing {
   }
 
   /** Availability is independent of price validity: an explicit denial must not
-   * disappear into the offline pricing fallback. Unknown models remain ignored. */
+   * disappear into the offline pricing fallback. Invalid ids remain ignored. */
   export function availability(value: unknown): Record<string, boolean> {
     const body = z.object({ models: z.array(z.unknown()).max(100) }).safeParse(value)
     if (!body.success) return {}
     const result: Record<string, boolean> = {}
     for (const row of body.data.models) {
-      const parsed = z.object({ id: z.string(), available: z.boolean() }).safeParse(row)
-      if (!parsed.success || !MANAGED_OPENROUTER_MODEL_SET.has(parsed.data.id)) continue
+      const parsed = z.object({ id: ModelID, available: z.boolean() }).safeParse(row)
+      if (!parsed.success) continue
       // Conflicting duplicates fail closed regardless of their ordering.
       result[parsed.data.id] = result[parsed.data.id] !== false && parsed.data.available
     }
     return result
+  }
+
+  /** The Wallet models the app shows. Once Ace has answered (at least one
+   * priced row), exactly its available priced rows: Ace alone decides. Until
+   * then the reviewed hand list, without models that need Ace's approval or
+   * whose successor Ace has made available. */
+  export function admitted(catalog: Catalog): string[] {
+    const priced = Object.keys(catalog.prices)
+    if (priced.length > 0) return priced.filter((id) => catalog.availability[id] !== false)
+    return [...MANAGED_OPENROUTER_MODEL_SET].filter((id) => {
+      const successor = MODEL_SUCCESSORS.get(id)
+      if (successor && catalog.availability[successor] === true) return false
+      if (catalog.availability[id] === false) return false
+      return !managedModelDetails(id)?.requiresApproval || catalog.availability[id] === true
+    })
   }
 
   const fingerprint = (snapshot: FundingSnapshot) =>
