@@ -7,7 +7,7 @@ describe("model groups", () => {
   test("uses the requested discovery order", () => {
     expect(MODEL_GROUPS.map((group) => group.label)).toEqual([
       "Quick access",
-      "OpenAI Codex",
+      "ChatGPT subscription",
       "OpenAI",
       "Anthropic",
       "Google",
