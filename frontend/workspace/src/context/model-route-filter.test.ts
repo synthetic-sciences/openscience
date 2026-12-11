@@ -25,6 +25,17 @@ describe("route filters", () => {
     expect(routeFilters(wallet)).toEqual([])
   })
 
+  test("show a chip only for access that is set up", () => {
+    const only = (...sources: Source[]) =>
+      routeFilters(groupModelRoutes({ models: models.filter((model) => sources.includes(model.provider.source)) }))
+    // ChatGPT sign-in and the Wallet, no API key: no "Your key" chip.
+    expect(only("custom", "managed")).toEqual(["Subscription", "Wallet"])
+    // The Wallet and an API key, no subscription: no "Subscription" chip.
+    expect(only("managed", "api")).toEqual(["Wallet", "Your key"])
+    // ChatGPT sign-in and an API key, no Wallet: no "Wallet" chip.
+    expect(only("custom", "api")).toEqual(["Subscription", "Your key"])
+  })
+
   test("narrow each row to that access, so a click picks it", () => {
     const subscription = filterModelRoutes(groups(), "Subscription")
     expect(subscription.map((group) => group.routes.map((item) => item.provider.id))).toEqual([
