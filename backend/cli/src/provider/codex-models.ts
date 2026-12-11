@@ -201,6 +201,15 @@ export namespace CodexModels {
     await ModelRejection.clear("openai-codex")
     const { Provider } = await import("./provider")
     Provider.invalidate()
+    // Open apps re-read their model picker on this event.
+    const { GlobalBus } = await import("../bus/global")
+    GlobalBus.emit("event", { directory: "global", payload: { type: "global.disposed", properties: {} } })
+  }
+
+  /** Fetch the list now when there's no copy from the last day, and wait for it
+   * (short-lived commands exit before a background fetch lands). Never throws. */
+  export async function ensure(): Promise<void> {
+    if (await stale()) await refresh("boot")
   }
 
   /** Fetch the list again: at most once a minute, whatever asks. Never throws. */

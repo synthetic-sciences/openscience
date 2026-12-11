@@ -6,6 +6,7 @@ import { Global } from "../../src/global"
 import { CodexModels } from "../../src/provider/codex-models"
 import { ModelRejection } from "../../src/provider/model-rejection"
 import fixture from "../fixture/codex-models.json"
+import { GlobalBus } from "../../src/bus/global"
 
 const realFetch = globalThis.fetch
 const cacheFile = path.join(Global.Path.cache, "codex-models.json")
@@ -152,4 +153,33 @@ test("a changed list clears ChatGPT sign-in's rejections; other routes keep thei
   expect(await ModelRejection.rejected("openai-codex", "gpt-6.2-sol")).toBe(false)
   expect(await ModelRejection.rejected("openai", "gpt-6.2-sol")).toBe(true)
   await ModelRejection.clear("openai")
+})
+
+test("a changed list tells open apps to reload their model picker; an unchanged one doesn't", async () => {
+  const seen: string[] = []
+  const listen = (event: { payload: { type: string } }) => seen.push(event.payload.type)
+  GlobalBus.on("event", listen)
+  try {
+    serve(() => ok())
+    await CodexModels.refresh("boot")
+    expect(seen).toEqual(["global.disposed"])
+    CodexModels.reset()
+    serve(() => ok())
+    await CodexModels.refresh("boot")
+    expect(seen).toEqual(["global.disposed"])
+  } finally {
+    GlobalBus.off("event", listen)
+  }
+})
+
+test("ensure() waits for the list when there is no fresh copy, and skips the request when there is", async () => {
+  serve(() => ok())
+  await CodexModels.ensure()
+  expect(listCalls).toBe(1)
+  expect((await CodexModels.current()).source).toBe("live")
+  CodexModels.reset()
+  serve(() => ok())
+  await CodexModels.ensure()
+  expect(listCalls).toBe(0)
+  expect((await CodexModels.current()).source).toBe("cache")
 })
