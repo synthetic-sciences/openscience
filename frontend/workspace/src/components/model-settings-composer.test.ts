@@ -8,7 +8,7 @@ const context = `
 import { createStore } from "solid-js/store"
 import { modelVariantDefault, modelVariantOptions, normalizedVariant, promptVariant } from "@/context/model-variant"
 import { modelContextOptions } from "@/context/model-context"
-export const [state, setState] = createStore({ models: [], index: 0, effort: {}, tier: {}, billing: "managed" })
+export const [state, setState] = createStore({ models: [], index: 0, effort: {}, tier: {}, billing: "managed", routeFilter: "All" })
 const current = () => state.models[state.index]
 const key = () => current()?.provider.id + "/" + current()?.id
 const variants = () => Object.keys(current()?.variants ?? {})
@@ -16,6 +16,7 @@ const fallback = () => current() ? modelVariantDefault(current()) : undefined
 export const useLocal = () => ({ model: {
   current, list: () => state.models, recent: () => [], pinned: () => [], visible: () => true,
   pin: { has: () => false },
+  routeFilter: { get: () => state.routeFilter, set: value => setState("routeFilter", value) },
   set: value => setState("index", state.models.findIndex(model => model.id === value.modelID && model.provider.id === value.providerID)),
   variant: {
     list: () => modelVariantOptions(variants(), fallback()),
@@ -71,7 +72,7 @@ const subject = (await server.ssrLoadModule(
 )) as typeof import("./model-settings-popover")
 const web = (await server.ssrLoadModule("solid-js/web")) as typeof import("solid-js/web")
 const fixture = (await server.ssrLoadModule("\0composer-state")) as {
-  state: { index: number; effort: Record<string, string>; tier: Record<string, string> }
+  state: { index: number; effort: Record<string, string>; tier: Record<string, string>; routeFilter: string }
   setState: (...args: unknown[]) => void
   events: { refresh: () => Promise<void> }
 }
@@ -346,6 +347,48 @@ test("a model served by a key and by the Wallet says which one the row selects, 
   document.querySelector<HTMLButtonElement>(opus)!.click()
   await settle()
   expect(funded[fixture.state.index]?.provider).toEqual({ id: "openrouter", name: "OpenRouter", source: "managed" })
+})
+
+test("access chips narrow the menu to one kind of access, and a click uses it", async () => {
+  fixture.setState({ models: funded, index: 1, effort: {}, tier: {}, billing: "byok", routeFilter: "All" })
+  const host = mount()
+  await openMenu(host)
+  const chips = () =>
+    [...document.querySelectorAll("[data-model-route-filter]")].map(
+      (chip) => `${chip.textContent?.trim()}${chip.getAttribute("aria-checked") === "true" ? "*" : ""}`,
+    )
+  expect(chips()).toEqual(["All*", "Subscription", "Wallet", "Your key", "Local"])
+  const rows = () =>
+    [...document.querySelectorAll("[data-model-quick]")].map(
+      (row) => row.getAttribute("data-model-choice") ?? "placeholder",
+    )
+
+  document.querySelector<HTMLButtonElement>('[data-model-route-filter="Subscription"]')!.click()
+  await settle()
+  expect(chips()[1]).toBe("Subscription*")
+  expect(rows()).toEqual(["openai/gpt-5-6-sol"])
+  expect(fixture.state.routeFilter).toBe("Subscription")
+
+  // Under Wallet, Opus selects its Wallet route even though Model access says your key.
+  document.querySelector<HTMLButtonElement>('[data-model-route-filter="Wallet"]')!.click()
+  await settle()
+  const opus = '[data-model-quick][data-model-choice="anthropic/claude-opus-5-5"]'
+  expect(byline(opus)).toBe("Wallet · Anthropic · 1.05M context")
+  expect(rows()).not.toContain("placeholder")
+  document.querySelector<HTMLButtonElement>(opus)!.click()
+  await settle()
+  expect(funded[fixture.state.index]?.provider).toEqual({ id: "openrouter", name: "OpenRouter", source: "managed" })
+})
+
+test("All models gives ChatGPT subscription rows their own section", async () => {
+  fixture.setState({ models: funded, index: 0, effort: {}, tier: {}, billing: "managed", routeFilter: "All" })
+  const host = mount()
+  await openMenu(host)
+  document.querySelector<HTMLButtonElement>('[data-model-menu-row="model"]')!.click()
+  await settle()
+  const section = (selector: string) => document.querySelector(selector)?.closest("section")?.getAttribute("aria-label")
+  expect(section('[data-model-catalog-item][data-model-choice="openai/gpt-5-6-sol"]')).toBe("ChatGPT subscription")
+  expect(section('[data-model-catalog-item][data-model-choice="anthropic/claude-opus-5-5"]')).toBe("Anthropic")
 })
 
 test("All models keeps a choice on the credential already in use", async () => {

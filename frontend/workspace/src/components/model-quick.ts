@@ -22,6 +22,9 @@ type QuickModelRowOptions = {
   pinned?: readonly string[]
   roster?: readonly ComposerModel[]
   hidden?: ReadonlySet<string>
+  /** "Connect to use" rows for roster models no connected provider serves. Off under an access filter, where
+   * a model from another kind of access is not missing. */
+  placeholders?: boolean
 }
 
 export type QuickModelRow<T extends { key: string }> =
@@ -60,7 +63,7 @@ export function curateQuickModelRows<T extends { key: string }>(
       added.add(model.key)
       continue
     }
-    if (options.hidden?.has(model.key)) continue
+    if (options.hidden?.has(model.key) || options.placeholders === false) continue
     rows.push({ kind: "unavailable", key: model.key, model })
     added.add(model.key)
   }

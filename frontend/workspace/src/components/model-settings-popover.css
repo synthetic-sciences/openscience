@@ -891,3 +891,40 @@
   white-space: normal;
   line-height: 16px;
 }
+
+/* Access filter: All · Subscription · Wallet · Your key · Local */
+.model-settings-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px 8px;
+}
+
+.model-settings-filter {
+  border: 1px solid var(--model-control-border);
+  border-radius: var(--radius-lg);
+  padding: 2px 10px;
+  font-size: var(--font-size-x-small);
+  font-weight: var(--font-weight-regular);
+  line-height: 18px;
+  color: var(--model-control-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.model-settings-filter:hover {
+  color: var(--model-control-text);
+  background: var(--model-control-hover);
+}
+
+.model-settings-filter:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.model-settings-filter[aria-checked="true"] {
+  color: var(--model-control-text);
+  font-weight: var(--font-weight-medium);
+  background: var(--model-control-raised);
+  border-color: var(--model-control-border-strong);
+}

@@ -573,3 +573,28 @@ test("a migrated entry without a route matches its connected model", async () =>
     { providerID: "fixture", modelID: "model", route: null },
   ])
 })
+
+test("Save stands out with an unsaved-changes note after an edit, and goes quiet once saved", async () => {
+  const app = await mount()
+  const pending = () => app.button("Save subagent defaults").dataset.variant === "primary"
+  const note = () => app.host.querySelector("[data-unsaved]")?.textContent?.trim() ?? ""
+  expect(pending()).toBe(false)
+  expect(note()).toBe("")
+
+  app.toggle().click()
+  expect(pending()).toBe(true)
+  expect(note()).toBe("Unsaved changes")
+
+  app.save()
+  await ready(() => app.host.querySelector('[role="status"]')?.textContent?.includes("Saved") === true)
+  expect(pending()).toBe(false)
+  expect(note()).toBe("")
+
+  app.fill("Paid allowance (USD)", "7")
+  expect(pending()).toBe(true)
+  app.save()
+  await ready(() => app.button("Save subagent defaults") !== undefined && !pending())
+
+  await app.tick("deep", "Test model")
+  expect(pending()).toBe(true)
+})

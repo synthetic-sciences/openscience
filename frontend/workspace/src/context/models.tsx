@@ -37,6 +37,8 @@ type Store = {
   variant?: Record<string, string | undefined>
   tier?: Record<string, string | undefined>
   context?: Record<string, number | undefined>
+  /** The model menu's access filter: All, or one kind of access (Subscription, Wallet, Your key, Local). */
+  routeFilter?: string
 }
 
 export const composerModelPreferenceKey = (model: ModelKey) => logicalModelKey(model.providerID, model.modelID)
@@ -256,6 +258,10 @@ export const { use: useModels, provider: ModelsProvider } = createSimpleContext(
       context: {
         get: getContext,
         set: setContext,
+      },
+      routeFilter: {
+        get: () => store.routeFilter ?? "All",
+        set: (value: string) => setStore("routeFilter", value),
       },
     }
   },

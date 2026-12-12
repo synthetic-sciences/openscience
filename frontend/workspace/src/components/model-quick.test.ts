@@ -109,3 +109,18 @@ describe("curated composer models", () => {
     )
   })
 })
+
+describe("quick rows under an access filter", () => {
+  test("list only the filtered models, without connect placeholders", () => {
+    const roster = [
+      { key: "openai/gpt-6-2-sol", label: "GPT-6.2 Sol", provider: "openai" },
+      { key: "anthropic/claude-opus-5-5", label: "Opus 5.5", provider: "anthropic" },
+    ]
+    const choices = [{ key: "openai/gpt-6-1-terra" }, { key: "openai/gpt-6-2-sol" }]
+    const rows = curateQuickModelRows(choices, { roster, placeholders: false })
+    expect(rows.map((row) => `${row.kind}:${row.key}`)).toEqual([
+      "choice:openai/gpt-6-2-sol",
+      "choice:openai/gpt-6-1-terra",
+    ])
+  })
+})
