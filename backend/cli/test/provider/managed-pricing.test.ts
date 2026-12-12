@@ -100,7 +100,7 @@ test("pricing ingestion copies only reviewed non-executable metadata", () => {
   expect(parsed[entry.id]?.pricing.hosting_provider).toBe("anthropic")
   expect(JSON.stringify(parsed)).not.toContain("untrusted")
   expect(JSON.stringify(parsed)).not.toContain("never-import")
-  expect(ManagedPricing.parse({ models: [{ ...entry, id: "unreviewed/model" }] })).toEqual({})
+  expect(ManagedPricing.parse({ models: [{ ...entry, id: "Bad/Model" }] })).toEqual({})
   expect(ManagedPricing.parse({ models: [{ ...entry, available: false }] })).toEqual({})
   expect(
     ManagedPricing.parse({ models: [{ ...entry, pricing: { ...entry.pricing, tiers: [{ input: -1, output: 25 }] } }] }),
@@ -205,10 +205,79 @@ test("explicit availability survives missing prices and conflicting rows fail cl
         { id: entry.id, available: true },
         { id: "openai/gpt-6-astra", available: true },
         { id: "unreviewed/model", available: true },
+        { id: "Bad/Model", available: true },
         { id: "openai/gpt-6-luna" },
       ],
     }),
-  ).toEqual({ [entry.id]: false, "openai/gpt-6-astra": true })
+  ).toEqual({ [entry.id]: false, "openai/gpt-6-astra": true, "unreviewed/model": true })
+})
+
+test("Ace rows name any validly identified model and carry its label, input limit, image support and temperature", () => {
+  const parsed = ManagedPricing.parse({
+    models: [
+      {
+        ...entry,
+        id: "acme/new-model-1.5:beta",
+        label: "Acme New",
+        max_input_tokens: 900_000,
+        input_modalities: ["text", "image", "pdf"],
+        temperature: false,
+      },
+      { ...entry, id: "acme/text-only", input_modalities: ["text"], temperature: true },
+      { ...entry, id: "acme/bare" },
+      { ...entry, id: "Acme/Upper" },
+      { ...entry, id: "acme/" + "x".repeat(124) },
+      { ...entry, id: "acme" },
+      { ...entry, id: "-acme/model" },
+    ],
+  })
+  expect(Object.keys(parsed).sort()).toEqual(["acme/bare", "acme/new-model-1.5:beta", "acme/text-only"])
+  expect(parsed["acme/new-model-1.5:beta"]).toMatchObject({
+    name: "Acme New",
+    image: true,
+    temperature: false,
+    limit: { context: 1_000_000, output: 128_000, input: 900_000 },
+  })
+  expect(parsed["acme/text-only"]).toMatchObject({ image: false, temperature: true })
+  expect(parsed["acme/bare"].name).toBeUndefined()
+  expect(parsed["acme/bare"].image).toBeUndefined()
+  expect(parsed["acme/bare"].temperature).toBeUndefined()
+  expect(parsed["acme/bare"].limit.input).toBeUndefined()
+  // 128 characters is the cap.
+  const longest = "acme/" + "x".repeat(123)
+  expect(Object.keys(ManagedPricing.parse({ models: [{ ...entry, id: longest }] }))).toEqual([longest])
+})
+
+test("a malformed new field drops only that field, never the row", () => {
+  const parsed = ManagedPricing.parse({
+    models: [
+      {
+        ...entry,
+        id: "acme/future",
+        label: "x".repeat(200),
+        input_modalities: ["text", "image", "file"],
+        temperature: "no",
+      },
+      { ...entry, id: "acme/many", input_modalities: ["text", "file", "a", "b", "c", "d", "e", "f", "g"] },
+      { ...entry, id: "acme/broken", input_modalities: "image" },
+    ],
+  })
+  expect(Object.keys(parsed).sort()).toEqual(["acme/broken", "acme/future", "acme/many"])
+  expect(parsed["acme/future"].name).toBeUndefined()
+  expect(parsed["acme/future"].image).toBe(true)
+  expect(parsed["acme/future"].temperature).toBeUndefined()
+  expect(parsed["acme/many"].image).toBe(false)
+  expect(parsed["acme/broken"].image).toBeUndefined()
+})
+
+test("a label with control or escape characters falls back to the reviewed name or id", () => {
+  const parsed = ManagedPricing.parse({ models: [{ ...entry, label: "Opus \u001b[31mred" }] })
+  expect(parsed[entry.id]).toBeDefined()
+  expect(parsed[entry.id].name).toBeUndefined()
+  expect(ManagedPricing.parse({ models: [{ ...entry, label: "Opus\nNext" }] })[entry.id].name).toBeUndefined()
+  expect(ManagedPricing.parse({ models: [{ ...entry, label: "Claude Opus 5.5" }] })[entry.id].name).toBe(
+    "Claude Opus 5.5",
+  )
 })
 
 test("long-context prices retain inclusive provider thresholds", () => {
@@ -533,7 +602,7 @@ test("provider list retries failed pricing after cooldown without a runtime rest
   }
 })
 
-test("managed availability controls selection independently of pricing and cannot be bypassed by config", async () => {
+test("once Ace answers, its available priced rows alone decide the list, and config cannot bypass it", async () => {
   const { Provider } = await import("../../src/provider/provider")
   const { Instance } = await import("../../src/project/instance")
   const { tmpdir } = await import("../fixture/fixture")
@@ -624,15 +693,17 @@ test("managed availability controls selection independently of pricing and canno
         clock += 61_000
         const upgraded = await waitFor((models) => !!models[sol])
         expect(await Provider.defaultModel()).toEqual({ providerID: "openrouter", modelID: sol })
+        // Ace alone decides: a predecessor it still offers stays listed.
         for (const [old, next] of families) {
-          expect(upgraded[old]).toBeUndefined()
+          expect(upgraded[old].api.id).toBe(old)
           expect(upgraded[next].api.id).toBe(next)
           expect(upgraded[next].modes).toEqual({})
-          await expect(Provider.getModel("openrouter", old)).rejects.toThrow()
         }
+        // Available but unpriced: it could not be charged, so it is not shown.
         expect(upgraded["openai/gpt-6-sol"]).toBeUndefined()
-        expect(upgraded["anthropic/claude-opus-5.5"]).toBeDefined()
-        expect(upgraded["moonshotai/kimi-k2.7-code"]).toBeDefined()
+        // Reviewed models Ace does not send are hidden.
+        expect(upgraded["anthropic/claude-opus-5.5"]).toBeUndefined()
+        expect(upgraded["moonshotai/kimi-k2.7-code"]).toBeUndefined()
 
         // Roll back just Fable, and revoke both generations of Kimi. Other
         // approved successors stay selected independently for this workspace.
@@ -645,7 +716,7 @@ test("managed availability controls selection independently of pricing and canno
         expect(revoked["moonshotai/kimi-k3.1-pro"]).toBeUndefined()
         expect(revoked["moonshotai/kimi-k3"]).toBeUndefined()
         expect(revoked["openai/gpt-6.2-astra"]).toBeDefined()
-        expect(revoked["openai/gpt-6-astra"]).toBeUndefined()
+        expect(revoked["openai/gpt-6-astra"]).toBeDefined()
         expect(calls).toBe(3)
       },
     })
