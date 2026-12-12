@@ -42,8 +42,8 @@
   "dependencies": {
     "@kobalte/core": "catalog:",
     "@pierre/diffs": "catalog:",
-    "@solid-primitives/media": "2.3.6",
-    "@solid-primitives/resize-observer": "2.2.0",
+    "@solid-primitives/media": "2.3.8",
+    "@solid-primitives/resize-observer": "2.2.2",
     "@synsci/sdk": "workspace:*",
     "@synsci/util": "workspace:*",
     "dompurify": "catalog:",
