@@ -38,11 +38,11 @@
       "tooling/sdk/js"
     ],
     "catalog": {
-      "@types/bun": "1.4.4",
+      "@types/bun": "1.4.5",
       "ulid": "3.0.1",
       "@kobalte/core": "0.13.14",
       "@types/luxon": "3.7.1",
-      "@types/node": "22.20.5",
+      "@types/node": "22.20.7",
       "@tsconfig/node22": "22.0.6",
       "@tsconfig/bun": "1.0.9",
       "@pierre/diffs": "1.0.2",
@@ -57,7 +57,7 @@
       "luxon": "3.6.1",
       "marked": "17.0.1",
       "marked-shiki": "1.2.1",
-      "@playwright/test": "1.64.1",
+      "@playwright/test": "1.65.1",
       "typescript": "5.9.3",
       "@typescript/native-preview": "7.0.0-dev.20260707.2",
       "zod": "4.1.8",
@@ -75,8 +75,8 @@
   "devDependencies": {
     "@tsconfig/bun": "catalog:",
     "husky": "9.1.7",
-    "prettier": "3.9.10",
-    "turbo": "2.11.10"
+    "prettier": "3.10.1",
+    "turbo": "2.11.13"
   },
   "dependencies": {
     "@synsci/script": "workspace:*",
