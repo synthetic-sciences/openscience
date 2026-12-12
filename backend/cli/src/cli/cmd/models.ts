@@ -3,6 +3,8 @@ import { Auth } from "../../auth"
 import { Instance } from "../../project/instance"
 import { Provider } from "../../provider/provider"
 import { ModelsDev } from "../../provider/models"
+import { CodexModels } from "../../provider/codex-models"
+import { Flag } from "../../flag/flag"
 import { cmd } from "./cmd"
 import { UI } from "../ui"
 import { EOL } from "os"
@@ -93,6 +95,8 @@ export const ModelsCommand = cmd({
     await Instance.provide({
       directory: process.cwd(),
       async fn() {
+        // ChatGPT sign-in's list comes from Codex: fetch it if there's no fresh copy.
+        if (!Flag.OPENSCIENCE_DISABLE_MODELS_FETCH && (await Auth.get("openai-codex"))) await CodexModels.ensure()
         const providers = await Provider.list()
 
         function printFlat(providerID: string, verbose?: boolean) {

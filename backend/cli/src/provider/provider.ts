@@ -55,6 +55,9 @@ import { createPerplexity } from "@ai-sdk/perplexity"
 import { createVercel } from "@ai-sdk/vercel"
 import { createGitLab } from "@gitlab/gitlab-ai-provider"
 import { ProviderTransform } from "./transform"
+import { ModelFamily } from "./family"
+import { CodexModels } from "./codex-models"
+import { ModelRejection } from "./model-rejection"
 import { LocalProvider } from "./local"
 import { fetchWithFreshConnection } from "../util/fetch"
 import { ManagedH2 } from "./managed-h2"
@@ -717,54 +720,48 @@ export namespace Provider {
     return copyResponse(response, body, linked)
   }
 
-  // Models exposed by the ChatGPT / Codex OAuth transport. Keep the dot and
-  // dash spellings because older models.dev snapshots normalized version dots
-  // while current snapshots preserve the upstream ids.
-  const CODEX_MODEL_IDS = new Set([
-    "gpt-6-astra",
-    "gpt-6-sol",
-    "gpt-6.1-sol",
-    "gpt-6.2-astra",
-    "gpt-6.2-sol",
-    "gpt-5.6-sol",
-    "gpt-5-6-sol",
-    "gpt-5.6-terra",
-    "gpt-5-6-terra",
-    "gpt-5.6-luna",
-    "gpt-5-6-luna",
-  ])
+  // The hand list ChatGPT sign-in falls back to lives with Codex's list.
+  const CODEX_MODEL_IDS = new Set(CodexModels.FALLBACK)
 
   export function isCodexOAuthModel(modelID: string): boolean {
     return CODEX_MODEL_IDS.has(modelID)
   }
 
-  // The subscription catalog reports a default window and a larger selectable
-  // window. Its limits are independent of the public API pricing thresholds.
-  const CODEX_CONTEXT: Record<string, number> = {
-    "gpt-6-astra": 272_000,
-    "gpt-6-sol": 272_000,
-    "gpt-6.2-astra": 272_000,
-    "gpt-6.2-sol": 500_000,
-  }
+  // The subscription's fast mode is the priority tier; which models offer it is
+  // Codex's list's call, else the model family table's (provider/family.ts).
+  const fastMode = () => ({
+    fast: {
+      provider: {
+        body: {
+          service_tier: "priority",
+        },
+        headers: {},
+      },
+    },
+  })
 
   function codexOAuthModes(modelID: string) {
-    if (
-      modelID !== "gpt-6-sol" &&
-      modelID !== "gpt-6.1-sol" &&
-      !ProviderTransform.isGPT62(modelID) &&
-      !/^gpt-5[.-](?:5|6(?:-(?:sol|terra|luna))?)$/.test(modelID)
-    )
-      return undefined
-    return {
-      fast: {
-        provider: {
-          body: {
-            service_tier: "priority",
-          },
-          headers: {},
-        },
-      },
-    }
+    return ModelFamily.codex(modelID)?.fast ? fastMode() : undefined
+  }
+
+  /** The catalog model a Codex entry is: by id, by its dot/dash spelling, or,
+   * for a model the catalog doesn't know yet, one built from the newest model
+   * of its family (else any ChatGPT sign-in model) under Codex's id and name. */
+  function codexBase<T extends { id: string; name: string; api: { id: string } }>(
+    models: Record<string, T>,
+    entry: CodexModels.Entry,
+  ): T | undefined {
+    const all = Object.values(models)
+    const found = models[entry.id] ?? all.find((model) => ModelFamily.dotted(model.id) === ModelFamily.dotted(entry.id))
+    if (found) return found
+    const family = ModelFamily.of(entry.id)?.key
+    const codex = new Set(CodexModels.FALLBACK)
+    const template =
+      all.find((model) => family && ModelFamily.of(model.id)?.key === family && codex.has(model.id)) ??
+      all.find((model) => family && ModelFamily.of(model.id)?.key === family) ??
+      all.find((model) => codex.has(model.id))
+    if (!template) return undefined
+    return { ...template, id: entry.id, name: entry.name ?? entry.id, api: { ...template.api, id: entry.id } }
   }
 
   function isGpt5OrLater(modelID: string): boolean {
@@ -2818,60 +2815,98 @@ export namespace Provider {
       // snapshot ships and route it through the codex provider.
       const baseOpenai = database["openai"]
       const codexModels: Record<string, (typeof baseOpenai.models)[string]> = {}
-      for (const [id, model] of Object.entries(baseOpenai.models)) {
-        if (isCodexOAuthModel(id)) {
-          const context = CODEX_CONTEXT[id]
-          const codexModel = {
-            ...model,
-            providerID: "openai-codex",
-            cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-            // Keep each model's catalog window. Flattening the whole Codex
-            // family to a legacy input allowance made flagship and mini
-            // models advertise the same, incorrect context in every picker.
-            limit: context ? { context: 872_000, output: 128_000 } : { ...model.limit },
-            ...(ProviderTransform.isGPT62(id)
-              ? {
-                  contextDefault: context,
-                  capabilities: { ...model.capabilities, input: { ...model.capabilities.input, pdf: false } },
-                }
+      const codexModel = (model: (typeof baseOpenai.models)[string], id: string, entry?: CodexModels.Entry) => {
+        const codexSettings = ModelFamily.codex(id)
+        // Codex's own list, when there is one, gives the context window.
+        const context = entry?.context ?? codexSettings?.contextDefault
+        const maxContext = entry?.context ? (entry.maxContext ?? entry.context) : 872_000
+        const codexModel = {
+          ...model,
+          // Codex's spelling of the id is the one it accepts.
+          ...(entry
+            ? {
+                id: entry.id,
+                api: { ...model.api, id: entry.id },
+                ...(entry.images === false
+                  ? { capabilities: { ...model.capabilities, input: { ...model.capabilities.input, image: false } } }
+                  : {}),
+              }
+            : {}),
+          providerID: "openai-codex",
+          cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+          // Keep each model's catalog window. Flattening the whole Codex
+          // family to a legacy input allowance made flagship and mini
+          // models advertise the same, incorrect context in every picker.
+          limit: context ? { context: maxContext, output: 128_000 } : { ...model.limit },
+          ...(ProviderTransform.isGPT62(id)
+            ? {
+                contextDefault: context,
+                capabilities: { ...model.capabilities, input: { ...model.capabilities.input, pdf: false } },
+              }
+            : entry?.context
+              ? { contextDefault: context }
               : {}),
-            // The subscription catalog advertises a smaller default/maximum
-            // context than the public API. Ultra is a Codex orchestration mode,
-            // not an additional Responses reasoning.effort value.
-            ...(context
-              ? {
-                  contextOptions: [context, 872_000],
-                  reasoningOptions: [
-                    {
-                      type: "effort",
-                      values: ["low", "medium", "high", "xhigh", "max"],
-                      default: ProviderTransform.isGPT62(id) ? "low" : "medium",
-                    },
-                  ],
-                }
-              : {
-                  // The subscription has no per-token price, so the model's
-                  // pricing tiers are zeroed here; the context cap they mark is
-                  // a compaction budget of the model family, the same one the
-                  // paid routes offer, and it stays selectable on this route.
-                  contextOptions: [
-                    ...new Set([
-                      ...(model.cost.tiers ?? [])
-                        .map((tier) => tier.threshold)
-                        .filter((size) => Number.isFinite(size) && size > 0 && size < model.limit.context),
-                      model.limit.context,
-                    ]),
-                  ].sort((a, b) => a - b),
-                }),
-            // Codex advertises its own fast tier independently of the public
-            // API catalog, so synthesize only the modes in the OAuth contract.
-            modes: codexOAuthModes(model.id),
-          }
-          // The public API and ChatGPT/Codex expose different GPT-5.6 effort
-          // ladders. Recompute after changing providerID instead of copying the
-          // API model's pre-built variants (`none` is not a Codex picker option).
-          codexModel.variants = ProviderTransform.variants(codexModel)
-          codexModels[id] = codexModel
+          // The subscription catalog advertises a smaller default/maximum
+          // context than the public API. Ultra is a Codex orchestration mode,
+          // not an additional Responses reasoning.effort value.
+          ...(context
+            ? {
+                contextOptions: [...new Set([context, maxContext])].sort((a, b) => a - b),
+                reasoningOptions: [
+                  {
+                    type: "effort",
+                    values: entry?.efforts ?? codexSettings?.efforts ?? ["low", "medium", "high", "xhigh", "max"],
+                    default: entry?.defaultEffort ?? codexSettings?.defaultEffort ?? "medium",
+                  },
+                ],
+              }
+            : {
+                // The subscription has no per-token price, so the model's
+                // pricing tiers are zeroed here; the context cap they mark is
+                // a compaction budget of the model family, the same one the
+                // paid routes offer, and it stays selectable on this route.
+                contextOptions: [
+                  ...new Set([
+                    ...(model.cost.tiers ?? [])
+                      .map((tier) => tier.threshold)
+                      .filter((size) => Number.isFinite(size) && size > 0 && size < model.limit.context),
+                    model.limit.context,
+                  ]),
+                ].sort((a, b) => a - b),
+              }),
+          // Codex advertises its own fast tier independently of the public
+          // API catalog, so synthesize only the modes in the OAuth contract.
+          modes: entry?.fast === undefined ? codexOAuthModes(model.id) : entry.fast ? fastMode() : undefined,
+        }
+        // The public API and ChatGPT/Codex expose different GPT-5.6 effort
+        // ladders. Recompute after changing providerID instead of copying the
+        // API model's pre-built variants (`none` is not a Codex picker option).
+        // Codex's own effort list, when it gives one, is the one it accepts;
+        // variants are rebuilt from it whenever the model is.
+        if (entry?.efforts)
+          codexModel.reasoningOptions = [
+            {
+              type: "effort",
+              source: "codex",
+              values: entry.efforts,
+              default: entry.defaultEffort ?? ModelFamily.codex(entry.id)?.defaultEffort ?? "medium",
+            },
+          ]
+        codexModel.variants = ProviderTransform.variants(codexModel)
+        return codexModel
+      }
+      const codexList = await CodexModels.current()
+      // A day-old (or missing) list is fetched again in the background; the
+      // provider state is rebuilt when it changes.
+      if (!Flag.OPENSCIENCE_DISABLE_MODELS_FETCH && codexList.source !== "live" && (await CodexModels.stale()))
+        void CodexModels.refresh("boot")
+      if (codexList.source === "fallback") {
+        for (const [id, model] of Object.entries(baseOpenai.models))
+          if (isCodexOAuthModel(id)) codexModels[id] = codexModel(model, id)
+      } else {
+        for (const entry of codexList.entries) {
+          const base = codexBase(baseOpenai.models, entry)
+          if (base) codexModels[entry.id] = codexModel(base, entry.id, entry)
         }
       }
       database["openai-codex"] = {
@@ -3000,6 +3035,7 @@ export namespace Provider {
       mergeProvider(providerID, partial)
     }
 
+    const isRejected = await ModelRejection.active()
     for (const [providerID, provider] of Object.entries(providers)) {
       if (!isProviderAllowed(providerID)) {
         delete providers[providerID]
@@ -3107,6 +3143,8 @@ export namespace Provider {
       for (const [modelID, model] of Object.entries(provider.models)) {
         model.api.id = model.api.id ?? model.id ?? modelID
         if (isRemovedModel(modelID)) delete provider.models[modelID]
+        // This route answered "not served" for it recently (ModelRejection).
+        if (isRejected(providerID, modelID)) delete provider.models[modelID]
         if (modelID === "gpt-5-chat-latest" || (providerID === "openrouter" && modelID === "openai/gpt-5-chat"))
           delete provider.models[modelID]
         if (model.status === "alpha" && !Flag.OPENSCIENCE_ENABLE_EXPERIMENTAL_MODELS) delete provider.models[modelID]
@@ -3214,7 +3252,15 @@ export namespace Provider {
 
   function resolveAvailableModel(s: Awaited<ReturnType<typeof state>>, providerID: string, modelID: string) {
     const exact = s.providers[providerID]?.models[modelID]
-    if (exact || MODEL_SUCCESSORS.has(modelCatalogID(providerID, modelID))) return exact
+    if (exact) return exact
+    // ChatGPT sign-in lists dotted ids; a saved dashed one is the same model.
+    if (providerID === "openai-codex") {
+      const spelled = Object.values(s.providers[providerID]?.models ?? {}).find(
+        (model) => ModelFamily.dotted(model.id) === ModelFamily.dotted(modelID),
+      )
+      if (spelled) return spelled
+    }
+    if (MODEL_SUCCESSORS.has(modelCatalogID(providerID, modelID))) return undefined
     return resolveOpenRouterAlias(s, providerID, modelID)
   }
 
@@ -3584,6 +3630,11 @@ export namespace Provider {
     const availableModels = Object.keys(provider.models)
     const matches = fuzzysort.go(modelID, availableModels, { limit: 3, threshold: -10000 })
     const suggestions = matches.map((m) => m.target)
+    // Nothing close (a retired model): suggest what replaced it on this route.
+    if (!suggestions.length) {
+      const replacement = await ModelRejection.replacement(providerID, modelID, provider.models).catch(() => undefined)
+      if (replacement) suggestions.push(replacement)
+    }
     throw new ModelNotFoundError({ providerID, modelID, suggestions })
   }
 

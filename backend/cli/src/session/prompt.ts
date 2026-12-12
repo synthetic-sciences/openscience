@@ -12,6 +12,7 @@ import { SessionRevert } from "./revert"
 import { Session } from "."
 import { SubagentBudget } from "./subagent-budget"
 import { Agent } from "../agent/agent"
+import { ModelRejection } from "../provider/model-rejection"
 import { Provider } from "../provider/provider"
 import { asSchema, type Tool as AITool, tool, jsonSchema, type ToolCallOptions } from "ai"
 import { SessionCompaction } from "./compaction"
@@ -1278,7 +1279,7 @@ export namespace SessionPrompt {
       // removed) — surface a session error instead of crashing the loop.
       if (!model) {
         const error = new NamedError.Unknown({
-          message: `Model ${lastUser.model.providerID}/${lastUser.model.modelID} is not available. Add your own API key (\`openscience keys add\`) or connect a provider in Customize → Models, then choose a model.`,
+          message: await ModelRejection.unavailable(lastUser.model.providerID, lastUser.model.modelID),
         }).toObject()
         Bus.publish(Session.Event.Error, { sessionID, error })
         await Session.updateMessage({
