@@ -442,6 +442,7 @@ export namespace ManagedH2 {
   /** Fetch-compatible: managed gateway calls ride the reused HTTP/2 session
    * when possible, and otherwise the fresh connection exactly as before. */
   export async function fetch(input: string | URL | Request, init?: BunFetchRequestInit): Promise<Response> {
+    init?.signal?.throwIfAborted()
     activity()
     const url = target(input)
     if (!enabled() || !url || !carriable(init) || skip(url.origin)) return fetchWithFreshConnection(input, init)
