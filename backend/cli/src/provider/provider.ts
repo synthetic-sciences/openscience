@@ -3871,7 +3871,7 @@ export namespace Provider {
     })
   }
 
-  /** Negative when a comes first; `>` and `<` keep the order remeda's sortBy gave. */
+  /** Negative when a comes first. Ties on every key fall through to the next; equal ids return 0 so the stable sort keeps input order. */
   function compare(a: Ranked, b: Ranked) {
     if (a.notAgentic !== b.notAgentic) return a.notAgentic > b.notAgentic ? 1 : -1
     if (a.priority !== b.priority) return a.priority < b.priority ? 1 : -1

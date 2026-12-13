@@ -1807,15 +1807,14 @@ test("provider.sort prioritizes preferred models", () => {
 })
 
 test("provider.sort never leads with a model that cannot run the research loop", () => {
-  const models = loopModels
-  const sorted = Provider.sort(models).map((model) => model.id)
+  const sorted = Provider.sort(loopModels).map((model) => model.id)
   expect(sorted[0]).toBe("gemini-3.1-pro-preview")
   expect(sorted[1]).toBe("gemini-2.5-flash")
   // The model itself leads its own suffixed variants and dated snapshots.
   expect(Provider.sort(variantModels.slice(0, 2))[0].id).toBe("gemini-3.1-pro-preview")
   expect(Provider.sort(variantModels.slice(2))[0].id).toBe("claude-sonnet-4-5")
   // A provider with nothing agent-capable still has a first model to name.
-  expect(Provider.sort(models.slice(0, 1))[0].id).toBe("gemini-3-pro-image-preview")
+  expect(Provider.sort(loopModels.slice(0, 1))[0].id).toBe("gemini-3-pro-image-preview")
 })
 
 test("multiple providers can be configured simultaneously", async () => {
