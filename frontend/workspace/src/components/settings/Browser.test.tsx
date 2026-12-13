@@ -112,8 +112,8 @@ async function mount(
         services: {
           client: client as never,
           bridge: bridge as never,
-          confirm: async (title: string) => {
-            asked.push(title)
+          confirm: async (title: string, message: string) => {
+            asked.push(title + " " + message)
             return options.confirm ?? true
           },
         },
@@ -230,6 +230,7 @@ describe("Settings > Browser", () => {
     await ready(() => declined.asked.length === 1)
     await Bun.sleep(30)
     expect(declined.bridge!.signedOut).toBe(0)
+    expect(declined.asked[0]).toContain("saved pages from all conversations")
     cleanups.splice(0).forEach((dispose) => dispose())
     document.body.replaceChildren()
     const accepted = await mount({ bridge: { persistent: true } })

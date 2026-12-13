@@ -15,6 +15,7 @@ export type WebAction =
   | "reload"
   | "new_tab"
   | "save_page"
+  | "mark_signed_in"
   | "remove_page"
   | "reopen_page"
   | "switch_tab"
@@ -104,6 +105,7 @@ export interface VisualState {
   view: "visual" | "web"
   web: {
     tabs: WebTab[]
+    handover?: boolean
     saved?: string[]
     savedPersistent?: boolean
     savedLocked?: boolean

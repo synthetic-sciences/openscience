@@ -53,6 +53,7 @@ const WEB_ACTIONS = new Set([
   "reload",
   "new_tab",
   "save_page",
+  "mark_signed_in",
   "remove_page",
   "reopen_page",
   "switch_tab",
@@ -926,7 +927,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const history = contents?.navigationHistory
     return {
       ...tab,
-      saveable: !tab.signedIn && saveable(tab.url),
+      saveable: !signedInSite(tab.url) && saveable(tab.url),
       canGoBack: Boolean(history?.canGoBack?.()),
       canGoForward: Boolean(history?.canGoForward?.()),
     }
@@ -997,6 +998,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       ...(reveal ? { reveal: true } : {}),
       view: viewOf(sessionID),
       web: {
+        ...(handovers.has(sessionID) && current.control === "person" ? { handover: true } : {}),
         saved: saved.list(sessionID),
         savedPersistent: saved.persistent,
         savedLocked: saved.locked(sessionID),
@@ -1164,7 +1166,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     }
     control.forget(sessionID)
     if (personKeeps) control.takeOver(sessionID)
-    if (!keepWeb) saved.forget(sessionID)
+    if (!keepWeb) {
+      saved.forget(sessionID)
+      push(sessionID)
+    }
   }
 
   async function closeTab(sessionID, file) {
@@ -1345,10 +1350,25 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (control.state(sessionID).control === "agent" && busy.has(sessionID)) {
         throw new Error("The agent is using the browser: wait until it is done, or take over")
       }
-      if (action === "save_page") {
+      if (action === "save_page" || action === "mark_signed_in") {
         const current = webPages.list(sessionID).find((item) => item.id === args.tab)
-        if (!current || current.id !== activeTabs.get(sessionID) || current.url !== args.url || current.signedIn)
-          throw new Error("The page changed or requires sign-in. Check the address before saving.")
+        if (
+          !current ||
+          viewOf(sessionID) !== "web" ||
+          current.id !== activeTabs.get(sessionID) ||
+          current.url !== args.url
+        )
+          throw new Error("The page changed. Check the address and try again.")
+        if (action === "mark_signed_in") {
+          // Passwordless and single-page logins can leave the address unchanged.
+          // Only the person can report one, without inspecting their page or cookies.
+          if (!handovers.has(sessionID) || control.state(sessionID).control !== "person")
+            throw new Error("Only available during a sign-in handover.")
+          signIns.add(hostOf(personURL(current.url, sidecar)))
+          for (const id of webPages.sessions()) push(id)
+          return
+        }
+        if (signedInSite(current.url)) throw new Error("Pages on sites with a sign-in cannot be saved.")
         saved.change(sessionID, current.url, true)
         push(sessionID)
         return

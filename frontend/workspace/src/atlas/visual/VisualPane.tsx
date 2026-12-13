@@ -581,6 +581,22 @@ export function VisualPane(props: {
               focus={tab().id === pane.focusTab}
               onFocused={() => setPane("focusTab", undefined)}
             />
+            <Show
+              when={
+                pane.state?.web.handover && control() === "person" && !tab().signedIn && /^https?:\/\//.test(tab().url)
+              }
+            >
+              <div class="visual-pane__signin">
+                <span>Already signed in on this page?</span>
+                <button
+                  type="button"
+                  class="visual-pane__button"
+                  onClick={() => browse("mark_signed_in", { tab: tab().id, url: tab().url })}
+                >
+                  I signed in
+                </button>
+              </div>
+            </Show>
             <Show when={download()}>
               {(line) => (
                 <p class="visual-pane__message" role="status">

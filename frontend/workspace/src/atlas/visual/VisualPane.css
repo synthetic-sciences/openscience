@@ -274,6 +274,7 @@
 }
 
 /* The privacy notice of the agent's first browser use, until dismissed. */
+.visual-pane__signin,
 .visual-pane__notice {
   display: flex;
   align-items: center;
@@ -411,4 +412,9 @@
 .visual-pane__saved button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.visual-pane__signin {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }

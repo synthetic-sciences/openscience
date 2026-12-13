@@ -118,7 +118,7 @@ export default function Browser(props: { services?: Services } = {}) {
   async function signOut() {
     const ok = await confirm(
       "Sign out of all sites?",
-      "This removes the cookies and saved data of every website the browser opened. You will need to sign in again.",
+      "This removes cookies, site data and saved pages from all conversations on this device. You will need to sign in again.",
       "Sign out",
     )
     if (!ok) return

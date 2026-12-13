@@ -732,6 +732,22 @@ describe("Visual pane", () => {
     expect(fake.calls).toEqual([["exportAs", "ses_a", "png"]])
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn’t export PNG: not yet available")
   })
+  test("confirming a sign-in during a handover leaves the person in control", () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const web = { active: ARXIV.id, tabs: [ARXIV] }
+    fake.push(state({ view: "web", control: "person", web }))
+    expect(buttonNamed(host, "I signed in")).toBeUndefined()
+    fake.push(state({ view: "web", control: "person", web: { ...web, handover: true } }))
+    buttonNamed(host, "I signed in")!.click()
+    expect(fake.calls).toEqual([["web", "ses_a", "mark_signed_in", { tab: ARXIV.id, url: ARXIV.url }]])
+    fake.push(
+      state({ view: "web", control: "person", web: { ...web, handover: true, tabs: [{ ...ARXIV, signedIn: true }] } }),
+    )
+    expect(buttonNamed(host, "I signed in")).toBeUndefined()
+    expect(buttonNamed(host, "Hand back")).toBeDefined()
+  })
+
   test("saving and reopening a page are explicit and agent activity locks the actions", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
