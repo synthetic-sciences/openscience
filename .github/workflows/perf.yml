@@ -1,0 +1,144 @@
+name: Performance
+
+# Runs the app performance scenario (tooling/perf/scenario.ts) on Linux and
+# Windows for every pull request, against both the PR head and its base, in the
+# same job on the same runner, and posts one before/after table. Runs go in
+# pairs whose order alternates (base then head, then head then base; RUNS per
+# tree) so runner noise lands on both sides, and the table shows each step's median. It reports; it does not
+# gate: the job fails only if the head's scenario breaks. A base that cannot run
+# the scenario shows as "base not measurable". Hosted runners are noisy, so a
+# single flagged step is a prompt to look, not proof of a regression.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scenario:
+    name: Scenario (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUNS: "3"
+    steps:
+      # The PR merge ref (the PR merged into its base) sits at the workspace root so the repo's own Bun setup applies.
+      - name: Check out the PR merge ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the base
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      # The base may predate something its lockfile needs; then it is simply
+      # not measured, and the table says so.
+      - name: Install the base
+        id: base-install
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: cd base && bun install --frozen-lockfile
+
+      - name: Measure
+        env:
+          BASE_INSTALL: ${{ steps.base-install.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p perf
+          # The head's scenario measures both trees, so a change to the
+          # scenario itself never shows up as a change in the app.
+          args=(--source . --runs "$RUNS" --out perf/head.json)
+          if [ "$BASE_INSTALL" = "success" ]; then
+            args+=(--base-source base --base-out perf/base.json)
+          fi
+          bun tooling/perf/scenario.ts "${args[@]}"
+
+      - name: Compare
+        env:
+          OS_NAME: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          # No perf/base.json means the base was not measurable; compare says so.
+          bun tooling/perf/compare.ts perf/base.json perf/head.json --title "$OS_NAME" > perf/table.md
+          cat perf/table.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-${{ runner.os }}
+          path: perf/
+          if-no-files-found: ignore
+
+  comment:
+    name: Comment
+    needs: scenario
+    # Forks get a read-only token; their tables stay in the job summaries. Runs
+    # even when one OS failed, so the other one's table still reaches the PR.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: perf-*
+          path: perf
+
+      - name: Post or update the table
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          marker="<!-- openscience-perf -->"
+          # Nothing to say when no OS produced a table.
+          ls perf/*/table.md > /dev/null 2>&1 || exit 0
+          {
+            echo "$marker"
+            echo "## Performance scenario"
+            echo
+            echo "App time only: the model is a local fake that answers at once. Base and head run on the same runner. Details: \`tooling/perf/\`."
+            echo
+            for os in Linux Windows; do
+              if [ -f "perf/perf-$os/table.md" ]; then
+                cat "perf/perf-$os/table.md"
+              else
+                echo "### $os"
+                echo
+                echo "No result: the scenario did not finish on this runner."
+              fi
+              echo
+            done
+          } > body.md
+          existing="$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq "first(.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id)")"
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$existing" -F body=@body.md > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@body.md > /dev/null
+          fi
