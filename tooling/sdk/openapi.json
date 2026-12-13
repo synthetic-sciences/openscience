@@ -24933,8 +24933,7 @@
                               "box",
                               "dropbox",
                               "s3",
-                              "givemeanode",
-                              "parallel-search"
+                              "givemeanode"
                             ]
                           },
                           "name": {
@@ -25665,8 +25664,7 @@
                       "type": "string",
                       "enum": [
                         "firecrawl",
-                        "parallel",
-                        "ace",
+                        "exa",
                         "none"
                       ]
                     },
@@ -25675,12 +25673,9 @@
                       "enum": [
                         "auto",
                         "firecrawl",
-                        "parallel",
-                        "ace"
+                        "exa",
+                        "off"
                       ]
-                    },
-                    "workspace": {
-                      "type": "string"
                     },
                     "problem": {
                       "type": "string",
@@ -25724,8 +25719,7 @@
                       "type": "string",
                       "enum": [
                         "firecrawl",
-                        "parallel",
-                        "ace",
+                        "exa",
                         "none"
                       ]
                     },
@@ -25734,12 +25728,9 @@
                       "enum": [
                         "auto",
                         "firecrawl",
-                        "parallel",
-                        "ace"
+                        "exa",
+                        "off"
                       ]
-                    },
-                    "workspace": {
-                      "type": "string"
                     },
                     "problem": {
                       "type": "string",
@@ -25769,8 +25760,8 @@
                     "enum": [
                       "auto",
                       "firecrawl",
-                      "parallel",
-                      "ace"
+                      "exa",
+                      "off"
                     ]
                   }
                 },

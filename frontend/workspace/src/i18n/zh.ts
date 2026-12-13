@@ -133,13 +133,11 @@ export const dict = {
   "settings.search.refresh": "刷新状态",
   "settings.search.loading": "正在检查搜索配置…",
   "settings.search.error": "无法读取搜索状态，请刷新重试。",
-  "settings.search.configured": "research_search：已配置 Firecrawl 或 Ace。请运行一次搜索，确认访问权限和可用额度。",
-  "settings.search.missing":
-    "research_search：尚未配置 Firecrawl 或 Ace 凭证。请在“自定义 → 凭证”中添加 Firecrawl 密钥，或在“钱包”中连接 Ace。",
+  "settings.search.configured": "research_search：已配置 Firecrawl 或 Exa。请运行一次搜索，确认访问权限和可用额度。",
+  "settings.search.missing": "research_search：尚未配置 Firecrawl 或 Exa 凭证。请在“自定义 → 凭证”中添加搜索密钥。",
   "settings.search.builtin":
     "内置工具：literature 查找论文，webfetch 读取指定网址，science_search / science_fetch 查询科学数据库。这些工具不依赖模型提供商的搜索附加服务，但仍需满足数据源凭证和网络权限要求。",
-  "settings.search.mcp":
-    "已有 Exa、Tavily 或其他搜索 MCP？请在“自定义 → 连接器”中添加，连接成功后展开“工具”列表，查看该服务实际提供的功能。",
+  "settings.search.mcp": "请在“模型”中选择 Firecrawl 或 Exa。搜索密钥与模型密钥相互独立。",
   "settings.search.limits":
     "连接成功的服务仍可能因凭证过期或额度用尽而拒绝搜索。选择 Responses 协议不会自动启用模型提供商的搜索功能。",
   "settings.validation.masked": "请重新填写 {{key}} 的值后再保存",

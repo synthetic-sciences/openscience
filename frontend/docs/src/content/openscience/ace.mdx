@@ -3,7 +3,7 @@ title: "Ace and your account"
 description: "Set up managed access, choose a funding workspace, and manage your Wallet."
 ---
 
-Ace provides managed models and research search using purchased Wallet funds or valid promotional credits. Promotional credit is separate from purchased funds and keeps its expiry. You do not need separate model-provider keys to use it.
+Ace provides managed models using purchased Wallet funds or valid promotional credits. Promotional credit is separate from purchased funds and keeps its expiry. You do not need separate model-provider keys to use it.
 
 Ace serves GPT-6 Luna through Azure OpenAI Global Standard, with OpenAI priority processing for Fast.
 Claude Opus 5.5 uses Anthropic's API directly. Gemini 3.1 Pro Preview, Gemini 3.8 Flash,
@@ -72,7 +72,7 @@ Open **Wallet** in the Ace panel, or visit [billing](https://app.syntheticscienc
 
 Usage is calculated for the route that serves each request. Direct provider routes add no funding or service fee. OpenRouter routes include its funding fee (5.5% by default) once, already included in displayed Wallet rates; the card processing fee is shown separately at checkout. Auto reload is a separate opt-in that requires a saved card. It adds a fixed $20 when purchased funds fall below $5, plus the disclosed processing fee. The reload amount and threshold are fixed; Billing lets you set the monthly automatic-charge limit and turn off future reloads. A managed-usage spending limit is a separate control. Valid purchased or promotional credits can fund requests without auto reload or a saved card.
 
-Switching to **Keys & subscriptions** changes model access: your keys and subscriptions serve the models they cover. The Wallet still funds what they cannot: a model no key covers, web search when no Firecrawl key is connected, and image generation. Each such call is marked in the trace (`funding: wallet`). Switching does **not** turn off automatic reloads. Use Wallet to change that authorization.
+Switching to **Keys & subscriptions** changes model access: your keys and subscriptions serve the models they cover. The Wallet still funds what they cannot: a model no key covers and image generation. Each such call is marked in the trace (`funding: wallet`). Switching does **not** turn off automatic reloads. Use Wallet to change that authorization.
 
 ## Review usage
 

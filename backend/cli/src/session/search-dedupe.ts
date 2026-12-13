@@ -86,6 +86,7 @@ export namespace SearchDedupe {
     try {
       const output = JSON.parse(part.state.output) as Record<string, unknown>
       return (
+        output.provider === "parallel_byok" ||
         output.type === "search_unavailable" ||
         output.type === "credits_exhausted" ||
         output.type === "search_allowance_exhausted" ||
@@ -203,6 +204,7 @@ export namespace SearchDedupe {
             "wallet_charge_microusd",
             "provider_usage_pending",
             "provider_credits_used",
+            "provider_cost_usd",
             "provider_credits",
             "pending_usage",
             "provenance",

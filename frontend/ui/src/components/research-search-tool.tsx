@@ -58,14 +58,19 @@ function searchUsage(data: Record<string, unknown>, cached: boolean) {
   const provider =
     data.provider === "firecrawl_byok"
       ? "Firecrawl"
-      : data.provider === "parallel_byok"
-        ? "Parallel"
-        : text(data.provider)
+      : data.provider === "exa_byok"
+        ? "Exa"
+        : data.provider === "parallel_byok"
+          ? "Parallel"
+          : text(data.provider)
   if (!provider && !funding && !cached) return
   const credits = data.provider_credits_used
   const charge = data.wallet_charge_microusd
   const reportedCharge = typeof charge === "number" && Number.isSafeInteger(charge) && charge >= 0
   const amounts: string[] = []
+  const cost = data.provider_cost_usd
+  if (data.provider === "exa_byok" && typeof cost === "number" && Number.isFinite(cost) && cost >= 0)
+    amounts.push(walletUSD.format(cost))
   if (reportedCharge) amounts.push(walletUSD.format(charge / 1_000_000))
   if (typeof credits === "number" && Number.isFinite(credits) && credits >= 0)
     amounts.push(`${credits} provider ${credits === 1 ? "credit" : "credits"}`)

@@ -2,16 +2,14 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto"
 import { Hono } from "hono"
 import { describeRoute, resolver, validator } from "hono-openapi"
 import z from "zod"
-import { OpenScience } from "@/openscience"
 import { ResearchSearch } from "@/research/search"
 import { SearchOutput } from "@/research/search-output"
 import { researchSearchAccess } from "../../../tool/research-search"
 
 const Status = z.object({
   configured: z.boolean(),
-  route: z.enum(["firecrawl", "parallel", "ace", "none"]),
+  route: z.enum(["firecrawl", "exa", "none"]),
   preference: ResearchSearch.Preference.optional(),
-  workspace: z.string().optional(),
   problem: z.literal("unreadable").optional(),
   binding: z.string().optional(),
 })
@@ -30,28 +28,16 @@ export function SearchSettingsRoutes(
     const access: ResearchSearch.Access = resolved ?? {
       preference: await ResearchSearch.preference().catch(() => "auto" as const),
     }
-    const snapshot = access.snapshot
+    const chosen = ResearchSearch.resolve(access)
     const route =
-      access.preference && access.preference !== "auto"
-        ? access.preference
-        : access.key
-          ? "firecrawl"
-          : snapshot
-            ? "ace"
-            : "none"
-    const credential = access.parallelKey ?? access.key ?? snapshot?.api_key
-    const account = snapshot && (await OpenScience.readAccountSnapshot(snapshot))
-    const workspace = snapshot?.organization_id
-      ? (account?.context.organizations.find((org) => org.organization_id === snapshot.organization_id)?.name ??
-        snapshot.organization_id)
-      : snapshot
-        ? "Personal workspace"
-        : undefined
+      chosen?.provider ??
+      (access.preference === "firecrawl" || access.preference === "exa" ? access.preference : "none")
+    const credential = chosen?.key
     // Bind a deliberate paid check to the credentials and funding selection the user actually reviewed.
     const binding = !credential
       ? undefined
       : createHmac("sha256", secret)
-          .update(JSON.stringify([route, credential, snapshot?.organization_id]))
+          .update(JSON.stringify([route, credential]))
           .digest("hex")
     return {
       access,
@@ -60,7 +46,6 @@ export function SearchSettingsRoutes(
         route,
         preference: access.preference,
         problem: resolved ? undefined : "unreadable",
-        workspace,
         binding,
       }),
     }
@@ -127,15 +112,7 @@ export function SearchSettingsRoutes(
             },
           )
           if (!response || SearchOutput.classify(response))
-            return result(
-              "unavailable",
-              "The provider returned no usable search service. Check credentials or the selected Ace workspace.",
-            )
-          if (response.funding === "free_fallback")
-            return result(
-              "unavailable",
-              "Ace used the free fallback. Check the selected workspace before relying on funded research search.",
-            )
+            return result("unavailable", "The provider returned no usable search service. Check the selected key.")
           return result("verified", "The selected route answered a live search.")
         } catch (error) {
           const reason = error instanceof Error ? error.message : ""

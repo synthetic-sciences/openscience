@@ -154,11 +154,11 @@ describe("Connector Settings form behavior", () => {
     ).toThrow("requires setup review")
   })
 
-  test("saves anonymous Parallel off and preserves existing custom connections", () => {
+  test("saves anonymous Exa off and preserves existing custom connections", () => {
     const setup = {
       type: "remote",
-      name: "parallel-search",
-      url: "https://search.parallel.ai/mcp",
+      name: "exa-search",
+      url: "https://mcp.exa.ai/mcp",
       oauth: "off",
       one_click_disabled: true,
     } as const

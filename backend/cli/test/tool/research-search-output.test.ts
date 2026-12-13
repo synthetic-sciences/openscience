@@ -95,7 +95,7 @@ for (const body of ["科学证据🧬".repeat(12_000), 'line\n"quoted"\\tab\t'.r
   })
 }
 
-test("research_search exposes the hosted empty free fallback as a typed partial provider outcome", async () => {
+test("research_search does not send a search to an unpinned gateway even with a signed-in session", async () => {
   const store = path.join(Global.Path.data, "credentials.json")
   const prior = await OpenScience.getSession()
   await Bun.write(store, "{}")
@@ -107,64 +107,11 @@ test("research_search exposes the hosted empty free fallback as a typed partial 
   })
   const routes: string[] = []
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
-    async fetch(request) {
-      const url = new URL(request.url)
-      routes.push(url.pathname)
-      const headers = {
-        "OpenScience-Funding-Protocol": "1",
-        "OpenScience-Funding-Context": "organization:org_search_fallback",
-      }
-      if (url.pathname === "/api/v1/auth/status")
-        return Response.json(
-          {
-            user: { user_id: "user_search_fallback" },
-            api_key: { organization_id: "org_search_fallback", workspace_locked: true },
-            funding_context: {
-              type: "organization",
-              organization_id: "org_search_fallback",
-              locked: true,
-            },
-            organizations: [
-              {
-                organization_id: "org_search_fallback",
-                name: "Search fixture",
-                status: "active",
-                membership_status: "active",
-                funding_available: true,
-                effective_permissions: ["use_shared_wallet"],
-              },
-            ],
-          },
-          { headers },
-        )
-      expect(url.pathname).toBe("/api/v1/research/search")
-      const body = (await request.json()) as { operation_id: string }
-      return Response.json(
-        {
-          operation_id: body.operation_id,
-          status: "completed",
-          provider: "free_search",
-          funding: "free_fallback",
-          results: [],
-          warnings: ["managed_search_wallet_unavailable", "free_search_fallback", "search_content_unavailable"],
-          wallet_charge_microusd: 0,
-          provider_usage_pending: false,
-          search_details: {
-            source: "web",
-            mode: "balanced",
-            requested_limit: 8,
-            effective_limit: 8,
-            returned_count: 0,
-            content_requested: false,
-            enriched_count: 0,
-            ranking: "provider",
-            date_filter: "none",
-            domain_filter: "none",
-          },
-        },
-        { headers },
-      )
+    fetch(request) {
+      routes.push(new URL(request.url).pathname)
+      return new Response("Unexpected network request", { status: 500 })
     },
   })
   const original = globalThis.fetch
@@ -195,24 +142,12 @@ test("research_search exposes the hosted empty free fallback as a typed partial 
     expect(JSON.parse(result.output)).toMatchObject({
       status: "partial",
       type: "search_unavailable",
-      funding: "free_fallback",
-      results: [],
-      wallet_charge_microusd: 0,
-      provider_usage_pending: false,
     })
     expect(result).toMatchObject({
       title: "Research search unavailable",
-      metadata: {
-        creditState: "free_fallback",
-        outcome: "partial",
-        stopReason: "search_unavailable",
-        resultCount: 0,
-        truncated: false,
-      },
+      metadata: { creditState: "unavailable", outcome: "partial", stopReason: "search_unavailable" },
     })
-    // A workspace-scoped session no longer reconciles account status before a
-    // managed search; the gateway still validates the funding echo on the reply.
-    expect(routes).toEqual(["/api/v1/research/search"])
+    expect(routes).toEqual([])
   } finally {
     globalThis.fetch = original
     server.stop(true)

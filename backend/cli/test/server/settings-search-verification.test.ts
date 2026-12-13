@@ -44,19 +44,12 @@ test("reads search configuration without spending and binds one live check to th
   }
 })
 
-test("shows missing and selected Ace access without dispatching or disclosing credentials", async () => {
-  let access: Awaited<ReturnType<typeof researchSearchAccess>> = { snapshot: null }
-  const app = SearchSettingsRoutes({ access: async () => access })
-  expect(await (await app.request("/")).json()).toEqual({ configured: false, route: "none" })
-  access = {
-    snapshot: { user_id: "user", account: "private-auth", api_key: "test-managed-key", organization_id: "team-alpha" },
-  }
-  const status = await (await app.request("/")).json()
-  expect(status).toMatchObject({ configured: true, route: "ace", workspace: "team-alpha" })
-  expect(JSON.stringify(status)).not.toContain("test-managed-key")
+test("disabled and missing search credentials never authorize a live check", async () => {
+  const app = SearchSettingsRoutes({ access: async () => ({ preference: "off", key: "secret", exaKey: "secret" }) })
+  expect(await (await app.request("/")).json()).toEqual({ configured: false, route: "none", preference: "off" })
 })
 
-test("choosing a Parallel key persists on this server, stays encrypted and can be recovered without spending", async () => {
+test("choosing an Exa key persists on this server, stays encrypted and can be recovered without spending", async () => {
   const { Global } = await import("../../src/global")
   const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
   const path = await import("node:path")
@@ -69,7 +62,7 @@ test("choosing a Parallel key persists on this server, stays encrypted and can b
   const previousPreference = await Bun.file(preference)
     .text()
     .catch(() => undefined)
-  const key = "parallel-test-only-local"
+  const key = "exa-test-only-local"
   const put = (body: unknown) => ({
     method: "PUT",
     headers: { "content-type": "application/json" },
@@ -78,26 +71,31 @@ test("choosing a Parallel key persists on this server, stays encrypted and can b
   try {
     await Bun.write(filepath, "{}")
     const app = SearchSettingsRoutes()
-    expect(await (await app.request("/", put({ preference: "parallel" }))).json()).toMatchObject({
-      route: "parallel",
-      preference: "parallel",
+    for (const retired of ["parallel", "ace"]) {
+      await Bun.write(preference, JSON.stringify({ provider: retired }))
+      expect(await researchSearchAccess()).toEqual({ preference: "off" })
+      expect((await app.request("/", put({ preference: retired }))).ok).toBe(false)
+    }
+    expect(await (await app.request("/", put({ preference: "exa" }))).json()).toMatchObject({
+      route: "exa",
+      preference: "exa",
       configured: false,
     })
-    const stored = await CredentialsRoutes().request("/parallel", put({ fields: { api_key: key } }))
+    const stored = await CredentialsRoutes().request("/exa", put({ fields: { api_key: key } }))
     expect(stored.ok).toBe(true)
     expect(await stored.text()).not.toContain(key)
     expect(await Bun.file(filepath).text()).not.toContain(key)
     expect(Object.values(process.env)).not.toContain(key)
-    expect(await researchSearchAccess()).toEqual({ preference: "parallel", parallelKey: key })
+    expect(await researchSearchAccess()).toEqual({ preference: "exa", exaKey: key })
     const next = await (await SearchSettingsRoutes().request("/")).json()
-    expect(next).toMatchObject({ route: "parallel", preference: "parallel", configured: true })
+    expect(next).toMatchObject({ route: "exa", preference: "exa", configured: true })
     expect(next.binding).toHaveLength(64)
     await Bun.write(
       filepath,
-      JSON.stringify({ parallel: { fields: { api_key: "unreadable" }, updated_at: new Date().toISOString() } }),
+      JSON.stringify({ exa: { fields: { api_key: "unreadable" }, updated_at: new Date().toISOString() } }),
     )
     expect(await (await app.request("/")).json()).toMatchObject({
-      route: "parallel",
+      route: "exa",
       configured: false,
       problem: "unreadable",
     })
