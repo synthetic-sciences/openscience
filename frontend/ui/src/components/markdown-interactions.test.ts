@@ -55,12 +55,15 @@ function mountStream(text: string, opened: string[] = []) {
 }
 
 const copied: string[] = []
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
 Object.defineProperty(navigator, "clipboard", {
   configurable: true,
   value: { writeText: async (text: string) => void copied.push(text) },
 })
 
 afterAll(async () => {
+  if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard)
+  else Reflect.deleteProperty(navigator, "clipboard")
   await vite.close()
 })
 afterEach(() => {

@@ -58,10 +58,11 @@ export function noteArrival(state: RevealState, length: number, now: number) {
 
 /** Advance the reveal by one frame toward `limit`; returns characters shown. */
 export function stepReveal(state: RevealState, limit: number, now: number, elapsedMs: number): number {
+  // The limit can drop below what is shown: a shown `*` that becomes `**`
+  // opens strong emphasis. Taking text back would flicker, so wait instead.
   if (state.position >= limit) {
-    state.position = limit
     state.cps = 0
-    return limit
+    return Math.floor(state.position)
   }
   const shown = Math.floor(state.position)
   while (state.arrivals.length > 0 && state.arrivals[0].length <= shown) state.arrivals.shift()
@@ -106,6 +107,9 @@ function shiftGear(state: RevealState, backlog: number, age: number, now: number
 
 const HOLD_MAX = 120
 const FENCE = /^ {0,3}(?:`{3,}|~{3,})/gm
+const TABLE_ROW = /^ {0,3}\|/
+/** A line that may still become a table's delimiter row, such as `|--`. */
+const DELIMITER_PREFIX = /^ {0,3}\|?[ \t:|-]*$/
 
 /**
  * How much of a streaming text may be shown. Markup that is still open at the
@@ -128,10 +132,26 @@ export function createRevealLimit() {
     }
     fences.count += text.slice(fences.counted.length, lineStart).match(FENCE)?.length ?? 0
     fences.counted = text.slice(0, lineStart)
-    const open = openMarkup(text.slice(lineStart), fences.count % 2 === 1)
-    const end = open === undefined ? text.length : lineStart + open
+    const inFence = fences.count % 2 === 1
+    const open = openMarkup(text.slice(lineStart), inFence)
+    const header = inFence ? undefined : tableHeader(text, lineStart)
+    const end = header ?? (open === undefined ? text.length : lineStart + open)
     return text.length - end > HOLD_MAX ? text.length : end
   }
+}
+
+/**
+ * Where the last complete line starts, when it is the first row of a table
+ * whose delimiter row is still being written. Until the delimiter arrives the
+ * row would render as a paragraph of pipes, then jump into a table.
+ */
+function tableHeader(text: string, lineStart: number): number | undefined {
+  if (lineStart === 0 || !DELIMITER_PREFIX.test(text.slice(lineStart))) return undefined
+  const start = text.lastIndexOf("\n", lineStart - 2) + 1
+  if (!TABLE_ROW.test(text.slice(start, lineStart - 1))) return undefined
+  // A row after another row is a body row (or the delimiter): the table is already shown.
+  const before = text.slice(text.lastIndexOf("\n", start - 2) + 1, Math.max(start - 1, 0))
+  return start > 0 && TABLE_ROW.test(before) ? undefined : start
 }
 
 /** Where open markup starts in the last line, if any. */
@@ -168,10 +188,16 @@ function openLink(line: string): number | undefined {
   return rest.indexOf(")", close) === -1 ? start : undefined
 }
 
+// Built on first use and kept: `matches` follows the setting, and building the
+// query on every frame costs a style lookup each time.
+const reducedMotion: { query?: MediaQueryList | null } = {}
+
 /** A hidden page gets no animation frames, and reduced motion asks for none. */
 function revealAtOnce() {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return true
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+  if (!("query" in reducedMotion))
+    reducedMotion.query = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null
+  return reducedMotion.query?.matches ?? false
 }
 
 /**
@@ -181,11 +207,15 @@ function revealAtOnce() {
  * complete when the component mounts.
  */
 export function createTypewriter(getText: () => string, done: () => boolean = () => true): () => string {
-  const [shown, setShown] = createSignal(getText())
   if (isServer) return () => getText()
 
-  const state = createRevealState(getText().length)
+  // A body mounted mid-stream starts at the held limit, so it does not open on
+  // raw markup. Text already complete shows whole (the limit is its length),
+  // and so does all text when nothing animates.
   const revealLimit = createRevealLimit()
+  const initial = getText()
+  const [shown, setShown] = createSignal(revealAtOnce() ? initial : initial.slice(0, revealLimit(initial, done())))
+  const state = createRevealState(shown().length)
   let raf = 0
   let previous = 0
 
@@ -194,7 +224,7 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
     const limit = revealLimit(target, done())
     const elapsed = previous ? now - previous : 1000 / 60
     previous = now
-    if (revealAtOnce()) state.position = limit
+    if (revealAtOnce()) state.position = Math.max(state.position, limit)
     const count = stepReveal(state, limit, now, elapsed)
     setShown(target.slice(0, count))
     raf = count < limit ? requestAnimationFrame(tick) : 0
@@ -213,8 +243,8 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
     }
     noteArrival(state, limit, performance.now())
     if (revealAtOnce()) {
-      state.position = limit
-      setShown(target.slice(0, limit))
+      state.position = Math.max(state.position, limit)
+      setShown(target.slice(0, Math.floor(state.position)))
       return
     }
     if (limit > current.length && !raf) raf = requestAnimationFrame(tick)

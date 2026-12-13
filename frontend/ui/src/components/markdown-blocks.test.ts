@@ -52,6 +52,17 @@ describe("block-by-block streaming", () => {
     })
   }
 
+  test("a split that fails renders the text whole instead of failing the frame", async () => {
+    const text = "# Title\n\nFirst paragraph.\n\n- a\n- b\n"
+    const container = document.createElement("div")
+    const stream = createBlockStream(render, () => Promise.reject(new Error("chunk failed to load")))
+    const view = createStreamView(container, prepare, morphMarkdownNode)
+    const frame = await stream.update(text)
+    expect(frame.settled).toEqual([])
+    view.apply(frame)
+    expect(container.innerHTML).toBe((await canonical(text)).innerHTML)
+  })
+
   test("settled blocks are rendered once: their nodes survive later updates", async () => {
     const stream = streamer()
     await stream.show("# Title\n\nFirst paragraph.\n\nSecond")

@@ -39,7 +39,10 @@ export function createBlockStream(render: Render, split: Split) {
       settled = []
     }
     const tail = text.slice(settledText.length)
-    const blocks = (await split(tail)) ?? [tail]
+    // A split can fail (the parser chunk did not load, the lexer threw). The
+    // tail rendered whole is still correct, only slower, so a failure must not
+    // reach the caller and break the reply.
+    const blocks = (await split(tail).catch(() => undefined)) ?? [tail]
     for (const block of blocks.slice(0, -1)) {
       settled.push(await render(block))
       settledText += block

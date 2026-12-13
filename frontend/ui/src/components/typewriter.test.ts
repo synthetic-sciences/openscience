@@ -101,6 +101,15 @@ test("text released from a hold counts from its release, not its arrival", () =>
   expect(shown - 10).toBeLessThanOrEqual(25)
 })
 
+test("the shown position never goes back when the limit drops", () => {
+  // "Some *" was shown; the next character makes it "Some **", whose limit is 5.
+  const state = createRevealState(6)
+  expect(stepReveal(state, 5, 0, FRAME)).toBe(6)
+  expect(state.position).toBe(6)
+  noteArrival(state, 12, FRAME)
+  expect(stepReveal(state, 12, 2 * FRAME, FRAME)).toBeGreaterThanOrEqual(6)
+})
+
 const revealLimit = (text: string, done: boolean) => createRevealLimit()(text, done)
 
 describe("revealLimit", () => {
@@ -128,6 +137,25 @@ describe("revealLimit", () => {
     expect(revealLimit("Intro\n``", false)).toBe(6)
     expect(revealLimit("Intro\n$$", false)).toBe(6)
     expect(revealLimit("Intro\n`code` first", false)).toBe(18)
+  })
+
+  test("holds a table header row until its delimiter row has arrived", () => {
+    expect(revealLimit("Intro\n| a | b |\n|--", false)).toBe(6)
+    expect(revealLimit("Intro\n| a | b |\n", false)).toBe(6)
+    expect(revealLimit("| a | b |\n|--", false)).toBe(0)
+    // Once the delimiter row is complete, the table shows; body rows are not held.
+    const table = "Intro\n| a | b |\n|---|---|\n"
+    expect(revealLimit(table, false)).toBe(table.length)
+    expect(revealLimit(`${table}| 1 | 2 |\n`, false)).toBe(table.length + 10)
+    // A pipe line followed by prose was not a table header.
+    expect(revealLimit("Intro\n| a\nthen prose", false)).toBe(20)
+    // Code in an open fence is not a table.
+    expect(revealLimit("```\n| a |\n", false)).toBe(10)
+  })
+
+  test("the table header hold is bounded like any other", () => {
+    const header = `| ${"wide column | ".repeat(12)}\n`
+    expect(revealLimit(`Intro\n${header}|--`, false)).toBe(6 + header.length + 3)
   })
 
   test("code inside an open fence is shown as written", () => {

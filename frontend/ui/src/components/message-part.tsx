@@ -772,7 +772,8 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   const part = props.part as TextPart
   // Paths inside Markdown targets, prose, and code are content, not labels.
   // Removing a project prefix corrupts their meaning before file resolution.
-  const displayText = () => (part.text ?? "").trim()
+  // Memoized: the typewriter reads it on every animation frame.
+  const displayText = createMemo(() => (part.text ?? "").trim())
   const streaming = () => props.message.role === "assistant" && !completedAt(props.message) && !part.time?.end
   const throttledText = createTypewriter(displayText, () => !streaming())
   const [copied, setCopied] = createSignal(false)
@@ -826,7 +827,9 @@ function completedAt(message: MessageType) {
 
 PART_MAPPING["reasoning"] = function ReasoningPartDisplay(props) {
   const part = props.part as ReasoningPart
-  const text = () => reasoningDisplayText(part.text)
+  // Memoized: the typewriter reads it on every animation frame, and the
+  // cleanup is regex work over the whole text.
+  const text = createMemo(() => reasoningDisplayText(part.text))
   const live = () => !part.time?.end && !completedAt(props.message)
   const shown = createTypewriter(text, () => !live())
   // A private-only continuation renders nothing; its time still counts in the

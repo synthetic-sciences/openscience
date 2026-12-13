@@ -1238,6 +1238,56 @@ describe("chronological activity in a turn", () => {
   })
 })
 
+describe("streamed part text", () => {
+  // The typewriter reads the part's display text on every animation frame. The
+  // display text must be derived once per text change, not once per frame.
+  test.each(["text", "reasoning"] as const)("a streaming %s part reads its text once per change", async (type) => {
+    const [source, setSource] = solidRuntime.createSignal("The first sentence of a streamed answer")
+    const reads = { count: 0 }
+    const part = {
+      id: `prt_stream_${type}`,
+      sessionID,
+      messageID: "msg_0002",
+      type,
+      time: { start: 1 },
+      get text() {
+        reads.count++
+        return source()
+      },
+    } as TextPart | ReasoningPart
+    const frames = new Map<number, FrameRequestCallback>()
+    const saved = ["requestAnimationFrame", "cancelAnimationFrame"].map(
+      (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+    )
+    Object.defineProperty(globalThis, "requestAnimationFrame", {
+      configurable: true,
+      value: (callback: FrameRequestCallback) => {
+        frames.set(frames.size + 1, callback)
+        return frames.size
+      },
+    })
+    Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: () => {} })
+    try {
+      const host = mount(() => parts.Part({ part, message: assistant() }), empty())
+      await ready(() => host.textContent?.includes("first sentence") === true)
+      setSource((text) => `${text}, followed by a long second sentence that takes many frames to reveal.`)
+      const before = reads.count
+      for (let frame = 1; frame <= 30; frame++) {
+        const due = [...frames.values()]
+        frames.clear()
+        due.forEach((callback) => callback(frame * (1000 / 60)))
+      }
+      expect(reads.count - before).toBeLessThanOrEqual(2)
+      await ready(() => host.textContent?.includes("followed by") === true)
+    } finally {
+      for (const [name, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+        else Reflect.deleteProperty(globalThis, name)
+      }
+    }
+  })
+})
+
 describe("execution inspection", () => {
   test("assistant file links preserve Markdown targets and prose without weakening workspace boundaries", async () => {
     const opened: string[] = []
