@@ -1,4 +1,5 @@
 import { Hono } from "hono"
+import { mountPath } from "@/web/base-path"
 import { describeRoute, resolver, validator } from "hono-openapi"
 import { z } from "zod"
 import { Identifier } from "@/id/id"
@@ -51,7 +52,7 @@ export function SessionReviewRoutes() {
       async (c) => {
         const id = c.req.valid("param").sessionID
         await Session.get(id)
-        return c.json(SessionReview.invite(Instance.project.id, id, c.req.valid("json"), c.req.url))
+        return c.json(SessionReview.invite(Instance.project.id, id, c.req.valid("json"), c.req.url, mountPath(c.env)))
       },
     )
     .delete(

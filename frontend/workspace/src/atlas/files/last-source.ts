@@ -1,4 +1,6 @@
-const SOURCE_KEY = "openscience:files-source"
+import { storageKey } from "@/config/base-path"
+
+const SOURCE_KEY = storageKey("openscience:files-source")
 
 interface Storage {
   getItem(key: string): string | null

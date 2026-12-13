@@ -9,6 +9,7 @@ import { Hono } from "hono"
 import { cors } from "hono/cors"
 import { streamSSE } from "hono/streaming"
 import { serveWebAsset, wantsJson } from "../web/serve"
+import { mountedFetch, mountPath, normalizeBasePath, routePath } from "../web/base-path"
 import { webAssetContentSecurityPolicy } from "../web/csp"
 import { isAllowedHost, isAllowedOrigin, isCorsPreflight, isCrossOrigin, isDeploymentAuthorized } from "./host-guard"
 import { timingSafeEqual } from "../util/timing-safe"
@@ -176,15 +177,15 @@ export namespace Server {
     return _server?.requestIP(req)?.address
   }
 
-  const app = new Hono({ strict: false })
+  const app = new Hono({ getPath: routePath })
   export const App: () => Hono = lazy(
     () =>
       // TODO: Break server.ts into smaller route files to fix type inference
       app
         // These two capability URLs serve only the publisher-reviewed snapshot. The workspace keeps its usual authority rules.
-        .get("/shared/reviews/:token", (c) => SessionReview.page(c.req.param("token")))
-        .post("/shared/reviews/:token/comments", (c) => SessionReview.comment(c.req.param("token"), c.req.raw))
-        .get("/shared/results/:token", (c) => ResultShare.view(c.req.param("token")))
+        .get("/shared/reviews/:token", (c) => SessionReview.page(c.req.param("token"), mountPath(c.env)))
+        .post("/shared/reviews/:token/comments", (c) => SessionReview.comment(c.req.param("token"), c.req.raw, mountPath(c.env)))
+        .get("/shared/results/:token", (c) => ResultShare.view(c.req.param("token"), undefined, mountPath(c.env)))
         .get("/shared/results/:token/figures/:index", (c) =>
           ResultShare.view(c.req.param("token"), c.req.param("index")),
         )
@@ -1038,14 +1039,15 @@ export namespace Server {
     return openapiDocument
   }
 
-  export function listen(opts: { port: number; cors?: string[] }) {
+  export function listen(opts: { port: number; cors?: string[]; basePath?: string }) {
+    const basePath = normalizeBasePath(opts.basePath)
     startCredentialLifecycle()
     _corsWhitelist = opts.cors ?? []
 
     const args = {
       hostname: "127.0.0.1",
       idleTimeout: 0,
-      fetch: App().fetch,
+      fetch: mountedFetch(App(), basePath),
       websocket: websocket,
     } as const
     const tryServe = (port: number) => {
@@ -1060,7 +1062,7 @@ export namespace Server {
     const server = opts.port === 0 ? (tryServe(4096) ?? tryServe(4097) ?? tryServe(0)) : tryServe(opts.port)
     if (!server) throw new Error(`Failed to start server on port ${opts.port}`)
 
-    _url = server.url
+    _url = new URL(basePath || "/", server.url)
     _server = server
     Startup.listening()
     ResearchWorker.start()

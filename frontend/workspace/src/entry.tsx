@@ -5,6 +5,7 @@ import { Platform, PlatformProvider, type DesktopUpdateState } from "@/context/p
 import { dict as en } from "@/i18n/en"
 import { dict as zh } from "@/i18n/zh"
 import { openscienceFetch } from "@/utils/openscience-fetch"
+import { basePath, storageKey } from "@/config/base-path"
 import { URLS } from "@/config/urls"
 import { openNativeDirectoryPicker } from "@/utils/native-picker"
 import { normalizeServerUrl } from "@/context/server"
@@ -19,12 +20,13 @@ import pkg from "../package.json"
 import { waitForUpdatedServer, type UpdateHealth } from "@/utils/update-restart"
 import { updateError, UpdateRefused } from "@/utils/update-error"
 
-const DEFAULT_SERVER_URL_KEY = "openscience.settings.dat:defaultServerUrl"
+const DEFAULT_SERVER_URL_KEY = storageKey("openscience.settings.dat:defaultServerUrl")
+const localServer = window.location.origin + basePath
 const remote = remoteWorkspace(location.search, {
-  getItem: (key) => sessionStorage.getItem(key),
-  setItem: (key, value) => sessionStorage.setItem(key, value),
+  getItem: (key) => sessionStorage.getItem(storageKey(key)),
+  setItem: (key, value) => sessionStorage.setItem(storageKey(key), value),
 })
-const desktopUrl = remote ? window.location.origin : resolveDesktopServerUrl(location.search, window.location.origin)
+const desktopUrl = remote ? localServer : resolveDesktopServerUrl(location.search, localServer)
 const desktopUpdateAvailable = Boolean(desktopUrl && hasDesktopUpdateCapability(location.search))
 
 const stored = () => {
@@ -54,7 +56,7 @@ const server = () =>
     stored: stored(),
     configured: configured(),
     hostname: location.hostname,
-    origin: window.location.origin,
+    origin: localServer,
     dev: import.meta.env.DEV,
   })
 
@@ -118,7 +120,7 @@ const platform: Platform = {
         notification.onclick = () => {
           window.focus()
           if (href) {
-            window.history.pushState(null, "", href)
+            window.history.pushState(null, "", basePath + href)
             window.dispatchEvent(new PopStateEvent("popstate"))
           }
           notification.close()

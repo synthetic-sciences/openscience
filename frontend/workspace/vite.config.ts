@@ -26,6 +26,11 @@ export function workspaceManualChunks(id: string): string | undefined {
 
 export default defineConfig(({ command }) => ({
   plugins: [desktopPlugin] as any,
+  // The embedded server mounts this same bundle at any --base-path. It can
+  // adjust the HTML entry points, while module and CSS imports travel together.
+  experimental: {
+    renderBuiltUrl: (_, context) => ({ relative: context.hostType !== "html" }),
+  },
   // A production bundle is embedded into the CLI and served by whichever
   // OpenScience server the user runs, so it must never bake a server address
   // from a local `.env.local` (the e2e harness writes one with its throwaway

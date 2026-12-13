@@ -1,4 +1,5 @@
 import { sessionReceipts } from "./session-receipts"
+import { workspacePath } from "@/config/base-path"
 import {
   batch,
   createComputed,
@@ -235,7 +236,7 @@ export default function Layout(props: ParentProps) {
                       {
                         onClose: () => {
                           if (window.location.hash !== value) return
-                          navigate(window.location.pathname + window.location.search, { replace: true, scroll: false })
+                          navigate(workspacePath(window.location.pathname) + window.location.search, { replace: true, scroll: false })
                           setFragment("")
                         },
                       },

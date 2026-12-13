@@ -2,6 +2,13 @@ import { describe, expect, test } from "bun:test"
 import { NativeDirectoryPickerUnavailable, openNativeDirectoryPicker } from "./native-picker"
 
 describe("native directory picker", () => {
+  test("opens the dialog on the selected server's mount", async () => {
+    await openNativeDirectoryPicker({ serverUrl: "https://lab.example.org/research/app/" }, async (input) => {
+      expect(String(input)).toBe("https://lab.example.org/research/app/api/resolve-folder/dialog")
+      return Response.json({ paths: [] })
+    })
+  })
+
   test("returns all folders chosen by the host dialog", async () => {
     const requests: URL[] = []
     const request = async (input: string | URL | Request) => {

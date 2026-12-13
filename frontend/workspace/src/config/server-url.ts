@@ -49,7 +49,8 @@ export function hasDesktopUpdateCapability(search: string) {
  * hosted separately, while keeping compact relative URLs in bundled builds. */
 export function resolveServerRoute(path: string, server: string, pageOrigin: string) {
   const target = new URL(server, pageOrigin)
-  return target.origin === pageOrigin ? path : new URL(path, target).toString()
+  const route = target.pathname.replace(/\/+$/, "") + path
+  return target.origin === pageOrigin ? route : target.origin + route
 }
 
 /** Keep a remote window's folder picker server-backed after client navigation

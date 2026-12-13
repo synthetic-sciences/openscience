@@ -3,6 +3,7 @@ import { describeRoute, resolver, validator } from "hono-openapi"
 import { z } from "zod"
 import { Instance } from "@/project/instance"
 import { ResultShare } from "@/artifact/result-share"
+import { mountPath } from "@/web/base-path"
 
 const owner = z.object({ id: z.string().startsWith("art_") })
 const Info = z.object({ id: z.string(), versionID: z.string(), createdAt: z.number() })
@@ -58,7 +59,7 @@ export function ResultShareRoutes() {
       async (c) => {
         const { fingerprint, ...input } = c.req.valid("json")
         return c.json(
-          await ResultShare.publish(Instance.project.id, c.req.valid("param").id, input, fingerprint, c.req.url),
+          await ResultShare.publish(Instance.project.id, c.req.valid("param").id, input, fingerprint, c.req.url, mountPath(c.env)),
         )
       },
     )

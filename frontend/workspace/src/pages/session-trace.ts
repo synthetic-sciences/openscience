@@ -1,6 +1,7 @@
 import { createStore, reconcile } from "solid-js/store"
+import { storageKey } from "@/config/base-path"
 
-const key = "openscience-trace-expansion-v1"
+const key = storageKey("openscience-trace-expansion-v1")
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">
 
 const browserStorage = () => {

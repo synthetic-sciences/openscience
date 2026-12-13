@@ -20,6 +20,7 @@ import { settingsApi } from "@/components/settings/api"
 import { LOGIN_APPROVAL_EVENT, LoginApproval } from "@/components/settings/LoginApproval"
 import { ACCOUNT_DEADLINE_MS, withAccountDeadline } from "@/components/settings/account-deadline"
 import { URLS } from "@/config/urls"
+import { storageKey } from "@/config/base-path"
 import { usePlatform } from "@/context/platform"
 import type { Platform } from "@/context/platform"
 import { useServer } from "@/context/server"
@@ -77,7 +78,7 @@ const CONNECTIONS: Connection[] = [
   { id: "modal", logo: "modal", name: "Modal", kind: "detect" },
 ]
 
-const VERSION_KEY = "openscience.desktop_onboarding_version"
+const VERSION_KEY = storageKey("openscience.desktop_onboarding_version")
 /** How long the window waits for the browser sign-in to finish before it lets
  * the user try again. */
 const SIGN_IN_DEADLINE_MS = 5 * 60_000

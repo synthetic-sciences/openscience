@@ -165,11 +165,12 @@ export namespace ResultShare {
     input: Input,
     fingerprint: string,
     base: string,
+    basePath = "",
   ) {
     const snapshot = await prepare(projectID, artifactID, input)
     if (snapshot.fingerprint !== fingerprint)
       throw new Invalid("The preview changed. Review it again before creating a link.")
-    const host = origin(base),
+    const host = origin(base) + basePath,
       token = randomBytes(32).toString("base64url"),
       id = crypto.randomUUID(),
       created = Date.now()
@@ -222,7 +223,7 @@ export namespace ResultShare {
       )) ?? false
     )
   }
-  export async function view(token: string, index?: string) {
+  export async function view(token: string, index?: string, basePath = "") {
     const missing = () => new Response("This shared Result is unavailable.", { status: 404, headers: publicHeaders })
     if (!/^[A-Za-z0-9_-]{43}$/.test(token) || (index !== undefined && !/^[0-4]$/.test(index))) return missing()
     const key = digest(token)
@@ -244,7 +245,7 @@ export namespace ResultShare {
       return new Response(
         page(
           fields,
-          fields.captions.map((_, i) => "/shared/results/" + token + "/figures/" + i),
+          fields.captions.map((_, i) => basePath + "/shared/results/" + token + "/figures/" + i),
         ),
         { headers: { ...publicHeaders, "content-type": "text/html; charset=utf-8" } },
       )

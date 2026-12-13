@@ -1,4 +1,5 @@
 import { usePlatform, type Platform } from "@/context/platform"
+import { storageKey } from "@/config/base-path"
 import { makePersisted, type AsyncStorage, type SyncStorage } from "@solid-primitives/storage"
 import { checksum } from "@synsci/util/encode"
 import { createResource, type Accessor } from "solid-js"
@@ -333,21 +334,13 @@ function workspaceStorage(dir: string) {
   return `openscience.workspace.${head}.${sum}.dat`
 }
 
-function localStorageWithPrefix(prefix: string): SyncStorage {
-  const base = `${prefix}:`
+function localStorageWithPrefix(prefix?: string): SyncStorage {
+  const base = storageKey(prefix ? `${prefix}:` : "")
   const item = (key: string) => base + key
   return {
     getItem: (key) => read(item(key)),
     setItem: (key, value) => enqueue(item(key), value),
     removeItem: (key) => remove(item(key)),
-  }
-}
-
-function localStorageDirect(): SyncStorage {
-  return {
-    getItem: read,
-    setItem: (key, value) => enqueue(key, value),
-    removeItem: remove,
   }
 }
 
@@ -379,11 +372,6 @@ export function removePersisted(target: { storage?: string; key: string }, platf
     return platform.storage?.(target.storage)?.removeItem(target.key)
   }
 
-  if (!target.storage) {
-    localStorageDirect().removeItem(target.key)
-    return
-  }
-
   localStorageWithPrefix(target.storage).removeItem(target.key)
 }
 
@@ -401,12 +389,11 @@ export function persisted<T>(
 
   const currentStorage = (() => {
     if (isDesktop) return platform.storage?.(config.storage)
-    if (!config.storage) return localStorageDirect()
     return localStorageWithPrefix(config.storage)
   })()
 
   const legacyStorage = (() => {
-    if (!isDesktop) return localStorageDirect()
+    if (!isDesktop) return localStorageWithPrefix()
     if (!config.storage) return platform.storage?.()
     return platform.storage?.(LEGACY_STORAGE)
   })()

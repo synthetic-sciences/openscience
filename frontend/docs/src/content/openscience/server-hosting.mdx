@@ -16,6 +16,32 @@ Port `0` lets the runtime choose an available local port. The command prints one
 
 The process remains available until SIGINT, SIGTERM, or its bound desktop parent exits. It closes HTTP/event connections and performs runtime cleanup before exiting, and a stop that completes exits `0` — including one that could not release a runtime, which it reports as a warning on standard error rather than a failure, because a stop you asked for is not a failed unit. Repeating the signal while it drains stops the process immediately instead, with `128` plus the signal number, and a stop that does not finish inside its deadline is cut short and exits `1`. Stopping a server is different from disconnecting an observing client: do not assume an active model loop resumes after the server exits. Inspect detached jobs through their retained job records and reconcile remote state before submitting replacements.
 
+## Serve under a URL prefix
+
+To mount the workbench at `https://research.example.org/lab/openscience/`, run the regular CLI with its embedded workbench.
+
+```bash
+openscience serve --port 4096 --base-path /lab/openscience --cors https://research.example.org
+```
+
+Configure the authenticated reverse proxy to pass the **full path** to loopback. For example, this nginx location belongs inside the protected virtual host. Keep the upstream URL free of a trailing slash so nginx forwards the prefix.
+
+```nginx
+location /lab/openscience/ {
+    proxy_pass http://127.0.0.1:4096;
+    proxy_set_header Host $proxy_host;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+Use the same prefix for API clients, health probes and event streams. For example, the health URL is `https://research.example.org/lab/openscience/global/health`. The JSON readiness URL includes the mount. A path can have multiple segments made of letters, digits, hyphens, dots, underscores and tildes. Omit the option or use `/` to serve at the root.
+
+Run each instance on a separate port with its own data and configuration directories. The browser keeps drafts, recent folders and project state scoped to the mount. Paths share a browser origin, so use separate origins and authenticated access for projects with different trust boundaries.
+
 ## Connect to a separately managed server
 
 ```typescript
