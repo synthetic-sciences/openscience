@@ -394,13 +394,15 @@ export function VisualPane(props: {
   }
   // A blank website tab has nothing to capture or download.
   const exports = () =>
-    view() === "web"
-      ? /^https?:\/\//i.test(webTab()?.url ?? "")
-        ? WEB_EXPORTS
-        : []
-      : tabs().length > 0
-        ? VISUAL_EXPORTS
-        : []
+    props.bridge.websitesOnly
+      ? []
+      : view() === "web"
+        ? /^https?:\/\//i.test(webTab()?.url ?? "")
+          ? WEB_EXPORTS
+          : []
+        : tabs().length > 0
+          ? VISUAL_EXPORTS
+          : []
   const download = () => {
     const current = pane.download
     if (!current || (current.tab !== undefined && current.tab !== webTab()?.id)) return undefined
@@ -718,7 +720,9 @@ export function VisualPane(props: {
       </div>
       <Show when={empty() && !pane.state?.shownElsewhere && pane.webOff}>
         <p role="status" class="visual-pane__message">
-          {text("visual.empty.webOff")}{" "}
+          {props.bridge.websitesOnly
+            ? "Web browsing is off for the agent. You can still visit a website."
+            : text("visual.empty.webOff")}{" "}
           <button type="button" class="visual-pane__link" onClick={() => props.openSettings?.()}>
             {text("visual.empty.settings")}
           </button>

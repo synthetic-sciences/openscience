@@ -33,7 +33,7 @@ type State = {
 
 async function mount(
   options: {
-    bridge?: { persistent: boolean }
+    bridge?: { persistent: boolean; websitesOnly?: boolean }
     confirm?: boolean
     refuse?: boolean
     slow?: boolean
@@ -97,6 +97,7 @@ async function mount(
   const bridge = options.bridge
     ? {
         signedOut: 0,
+        websitesOnly: options.bridge.websitesOnly,
         profile: async () => ({ persistent: options.bridge!.persistent, backend: "gnome_libsecret" }),
         signOut: async function () {
           bridge!.signedOut++
@@ -121,7 +122,10 @@ async function mount(
     host,
   )
   cleanups.push(dispose)
-  await ready(() => host.querySelectorAll("input[type=checkbox]").length >= 3)
+  await ready(
+    () =>
+      host.querySelector("[data-row=web] input") !== null && host.querySelector("[data-row=scholarly] input") !== null,
+  )
   const button = (name: string) =>
     [...host.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name,
@@ -179,6 +183,17 @@ describe("Settings > Browser", () => {
     expect(server.writes[0].scholarly).toBe(true)
     expect(server.writes[0].web).toBe(true)
     expect(server.writes[0].sites).toHaveLength(2)
+  })
+
+  test("website-only desktops hide visual controls and keep website preferences intact", async () => {
+    const { server, host } = await mount({ bridge: { persistent: false, websitesOnly: true } })
+    expect(host.querySelector("[data-row=visuals]")).toBeNull()
+    expect(host.textContent).not.toContain("Opened from visuals")
+    expect(host.textContent).not.toContain("KWallet")
+    expect(host.textContent).toContain("system browser")
+    host.querySelector<HTMLInputElement>("[data-row=web] input")!.click()
+    await ready(() => server.writes.length === 1)
+    expect(server.writes[0]).toMatchObject({ web: false, visuals: true })
   })
 
   test("the web browsing and visuals switches save their own field", async () => {

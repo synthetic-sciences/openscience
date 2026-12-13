@@ -33,7 +33,7 @@ import { loadStoredArtifacts, restoreStoredArtifact } from "@/artifacts/resource
 import type { StoredArtifact } from "@/artifacts/store"
 import { uiStore } from "@/atlas/store/ui"
 import { isVisualFile } from "@/atlas/visual/bridge"
-import { openInVisual } from "@/atlas/visual/open"
+import { fileBridge, openInVisual } from "@/atlas/visual/open"
 import { FolderPicker } from "@/atlas/FolderPicker"
 import {
   IconArchive,
@@ -1040,7 +1040,7 @@ export function FilesPane(
     }
     if (props.onOpenFile) return props.onOpenFile(file)
     // On desktop a project visual opens interactive in the Browser pane; static preview otherwise.
-    const visual = platform?.visual
+    const visual = fileBridge(platform?.visual)
     const session = routeSessionID()
     if (visual && session && from.kind === "project" && isVisualFile(projectRoot(), file.path)) {
       const root = projectRoot()

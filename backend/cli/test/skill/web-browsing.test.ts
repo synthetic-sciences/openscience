@@ -19,7 +19,10 @@ function desktop(on: boolean) {
     delete process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN
   }
 }
-afterEach(() => desktop(false))
+afterEach(() => {
+  desktop(false)
+  delete process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE
+})
 
 test("web-browsing is a core skill offered with the browser tool and the core index names it", async () => {
   // Bundled skills are off in tests, so the skill is installed into a project and indexed as at runtime.
@@ -94,6 +97,14 @@ test("without the desktop app the browser and visuals are never mentioned: no in
       expect(index).toContain(
         "visual-engine before showing something in a live visual, web-browsing before using a website",
       )
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE = "web"
+      const webSkills = (await Skill.catalog([])).allowed.map((skill) => skill.name)
+      expect(webSkills).toContain("web-browsing")
+      expect(webSkills).not.toContain("visual-engine")
+      expect(await SystemPrompt.coreSkills([])).toContain("web-browsing before using a website")
+      expect(await SystemPrompt.coreSkills([])).not.toContain("visual-engine")
+      expect(SystemPrompt.science()).toContain("web-browsing")
+      expect(SystemPrompt.science()).not.toContain("visual-engine")
     },
   })
 })

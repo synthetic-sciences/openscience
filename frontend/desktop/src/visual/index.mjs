@@ -246,13 +246,14 @@ function createSignIns(file, persistent) {
 /** @type {{ stop(): Promise<void>, engine: object } | undefined} */
 let running
 
-// Linux only for now (developers elsewhere opt in), and never without the
-// renderer sandbox: the pages run code the agent wrote.
-function enabled() {
-  const platform = process.platform === "linux" || process.env.OPENSCIENCE_VISUAL_ENGINE === "1"
-  // Electron disables the sandbox when the variable is set at all, even empty.
-  const sandbox = !app.commandLine.hasSwitch("no-sandbox") && process.env.ELECTRON_DISABLE_SANDBOX === undefined
-  return platform && sandbox
+// Websites only need the sandboxed Chromium session. The file and export
+// paths also verify open descriptors through Linux /proc before accessing data.
+function browserMode() {
+  if (app.commandLine.hasSwitch("no-sandbox") || process.env.ELECTRON_DISABLE_SANDBOX !== undefined) return
+  if (process.env.OPENSCIENCE_VISUAL_ENGINE === "0") return
+  if (process.platform === "linux") return "full"
+  if (process.platform === "darwin" || process.platform === "win32" || process.env.OPENSCIENCE_VISUAL_ENGINE === "1")
+    return "web"
 }
 
 /** The running engine, if any (for the visual smoke's harness, which runs in the app's main process). */
@@ -271,7 +272,9 @@ export function visualEngine() {
  * downloads are received in its web-downloads/ and sign-ins kept in web-state/signins.json.
  */
 export async function startVisualEngine({ windows, sidecar, libDir, userData }) {
-  if (!enabled()) return undefined
+  const mode = browserMode()
+  if (!mode) return undefined
+  const files = mode === "full"
   if (running) throw new Error("The visual engine is already running")
   const userDir = userData ?? app.getPath("userData")
   // main.mjs starts the sidecar only after this returns.
@@ -322,6 +325,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   /** @type {ReturnType<typeof createWebExecutor>} */
   let webExecutor
   const gate = createGate({
+    files,
     // The person took over: nothing of theirs is held. No agent command runs:
     // a download outside an agent window is the person's.
     control: {
@@ -942,7 +946,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     }
   }
 
-  const channel = await startChannel({ control, execute: agentExecute })
+  const channel = await startChannel({ control, execute: agentExecute, files })
   const notes = createNotePusher({ sidecar, token: channel.token })
 
   function takeOver(sessionID, note = true) {
@@ -1018,6 +1022,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // The person opens a file in the page: it runs in turn with the agent's commands,
   // whoever has control (an action the control lock never queues or refuses).
   async function personOpen(sessionID, directory, file) {
+    if (!files) throw new Error("This browser supports websites only.")
     const outcome = await control.run(sessionID, "switch", { file }, (signal) =>
       execute({ sessionID, directory, action: "open", args: { file } }, signal),
     )
@@ -1650,6 +1655,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     },
     /** "Open in Browser": the person opens a project file in the conversation's page. */
     async open(sessionID, directory, file) {
+      if (!files) throw new Error("This browser supports websites only.")
       if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
       if (typeof directory !== "string" || !path.isAbsolute(directory))
         throw new Error("directory must be an absolute path")
@@ -1664,6 +1670,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
      * @returns {Promise<string>} the file's absolute path
      */
     async exportAs(sessionID, kind, options) {
+      if (!files) throw new Error("File exports are unavailable on this platform.")
       if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
       if (!EXPORT_KINDS.has(kind)) throw new Error("Unknown visual export")
       if (WEB_EXPORTS.has(kind)) return exportWeb(sessionID, kind)
@@ -1708,5 +1715,5 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       return stopping
     },
   }
-  return { url: channel.url, token: channel.token, stop: running.stop, engine }
+  return { url: channel.url, token: channel.token, stop: running.stop, engine, mode }
 }

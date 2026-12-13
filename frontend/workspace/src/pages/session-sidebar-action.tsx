@@ -201,7 +201,7 @@ export function SessionSidebarActions(props: {
             detail="Read and save passages"
             ariaLabel="Open browser references"
             active={props.context === "references" && props.contextOpen}
-            onClick={() => props.onContext("references")}
+            onClick={(_event?: Event) => props.onContext("references")}
           >
             <IconBookOpen size={16} strokeWidth={1.5} />
           </SidebarAction>
@@ -212,7 +212,7 @@ export function SessionSidebarActions(props: {
             detail={text("session.context.browser.detail")}
             ariaLabel={text("session.context.browser.open")}
             active={props.context === "visual" && props.contextOpen}
-            onClick={() => props.onContext("visual")}
+            onClick={(_event?: Event) => props.onContext("visual")}
           >
             <IconVisual size={16} strokeWidth={1.5} />
           </SidebarAction>

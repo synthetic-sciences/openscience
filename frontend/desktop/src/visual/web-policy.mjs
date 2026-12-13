@@ -12,7 +12,10 @@ import path from "node:path"
 const KEYRINGS = new Set(["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"])
 
 export function webPartition(backend, platform = process.platform) {
-  const persistent = platform !== "linux" || KEYRINGS.has(backend)
+  const persistent =
+    platform === "linux"
+      ? KEYRINGS.has(backend)
+      : (platform === "darwin" || platform === "win32") && backend === "native"
   return persistent
     ? { partition: "persist:openscience-web", persistent: true }
     : { partition: "openscience-web", persistent: false }

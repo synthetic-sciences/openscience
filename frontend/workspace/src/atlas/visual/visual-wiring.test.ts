@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { uiStore } from "@/atlas/store/ui"
 import { clearOfHandles, isVisualFile, projectFile, relativeToProject, visualLabel, type VisualBridge } from "./bridge"
 import { COMPOSER_SEND_EVENT, listenComposerSend, sendFromComposer } from "@/components/composer-send"
-import { openInVisual } from "./open"
+import { fileBridge, openInVisual } from "./open"
 
 const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text()
 
@@ -62,15 +62,21 @@ describe("Visual pane wiring", () => {
     expect(preview).toContain('setVisualError(failed ? `Couldn’t open in Browser: ${failed}` : "")')
   })
 
-  test("Files opens a project visual in the pane, and the web preview says where it runs", async () => {
-    const files = await read("../FilesPane.tsx")
-    expect(files).toContain('from.kind === "project" && isVisualFile(projectRoot(), file.path)')
-    const preview = await read("../FilePreview.tsx")
-    expect(preview).toContain("Interactive visuals open in the desktop app")
-    expect(preview).toContain(
-      'const webVisual = () => platform?.platform === "web" && isVisualFile(directory(), requestPath())',
-    )
-    expect(preview).toContain("Open in Browser")
+  test("only a desktop with local visual support can take an HTML preview out of Files", async () => {
+    const calls: string[] = []
+    const bridge = {
+      open: async () => {
+        calls.push("open")
+      },
+    } as unknown as VisualBridge
+    const web = { ...bridge, websitesOnly: true }
+    expect(fileBridge()).toBeUndefined()
+    expect(fileBridge(web)).toBeUndefined()
+    expect(fileBridge(bridge)).toBe(bridge)
+    uiStore.openContext("files")
+    expect(await openInVisual(web, "ses_a", "/work/p", "visuals/a.html")).toContain("Linux")
+    expect(calls).toHaveLength(0)
+    expect(uiStore.context()).toBe("files")
   })
 
   test("a native page is kept off resize handles at either edge, and only where they overlap it", () => {

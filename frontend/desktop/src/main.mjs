@@ -461,11 +461,13 @@ async function start() {
         // sidecar's file tools and sandboxed commands.
         ...(state.visual
           ? {
+              OPENSCIENCE_DESKTOP_VISUAL_MODE: state.visual.mode,
               OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,
               OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,
               OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(app.getPath("userData"), "Partitions"),
             }
           : {
+              OPENSCIENCE_DESKTOP_VISUAL_MODE: undefined,
               OPENSCIENCE_DESKTOP_VISUAL_URL: undefined,
               OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined,
               OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: undefined,
@@ -1038,7 +1040,14 @@ async function createWindow(remote) {
         ? { session: remoteSession }
         : {
             preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
-            ...(state.visual ? { additionalArguments: visualArguments } : {}),
+            ...(state.visual
+              ? {
+                  additionalArguments:
+                    state.visual.mode === "web"
+                      ? [...visualArguments, "--openscience-visual-web-only"]
+                      : visualArguments,
+                }
+              : {}),
           }),
     },
   })

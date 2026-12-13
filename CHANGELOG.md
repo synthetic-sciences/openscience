@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Browse websites on macOS and Windows in the sandboxed desktop app. Use the same address bar, tabs, page search, zoom and handover as on Linux. Local visuals and browser file transfers remain Linux-only.
+
 - Check remaining ChatGPT subscription limits and Anthropic API rate limits in the account picker and **Customize → Models**.
 
 - Start a worker directly from **Background tasks** and keep working in the main chat while it runs.

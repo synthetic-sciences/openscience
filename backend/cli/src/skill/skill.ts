@@ -865,14 +865,17 @@ export namespace Skill {
    * discovery surface. Skill contents stay lazy; this snapshot contains only
    * the already-indexed frontmatter metadata. */
   export async function catalog(permission: PermissionNext.Ruleset): Promise<CatalogSnapshot> {
-    const desktop = VisualChannel.available()
+    const desktop = VisualChannel.available() ? (VisualChannel.websitesOnly() ? "web" : "full") : undefined
     const current = await entries()
     const disabled = await selection()
     const key = JSON.stringify([permission, [...disabled].sort(), desktop])
     const cached = catalogs.get(current)?.get(key)
     if (cached) return cached
 
-    const offered = desktop ? current : current.filter((skill) => !DESKTOP_ONLY.has(skill.name))
+    const offered = current.filter(
+      (skill) =>
+        !DESKTOP_ONLY.has(skill.name) || desktop === "full" || (desktop === "web" && skill.name === "web-browsing"),
+    )
     const library = offered.map((skill) => ({
       ...skill,
       permission_action: PermissionNext.evaluate("skill", skill.name, permission).action,

@@ -22,7 +22,7 @@ import "./preference-panels.css"
 type Client = ReturnType<typeof useGlobalSDK>["client"]
 type Services = {
   client: Pick<Client, "settings">
-  bridge?: Pick<VisualBridge, "signOut" | "profile">
+  bridge?: Pick<VisualBridge, "signOut" | "profile" | "websitesOnly">
   confirm?: (title: string, message: string, confirmLabel: string) => Promise<boolean>
 }
 
@@ -173,20 +173,28 @@ export default function Browser(props: { services?: Services } = {}) {
                       <div class="settings-row-copy">
                         <strong>Web browsing</strong>
                         <span>Let the agent open, read and use websites in the Browser pane.</span>
+                        <Show when={bridge()?.websitesOnly}>
+                          <span>
+                            Use your system browser for downloads. This desktop supports websites only, without agent
+                            file transfers or local HTML pages.
+                          </span>
+                        </Show>
                       </div>
                       <Switch hideLabel checked={current().web} onChange={toggle("web")}>
                         Web browsing
                       </Switch>
                     </div>
-                    <div class="settings-row settings-preference-row" data-row="visuals">
-                      <div class="settings-row-copy">
-                        <strong>Visuals</strong>
-                        <span>Let the agent show its own pages and figures in the Browser pane.</span>
+                    <Show when={!bridge()?.websitesOnly}>
+                      <div class="settings-row settings-preference-row" data-row="visuals">
+                        <div class="settings-row-copy">
+                          <strong>Visuals</strong>
+                          <span>Let the agent show its own pages and figures in the Browser pane.</span>
+                        </div>
+                        <Switch hideLabel checked={current().visuals} onChange={toggle("visuals")}>
+                          Visuals
+                        </Switch>
                       </div>
-                      <Switch hideLabel checked={current().visuals} onChange={toggle("visuals")}>
-                        Visuals
-                      </Switch>
-                    </div>
+                    </Show>
                   </div>
                 </Section>
 
@@ -265,38 +273,39 @@ export default function Browser(props: { services?: Services } = {}) {
                   </div>
                 </Section>
 
-                <Section
-                  title="Opened from visuals without asking"
-                  description="Links in the agent's visuals to these sites open without asking. Remove one to be asked again."
-                >
-                  <div class="settings-card settings-preferences-card">
-                    <For
-                      each={current().linkSites}
-                      fallback={
-                        <p class="settings-card-empty" role="status">
-                          No sites.
-                        </p>
-                      }
-                    >
-                      {(site) => (
-                        <div class="settings-row settings-preference-row group">
-                          <strong class="break-all min-w-0">{site}</strong>
-                          <button
-                            type="button"
-                            class="settings-preference-action shrink-0"
-                            aria-label={`Ask again for ${site}`}
-                            onClick={() =>
-                              void edit((s) => ({ ...s, linkSites: s.linkSites.filter((x) => x !== site) }))
-                            }
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Section>
-
+                <Show when={!bridge()?.websitesOnly}>
+                  <Section
+                    title="Opened from visuals without asking"
+                    description="Links in the agent's visuals to these sites open without asking. Remove one to be asked again."
+                  >
+                    <div class="settings-card settings-preferences-card">
+                      <For
+                        each={current().linkSites}
+                        fallback={
+                          <p class="settings-card-empty" role="status">
+                            No sites.
+                          </p>
+                        }
+                      >
+                        {(site) => (
+                          <div class="settings-row settings-preference-row group">
+                            <strong class="break-all min-w-0">{site}</strong>
+                            <button
+                              type="button"
+                              class="settings-preference-action shrink-0"
+                              aria-label={`Ask again for ${site}`}
+                              onClick={() =>
+                                void edit((s) => ({ ...s, linkSites: s.linkSites.filter((x) => x !== site) }))
+                              }
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Section>
+                </Show>
                 <Section
                   title="Blocked sites"
                   description="The agent cannot use these sites, and web fetch honours the list too. Remove one to unblock it."
@@ -370,7 +379,11 @@ export default function Browser(props: { services?: Services } = {}) {
                     <div class="settings-card settings-preferences-card">
                       <Show when={persistent() !== undefined}>
                         <p class="settings-card-empty" role="status">
-                          {persistent() ? KEPT : NOT_KEPT}
+                          {persistent()
+                            ? KEPT
+                            : bridge()?.websitesOnly
+                              ? "Secure storage is unavailable. Sign-ins last until OpenScience closes."
+                              : NOT_KEPT}
                         </p>
                       </Show>
                       <div class="settings-row settings-preference-row">

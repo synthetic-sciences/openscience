@@ -26,6 +26,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
+      - name: Verify the engine and Linux file operations
+        working-directory: backend/cli
+        run: bun test --timeout 15000 ./test/installation/desktop-visual-engine.test.ts
       - name: Build the desktop runtime with its workspace
         run: |
           OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"
@@ -39,3 +42,22 @@ jobs:
           OPENSCIENCE_VISUAL_SMOKE_ARGS: --ozone-platform=x11
         run: |
           xvfb-run -a -s '-screen 0 1600x1100x24' dbus-run-session -- node frontend/desktop/script/visual-smoke.mjs
+
+  # Windows exercises the same startup and website flow in windows-signing.yml.
+  macos:
+    name: Sandboxed macOS browser
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Build the local desktop runtime and workspace
+        run: |
+          export OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"
+          bun run --cwd backend/cli build --single --skip-install
+      - name: Check the sandboxed native browser with local pages
+        run: |
+          export OPENSCIENCE_DESKTOP_SIDECAR="$GITHUB_WORKSPACE/backend/cli/dist/@synsci/openscience-darwin-$(node -p 'process.arch')/bin/openscience"
+          node frontend/desktop/script/startup-smoke.mjs
