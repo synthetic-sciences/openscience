@@ -4,7 +4,11 @@ on:
   pull_request:
     paths:
       - ".github/workflows/browser.yml"
+      - "frontend/desktop/src/main.mjs"
+      - "frontend/desktop/src/preload.cjs"
       - "frontend/desktop/src/visual/**"
+      - "backend/cli/test/installation/desktop-shell-contract.test.ts"
+      - "backend/cli/test/installation/desktop-visual-engine.test.ts"
       - "frontend/desktop/script/*smoke*.mjs"
       - "frontend/workspace/src/atlas/visual/**"
   workflow_dispatch:
@@ -28,7 +32,8 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Verify the engine and Linux file operations
         working-directory: backend/cli
-        run: bun test --timeout 15000 ./test/installation/desktop-visual-engine.test.ts
+        run: |
+          bun test --timeout 15000 ./test/installation/desktop-shell-contract.test.ts ./test/installation/desktop-visual-engine.test.ts
       - name: Build the desktop runtime with its workspace
         run: |
           OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"

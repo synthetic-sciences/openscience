@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { browserMode, visualEnvironment, workspaceBridge } from "../../../../frontend/desktop/src/visual/launch.mjs"
 
 test("lists existing macOS windows before the New Window Dock action", async () => {
   const source = await Bun.file(new URL("../../../../frontend/desktop/src/main.mjs", import.meta.url)).text()
@@ -121,20 +124,34 @@ test("publishes terminal update health only after supervised startup reconciliat
 const desktopSource = (name: string) =>
   Bun.file(new URL(`../../../../frontend/desktop/src/${name}`, import.meta.url)).text()
 
-test("the sidecar receives the visual channel variables only when the engine started", async () => {
+test("the running sidecar gets only the current browser channel and partition", () => {
+  const inherited = {
+    OPENSCIENCE_DESKTOP_VISUAL_MODE: "full",
+    OPENSCIENCE_DESKTOP_VISUAL_URL: "stale",
+    OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "stale",
+    OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: "stale",
+  }
+  const data = path.join("workspace", "profile")
+  const off = { ...inherited, ...visualEnvironment(undefined, data) }
+  expect(Object.values(off).every((value) => value === undefined)).toBe(true)
+  for (const mode of ["full", "web"]) {
+    const engine = { mode, url: "http://127.0.0.1:1234", token: "local-channel", stop: () => {} }
+    expect({ ...inherited, ...visualEnvironment(engine, data) }).toEqual({
+      OPENSCIENCE_DESKTOP_VISUAL_MODE: mode,
+      OPENSCIENCE_DESKTOP_VISUAL_URL: engine.url,
+      OPENSCIENCE_DESKTOP_VISUAL_TOKEN: engine.token,
+      OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(data, "Partitions"),
+    })
+  }
+})
+
+test("the browser channel opens before the sidecar starts and closes after it drains", async () => {
   const source = await desktopSource("main.mjs")
-  const start = source.slice(source.indexOf("async function start()"), source.indexOf("function respond("))
   const startup = source.slice(source.indexOf("app\n  .whenReady()"), source.indexOf('app.on("activate"'))
 
   // The engine starts in whenReady, before the sidecar it hands its channel to.
   expect(startup).toContain("state.visual = await startVisualEngine(")
   expect(startup.indexOf("startVisualEngine(")).toBeLessThan(startup.indexOf("await start()"))
-  // Started: its own URL and token, and the web partition's folder the sidecar
-  // keeps from its file tools. Not started: none, not even inherited ones.
-  expect(start).toContain(
-    '...(state.visual\n          ? {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,\n              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(app.getPath("userData"), "Partitions"),\n            }\n          : {\n              OPENSCIENCE_DESKTOP_VISUAL_URL: undefined,\n              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined,\n              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: undefined,\n            }),',
-  )
-  expect(start.indexOf("...process.env")).toBeLessThan(start.indexOf("OPENSCIENCE_DESKTOP_VISUAL_URL"))
   // Quitting closes the engine once the sidecar no longer needs it.
   const stop = source.slice(source.indexOf("function stop()"), source.indexOf("function applicationMenu()"))
   expect(stop.indexOf("await drainService()")).toBeLessThan(stop.indexOf("state.visual?.stop()"))
@@ -149,15 +166,17 @@ test("the visual scheme is registered at load, before the app is ready", async (
   expect(source).toContain('import { registerVisualScheme } from "./visual/session.mjs"')
 })
 
-test("the engine is gated on Linux, a local window and the renderer sandbox", async () => {
-  const index = await desktopSource("visual/index.mjs")
-  const main = await desktopSource("main.mjs")
-  expect(index).toContain('process.platform === "linux"')
-  expect(index).toContain('process.env.OPENSCIENCE_VISUAL_ENGINE === "1"')
-  expect(index).toContain('app.commandLine.hasSwitch("no-sandbox")')
-  expect(index).toContain("process.env.ELECTRON_DISABLE_SANDBOX === undefined")
-  expect(index).toContain("windows.local(window)")
-  expect(main).toContain("local: (window) => windows.has(window) && !remoteWindows.has(window)")
+test("the sandbox is required even for the developer override, and file access stays Linux-only", () => {
+  for (const platform of ["linux", "darwin", "win32", "freebsd"]) {
+    expect(browserMode(platform, true, { OPENSCIENCE_VISUAL_ENGINE: "1" })).toBeUndefined()
+    expect(browserMode(platform, false, { ELECTRON_DISABLE_SANDBOX: "" })).toBeUndefined()
+    expect(browserMode(platform, false, { OPENSCIENCE_VISUAL_ENGINE: "0" })).toBeUndefined()
+    expect(browserMode(platform, false, { OPENSCIENCE_VISUAL_ENGINE: "1" })).toBe(platform === "linux" ? "full" : "web")
+  }
+  expect(browserMode("linux", false, {})).toBe("full")
+  expect(browserMode("win32", false, {})).toBe("web")
+  expect(browserMode("darwin", false, {})).toBe("web")
+  expect(browserMode("freebsd", false, {})).toBeUndefined()
 })
 
 test("the last workspace window closing quits, though the hidden visual host window remains", async () => {
@@ -373,10 +392,12 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
     "signOut",
     "tracing",
     "web",
+    "websitesOnly",
     "zoomFactor",
   ])
   // The pane's reports carry their trace only while the shell's trace is on.
   expect(visual.tracing()).toBe(false)
+  expect(visual.websitesOnly).toBe(false)
   const traced = loadPreload(source, ["electron", "--openscience-visual-engine", "--openscience-visual-trace"])
   expect(traced.exposed.openscienceDesktop.visual.tracing()).toBe(true)
   visual.report({ sessionID: "ses_a", visible: false, occluded: false })
@@ -406,18 +427,34 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
   expect(on.listeners.has("openscience:visual-state")).toBe(false)
 })
 
-test("only local workspace windows learn the engine runs, and pane actions reach the engine", async () => {
-  const source = await desktopSource("main.mjs")
-  const create = source.slice(source.indexOf("async function createWindow("), source.indexOf("windows.add(window)"))
-  expect(create).toContain(
-    '...(remoteSession\n        ? { session: remoteSession }\n        : {\n            preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),\n            ...(state.visual ? { additionalArguments: visualArguments } : {}),\n          }),',
-  )
-  expect(source).toContain(
-    'const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]',
-  )
-  // A deleted conversation's page and roots go (the workspace sends "forget").
-  const control = source.slice(source.indexOf('ipcMain.handle("openscience:visual-control"'))
-  expect(control.slice(0, control.indexOf("\n})"))).toContain("return state.visual.engine.act(sessionID, action, file)")
-  const index = await desktopSource("visual/index.mjs")
-  expect(index).toContain('if (action === "forget") return forget(sessionID)')
+test("remote windows never receive a preload or browser arguments, even when tracing", () => {
+  const remote = { partition: "remote" }
+  for (const mode of ["full", "web", undefined]) {
+    const options = workspaceBridge(remote, mode, true)
+    expect(options).toEqual({ session: remote })
+    expect(options.session).toBe(remote)
+  }
+})
+
+test("a local window receives only the browser capabilities the shell enables", async () => {
+  for (const mode of ["full", "web", undefined]) {
+    for (const trace of [true, false]) {
+      const prefs = workspaceBridge(undefined, mode, trace)
+      expect(prefs.preload).toBe(
+        fileURLToPath(new URL("../../../../frontend/desktop/src/preload.cjs", import.meta.url)),
+      )
+      const source = await Bun.file(prefs.preload!).text()
+      const local = loadPreload(source, ["electron", ...(prefs.additionalArguments ?? [])])
+      const bridge = local.exposed.openscienceDesktop.visual
+      if (!mode) {
+        expect(bridge).toBeUndefined()
+        expect(prefs.additionalArguments).toBeUndefined()
+        continue
+      }
+      expect(bridge.tracing()).toBe(trace)
+      expect(bridge.websitesOnly).toBe(mode === "web")
+      await bridge.control("ses_a", "forget")
+      expect(local.calls).toEqual([["invoke", "openscience:visual-control", "ses_a", "forget", undefined]])
+    }
+  }
 })

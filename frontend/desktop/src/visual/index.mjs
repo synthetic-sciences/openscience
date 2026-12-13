@@ -6,6 +6,7 @@
 import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import fs from "node:fs/promises"
 import os from "node:os"
+import { browserMode } from "./launch.mjs"
 import path from "node:path"
 import { app, BrowserWindow, ipcMain, safeStorage, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
@@ -246,16 +247,6 @@ function createSignIns(file, persistent) {
 /** @type {{ stop(): Promise<void>, engine: object } | undefined} */
 let running
 
-// Websites only need the sandboxed Chromium session. The file and export
-// paths also verify open descriptors through Linux /proc before accessing data.
-function browserMode() {
-  if (app.commandLine.hasSwitch("no-sandbox") || process.env.ELECTRON_DISABLE_SANDBOX !== undefined) return
-  if (process.env.OPENSCIENCE_VISUAL_ENGINE === "0") return
-  if (process.platform === "linux") return "full"
-  if (process.platform === "darwin" || process.platform === "win32" || process.env.OPENSCIENCE_VISUAL_ENGINE === "1")
-    return "web"
-}
-
 /** The running engine, if any (for the visual smoke's harness, which runs in the app's main process). */
 export function visualEngine() {
   return running?.engine
@@ -272,7 +263,7 @@ export function visualEngine() {
  * downloads are received in its web-downloads/ and sign-ins kept in web-state/signins.json.
  */
 export async function startVisualEngine({ windows, sidecar, libDir, userData }) {
-  const mode = browserMode()
+  const mode = browserMode(process.platform, app.commandLine.hasSwitch("no-sandbox"), process.env)
   if (!mode) return undefined
   const files = mode === "full"
   if (running) throw new Error("The visual engine is already running")

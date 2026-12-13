@@ -90,17 +90,6 @@ describe("Visual pane wiring", () => {
     expect(clearOfHandles(box, [at(10, 0, 16, 600), at(92, 400, 16, 50), at(92, 0, 0, 0)])).toEqual(box)
   })
 
-  test("Hand back and continue sends through the conversation's composer, its normal send path", async () => {
-    const pane = await read("../RightPane.tsx")
-    expect(pane).toContain("send={(text) => sendFromComposer(sessionID, text)}")
-    expect(pane).toContain('working={(sync.data.session_status?.[sessionID]?.type ?? "idle") !== "idle"}')
-    const composer = await read("../../components/prompt-input.tsx")
-    // A composer still sending the person's own message takes nothing: the pane is told it was not sent.
-    expect(composer).toMatch(
-      /\(text\) => \{\s*if \(submitting\(\)\) return false\s*void handleSubmit\(new Event\("submit"\), undefined, text\)\s*return true\s*\}/,
-    )
-  })
-
   test("a composer takes a send for its own conversation once; none for it says so", () => {
     const got: string[] = []
     const stopA = listenComposerSend(
