@@ -540,7 +540,6 @@ export namespace ManagedH2 {
     >
     keeper = current
     const schedule = (known: boolean) => {
-      if (keeper !== current) return
       const pending = !known && Date.now() - current.started < options.keepWarmPendingForMs
       const delay = pending ? options.keepWarmPendingMs : options.keepWarmCheckMs
       if (current.timer) clearTimeout(current.timer)
@@ -556,12 +555,15 @@ export namespace ManagedH2 {
         enabled() && Date.now() <= current.until
           ? await Promise.resolve(current.resolve()).catch(() => undefined)
           : undefined
+      // Credential lookup may finish after sign-out or a change of gateway.
+      if (keeper !== current) return
       const url = base ? target(base) : undefined
       schedule(!!url)
       if (!url || skip(url.origin)) return
       void (async () => {
         const existing = sessions.get(url.origin)
         const held = existing ? await existing.catch(() => undefined) : undefined
+        if (keeper !== current) return
         // After a suspend the connection is probably dead even if its clock
         // says otherwise; replace it unless a call is still on it (the PING
         // liveness check covers that one).
