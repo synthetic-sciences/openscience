@@ -1,6 +1,13 @@
 import { createEffect, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
-import { IconChevronLeft, IconChevronRight, IconRefresh } from "@/atlas/shared/Icon"
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconRefresh,
+  IconShield,
+  IconStar,
+  IconStarFilled,
+} from "@/atlas/shared/Icon"
 import { bridgeError, type WebAction, type WebTab } from "./bridge"
 
 /**
@@ -12,6 +19,8 @@ import { bridgeError, type WebAction, type WebTab } from "./bridge"
 export function WebChrome(props: {
   tab: WebTab
   locked: boolean
+  saved?: boolean
+  savedPersistent?: boolean
   web: (action: WebAction, args: Record<string, unknown>) => Promise<unknown>
   /** The person just opened this tab: put the cursor in the address bar. */
   focus?: boolean
@@ -40,9 +49,13 @@ export function WebChrome(props: {
     if (action === "back" && !props.tab.canGoBack) return
     if (action === "forward" && !props.tab.canGoForward) return
     setChrome("error", undefined)
-    props.web(action, { tab: props.tab.id, ...args }).catch((error) => setChrome("error", bridgeError(error)))
+    const tab = props.tab.id
+    const url = props.tab.url
+    props.web(action, { tab, ...args }).catch((error) => {
+      if (tab === props.tab.id && url === props.tab.url) setChrome("error", bridgeError(error))
+    })
   }
-  const secure = () => /^https:/i.test(props.tab.url)
+  const secure = () => chrome.draft === props.tab.url && /^https:/i.test(props.tab.url)
 
   return (
     <div class="visual-pane__web" data-component="web-chrome">
@@ -77,13 +90,16 @@ export function WebChrome(props: {
         <label class="visual-pane__address" data-readonly={props.locked ? "true" : undefined}>
           <Show when={secure()}>
             <span class="visual-pane__lock" role="img" aria-label="Secure connection" title="Secure connection (https)">
-              🔒
+              <IconShield size={12} />
             </span>
           </Show>
           <input
             ref={address}
             type="text"
             aria-label="Address"
+            placeholder="Search Google or enter a URL"
+            autoCapitalize="off"
+            onFocus={(event) => event.currentTarget.select()}
             spellcheck={false}
             autocomplete="off"
             readOnly={props.locked}
@@ -92,13 +108,36 @@ export function WebChrome(props: {
             onInput={(event) => setChrome({ draft: event.currentTarget.value, error: undefined })}
             onKeyDown={(event) => {
               if (event.key === "Escape") return setChrome({ draft: props.tab.url, error: undefined })
-              if (event.key !== "Enter") return
+              if (event.key !== "Enter" || event.isComposing) return
               event.preventDefault()
               const url = chrome.draft.trim()
               if (url) send("navigate", { url })
             }}
           />
         </label>
+        <Show when={props.tab.saveable !== undefined && props.tab.url && props.tab.url !== "about:blank"}>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            aria-label="Save page in this conversation"
+            aria-pressed={Boolean(props.saved)}
+            disabled={props.locked || chrome.draft !== props.tab.url || (!props.tab.saveable && !props.saved)}
+            title={
+              props.saved
+                ? "Remove saved page"
+                : !props.tab.saveable
+                  ? "Use an HTTPS page without sign-in details or URL parameters"
+                  : props.savedPersistent
+                    ? "Save in this conversation on this device"
+                    : "Save until the app closes"
+            }
+            onClick={() => send(props.saved ? "remove_page" : "save_page", { url: props.tab.url })}
+          >
+            <Show when={props.saved} fallback={<IconStar size={16} strokeWidth={1.5} />}>
+              <IconStarFilled size={16} strokeWidth={1.5} />
+            </Show>
+          </button>
+        </Show>
         <Show when={props.tab.signedIn}>
           <span class="visual-pane__badge">Signed in</span>
         </Show>

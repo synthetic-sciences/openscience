@@ -1066,6 +1066,11 @@ function createGlobalSync() {
     const directory = e.name
     const event = e.details
 
+    // Saved pages can outlive the project store, including across desktop restarts.
+    if (event?.type === "session.deleted") {
+      void platform.visual?.control(event.properties.info.id, "forget").catch(() => undefined)
+    }
+
     if (directory === "global") {
       switch (event?.type) {
         case "server.connected": {
@@ -1244,9 +1249,6 @@ function createGlobalSync() {
           )
         }
         cleanupSessionCaches(sessionID)
-        // Every delete, from whichever window or client: the shell drops the
-        // conversation's visual page (a repeat or an unknown conversation is a no-op).
-        void platform.visual?.control(sessionID, "forget").catch(() => undefined)
         if (event.properties.info.parentID) break
         setStore("sessionTotal", (value) => Math.max(0, value - 1))
         break

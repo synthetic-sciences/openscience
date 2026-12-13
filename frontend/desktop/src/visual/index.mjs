@@ -7,7 +7,7 @@ import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "n
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, View, WebContentsView } from "electron"
+import { app, BrowserWindow, ipcMain, safeStorage, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
 import { BROWSER, createControl } from "./control.mjs"
@@ -33,6 +33,7 @@ import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
+import { savedPages, saveable } from "./saved-pages.mjs"
 import { webSession } from "./web-session.mjs"
 import { createTabPolicy } from "./web-tabs.mjs"
 import { FOCUS_KIND, createPersonSites } from "./person-sites.mjs"
@@ -51,6 +52,10 @@ const WEB_ACTIONS = new Set([
   "forward",
   "reload",
   "new_tab",
+  "save_page",
+  "mark_signed_in",
+  "remove_page",
+  "reopen_page",
   "switch_tab",
   "close_tab",
   "open_link",
@@ -134,15 +139,43 @@ function hostOf(url) {
   }
 }
 
-// An address the person typed or a link they opened: http(s) only, never a refused one.
+// Only text submitted by a person in the address bar may become a search.
+// Invalid links, local paths and blocked destinations must never be forwarded.
+function address(value, sidecar) {
+  const text = typeof value === "string" ? value.trim() : ""
+  if (!text || text.length > 8192 || /[\x00-\x1f\x7f]/.test(text)) throw new Error("Enter a website or a search term.")
+  if (text.startsWith("//")) return personURL("https:" + text, sidecar)
+  if (/^(?:[./~]*[/\\]|[a-z]:[/\\])|^(?:bearer\s+|sk-|ghp_|github_pat_|sbp_|AKIA[A-Z0-9]{16})/i.test(text))
+    throw new Error("Local paths and credentials cannot be opened or searched.")
+  const operator = /^(?:site|intitle|inurl|filetype|author|after|before|related):/i.test(text)
+  const scheme = /^[a-z][a-z0-9+.-]*:/i.test(text)
+  const explicit = /^https?:\/\//i.test(text)
+  const first = text.split(/[/?#]/, 1)[0]
+  const host =
+    !/\s/.test(first) &&
+    (first.includes(".") ||
+      first.includes("@") ||
+      first.startsWith("[") ||
+      /^(?:localhost|0x[0-9a-f]+|\d{7,})(?::\d+)?$/i.test(first))
+  if (!operator && (scheme || host)) {
+    if (scheme && !explicit && !(host && /:\d+$/.test(first)))
+      throw new Error("Only http and https addresses open in the browser")
+    return personURL(explicit ? text : "https://" + text, sidecar)
+  }
+  const search = new URL("https://www.google.com/search")
+  search.searchParams.set("q", text)
+  return personURL(search.href, sidecar)
+}
+
 function personURL(value, sidecar) {
   if (typeof value !== "string" || !value.trim()) throw new Error("url must be a non-empty string")
   const text = value.trim()
-  const url = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
-  if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https addresses open in the browser")
-  const why = refusedURL(url, sidecar())
+  if (!/^https?:\/\//i.test(text)) throw new Error("Only http and https addresses open in the browser")
+  const why = refusedURL(text, sidecar())
   if (why) throw new Error(`The browser never opens this address: ${why}`)
-  return url
+  const url = new URL(text)
+  if (url.username || url.password) throw new Error("Use an address without embedded credentials.")
+  return url.href
 }
 
 /**
@@ -300,6 +333,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   webHooks.sidecar = sidecar
   const shared = sharedWebSession()
   const signIns = createSignIns(profile.signIns, shared.persistent)
+  const saved = savedPages(
+    path.dirname(profile.signIns),
+    shared.persistent && safeStorage.isEncryptionAvailable?.() ? safeStorage : undefined,
+  )
   // The badge: the exact host the person signed in on.
   const signedIn = (url) => signIns.hosts.has(hostOf(url))
   // What the agent's reads count as signed in (the privacy guard: web fetch
@@ -918,6 +955,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const history = contents?.navigationHistory
     return {
       ...tab,
+      saveable: !signedInSite(tab.url) && saveable(tab.url),
       canGoBack: Boolean(history?.canGoBack?.()),
       canGoForward: Boolean(history?.canGoForward?.()),
     }
@@ -988,6 +1026,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       ...(reveal ? { reveal: true } : {}),
       view: viewOf(sessionID),
       web: {
+        ...(handovers.has(sessionID) && current.control === "person" ? { handover: true } : {}),
+        saved: saved.list(sessionID),
+        savedPersistent: saved.persistent,
+        savedLocked: saved.locked(sessionID),
         tabs: webPages.list(sessionID).map((tab) => withHistory(sessionID, tab)),
         ...(active !== undefined ? { active } : {}),
         // The first navigation waiting for the person's answer (a site, a form).
@@ -1152,6 +1194,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     }
     control.forget(sessionID)
     if (personKeeps) control.takeOver(sessionID)
+    if (!keepWeb) {
+      saved.forget(sessionID)
+      push(sessionID)
+    }
   }
 
   async function closeTab(sessionID, file) {
@@ -1332,9 +1378,49 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (control.state(sessionID).control === "agent" && busy.has(sessionID)) {
         throw new Error("The agent is using the browser: wait until it is done, or take over")
       }
+      if (action === "save_page" || action === "mark_signed_in") {
+        const current = webPages.list(sessionID).find((item) => item.id === args.tab)
+        if (
+          !current ||
+          viewOf(sessionID) !== "web" ||
+          current.id !== activeTabs.get(sessionID) ||
+          current.url !== args.url
+        )
+          throw new Error("The page changed. Check the address and try again.")
+        if (action === "mark_signed_in") {
+          // Passwordless and single-page logins can leave the address unchanged.
+          // Only the person can report one, without inspecting their page or cookies.
+          if (!handovers.has(sessionID) || control.state(sessionID).control !== "person")
+            throw new Error("Only available during a sign-in handover.")
+          signIns.add(hostOf(personURL(current.url, sidecar)))
+          for (const id of webPages.sessions()) push(id)
+          return
+        }
+        if (signedInSite(current.url)) throw new Error("Pages on sites with a sign-in cannot be saved.")
+        saved.change(sessionID, current.url, true)
+        push(sessionID)
+        return
+      }
+      if (action === "remove_page" || action === "reopen_page") {
+        if (!saved.list(sessionID).includes(args.url)) throw new Error("This page is no longer saved.")
+        if (action === "remove_page") {
+          saved.change(sessionID, args.url, false)
+          push(sessionID)
+          return
+        }
+        const url = personURL(args.url, sidecar)
+        const existing = webPages.list(sessionID).find((item) => item.url === url)
+        if (existing) {
+          showWeb(sessionID, existing.id)
+          return { tab: existing.id }
+        }
+        const { tabId } = webPages.open(sessionID)
+        personLoad(sessionID, tabId, url)
+        return { tab: tabId }
+      }
       if (action === "navigate") {
         const tab = webTab(sessionID, args.tab)
-        personLoad(sessionID, tab, personURL(args.url, sidecar))
+        personLoad(sessionID, tab, address(args.url, sidecar))
         return { tab }
       }
       if (action === "back" || action === "forward" || action === "reload") {
@@ -1375,6 +1461,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       await shared.session.clearCache()
       shared.session.clearAuthCache?.()
       signIns.clear()
+      saved.clear()
       // Open pages keep their tokens in memory: each live website tab loads
       // again, signed out (a tab not loaded loads fresh when shown).
       for (const sessionID of webPages.sessions())

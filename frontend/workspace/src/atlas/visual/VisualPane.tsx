@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
-import { IconDownload, IconPlus, IconX } from "@/atlas/shared/Icon"
+import { IconArtifact, IconDownload, IconPlus, IconVisual, IconX } from "@/atlas/shared/Icon"
 import {
   bridgeError,
   clearOfHandles,
@@ -143,6 +143,7 @@ export function VisualPane(props: {
     webOff?: boolean
     /** A tab the person just opened: its address bar takes focus. */
     focusTab?: string
+    showSaved?: boolean
   }>({})
   const text = (key: PaneKey) => props.t?.(key) ?? ENGLISH[key]
   // The privacy notice: asked about once, when the agent first runs a browser command here.
@@ -235,7 +236,14 @@ export function VisualPane(props: {
   createEffect(
     on(
       () => props.sessionID,
-      () => setPane({ state: undefined, message: undefined, download: undefined }),
+      () =>
+        setPane({
+          state: undefined,
+          message: undefined,
+          download: undefined,
+          focusTab: undefined,
+          showSaved: undefined,
+        }),
       { defer: true },
     ),
   )
@@ -298,6 +306,40 @@ export function VisualPane(props: {
   // While the agent's command runs, the page is its: tabs wait (the person can still take over).
   const locked = () => control() === "agent" && Boolean(pane.state?.busy)
   const empty = () => tabs().length === 0 && webTabs().length === 0
+  const saved = () => pane.state?.web.saved ?? []
+  const expanded = () => pane.showSaved ?? empty()
+  let strip: HTMLDivElement | undefined
+  // The active tab can change outside the pane when the agent opens a page.
+  createEffect(
+    on([view, active, () => webTab()?.id, () => props.active], () => {
+      if (!props.active) return
+      queueMicrotask(() => {
+        const selected = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        if (!strip || !selected || strip.scrollWidth <= strip.clientWidth) return
+        const bounds = strip.getBoundingClientRect()
+        const tab = selected.parentElement!.getBoundingClientRect()
+        if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right
+        if (tab.left < bounds.left) strip.scrollLeft -= bounds.left - tab.left
+      })
+    }),
+  )
+  const moveTab: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
+    if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const all = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    const index = all.findIndex((element) => element === event.target)
+    if (index < 0) return
+    const positions: Record<string, number> = {
+      Home: 0,
+      End: all.length - 1,
+      ArrowLeft: (index + all.length - 1) % all.length,
+      ArrowRight: (index + 1) % all.length,
+    }
+    if (!Object.hasOwn(positions, event.key)) return
+    event.preventDefault()
+    const target = all[positions[event.key]]
+    target?.focus()
+    if (target?.getAttribute("aria-selected") !== "true") target?.click()
+  }
   // A blank website tab has nothing to capture or download.
   const exports = () =>
     view() === "web"
@@ -347,17 +389,27 @@ export function VisualPane(props: {
   const web = (action: WebAction, args: Record<string, unknown> = {}) => props.bridge.web(props.sessionID, action, args)
   const browse = (action: WebAction, args: Record<string, unknown> = {}) => {
     setPane("message", undefined)
-    web(action, args).catch((error) => setPane("message", bridgeError(error)))
+    const session = props.sessionID
+    web(action, args)
+      .then(() => {
+        if (session === props.sessionID && action === "reopen_page") setPane("showSaved", false)
+      })
+      .catch((error) => {
+        if (session === props.sessionID) setPane("message", bridgeError(error))
+      })
   }
   // The person's own new tab: no approvals (the shell's browse path), the address bar focused.
   const newTab = () => {
     setPane("message", undefined)
+    const session = props.sessionID
     web("new_tab")
       .then((result) => {
         const tab = (result as { tab?: unknown } | undefined)?.tab
-        if (typeof tab === "string") setPane("focusTab", tab)
+        if (session === props.sessionID && typeof tab === "string") setPane("focusTab", tab)
       })
-      .catch((error) => setPane("message", bridgeError(error)))
+      .catch((error) => {
+        if (session === props.sessionID) setPane("message", bridgeError(error))
+      })
   }
   // Each time the pane shows with nothing in it, say whether websites are off.
   createEffect(
@@ -377,7 +429,7 @@ export function VisualPane(props: {
   return (
     <div class="visual-pane" data-component="visual-pane" data-control={control()}>
       <div class="visual-pane__tabs">
-        <div class="visual-pane__tablist" role="tablist" aria-label="Browser tabs">
+        <div ref={strip} onKeyDown={moveTab} class="visual-pane__tablist" role="tablist" aria-label="Browser tabs">
           <For each={tabs()}>
             {(file) => {
               const selected = () => view() === "visual" && file === active()
@@ -388,12 +440,13 @@ export function VisualPane(props: {
                     role="tab"
                     class="visual-pane__tab-name"
                     aria-selected={selected()}
+                    tabIndex={selected() ? 0 : -1}
                     disabled={locked()}
                     title={relativeToProject(props.directory, file)}
                     onClick={() => showVisual(file)}
                   >
                     <span class="visual-pane__tab-kind" aria-hidden="true">
-                      ◆
+                      <IconArtifact size={12} />
                     </span>
                     <span class="sr-only">Visual: </span>
                     <bdi>{visualLabel(file)}</bdi>
@@ -421,12 +474,13 @@ export function VisualPane(props: {
                     role="tab"
                     class="visual-pane__tab-name"
                     aria-selected={selected()}
+                    tabIndex={selected() ? 0 : -1}
                     disabled={locked()}
                     title={tab.url}
                     onClick={() => !selected() && browse("switch_tab", { tab: tab.id })}
                   >
                     <span class="visual-pane__tab-kind" aria-hidden="true">
-                      🌐
+                      <IconVisual size={12} />
                     </span>
                     <span class="sr-only">Website: </span>
                     <bdi>{webLabel(tab)}</bdi>
@@ -455,7 +509,55 @@ export function VisualPane(props: {
         >
           <IconPlus size={12} strokeWidth={1.5} />
         </button>
+        <Show when={saved().length > 0}>
+          <button
+            type="button"
+            class="visual-pane__button visual-pane__saved-toggle"
+            aria-expanded={expanded()}
+            onClick={() => setPane("showSaved", !expanded())}
+          >
+            Saved <span>{saved().length}</span>
+          </button>
+        </Show>
       </div>
+      <Show when={pane.state?.web.savedLocked}>
+        <p class="visual-pane__message" role="status">
+          Saved pages are locked. Check your system keyring.
+        </p>
+      </Show>
+      <Show when={expanded() && saved().length > 0}>
+        <section class="visual-pane__saved" aria-label="Saved pages">
+          <p>
+            {pane.state?.web.savedPersistent
+              ? "Saved on this device for this conversation"
+              : "Saved until the app closes"}
+          </p>
+          <For each={saved()}>
+            {(url) => (
+              <div>
+                <button
+                  type="button"
+                  title={url}
+                  aria-label={`Reopen ${url}`}
+                  disabled={locked()}
+                  onClick={() => browse("reopen_page", { url })}
+                >
+                  <bdi>{url.slice(8)}</bdi>
+                </button>
+                <button
+                  type="button"
+                  class="visual-pane__icon-button"
+                  aria-label={`Remove ${url} from saved pages`}
+                  disabled={locked()}
+                  onClick={() => browse("remove_page", { url })}
+                >
+                  <IconX size={12} strokeWidth={1.5} />
+                </button>
+              </div>
+            )}
+          </For>
+        </section>
+      </Show>
       <Show when={pane.state?.link}>
         {(link) => (
           <LinkBar
@@ -472,11 +574,29 @@ export function VisualPane(props: {
           <>
             <WebChrome
               tab={tab()}
+              saved={saved().includes(tab().url)}
+              savedPersistent={pane.state?.web.savedPersistent}
               locked={locked()}
               web={web}
               focus={tab().id === pane.focusTab}
               onFocused={() => setPane("focusTab", undefined)}
             />
+            <Show
+              when={
+                pane.state?.web.handover && control() === "person" && !tab().signedIn && /^https?:\/\//.test(tab().url)
+              }
+            >
+              <div class="visual-pane__signin">
+                <span>Already signed in on this page?</span>
+                <button
+                  type="button"
+                  class="visual-pane__button"
+                  onClick={() => browse("mark_signed_in", { tab: tab().id, url: tab().url })}
+                >
+                  I signed in
+                </button>
+              </div>
+            </Show>
             <Show when={download()}>
               {(line) => (
                 <p class="visual-pane__message" role="status">

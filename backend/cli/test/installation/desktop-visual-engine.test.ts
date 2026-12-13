@@ -960,7 +960,7 @@ test("a pane report shows the page at its rect, and takes it out while occluded 
     control: "agent",
     shownElsewhere: false,
     view: "visual",
-    web: { tabs: [] },
+    web: { tabs: [], saved: [], savedLocked: false, savedPersistent: false },
     persistent: expect.any(Boolean),
   })
 
@@ -1068,7 +1068,7 @@ test("the agent's open reveals the pane, and an open queued during a take-over r
       shownElsewhere: false,
       reveal: true,
       view: "visual",
-      web: { tabs: [] },
+      web: { tabs: [], saved: [], savedLocked: false, savedPersistent: false },
       persistent: expect.any(Boolean),
     })
 
@@ -2536,4 +2536,108 @@ test("back or forward with no history to go to leaves no mark: a page's own navi
   await engine.browse("ses_a", "forward", { tab })
   navigate("https://script-after-back.example/")
   expect(engine.web.personSites.of("ses_a")).toEqual(["https://mail.example"])
+})
+
+test("saved pages require the current tab, reopen only on request, and go away with the conversation", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const session = "ses_a"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const url = "https://arxiv.org/abs/2401.00001"
+  await engine.browse(session, "navigate", { tab, url })
+  await settle(() => engine.web.pages.contents(session, tab)?.getURL?.() === url)
+  await expect(engine.browse(session, "save_page", { tab, url: url + "0" })).rejects.toThrow("changed")
+  engine.web.signedIn.add("arxiv.org")
+  await expect(engine.browse(session, "save_page", { tab, url })).rejects.toThrow("sign-in")
+  engine.web.signedIn.delete("arxiv.org")
+  engine.web.signedIn.add("login.arxiv.org")
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  expect(pushed(window).at(-1)?.web.tabs[0]?.saveable).toBe(false)
+  await expect(engine.browse(session, "save_page", { tab, url })).rejects.toThrow("sign-in")
+  engine.web.signedIn.delete("login.arxiv.org")
+  await engine.browse(session, "save_page", { tab, url })
+  expect(pushed(window).at(-1)?.web.saved).toEqual([url])
+  expect((await engine.browse(session, "reopen_page", { url })).tab).toBe(tab)
+  expect(engine.web.pages.list(session)).toHaveLength(1)
+  await engine.browse(session, "close_tab", { tab })
+  expect(engine.web.pages.list(session)).toHaveLength(0)
+  await expect(engine.browse("ses_b", "reopen_page", { url })).rejects.toThrow("no longer saved")
+  const reopened = await engine.browse(session, "reopen_page", { url })
+  await settle(() => engine.web.pages.contents(session, reopened.tab)?.getURL?.() === url)
+  await engine.browse(session, "remove_page", { url })
+  expect(pushed(window).at(-1)?.web.saved).toEqual([])
+  await engine.browse(session, "save_page", { tab: reopened.tab, url })
+  await engine.browse(session, "close_tab", { tab: reopened.tab })
+  engine.forget(session)
+  expect(pushed(window).at(-1)?.web.saved).toEqual([])
+  await expect(engine.browse(session, "reopen_page", { url })).rejects.toThrow("no longer saved")
+})
+
+test("a person can confirm a same-address sign-in only on the current handover tab", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const session = "ses_a"
+  const url = "https://journal.example/articles/5"
+  await browser(started, session, "browser_open", { url })
+  const confirm = (value: string) => engine.browse(session, "mark_signed_in", { tab: "w1", url: value })
+  await expect(confirm(url)).rejects.toThrow("handover")
+  await browser(started, session, "browser_handover", { note: "Please sign in" })
+  await expect(confirm(url + "0")).rejects.toThrow("changed")
+  expect(engine.web.signedIn.size).toBe(0)
+  await confirm(url)
+  expect(engine.control.state(session).control).toBe("person")
+  await engine.act(session, "hand_back")
+  expect([...engine.web.signedIn]).toEqual(["journal.example"])
+  await expect(engine.browse(session, "save_page", { tab: "w1", url })).rejects.toThrow("sign-in")
+  await engine.signOut()
+  expect(engine.web.signedIn.size).toBe(0)
+})
+
+test("only a person’s address-bar text can become a Google query, while links keep their host", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const id = "ses_a"
+  const { tab } = await engine.browse(id, "new_tab")
+  const go = (url: string) => engine.browse(id, "navigate", { tab, url })
+  const shown = () => engine.web.pages.contents(id, tab)?.getURL()
+  for (const query of ["entropy", "beta decay & ΔE+", "site:arxiv.org black holes", "p = 0.05", "  quantum fields  "]) {
+    await go(query)
+    await settle(
+      () =>
+        shown()?.startsWith("https://www.google.com/search?") &&
+        new URL(shown()).searchParams.get("q") === query.trim(),
+    )
+  }
+  for (const [input, target] of [
+    ["arxiv.org/abs/2401.00001", "https://arxiv.org/abs/2401.00001"],
+    ["journal.example:8080/path", "https://journal.example:8080/path"],
+    ["https://example.org/a b?q=a#top", "https://example.org/a%20b?q=a#top"],
+    ["//example.org/alpha", "https://example.org/alpha"],
+    ["http://journal.example/test", "http://journal.example/test"],
+  ]) {
+    await go(input)
+    await settle(() => shown() === target)
+  }
+  const before = shown()
+  for (const value of [
+    "file:///project/file",
+    "javascript:alert(1)",
+    "http://bad address",
+    "https://user:pass@example.org",
+    "127.0.0.1:4000",
+    "localhost",
+    "[::1]",
+    "/Users/me/papers",
+    "~/private/file",
+    "sk-test-only",
+    " ",
+  ])
+    await expect(go(value)).rejects.toThrow()
+  await expect(engine.browse(id, "open_link", { url: "private words" })).rejects.toThrow()
+  expect(shown()).toBe(before)
+  expect(engine.web.pages.list(id)).toHaveLength(1)
 })

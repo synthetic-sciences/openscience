@@ -141,7 +141,7 @@ function createFakeServer(projects: Project[], provider?: (directory?: string) =
   }
 }
 
-function mount(fetch: typeof globalThis.fetch) {
+function mount(fetch: typeof globalThis.fetch, visual?: Platform["visual"]) {
   const host = document.createElement("div")
   document.body.append(host)
   const value: Platform = {
@@ -152,6 +152,7 @@ function mount(fetch: typeof globalThis.fetch) {
     restart: async () => {},
     notify: async () => {},
     fetch,
+    visual,
   }
   let captured: ReturnType<typeof subject.useGlobalSync> | undefined
   const Capture = () => {
@@ -283,6 +284,37 @@ describe("project bootstrap", () => {
 
     const reports = fake.hits.filter((hit) => hit.body?.service === "startup" && hit.body?.message === "interactive")
     expect(reports).toHaveLength(1)
+  })
+
+  test("deletion clears browser data for unopened projects and child conversations", async () => {
+    const fake = createFakeServer(projects)
+    const calls: [string, string][] = []
+    const sync = mount(fake.fetch, {
+      async control(sessionID, action) {
+        calls.push([sessionID, action])
+      },
+    } as Platform["visual"])
+    await until(() => !!sync())
+    const app = sync()!
+    const [store] = app.child("/research/a", { projectID: "prj_a" })
+    await until(() => app.ready && store.status === "complete")
+
+    fake.emit(
+      { type: "session.status", properties: { sessionID: "ses_child", status: { type: "busy" } } },
+      "/research/a",
+    )
+    await until(() => store.session_status.ses_child?.type === "busy")
+    fake.emit({ type: "session.deleted", properties: { info: { id: "ses_other" } } }, "/research/c")
+    fake.emit(
+      { type: "session.deleted", properties: { info: { id: "ses_child", parentID: "ses_parent" } } },
+      "/research/a",
+    )
+    await until(() => !store.session_status.ses_child)
+    expect(calls).toEqual([
+      ["ses_other", "forget"],
+      ["ses_child", "forget"],
+    ])
+    expect(fake.directories().has("/research/c")).toBe(false)
   })
 
   test("a reconnect clears the working state of a session that finished while the stream was down", async () => {

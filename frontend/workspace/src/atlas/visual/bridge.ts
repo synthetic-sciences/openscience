@@ -14,6 +14,10 @@ export type WebAction =
   | "forward"
   | "reload"
   | "new_tab"
+  | "save_page"
+  | "mark_signed_in"
+  | "remove_page"
+  | "reopen_page"
   | "switch_tab"
   | "close_tab"
   | "open_link"
@@ -29,6 +33,7 @@ export interface WebTab {
   loaded: boolean
   /** The person signed in to this site in the pane. */
   signedIn: boolean
+  saveable?: boolean
   /** The person's Back and Forward can go somewhere. */
   canGoBack: boolean
   canGoForward: boolean
@@ -100,6 +105,10 @@ export interface VisualState {
   view: "visual" | "web"
   web: {
     tabs: WebTab[]
+    handover?: boolean
+    saved?: string[]
+    savedPersistent?: boolean
+    savedLocked?: boolean
     active?: string
     /** The first navigation waiting for the person's answer: a new site, or a form. */
     waiting?: { kind: "site" | "submit"; origin: string }

@@ -31,16 +31,6 @@ describe("Visual pane wiring", () => {
     )
   })
 
-  test("every deleted conversation, whoever deleted it, tells the shell to forget its visual page", async () => {
-    const source = await read("../../context/global-sync.tsx")
-    const deleted = source.slice(source.indexOf('case "session.deleted": {'), source.indexOf('case "session.diff":'))
-    expect(deleted).toContain('void platform.visual?.control(sessionID, "forget").catch(() => undefined)')
-    // Before the child-session early exit: a subagent's conversation has its own page too.
-    expect(deleted.indexOf('control(sessionID, "forget")')).toBeLessThan(
-      deleted.indexOf("if (event.properties.info.parentID) break"),
-    )
-  })
-
   test("Open in Browser shows the Browser tab only once the shell opened the file, and returns its error otherwise", async () => {
     uiStore.openContext("files")
     const refusing = {

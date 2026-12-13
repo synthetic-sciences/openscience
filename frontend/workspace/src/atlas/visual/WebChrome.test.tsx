@@ -120,6 +120,8 @@ describe("Website chrome", () => {
   test("the lock shows for https only", () => {
     const pane = mount()
     expect(pane.host.querySelector('[aria-label="Secure connection"]')).not.toBeNull()
+    typeInto(pane.address(), "http://insecure.example/")
+    expect(pane.host.querySelector('[aria-label="Secure connection"]')).toBeNull()
     pane.setTab({ ...TAB, url: "http://example.org/" })
     expect(pane.host.querySelector('[aria-label="Secure connection"]')).toBeNull()
   })

@@ -21,12 +21,14 @@
   gap: 2px;
   min-width: 0;
   overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
 }
 
 .visual-pane__tab {
   display: inline-flex;
   align-items: center;
-  min-width: 0;
+  min-width: min(128px, 88%);
   border-radius: var(--atlas-radius-xs) var(--atlas-radius-xs) 0 0;
   color: var(--color-text-muted);
 }
@@ -50,7 +52,9 @@
 }
 
 .visual-pane__tab-name {
+  flex: 1;
   max-width: 180px;
+  text-align: start;
   padding: 6px 4px 6px 10px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -64,8 +68,9 @@
 }
 
 .visual-pane__tab-kind {
+  display: inline-flex;
+  vertical-align: -2px;
   margin-right: 6px;
-  font-size: 0.85em;
 }
 
 .visual-pane__tab-new {
@@ -148,8 +153,9 @@
 }
 
 .visual-pane__lock {
+  display: flex;
   flex: none;
-  font-size: 0.85em;
+  color: var(--color-text-muted);
 }
 
 .visual-pane__badge {
@@ -212,8 +218,10 @@
 
 .visual-pane__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: 4px 6px;
   min-width: 0;
   padding: 6px 10px;
   border-bottom: 1px solid var(--color-border);
@@ -224,7 +232,7 @@
 }
 
 .visual-pane__path {
-  flex: 1;
+  flex: 1 1 96px;
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-muted);
@@ -266,6 +274,7 @@
 }
 
 /* The privacy notice of the agent's first browser use, until dismissed. */
+.visual-pane__signin,
 .visual-pane__notice {
   display: flex;
   align-items: center;
@@ -293,7 +302,7 @@
 /* A navigation waiting for the person's answer, in the bar where the spacer was:
    up to two lines within the buttons' height, so the bar and the page keep their size. */
 .visual-pane__waiting {
-  flex: 1;
+  flex: 1 1 136px;
   min-width: 0;
   max-height: 28px;
   margin: 0;
@@ -347,4 +356,65 @@
   color: var(--color-text-interactive);
   text-decoration: underline;
   cursor: pointer;
+}
+
+.visual-pane .visual-pane__saved-toggle {
+  flex: none;
+  margin: 0 0 4px auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.visual-pane__saved-toggle[aria-expanded="true"],
+.visual-pane__icon-button[aria-pressed="true"] {
+  color: var(--color-text);
+  background: var(--color-bg-subtle);
+}
+
+.visual-pane__saved {
+  max-height: min(32%, 220px);
+  overflow-y: auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.visual-pane__saved p {
+  margin: 2px 4px 4px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs, 12px);
+}
+
+.visual-pane__saved > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.visual-pane__saved button:first-child {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 4px;
+  background: transparent;
+  border: none;
+  border-radius: var(--atlas-radius-xs);
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.visual-pane__saved button:enabled:hover {
+  background: var(--color-bg-subtle);
+}
+
+.visual-pane__saved button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.visual-pane__signin {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
