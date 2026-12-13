@@ -11,6 +11,7 @@ export type VisualExportKind = "png" | "svg" | "webm" | "offline" | "capture" | 
 export type WebAction =
   | "open_address"
   | "retry"
+  | "zoom"
   | "find"
   | "stop_find"
   | "navigate"
@@ -36,6 +37,8 @@ export interface WebTab {
   /** The tab's page is live (an idle tab unloads and keeps its address and title). */
   loaded: boolean
   loading?: boolean
+  /** Percent, only when the shell supports isolated page zoom. */
+  zoom?: number
   httpStatus?: number
   loadError?: string
   canRetry?: boolean

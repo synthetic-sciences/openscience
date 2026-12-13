@@ -4,6 +4,8 @@ import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import {
   IconArrowRight,
   IconArtifact,
+  IconCheckCircle,
+  IconChevronDown,
   IconDownload,
   IconPlus,
   IconSearch,
@@ -23,6 +25,7 @@ import {
   paneHandles,
   relativeToProject,
   scaledRect,
+  siteOrigin,
   visualLabel,
   webLabel,
   type PersonDownload,
@@ -46,10 +49,10 @@ export type PaneKey = Extract<
   `visual.empty.${string}` | `visual.control.${string}` | `visual.notice.${string}`
 >
 const ENGLISH: Record<PaneKey, string> = {
-  "visual.empty.title": "Research browser",
+  "visual.empty.title": "Browser",
   "visual.empty.conversation": "This conversation",
   "visual.empty.search": "Search Google or enter a URL",
-  "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
+  "visual.empty.intro": "Tabs belong to this chat. Save a page to come back to it.",
   "visual.empty.openWebsite": "Open a website",
   "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
   "visual.empty.settings": "Customize → Browser",
@@ -59,6 +62,12 @@ const ENGLISH: Record<PaneKey, string> = {
   "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
   "visual.control.continueUnnoted":
     "Handed back, but the agent could not be told. Ask it to continue from the composer.",
+  "visual.control.tabs": "All tabs",
+  "visual.control.saved": "Saved",
+  "visual.control.zoom": "Page zoom",
+  "visual.control.zoomIn": "Zoom in",
+  "visual.control.zoomOut": "Zoom out",
+  "visual.control.actualSize": "Actual size",
   "visual.control.find": "Find in page",
   "visual.control.previous": "Previous match",
   "visual.control.next": "Next match",
@@ -346,7 +355,8 @@ export function VisualPane(props: {
   const view = () => (pane.state?.view === "web" && webTab() ? "web" : "visual")
   // While the agent's command runs, the page is its: tabs wait (the person can still take over).
   const locked = () => control() === "agent" && Boolean(pane.state?.busy)
-  const empty = () => tabs().length === 0 && webTabs().length === 0
+  const count = () => tabs().length + webTabs().length
+  const empty = () => !count()
   const saved = () => pane.state?.web.saved ?? []
   const expanded = () => pane.showSaved ?? empty()
   let strip: HTMLDivElement | undefined
@@ -600,14 +610,57 @@ export function VisualPane(props: {
         >
           <IconPlus size={16} strokeWidth={1.5} />
         </button>
+        <Show when={count() > 1}>
+          <DropdownMenu placement="bottom-end" gutter={6}>
+            <DropdownMenu.Trigger
+              class="visual-pane__button visual-pane__overview"
+              aria-label={text("visual.control.tabs")}
+              title={text("visual.control.tabs")}
+              disabled={locked()}
+            >
+              {count()} <IconChevronDown size={14} />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content class="visual-pane__tab-menu" aria-label={text("visual.control.tabs")}>
+                <For each={tabs()}>
+                  {(file) => (
+                    <TabItem
+                      label={visualLabel(file)}
+                      active={view() === "visual" && file === active()}
+                      locked={locked()}
+                      select={() => showVisual(file)}
+                    />
+                  )}
+                </For>
+                <For each={webTabs()}>
+                  {(tab) => (
+                    <TabItem
+                      website
+                      label={webLabel(tab)}
+                      origin={siteOrigin(tab.url)}
+                      active={view() === "web" && tab.id === webTab()?.id}
+                      locked={locked()}
+                      select={() => browse("switch_tab", { tab: tab.id })}
+                    />
+                  )}
+                </For>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu>
+        </Show>
         <Show when={saved().length > 0}>
           <button
             type="button"
             class="visual-pane__button visual-pane__saved-toggle"
+            aria-label={text("visual.control.saved") + " (" + saved().length + ")"}
+            title={text("visual.control.saved")}
             aria-expanded={expanded()}
             onClick={() => setPane("showSaved", !expanded())}
           >
-            <IconStar size={14} /> Saved <span>{saved().length}</span>
+            <IconStar size={15} />
+            <span>
+              {text("visual.control.saved")} {saved().length}
+            </span>
           </button>
         </Show>
       </div>
@@ -673,6 +726,7 @@ export function VisualPane(props: {
               saved={saved().includes(tab().url)}
               savedPersistent={pane.state?.web.savedPersistent}
               locked={locked()}
+              canZoom={control() === "person" && !pane.state?.busy}
               web={web}
               focus={tab().id === pane.focusTab}
               onFocused={() => setPane("focusTab", undefined)}
@@ -924,4 +978,33 @@ export function VisualPane(props: {
       setPane("message", `${item.failed}: ${bridgeError(error)}`)
     }
   }
+}
+
+function TabItem(props: {
+  label: string
+  origin?: string
+  website?: boolean
+  active: boolean
+  locked: boolean
+  select: () => void
+}) {
+  return (
+    <DropdownMenu.Item
+      disabled={props.locked}
+      aria-current={props.active ? "page" : undefined}
+      textValue={props.label}
+      onSelect={() => !props.locked && !props.active && props.select()}
+    >
+      <Show when={props.website} fallback={<IconArtifact size={16} />}>
+        <IconVisual size={16} />
+      </Show>
+      <DropdownMenu.ItemLabel>
+        <bdi>{props.label}</bdi>
+        <Show when={props.origin}>{(origin) => <small dir="ltr">{origin()}</small>}</Show>
+      </DropdownMenu.ItemLabel>
+      <Show when={props.active}>
+        <IconCheckCircle size={16} />
+      </Show>
+    </DropdownMenu.Item>
+  )
 }

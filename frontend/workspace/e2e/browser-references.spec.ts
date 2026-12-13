@@ -78,6 +78,7 @@ test("the workspace opens a search, finds text locally and handles page recovery
     const push = (state: VisualState) => listeners.forEach((listener) => listener(structuredClone(state)))
     const tab = {
       id: "web_a",
+      zoom: 100,
       url: "https://example.org/paper",
       title: "An example paper",
       loaded: true,
@@ -93,7 +94,10 @@ test("the workspace opens a search, finds text locally and handles page recovery
       control: "person",
       shownElsewhere: false,
       persistent: false,
-      web: { tabs: [tab], active: tab.id },
+      web: {
+        tabs: [tab, { ...tab, id: "web_b", title: "Page two", url: "https://another.example.org/read?token=hidden" }],
+        active: tab.id,
+      },
     }
     const visual: VisualBridge = {
       onState: (fn) => {
@@ -110,6 +114,14 @@ test("the workspace opens a search, finds text locally and handles page recovery
       web: async (sessionID, action, args) => {
         state.sessionID = sessionID
         if (action === "open_address" && args?.url === "spectra of distant galaxies") return push(state)
+        if (action === "switch_tab" && typeof args?.tab === "string") {
+          state.web.active = args.tab
+          return push(state)
+        }
+        if (action === "zoom" && args?.tab === "web_b") {
+          state.web.tabs[1].zoom = args.direction === "in" ? 110 : 100
+          return push(state)
+        }
         if (args?.tab !== tab.id) throw new Error("Unexpected tab")
         if (action === "find" && args.text === "redshift")
           return push({ ...state, find: { tab: tab.id, active: 1, matches: 2, final: true } })
@@ -131,6 +143,23 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await start.fill("spectra of distant galaxies")
   await start.press("Enter")
   const address = page.getByRole("textbox", { name: "Address", exact: true })
+  await expect(address).toHaveValue("https://example.org/paper")
+  const tabs = page.getByRole("button", { name: "All tabs" })
+  await tabs.press("Enter")
+  const menu = page.getByRole("menu", { name: "All tabs" })
+  await expect(menu).toBeVisible()
+  await expect(menu).not.toContainText("token=")
+  await expect(menu.locator('[aria-current="page"]')).toContainText("An example paper")
+  await page.keyboard.press("End")
+  await page.keyboard.press("Enter")
+  await expect(address).toHaveValue(/another\.example\.org/)
+  await page.getByRole("button", { name: "Page zoom 100%" }).click()
+  await page.getByRole("menuitem", { name: "Zoom in" }).click()
+  await expect(page.getByRole("button", { name: "Page zoom 110%" })).toBeVisible()
+  await page.getByRole("menuitem", { name: "Actual size" }).click()
+  await expect(page.getByRole("button", { name: "Page zoom 100%" })).toBeVisible()
+  await tabs.click()
+  await page.getByRole("menuitem", { name: /An example paper/ }).click()
   await expect(address).toHaveValue("https://example.org/paper")
   await page.getByRole("button", { name: "Find in page" }).click()
   const field = page.getByRole("textbox", { name: "Find in page" })

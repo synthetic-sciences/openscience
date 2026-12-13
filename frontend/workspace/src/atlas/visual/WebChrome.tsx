@@ -1,4 +1,5 @@
 import { createEffect, on, Show, type JSX } from "solid-js"
+import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { createStore } from "solid-js/store"
 import {
   IconAlertCircle,
@@ -22,6 +23,7 @@ import { bridgeError, type WebAction, type WebTab } from "./bridge"
 export function WebChrome(props: {
   tab: WebTab
   locked: boolean
+  canZoom?: boolean
   saved?: boolean
   savedPersistent?: boolean
   web: (action: WebAction, args: Record<string, unknown>) => Promise<unknown>
@@ -52,8 +54,16 @@ export function WebChrome(props: {
     ),
   )
 
+  const zoomable = () =>
+    props.canZoom &&
+    !props.locked &&
+    props.tab.loaded &&
+    !props.tab.loading &&
+    !props.tab.loadError &&
+    props.tab.zoom !== undefined &&
+    /^https?:/i.test(props.tab.url)
   const send = (action: WebAction, args: Record<string, unknown> = {}) => {
-    if (props.locked) return
+    if (props.locked || (action === "zoom" && !zoomable())) return
     if (action === "back" && !props.tab.canGoBack) return
     if (action === "forward" && !props.tab.canGoForward) return
     setChrome("error", undefined)
@@ -175,6 +185,47 @@ export function WebChrome(props: {
           >
             <IconSearch size={16} />
           </button>
+        </Show>
+        <Show when={zoomable()}>
+          <DropdownMenu placement="bottom-end" gutter={6}>
+            <DropdownMenu.Trigger
+              class="visual-pane__button visual-pane__zoom"
+              aria-label={(props.t?.("visual.control.zoom") ?? "Page zoom") + " " + props.tab.zoom + "%"}
+              title={props.t?.("visual.control.zoom") ?? "Page zoom"}
+            >
+              {props.tab.zoom}%
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content>
+                <DropdownMenu.Item
+                  disabled={props.tab.zoom! >= 200}
+                  closeOnSelect={false}
+                  onSelect={() => send("zoom", { direction: "in" })}
+                >
+                  <DropdownMenu.ItemLabel>{props.t?.("visual.control.zoomIn") ?? "Zoom in"}</DropdownMenu.ItemLabel>
+                  <span aria-hidden="true">+</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  disabled={props.tab.zoom! <= 50}
+                  closeOnSelect={false}
+                  onSelect={() => send("zoom", { direction: "out" })}
+                >
+                  <DropdownMenu.ItemLabel>{props.t?.("visual.control.zoomOut") ?? "Zoom out"}</DropdownMenu.ItemLabel>
+                  <span aria-hidden="true">−</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item
+                  disabled={props.tab.zoom === 100}
+                  onSelect={() => send("zoom", { direction: "reset" })}
+                >
+                  <DropdownMenu.ItemLabel>
+                    {props.t?.("visual.control.actualSize") ?? "Actual size"}
+                  </DropdownMenu.ItemLabel>
+                  <span aria-hidden="true">100%</span>
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu>
         </Show>
         <Show when={props.tab.signedIn}>
           <span class="visual-pane__badge">Signed in</span>

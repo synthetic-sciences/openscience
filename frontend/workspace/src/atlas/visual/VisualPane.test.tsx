@@ -858,7 +858,7 @@ describe("Visual pane", () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [], active: undefined }))
-    expect(host.textContent).toContain("Visuals and websites the agent opens in this conversation appear here.")
+    expect(host.querySelector('[role="search"] input')).toBeTruthy()
     host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
     expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
   })
