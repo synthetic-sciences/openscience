@@ -3847,45 +3847,36 @@ export namespace Provider {
     return caps.toolcall && caps.output.text && !caps.output.image && !caps.output.audio && !caps.output.video
   }
 
-  type Ranked = { model: Model; agentic: number; priority: number; latest: number; variant: number }
+  type Ranked = { model: Model; notAgentic: number; priority: number; notLatest: number; isVariant: number }
 
   /**
    * Each model's sort keys, computed once. A model is a variant when some
    * other model's id followed by "-" begins its id ("…-preview-customtools", a
-   * dated snapshot of an alias). Checking each "-" position against a set of
-   * ids is the same rule as scanning every other model, without the scan: the
-   * scan ran inside every comparison, which made the catalog's defaults take
-   * most of a second (O(n² log n) per provider, for every provider, on every
-   * GET /provider).
+   * dated snapshot of an alias). Looking up each "-" prefix in a set of ids is
+   * the same rule as scanning every other model, without a scan inside every
+   * comparison.
    */
   function rank(models: Model[]): Ranked[] {
     const ids = new Set(models.map((model) => model.id))
     return models.map((model) => {
       const index = defaultPriority.findIndex((filter) => model.id.includes(filter))
-      let variant = 0
-      for (let at = model.id.indexOf("-"); at !== -1; at = model.id.indexOf("-", at + 1)) {
-        if (ids.has(model.id.slice(0, at))) {
-          variant = 1
-          break
-        }
-      }
       return {
         model,
-        agentic: agentic(model) ? 0 : 1,
+        notAgentic: agentic(model) ? 0 : 1,
         // Higher is better: a matched model scores (length - index), unmatched -1.
         priority: index >= 0 ? defaultPriority.length - index : -1,
-        latest: model.id.includes("latest") ? 0 : 1,
-        variant,
+        notLatest: model.id.includes("latest") ? 0 : 1,
+        isVariant: Array.from(model.id.matchAll(/-/g)).some((dash) => ids.has(model.id.slice(0, dash.index))) ? 1 : 0,
       }
     })
   }
 
-  /** Negative when a comes first. Same comparisons as remeda's sortBy (`>` and `<`). */
+  /** Negative when a comes first; `>` and `<` keep the order remeda's sortBy gave. */
   function compare(a: Ranked, b: Ranked) {
-    if (a.agentic !== b.agentic) return a.agentic > b.agentic ? 1 : -1
+    if (a.notAgentic !== b.notAgentic) return a.notAgentic > b.notAgentic ? 1 : -1
     if (a.priority !== b.priority) return a.priority < b.priority ? 1 : -1
-    if (a.latest !== b.latest) return a.latest > b.latest ? 1 : -1
-    if (a.variant !== b.variant) return a.variant > b.variant ? 1 : -1
+    if (a.notLatest !== b.notLatest) return a.notLatest > b.notLatest ? 1 : -1
+    if (a.isVariant !== b.isVariant) return a.isVariant > b.isVariant ? 1 : -1
     // Descending by id.
     if (a.model.id < b.model.id) return 1
     if (a.model.id > b.model.id) return -1
@@ -3906,12 +3897,11 @@ export namespace Provider {
 
   /** The model `sort` would put first, without sorting the rest. */
   function first(models: Model[]): Model | undefined {
-    let best: Ranked | undefined
-    for (const entry of rank(models)) {
-      // Strictly better only: on a tie the earlier model stays, as a stable sort keeps it.
-      if (!best || compare(entry, best) < 0) best = entry
-    }
-    return best?.model
+    // Strictly better only: on a tie the earlier model stays, as a stable sort keeps it.
+    return rank(models).reduce<Ranked | undefined>(
+      (best, entry) => (!best || compare(entry, best) < 0 ? entry : best),
+      undefined,
+    )?.model
   }
 
   export function defaults(providers: Record<string, Info>): Record<string, string> {
@@ -3946,7 +3936,7 @@ export namespace Provider {
       cfg.billing?.llm === "managed" ? providers.filter((p) => p.source === "managed") : providers.filter(configured)
     const provider = candidates.find((p) => Object.keys(p.models).length > 0) ?? candidates[0]
     if (!provider) throw new Error(NO_PROVIDER_HINT)
-    const [model] = sort(Object.values(provider.models))
+    const model = first(Object.values(provider.models))
     if (!model) throw new Error(NO_PROVIDER_HINT)
     return {
       providerID: provider.id,

@@ -23,6 +23,7 @@ mock.module("openscience-anthropic-auth", () => ({ default: mockPlugin }))
 mock.module("@gitlab/openscience-gitlab-auth", () => ({ default: mockPlugin }))
 
 import { tmpdir } from "../fixture/fixture"
+import { loopModels, preferredModels, variantModels } from "../fixture/default-sort-models"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import { ProviderTransform } from "../../src/provider/transform"
@@ -1798,14 +1799,7 @@ test("a third-party catalog retires an older model only when its own successor i
 })
 
 test("provider.sort prioritizes preferred models", () => {
-  const models = [
-    { id: "random-model", name: "Random" },
-    { id: "claude-sonnet-4-latest", name: "Claude Sonnet 4" },
-    { id: "gpt-5-turbo", name: "GPT-5 Turbo" },
-    { id: "other-model", name: "Other" },
-  ] as any[]
-
-  const sorted = Provider.sort(models)
+  const sorted = Provider.sort(preferredModels)
   expect(sorted[0].id).toContain("sonnet-4")
   expect(sorted[0].id).toContain("latest")
   expect(sorted[sorted.length - 1].id).not.toContain("gpt-5")
@@ -1813,32 +1807,13 @@ test("provider.sort prioritizes preferred models", () => {
 })
 
 test("provider.sort never leads with a model that cannot run the research loop", () => {
-  const caps = (toolcall: boolean, output: Partial<Record<"text" | "image" | "audio" | "video", boolean>>) => ({
-    toolcall,
-    output: { text: false, image: false, audio: false, video: false, pdf: false, ...output },
-  })
-  const models = [
-    { id: "gemini-3-pro-image-preview", capabilities: caps(false, { text: true, image: true }) },
-    { id: "gemini-3.1-flash-lite-image", capabilities: caps(true, { text: true, image: true }) },
-    { id: "gemini-3.1-flash-tts-preview", capabilities: caps(false, { audio: true }) },
-    { id: "gemini-embedding-2", capabilities: caps(false, { text: true }) },
-    { id: "veo-3.1-generate-preview", capabilities: caps(false, { video: true }) },
-    { id: "gemini-3.1-pro-preview", capabilities: caps(true, { text: true }) },
-    { id: "gemini-2.5-flash", capabilities: caps(true, { text: true }) },
-  ] as any[]
-
+  const models = loopModels
   const sorted = Provider.sort(models).map((model) => model.id)
   expect(sorted[0]).toBe("gemini-3.1-pro-preview")
   expect(sorted[1]).toBe("gemini-2.5-flash")
   // The model itself leads its own suffixed variants and dated snapshots.
-  const variants = [
-    { id: "gemini-3.1-pro-preview-customtools", capabilities: caps(true, { text: true }) },
-    { id: "gemini-3.1-pro-preview", capabilities: caps(true, { text: true }) },
-    { id: "claude-sonnet-4-5-20250929", capabilities: caps(true, { text: true }) },
-    { id: "claude-sonnet-4-5", capabilities: caps(true, { text: true }) },
-  ] as any[]
-  expect(Provider.sort(variants.slice(0, 2))[0].id).toBe("gemini-3.1-pro-preview")
-  expect(Provider.sort(variants.slice(2))[0].id).toBe("claude-sonnet-4-5")
+  expect(Provider.sort(variantModels.slice(0, 2))[0].id).toBe("gemini-3.1-pro-preview")
+  expect(Provider.sort(variantModels.slice(2))[0].id).toBe("claude-sonnet-4-5")
   // A provider with nothing agent-capable still has a first model to name.
   expect(Provider.sort(models.slice(0, 1))[0].id).toBe("gemini-3-pro-image-preview")
 })
