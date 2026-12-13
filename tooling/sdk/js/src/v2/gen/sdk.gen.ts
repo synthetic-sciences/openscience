@@ -282,12 +282,20 @@ import type {
   ProvenanceReviewsListResponses,
   ProvenanceTraceErrors,
   ProvenanceTraceResponses,
+  ProviderActivateProfileErrors,
+  ProviderActivateProfileResponses,
+  ProviderAddProfileErrors,
+  ProviderAddProfileResponses,
   ProviderAuthResponses,
   ProviderListResponses,
   ProviderOauthAuthorizeErrors,
   ProviderOauthAuthorizeResponses,
   ProviderOauthCallbackErrors,
   ProviderOauthCallbackResponses,
+  ProviderProfilesErrors,
+  ProviderProfilesResponses,
+  ProviderRemoveProfileErrors,
+  ProviderRemoveProfileResponses,
   PtyConnectErrors,
   PtyConnectResponses,
   PtyCreateErrors,
@@ -4073,7 +4081,8 @@ export class Pty extends HeyApiClient {
       directory?: string
       sessionID: string
       title?: string
-      program?: "claude"
+      program?: "claude" | "claude-profile"
+      profile?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -4086,6 +4095,7 @@ export class Pty extends HeyApiClient {
             { in: "body", key: "sessionID" },
             { in: "body", key: "title" },
             { in: "body", key: "program" },
+            { in: "body", key: "profile" },
           ],
         },
       ],
@@ -7708,6 +7718,7 @@ export class Oauth extends HeyApiClient {
       providerID: string
       directory?: string
       method: number
+      label?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -7719,6 +7730,7 @@ export class Oauth extends HeyApiClient {
             { in: "path", key: "providerID" },
             { in: "query", key: "directory" },
             { in: "body", key: "method" },
+            { in: "body", key: "label" },
           ],
         },
       ],
@@ -7750,6 +7762,7 @@ export class Oauth extends HeyApiClient {
       directory?: string
       method: number
       code?: string
+      flowID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -7762,6 +7775,7 @@ export class Oauth extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "method" },
             { in: "body", key: "code" },
+            { in: "body", key: "flowID" },
           ],
         },
       ],
@@ -7828,6 +7842,139 @@ export class Provider2 extends HeyApiClient {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
     return (options?.client ?? this.client).get<ProviderAuthResponses, unknown, ThrowOnError>({
       url: "/provider/auth",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * List local provider profiles without credentials
+   */
+  public profiles<ThrowOnError extends boolean = false>(
+    parameters: {
+      providerID: "openai-codex" | "anthropic"
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "providerID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ProviderProfilesResponses, ProviderProfilesErrors, ThrowOnError>({
+      url: "/provider/{providerID}/profiles",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Save and activate an Anthropic API key profile
+   */
+  public addProfile<ThrowOnError extends boolean = false>(
+    parameters: {
+      providerID: "anthropic"
+      directory?: string
+      label: string
+      key: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "providerID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "label" },
+            { in: "body", key: "key" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<ProviderAddProfileResponses, ProviderAddProfileErrors, ThrowOnError>({
+      url: "/provider/{providerID}/profiles",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Remove one saved profile without choosing another
+   */
+  public removeProfile<ThrowOnError extends boolean = false>(
+    parameters: {
+      providerID: "openai-codex" | "anthropic"
+      profileID: "default" | string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "providerID" },
+            { in: "path", key: "profileID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      ProviderRemoveProfileResponses,
+      ProviderRemoveProfileErrors,
+      ThrowOnError
+    >({
+      url: "/provider/{providerID}/profiles/{profileID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Use a saved account for subsequent provider requests
+   */
+  public activateProfile<ThrowOnError extends boolean = false>(
+    parameters: {
+      providerID: "openai-codex" | "anthropic"
+      profileID: "default" | string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "providerID" },
+            { in: "path", key: "profileID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProviderActivateProfileResponses,
+      ProviderActivateProfileErrors,
+      ThrowOnError
+    >({
+      url: "/provider/{providerID}/profiles/{profileID}",
       ...options,
       ...params,
     })

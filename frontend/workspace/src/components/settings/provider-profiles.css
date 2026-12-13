@@ -1,0 +1,81 @@
+.provider-profiles {
+  min-width: 0;
+  color: var(--color-text);
+}
+.provider-profiles__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.provider-profiles__row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block: 10px;
+  border-top: 1px solid var(--settings-border);
+}
+.provider-profiles__actions,
+.provider-profiles__name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.provider-profiles__actions {
+  margin-inline-start: auto;
+}
+.provider-profiles__name {
+  overflow-wrap: anywhere;
+}
+.provider-profiles__name strong,
+.provider-profiles__device strong {
+  font-weight: var(--font-weight-emphasis);
+}
+.provider-profiles__active,
+.provider-profiles__name span {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.provider-profiles__active {
+  background: var(--settings-selection);
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: var(--color-text);
+}
+.provider-profiles__form,
+.provider-profiles__device {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.provider-profiles__form {
+  padding-block: 12px 18px;
+  border-top: 1px solid var(--settings-border);
+}
+.provider-profiles__device {
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.provider-profiles__endpoint,
+.provider-profiles__note {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.provider-profiles__error {
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+  padding-block: 8px 12px;
+}
+@container settings-main (min-width: 521px) {
+  .provider-profiles__list,
+  .provider-profiles__form,
+  .provider-profiles > .provider-profiles__note,
+  .provider-profiles__error {
+    margin-inline-start: 32px;
+  }
+}

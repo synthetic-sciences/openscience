@@ -153,7 +153,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
 
   return (
     <>
-      <SettingsSection title={language.t("settings.general.section.appearance")}>
+      <SettingsSection id="appearance" title={language.t("settings.general.section.appearance")}>
         <div class="settings-card">
           <SettingsRow title="Theme" description="Choose a complete color system for the workspace.">
             <Select
@@ -213,7 +213,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
         </div>
       </SettingsSection>
 
-      <SettingsSection title={language.t("settings.general.section.notifications")}>
+      <SettingsSection id="notifications" title={language.t("settings.general.section.notifications")}>
         <div class="settings-card">
           <SettingsRow
             title={language.t("settings.general.notifications.agent.title")}
@@ -256,7 +256,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
         </div>
       </SettingsSection>
 
-      <SettingsSection title={language.t("settings.general.section.sounds")}>
+      <SettingsSection id="sounds" title={language.t("settings.general.section.sounds")}>
         <div class="settings-card">
           <SettingsRow
             title={language.t("settings.general.sounds.enabled.title")}
@@ -359,7 +359,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
         </div>
       </SettingsSection>
 
-      <SettingsSection title={language.t("settings.general.section.updates")}>
+      <SettingsSection id="updates" title={language.t("settings.general.section.updates")}>
         <div class="settings-card">
           <SettingsRow
             title={language.t("settings.updates.row.startup.title")}

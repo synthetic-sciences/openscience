@@ -269,8 +269,7 @@ export default function Landing() {
               <h3>Access reliable, optimized models for scientific agents</h3>
               <p>
                 Ace gives you a handpicked set of models that OpenScience has tested and benchmarked for scientific
-                agents, plus managed search and memory, behind one Wallet. No provider accounts, no inconsistent
-                performance across routes.
+                agents. Pay for usage from one Wallet without setting up separate model provider accounts.
               </p>
               <ProviderRow />
               <a href="/ace" data-slot="button-light">

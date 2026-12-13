@@ -1,13 +1,18 @@
-import { createEffect, on, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
+  IconAlertCircle,
   IconChevronLeft,
+  IconSearch,
   IconChevronRight,
   IconRefresh,
   IconShield,
   IconStar,
   IconStarFilled,
+  IconPlus,
+  IconX,
 } from "@/atlas/shared/Icon"
+import type { PaneKey } from "./VisualPane"
 import { bridgeError, type WebAction, type WebTab } from "./bridge"
 
 /**
@@ -19,33 +24,56 @@ import { bridgeError, type WebAction, type WebTab } from "./bridge"
 export function WebChrome(props: {
   tab: WebTab
   locked: boolean
+  canZoom?: boolean
   saved?: boolean
   savedPersistent?: boolean
   web: (action: WebAction, args: Record<string, unknown>) => Promise<unknown>
   /** The person just opened this tab: put the cursor in the address bar. */
   focus?: boolean
   onFocused?: () => void
+  t?: (key: PaneKey) => string
+  onFind?: () => void
+  finding?: boolean
 }): JSX.Element {
   let address: HTMLInputElement | undefined
   createEffect(() => {
     if (!props.focus || props.locked) return
     queueMicrotask(() => {
       address?.focus()
+      address?.select()
       props.onFocused?.()
     })
   })
-  const [chrome, setChrome] = createStore<{ draft: string; error?: string }>({ draft: props.tab.url })
+  const display = () => (props.tab.url === "about:blank" ? "" : props.tab.url)
+  const [chrome, setChrome] = createStore<{ draft: string; error?: string }>({ draft: display() })
   createEffect(
     // A new page, another tab, or the agent taking or leaving the wheel: the bar starts from the tab's address.
     on(
       [() => props.tab.id, () => props.tab.url, () => props.locked],
-      () => setChrome({ draft: props.tab.url, error: undefined }),
+      () => setChrome({ draft: display(), error: undefined }),
       { defer: true },
     ),
   )
 
+  const [zoomOpen, setZoomOpen] = createSignal(false)
+  let trigger: HTMLButtonElement | undefined
+  const closeZoom = () => {
+    setZoomOpen(false)
+    trigger?.focus()
+  }
+  const zoomable = createMemo(
+    () =>
+      props.canZoom &&
+      !props.locked &&
+      props.tab.loaded &&
+      !props.tab.loading &&
+      !props.tab.loadError &&
+      props.tab.zoom !== undefined &&
+      /^https?:/i.test(props.tab.url),
+  )
+  createEffect(on([zoomable, () => props.tab.id, () => props.tab.url], () => setZoomOpen(false)))
   const send = (action: WebAction, args: Record<string, unknown> = {}) => {
-    if (props.locked) return
+    if (props.locked || (action === "zoom" && !zoomable())) return
     if (action === "back" && !props.tab.canGoBack) return
     if (action === "forward" && !props.tab.canGoForward) return
     setChrome("error", undefined)
@@ -55,10 +83,11 @@ export function WebChrome(props: {
       if (tab === props.tab.id && url === props.tab.url) setChrome("error", bridgeError(error))
     })
   }
-  const secure = () => chrome.draft === props.tab.url && /^https:/i.test(props.tab.url)
+  const secure = () =>
+    !props.tab.loadError && !props.tab.loading && chrome.draft === props.tab.url && /^https:/i.test(props.tab.url)
 
   return (
-    <div class="visual-pane__web" data-component="web-chrome">
+    <div class="visual-pane__web" data-component="web-chrome" aria-busy={Boolean(props.tab.loading)}>
       <div class="visual-pane__web-row">
         <button
           type="button"
@@ -82,12 +111,17 @@ export function WebChrome(props: {
           type="button"
           class="visual-pane__icon-button"
           aria-label="Reload"
-          disabled={props.locked}
+          disabled={props.locked || !!props.tab.loading || !!props.tab.loadError || !display()}
           onClick={() => send("reload")}
         >
           <IconRefresh size={16} strokeWidth={1.5} />
         </button>
-        <label class="visual-pane__address" data-readonly={props.locked ? "true" : undefined}>
+        <label data-focus-frame="" class="visual-pane__address" data-readonly={props.locked ? "true" : undefined}>
+          <Show when={!display()}>
+            <span class="visual-pane__lock" aria-hidden="true">
+              <IconSearch size={15} />
+            </span>
+          </Show>
           <Show when={secure()}>
             <span class="visual-pane__lock" role="img" aria-label="Secure connection" title="Secure connection (https)">
               <IconShield size={12} />
@@ -97,17 +131,20 @@ export function WebChrome(props: {
             ref={address}
             type="text"
             aria-label="Address"
-            placeholder="Search Google or enter a URL"
+            placeholder={props.t?.("visual.empty.search") ?? "Search Google or enter a URL"}
+            aria-keyshortcuts="Control+L Meta+L"
+            data-browser-address=""
+            enterkeyhint="go"
             autoCapitalize="off"
             onFocus={(event) => event.currentTarget.select()}
             spellcheck={false}
             autocomplete="off"
             readOnly={props.locked}
-            value={props.locked ? props.tab.url : chrome.draft}
+            value={props.locked ? display() : chrome.draft}
             title={props.locked ? "The agent is using this tab" : undefined}
             onInput={(event) => setChrome({ draft: event.currentTarget.value, error: undefined })}
             onKeyDown={(event) => {
-              if (event.key === "Escape") return setChrome({ draft: props.tab.url, error: undefined })
+              if (event.key === "Escape") return setChrome({ draft: display(), error: undefined })
               if (event.key !== "Enter" || event.isComposing) return
               event.preventDefault()
               const url = chrome.draft.trim()
@@ -121,7 +158,13 @@ export function WebChrome(props: {
             class="visual-pane__icon-button"
             aria-label="Save page in this conversation"
             aria-pressed={Boolean(props.saved)}
-            disabled={props.locked || chrome.draft !== props.tab.url || (!props.tab.saveable && !props.saved)}
+            disabled={
+              props.locked ||
+              !!props.tab.loading ||
+              !!props.tab.loadError ||
+              chrome.draft !== props.tab.url ||
+              (!props.tab.saveable && !props.saved)
+            }
             title={
               props.saved
                 ? "Remove saved page"
@@ -138,10 +181,113 @@ export function WebChrome(props: {
             </Show>
           </button>
         </Show>
+        <Show when={props.onFind}>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            data-browser-find=""
+            aria-label={props.t?.("visual.control.find") ?? "Find in page"}
+            title={props.t?.("visual.control.find") ?? "Find in page"}
+            aria-expanded={Boolean(props.finding)}
+            aria-keyshortcuts="Control+F Meta+F"
+            disabled={props.locked || !props.tab.loaded || !display() || !!props.tab.loading || !!props.tab.loadError}
+            onClick={() => props.onFind?.()}
+          >
+            <IconSearch size={16} />
+          </button>
+        </Show>
+        <Show when={zoomable()}>
+          <button
+            type="button"
+            ref={trigger}
+            class="visual-pane__button visual-pane__zoom"
+            aria-expanded={zoomOpen()}
+            aria-label={(props.t?.("visual.control.zoom") ?? "Page zoom") + " " + props.tab.zoom + "%"}
+            title={props.t?.("visual.control.zoom") ?? "Page zoom"}
+            onClick={() => setZoomOpen(!zoomOpen())}
+          >
+            {props.tab.zoom}%
+          </button>
+        </Show>
         <Show when={props.tab.signedIn}>
           <span class="visual-pane__badge">Signed in</span>
         </Show>
       </div>
+      {/* Keep the native view attached. An overlapping menu would hide the page being resized. */}
+      <Show when={zoomOpen() && zoomable()}>
+        <div
+          class="visual-pane__zoom-row"
+          role="group"
+          aria-label={props.t?.("visual.control.zoom") ?? "Page zoom"}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return
+            event.stopPropagation()
+            closeZoom()
+          }}
+        >
+          <span>{props.t?.("visual.control.zoom") ?? "Page zoom"}</span>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            aria-label={props.t?.("visual.control.zoomOut") ?? "Zoom out"}
+            disabled={(props.tab.zoom ?? 100) <= 50}
+            onClick={() => send("zoom", { direction: "out" })}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path stroke="currentColor" stroke-linecap="round" stroke-width="1.5" d="M3 8h10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="visual-pane__button"
+            disabled={props.tab.zoom === 100}
+            title={props.t?.("visual.control.actualSize") ?? "Actual size"}
+            aria-label={props.t?.("visual.control.actualSize") ?? "Actual size"}
+            onClick={() => send("zoom", { direction: "reset" })}
+          >
+            100%
+          </button>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            aria-label={props.t?.("visual.control.zoomIn") ?? "Zoom in"}
+            disabled={(props.tab.zoom ?? 100) >= 200}
+            onClick={() => send("zoom", { direction: "in" })}
+          >
+            <IconPlus size={16} />
+          </button>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            aria-label={props.t?.("visual.control.closeZoom") ?? "Close zoom"}
+            onClick={closeZoom}
+          >
+            <IconX size={15} />
+          </button>
+        </div>
+      </Show>
+      <Show when={props.tab.loading}>
+        <div class="visual-pane__progress" role="progressbar" aria-label="Loading page" />
+      </Show>
+      <Show when={!props.tab.loading && props.tab.loadError && !chrome.error}>
+        <div class="visual-pane__failure">
+          <IconAlertCircle size={18} />
+          <div role="alert">
+            <strong>{props.t?.("visual.control.failed") ?? "Page couldn’t load"}</strong>
+            <p>{props.tab.loadError}</p>
+          </div>
+          <Show when={props.tab.canRetry}>
+            <button class="visual-pane__button" type="button" disabled={props.locked} onClick={() => send("retry")}>
+              {props.t?.("visual.control.retry") ?? "Try again"}
+            </button>
+          </Show>
+        </div>
+      </Show>
+      <Show when={!props.tab.loading && !props.tab.loadError && (props.tab.httpStatus ?? 0) >= 400}>
+        <p role="status" class="visual-pane__message">
+          This site responded with HTTP {props.tab.httpStatus}.
+        </p>
+      </Show>
       <Show when={chrome.error}>
         {(error) => (
           <p class="visual-pane__web-error" role="alert">

@@ -19,6 +19,20 @@ Select **Ace** in **Customize → Ace → Model access**. Sign in when prompted,
 
 The Wallet control opens account and funding details. Changing model access to **Keys & subscriptions** does not cancel automatic reloads; manage them in Wallet. See [Ace and your account](/openscience/ace).
 
+## Save and switch accounts
+
+Open **Customize → Models**. Under **ChatGPT / Codex**, choose **Add account**, give it a short name, and complete the device sign-in in your browser. Repeat for each account. For **Anthropic**, choose **Add API key** and use a separate label for each key. All saved Anthropic keys share the configured base URL. Verify the endpoint before changing it.
+
+Adding a profile makes it active. To switch without leaving a chat, open the model picker and choose the account name at the top. If you have several saved profiles for that provider, choose one from the list. A checkmark shows which is active. You can also choose **Use** beside a profile in **Models**.
+
+The selection applies to future requests across this server, including other projects. The picker waits for active requests in the current workspace. It cannot check whether other workspaces are busy. Removing the active profile leaves the others inactive. OpenScience does not rotate accounts when a request fails or a quota runs out.
+
+### Use separate Claude Code sign-ins in a terminal
+
+Install Claude Code separately. In a local **Terminal**, open **Claude Code profiles** next to **Claude Code**, name the profile and choose **Open profile**. Use the CLI’s own `/login` command inside that terminal. To add another subscription, repeat with a different name.
+
+Each name reuses its own configuration directory on this device across projects. Names ignore capitalization. **Forget name** removes the recent shortcut. Use `/logout` inside the corresponding CLI profile to sign out. These are interactive terminals. OpenScience conversations use the Anthropic API keys configured under **Models**.
+
 ## Connect your own API key
 
 Select **Keys & subscriptions**, choose your provider, and follow its connection form. You can also connect from a terminal:

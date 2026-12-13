@@ -36,25 +36,31 @@ export function ProjectUnavailable(props: {
   onRemove: () => void
 }): JSX.Element {
   return (
-    <main class="app-not-found project-unavailable" aria-labelledby="project-unavailable-title">
-      <span class="app-not-found__eyebrow">Folder unavailable</span>
-      <h1 id="project-unavailable-title">This project folder can’t be found</h1>
-      <p>
-        OpenScience still has this project in your history, but its folder is no longer available. It won’t recreate the
-        folder or switch this session to another location.
-      </p>
-      <code class="project-unavailable__path" title={props.directory}>
-        {props.directory}
-      </code>
-      <div class="project-unavailable__actions">
-        <button class="app-not-found__action" type="button" onClick={props.onBack}>
-          Back to Projects
-        </button>
-        <button class="app-not-found__action app-not-found__action--quiet" type="button" onClick={props.onRemove}>
-          Remove from home
-        </button>
+    <main class="workspace-recovery project-unavailable" aria-labelledby="project-unavailable-title">
+      <div class="workspace-recovery__body">
+        <span class="workspace-recovery__label">Folder unavailable</span>
+        <h1 id="project-unavailable-title">This project folder can’t be found</h1>
+        <p>
+          OpenScience still has this project in your history, but its folder is no longer available. It won’t recreate
+          the folder or switch this session to another location.
+        </p>
+        <code class="project-unavailable__path" title={props.directory}>
+          {props.directory}
+        </code>
+        <div class="workspace-recovery__actions">
+          <button class="workspace-recovery__action" type="button" onClick={props.onBack}>
+            Back to Projects
+          </button>
+          <button
+            class="workspace-recovery__action workspace-recovery__action--quiet"
+            type="button"
+            onClick={props.onRemove}
+          >
+            Remove from home
+          </button>
+        </div>
+        <p class="project-unavailable__note">Removing it from home does not delete saved sessions or any files.</p>
       </div>
-      <p class="project-unavailable__note">Removing it from home does not delete saved sessions or any files.</p>
     </main>
   )
 }

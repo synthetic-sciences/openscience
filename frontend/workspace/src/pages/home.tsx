@@ -46,8 +46,11 @@ export default function Home(): JSX.Element {
   const projects = createMemo(() =>
     prepareProjects(sync.data.project, projectPrefs.hidden(), projectPrefs.favorites()).map((project): HomeProject => {
       const child = sync.child(project.worktree, { bootstrap: false, projectID: project.id })[0]
-      if (child.status !== "complete") return project
-      return { ...project, sessions: child.sessionTotal }
+      return {
+        ...project,
+        sessions: child.status === "complete" ? child.sessionTotal : undefined,
+        working: Object.values(child.session_status).some((status) => status.type !== "idle"),
+      }
     }),
   )
   const archivedProjects = createMemo(() => prepareArchivedProjects(sync.data.project))
@@ -126,7 +129,7 @@ export default function Home(): JSX.Element {
     {
       id: "project.create",
       title: "Create project",
-      description: "Start a new research workspace",
+      description: "Start blank or add existing folders",
       category: "Projects",
       onSelect: showCreateProject,
     },
@@ -161,6 +164,7 @@ export default function Home(): JSX.Element {
         totalProjects={projects().length}
         query={query()}
         refreshing={!sync.ready}
+        shortcutsBlocked={!!dialog.active || uiStore.helpOpen() || uiStore.paletteOpen()}
         accessory={<FdaBanner />}
         notice={
           <Show when={state() === "recent"}>

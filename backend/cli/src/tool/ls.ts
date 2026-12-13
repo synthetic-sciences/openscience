@@ -5,7 +5,7 @@ import * as path from "path"
 import DESCRIPTION from "./ls.txt"
 import { Ripgrep } from "../file/ripgrep"
 import { assertExternalDirectory, isAuthorizedPath, sessionToolDirectory } from "./external-directory"
-import { BrowserProfile } from "../browser/profile"
+import { SignInStorage } from "../sign-in-storage"
 
 const IGNORE_PATTERNS = [
   "node_modules/",
@@ -101,7 +101,7 @@ export const ListTool = Tool.define("list", {
 
     searchPath = (await authorized?.revalidate()) ?? searchPath
 
-    const profile = await BrowserProfile.exclusions(searchPath)
+    const profile = await SignInStorage.exclusions(searchPath)
     const ignoreGlobs = IGNORE_PATTERNS.map((p) => `!${p}*`)
       .concat(params.ignore?.map((p) => `!${p}`) || [])
       .concat(profile.globs)

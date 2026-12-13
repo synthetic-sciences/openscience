@@ -67,14 +67,14 @@ test("can send a prompt and receive a reply", async ({ page, sdk, gotoSession })
   }
 })
 
-test("can send the first prompt after New research opens the explicit new-session route", async ({
+test("can send the first prompt after New chat opens the explicit new-session route", async ({
   page,
   sdk,
   openSession,
 }) => {
   test.setTimeout(45_000)
   await openSession()
-  await page.getByRole("button", { name: "New research", exact: true }).click()
+  await page.getByRole("button", { name: "New chat", exact: true }).click()
   await expect(page).toHaveURL(/\/session\/new(?:\?|#|$)/)
 
   const token = `E2E_OK_${Date.now()}`

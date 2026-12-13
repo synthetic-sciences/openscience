@@ -236,6 +236,22 @@ describe("context pane state", () => {
     expect(restored.open()).toBe(true)
   })
 
+  test("companion views are unique, switchable and restored for their parent chat", () => {
+    const storage = memoryStorage()
+    const state = createContextState({ storage })
+    state.activateScope("p", "chat-a")
+    for (const view of ["changes", "sidechat", "tasks", "changes"] as const) state.openContext(view)
+    expect(state.workTabs().map((item) => item.id)).toEqual(["view:changes", "view:sidechat", "view:tasks"])
+    expect(state.activeWorkTab()).toBe("view:changes")
+    const restored = createContextState({ storage })
+    restored.activateScope("p", "chat-a")
+    expect(restored.context()).toBe("changes")
+    restored.activateWorkTab("view:sidechat")
+    expect(restored.context()).toBe("sidechat")
+    restored.closeWorkTab("view:sidechat")
+    expect(restored.context()).toBe("changes")
+  })
+
   test("the visual tab survives a reload of the saved pane layout", () => {
     const storage = memoryStorage()
     const state = createContextState({ storage })

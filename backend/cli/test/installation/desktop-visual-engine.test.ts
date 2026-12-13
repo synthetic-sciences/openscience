@@ -45,6 +45,10 @@ class FakeContents extends EventEmitter {
       return {}
     },
   })
+  focused = false
+  focus() {
+    this.focused = true
+  }
   sendInputEvent(input: unknown) {
     this.inputs.push(input)
   }
@@ -2548,7 +2552,10 @@ test("saved pages require the current tab, reopen only on request, and go away w
   const { tab } = await engine.browse(session, "new_tab")
   const url = "https://arxiv.org/abs/2401.00001"
   await engine.browse(session, "navigate", { tab, url })
-  await settle(() => engine.web.pages.contents(session, tab)?.getURL?.() === url)
+  await settle(
+    () => engine.web.pages.contents(session, tab)?.getURL?.() === url && pushed(window).at(-1)?.web.tabs[0]?.saveable,
+  )
+  expect(pushed(window).at(-1)?.web.tabs[0]?.saveable).toBe(true)
   await expect(engine.browse(session, "save_page", { tab, url: url + "0" })).rejects.toThrow("changed")
   engine.web.signedIn.add("arxiv.org")
   await expect(engine.browse(session, "save_page", { tab, url })).rejects.toThrow("sign-in")
@@ -2566,7 +2573,12 @@ test("saved pages require the current tab, reopen only on request, and go away w
   expect(engine.web.pages.list(session)).toHaveLength(0)
   await expect(engine.browse("ses_b", "reopen_page", { url })).rejects.toThrow("no longer saved")
   const reopened = await engine.browse(session, "reopen_page", { url })
-  await settle(() => engine.web.pages.contents(session, reopened.tab)?.getURL?.() === url)
+  await settle(
+    () =>
+      engine.web.pages.contents(session, reopened.tab)?.getURL?.() === url &&
+      pushed(window).at(-1)?.web.tabs[0]?.saveable,
+  )
+  expect(pushed(window).at(-1)?.web.tabs[0]?.saveable).toBe(true)
   await engine.browse(session, "remove_page", { url })
   expect(pushed(window).at(-1)?.web.saved).toEqual([])
   await engine.browse(session, "save_page", { tab: reopened.tab, url })
@@ -2640,4 +2652,584 @@ test("only a person’s address-bar text can become a Google query, while links 
   await expect(engine.browse(id, "open_link", { url: "private words" })).rejects.toThrow()
   expect(shown()).toBe(before)
   expect(engine.web.pages.list(id)).toHaveLength(1)
+})
+
+test("start-page addresses and searches use the same person-only navigation as an existing tab", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_address"
+  for (const query of [
+    "optical lattice clocks",
+    "site:arxiv.org neutrinos",
+    "arxiv:2401.00001",
+    "filetype:pdf molecular dynamics",
+    "doi:10.1111/abcd",
+    "pH = 7.4 & ΔG",
+  ]) {
+    const { tab } = await engine.browse(session, "open_address", { url: "  " + query + "  " })
+    const shown = () => engine.web.pages.contents(session, tab)?.getURL()
+    await settle(() => shown()?.startsWith("https://www.google.com/search?"))
+    expect(new URL(shown()).searchParams.get("q")).toBe(query)
+    await engine.browse(session, "navigate", { tab, url: "nature.com/articles/a" })
+    await settle(() => shown() === "https://nature.com/articles/a")
+  }
+  const { tab } = await engine.browse(session, "open_address", { url: "journal.example:8443/paper" })
+  await settle(() => engine.web.pages.contents(session, tab)?.getURL() === "https://journal.example:8443/paper")
+  const before = engine.web.pages.list(session)
+  for (const url of [
+    "https://user:secret@example.com/",
+    "https://localhost/path",
+    "//127.0.0.1:1234",
+    "file:///private/file",
+    "ssh://example.org",
+    "search /Users/hidden/paper",
+    "lookup https://site.test/login?token=secret",
+    "check 127.0.0.1 folder",
+    "10.1234/private",
+    "site:dev.localhost files",
+    "localhost dashboard",
+    "lab.local project",
+    "Authorization: Bearer private",
+    "my api_key=secret",
+    "show sk-secret",
+    "user@example.org profile",
+    "  ",
+  ]) {
+    await expect(engine.browse(session, "open_address", { url })).rejects.toThrow()
+    await expect(engine.browse(session, "navigate", { tab, url })).rejects.toThrow()
+  }
+  expect(engine.web.pages.list(session)).toEqual(before)
+  await expect(engine.browse(session, "open_link", { url: "optical lattice clocks" })).rejects.toThrow()
+})
+
+test("only main-frame progress reaches the workspace and an older failed load cannot replace a newer page", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_status"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const old = Promise.withResolvers<void>()
+  const page = "https://example.org/new"
+  const older = "https://example.org/old"
+  contents.loadURL = (url: string) => {
+    contents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false })
+    if (url === older) return old.promise
+    contents.url = url
+    contents.emit("did-navigate", {}, url, 201, "Created")
+    contents.emit("did-stop-loading")
+    return Promise.resolve()
+  }
+  await engine.browse(session, "navigate", { tab, url: older })
+  expect(status()).toMatchObject({ loading: true, loaded: true })
+  contents.emit("did-fail-load", {}, -105, "private information", "https://ads.example/", false)
+  expect(status().loadError).toBeUndefined()
+  await engine.browse(session, "navigate", { tab, url: page })
+  old.reject(new Error("stale DNS failure"))
+  contents.emit("did-fail-load", {}, -105, "old", older, true)
+  await settle(() => status()?.httpStatus === 201)
+  expect(status().url).toBe(page)
+  expect(status().loadError).toBeUndefined()
+  expect(status().loading).not.toBe(true)
+  expect(engine.web.pages.list(session)[0]).not.toHaveProperty("httpStatus")
+  contents.emit("did-start-navigation", { url: page, isMainFrame: true, isSameDocument: true })
+  expect(status().httpStatus).toBe(201)
+  contents.emit("did-start-navigation", { url: page, isMainFrame: true, isSameDocument: false })
+  expect(status().loading).toBe(true)
+  contents.emit("did-navigate", {}, page, 404, "Not Found")
+  contents.emit("did-stop-loading")
+  expect(status().httpStatus).toBe(404)
+  expect(status().loadError).toBeUndefined()
+})
+
+test("retry replays the original safe address once and never trusts a renderer-supplied replacement", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_retry"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const page = "https://nature.com/articles/one"
+  const attempts: string[] = []
+  contents.loadURL = async (url: string) => {
+    attempts.push(url)
+    contents.emit("did-start-navigation", {}, url, false, true)
+    if (attempts.length === 1) {
+      contents.emit("did-fail-load", {}, -105, "private diagnostic", url, true)
+      throw new Error("unsafe details")
+    }
+    contents.url = url
+    contents.emit("did-navigate", {}, url, 200, "OK")
+    contents.emit("did-stop-loading")
+  }
+  await engine.browse(session, "navigate", { tab, url: page })
+  await settle(() => status()?.canRetry === true)
+  expect(status().loadError).toContain("could not be found")
+  expect(status().saveable).toBe(false)
+  expect(JSON.stringify(status())).not.toContain("private diagnostic")
+  await expect(engine.browse("ses_another", "retry", { tab })).rejects.toThrow()
+  await engine.browse(session, "retry", { tab, url: "https://attacker.example/" })
+  await settle(() => status()?.httpStatus === 200)
+  expect(attempts).toEqual([page, page])
+  expect(status().loadError).toBeUndefined()
+  await expect(engine.browse(session, "retry", { tab })).rejects.toThrow()
+})
+
+test("login, redirect, signed-in and blocked failures cannot be saved, replayed or exposed through diagnostics", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_private"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const callback = "https://journal.example/oauth/callback?code=private-secret"
+  engine.web.signedIn.add("lab.example")
+  for (const [url, code, redirect] of [
+    [callback, -105, false],
+    ["https://journal.example/auth/start", -7, false],
+    ["https://journal.example/article", -105, true],
+    ["https://lab.example/article", -106, false],
+    ["https://example.org/blocked", -20, false],
+    ["https://example.org/tls", -202, false],
+  ] as const) {
+    contents.loadURL = async (requested: string) => {
+      contents.emit("did-start-navigation", { url: requested, isMainFrame: true, isSameDocument: false })
+      if (redirect) contents.emit("did-redirect-navigation", { url: callback, isMainFrame: true })
+      const target = redirect ? callback : requested
+      contents.url = target
+      contents.emit("did-fail-load", {}, code, "private-secret", target, true)
+      throw Object.assign(new Error("private-secret"), { errno: code })
+    }
+    await engine.browse(session, "navigate", { tab, url })
+    await settle(() => Boolean(status()?.loadError))
+    expect(status()).toMatchObject({ canRetry: false, saveable: false, url: "", title: "" })
+    expect(JSON.stringify(pushed(window))).not.toContain("private-secret")
+    await expect(engine.browse(session, "retry", { tab })).rejects.toThrow()
+    await expect(engine.browse(session, "save_page", { tab, url: contents.url })).rejects.toThrow("load")
+  }
+})
+
+test("main-frame promise failures and provisional blocks use safe diagnostics even after loading stops", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_rejected"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const url = "https://example.org/paper"
+  for (const [code, error, canRetry] of [
+    ["VISUAL_LOAD_TIMEOUT", "too long", true],
+    ["ERR_CERT_AUTHORITY_INVALID", "secure", false],
+    ["ERR_BLOCKED_BY_CLIENT", "blocked", false],
+  ] as const) {
+    contents.loadURL = async () => {
+      contents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false })
+      if (code === "ERR_BLOCKED_BY_CLIENT")
+        contents.emit("did-fail-provisional-load", {}, -20, "private diagnostic", url, true)
+      contents.emit("did-stop-loading")
+      throw Object.assign(new Error("private diagnostic"), { code })
+    }
+    await engine.browse(session, "navigate", { tab, url })
+    await settle(() => Boolean(status()?.loadError))
+    expect(status().loadError).toContain(error)
+    expect(status().canRetry).toBe(canRetry)
+    expect(status().loading).not.toBe(true)
+    expect(JSON.stringify(status())).not.toContain("private diagnostic")
+  }
+})
+
+test("the address shortcut from a website focuses only the person's visible workspace and is never replayed", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_shortcut"
+  const window = workspaceWindow()
+  const hidden = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  engine.report(hidden, { sessionID: session, rect: RECT, visible: false, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const view = views.find((view) => view.webContents === contents)
+  expect(view?.background).toBe(window.getBackgroundColor())
+  const press = (input: Record<string, boolean | string>) => {
+    let prevented = false
+    contents.emit(
+      "before-input-event",
+      {
+        preventDefault: () => {
+          prevented = true
+        },
+      },
+      { type: "keyDown", key: "l", code: "KeyL", ...input },
+    )
+    return prevented
+  }
+  const requests = (w: FakeWindow) => pushed(w).filter((state) => state.focusAddress)
+  expect(press({ control: true })).toBe(false)
+  expect(requests(window)).toHaveLength(0)
+  await engine.act(session, "take_over")
+  expect(press({ control: true })).toBe(true)
+  expect(window.webContents.focused).toBe(true)
+  expect(press({ meta: true })).toBe(true)
+  expect(press({ meta: true, type: "keyUp" })).toBe(true)
+  expect(press({ meta: true, isAutoRepeat: true })).toBe(true)
+  expect(press({})).toBe(false)
+  expect(requests(window)).toHaveLength(2)
+  expect(requests(hidden)).toHaveLength(0)
+  expect(window.webContents.inputs).toEqual([])
+  contents.emit("did-start-navigation", { url: "https://example.org/", isMainFrame: true, isSameDocument: false })
+  expect(view?.background).toBe("#ffffff")
+  expect(pushed(window).at(-1)?.focusAddress).toBeUndefined()
+  await engine.browse(session, "new_tab")
+  expect(press({ control: true })).toBe(false)
+  expect(requests(window)).toHaveLength(2)
+})
+
+async function findWebsite() {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const session = "ses_find"
+  const window = workspaceWindow()
+  const other = workspaceWindow()
+  const visible = { sessionID: session, rect: RECT, visible: true, occluded: false }
+  engine.report(window, visible)
+  engine.report(other, visible)
+  const { tab } = await engine.browse(session, "open_address", { url: "https://journal.example/paper" })
+  await settle(() => !pushed(window).at(-1)?.web.tabs[0]?.loading)
+  const requests: { text: string; forward: boolean; findNext: boolean }[] = []
+  const stopped: string[] = []
+  const contents = Object.assign(engine.web.pages.contents(session, tab) as FakeContents, {
+    findInPage(text: string, options: { forward: boolean; findNext: boolean }) {
+      requests.push({ text, ...options })
+      return requests.length
+    },
+    stopFindInPage(how: string) {
+      stopped.push(how)
+    },
+  })
+  const find = (text: string, direction?: string) => engine.browse(session, "find", { tab, text, direction })
+  const stop = () => engine.browse(session, "stop_find", { tab })
+  const result = (requestId: number, activeMatchOrdinal: number, matches: number, finalUpdate = true) =>
+    contents.emit(
+      "found-in-page",
+      {},
+      { requestId, activeMatchOrdinal, matches, finalUpdate, selectionArea: { text: "private page data" } },
+    )
+  return { started, engine, session, window, other, tab, visible, requests, stopped, contents, find, stop, result }
+}
+
+test("website find returns only current native counts to the visible workspace, never terms or page data", async () => {
+  const page = await findWebsite()
+  const text = "unpublished ΔG"
+  const results = () =>
+    pushed(page.window)
+      .filter((state) => state.find)
+      .map((state) => state.find)
+  expect(await page.find(text)).toEqual({ tab: page.tab })
+  page.result(1, 1, 4, false)
+  page.result(1, -1, 5)
+  await page.find(text, "next")
+  page.result(1, 3, 17)
+  page.result(2, 2, -1)
+  await page.find(text, "previous")
+  page.result(3, 1, 5)
+  await page.find("other term")
+  page.result(4, 0, 0)
+  expect(page.requests).toEqual([
+    { text, forward: true, findNext: true },
+    { text, forward: true, findNext: false },
+    { text, forward: false, findNext: false },
+    { text: "other term", forward: true, findNext: true },
+  ])
+  expect(results()).toEqual([
+    { tab: page.tab, active: 1, matches: 4, final: false },
+    { tab: page.tab, active: 1, matches: 5, final: true },
+    { tab: page.tab, active: 2, matches: 5, final: true },
+    { tab: page.tab, active: 1, matches: 5, final: true },
+    { tab: page.tab, active: 0, matches: 0, final: true },
+  ])
+  expect(pushed(page.other).some((state) => state.find)).toBe(false)
+  await page.find("")
+  page.result(4, 1, 7)
+  expect(results().at(-1)).toEqual({ tab: page.tab, active: 0, matches: 0, final: true })
+  expect(page.stopped).toEqual(["clearSelection"])
+  await page.find(text, "previous")
+  expect(page.requests.at(-1)).toEqual({ text, forward: false, findNext: true })
+  await page.stop()
+  await page.stop()
+  expect(page.stopped).toEqual(["clearSelection", "clearSelection"])
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+  expect(pushed(page.window).filter((state) => state.closeFind)).toHaveLength(1)
+  const activity = JSON.stringify([pushed(page.window), pushed(page.other), page.engine.web.pages.list(page.session)])
+  expect(activity).not.toContain(text)
+  expect(activity).not.toContain("private page data")
+  expect(page.engine.web.pages.list(page.session)[0]).not.toHaveProperty("find")
+})
+
+test("website find shortcuts and Escape belong only to a person controlling the active page", async () => {
+  const page = await findWebsite()
+  const press = (key: string, flags: Record<string, boolean> = {}) => {
+    let prevented = false
+    page.contents.emit(
+      "before-input-event",
+      {
+        preventDefault: () => {
+          prevented = true
+        },
+      },
+      { type: "keyDown", key, ...flags },
+    )
+    return prevented
+  }
+  expect(press("f", { control: true })).toBe(false)
+  await page.engine.act(page.session, "take_over")
+  expect(press("Escape")).toBe(false)
+  expect(press("f", { control: true })).toBe(true)
+  expect(page.window.webContents.focused).toBe(true)
+  expect(press("f", { meta: true })).toBe(true)
+  expect(press("f", { meta: true, isAutoRepeat: true })).toBe(true)
+  expect(pushed(page.window).filter((state) => state.focusFind)).toHaveLength(2)
+  expect(pushed(page.other).some((state) => state.focusFind)).toBe(false)
+  expect(page.window.webContents.inputs).toEqual([])
+  expect(press("Escape")).toBe(true)
+  expect(press("Escape")).toBe(false)
+  await page.find("research")
+  expect(press("Escape")).toBe(true)
+  expect(page.stopped).toEqual(["clearSelection"])
+  expect(pushed(page.window).at(-1)?.closeFind).toBe(true)
+  expect(press("f", { control: true })).toBe(true)
+  expect(press("l", { meta: true })).toBe(true)
+  expect(pushed(page.window).at(-1)?.focusAddress).toBe(true)
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+})
+
+test("website find cancels on navigation, tab changes and occlusion without stale result delivery", async () => {
+  const page = await findWebsite()
+  await page.find("paper")
+  page.contents.emit("did-start-navigation", { url: "https://example.org", isMainFrame: false })
+  expect(page.stopped).toHaveLength(0)
+  page.contents.emit("did-start-navigation", { url: page.contents.url + "#1", isMainFrame: true, isSameDocument: true })
+  page.result(1, 4, 10)
+  expect(page.stopped).toHaveLength(1)
+  expect(pushed(page.window).some((state) => state.find)).toBe(false)
+  await page.find("paper")
+  page.contents.emit("did-start-navigation", {}, "https://journal.example/new", false, true)
+  await expect(page.find("paper")).rejects.toThrow("current visible website")
+  page.contents.emit("did-navigate", {}, "https://journal.example/new", 200)
+  expect(page.stopped).toHaveLength(2)
+  await page.find("paper")
+  const next = await page.engine.browse(page.session, "new_tab")
+  expect(page.stopped).toHaveLength(3)
+  await expect(page.find("paper")).rejects.toThrow("current visible website")
+  await expect(page.engine.browse(page.session, "find", { tab: next.tab, text: "paper" })).rejects.toThrow()
+  await page.engine.browse(page.session, "switch_tab", { tab: page.tab })
+  await page.find("paper")
+  page.engine.report(page.other, { ...page.visible, visible: false })
+  page.engine.report(page.window, { ...page.visible, occluded: true })
+  expect(page.stopped).toHaveLength(4)
+  await expect(page.find("paper")).rejects.toThrow("current visible website")
+  await page.find("")
+  await page.stop()
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+})
+
+test("website find clears before handback and before agent work, without recording private terms", async () => {
+  const page = await findWebsite()
+  const text = "private article"
+  await browser(page.started, page.session, "browser_handover", { note: "Please sign in" })
+  await page.find(text)
+  await page.engine.act(page.session, "hand_back")
+  expect(page.stopped).toEqual(["clearSelection"])
+  page.result(1, 1, 2)
+  expect(pushed(page.window).some((state) => state.find)).toBe(false)
+  await page.find(text)
+  const listed = await browser(page.started, page.session, "browser_tabs", { op: "list" })
+  expect(listed.status).toBe(200)
+  expect(JSON.stringify(listed.body)).not.toContain(text)
+  expect(JSON.stringify(listed.body)).not.toContain("matches")
+  expect(page.stopped).toHaveLength(2)
+  await page.find(text)
+  const load = Promise.withResolvers<void>()
+  page.contents.loadURL = () => load.promise
+  const running = browser(page.started, page.session, "browser_open", { url: "https://journal.example/next" })
+  try {
+    await settle(() => pushed(page.window).at(-1)?.busy === "browser_open")
+    expect(page.stopped).toHaveLength(3)
+    await expect(page.find(text)).rejects.toThrow("agent is idle")
+    await page.stop()
+    expect(JSON.stringify(pushed(page.window))).not.toContain(text)
+  } finally {
+    load.resolve()
+    await running
+  }
+})
+
+test("website find rejects invalid input and masks native search failure details", async () => {
+  const page = await findWebsite()
+  await expect(page.find("multi\nline")).rejects.toThrow("one line")
+  await expect(page.find("a".repeat(2049))).rejects.toThrow("2048")
+  await expect(page.find("text", "sideways")).rejects.toThrow("next or previous")
+  await expect(page.engine.browse("ses_other", "find", { tab: page.tab, text: "term" })).rejects.toThrow()
+  const address = page.contents.url
+  for (const url of ["https://localhost/account", "file:///private/paper", "http://127.0.0.1/", "about:blank"]) {
+    page.contents.url = url
+    await expect(page.find("term")).rejects.toThrow("current visible website")
+  }
+  page.contents.url = address
+  expect(page.requests).toHaveLength(0)
+  page.contents.findInPage = (text: string) => {
+    throw new Error("internal error: " + text)
+  }
+  await expect(page.find("private query")).rejects.toThrow(/^Find is unavailable on this page\.$/)
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+  expect(JSON.stringify(pushed(page.window))).not.toContain("private query")
+})
+
+// A Chromium partition shares default zoom by origin. Only isolated views
+// have their own factor, and that factor survives navigation.
+function nativeZoom(contents: FakeContents, shared = new Map<string, number>()) {
+  let isolated: number | undefined
+  const origin = () => new URL(contents.getURL()).origin
+  const factor = () => isolated ?? shared.get(origin()) ?? 1
+  return Object.assign(contents, {
+    getZoomFactor: factor,
+    getZoomMode: () => (isolated === undefined ? "default" : "isolated"),
+    setZoomMode(mode: string) {
+      if (mode !== "isolated") throw new Error("Expected isolated zoom")
+      isolated = factor()
+    },
+    setZoomFactor(value: number) {
+      if (isolated === undefined) shared.set(origin(), value)
+      else isolated = value
+    },
+  })
+}
+
+test("page zoom reads Chromium's live value, isolates the selected tab, and never changes a peer session", async () => {
+  const page = await findWebsite()
+  const shared = new Map([["https://journal.example", 1.1]])
+  const first = nativeZoom(page.contents, shared)
+  const workspace = nativeZoom(page.window.webContents)
+  const peer = workspaceWindow()
+  const other = "ses_peer"
+  page.engine.report(peer, { ...page.visible, sessionID: other })
+  const { tab } = await page.engine.browse(other, "open_address", { url: "https://journal.example/second" })
+  const second = nativeZoom(page.engine.web.pages.contents(other, tab), shared)
+  await settle(() => !pushed(peer).at(-1)?.web.tabs[0]?.loading)
+  const zoom = (direction: string) => page.engine.browse(page.session, "zoom", { tab: page.tab, direction })
+  const percent = (window: FakeWindow) => pushed(window).at(-1)?.web.tabs[0]?.zoom
+  await page.engine.act(page.session, "take_over")
+  expect(percent(page.window)).toBe(110)
+  expect(first.getZoomMode()).toBe("default")
+  shared.set("https://journal.example", 1.25)
+  second.emit("zoom-changed", {}, "in")
+  await settle(() => percent(page.window) === 125)
+  expect(percent(page.window)).toBe(125)
+  expect(percent(peer)).toBe(125)
+  expect(await zoom("in")).toEqual({ tab: page.tab })
+  expect(first.getZoomMode()).toBe("isolated")
+  expect(percent(page.window)).toBe(150)
+  expect(percent(page.other)).toBe(150)
+  expect(second.getZoomFactor()).toBe(1.25)
+  expect(workspace.getZoomMode()).toBe("default")
+  for (let step = 0; step < 5; step++) await zoom("in")
+  expect(percent(page.window)).toBe(200)
+  for (let step = 0; step < 15; step++) await zoom("out")
+  expect(percent(page.window)).toBe(50)
+  await zoom("reset")
+  expect(percent(page.window)).toBe(100)
+  expect(second.getZoomFactor()).toBe(1.25)
+  expect(page.engine.web.pages.list(page.session)[0]).not.toHaveProperty("zoom")
+})
+
+test("zoom refuses hidden, loading, blank, unowned, and unsupported pages without touching shared zoom", async () => {
+  const page = await findWebsite()
+  const zoom = (direction = "in") => page.engine.browse(page.session, "zoom", { tab: page.tab, direction })
+  const unavailable = () => expect(zoom()).rejects.toThrow("current visible website")
+  await unavailable()
+  await page.engine.act(page.session, "take_over")
+  await expect(zoom()).rejects.toThrow("unavailable")
+  const first = nativeZoom(page.contents)
+  await expect(zoom("200")).rejects.toThrow("in, out or reset")
+  page.window.minimized = true
+  await unavailable()
+  page.window.minimized = false
+  first.emit("did-start-navigation", { isMainFrame: true, url: first.url })
+  await unavailable()
+  first.emit("did-navigate", {}, first.url, 200)
+  const url = first.url
+  for (const invalid of ["about:blank", "file:///paper", "http://127.0.0.1/"]) {
+    first.url = invalid
+    await unavailable()
+  }
+  first.url = url
+  const next = await page.engine.browse(page.session, "new_tab")
+  await unavailable()
+  await expect(page.engine.browse(page.session, "zoom", { tab: next.tab, direction: "in" })).rejects.toThrow()
+  await page.engine.browse(page.session, "switch_tab", { tab: page.tab })
+  first.setZoomMode = () => {}
+  await expect(zoom()).rejects.toThrow("unavailable")
+  expect(first.getZoomMode()).toBe("default")
+  expect(first.getZoomFactor()).toBe(1)
+  page.engine.report(page.other, { ...page.visible, visible: false })
+  page.engine.report(page.window, { ...page.visible, occluded: true })
+  await unavailable()
+})
+
+test("hand-back verifies normal scale on every adjusted tab before admitting agent input", async () => {
+  const page = await findWebsite()
+  await page.engine.act(page.session, "take_over")
+  const first = nativeZoom(page.contents)
+  const zoom = (tab: string) => page.engine.browse(page.session, "zoom", { tab, direction: "in" })
+  await zoom(page.tab)
+  expect(first.getZoomFactor()).toBe(1.1)
+  const { tab } = await page.engine.browse(page.session, "open_address", { url: "https://second.example/paper" })
+  const second = nativeZoom(page.engine.web.pages.contents(page.session, tab))
+  await settle(() => !pushed(page.window).at(-1)?.web.tabs[1]?.loading)
+  await zoom(tab)
+  expect(second.getZoomFactor()).toBe(1.1)
+  const reset = second.setZoomFactor
+  second.setZoomFactor = () => {}
+  await expect(page.engine.act(page.session, "hand_back")).rejects.toThrow("before returning control")
+  expect(pushed(page.window).at(-1)?.control).toBe("person")
+  expect(
+    pushed(page.window)
+      .at(-1)
+      ?.web.tabs.map((item: { zoom: number }) => item.zoom),
+  ).toEqual([100, 110])
+  second.setZoomFactor = reset
+  await page.engine.act(page.session, "hand_back")
+  expect(first.getZoomFactor()).toBe(1)
+  expect(second.getZoomFactor()).toBe(1)
+  expect(pushed(page.window).at(-1)?.control).toBe("agent")
+  expect(
+    pushed(page.window)
+      .at(-1)
+      ?.web.tabs.map((item: { zoom: number }) => item.zoom),
+  ).toEqual([100, 100])
+  await expect(zoom(tab)).rejects.toThrow("current visible website")
+})
+
+test("a zoomed tab keeps its isolated scale across navigation and can be closed before hand-back", async () => {
+  const page = await findWebsite()
+  const shared = new Map([["https://second.example", 1.5]])
+  const first = nativeZoom(page.contents, shared)
+  await page.engine.act(page.session, "take_over")
+  await page.engine.browse(page.session, "zoom", { tab: page.tab, direction: "out" })
+  first.url = "https://second.example/another"
+  first.emit("did-navigate", {}, first.url, 200)
+  expect(pushed(page.window).at(-1)?.web.tabs[0]?.zoom).toBe(90)
+  expect(shared.get("https://second.example")).toBe(1.5)
+  await page.engine.browse(page.session, "close_tab", { tab: page.tab })
+  await page.engine.act(page.session, "hand_back")
+  expect(pushed(page.window).at(-1)?.control).toBe("agent")
+  expect(pushed(page.window).at(-1)?.web.tabs).toEqual([])
 })

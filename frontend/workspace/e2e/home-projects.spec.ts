@@ -17,6 +17,8 @@ test("home project search filters the recent list and clears back to it", async 
   await expect(card).toBeVisible()
 
   const search = page.getByRole("searchbox", { name: "Search projects" })
+  await page.keyboard.press("/")
+  await expect(search).toBeFocused()
   await search.fill("definitely-not-a-project")
   await expect(page.getByText("No matching projects", { exact: true })).toBeVisible()
   await expect(card).toHaveCount(0)
@@ -24,6 +26,13 @@ test("home project search filters the recent list and clears back to it", async 
   // Clearing from either the search field or the no-results recovery restores the list.
   await page.getByRole("button", { name: "Clear search", exact: true }).first().click()
   await expect(card).toBeVisible()
+  await search.fill(current.id)
+  await search.press("ArrowDown")
+  await expect(card).toBeFocused()
+  await card.press("ArrowUp")
+  await expect(search).toBeFocused()
+  await search.press("Enter")
+  await expect(page).toHaveURL(new RegExp(`/${current.id}/session`))
 })
 
 test("opening a project resumes its last active session", async ({ page }) => {

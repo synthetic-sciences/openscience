@@ -1,0 +1,125 @@
+:root {
+  color-scheme: dark;
+  --subtle: color-mix(in srgb, currentColor 70%, var(--background-base, Canvas));
+  --line: color-mix(in srgb, currentColor 16%, transparent);
+}
+:root[data-color-scheme="light"] {
+  color-scheme: light;
+}
+body {
+  margin: 0;
+  display: flex;
+  min-height: 100vh;
+  color: var(--text-strong, CanvasText);
+  background: var(--background-base, Canvas);
+  font:
+    400 15px/1.5 system-ui,
+    -apple-system,
+    sans-serif;
+  user-select: none;
+}
+main {
+  margin: auto;
+}
+.launch {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 20px;
+}
+.launch synsci-loader {
+  width: 84px;
+  height: 84px;
+  min-height: 0;
+  flex: none;
+}
+.launch strong,
+h1 {
+  font-weight: 600;
+  font-size: clamp(24px, 2.3vw, 32px);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+p {
+  margin: 5px 0 0;
+  color: var(--subtle);
+}
+.launch p {
+  font-size: clamp(14px, 1.25vw, 16px);
+}
+.recovery {
+  width: min(100%, 482px);
+  min-width: 0;
+  padding: clamp(24px, 7vw, 48px);
+}
+.recovery svg {
+  display: block;
+  color: light-dark(#ab5013, #e9af6b);
+}
+h1 {
+  margin: 18px 0 8px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 24px 0;
+}
+button {
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 6px 14px;
+  background: transparent;
+  color: inherit;
+  font:
+    500 14px/1.4 system-ui,
+    -apple-system,
+    sans-serif;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+#restart {
+  background: var(--text-strong, CanvasText);
+  color: var(--background-base, Canvas);
+}
+button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+button:enabled:hover,
+summary:hover {
+  opacity: 0.82;
+}
+:focus-visible {
+  outline: 2px solid var(--text-strong, CanvasText);
+  outline-offset: 3px;
+}
+details {
+  border-top: 1px solid var(--line);
+  font-size: clamp(14px, 1.25vw, 16px);
+}
+summary {
+  padding-block: 14px;
+  cursor: pointer;
+  font-weight: 500;
+}
+pre {
+  margin: 0 0 12px;
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+  border-radius: 8px;
+  padding: 14px;
+}
+#notice {
+  font-size: clamp(14px, 1.25vw, 16px);
+}
+#notice:empty {
+  display: none;
+}

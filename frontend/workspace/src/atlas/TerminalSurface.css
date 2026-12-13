@@ -125,6 +125,100 @@
   padding: 0 7px;
   border-radius: var(--atlas-radius-xs);
   font-size: var(--font-size-small);
+  white-space: nowrap;
+}
+
+.terminal-surface__new[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-bg-subtle);
+}
+
+.terminal-profiles {
+  flex: 0 1 auto;
+  max-height: 75%;
+  overflow: auto;
+  padding: 8px 14px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+}
+
+.terminal-profiles :is(header, form, ul, li) {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.terminal-profiles header {
+  justify-content: space-between;
+}
+
+.terminal-profiles strong {
+  font-size: var(--font-size-medium);
+  font-weight: var(--font-weight-medium);
+}
+
+.terminal-profiles p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.terminal-profiles p[role="alert"] {
+  color: var(--color-error);
+}
+
+.terminal-profiles :is(button, input) {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--atlas-radius-xs);
+  color: var(--color-text);
+  background: transparent;
+  font: inherit;
+}
+
+.terminal-profiles button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  cursor: pointer;
+}
+
+.terminal-profiles button[aria-label] {
+  color: var(--color-text-muted);
+}
+
+.terminal-profiles button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.terminal-profiles :is(button[type="submit"], button:hover:not(:disabled)) {
+  background: var(--color-bg-subtle);
+}
+
+.terminal-profiles input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+}
+
+.terminal-profiles ul {
+  flex-wrap: wrap;
+}
+
+.terminal-profiles li {
+  max-width: 100%;
+  gap: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--atlas-radius-xs);
+  overflow-wrap: anywhere;
 }
 
 .terminal-surface__new:hover:not(:disabled),
@@ -281,6 +375,10 @@
   margin: 0 0 0 6px;
 }
 
+.terminal-surface__tabs-row > .terminal-surface__new[aria-expanded] {
+  margin-left: 0;
+}
+
 .terminal-surface__tabs-row > .terminal-surface__new:hover:not(:disabled) {
   background: var(--color-bg-subtle);
 }
@@ -397,6 +495,7 @@
 }
 
 @media (pointer: coarse) {
+  .terminal-profiles :is(button, input),
   .terminal-surface__search button,
   .terminal-surface__new,
   .terminal-surface__empty button,

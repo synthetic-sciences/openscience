@@ -3,7 +3,7 @@ import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
-import { BrowserProfile } from "../browser/profile"
+import { SignInStorage } from "../sign-in-storage"
 import { BrowserApproval } from "../browser/approval"
 import { Sites } from "../browser/sites"
 import { VisualChannel } from "../visual/channel"
@@ -299,8 +299,8 @@ async function resolveFile(params: { action: string; file?: string }) {
   ) {
     throw new Error("The visual file cannot be in or under a hidden (dot) folder or have a dot-prefixed name")
   }
-  if (await BrowserProfile.contains(resolved)) {
-    throw new Error("The visual file cannot be in the built-in browser's sign-in storage")
+  if (await SignInStorage.contains(resolved)) {
+    throw new Error("The visual file cannot be in private sign-in storage")
   }
   return resolved
 }

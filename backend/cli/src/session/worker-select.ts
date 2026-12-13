@@ -76,7 +76,7 @@ export namespace WorkerSelect {
     if (route === "managed") return RouteState.WALLET
     if (route === "chatgpt" || route === "subscription") {
       const auth = await Auth.get(entry.providerID).catch(() => undefined)
-      return RouteState.accountKey(entry.providerID, (auth?.type === "oauth" ? auth.accountId : undefined) ?? "default")
+      return RouteState.accountKey(entry.providerID, Auth.accountID(auth))
     }
     return RouteState.modelKey(entry.providerID, entry.modelID)
   }

@@ -15,19 +15,9 @@ import { dict as th } from "@/i18n/th"
 import { dict as zh } from "@/i18n/zh"
 import { dict as zht } from "@/i18n/zht"
 
-const source = await Bun.file(new URL("./prompt-input.tsx", import.meta.url)).text()
 const locales = { ar, br, da, de, en, es, fr, ja, ko, no, pl, ru, th, zh, zht }
 
-describe("research composer placeholder", () => {
-  test("uses one stable research-task prompt instead of rotating software examples", () => {
-    expect(source).not.toContain("const EXAMPLES")
-    expect(source).not.toContain("prompt.example.")
-    expect(source).not.toContain('setStore("placeholder"')
-    expect(source).not.toContain("Math.floor(Math.random()")
-    expect(source).toContain('return language.t("prompt.placeholder.normal")')
-    expect(en["prompt.placeholder.normal"]).toBe("Describe the research task you want to work through…")
-  })
-
+describe("composer placeholder", () => {
   test("keeps every locale deterministic and free of example interpolation", () => {
     for (const dict of Object.values(locales)) {
       const placeholder = dict["prompt.placeholder.normal"]

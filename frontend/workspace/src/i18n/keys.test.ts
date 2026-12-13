@@ -44,13 +44,22 @@ describe("the Browser entry's copy", () => {
     const keys = Object.keys(en).filter(
       (key) => key.startsWith("session.context.browser") || key.startsWith("visual.empty."),
     )
-    expect(keys).toHaveLength(7)
+    expect(keys).toEqual([
+      "session.context.browser",
+      "session.context.browser.detail",
+      "session.context.browser.open",
+      "visual.empty.search",
+      "visual.empty.openWebsite",
+      "visual.empty.webOff",
+      "visual.empty.settings",
+    ])
     const dir = fileURLToPath(new URL(".", import.meta.url))
     const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts")
     expect(locales.length).toBe(14)
     for (const file of locales) {
       const { dict } = (await import(join(dir, file))) as { dict: Record<string, string> }
       for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
+      expect(dict["visual.empty.search"], file).toContain("Google")
       // The site goes where the copy names it.
       expect(dict["visual.control.waiting"], file).toContain("{{origin}}")
       expect(dict["visual.control.waitingSubmit"], file).toContain("{{origin}}")
@@ -63,10 +72,25 @@ describe("the Browser entry's copy", () => {
   })
 })
 
-describe("the Browser pane's hand-back copy", () => {
+describe("the Browser pane's control labels", () => {
   test("is in every locale", async () => {
     const keys = Object.keys(en).filter((key) => key.startsWith("visual.control."))
     expect(keys).toEqual([
+      "visual.control.tabs",
+      "visual.control.saved",
+      "visual.control.zoom",
+      "visual.control.closeZoom",
+      "visual.control.zoomIn",
+      "visual.control.zoomOut",
+      "visual.control.actualSize",
+      "visual.control.find",
+      "visual.control.previous",
+      "visual.control.next",
+      "visual.control.closeFind",
+      "visual.control.noMatch",
+      "visual.control.unavailable",
+      "visual.control.retry",
+      "visual.control.failed",
       "visual.control.handBack",
       "visual.control.handBackContinue",
       "visual.control.continueMessage",

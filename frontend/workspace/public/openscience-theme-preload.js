@@ -1,3 +1,18 @@
+// A failed entry import happens before Solid can render its error boundary.
+;(function () {
+  function failed(event) {
+    if (event.target !== window && event.target?.type !== "module") return
+    if (!document.querySelector("#root:empty")) return
+    const prompt = document.getElementById("workspace-load-error")
+    if (!prompt) return
+    document.getElementById("workspace-starting").hidden = true
+    prompt.hidden = false
+    prompt.querySelector("button").onclick = () => window.location.reload()
+  }
+  window.addEventListener("error", failed, true)
+  window.addEventListener("load", () => window.removeEventListener("error", failed, true), { once: true })
+})()
+
 ;(function () {
   // Apply the saved theme before the application mounts. The runtime validates
   // it against the bundled gallery; this small guard only prevents malformed

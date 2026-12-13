@@ -16,7 +16,8 @@ export namespace ProviderAuth {
       map((x) => [x.auth!.provider, x.auth!] as const),
       fromEntries(),
     )
-    return { methods, pending: {} as Record<string, AuthOuathResult> }
+    const pending = new Map<string, { method: number; label?: string; result: AuthOuathResult; expires: number }>()
+    return { methods, pending }
   }
 
   const state = Instance.state(compute)
@@ -50,6 +51,7 @@ export namespace ProviderAuth {
       url: z.string(),
       method: z.union([z.literal("auto"), z.literal("code")]),
       instructions: z.string(),
+      flowID: z.uuid().optional(),
     })
     .meta({
       ref: "ProviderAuthAuthorization",
@@ -60,14 +62,30 @@ export namespace ProviderAuth {
     z.object({
       providerID: z.string(),
       method: z.number(),
+      label: Auth.ProfileLabel.optional(),
     }),
     async (input): Promise<Authorization | undefined> => {
-      const auth = await state().then((s) => s.methods[input.providerID])
-      const method = auth.methods[input.method]
-      if (method.type === "oauth") {
+      const s = await state()
+      const method = s.methods[input.providerID]?.methods[input.method]
+      if (input.label) {
+        if (input.providerID !== "openai-codex") throw new Auth.ProfileError("Named sign-in requires ChatGPT.")
+        if (
+          (await Auth.profiles(input.providerID)).some((row) => row.label.toLowerCase() === input.label?.toLowerCase())
+        )
+          throw new Auth.ProfileError("A profile with this name already exists.")
+      }
+      if (method?.type === "oauth") {
         const result = await method.authorize()
-        await state().then((s) => (s.pending[input.providerID] = result))
+        const flowID = input.label ? crypto.randomUUID() : undefined
+        for (const [key, entry] of s.pending) if (entry.expires < Date.now()) s.pending.delete(key)
+        s.pending.set(JSON.stringify([input.providerID, flowID]), {
+          method: input.method,
+          label: input.label,
+          result,
+          expires: Date.now() + 15 * 60_000,
+        })
         return {
+          ...(flowID ? { flowID } : {}),
           url: result.url,
           method: result.method,
           instructions: result.instructions,
@@ -81,22 +99,30 @@ export namespace ProviderAuth {
       providerID: z.string(),
       method: z.number(),
       code: z.string().optional(),
+      flowID: z.uuid().optional(),
     }),
     async (input) => {
-      const match = await state().then((s) => s.pending[input.providerID])
-      if (!match) throw new OauthMissing({ providerID: input.providerID })
+      const s = await state()
+      const key = JSON.stringify([input.providerID, input.flowID])
+      const pending = s.pending.get(key)
+      if (!pending || pending.method !== input.method || pending.expires < Date.now())
+        throw new OauthMissing({ providerID: input.providerID })
+      const match = pending.result
       let result
 
       if (match.method === "code") {
         if (!input.code) throw new OauthCodeMissing({ providerID: input.providerID })
+        if (pending.label) s.pending.delete(key)
         result = await match.callback(input.code)
       }
 
       if (match.method === "auto") {
+        if (pending.label) s.pending.delete(key)
         result = await match.callback()
       }
 
       if (result?.type === "success") {
+        if (pending.label && !("refresh" in result)) throw new OauthCallbackFailed({})
         if ("key" in result) {
           await Auth.set(input.providerID, {
             type: "api",
@@ -113,7 +139,11 @@ export namespace ProviderAuth {
           if (result.accountId) {
             info.accountId = result.accountId
           }
-          await Auth.set(input.providerID, info)
+          if (pending.label && input.providerID === "openai-codex") {
+            await Auth.changeProfile(input.providerID, { kind: "add", label: pending.label, credential: info })
+          } else {
+            await Auth.set(input.providerID, info)
+          }
         }
         return
       }

@@ -1,4 +1,5 @@
-import { Hono } from "hono"
+import { type Context, Hono } from "hono"
+import { Auth } from "../../auth"
 import { describeRoute, validator, resolver } from "hono-openapi"
 import z from "zod"
 import { Config } from "../../config/config"
@@ -8,6 +9,43 @@ import { ProviderAuth } from "../../provider/auth"
 import { mapValues } from "remeda"
 import { errors } from "../error"
 import { lazy } from "@synsci/util/lazy"
+
+const profileResponses = {
+  200: { description: "Updated provider profile", content: { "application/json": { schema: resolver(z.boolean()) } } },
+  ...errors(400),
+}
+const profileParams = z.object({
+  providerID: Auth.ProfileProvider,
+  profileID: z.union([z.literal("default"), z.uuid()]),
+})
+
+async function checkProfileConnection(providerID: Auth.ProfileProvider) {
+  const config = await Config.get()
+  const options = config.provider?.[providerID]?.options
+  if (
+    config.disabled_providers?.includes(providerID) ||
+    (config.enabled_providers && !config.enabled_providers.includes(providerID))
+  )
+    throw new Auth.ProfileError("This provider is disabled by configuration.")
+  if (options?.apiKey || options?.tokenCommand)
+    throw new Auth.ProfileError("Remove the configured provider credential before switching profiles.")
+}
+
+async function changeProfile(
+  c: Context,
+  providerID: Auth.ProfileProvider,
+  action: Parameters<typeof Auth.changeProfile>[1],
+) {
+  try {
+    if (action.kind !== "remove") await checkProfileConnection(providerID)
+    await Auth.changeProfile(providerID, action)
+  } catch (error) {
+    if (error instanceof Auth.ProfileError) return c.json({ error: error.message }, 400)
+    throw error
+  }
+  Provider.invalidate()
+  return c.json(true)
+}
 
 export const ProviderRoutes = lazy(() =>
   new Hono()
@@ -90,6 +128,70 @@ export const ProviderRoutes = lazy(() =>
         return c.json(await ProviderAuth.methods())
       },
     )
+    .get(
+      "/:providerID/profiles",
+      describeRoute({
+        operationId: "provider.profiles",
+        summary: "List local provider profiles without credentials",
+        responses: {
+          200: {
+            description: "Saved profiles",
+            content: { "application/json": { schema: resolver(Auth.Profile.array()) } },
+          },
+          ...errors(400),
+        },
+      }),
+      validator("param", z.object({ providerID: Auth.ProfileProvider })),
+      async (c) => {
+        const { providerID } = c.req.valid("param")
+        return c.json(await Auth.profiles(providerID))
+      },
+    )
+    .post(
+      "/:providerID/profiles",
+      describeRoute({
+        operationId: "provider.addProfile",
+        summary: "Save and activate an Anthropic API key profile",
+        responses: profileResponses,
+      }),
+      validator("param", z.object({ providerID: z.literal("anthropic") })),
+      validator("json", z.object({ label: Auth.ProfileLabel, key: z.string().trim().min(1) })),
+      async (c) => {
+        const { providerID } = c.req.valid("param")
+        const input = c.req.valid("json")
+        return changeProfile(c, providerID, {
+          kind: "add",
+          label: input.label,
+          credential: { type: "api", key: input.key },
+        })
+      },
+    )
+    .post(
+      "/:providerID/profiles/:profileID",
+      describeRoute({
+        operationId: "provider.activateProfile",
+        summary: "Use a saved account for subsequent provider requests",
+        responses: profileResponses,
+      }),
+      validator("param", profileParams),
+      async (c) => {
+        const { providerID, profileID } = c.req.valid("param")
+        return changeProfile(c, providerID, { kind: "activate", id: profileID })
+      },
+    )
+    .delete(
+      "/:providerID/profiles/:profileID",
+      describeRoute({
+        operationId: "provider.removeProfile",
+        summary: "Remove one saved profile without choosing another",
+        responses: profileResponses,
+      }),
+      validator("param", profileParams),
+      async (c) => {
+        const { providerID, profileID } = c.req.valid("param")
+        return changeProfile(c, providerID, { kind: "remove", id: profileID })
+      },
+    )
     .post(
       "/:providerID/oauth/authorize",
       describeRoute({
@@ -118,13 +220,16 @@ export const ProviderRoutes = lazy(() =>
         "json",
         z.object({
           method: z.number().meta({ description: "Auth method index" }),
+          label: Auth.ProfileLabel.optional(),
         }),
       ),
       async (c) => {
         const providerID = c.req.valid("param").providerID
-        const { method } = c.req.valid("json")
+        const { method, label } = c.req.valid("json")
         try {
+          if (label && providerID === "openai-codex") await checkProfileConnection(providerID)
           const result = await ProviderAuth.authorize({
+            label,
             providerID,
             method,
           })
@@ -164,16 +269,20 @@ export const ProviderRoutes = lazy(() =>
         z.object({
           method: z.number().meta({ description: "Auth method index" }),
           code: z.string().optional().meta({ description: "OAuth authorization code" }),
+          flowID: z.uuid().optional(),
         }),
       ),
       async (c) => {
         const providerID = c.req.valid("param").providerID
-        const { method, code } = c.req.valid("json")
-        await ProviderAuth.callback({
-          providerID,
-          method,
-          code,
-        })
+        const { method, code, flowID } = c.req.valid("json")
+        try {
+          if (flowID && providerID === "openai-codex") await checkProfileConnection(providerID)
+          await ProviderAuth.callback({ providerID, method, code, flowID })
+        } catch (error) {
+          if (error instanceof Auth.ProfileError) return c.json({ error: error.message }, 400)
+          throw error
+        }
+        Provider.invalidate()
         return c.json(true)
       },
     ),

@@ -1,4 +1,4 @@
-// The website checks [w1]-[w11] of the visual smoke (spec "Platform checks for
+// The website checks [w1]-[w12] of the visual smoke (spec "Platform checks for
 // websites"), run by visual-smoke.mjs in the app it launched, after the phase 1
 // checks. Nothing reaches the internet: inside the app's main process the web
 // session's https is answered by an in-memory fixture (protocol.handle) and its
@@ -121,6 +121,7 @@ window.probe = async () => ({
 </script>`
   return {
     "docs.smoke.test/": page("Docs", `<main><h1>Docs</h1><p>The smoke's approved site.</p></main>`),
+    "www.google.com/search": page("Search fixture", "<main>Search results</main>"),
     "docs.smoke.test/cursor": page(
       "Cursor",
       `<button id="one" style="position:absolute;left:40px;top:60px;width:120px;height:40px">one</button><button id="two" style="position:absolute;left:300px;top:260px;width:120px;height:40px">two</button>`,
@@ -255,7 +256,7 @@ async function installFixture(app, input) {
     ses.resolveHost = async (host) => {
       const name = String(host).toLowerCase().replace(/\.$/, "")
       if (name === "loopback.smoke.test") return { endpoints: [{ address: "127.0.0.1", family: "ipv4" }] }
-      if (name.endsWith(".smoke.test") || name.endsWith(".cross.test"))
+      if (name === "www.google.com" || name.endsWith(".smoke.test") || name.endsWith(".cross.test"))
         return { endpoints: [{ address: "93.184.215.14", family: "ipv4" }] }
       throw new Error(`the smoke resolves only its fixture's names, not ${host}`)
     }
@@ -1261,6 +1262,85 @@ export async function webChecks({
     },
   )
 
+  await debugCheck("[w12] person search, direct navigation and history in the same tab", async () => {
+    const sessionID = "ses_w_address"
+    const act = (action, args) =>
+      engine(
+        (_electron, input) => globalThis.__visualSmoke.engine().browse(input.sessionID, input.action, input.args),
+        { sessionID, action, args },
+      )
+    const query = "galaxy rotation & redshift"
+    const url = "https://www.google.com/search?q=galaxy+rotation+%26+redshift"
+    const { tab } = await act("open_address", { url: query })
+    const visit = async (expected) => {
+      assert.equal(
+        await until(
+          () => tabURL(sessionID, tab),
+          (actual) => actual === expected,
+        ),
+        expected,
+      )
+    }
+    try {
+      await visit(url)
+      await show(sessionID)
+      assert.equal(
+        await until(
+          () => inTab(sessionID, tab, "document.readyState"),
+          (value) => value === "complete",
+        ),
+        "complete",
+      )
+      await act("find", { tab, text: "results" })
+      const match = await until(
+        async () => (await pushes(sessionID)).findLast((state) => state.find?.final),
+        (state) => !!state,
+      )
+      assert.equal(match?.find?.matches, 1, "the native page should find the fixture passage")
+      assert.equal(match.find.active, 1)
+      assert.equal(JSON.stringify(match.find).includes("results"), false)
+      await act("stop_find", { tab })
+      assert.ok((await pushes(sessionID)).some((state) => state.closeFind))
+      const percentage = async () => {
+        const current = (await pushes(sessionID)).at(-1)?.web.tabs.find((item) => item.id === tab)
+        return current?.loading ? undefined : current?.zoom
+      }
+      // Find works while the agent is idle. Zoom changes input coordinates
+      // and requires an explicit takeover, even on a page the person opened.
+      assert.equal((await pushes(sessionID)).at(-1)?.control, "agent")
+      await assert.rejects(act("zoom", { tab, direction: "in" }), /while you have control/)
+      assert.equal(await percentage(), 100)
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().takeOver(id), sessionID)
+      assert.equal((await pushes(sessionID)).at(-1)?.control, "person")
+      await act("zoom", { tab, direction: "in" })
+      assert.equal(await until(percentage, (value) => value === 110), 110)
+      assert.equal(
+        await engine(
+          (_electron, input) =>
+            globalThis.__visualSmoke.engine().web.pages.contents(input.sessionID, input.tab).getZoomMode(),
+          { sessionID, tab },
+        ),
+        "isolated",
+      )
+      await act("navigate", { tab, url: "docs.smoke.test/cursor" })
+      await visit("https://docs.smoke.test/cursor")
+      await act("back", { tab })
+      await visit(url)
+      await act("forward", { tab })
+      await visit("https://docs.smoke.test/cursor")
+      await act("reload", { tab })
+      assert.ok((await hits("www.google.com")).some((hit) => hit.url === url))
+      assert.equal(await until(percentage, (value) => value === 110), 110, "the person's zoom must survive navigation")
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
+      assert.equal(await until(percentage, (value) => value === 100), 100)
+      assert.equal((await pushes(sessionID)).at(-1)?.control, "agent")
+      return "Search and history reached the local fixtures. Hand-back reset isolated page zoom."
+    } finally {
+      await show()
+      await forget(sessionID)
+    }
+  })
+
   // --- [w5] ------------------------------------------------------------------
   await debugCheck(
     "[w5] take over: the person's navigate to an unapproved host loads with no pending and browser_read is refused with 409; hand back: the agent's next action is admitted",
@@ -1288,12 +1368,10 @@ export async function webChecks({
       await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
       const next = await command(sessionID, projectA, "browser_read", { sites: sites() })
       assert.equal(next.status, 200, JSON.stringify(next.body))
-      // Handed back on a site the agent may not use: it is admitted, and told so (the backend then asks).
-      assert.deepEqual(next.body.result.refused, {
-        reason: "unapproved",
-        host: "other.smoke.test",
-        origin: "https://other.smoke.test",
-      })
+      // A deliberate HTTPS visit approves this exact origin for this conversation.
+      // It becomes visible to the agent only after the person hands back.
+      assert.equal(next.body.result.refused, undefined)
+      assert.deepEqual(next.body.result.personSites, ["https://other.smoke.test"])
       const back = await ok(sessionID, projectA, "browser_open", {
         url: "https://docs.smoke.test/",
         sites: sites(),
@@ -1301,7 +1379,7 @@ export async function webChecks({
       })
       assert.equal(back.url, "https://docs.smoke.test/")
       await forget(sessionID)
-      return `the person loaded ${url} with no pending; read under take-over 409 ${JSON.stringify(read.body)}; after hand-back read 200 (refused ${JSON.stringify(next.body.result.refused)}) and open 200`
+      return `the person loaded ${url} with no pending; read under take-over 409 ${JSON.stringify(read.body)}; after hand-back read 200 for the exact person-approved site and open 200`
     },
   )
 

@@ -5,7 +5,7 @@ import { displayPath } from "./display-path"
 import DESCRIPTION from "./glob.txt"
 import { Ripgrep } from "../file/ripgrep"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
-import { BrowserProfile } from "../browser/profile"
+import { SignInStorage } from "../sign-in-storage"
 
 export const GlobTool = Tool.define("glob", {
   description: DESCRIPTION,
@@ -39,7 +39,7 @@ export const GlobTool = Tool.define("glob", {
     const limit = 100
     const files = []
     let truncated = false
-    const profile = await BrowserProfile.exclusions(search)
+    const profile = await SignInStorage.exclusions(search)
     for await (const file of Ripgrep.files({
       cwd: search,
       glob: [params.pattern, ...profile.globs],

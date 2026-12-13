@@ -46,7 +46,7 @@ const percent = (value: number | undefined) =>
  *
  * Colour comes from the surrounding `color` (the theme's strong text token by
  * default), never from a hex value. Indeterminate unless a real 0–1 `progress`
- * exists. Sizes: 180–220 for a full surface, 120–160 for a pane, never below 64.
+ * exists. Keep the animation at least 64 pixels wide so the mark stays legible.
  */
 export function AtomLoader(props: { size?: number; caption?: string; progress?: number; class?: string }) {
   const size = () => props.size ?? 160
@@ -88,7 +88,7 @@ export function AtomLoader(props: { size?: number; caption?: string; progress?: 
 export function LoadingScreen(props: { caption?: string; size?: number; class?: string }) {
   return (
     <div data-component="loading-screen" class={props.class} role="status" aria-live="polite">
-      <AtomLoader size={props.size ?? 180} caption={props.caption} />
+      <AtomLoader size={props.size ?? 112} caption={props.caption} />
     </div>
   )
 }

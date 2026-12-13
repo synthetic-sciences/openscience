@@ -105,9 +105,10 @@ export namespace SessionProcessor {
     model: { providerID: string; id: string },
     cause: unknown,
     error: E,
+    profile?: string,
   ): Promise<E | ReturnType<InstanceType<typeof MessageV2.APIError>["toObject"]>> {
     if (error.name !== "APIError") return error
-    const notice = await ModelRejection.handle(model.providerID, model.id, cause)
+    const notice = await ModelRejection.handle(model.providerID, model.id, cause, profile)
     if (!notice) return error
     const data = error.data as { statusCode?: number; responseBody?: string; metadata?: Record<string, string> }
     return new MessageV2.APIError({
@@ -1104,6 +1105,7 @@ export namespace SessionProcessor {
           // Whether this attempt produced readable model output; a stream
           // that died before any may be sent once more as a new request.
           let produced = false
+          let profile: string | undefined
           try {
             limitStop?.signal.throwIfAborted()
             progress("preparing")
@@ -1133,6 +1135,9 @@ export namespace SessionProcessor {
               agent: streamInput.agent.name,
               modelID: input.model.id,
               abort: transport.signal,
+              onProfile: (id: string) => {
+                profile = id
+              },
               onRequest: () => {
                 output?.start()
                 progress("connecting")
@@ -1548,7 +1553,12 @@ export namespace SessionProcessor {
             const error =
               timeoutError(cause) ??
               incompleteError(cause) ??
-              (await rejection(input.model, cause, MessageV2.fromError(cause, { providerID: input.model.providerID })))
+              (await rejection(
+                input.model,
+                cause,
+                MessageV2.fromError(cause, { providerID: input.model.providerID }),
+                profile,
+              ))
             // A context-window overflow is deterministic — retrying the same
             // oversized input can only fail again. Signal the outer loop (via the
             // "overflow" return below) to compact + resume instead of burning

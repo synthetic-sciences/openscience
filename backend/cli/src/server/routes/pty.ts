@@ -1,11 +1,37 @@
-import { Hono } from "hono"
+import { Hono, type MiddlewareHandler } from "hono"
 import { describeRoute, validator, resolver } from "hono-openapi"
 import { upgradeWebSocket } from "hono/bun"
 import z from "zod"
 import { Pty } from "@/pty"
+import { ClaudeLaunchError } from "@/pty/claude-profile"
+import { isAllowedHost } from "../host-guard"
 import { Storage } from "../../storage/storage"
 import { errors } from "../error"
 import { lazy } from "@synsci/util/lazy"
+
+const localOnly = { message: "Open named Claude Code terminals from the local workspace." }
+
+export function localProfileRequest(request: Request) {
+  if (!isAllowedHost(new URL(request.url).hostname)) return false
+  if (["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"].some((key) => request.headers.has(key)))
+    return false
+  const origin = request.headers.get("origin")
+  if (!origin)
+    return (
+      request.method === "GET" &&
+      !request.headers.has("upgrade") &&
+      request.headers.get("sec-fetch-site") === "same-origin"
+    )
+  if (!URL.canParse(origin)) return false
+  const page = new URL(origin)
+  return page.origin === origin && ["http:", "https:"].includes(page.protocol) && isAllowedHost(page.hostname)
+}
+
+const localProfile: MiddlewareHandler = async (c, next) => {
+  const id = c.req.param("ptyID")
+  if (id && Pty.get(id)?.program === "claude-profile" && !localProfileRequest(c.req.raw)) return c.json(localOnly, 403)
+  return next()
+}
 
 export const PtyRoutes = lazy(() =>
   new Hono()
@@ -27,7 +53,8 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        return c.json(Pty.list())
+        const local = localProfileRequest(c.req.raw)
+        return c.json(Pty.list().filter((info) => local || info.program !== "claude-profile"))
       },
     )
     .post(
@@ -50,8 +77,14 @@ export const PtyRoutes = lazy(() =>
       }),
       validator("json", Pty.CreateInput),
       async (c) => {
-        const info = await Pty.create(c.req.valid("json"))
-        return c.json(info)
+        const input = c.req.valid("json")
+        if (input.program === "claude-profile" && !localProfileRequest(c.req.raw)) return c.json(localOnly, 403)
+        return Pty.create(input)
+          .then((info) => c.json(info))
+          .catch((error) => {
+            if (error instanceof ClaudeLaunchError) return c.json({ message: error.message }, 400)
+            throw error
+          })
       },
     )
     .get(
@@ -73,6 +106,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      localProfile,
       async (c) => {
         const info = Pty.get(c.req.valid("param").ptyID)
         if (!info) {
@@ -100,6 +134,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      localProfile,
       validator("json", Pty.UpdateInput),
       async (c) => {
         const info = await Pty.update(c.req.valid("param").ptyID, c.req.valid("json"))
@@ -125,6 +160,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      localProfile,
       async (c) => {
         await Pty.remove(c.req.valid("param").ptyID)
         return c.json(true)
@@ -149,6 +185,7 @@ export const PtyRoutes = lazy(() =>
         },
       }),
       validator("param", z.object({ ptyID: z.string() })),
+      localProfile,
       upgradeWebSocket((c) => {
         const id = c.req.param("ptyID")
         let handler: ReturnType<typeof Pty.connect>

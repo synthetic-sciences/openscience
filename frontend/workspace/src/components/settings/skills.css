@@ -253,6 +253,21 @@
   }
 }
 
+@container skills-workspace (max-width: 480px) {
+  .settings-skills .skills-workspace__views button {
+    flex: 1 0 auto;
+    flex-direction: column;
+    height: auto;
+    gap: 2px;
+    padding: 5px 3px;
+  }
+
+  .settings-skills .skills-workspace__shelf-toggle strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* One row grammar: the title, the slug and purpose on one line beneath it,
    and the controls at the right. No glyph column, no third column. */
 .settings-skills .skills-workspace__row {

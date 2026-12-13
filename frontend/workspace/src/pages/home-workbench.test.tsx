@@ -112,7 +112,7 @@ describe("ProjectsWorkbench", () => {
     const row = host.querySelector<HTMLButtonElement>('[data-project="prj_atlas"]')
 
     expect(host.querySelector("h1")?.textContent).toBe("Projects")
-    expect(host.textContent).toContain("Research workspaces, sessions, and files in one place.")
+    expect(row?.querySelector("time")?.title).toBeTruthy()
     expect(row?.textContent).toContain("Gateway")
     expect(row?.textContent).not.toContain("Local project")
     expect(row?.textContent).toContain("4 sessions")
@@ -148,6 +148,22 @@ describe("ProjectsWorkbench", () => {
     const wordmark = host.querySelector<HTMLElement>(".atlas-wordmark > span")
     expect(wordmark?.style.fontSize).toBe("14.5px")
     expect(wordmark?.style.fontWeight).toBe("var(--font-weight-emphasis)")
+  })
+
+  test("reports work in progress and leaves keyboard input to the active dialog", async () => {
+    const host = mount(() =>
+      subject.ProjectsWorkbench({
+        ...props,
+        projects: [{ ...props.projects[0], working: true }],
+        shortcutsBlocked: true,
+      }),
+    )
+    await Promise.resolve()
+    expect(host.querySelector("[data-project]")?.textContent).toContain("Working now")
+    const event = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+    expect(document.activeElement).not.toBe(host.querySelector("input"))
   })
 
   test("announces dynamic result counts without leaving a visual count badge", async () => {

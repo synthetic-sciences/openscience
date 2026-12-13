@@ -57,7 +57,9 @@ describe("workspace design foundation", () => {
     )
     expect(terminal).toMatch(/\.terminal-surface__tab,\s*\.terminal-surface__close\s*\{[^}]*height:\s*32px/s)
     expect(atlas).not.toContain(".terminal-surface")
-    expect(settings).toMatch(/--settings-type-helper:\s*12px/)
+    expect(settings).toMatch(/--settings-type-heading:\s*16px/)
+    expect(settings).toMatch(/--settings-type-row:\s*15px/)
+    expect(settings).toMatch(/--settings-type-helper:\s*14px/)
     expect(settings).toMatch(
       /\.settings-dialog :where\(\.text-11-medium, \.text-10-medium\)\s*\{[^}]*font-size:\s*var\(--settings-type-helper\)/s,
     )

@@ -759,6 +759,8 @@ describe("Visual pane", () => {
     expect(fake.calls).toEqual([["web", "ses_a", "save_page", { tab: entry.id, url: entry.url }]])
     const web = { tabs: [], saved: [entry.url], savedPersistent: true }
     fake.push(state({ tabs: [], web }))
+    expect(host.querySelector('[aria-label="Saved pages"]')).toBeNull()
+    host.querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
     expect(host.textContent).toContain("Saved on this device")
     const reopen = host.querySelector<HTMLButtonElement>('[aria-label^="Reopen "]')!
     const remove = host.querySelector<HTMLButtonElement>('[aria-label^="Remove https:"]')!
@@ -854,24 +856,27 @@ describe("Visual pane", () => {
     expect(add().disabled).toBe(false)
   })
 
-  test("the person can open a website tab from an empty pane", async () => {
+  test("an empty pane has one address bar and ignores a blank submission", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [], active: undefined }))
-    expect(host.textContent).toContain("Visuals and websites the agent opens in this conversation appear here.")
-    host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
-    expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
+    const address = host.querySelector<HTMLInputElement>("[data-browser-address]")!
+    expect(address.closest("form")).not.toBeNull()
+    expect(host.querySelectorAll("[data-browser-address]")).toHaveLength(1)
+    address.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    expect(fake.calls).toHaveLength(0)
+    expect(host.querySelector('[aria-label="New tab"]')).toBeNull()
   })
 
-  test("an empty pane's Open a website opens the person's tab and puts the cursor in its address bar", async () => {
+  test("an explicit new tab puts the cursor in its address bar", async () => {
     const fake = fakeBridge()
     fake.bridge.web = async (...args) => {
       fake.calls.push(["web", ...args])
       return args[1] === "new_tab" ? { tab: BLANK.id } : undefined
     }
     const { host } = mount(fake.bridge)
-    fake.push(state({ tabs: [], active: undefined }))
-    const open = buttonNamed(host, "Open a website")!
+    fake.push(state({ tabs: [SIR], active: SIR }))
+    const open = host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!
     expect(open).toBeDefined()
     open.click()
     expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
@@ -887,6 +892,100 @@ describe("Visual pane", () => {
     )
     await frames()
     expect(document.activeElement).not.toBe(host.querySelector('input[aria-label="Address"]'))
+  })
+
+  test("the address bar submits the person's words explicitly and preserves a rejected input", async () => {
+    const fake = fakeBridge()
+    fake.bridge.web = async (...args) => {
+      fake.calls.push(["web", ...args])
+      throw new Error("Address refused")
+    }
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [], active: undefined }))
+    const input = host.querySelector<HTMLInputElement>("input[name=address]")!
+    input.value = "  galaxy rotation curves  "
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    expect(fake.calls).toHaveLength(0)
+    const form = input.closest("form")!
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    submit()
+    submit()
+    await frames()
+    expect(fake.calls).toEqual([["web", "ses_a", "open_address", { url: "galaxy rotation curves" }]])
+    expect(host.textContent).toContain("Address refused")
+    expect(input.value).toContain("galaxy rotation curves")
+    fake.push(state({ tabs: [], active: undefined, busy: "browser_read" }))
+    submit()
+    expect(fake.calls).toHaveLength(1)
+  })
+
+  test("address shortcuts select the current page from the toolbar or a focused web view", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const current = state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } })
+    fake.push(current)
+    const input = host.querySelector<HTMLInputElement>("[data-browser-address]")!
+    const button = host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!
+    button.focus()
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "l", ctrlKey: true, bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(input)
+    expect(input.selectionEnd).toBe(ARXIV.url.length)
+    button.focus()
+    fake.push({ ...current, focusAddress: true })
+    await frames()
+    expect(document.activeElement).toBe(input)
+    button.focus()
+    fake.push(current)
+    await frames()
+    expect(document.activeElement).toBe(button)
+    expect(fake.calls).toHaveLength(0)
+  })
+
+  test("find stays in the active website and clears on escape, navigation, or a new agent action", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const current = state({ view: "web", web: { tabs: [ARXIV, UNTITLED], active: ARXIV.id } })
+    const input = () => host.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')
+    const key = (target: HTMLElement, key: string, extra: KeyboardEventInit = {}) =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }))
+    fake.push(current)
+    const address = host.querySelector<HTMLInputElement>('[aria-label="Address"]')!
+    key(address, "f", { metaKey: true })
+    await frames()
+    expect(document.activeElement).toBe(input())
+    input()!.value = "wavelength"
+    input()!.dispatchEvent(new Event("input", { bubbles: true }))
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "find", { tab: ARXIV.id, text: "wavelength" }])
+    fake.push({ ...current, find: { tab: ARXIV.id, active: 1, matches: 4, final: true } })
+    expect(host.textContent).toContain("1 / 4")
+    key(input()!, "Enter", { shiftKey: true })
+    expect(fake.calls.at(-1)).toEqual([
+      "web",
+      "ses_a",
+      "find",
+      { tab: ARXIV.id, text: "wavelength", direction: "previous" },
+    ])
+    key(input()!, "Enter")
+    expect(fake.calls.at(-1)).toEqual([
+      "web",
+      "ses_a",
+      "find",
+      { tab: ARXIV.id, text: "wavelength", direction: "next" },
+    ])
+    key(input()!, "Escape")
+    expect(input()).toBeNull()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "stop_find", { tab: ARXIV.id }])
+    fake.push({ ...current, focusFind: true })
+    expect(input()!.value).toBe("")
+    fake.push({ ...current, web: { ...current.web, active: UNTITLED.id } })
+    expect(input()).toBeNull()
+    fake.push({ ...current, focusFind: true })
+    expect(input()).not.toBeNull()
+    fake.push({ ...current, busy: "browser_read" })
+    expect(input()).toBeNull()
+    fake.push({ ...current, focusFind: true })
+    fake.push({ ...current, closeFind: true })
+    expect(input()).toBeNull()
   })
 
   test("an empty pane says when web browsing is off and links to Customize → Browser", async () => {
@@ -908,7 +1007,7 @@ describe("Visual pane", () => {
     fake.push(state({ tabs: [], active: undefined }))
     await frames()
     expect(on.host.textContent).not.toContain("Web browsing is off")
-    expect(buttonNamed(on.host, "Open a website")).toBeDefined()
+    expect(on.host.querySelector<HTMLInputElement>("[data-browser-address]")?.disabled).toBe(false)
   })
 
   test("the first time the agent uses the browser, a privacy notice shows until dismissed, for good", async () => {

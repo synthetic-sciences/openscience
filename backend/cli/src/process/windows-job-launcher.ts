@@ -1,3 +1,4 @@
+import { launchMode, launchOptions } from "./launch-mode"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -67,6 +68,7 @@ export namespace WindowsJobLauncher {
     file: string
     args?: string[]
     shell?: boolean | string
+    isolatedPty?: boolean
     linuxOwner?: { pid: number; identity: string }
   }): Invocation {
     if (process.platform === "darwin") return DarwinResponsibilityLauncher.wrap(input)
@@ -85,7 +87,7 @@ export namespace WindowsJobLauncher {
         WINDOWS_JOB_LAUNCHER_ARG,
         release,
         ...(input.linuxOwner ? ["linux", String(input.linuxOwner.pid), input.linuxOwner.identity] : []),
-        input.shell === true ? "1" : typeof input.shell === "string" ? input.shell : "0",
+        launchMode(input),
         input.file,
         ...(input.args ?? []),
       ],
@@ -119,8 +121,7 @@ export namespace WindowsJobLauncher {
     subreaper.blockingOutput()
     const child = spawn(file, commandArgs, {
       cwd: process.cwd(),
-      env: process.env,
-      shell: shell === "1" ? true : shell === "0" ? false : shell,
+      ...launchOptions(shell),
       windowsHide: true,
       stdio: "inherit",
     })
@@ -264,8 +265,7 @@ export namespace WindowsJobLauncher {
       }
       const child = spawn(file, commandArgs, {
         cwd: process.cwd(),
-        env: process.env,
-        shell: shell === "1" ? true : shell === "0" ? false : shell,
+        ...launchOptions(shell),
         windowsHide: true,
         stdio: "inherit",
       })

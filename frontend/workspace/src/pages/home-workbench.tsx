@@ -6,6 +6,7 @@ import { AppHeader } from "@/atlas/AppHeader"
 import {
   IconArchive,
   IconChevronRight,
+  IconFolder,
   IconPin,
   IconPinFilled,
   IconPlus,
@@ -20,6 +21,7 @@ import "./home-workbench.css"
 
 export type HomeProject = PreparedProject & {
   sessions?: number
+  working?: boolean
 }
 
 export function ProjectsWorkbench(props: {
@@ -29,6 +31,7 @@ export function ProjectsWorkbench(props: {
   totalProjects: number
   query: string
   refreshing?: boolean
+  shortcutsBlocked?: boolean
   accessory?: JSX.Element
   notice?: JSX.Element
   serverName: string
@@ -45,17 +48,31 @@ export function ProjectsWorkbench(props: {
 }): JSX.Element {
   const recent = () => props.state === "recent"
   const [clock, setClock] = createStore({ now: Date.now() })
+  let input: HTMLInputElement | undefined
+  let list: HTMLUListElement | undefined
   onMount(() => {
+    const search = (event: KeyboardEvent) => {
+      if (!recent() || !input || props.shortcutsBlocked || event.defaultPrevented || event.isComposing) return
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=dialog]"))
+      )
+        return
+      event.preventDefault()
+      input.focus()
+      input.select()
+    }
+    window.addEventListener("keydown", search)
     const refresh = () => setClock("now", Date.now())
     const interval = setInterval(refresh, 60_000)
     document.addEventListener("visibilitychange", refresh)
     onCleanup(() => {
       clearInterval(interval)
+      window.removeEventListener("keydown", search)
       document.removeEventListener("visibilitychange", refresh)
     })
   })
-  let input: HTMLInputElement | undefined
-
   const clearSearch = () => {
     props.onQuery("")
     input?.focus()
@@ -72,7 +89,7 @@ export function ProjectsWorkbench(props: {
     const relative =
       DateTime.fromMillis(project.updatedAt).toRelative({ base: DateTime.fromMillis(clock.now) }) ?? "recently"
     const label = (project.time.activity ?? 0) > project.time.created ? "Active" : "Created"
-    return `${label} ${relative}`
+    return `${label} ${Math.abs(clock.now - project.updatedAt) < 60_000 ? "just now" : relative}`
   }
 
   return (
@@ -114,7 +131,11 @@ export function ProjectsWorkbench(props: {
                   </span>
                 </Show>
               </div>
-              <p>Research workspaces, sessions, and files in one place.</p>
+              <Show when={props.state === "loading"}>
+                <p>
+                  {props.serverStatus === "checking" ? "Connecting to" : "Connected to"} {props.serverName}
+                </p>
+              </Show>
             </div>
             <div class="science-home__heading-actions">
               <button
@@ -140,14 +161,22 @@ export function ProjectsWorkbench(props: {
                   aria-label="Search projects"
                   aria-controls="science-home-project-list"
                   value={props.query}
-                  placeholder="Search projects by name, folder, or ID"
+                  placeholder="Search projects"
+                  title="Search by name, folder, or ID"
+                  aria-keyshortcuts="/"
                   onInput={(event) => props.onQuery(event.currentTarget.value)}
                   onKeyDown={(event) => {
-                    if (event.key !== "Escape") return
-                    props.onQuery("")
+                    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+                    if (event.key === "Escape") clearSearch()
+                    else if (event.key === "ArrowDown")
+                      list?.querySelector<HTMLButtonElement>("[data-project]")?.focus()
+                    else if (event.key === "Enter" && props.query.trim() && props.projects[0])
+                      props.onOpen(props.projects[0])
+                    else return
+                    event.preventDefault()
                   }}
                 />
-                <Show when={props.query}>
+                <Show when={props.query} fallback={<kbd aria-hidden="true">/</kbd>}>
                   <button type="button" aria-label="Clear search" onClick={clearSearch}>
                     <IconX size={12} strokeWidth={1.5} />
                   </button>
@@ -169,8 +198,8 @@ export function ProjectsWorkbench(props: {
             <Match when={props.state === "error"}>
               <section class="science-home__state science-home__state--error" role="alert">
                 <div>
-                  <strong>Local workspace unavailable</strong>
-                  <span>Check the selected server, then try the connection again.</span>
+                  <strong>Can’t reach this server</strong>
+                  <span>Check your connection or choose another server.</span>
                 </div>
                 <button class="science-home__button" type="button" onClick={props.onRetry}>
                   Try again
@@ -182,7 +211,7 @@ export function ProjectsWorkbench(props: {
               <section class="science-home__state science-home__state--empty">
                 <div>
                   <strong>Create your first project</strong>
-                  <span>Open a research folder or start blank, then send your first message.</span>
+                  <span>Start blank or add existing folders.</span>
                 </div>
                 <button class="science-home__button" type="button" onClick={props.onCreate}>
                   New project
@@ -204,7 +233,7 @@ export function ProjectsWorkbench(props: {
                       >
                         <div>
                           <strong>No active projects</strong>
-                          <span>Restore an archived project below or start a new one.</span>
+                          <span>Restore a project below or create one.</span>
                         </div>
                       </section>
                     }
@@ -216,7 +245,7 @@ export function ProjectsWorkbench(props: {
                     >
                       <div>
                         <strong>No matching projects</strong>
-                        <span>No projects match “{props.query.trim()}”. Try another search or clear this one.</span>
+                        <span>Try another name, folder, or project ID.</span>
                       </div>
                       <button class="science-home__button" type="button" onClick={clearSearch}>
                         Clear search
@@ -226,6 +255,7 @@ export function ProjectsWorkbench(props: {
                 }
               >
                 <ul
+                  ref={list}
                   id="science-home-project-list"
                   class="science-home__projects"
                   aria-labelledby="science-home-projects-title"
@@ -238,10 +268,26 @@ export function ProjectsWorkbench(props: {
                           type="button"
                           data-project={project.id}
                           title={`Open ${projectName(project)}`}
+                          onKeyDown={(event) => {
+                            if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+                              return
+                            const row = event.currentTarget.parentElement
+                            if (event.key === "Escape" || (event.key === "ArrowUp" && !row?.previousElementSibling))
+                              input?.focus()
+                            else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                              const next =
+                                event.key === "ArrowUp" ? row?.previousElementSibling : row?.nextElementSibling
+                              next?.querySelector<HTMLButtonElement>("[data-project]")?.focus()
+                            } else return
+                            event.preventDefault()
+                          }}
                           onPointerEnter={preloadSession}
                           onFocus={preloadSession}
                           onClick={() => props.onOpen(project)}
                         >
+                          <span class="science-home__project-icon" aria-hidden="true">
+                            <IconFolder size={20} strokeWidth={1.5} />
+                          </span>
                           <span class="science-home__project-copy">
                             <strong>{projectName(project)}</strong>
                             <span class="science-home__project-meta">
@@ -253,12 +299,19 @@ export function ProjectsWorkbench(props: {
                                   ·
                                 </span>
                               </Show>
-                              <time
-                                datetime={DateTime.fromMillis(project.updatedAt).toISO() ?? undefined}
-                                title="Last research activity; opening a project does not change this date"
+                              <Show
+                                when={project.working}
+                                fallback={
+                                  <time
+                                    datetime={DateTime.fromMillis(project.updatedAt).toISO() ?? undefined}
+                                    title={DateTime.fromMillis(project.updatedAt).toLocaleString(DateTime.DATETIME_MED)}
+                                  >
+                                    {activityLabel(project)}
+                                  </time>
+                                }
                               >
-                                {activityLabel(project)}
-                              </time>
+                                <span class="science-home__working">Working now</span>
+                              </Show>
                             </span>
                           </span>
                         </button>
@@ -303,7 +356,11 @@ export function ProjectsWorkbench(props: {
                       {(project) => (
                         <li>
                           <span>{projectName(project)}</span>
-                          <button type="button" onClick={() => props.onRestore(project)}>
+                          <button
+                            type="button"
+                            aria-label={`Restore ${projectName(project)}`}
+                            onClick={() => props.onRestore(project)}
+                          >
                             Restore
                           </button>
                         </li>

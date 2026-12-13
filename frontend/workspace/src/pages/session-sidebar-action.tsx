@@ -1,12 +1,21 @@
-import { Show, type JSX } from "solid-js"
-import { IconCpu, IconFolder, IconTerminal, IconActivity, IconBookOpen, IconVisual } from "@/atlas/shared/Icon"
+import { createSignal, Show, type JSX } from "solid-js"
+import {
+  IconChevronDown,
+  IconCpu,
+  IconFolder,
+  IconTerminal,
+  IconActivity,
+  IconBookOpen,
+  IconVisual,
+} from "@/atlas/shared/Icon"
 import { preloadTerminal } from "@/components/terminal"
 import type { dict as en } from "@/i18n/en"
 import { publicContextAvailable } from "./public-contexts"
 import "./session-sidebar.css"
 
-export type SessionContext =
-  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "visual" | "artifact"
+import type { ContextTab } from "@/atlas/store/ui"
+
+export type SessionContext = ContextTab
 
 type SidebarKey = Extract<keyof typeof en, `session.context.browser${string}`>
 const ENGLISH: Record<SidebarKey, string> = {
@@ -18,7 +27,7 @@ const translate = (t: ((key: SidebarKey) => string) | undefined) => (key: Sideba
 
 /** Contexts that need a conversation: from a new one, opening them starts it, as Terminal always has. */
 export function contextNeedsSession(context: SessionContext) {
-  return context === "terminal" || context === "visual"
+  return context === "terminal" || context === "visual" || context === "sidechat"
 }
 
 export function CompactContextActions(props: {
@@ -135,18 +144,28 @@ export function SidebarAction(props: {
 }
 
 export function SessionSidebarActions(props: {
+  rail?: boolean
   context: SessionContext
   contextOpen: boolean
   onContext: (context: SessionContext) => void
   t?: (key: SidebarKey) => string
 }): JSX.Element {
   const text = translate(props.t)
+  const [folded, setFolded] = createSignal(false)
+  const visible = () => props.rail || !folded()
   return (
     <div class="session-sidebar__context-actions">
-      <div class="session-sidebar__group-label" aria-hidden="true">
+      <button
+        class="session-sidebar__group-label"
+        type="button"
+        aria-expanded={visible()}
+        aria-controls="workspace-views"
+        onClick={() => setFolded(!folded())}
+      >
         Workspace
-      </div>
-      <div class="session-sidebar__action-list">
+        <IconChevronDown size={14} />
+      </button>
+      <div id="workspace-views" class="session-sidebar__action-list" hidden={!visible()}>
         <SidebarAction
           label="Files"
           detail="Project files"

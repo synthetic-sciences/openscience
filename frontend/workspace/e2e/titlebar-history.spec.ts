@@ -16,7 +16,7 @@ test("browser back/forward navigates between sessions", async ({ page, slug, sdk
   try {
     await gotoSession(one.id)
 
-    const sidebar = page.getByRole("complementary").filter({ has: page.getByRole("button", { name: "New research" }) })
+    const sidebar = page.getByRole("complementary").filter({ has: page.getByRole("button", { name: "New chat" }) })
     const target = sidebar.getByRole("button", { name: twoTitle, exact: true })
     await expect(target).toBeVisible()
     await target.scrollIntoViewIfNeeded()

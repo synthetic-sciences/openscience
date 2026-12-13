@@ -32,6 +32,8 @@ import { PaneResizer } from "@/atlas/PaneResizer"
 import { AppHeader } from "@/atlas/AppHeader"
 import { FONT_SANS } from "@/styles/tokens"
 import { uiStore } from "@/atlas/store/ui"
+import { requestWorkFocus } from "@/atlas/work-focus"
+import { WorkMenu } from "@/atlas/WorkMenu"
 import { useGlobalKeys } from "@/atlas/useGlobalKeys"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
@@ -264,9 +266,13 @@ export default function Page(): JSX.Element {
   const openContext = (context: SessionContext) => {
     if (!publicContextAvailable(context)) return
     uiStore.openContext(context)
-    // A new conversation has no session yet: the Terminal and the Browser start one.
-    if (!contextNeedsSession(context)) return
-    void ensureSession()
+    if (contextNeedsSession(context) && params.id === "new") {
+      void ensureSession().then((id) => {
+        if (id && uiStore.context() === context) requestWorkFocus({ project: sdk.scope, session: id, context })
+      })
+      return
+    }
+    requestWorkFocus({ project: sdk.scope, session: params.id ?? "new", context })
   }
 
   async function deleteSession(sessionID: string) {
@@ -607,7 +613,19 @@ export default function Page(): JSX.Element {
     const onOpenContext = (event: Event) => {
       const context = (event as CustomEvent).detail?.context
       if (
-        !(["files", "terminal", "kernels", "autoresearch", "references", "trace"] as SessionContext[]).includes(context)
+        !(
+          [
+            "files",
+            "terminal",
+            "kernels",
+            "autoresearch",
+            "references",
+            "visual",
+            "changes",
+            "sidechat",
+            "tasks",
+          ] as SessionContext[]
+        ).includes(context)
       )
         return
       openContext(context)
@@ -799,7 +817,7 @@ export default function Page(): JSX.Element {
       {
         id: "session.new",
         title: "New session",
-        description: "Start a new research conversation",
+        description: "Start a chat in this project",
         category: "Session",
         onSelect: newSession,
       },
@@ -807,6 +825,7 @@ export default function Page(): JSX.Element {
         id: "project.files",
         title: "Open project files",
         description: "Browse, preview, and edit files in this project",
+        keybind: "mod+shift+f",
         category: "Project",
         onSelect: () => openContext("files"),
       },
@@ -817,6 +836,41 @@ export default function Page(): JSX.Element {
         category: "Project",
         onSelect: () => openContext("kernels"),
       },
+      {
+        id: "session.changes",
+        title: "Open changes",
+        description: "Review files changed in this conversation",
+        keybind: "mod+shift+d",
+        category: "Session",
+        onSelect: () => openContext("changes"),
+      },
+      {
+        id: "session.sidechat",
+        title: "Open side chat",
+        description: "Ask a separate question beside this conversation",
+        keybind: "mod+;",
+        category: "Session",
+        onSelect: () => openContext("sidechat"),
+      },
+      {
+        id: "session.tasks",
+        title: "Open background tasks",
+        description: "Inspect running and finished agents",
+        category: "Session",
+        onSelect: () => openContext("tasks"),
+      },
+      ...(publicContextAvailable("visual")
+        ? [
+            {
+              id: "session.browser",
+              title: language.t("session.context.browser.open"),
+              description: language.t("session.context.browser.detail"),
+              category: "Session",
+              keybind: "mod+shift+b",
+              onSelect: () => openContext("visual"),
+            },
+          ]
+        : []),
       // Desktop app only, like the sidebar's entry.
       ...(publicContextAvailable("references")
         ? [
@@ -1148,6 +1202,15 @@ export default function Page(): JSX.Element {
         <SessionsSidebar
           projectName={projectName()}
           sessions={sessions()}
+          activity={(session) => {
+            const id = session.id
+            if (sync.data.permission[id]?.length || sync.data.question[id]?.length) return "Needs you"
+            const status = sync.data.session_status[id]?.type
+            if (status === "retry") return "Retrying"
+            if (status && status !== "idle") return "Working"
+            if (sessionTabs.dirty(id) && id !== params.id) return "Draft"
+            if (sessionTabs.unread(id, session.time?.updated ?? 0)) return "Unread"
+          }}
           archivedSessions={archivedSessions()}
           activeId={params.id}
           dirParam={params.dir ?? ""}
@@ -1717,6 +1780,9 @@ function Header(props: {
         onWarm={props.onWarm}
       />
       <SessionContextUsage variant="header" sample={props.context} />
+      <Show when={!uiStore.rightPaneOpen()}>
+        <WorkMenu sessionID={props.active === "new" ? undefined : props.active} launcher />
+      </Show>
     </AppHeader>
   )
 }
@@ -1724,6 +1790,7 @@ function Header(props: {
 function SessionsSidebar(props: {
   projectName: string
   sessions: SyncSession[]
+  activity: (session: SyncSession) => string | undefined
   archivedSessions: SyncSession[]
   activeId: string | undefined
   dirParam: string
@@ -1753,6 +1820,48 @@ function SessionsSidebar(props: {
   const language = useLanguage()
   const compact = createMediaQuery("(max-width: 719px)")
   const mobileHidden = () => compact() && !props.mobileOpen
+  const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl "
+  const [filter, setFilter] = createSignal<string>()
+  const matches = createMemo(() => {
+    const term = filter()?.trim().toLowerCase()
+    return term
+      ? props.sessions.filter((item) => (item.title || "Session").toLowerCase().includes(term))
+      : props.sessions
+  })
+  let toggle: HTMLButtonElement | undefined
+  let list: HTMLElement | undefined
+  const dismiss = () => {
+    setFilter(undefined)
+    toggle?.focus()
+  }
+  const choose = (id: string) => {
+    setFilter(undefined)
+    props.onSelect(id)
+  }
+  createEffect(on([() => props.dirParam, mobileHidden, () => props.collapsed], () => setFilter(undefined)))
+  const move: JSX.EventHandler<HTMLElement, KeyboardEvent> = (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return
+    const from = event.target
+    const field = from instanceof HTMLInputElement && from.type === "search"
+    if (!field && !from.matches(".session-sidebar__session-main")) return
+    if (event.key === "Escape" && filter() !== undefined) {
+      event.preventDefault()
+      event.stopPropagation()
+      return dismiss()
+    }
+    if (field && event.key === "Enter") {
+      const first = matches()[0]
+      if (first) choose(first.id)
+      return
+    }
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+    const rows = [...(list?.querySelectorAll<HTMLButtonElement>(".session-sidebar__session-main") ?? [])]
+    if (!rows.length) return
+    event.preventDefault()
+    const index = rows.findIndex((row) => row === from)
+    const next = event.key === "ArrowDown" ? index + 1 : index < 0 ? rows.length - 1 : index - 1
+    rows[(next + rows.length) % rows.length].focus()
+  }
   let sidebar: HTMLElement | undefined
 
   createEffect(() => {
@@ -1765,6 +1874,7 @@ function SessionsSidebar(props: {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault()
+        if (filter() !== undefined) return dismiss()
         props.onCloseMobile()
         return
       }
@@ -1798,7 +1908,7 @@ function SessionsSidebar(props: {
       class="atlas-scroll session-sidebar"
       data-mobile-open={props.mobileOpen ? "true" : "false"}
       data-collapsed={props.collapsed ? "true" : "false"}
-      aria-label="Research sessions"
+      aria-label="Sessions"
       aria-hidden={mobileHidden() ? "true" : undefined}
       aria-modal={compact() && props.mobileOpen ? "true" : undefined}
       role={compact() && props.mobileOpen ? "dialog" : undefined}
@@ -1843,48 +1953,33 @@ function SessionsSidebar(props: {
         </button>
       </div>
 
-      <nav class="session-sidebar__actions" aria-label="Research navigation">
+      <nav class="session-sidebar__actions" aria-label="Project navigation">
         <div class="session-sidebar__action-list session-sidebar__primary-actions">
           <SidebarAction
             class="session-sidebar__new"
-            label={props.creating ? "Creating…" : "New"}
+            label={props.creating ? "Creating…" : "New chat"}
             detail="Start a session"
-            ariaLabel="New research"
-            shortcut="⌘N"
+            ariaLabel="New chat"
+            shortcut={modifier + "N"}
             disabled={props.creating}
             onClick={props.onNew}
           >
             <IconPlus size={16} strokeWidth={1.5} />
           </SidebarAction>
           <SidebarAction
-            label="Import"
-            detail="From Claude Code or Codex"
-            ariaLabel="Import a Claude Code or Codex conversation"
-            onClick={props.onImport}
-          >
-            <IconDownload size={16} strokeWidth={1.5} />
-          </SidebarAction>
-          <SidebarAction
             label="Search"
             detail="Files, messages, and actions"
             ariaLabel="Search this project"
-            shortcut="⌘K"
+            shortcut={modifier + "K"}
             onClick={props.onSearch}
           >
             <IconSearch size={16} strokeWidth={1.5} />
-          </SidebarAction>
-          <SidebarAction
-            label="Customize"
-            detail="Open settings"
-            ariaLabel="Customize OpenScience"
-            onClick={props.onCustomize}
-          >
-            <IconSettings size={16} strokeWidth={1.5} />
           </SidebarAction>
           <ProjectTrustControl />
         </div>
 
         <SessionSidebarActions
+          rail={props.collapsed && !compact()}
           context={props.context}
           contextOpen={props.contextOpen}
           onContext={props.onContext}
@@ -1910,17 +2005,48 @@ function SessionsSidebar(props: {
         />
       </Show>
 
-      <div class="session-sidebar__label" id="session-sidebar-sessions">
-        Sessions
+      <div class="session-sidebar__label">
+        <span id="session-sidebar-sessions">Sessions</span>
+        <button
+          type="button"
+          ref={toggle}
+          aria-label="Filter sessions"
+          title="Filter sessions"
+          aria-expanded={filter() !== undefined}
+          aria-controls="project-sessions"
+          onClick={() => (filter() === undefined ? setFilter("") : dismiss())}
+        >
+          <Show when={filter() === undefined} fallback={<IconX size={14} />}>
+            <IconSearch size={14} />
+          </Show>
+        </button>
       </div>
-
-      <nav class="session-sidebar__list" aria-labelledby="session-sidebar-sessions">
-        <For each={props.sessions}>
+      <Show when={filter() !== undefined}>
+        <input
+          class="session-sidebar__filter"
+          type="search"
+          aria-label="Filter sessions by title"
+          placeholder="Find a chat…"
+          autocomplete="off"
+          ref={(node) => queueMicrotask(() => node.focus())}
+          onInput={(event) => setFilter(event.currentTarget.value)}
+          onKeyDown={move}
+        />
+      </Show>
+      <nav
+        ref={list}
+        id="project-sessions"
+        class="session-sidebar__list"
+        aria-labelledby="session-sidebar-sessions"
+        onKeyDown={move}
+      >
+        <For each={matches()}>
           {(s) => (
             <SessionRow
               session={s}
+              activity={props.activity(s)}
               active={props.activeId === s.id}
-              onSelect={() => props.onSelect(s.id)}
+              onSelect={() => choose(s.id)}
               onWarm={() => props.onWarm(s.id)}
               onDelete={() => props.onDelete(s.id)}
               onArchive={() => props.onArchive(s.id)}
@@ -1929,8 +2055,10 @@ function SessionsSidebar(props: {
             />
           )}
         </For>
-        <Show when={props.sessions.length === 0}>
-          <div class="session-sidebar__empty">No sessions yet.</div>
+        <Show when={matches().length === 0}>
+          <div class="session-sidebar__empty" role="status">
+            {filter()?.trim() ? "No matching sessions" : "No sessions yet."}
+          </div>
         </Show>
       </nav>
       <Show when={props.archivedSessions.length > 0}>
@@ -1955,6 +2083,24 @@ function SessionsSidebar(props: {
           </div>
         </details>
       </Show>
+      <div class="session-sidebar__footer">
+        <SidebarAction
+          label="Import chat"
+          detail="From Claude Code or Codex"
+          ariaLabel="Import a Claude Code or Codex conversation"
+          onClick={props.onImport}
+        >
+          <IconDownload size={16} strokeWidth={1.5} />
+        </SidebarAction>
+        <SidebarAction
+          label="Customize"
+          detail="Open settings"
+          ariaLabel="Customize OpenScience"
+          onClick={props.onCustomize}
+        >
+          <IconSettings size={16} strokeWidth={1.5} />
+        </SidebarAction>
+      </div>
     </aside>
   )
 }
@@ -1998,6 +2144,7 @@ function ProjectTrustControl(): JSX.Element {
 
 function SessionRow(props: {
   session: SyncSession
+  activity?: string
   active: boolean
   onSelect: () => void
   onWarm: () => void
@@ -2057,6 +2204,7 @@ function SessionRow(props: {
             class="session-sidebar__session-main"
             aria-current={props.active ? "page" : undefined}
             aria-label={props.session.title || "Session"}
+            aria-description={props.activity}
             data-session-id={props.session.id}
             onPointerEnter={props.onWarm}
             onFocus={props.onWarm}
@@ -2070,9 +2218,18 @@ function SessionRow(props: {
               <Show
                 when={props.session.time?.pinned}
                 fallback={
-                  <span class="session-sidebar__session-dot">
-                    <StatusDot status={props.active ? "active" : "muted"} size={7} />
-                  </span>
+                  <Show when={props.activity} fallback={<IconMessageSquare size={13} strokeWidth={1.5} />}>
+                    <StatusDot
+                      status={
+                        props.activity === "Working"
+                          ? "active"
+                          : props.activity === "Needs you" || props.activity === "Retrying"
+                            ? "pending"
+                            : "done"
+                      }
+                      size={8}
+                    />
+                  </Show>
                 }
               >
                 <IconPinFilled size={10} strokeWidth={1.5} />
@@ -2081,6 +2238,11 @@ function SessionRow(props: {
             <span class="session-sidebar__session-title" title="Double-click to rename">
               {props.session.title || "Session"}
             </span>
+            <Show when={props.activity}>
+              <span class="session-sidebar__activity" data-attention={props.activity === "Needs you"}>
+                {props.activity}
+              </span>
+            </Show>
           </button>
         }
       >

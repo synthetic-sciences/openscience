@@ -1,0 +1,84 @@
+.work-menu-trigger {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  justify-content: center;
+  align-items: center;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  background: none;
+  cursor: pointer;
+}
+.work-menu-trigger:hover,
+.work-menu-trigger[aria-expanded="true"] {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+.work-menu-trigger:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.work-menu-running {
+  padding-inline-start: 5px;
+  color: var(--color-text-interactive);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+[data-component="dropdown-menu-content"].work-menu {
+  width: min(288px, calc(100vw - 18px));
+  max-height: min(80dvh, var(--kb-popper-content-available-height, 80dvh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 13px;
+  padding: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.work-menu[data-component] [data-slot="dropdown-menu-item"] {
+  gap: 9px;
+  min-height: 35px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: var(--font-weight-regular);
+}
+.work-menu [data-slot="dropdown-menu-item-label"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.work-menu [data-slot="dropdown-menu-separator"] {
+  margin: 5px 8px;
+}
+.work-menu kbd,
+.work-menu-meta,
+.work-menu-add,
+.work-menu-remove {
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-small);
+}
+.work-menu-add {
+  color: var(--color-success);
+}
+.work-menu-remove {
+  color: var(--color-error);
+}
+.work-tab-empty {
+  margin: 24px;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-medium);
+}
+@media (pointer: coarse) {
+  .work-menu-trigger,
+  .work-menu[data-component] [data-slot="dropdown-menu-item"] {
+    min-height: 44px;
+  }
+  .work-menu-trigger {
+    min-width: 44px;
+  }
+}

@@ -32,13 +32,15 @@ import { StartupUpdateCheck } from "@/components/settings/startup-update"
 import "./app.css"
 
 const NotFound = () => (
-  <main class="app-not-found" aria-labelledby="not-found-title">
-    <span class="app-not-found__eyebrow">404</span>
-    <h1 id="not-found-title">Page not found</h1>
-    <p>This address does not match a project, session, or OpenScience workspace.</p>
-    <A class="app-not-found__action" href="/">
-      Back to Projects
-    </A>
+  <main class="workspace-recovery app-not-found" aria-labelledby="not-found-title">
+    <div class="workspace-recovery__body">
+      <span class="workspace-recovery__label">Error 404</span>
+      <h1 id="not-found-title">Page not found</h1>
+      <p>This address does not match a project, session, or OpenScience workspace.</p>
+      <A class="workspace-recovery__action" href="/">
+        Back to Projects
+      </A>
+    </div>
   </main>
 )
 
@@ -73,7 +75,7 @@ export function AppBaseProviders(props: ParentProps) {
 function ServerKey(props: ParentProps) {
   const server = useServer()
   return (
-    <Show when={server.url} keyed>
+    <Show when={server.url} keyed fallback={<LoadingScreen caption="Connecting to workspace" />}>
       {props.children}
     </Show>
   )

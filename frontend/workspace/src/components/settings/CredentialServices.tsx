@@ -190,8 +190,8 @@ export const CredentialServices: Component<{
 
   return (
     <section class="credential-services settings-section">
-      <div class="settings-section-heading flex-wrap">
-        <div class="min-w-0 flex-1 basis-[240px]">
+      <div class="settings-section-heading">
+        <div>
           <h3>{props.title}</h3>
           <p>
             {props.description}

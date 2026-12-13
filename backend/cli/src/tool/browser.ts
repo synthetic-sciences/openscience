@@ -6,7 +6,7 @@ import { Instance } from "../project/instance"
 import { BrowserApproval, BrowserSites } from "../browser/approval"
 import { BrowserGuard } from "../browser/guard"
 import { BrowserTrace } from "../browser/trace"
-import { BrowserProfile } from "../browser/profile"
+import { SignInStorage } from "../sign-in-storage"
 import { Sites } from "../browser/sites"
 import { PermissionNext } from "../permission/next"
 import { Provenance } from "../science/provenance/store"
@@ -626,8 +626,8 @@ async function uploadFile(file: string) {
   if (hidden(Instance.directory, resolved) || hidden(root, canonical)) {
     throw new Error("The upload file cannot be in or under a hidden (dot) folder or have a dot-prefixed name")
   }
-  if (await BrowserProfile.contains(resolved)) {
-    throw new Error("The upload file cannot be in the built-in browser's sign-in storage")
+  if (await SignInStorage.contains(resolved)) {
+    throw new Error("The upload file cannot be in private sign-in storage")
   }
   const stat = await fs.stat(canonical).catch(() => undefined)
   if (!stat?.isFile()) throw new Error("The upload file must be an existing file")

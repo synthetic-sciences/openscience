@@ -1,3 +1,4 @@
+import { launchMode, launchOptions } from "./launch-mode"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -38,6 +39,7 @@ export namespace DarwinResponsibilityLauncher {
     file: string
     args?: string[]
     shell?: boolean | string
+    isolatedPty?: boolean
     /** Marker written after optional session creation but before ledger release. */
     ready?: string
     /** Create an owned POSIX session when the spawning API has no detached flag. */
@@ -55,7 +57,7 @@ export namespace DarwinResponsibilityLauncher {
         release,
         input.ready ?? "-",
         input.ownSession ? "1" : "0",
-        input.shell === true ? "1" : typeof input.shell === "string" ? input.shell : "0",
+        launchMode(input),
         String(process.pid),
         ownerIdentity,
         input.file,
@@ -186,8 +188,7 @@ export namespace DarwinResponsibilityLauncher {
     try {
       child = spawn(file, commandArgs, {
         cwd: process.cwd(),
-        env: process.env,
-        shell: shell === "1" ? true : shell === "0" ? false : shell,
+        ...launchOptions(shell),
         stdio: "inherit",
         // Interactive shells must inherit the controlling terminal to claim
         // its foreground process group and support job control. Responsibility

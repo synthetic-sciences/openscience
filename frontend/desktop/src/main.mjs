@@ -8,7 +8,7 @@ import { createServer } from "node:http"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from "electron"
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from "electron"
 import {
   apply as applyUpdate,
   current as currentUpdate,
@@ -43,6 +43,7 @@ const execute = promisify(execFile)
 // whether the shell's trace is on (the pane's reports carry it only then).
 const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
+const workspaceSize = { width: 1440, height: 940 }
 const splashPage = fileURLToPath(new URL("./splash/splash.html", import.meta.url))
 const windows = new Set()
 const remoteWindows = new Set()
@@ -70,6 +71,7 @@ const state = {
   runtimeLifecycle: "never_started",
   /** Startup finished: the first workspace window loaded and the splash is gone. */
   started: false,
+  restartAfterFailure: false,
   updateHelperLaunched: false,
   desktopParentToken: randomBytes(24).toString("hex"),
   updateTrusted: false,
@@ -162,10 +164,6 @@ const workspaceSender = (event) =>
     isLocal: (window) => windows.has(window) && !remoteWindows.has(window),
     isLocalURL: localNavigation,
   })
-
-function html(value) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
-}
 
 function guiEnvironment() {
   const env = { ...process.env }
@@ -923,8 +921,11 @@ function stop() {
       await closeUpdateServer()
     }
     for (const window of windows) window.destroy()
+    // Schedule a retry only after the old service has released its workspace.
+    if (state.restartAfterFailure) app.relaunch()
     app.exit(0)
   })().catch((error) => {
+    state.restartAfterFailure = false
     state.exiting = false
     state.stopTask = undefined
     if (state.updateRestart && !state.updateHelperLaunched) {
@@ -1023,8 +1024,7 @@ async function createWindow(remote) {
     callback(permissions.has(permission) && workspaceNavigation(details?.requestingUrl || contents.getURL(), origin))
   })
   const window = new BrowserWindow({
-    width: 1440,
-    height: 940,
+    ...workspaceSize,
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -1227,13 +1227,14 @@ app
       // No write is in flight yet, so anything still staged is from a kill.
       void sweepAppearance(appearanceFile())
       splash = new BrowserWindow({
-        width: 520,
-        height: 300,
-        resizable: false,
+        ...workspaceSize,
+        minWidth: 320,
+        minHeight: 240,
         show: false,
         title: "OpenScience",
         backgroundColor: appearance().background,
         webPreferences: {
+          preload: fileURLToPath(new URL("./splash/preload.cjs", import.meta.url)),
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
@@ -1302,14 +1303,20 @@ app
         app.exit(1)
         return
       }
-      // Startup failures may carry a multi-line log tail; give it room and
-      // keep its line breaks.
-      splash.setResizable(true)
-      splash.setSize(760, 560)
-      splash.center()
-      await splash.loadURL(
-        `data:text/html;charset=utf-8,${encodeURIComponent(`<main style="font:16px system-ui;padding:48px"><h1>OpenScience could not start</h1><p style="font-size:13px;white-space:pre-wrap;word-break:break-word">${html(message)}</p></main>`)}`,
-      )
+      // Keep diagnostics out of document URLs and limit recovery to this window.
+      splash.webContents.ipc.handle("openscience:startup", async (event, action) => {
+        const frame = event.senderFrame
+        if (!frame || frame !== splash.webContents.mainFrame || fileURLToPath(frame.url) !== splashPage)
+          throw new Error("Unexpected startup frame")
+        if (action === "details") return message
+        if (action === "copy") return clipboard.writeText(message)
+        if (action !== "restart" && action !== "quit") throw new Error("Unknown startup action")
+        if (state.exiting) return
+        state.restartAfterFailure = action === "restart"
+        await stop()
+      })
+      await splash.loadFile(splashPage, { query: splashQuery(appearance(), "failure") })
+      splash.show()
     }
   })
   .catch((error) => {

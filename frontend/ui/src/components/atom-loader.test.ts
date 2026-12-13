@@ -118,7 +118,7 @@ describe("LoadingScreen", () => {
     expect(screen?.getAttribute("role")).toBe("status")
     expect(screen?.getAttribute("aria-live")).toBe("polite")
     const loader = screen?.querySelector("synsci-loader")
-    expect(loader?.getAttribute("size")).toBe("180")
+    expect(loader?.getAttribute("size")).toBe("112")
     expect(loader?.getAttribute("caption")).toBe("Starting workspace")
     expect(loader?.getAttribute("aria-label")).toBe("Starting workspace")
     expect(screen?.textContent).toBe("Starting workspace")
@@ -166,7 +166,7 @@ describe("desktop splash", () => {
     }
   })
 
-  test("captions and labels the mark for the state in its URL", async () => {
+  test("announces the launch state even before the decorative mark upgrades", async () => {
     const page = await Bun.file(new URL("../../../desktop/src/splash/splash.html", import.meta.url)).text()
     const script = await Bun.file(new URL("../../../desktop/src/splash/splash.js", import.meta.url)).text()
     const markup = page.slice(page.indexOf("<body>") + "<body>".length, page.indexOf("<script"))
@@ -180,17 +180,54 @@ describe("desktop splash", () => {
         history.replaceState(null, "", `/?state=${state}&scheme=light&background=%23f7f7f7&foreground=%231f1f1f`)
         new Function(script)()
         const loader = document.querySelector<HTMLElement>("synsci-loader")
-        expect(loader?.getAttribute("caption")).toBe(caption)
-        expect(loader?.getAttribute("aria-label")).toBe(caption)
-        expect(loader?.getAttribute("role")).toBe("img")
-        // The shared pre-upgrade rules show the element's own text, as the
-        // workspace's wrapper does; the splash has no ::after of its own, and
-        // it reserves the box from the size the mark will draw at.
-        expect(loader?.textContent).toBe(caption)
-        expect(loader?.style.getPropertyValue("--atom-loader-size")).toBe(`${loader?.getAttribute("size")}px`)
+        expect(loader?.getAttribute("aria-hidden")).toBe("true")
+        expect(loader?.hasAttribute("progress")).toBe(false)
+        expect(document.querySelector('[role="status"] p')?.textContent).toBe(caption)
+        expect(document.querySelector(".recovery")?.hasAttribute("hidden")).toBe(true)
         expect(document.documentElement.dataset.colorScheme).toBe("light")
         expect(document.documentElement.style.getPropertyValue("--background-base")).toBe("#f7f7f7")
       }
+    } finally {
+      history.replaceState(null, "", "/")
+      delete document.documentElement.dataset.colorScheme
+      document.documentElement.removeAttribute("style")
+    }
+  })
+
+  test("startup failure renders plain-text details and recovers from refused clipboard and restart actions", async () => {
+    const page = await Bun.file(new URL("../../../desktop/src/splash/splash.html", import.meta.url)).text()
+    const script = await Bun.file(new URL("../../../desktop/src/splash/splash.js", import.meta.url)).text()
+    const actions: string[] = []
+    const refused = async () => {
+      throw new Error("Unavailable")
+    }
+    const diagnostic = "未能启动\n<img src=x>"
+    try {
+      document.body.innerHTML = page.slice(page.indexOf("<body>") + "<body>".length, page.indexOf("<script"))
+      history.replaceState(null, "", "/?state=failure")
+      new Function("window", script)({
+        startupRecovery: {
+          details: async () => diagnostic,
+          copy: refused,
+          restart: refused,
+          quit: async () => void actions.push("quit"),
+        },
+      })
+      await Promise.resolve()
+      expect(document.querySelector("synsci-loader")).toBeNull()
+      expect(document.querySelector("pre")?.textContent).toBe(diagnostic)
+      expect(document.querySelector("img")).toBeNull()
+      const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`)!
+      expect(document.activeElement).toBe(button("restart"))
+      button("copy").click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(document.querySelector("#notice")?.textContent).toContain("manually")
+      button("restart").click()
+      expect(button("quit").disabled).toBe(true)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(button("quit").disabled).toBe(false)
+      button("quit").click()
+      expect(actions).toEqual(["quit"])
     } finally {
       history.replaceState(null, "", "/")
       delete document.documentElement.dataset.colorScheme

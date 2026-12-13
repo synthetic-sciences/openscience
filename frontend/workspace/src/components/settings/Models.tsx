@@ -23,6 +23,7 @@ import { ModelRateDetails } from "./ModelRateDetails"
 import { CodexConnection, GrokConnection } from "./CodexConnection"
 import { SearchConnections } from "./SearchConnections"
 import { ProviderKeys } from "./ProviderKeys"
+import { ProviderProfiles } from "./ProviderProfiles"
 import { modelGroup, modelGroupLabel, modelGroupRank } from "../model-groups"
 import { FilterMenu, PanelBody, PanelHeader, PanelScroll, RowCopy, SearchInput, Section, steady } from "./_shared"
 import { settingsApi } from "./api"
@@ -247,7 +248,8 @@ export default function Models() {
             description={language.t("settings.models.connectionsDescription")}
           >
             <div class="settings-card models-connections-card">
-              <CodexConnection onError={setError} />
+              <CodexConnection />
+              <ProviderProfiles providerID="anthropic" />
               <Show when={sync.data.provider_auth?.["xai-subscription"]?.[0]?.type === "oauth"}>
                 <GrokConnection onError={setError} />
               </Show>

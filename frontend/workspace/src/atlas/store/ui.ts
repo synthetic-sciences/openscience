@@ -4,8 +4,20 @@ import { createStore } from "solid-js/store"
 import { normalizeStoredArtifact, type StoredArtifact } from "@/artifacts/store"
 import { defaultWorkspaceScope, projectScope, workspaceScope } from "./scope"
 
-export type RightPaneTab =
-  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "visual"
+const views = [
+  "files",
+  "terminal",
+  "canvas",
+  "kernels",
+  "autoresearch",
+  "references",
+  "trace",
+  "visual",
+  "changes",
+  "sidechat",
+  "tasks",
+] as const
+export type RightPaneTab = (typeof views)[number]
 export type RightPaneMode = "artifact" | "tools"
 export type ContextTab = RightPaneTab | "artifact"
 export type ArtifactPaneTab = "details" | "code" | "run" | "messages" | "environment" | "review" | "history"
@@ -74,7 +86,7 @@ interface TransientState {
 // User-selectable agents. A previously-persisted agent that no longer exists (e.g. a
 // removed mode) falls back to the default rather than sending an invalid agent.
 const VALID_AGENTS = new Set(["research", "biology", "physics", "ml", "plan"])
-const TABS = new Set<RightPaneTab>(["files", "terminal", "kernels", "autoresearch", "references", "trace", "visual"])
+const TABS = new Set<RightPaneTab>(views)
 const ARTIFACT_TABS = new Set<ArtifactPaneTab>([
   "details",
   "code",

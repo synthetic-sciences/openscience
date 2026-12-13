@@ -14,6 +14,11 @@ import {
   type JSX,
 } from "solid-js"
 import { uiStore, type ContextTab, type WorkTab } from "@/atlas/store/ui"
+import { SideChat } from "./SideChat"
+import { ChangesPane } from "./ChangesPane"
+import { BackgroundTasks } from "./BackgroundTasks"
+import { WorkMenu } from "./WorkMenu"
+import { focusWorkTab, requestWorkFocus, workFocus } from "./work-focus"
 import { ComputeSurface } from "@/atlas/ComputeSurface"
 import { BrowserReferences } from "@/atlas/BrowserReferences"
 import { AutoresearchPane } from "@/atlas/AutoresearchPane"
@@ -39,6 +44,9 @@ import { AtomLoader } from "@synsci/ui/atom-loader"
 import { PaneResizer } from "@/atlas/PaneResizer"
 import {
   IconArchive,
+  IconClock,
+  IconMessageSquare,
+  IconEdit,
   IconBookOpen,
   IconArtifact,
   IconChevronLeft,
@@ -68,6 +76,9 @@ import {
 import "./right-pane-tabs.css"
 
 const labels: Record<ContextTab, string> = {
+  changes: "Changes",
+  sidechat: "Side chat",
+  tasks: "Background tasks",
   artifact: "Files",
   files: "Files",
   terminal: "Terminal",
@@ -145,14 +156,17 @@ export function RightPaneFrame(props: {
   })
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!props.modal) return
+    // Portaled menus bubble through the Solid tree but own their keyboard interaction.
+    if (!props.modal || event.defaultPrevented || event.isComposing || !(event.target instanceof Element)) return
+    if (!refs.pane?.contains(event.target)) return
     if (event.key === "Escape") {
+      if (event.target.closest('[aria-haspopup][aria-expanded="true"]')) return
       event.preventDefault()
       event.stopPropagation()
       props.onClose()
       return
     }
-    if (event.key !== "Tab" || !refs.pane) return
+    if (event.key !== "Tab") return
     const items = Array.from(refs.pane.querySelectorAll<HTMLElement>(focusable)).filter(
       (item) => !item.closest('[hidden], [aria-hidden="true"], [inert]'),
     )
@@ -350,6 +364,10 @@ export function RightPane(
       discardFileDraft(target.file.directory, target.file.path, target.file.scope, target.file.sessionID, owner.server)
     uiStore.closeWorkTab(target?.id ?? id)
   }
+  const revealConversation = () => {
+    if (narrow()) uiStore.closeContext()
+    else setExpanded(false)
+  }
   const closePane = async () => {
     const owner = fileOwner()
     const pending = openDirty()
@@ -383,6 +401,21 @@ export function RightPane(
   })
   createEffect(() => {
     if (context() === "files") setSeen(true)
+  })
+
+  createEffect(() => {
+    const request = workFocus()
+    if (!request || request.project !== project() || request.session !== session()) return
+    if (!uiStore.rightPaneOpen() || context() !== request.context) {
+      requestWorkFocus(undefined)
+      return
+    }
+    const id = requestAnimationFrame(() => {
+      if (request !== workFocus()) return
+      requestWorkFocus(undefined)
+      if (frame.pane?.isConnected) focusWorkTab(frame.pane, request.context)
+    })
+    onCleanup(() => cancelAnimationFrame(id))
   })
 
   onMount(() => {
@@ -482,11 +515,17 @@ export function RightPane(
               <WorkTabStrip
                 tabs={uiStore.workTabs()}
                 active={uiStore.activeWorkTab()}
-                onSelect={uiStore.activateWorkTab}
+                onSelect={(id, focus) => {
+                  uiStore.activateWorkTab(id)
+                  if (focus && (context() === "visual" || context() === "sidechat")) {
+                    requestWorkFocus({ project: project(), session: session(), context: context() })
+                  }
+                }}
                 onClose={(id) => void closeWorkTab(id)}
                 onReorder={uiStore.moveWorkTab}
               />
             </Show>
+            <WorkMenu sessionID={visualSession()} />
             <div class="research-inspector__controls">
               <Show when={!narrow() && !expanded()}>
                 <DropdownMenu placement="bottom-end">
@@ -673,6 +712,27 @@ export function RightPane(
               <Match when={context() === "files" && uiStore.saved()}>
                 {(current) => <StoredArtifactView artifact={current()} />}
               </Match>
+              <Match when={context() === "changes"}>
+                <ChangesPane sessionID={visualSession()} />
+              </Match>
+              <Match when={context() === "sidechat"}>
+                <Show
+                  when={visualSession()}
+                  keyed
+                  fallback={<p class="work-tab-empty">Start a chat to open a side conversation.</p>}
+                >
+                  {(id) => <SideChat sessionID={id} onNavigate={revealConversation} />}
+                </Show>
+              </Match>
+              <Match when={context() === "tasks"}>
+                <Show
+                  when={visualSession()}
+                  keyed
+                  fallback={<p class="work-tab-empty">Tasks appear here once you start a chat.</p>}
+                >
+                  {(id) => <BackgroundTasks sessionID={id} onNavigate={revealConversation} />}
+                </Show>
+              </Match>
               <Match when={context() === "kernels"}>
                 <ComputeSurface />
               </Match>
@@ -716,6 +776,9 @@ function workTabIcon(tab: WorkTab): JSX.Element {
   if (tab.kind === "saved") return <IconArchive size={16} strokeWidth={1.5} />
   if (tab.kind === "file")
     return <FileIcon node={{ path: tab.file.name, type: "file" }} class="right-pane-file-icon" aria-hidden="true" />
+  if (tab.context === "tasks") return <IconClock size={16} />
+  if (tab.context === "sidechat") return <IconMessageSquare size={16} />
+  if (tab.context === "changes") return <IconEdit size={16} />
   if (tab.context === "files") return <IconFolder size={16} strokeWidth={1.5} />
   if (tab.context === "terminal") return <IconTerminal size={16} strokeWidth={1.5} />
   if (tab.context === "kernels") return <IconCpu size={16} strokeWidth={1.5} />
@@ -728,7 +791,7 @@ function workTabIcon(tab: WorkTab): JSX.Element {
 function WorkTabStrip(props: {
   tabs: WorkTab[]
   active: string | undefined
-  onSelect: (id: string) => void
+  onSelect: (id: string, focus?: boolean) => void
   onClose: (id: string) => void
   onReorder: (id: string, to: number) => void
 }): JSX.Element {
@@ -736,14 +799,20 @@ function WorkTabStrip(props: {
   const workTabLabel = (tab: WorkTab) => workTabText(tab, language.t)
   let strip: HTMLElement | undefined
 
+  const reveal = () => {
+    strip?.querySelector<HTMLElement>('.inspector-tab-pair[data-active="true"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    })
+  }
   createEffect(() => {
-    const active = props.active
-    if (!active) return
-    queueMicrotask(() =>
-      Array.from(strip?.querySelectorAll<HTMLElement>("[data-work-tab]") ?? [])
-        .find((item) => item.dataset.workTab === active)
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
-    )
+    if (props.active) queueMicrotask(reveal)
+  })
+  onMount(() => {
+    if (!strip) return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    onCleanup(() => observer.disconnect())
   })
 
   return (
@@ -760,6 +829,7 @@ function WorkTabStrip(props: {
             class="inspector-tab-pair"
             title={tab.kind === "file" ? tab.file.path : tab.kind === "saved" ? tab.artifact.title : workTabLabel(tab)}
             data-active={props.active === tab.id ? "true" : undefined}
+            data-kind={tab.kind}
             role="presentation"
           >
             <button
@@ -767,6 +837,7 @@ function WorkTabStrip(props: {
               class="inspector-tab"
               role="tab"
               data-work-tab={tab.id}
+              aria-label={workTabLabel(tab)}
               tabindex={props.active === tab.id ? 0 : -1}
               aria-selected={props.active === tab.id}
               data-active={props.active === tab.id ? "true" : undefined}
@@ -784,7 +855,7 @@ function WorkTabStrip(props: {
                 event.preventDefault()
                 props.onReorder(dragged, index())
               }}
-              onClick={() => props.onSelect(tab.id)}
+              onClick={() => props.onSelect(tab.id, true)}
               onKeyDown={(event) => {
                 if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
                   event.preventDefault()

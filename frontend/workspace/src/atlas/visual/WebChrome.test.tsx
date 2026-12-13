@@ -101,6 +101,40 @@ describe("Website chrome", () => {
     expect(pane.address().value).toBe("https://doi.org/10.1000/182")
   })
 
+  test("blank tabs show an empty editable address and never navigate on IME composition", () => {
+    const pane = mount({ tab: { ...TAB, url: "about:blank", title: "" } })
+    expect(pane.address().value).toBe("")
+    typeInto(pane.address(), "银河")
+    pane.address().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }))
+    expect(pane.calls).toEqual([])
+    enter(pane.address())
+    expect(pane.calls).toEqual([["navigate", { tab: TAB.id, url: "银河" }]])
+  })
+
+  test("progress and recovery follow the active tab and retry only when the shell permits", () => {
+    const pane = mount({ tab: { ...TAB, loading: true } })
+    expect(pane.host.querySelector("[role=progressbar]")).not.toBeNull()
+    expect(pane.named("Reload").disabled).toBe(true)
+    const failure = { ...TAB, loadError: "Check your connection." }
+    pane.setTab(failure)
+    expect(pane.host.querySelector("[role=progressbar]")).toBeNull()
+    expect(pane.host.textContent).toContain("Check your connection.")
+    expect(pane.host.textContent).not.toContain("Try again")
+    expect(pane.host.querySelector('[aria-label="Secure connection"]')).toBeNull()
+    pane.setTab({ ...failure, canRetry: true })
+    const retry = pane.host.querySelector<HTMLButtonElement>(".visual-pane__failure button")!
+    pane.setLocked(true)
+    expect(retry.disabled).toBe(true)
+    pane.setLocked(false)
+    retry.click()
+    expect(pane.calls).toEqual([["retry", { tab: TAB.id }]])
+    pane.setTab({ ...TAB, httpStatus: 404 })
+    expect(pane.host.textContent).toContain("HTTP 404")
+    expect(pane.host.textContent).not.toContain("Try again")
+    pane.setTab(TAB)
+    expect(pane.host.textContent).not.toContain("HTTP 404")
+  })
+
   test("an address the shell refuses shows its reason under the bar", async () => {
     const pane = mount({
       refuse:
