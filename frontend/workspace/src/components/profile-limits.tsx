@@ -26,11 +26,21 @@ function percent(value: number) {
 }
 
 export function profileLimits(usage: Usage, now: number) {
-  if (!Array.isArray(usage?.windows) || !Number.isFinite(usage.observedAt)) return []
+  if (
+    !Array.isArray(usage?.windows) ||
+    !Number.isSafeInteger(usage.observedAt) ||
+    usage.observedAt <= 0 ||
+    usage.observedAt > 8_640_000_000_000_000
+  )
+    return []
   return usage.windows.slice(0, 2).flatMap((window) => {
     if (!Number.isFinite(window?.resetAt) || window.resetAt <= now || window.resetAt > 8_640_000_000_000_000) return []
     const subscription = window.kind === "subscription"
-    if (subscription && (!Number.isSafeInteger(window.windowMinutes) || window.windowMinutes <= 0)) return []
+    if (
+      subscription &&
+      (!Number.isFinite(window.usedPercent) || !Number.isSafeInteger(window.windowMinutes) || window.windowMinutes <= 0)
+    )
+      return []
     if (
       !subscription &&
       ((window.kind !== "tokens" && window.kind !== "requests") ||
@@ -87,18 +97,20 @@ export function ProfileLimits(props: { usage: Usage; mode: "settings" | "menu" |
           }
         >
           <div class="profile-limits" aria-label="Last reported limits" role="group">
-            <For each={entries()}>
-              {(entry) => (
-                <div class="profile-limit" data-low={entry.left <= 10}>
-                  <span class="profile-limit__window">{entry.title}</span>
-                  <span class="profile-limit__track" aria-hidden="true">
-                    <span style={{ width: entry.left + "%" }} />
-                  </span>
-                  <span class="profile-limit__amount">{entry.amount}</span>
-                  <span class="profile-limit__time">{entry.timing}</span>
-                </div>
-              )}
-            </For>
+            <div class="profile-windows">
+              <For each={entries()}>
+                {(entry) => (
+                  <div class="profile-limit" data-low={entry.left <= 10}>
+                    <span class="profile-limit__window">{entry.title}</span>
+                    <span class="profile-limit__track" aria-hidden="true">
+                      <span style={{ width: entry.left + "%" }} />
+                    </span>
+                    <span class="profile-limit__amount">{entry.amount}</span>
+                    <span class="profile-limit__time">{entry.timing}</span>
+                  </div>
+                )}
+              </For>
+            </div>
             <span class="profile-limit__observed">{observed()}</span>
           </div>
         </Show>

@@ -654,3 +654,23 @@ test("an expired or malformed estimate leaves the account picker usable without 
   await settle()
   expect(accounts()[1]?.textContent).toBe("Research group")
 })
+
+test("missing usage never looks like a full subscription allowance", async () => {
+  const now = Date.now()
+  fixture.events.provider = {
+    profiles: async () => ({
+      data: profiles().map((row, i) => ({
+        ...row,
+        usage: {
+          observedAt: i ? Number.MAX_SAFE_INTEGER : now,
+          windows: [{ kind: "subscription", windowMinutes: 300, usedPercent: i ? 0 : null, resetAt: now + 60000 }],
+        },
+      })),
+    }),
+  }
+  await startProfiles()
+  expect(accountButton()?.textContent).toBe("ChatGPT")
+  accountButton()!.click()
+  await settle()
+  expect(accounts().map((item) => item.textContent)).toEqual(["ChatGPT", "Research group"])
+})

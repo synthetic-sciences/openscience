@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
+import { sideChatTitle } from "./side-chat"
 import { createOpenScienceClient, type OpenScienceClient } from "@synsci/sdk/v2/client"
 import { createTestServer } from "../../test/vite"
 import solid from "vite-plugin-solid"
@@ -305,4 +306,29 @@ test("losing ownership while open prevents new messages and aborts", async () =>
   host.querySelector<HTMLButtonElement>('[aria-label="Stop side chat"]')!.click()
   await until(() => !!host.querySelector('[role="alert"]')?.textContent?.includes("stop"))
   expect(requests.some((item) => item.path === "/runtime/prompt" || item.path.endsWith("/abort"))).toBe(false)
+})
+
+test("only an unrenamed, isolated companion can display its own project's parent title", () => {
+  const main = {
+    id: "ses_parent",
+    directory: "/study",
+    title: "Observation dates",
+    projectID: "project_test",
+    slug: "dates",
+    version: "1",
+    time: { created: 1, updated: 2 },
+  }
+  const side = { ...main, id: "ses_side_parent", workspace: "isolated" as const, title: "Side chat" }
+  expect(sideChatTitle(side, () => main)).toBe("Side chat · Observation dates")
+  expect(sideChatTitle({ ...side, title: "Side chat · parent" }, () => main)).toBe("Side chat · Observation dates")
+  expect(sideChatTitle({ ...side, title: "My notes" }, () => main)).toBe("My notes")
+  expect(sideChatTitle({ ...side, workspace: "project" }, () => main)).toBe("Side chat")
+  for (const other of [
+    undefined,
+    { ...main, id: "ses_other" },
+    { ...main, directory: "/other" },
+    { ...main, projectID: "project_other" },
+    { ...main, time: { ...main.time, archived: 3 } },
+  ])
+    expect(sideChatTitle(side, () => other)).toBe("Side chat")
 })

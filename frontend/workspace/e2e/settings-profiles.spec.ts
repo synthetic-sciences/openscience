@@ -212,11 +212,19 @@ test("settings distinguish rolling rate limits from subscription windows and exp
   await expect(accounts.getByText(/^Resets /)).toHaveCount(2)
   await expect(keys.getByText("14 of 50 left")).toBeVisible()
   await expect(keys.getByText(/^Refills /)).toHaveCount(2)
-  await page.setViewportSize({ width: 390, height: 780 })
   const limits = dialog.getByRole("group", { name: "Last reported limits" })
   await expect(limits).toHaveCount(2)
-  for (const group of await limits.all()) {
-    expect(await group.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 780 })
+    for (const group of await limits.all()) {
+      expect(await group.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      const tracks = await group
+        .locator(".profile-limit__track")
+        .evaluateAll((nodes) => nodes.map((node) => node.clientWidth))
+      expect(tracks).toHaveLength(2)
+      expect(tracks[0]).toBeGreaterThan(0)
+      expect(tracks[1]).toBe(tracks[0])
+    }
   }
   const loaded = loads
   await page.clock.fastForward(65000)

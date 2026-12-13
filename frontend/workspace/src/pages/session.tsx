@@ -11,6 +11,7 @@ import {
   onMount,
   Show,
   Switch,
+  useContext,
   type JSX,
 } from "solid-js"
 import { useLocation, useNavigate, useParams } from "@solidjs/router"
@@ -77,7 +78,8 @@ import {
 import { StatusDot } from "@/atlas/shared/StatusDot"
 import { IconTrash } from "@/atlas/shared/Icon"
 import { toast } from "@/atlas/Toast"
-import { createSessionTabs } from "@/atlas/store/sessionTabs"
+import { createSessionTabs, SessionTabsContext } from "@/atlas/store/sessionTabs"
+import { sideChatTitle } from "@/atlas/side-chat"
 import { terminalEndpointAvailable } from "@/atlas/terminal-endpoint"
 import { productPreferences, type ProductPreferences } from "@/context/product-preferences"
 import { SIDEBAR_WIDTH, clampSidebarWidth } from "@/pages/session-sidebar-size"
@@ -173,7 +175,7 @@ export default function Page(): JSX.Element {
   const [sessionsCollapsed, setSessionsCollapsed] = createSignal(readSessionSidebar())
   const [sessionsWidth, setSessionsWidth] = createSignal(readSessionSidebarWidth())
   const [sessionListReady, setSessionListReady] = createSignal<string>()
-  const sessionTabs = createSessionTabs()
+  const sessionTabs = useContext(SessionTabsContext) ?? createSessionTabs()
   const hydration = new Map<string, Promise<void>>()
   const prewarmed = new Set<string>()
   // A transcript that failed to load must say so instead of posing as a new,
@@ -478,6 +480,10 @@ export default function Page(): JSX.Element {
     return segs[segs.length - 1] ?? p
   }
   const projectPath = () => sdk.directory
+  const named = (session: SyncSession) => {
+    const title = sideChatTitle(session, sync.session.get)
+    return title === session.title ? session : { ...session, title }
+  }
   const sessions = createMemo<SyncSession[]>(() =>
     [...sync.data.session]
       .filter((s) => !s.parentID && !s.time?.archived)
@@ -486,12 +492,14 @@ export default function Page(): JSX.Element {
           Number(Boolean(b.time?.pinned)) - Number(Boolean(a.time?.pinned)) ||
           (b.time?.pinned ?? 0) - (a.time?.pinned ?? 0) ||
           (b.time?.updated ?? 0) - (a.time?.updated ?? 0),
-      ),
+      )
+      .map(named),
   )
   const archivedSessions = createMemo<SyncSession[]>(() =>
     [...sync.data.session]
       .filter((session) => !session.parentID && Boolean(session.time?.archived))
-      .toSorted((a, b) => (b.time?.archived ?? 0) - (a.time?.archived ?? 0)),
+      .toSorted((a, b) => (b.time?.archived ?? 0) - (a.time?.archived ?? 0))
+      .map(named),
   )
 
   createEffect(
@@ -979,7 +987,8 @@ export default function Page(): JSX.Element {
   // Files and other research surfaces mount only in the right context pane.
   const chatTitle = createMemo(() => {
     if (!params.id || params.id === "new") return "New session"
-    return activeSession()?.title?.trim() || "Session"
+    const session = activeSession()
+    return (session && sideChatTitle(session, sync.session.get)?.trim()) || "Session"
   })
   // Chat scroll: stick to the bottom while the agent streams; detach the
   // moment the user scrolls up (a "jump to latest" button re-attaches).

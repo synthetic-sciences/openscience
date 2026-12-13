@@ -16,6 +16,26 @@ export function mainChatID(id?: string) {
   return sideChatID(parent) === id ? parent : undefined
 }
 
+// Render the link locally. The parent’s title may change and never belongs
+// in the side conversation’s model context or saved transcript.
+export function sideChatTitle(chat: Session, lookup: (id: string) => Session | undefined) {
+  const parent = mainChatID(chat.id)
+  if (!parent || chat.parentID || chat.workspace !== "isolated") return chat.title
+  if (chat.title !== "Side chat" && chat.title !== "Side chat · " + parent.slice(-6)) return chat.title
+  const main = lookup(parent)
+  if (
+    !main ||
+    main.id !== parent ||
+    main.parentID ||
+    main.projectID !== chat.projectID ||
+    main.directory !== chat.directory ||
+    main.time.archived
+  )
+    return "Side chat"
+  const title = main.title?.trim()
+  return title ? "Side chat · " + title : "Side chat"
+}
+
 export type ChatScope = {
   primary: string
   id: string
@@ -59,7 +79,7 @@ export async function createChat(client: OpenScienceClient, scope: ChatScope) {
   const result = await client.session.create({
     id: scope.id,
     workspace: "isolated",
-    title: `Side chat · ${scope.primary.slice(-6)}`,
+    title: "Side chat",
   })
   if (!belongsToChat(result.data, scope, scope.id)) throw new Error("Side chat unavailable")
 }

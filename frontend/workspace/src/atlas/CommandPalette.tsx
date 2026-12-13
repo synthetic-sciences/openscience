@@ -6,6 +6,7 @@ import { useGlobalSync } from "@/context/global-sync"
 import { usePlatform } from "@/context/platform"
 import { useCommand } from "@/context/command"
 import { uiStore } from "@/atlas/store/ui"
+import { sideChatTitle } from "./side-chat"
 import { IconBolt, IconFile, IconFolder, IconMessageSquare, IconSearch } from "@/atlas/shared/Icon"
 import { projectHref, projectPathname, resolveProjectRoute } from "@/utils/project-route"
 import { projectName } from "@/pages/home-projects"
@@ -184,7 +185,7 @@ export function CommandPalette(props: CommandPaletteProps): JSX.Element {
       .slice(0, 5)
       .map((session) => ({
         id: `recent-${session.id}`,
-        label: session.title || "New session",
+        label: sideChatTitle(session, (id) => store.session.find((item) => item.id === id)) || "New session",
         hint: "Recent project session",
         icon: IconMessageSquare,
         category: "Recent sessions",
@@ -198,12 +199,19 @@ export function CommandPalette(props: CommandPaletteProps): JSX.Element {
     const data = hits()
     const scope = active()
     if (!data || !scope) return []
-    const titles = new Map(data.sessions.map((s) => [s.id, s.title]))
+    const [store] = sync.child(scope.directory, { projectID: scope.projectID })
+    const sessions = new Map(store.session.map((s) => [s.id, s]))
+    const titles = new Map(
+      data.sessions.map((hit) => {
+        const current = sessions.get(hit.id)
+        return [hit.id, current ? sideChatTitle(current, (id) => sessions.get(id)) : hit.title] as const
+      }),
+    )
     const list: Cmd[] = []
     data.sessions.forEach((s) => {
       list.push({
         id: `session-${s.id}`,
-        label: s.title || "Untitled session",
+        label: titles.get(s.id) || "Untitled session",
         hint: "Project session",
         icon: IconMessageSquare,
         category: "Sessions",

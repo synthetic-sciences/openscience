@@ -59,7 +59,8 @@ test("side chat keeps its own model turn and draft when switching views and relo
   openSession,
 }) => {
   test.skip(process.env.OPENSCIENCE_E2E_FAKE_MODEL !== "1", "requires the deterministic local model")
-  const primary = await openSession()
+  const title = "Compare observation times"
+  const primary = await openSession(title)
   const side = sideChatID(primary)!
   try {
     const main = page.locator(promptSelector).first()
@@ -90,6 +91,10 @@ test("side chat keeps its own model turn and draft when switching views and relo
     await field.press("Enter")
     const reply = chat.locator('[data-role="assistant"]').filter({ hasText: token })
     await expect(reply).toBeVisible({ timeout: 20000 })
+    const row = page.locator(".session-sidebar__session").filter({ hasText: "Side chat · " + title })
+    await expect(row).toBeVisible()
+    await expect(row).not.toContainText("Unread")
+    expect((await sdk.session.get({ sessionID: side })).data?.title).toBe("Side chat")
     await expect(main).toBeFocused()
     await expect(main).toContainText("Unsent main draft")
     await reply.locator(".side-chat__text").evaluate((body) => {
@@ -122,6 +127,42 @@ test("side chat keeps its own model turn and draft when switching views and relo
     await expect(chat).toBeHidden()
   } finally {
     await sdk.session.delete({ sessionID: side }).catch(() => undefined)
+  }
+})
+
+test("side chat tracks unread replies while hidden and respects a custom name", async ({ page, sdk, openSession }) => {
+  test.skip(process.env.OPENSCIENCE_E2E_FAKE_MODEL !== "1", "requires the deterministic local model")
+  const primary = await openSession("Field notes")
+  const id = sideChatID(primary)!
+  await sdk.session.create({ id, workspace: "isolated", title: "Side chat · " + primary.slice(-6) })
+  try {
+    const send = (text: string) =>
+      sdk.session.prompt({
+        sessionID: id,
+        model: { providerID: "e2e", modelID: "echo" },
+        parts: [{ type: "text", text }],
+      })
+    const row = page.locator(".session-sidebar__session").filter({ hasText: "Side chat · Field notes" })
+    await send("E2E_OK_37512")
+    await expect(row).toContainText("Unread")
+    await page.keyboard.press("ControlOrMeta+;")
+    const chat = page.getByRole("region", { name: "Side chat", exact: true })
+    await expect(chat.locator('[data-role="assistant"]')).toContainText("E2E_OK_37512")
+    await expect(row).not.toContainText("Unread")
+    await page.getByRole("button", { name: "Add side tab" }).click()
+    await page.getByRole("menuitem", { name: /^Changes/ }).click()
+    await expect(chat).toBeHidden()
+    await expect(row).not.toContainText("Unread")
+    await send("E2E_OK_37513")
+    await expect(row).toContainText("Unread")
+    await page.keyboard.press("ControlOrMeta+;")
+    await expect(chat.locator('[data-role="assistant"]').last()).toContainText("E2E_OK_37513")
+    await expect(row).not.toContainText("Unread")
+    await sdk.session.update({ sessionID: id, title: "Timing notes" })
+    await expect(page.getByRole("button", { name: "Timing notes", exact: true })).toBeVisible()
+    await expect(row).toHaveCount(0)
+  } finally {
+    await sdk.session.delete({ sessionID: id }).catch(() => undefined)
   }
 })
 

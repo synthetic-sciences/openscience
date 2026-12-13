@@ -1,4 +1,16 @@
-import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, type Signal } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+  useContext,
+  type Signal,
+} from "solid-js"
+import { SessionTabsContext } from "./store/sessionTabs"
 import { useNavigate } from "@solidjs/router"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
@@ -157,6 +169,33 @@ function Thread(props: {
     disposed = true
     negotiation?.abort()
   })
+
+  const tabs = useContext(SessionTabsContext)
+  const receipt = createMemo(() => {
+    if (!tabs || !ready() || working() || props.full) return
+    const latest = messages().at(-1)
+    if (latest?.role !== "assistant" || !latest.time.completed) return
+    const chat = sync.session.get(id)
+    if (chat && belongsToChat(chat, owner, id)) return chat.time.updated
+  })
+  // A mounted pane may be hidden or scrolled back in history. Only acknowledge
+  // a finished reply once its end is actually on screen in the active document.
+  const observeEnd = (el: HTMLElement, updated: number) => {
+    const observer = new IntersectionObserver((entries) => {
+      if (!current() || document.hidden || !el.isConnected || !entries.at(-1)?.isIntersecting) return
+      if (receipt() === updated) tabs?.markRead(id, updated)
+    })
+    const watch = () => {
+      observer.disconnect()
+      if (!document.hidden) observer.observe(el)
+    }
+    document.addEventListener("visibilitychange", watch)
+    watch()
+    onCleanup(() => {
+      observer.disconnect()
+      document.removeEventListener("visibilitychange", watch)
+    })
+  }
 
   const viewport = (el: HTMLDivElement) => {
     const followEnd = () => {
@@ -386,6 +425,15 @@ function Thread(props: {
               <p role="status">{stopping() ? "Stopping…" : sending() ? "Sending…" : "Working…"}</p>
             </Show>
           </div>
+          <Show when={receipt()} keyed>
+            {(updated) => (
+              <div
+                ref={(el) => observeEnd(el, updated)}
+                aria-hidden="true"
+                style={{ height: "1px", "margin-top": "-1px" }}
+              />
+            )}
+          </Show>
         </div>
         <Show when={approval()}>
           <button class="side-chat__review" type="button" onClick={() => void open()}>
