@@ -53,8 +53,10 @@ export namespace SystemPrompt {
 
   export function science() {
     const text = PROMPT_SCIENCE.trim()
-    if (VisualChannel.available()) return text
-    return DESKTOP_ONLY_SCIENCE.reduce((out, fragment) => out.replace(fragment, ""), text)
+    const desktop = VisualChannel.available()
+    if (desktop && !VisualChannel.websitesOnly()) return text
+    const unavailable = desktop ? DESKTOP_ONLY_SCIENCE.slice(1) : DESKTOP_ONLY_SCIENCE
+    return unavailable.reduce((out, fragment) => out.replace(fragment, ""), text)
   }
 
   /** Header family by wire model id: the model family table decides (provider/family.ts). */
@@ -284,7 +286,11 @@ export namespace SystemPrompt {
     })
     return [
       "<core-skills>",
-      VisualChannel.available() ? INDEX_INTRO : INDEX_INTRO.replace(DESKTOP_ONLY_INDEX, ""),
+      !VisualChannel.available()
+        ? INDEX_INTRO.replace(DESKTOP_ONLY_INDEX, "")
+        : VisualChannel.websitesOnly()
+          ? INDEX_INTRO.replace(DESKTOP_ONLY_INDEX, " web-browsing before using a website in the browser,")
+          : INDEX_INTRO,
       ...core.map((skill) => `- ${skill.name}: ${skill.summary ?? sentence(skill.description)}`),
       ...(pointers.length ? ["Library skills by exact name for provider and database work:", ...pointers] : []),
       `Anything else in the ${catalog.length}-skill library: skill({query:"<focused task>"}) and load an exact returned name. A disagreement you discover between two sources about a convention — a coordinate frame, a numbering, a unit, a version, a file's layout — is the moment to search the library for that convention before choosing a side: the skill says which source is the frame, and a wrong choice there shifts every number after it. The data in front of you have a type — counts, summary statistics, a single-cell matrix, survival times, intensities, peaks, a mutation table — and the library holds the field's standard analysis for each; before designing your own pipeline for such data, search the library for the type, because the standard method is what a reader expects and what a hand-rolled one is judged against; analysis-report lists the standard readings by kind of data, and a request that names a method makes that method the primary analysis with yours beside it.`,

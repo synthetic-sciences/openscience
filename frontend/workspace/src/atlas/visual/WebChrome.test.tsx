@@ -111,6 +111,33 @@ describe("Website chrome", () => {
     expect(pane.calls).toEqual([["navigate", { tab: TAB.id, url: "银河" }]])
   })
 
+  test("Escape leaves composition alone, restores an edited address, then lets the panel dismiss", () => {
+    const pane = mount()
+    const input = pane.address()
+    const escape = (isComposing = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", isComposing, bubbles: true, cancelable: true })
+      input.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    typeInto(input, "银河")
+    expect(escape(true)).toBe(false)
+    expect(input.value).toBe("银河")
+    expect(escape()).toBe(true)
+    expect(input.value).toBe(TAB.url)
+    expect(escape()).toBe(false)
+    expect(pane.calls).toEqual([])
+  })
+
+  test("a late refusal cannot attach to the next address draft", async () => {
+    const pane = mount({ refuse: "This address is local" })
+    typeInto(pane.address(), "localhost")
+    enter(pane.address())
+    typeInto(pane.address(), "galaxy spectra")
+    await settle()
+    expect(pane.address().value).toBe("galaxy spectra")
+    expect(pane.host.querySelector('[role="alert"]')).toBeNull()
+  })
+
   test("progress and recovery follow the active tab and retry only when the shell permits", () => {
     const pane = mount({ tab: { ...TAB, loading: true } })
     expect(pane.host.querySelector("[role=progressbar]")).not.toBeNull()

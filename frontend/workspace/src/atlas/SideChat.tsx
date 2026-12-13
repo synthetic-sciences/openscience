@@ -1,8 +1,21 @@
-import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, type Signal } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+  useContext,
+  type Signal,
+} from "solid-js"
+import { SessionTabsContext } from "./store/sessionTabs"
 import { useNavigate } from "@solidjs/router"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
 import { useLocal } from "@/context/local"
+import { usePrompt } from "@/context/prompt"
 import { modelDisplayName, modelFunding } from "@/context/model-catalog"
 import { submitComposerPrompt } from "@/components/prompt-runtime"
 import { Identifier } from "@/utils/id"
@@ -28,6 +41,7 @@ export function SideChat(props: { sessionID?: string; onNavigate?: () => void })
   const sdk = useSDK()
   const sync = useSync()
   const navigate = useNavigate()
+  const prompt = usePrompt()
   const scope = createMemo(() => {
     const primary = mainChatID(props.sessionID) ?? props.sessionID
     const id = sideChatID(primary)
@@ -43,6 +57,11 @@ export function SideChat(props: { sessionID?: string; onNavigate?: () => void })
             scope={owner}
             full={owner.full}
             draftKey={JSON.stringify([owner.server, owner.projectID, owner.directory, owner.id])}
+            quote={(text) => {
+              if (!prompt.quote(owner.primary, text)) return false
+              props.onNavigate?.()
+              return true
+            }}
             open={(id) => {
               props.onNavigate?.()
               navigate(projectPathname(sdk.scope, id))
@@ -54,7 +73,13 @@ export function SideChat(props: { sessionID?: string; onNavigate?: () => void })
   )
 }
 
-function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open: (id: string) => void }) {
+function Thread(props: {
+  scope: ChatScope
+  full: boolean
+  draftKey: string
+  quote: (text: string) => boolean
+  open: (id: string) => void
+}) {
   const sdk = useSDK()
   const sync = useSync()
   const local = useLocal()
@@ -144,6 +169,33 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
     disposed = true
     negotiation?.abort()
   })
+
+  const tabs = useContext(SessionTabsContext)
+  const receipt = createMemo(() => {
+    if (!tabs || !ready() || working() || props.full) return
+    const latest = messages().at(-1)
+    if (latest?.role !== "assistant" || !latest.time.completed) return
+    const chat = sync.session.get(id)
+    if (chat && belongsToChat(chat, owner, id)) return chat.time.updated
+  })
+  // A mounted pane may be hidden or scrolled back in history. Only acknowledge
+  // a finished reply once its end is actually on screen in the active document.
+  const observeEnd = (el: HTMLElement, updated: number) => {
+    const observer = new IntersectionObserver((entries) => {
+      if (!current() || document.hidden || !el.isConnected || !entries.at(-1)?.isIntersecting) return
+      if (receipt() === updated) tabs?.markRead(id, updated)
+    })
+    const watch = () => {
+      observer.disconnect()
+      if (!document.hidden) observer.observe(el)
+    }
+    document.addEventListener("visibilitychange", watch)
+    watch()
+    onCleanup(() => {
+      observer.disconnect()
+      document.removeEventListener("visibilitychange", watch)
+    })
+  }
 
   const viewport = (el: HTMLDivElement) => {
     const followEnd = () => {
@@ -322,12 +374,38 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
               {(message) => {
                 const text = createMemo(() => chatText(id, message, sync.data.part[message.id] ?? []))
                 const failure = () => message.role === "assistant" && message.error
+                let body: HTMLSpanElement | undefined
+                const quote = () => {
+                  if (!current() || !ready() || !body || !messages().some((item) => item.id === message.id)) return
+                  const selection = window.getSelection()
+                  const excerpt =
+                    selection &&
+                    !selection.isCollapsed &&
+                    body.contains(selection.anchorNode) &&
+                    body.contains(selection.focusNode)
+                      ? selection.toString().trim()
+                      : ""
+                  setError(props.quote(excerpt || text()) ? "" : "Return to the chat composer before adding a quote.")
+                }
                 return (
                   <>
                     <Show when={text()}>
                       <div class="side-chat__message" data-role={message.role}>
                         <span class="sr-only">{message.role === "user" ? "You" : "Assistant"}</span>
-                        {text()}
+                        <span class="side-chat__text" ref={body}>
+                          {text()}
+                        </span>
+                        <Show when={message.role === "assistant" && message.time?.completed && !failure()}>
+                          <button
+                            type="button"
+                            class="side-chat__quote"
+                            title="Quote this reply or the selected text in your main draft"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={quote}
+                          >
+                            <IconMessageSquare size={14} /> Quote in main chat
+                          </button>
+                        </Show>
                       </div>
                     </Show>
                     <Show when={failure()}>
@@ -347,6 +425,15 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
               <p role="status">{stopping() ? "Stopping…" : sending() ? "Sending…" : "Working…"}</p>
             </Show>
           </div>
+          <Show when={receipt()} keyed>
+            {(updated) => (
+              <div
+                ref={(el) => observeEnd(el, updated)}
+                aria-hidden="true"
+                style={{ height: "1px", "margin-top": "-1px" }}
+              />
+            )}
+          </Show>
         </div>
         <Show when={approval()}>
           <button class="side-chat__review" type="button" onClick={() => void open()}>

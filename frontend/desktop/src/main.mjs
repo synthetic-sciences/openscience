@@ -35,13 +35,11 @@ import { workspaceOrigin, workspaceHealth, workspaceNavigation } from "./remote-
 import { localWorkspaceSender } from "./local-sender.mjs"
 import { unpackedPath } from "./visual/files.mjs"
 import { startVisualEngine } from "./visual/index.mjs"
+import { visualEnvironment, workspaceBridge } from "./visual/launch.mjs"
 import { tracing as visualTracing } from "./visual/trace.mjs"
 import { registerVisualScheme } from "./visual/session.mjs"
 
 const execute = promisify(execFile)
-// What a local workspace window is told of the engine: that it runs, and
-// whether the shell's trace is on (the pane's reports carry it only then).
-const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
 const workspaceSize = { width: 1440, height: 940 }
 const splashPage = fileURLToPath(new URL("./splash/splash.html", import.meta.url))
@@ -455,21 +453,7 @@ async function start() {
               OPENSCIENCE_DESKTOP_UPDATE_TOKEN: state.updateToken,
             }
           : {}),
-        // Undefined values are left out of the child's environment, so with the
-        // engine off a channel inherited from a parent process is not passed on.
-        // The web partition's folder (the browser's cookies) is kept from the
-        // sidecar's file tools and sandboxed commands.
-        ...(state.visual
-          ? {
-              OPENSCIENCE_DESKTOP_VISUAL_URL: state.visual.url,
-              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: state.visual.token,
-              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: path.join(app.getPath("userData"), "Partitions"),
-            }
-          : {
-              OPENSCIENCE_DESKTOP_VISUAL_URL: undefined,
-              OPENSCIENCE_DESKTOP_VISUAL_TOKEN: undefined,
-              OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: undefined,
-            }),
+        ...visualEnvironment(state.visual, app.getPath("userData")),
         OPENSCIENCE_DESKTOP_PARENT_PID: String(process.pid),
         OPENSCIENCE_DESKTOP_PARENT_TOKEN: state.desktopParentToken,
         ...(healthRequest
@@ -1034,12 +1018,7 @@ async function createWindow(remote) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      ...(remoteSession
-        ? { session: remoteSession }
-        : {
-            preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
-            ...(state.visual ? { additionalArguments: visualArguments } : {}),
-          }),
+      ...workspaceBridge(remoteSession, state.visual?.mode, visualTracing),
     },
   })
   windows.add(window)

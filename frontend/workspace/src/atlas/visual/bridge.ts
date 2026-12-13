@@ -150,6 +150,8 @@ export interface HandBackAnswer {
 }
 
 export interface VisualBridge {
+  /** Older shells offer both local visuals and websites. */
+  readonly websitesOnly?: boolean
   report(report: VisualReport): void
   control(sessionID: string, action: VisualAction, file?: string): Promise<HandBackAnswer | void>
   open(sessionID: string, directory: string, file: string): Promise<void>

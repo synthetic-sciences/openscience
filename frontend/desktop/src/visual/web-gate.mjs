@@ -212,6 +212,7 @@ async function setFilesByDebugger(contents, selector, file) {
  *   graceMs?: number,
  *   submitSettleMs?: number,
  *   control: { has(sessionID: string): boolean, idle?(sessionID: string): boolean },
+ *   files?: boolean,
  *   downloadsDir: () => string,
  *   downloadTemp: () => string,
  *   uploadTemp?: () => string,
@@ -249,6 +250,7 @@ export function createGate({
   graceMs = AGENT_GRACE_MS,
   submitSettleMs = SUBMIT_SETTLE_MS,
   control,
+  files = true,
   downloadsDir,
   downloadTemp,
   uploadTemp = () => path.join(path.dirname(downloadTemp()), "web-uploads"),
@@ -969,6 +971,16 @@ export function createGate({
   function download(item, contents) {
     let entry
     try {
+      // A navigation can start a download even when no file command is offered.
+      if (!files) {
+        item.cancel()
+        personDownload(
+          { ok: false, error: "Use your system browser to download files on this platform." },
+          sessionOf(contents),
+          contents,
+        )
+        return
+      }
       entry = meet(contents, item)
       handleDownload(item, contents, entry)
     } catch {

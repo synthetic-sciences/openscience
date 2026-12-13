@@ -9,8 +9,8 @@ import { createRequestPolicy, createUpgrades, webPartition } from "./web-policy.
 let memo
 
 function storageBackend() {
-  if (process.platform !== "linux") return "unknown"
   try {
+    if (process.platform !== "linux") return safeStorage.isEncryptionAvailable?.() ? "native" : "unknown"
     return safeStorage.getSelectedStorageBackend()
   } catch {
     return "unknown"

@@ -115,7 +115,7 @@ export const PromptInput = RuntimePromptInput.extend({
         })
         .strict()
         .meta({ ref: "ConversationPartInput" }),
-      MessageV2.SubtaskPart.omit({ messageID: true, sessionID: true })
+      MessageV2.SubtaskPart.omit({ messageID: true, sessionID: true, background: true })
         .partial({ id: true })
         .meta({ ref: "SubtaskPartInput" }),
     ]),

@@ -1,4 +1,6 @@
+import type { Page } from "@playwright/test"
 import { test, expect } from "./fixtures"
+import { promptSelector } from "./utils"
 import type { VisualBridge, VisualState } from "../src/atlas/visual/bridge"
 
 test("a web workspace does not offer the desktop browser", async ({ page, openSession }) => {
@@ -67,13 +69,10 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   await expect(view).not.toContainText("An unsubmitted reading note")
 })
 
-test("the workspace opens a search, finds text locally and handles page recovery from the desktop bridge", async ({
-  page,
-  openSession,
-}) => {
-  // The Linux Electron smoke covers actual navigation. Chromium checks the
-  // renderer side of the same IPC contract with deterministic state updates.
-  await page.addInitScript(() => {
+// Native desktop jobs exercise Chromium navigation. This fixture supplies
+// the shell's IPC responses while the workspace and server run normally.
+function desktopBrowser(page: Page) {
+  return page.addInitScript(() => {
     const listeners = new Set<(state: VisualState) => void>()
     const push = (state: VisualState) => listeners.forEach((listener) => listener(structuredClone(state)))
     const tab = {
@@ -106,7 +105,12 @@ test("the workspace opens a search, finds text locally and handles page recovery
       },
       report: () => {},
       zoomFactor: () => 1,
-      control: async () => {},
+      control: async (sessionID, action) => {
+        if (action !== "hand_back" || state.sessionID !== sessionID || state.control !== "person") return
+        state.control = "agent"
+        push(state)
+        return { control: "agent", noted: true }
+      },
       open: async () => {},
       signOut: async () => {},
       profile: async () => ({ persistent: false, backend: "basic_text" }),
@@ -137,6 +141,14 @@ test("the workspace opens a search, finds text locally and handles page recovery
     }
     Object.defineProperty(window, "openscienceDesktop", { value: { openWorkspace: async () => false, visual } })
   })
+}
+
+test("the workspace opens a search, finds text locally and handles page recovery from the desktop bridge", async ({
+  page,
+  openSession,
+}) => {
+  await page.setViewportSize({ width: 965, height: 670 })
+  await desktopBrowser(page)
   await openSession()
   await page.getByRole("button", { name: "Open the browser", exact: true }).click()
   const start = page.getByRole("textbox", { name: "Search Google or enter a URL" })
@@ -150,10 +162,19 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await start.fill("draft")
   await start.press("Escape")
   await expect(start).toHaveValue("")
+  await expect(start).toBeFocused()
+  await start.press("Escape")
+  await expect(start).toBeHidden()
+  await page.getByRole("button", { name: "Open the browser", exact: true }).click()
+  await expect(start).toBeFocused()
   await start.fill("spectra of distant galaxies")
   await start.press("Enter")
   const address = page.getByRole("textbox", { name: "Address", exact: true })
   await expect(address).toHaveValue("https://example.org/paper")
+  await address.fill("different words")
+  await address.press("Escape")
+  await expect(address).toHaveValue("https://example.org/paper")
+  await expect(address).toBeFocused()
   const tabs = page.getByRole("button", { name: "All tabs" })
   await tabs.press("Enter")
   const menu = page.getByRole("menu", { name: "All tabs" })
@@ -189,4 +210,33 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await expect(page.getByText("Check your connection.", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Try again", exact: true }).click()
   await expect(page.getByText("Check your connection.", { exact: true })).toHaveCount(0)
+})
+
+test("handing back sends just the continuation to the right chat and keeps the pending draft", async ({
+  page,
+  sdk,
+  openSession,
+}) => {
+  test.skip(process.env.OPENSCIENCE_E2E_FAKE_MODEL !== "1", "requires the deterministic local model")
+  await desktopBrowser(page)
+  const sessionID = await openSession()
+  const main = page.locator(promptSelector).first()
+  await main.click()
+  await page.keyboard.type("My unfinished message")
+  await page.getByRole("button", { name: "Open the browser", exact: true }).click()
+  const address = page.getByRole("textbox", { name: "Search Google or enter a URL" })
+  await address.fill("spectra of distant galaxies")
+  await address.press("Enter")
+  const resume = page.getByRole("button", { name: "Hand back and continue", exact: true })
+  await resume.click()
+  await expect(resume).toHaveCount(0)
+  await expect
+    .poll(async () => {
+      const messages = (await sdk.session.messages({ sessionID })).data ?? []
+      return messages
+        .filter((m) => m.info.role === "user")
+        .map((m) => m.parts.flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : [])))
+    })
+    .toEqual([["Continue."]])
+  await expect(main).toContainText("My unfinished message")
 })

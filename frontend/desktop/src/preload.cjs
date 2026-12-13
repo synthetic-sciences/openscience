@@ -6,6 +6,7 @@ const { contextBridge, ipcRenderer, webFrame } = require("electron")
 // it tells a local window through this argument.
 const visual = process.argv.includes("--openscience-visual-engine")
   ? {
+      websitesOnly: process.argv.includes("--openscience-visual-web-only"),
       report: (state) => ipcRenderer.send("openscience:visual-report", state),
       control: (sessionID, action, file) => ipcRenderer.invoke("openscience:visual-control", sessionID, action, file),
       open: (sessionID, directory, file) => ipcRenderer.invoke("openscience:visual-open", sessionID, directory, file),

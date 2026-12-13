@@ -39,6 +39,26 @@ describe("session tabs", () => {
     expect(restored.dirty("session-b")).toBe(true)
   })
 
+  test("a visible side reply is read without opening a second main tab", () => {
+    const storage = memoryStorage()
+    const tabs = createSessionTabs({ storage })
+    tabs.activateProject("first")
+    tabs.open("ses_main")
+    tabs.markRead("ses_side_main", 50)
+    tabs.markRead("ses_side_other", 50)
+    expect(tabs.tabs()).toEqual(["ses_main"])
+    expect(tabs.active()).toBe("ses_main")
+    expect(tabs.unread("ses_side_other", 50)).toBe(true)
+    expect(tabs.unread("ses_side_main", 51)).toBe(true)
+    const restored = createSessionTabs({ storage })
+    restored.activateProject("second")
+    expect(restored.unread("ses_side_main", 50)).toBe(true)
+    restored.activateProject("first")
+    expect(restored.unread("ses_side_main", 50)).toBe(false)
+    restored.close("ses_main")
+    expect(restored.unread("ses_side_main", 50)).toBe(true)
+  })
+
   test("never shares tab state between projects", () => {
     const tabs = createSessionTabs({ storage: memoryStorage() })
     tabs.activateProject("project-a")

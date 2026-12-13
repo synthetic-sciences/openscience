@@ -1670,3 +1670,20 @@ describe("Google sign-in wording", () => {
     }
   })
 })
+
+test("a website-only channel advertises page actions but cannot accept file uploads or downloads", async () => {
+  const previous = process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE
+  process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE = "web"
+  try {
+    const browser = await BrowserTool.init()
+    expect(browser.parameters.safeParse({ action: "read" }).success).toBe(true)
+    expect(browser.parameters.safeParse({ action: "open", url: "https://journal.example/" }).success).toBe(true)
+    expect(browser.parameters.safeParse({ action: "download" }).success).toBe(false)
+    expect(browser.parameters.safeParse({ action: "upload", file: "notes.txt", ref: "e2" }).success).toBe(false)
+    expect(browser.parameters.shape).not.toHaveProperty("file")
+    expect(browser.description).not.toContain("download")
+  } finally {
+    if (previous === undefined) delete process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE
+    else process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE = previous
+  }
+})

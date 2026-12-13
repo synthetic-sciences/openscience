@@ -35,6 +35,7 @@ import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
+import { useLocal } from "@/context/local"
 import { sendFromComposer } from "@/components/composer-send"
 import { FileIcon } from "@synsci/ui/file-icon"
 import { StoredArtifactView } from "@/artifacts/StoredArtifactView"
@@ -97,7 +98,9 @@ export function RightPaneGate(props: { children: JSX.Element }): JSX.Element {
     if (!uiStore.rightPaneOpen() || uiStore.context() !== "terminal") return
     setTerminal(true)
   })
-  const retained = () => terminal() || uiStore.workTabs().some((tab) => tab.kind === "file")
+  const retained = () =>
+    terminal() ||
+    uiStore.workTabs().some((tab) => tab.kind === "file" || (tab.kind === "view" && tab.context === "tasks"))
   return (
     <Show when={uiStore.rightPaneOpen() || retained()}>
       <div class="right-pane-gate" data-open={uiStore.rightPaneOpen() ? "true" : "false"}>
@@ -258,6 +261,7 @@ export function RightPane(
   } = {},
 ): JSX.Element {
   const sdk = useSDK()
+  const local = useLocal()
   const sync = useSync()
   const language = useLanguage()
   const paneID = createUniqueId()
@@ -410,9 +414,15 @@ export function RightPane(
       requestWorkFocus(undefined)
       return
     }
+    const origin = document.activeElement
     const id = requestAnimationFrame(() => {
       if (request !== workFocus()) return
       requestWorkFocus(undefined)
+      // A click or keyboard navigation can beat this frame, especially while a
+      // terminal starts. Keep the newer focus unless the overlay set it itself.
+      const focus = document.activeElement
+      if (focus && focus !== origin && focus !== document.body && !focus.hasAttribute("data-modal-initial-focus"))
+        return
       if (frame.pane?.isConnected) focusWorkTab(frame.pane, request.context)
     })
     onCleanup(() => cancelAnimationFrame(id))
@@ -702,11 +712,35 @@ export function RightPane(
                       }
                       t={language.t}
                       working={(sync.data.session_status?.[sessionID]?.type ?? "idle") !== "idle"}
-                      send={(text) => sendFromComposer(sessionID, text)}
+                      send={local.model.current() ? (text) => sendFromComposer(sessionID, text) : undefined}
                     />
                   </div>
                 )
               }}
+            </Show>
+            <Show
+              when={
+                context() === "tasks" ||
+                uiStore.workTabs().some((tab) => tab.kind === "view" && tab.context === "tasks")
+              }
+            >
+              <Show
+                when={visualSession()}
+                keyed
+                fallback={
+                  <Show when={context() === "tasks"}>
+                    <p class="work-tab-empty">Start a chat to run background tasks.</p>
+                  </Show>
+                }
+              >
+                {(id) => (
+                  <BackgroundTasks
+                    active={context() === "tasks" && uiStore.rightPaneOpen()}
+                    sessionID={id}
+                    onNavigate={revealConversation}
+                  />
+                )}
+              </Show>
             </Show>
             <Switch>
               <Match when={context() === "files" && uiStore.saved()}>
@@ -722,15 +756,6 @@ export function RightPane(
                   fallback={<p class="work-tab-empty">Start a chat to open a side conversation.</p>}
                 >
                   {(id) => <SideChat sessionID={id} onNavigate={revealConversation} />}
-                </Show>
-              </Match>
-              <Match when={context() === "tasks"}>
-                <Show
-                  when={visualSession()}
-                  keyed
-                  fallback={<p class="work-tab-empty">Tasks appear here once you start a chat.</p>}
-                >
-                  {(id) => <BackgroundTasks sessionID={id} onNavigate={revealConversation} />}
                 </Show>
               </Match>
               <Match when={context() === "kernels"}>
@@ -859,7 +884,10 @@ function WorkTabStrip(props: {
               onKeyDown={(event) => {
                 if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
                   event.preventDefault()
+                  const target = event.currentTarget
                   props.onReorder(tab.id, index() + (event.key === "ArrowRight" ? 1 : -1))
+                  // Moving a focused node in the DOM can return focus to the body.
+                  if (document.activeElement === document.body) target.focus()
                   return
                 }
                 const target =

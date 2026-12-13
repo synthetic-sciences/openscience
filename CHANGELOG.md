@@ -8,6 +8,18 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Press **Escape** to reset an edited browser address before closing the panel in a compact window.
+
+- Keep keyboard focus on the tab you move, retain task briefs when returning to chat on a small screen, and offer browser continuation only when a model is available.
+
+- Browse websites on macOS and Windows in the sandboxed desktop app. Use the same address bar, tabs, page search, zoom and handover as on Linux. Local visuals and browser file transfers remain Linux-only.
+
+- Check remaining ChatGPT subscription limits and Anthropic API rate limits in the account picker and **Customize → Models**.
+
+- Start a worker directly from **Background tasks** and keep working in the main chat while it runs.
+
+- Quote a side-chat reply or a selected passage in the main draft while keeping your existing text and attachments. Side chats display the parent title and clear the unread badge when you reach the reply.
+
 - Open tools beside the conversation from the side panel button or **+**. Switch between file changes, a separate side chat, and running or finished background agents.
 
 - Open projects with the keyboard, filter sessions by title and see which chats are working or waiting for you. Collapse Workspace to make room for more chats.

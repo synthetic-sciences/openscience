@@ -1,0 +1,72 @@
+.profile-remaining,
+.profile-limits {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--color-text-muted);
+}
+.profile-remaining {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  white-space: nowrap;
+  margin-inline-start: auto;
+  color: var(--model-control-muted, var(--color-text-muted));
+}
+.profile-limits {
+  flex: 1 0 100%;
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 1px 0 3px;
+  container-type: inline-size;
+}
+.profile-windows {
+  display: grid;
+  grid-template-columns: 62px minmax(40px, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 10px;
+}
+.profile-limit {
+  display: contents;
+}
+.profile-limit__track {
+  height: 4px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--settings-border);
+}
+.profile-limit__track > span {
+  display: block;
+  height: 100%;
+  background: var(--color-accent, var(--color-text));
+  border-radius: inherit;
+}
+.profile-limit__amount {
+  text-align: end;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+.profile-remaining[data-low="true"],
+.profile-limit[data-low="true"] .profile-limit__amount {
+  text-align: end;
+  overflow-wrap: anywhere;
+  color: var(--color-text-danger);
+}
+.profile-limit[data-low="true"] .profile-limit__track > span {
+  background: var(--color-text-danger);
+}
+.profile-limit__observed {
+  font-size: 11px;
+}
+@container (max-width: 465px) {
+  .profile-windows {
+    grid-template-columns: 56px minmax(24px, 1fr) auto;
+    gap: 2px 8px;
+  }
+  .profile-limit__time {
+    grid-column: 1 / -1;
+  }
+}

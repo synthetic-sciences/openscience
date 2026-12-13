@@ -611,3 +611,66 @@ test("a connection change cancels a pending account switch before submission", a
   expect(writes).toEqual([])
   expect(accountButton()).toBeNull()
 })
+
+test("account picker shows the tightest live window for each profile, including an exhausted account", async () => {
+  const now = Date.now()
+  const hidden = { kind: "subscription", windowMinutes: 60, usedPercent: 100, resetAt: now - 1 }
+  const primary = { kind: "subscription", windowMinutes: 300, usedPercent: 22, resetAt: now + 500000 }
+  const weekly = { kind: "subscription", windowMinutes: 10080, usedPercent: 99.6, resetAt: now + 5000000 }
+  fixture.events.provider = {
+    profiles: async () => ({
+      data: profiles().map((row, i) => ({
+        ...row,
+        usage: { observedAt: now, windows: i ? [hidden, { ...primary, usedPercent: 100 }] : [primary, weekly] },
+      })),
+    }),
+  }
+  await startProfiles()
+  expect(accountButton()?.textContent).toContain("<1% left")
+  accountButton()!.click()
+  await settle()
+  expect(accounts()[0]?.textContent).toContain("7d")
+  expect(accounts()[0]?.textContent).toContain("<1% left")
+  expect(accounts()[1]?.textContent).toContain("5h")
+  expect(accounts()[1]?.textContent).toContain("0% left")
+  expect(accounts()[0]?.getAttribute("aria-checked")).toBe("true")
+})
+
+test("an expired or malformed estimate leaves the account picker usable without a quota", async () => {
+  fixture.events.provider = {
+    profiles: async () => ({
+      data: profiles("default", "api").map((row, i) => ({
+        ...row,
+        usage: {
+          observedAt: Date.now(),
+          windows: [{ kind: "requests", limit: 10, remaining: i ? 50 : 9, resetAt: Date.now() + (i ? 20000 : -20000) }],
+        },
+      })),
+    }),
+  }
+  await startProfiles(1)
+  expect(accountButton()?.textContent).toBe("Anthropic")
+  accountButton()!.click()
+  await settle()
+  expect(accounts()[1]?.textContent).toBe("Research group")
+})
+
+test("missing usage never looks like a full subscription allowance", async () => {
+  const now = Date.now()
+  fixture.events.provider = {
+    profiles: async () => ({
+      data: profiles().map((row, i) => ({
+        ...row,
+        usage: {
+          observedAt: i ? Number.MAX_SAFE_INTEGER : now,
+          windows: [{ kind: "subscription", windowMinutes: 300, usedPercent: i ? 0 : null, resetAt: now + 60000 }],
+        },
+      })),
+    }),
+  }
+  await startProfiles()
+  expect(accountButton()?.textContent).toBe("ChatGPT")
+  accountButton()!.click()
+  await settle()
+  expect(accounts().map((item) => item.textContent)).toEqual(["ChatGPT", "Research group"])
+})

@@ -39653,6 +39653,11 @@
                     "minLength": 1,
                     "maxLength": 1000000
                   },
+                  "backgroundAgent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
                   "parts": {
                     "minItems": 1,
                     "type": "array",
@@ -64967,6 +64972,10 @@
             "type": "string",
             "const": "subtask"
           },
+          "background": {
+            "type": "boolean",
+            "const": true
+          },
           "prompt": {
             "type": "string"
           },
@@ -74531,6 +74540,10 @@
             "type": "boolean",
             "const": true
           },
+          "backgroundTasks": {
+            "type": "boolean",
+            "const": true
+          },
           "runSnapshots": {
             "type": "boolean",
             "const": true
@@ -74852,6 +74865,92 @@
           "label"
         ]
       },
+      "ProviderProfileUsage": {
+        "type": "object",
+        "properties": {
+          "observedAt": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 8640000000000000
+          },
+          "windows": {
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "subscription"
+                    },
+                    "windowMinutes": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "usedPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "resetAt": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 8640000000000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "windowMinutes",
+                    "usedPercent",
+                    "resetAt"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "requests",
+                        "tokens"
+                      ]
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "remaining": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "resetAt": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 8640000000000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "limit",
+                    "remaining",
+                    "resetAt"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "observedAt",
+          "windows"
+        ]
+      },
       "ProviderProfile": {
         "type": "object",
         "properties": {
@@ -74883,6 +74982,9 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ProviderProfileUsage"
           }
         },
         "required": [

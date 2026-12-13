@@ -69,6 +69,7 @@ export const RuntimeRoutes = lazy(() => {
       serverVersion: z.string(),
       idempotentPrompts: z.literal(true),
       richInputs: z.literal(true),
+      backgroundTasks: z.literal(true).optional(),
       runSnapshots: z.literal(true),
       eventRetention: z.number().int().positive(),
       crashRecovery: z.literal("interrupt"),
@@ -126,6 +127,8 @@ export const RuntimeRoutes = lazy(() => {
         try {
           return c.json(await RuntimeRuns.prompt(input, agent), 202)
         } catch (error) {
+          if (error instanceof RuntimeRuns.BackgroundError)
+            return c.json({ error: "invalid_background_task", message: error.message }, 400)
           if (error instanceof RuntimeRuns.ConflictError)
             return c.json({ error: "request_conflict", message: error.message }, 409)
           if (error instanceof RuntimeEvents.ActiveRunError)
@@ -205,6 +208,7 @@ export const RuntimeRoutes = lazy(() => {
           serverVersion: Installation.VERSION,
           idempotentPrompts: true as const,
           richInputs: true as const,
+          backgroundTasks: true as const,
           runSnapshots: true as const,
           eventRetention: RuntimeEvents.RETAINED_EVENTS,
           crashRecovery: "interrupt" as const,

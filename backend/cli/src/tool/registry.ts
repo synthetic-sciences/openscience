@@ -356,7 +356,8 @@ export namespace ToolRegistry {
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.
           if (t.id === "generate_image") return !!imageRoute
-          if (t.id === "visual") return visualReady && (browserSettings?.visuals ?? false)
+          if (t.id === "visual")
+            return visualReady && !VisualChannel.websitesOnly() && (browserSettings?.visuals ?? false)
           // Websites: the main agent only (plan, specialists and workers deny it).
           if (t.id === "browser") {
             if (!visualReady || !browserSettings?.web) return false

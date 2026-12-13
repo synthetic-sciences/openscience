@@ -28,9 +28,11 @@ test("the partition is persistent only with a real keyring backend", () => {
     expect(webPartition(b, "linux")).toEqual({ partition: "openscience-web", persistent: false })
 })
 
-test("non-Linux developer runs use the persistent partition", () => {
-  for (const platform of ["darwin", "win32"] as const)
-    expect(webPartition("unknown", platform)).toEqual({ partition: "persist:openscience-web", persistent: true })
+test("Mac and Windows keep sign-ins only when native encryption is available", () => {
+  for (const platform of ["darwin", "win32"] as const) {
+    expect(webPartition("native", platform)).toEqual({ partition: "persist:openscience-web", persistent: true })
+    expect(webPartition("unknown", platform)).toEqual({ partition: "openscience-web", persistent: false })
+  }
 })
 
 test("the web session never changes the user agent or rewrites headers", () => {

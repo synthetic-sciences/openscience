@@ -1048,6 +1048,14 @@ describe("Visual pane", () => {
     expect(asked).toBeGreaterThan(0)
   })
 
+  test("website-only bridges show the address and omit Linux file exports", () => {
+    const fake = fakeBridge()
+    const { host } = mount({ ...fake.bridge, websitesOnly: true })
+    fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    expect(host.querySelector<HTMLInputElement>("[data-browser-address]")?.value).toBe(ARXIV.url)
+    expect(buttonNamed(host, "Export")).toBeUndefined()
+  })
+
   test("a website tab's export offers a capture and the current file, not the paper figures", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)

@@ -35,6 +35,11 @@ export namespace VisualChannel {
     images: z.array(z.object({ mime: z.string(), data: z.string(), label: z.string().optional() })).default([]),
   })
 
+  /** An older desktop channel provides the full Linux contract. */
+  export function websitesOnly() {
+    return process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE === "web"
+  }
+
   export function available() {
     return (
       !!process.env.OPENSCIENCE_DESKTOP_VISUAL_URL &&

@@ -238,9 +238,16 @@ describe("tool.registry browser and visual offers", () => {
   const model = { providerID: "test", modelID: "test" }
   const settingsFile = () => path.join(Global.Path.data, "settings", "browser.json")
 
-  async function offered(input: { channel: boolean; image: boolean; web?: boolean; visuals?: boolean }) {
+  async function offered(input: {
+    channel: boolean
+    image: boolean
+    web?: boolean
+    visuals?: boolean
+    websitesOnly?: boolean
+  }) {
     const spies = [
       spyOn(VisualChannel, "available").mockReturnValue(input.channel),
+      spyOn(VisualChannel, "websitesOnly").mockReturnValue(!!input.websitesOnly),
       spyOn(Provider, "getModel").mockResolvedValue({ capabilities: { input: { image: input.image } } } as any),
     ]
     try {
@@ -272,6 +279,12 @@ describe("tool.registry browser and visual offers", () => {
     expect(await offered({ channel: false, image: true })).not.toContain("browser")
     expect(await offered({ channel: true, image: false })).not.toContain("browser")
     expect(await offered({ channel: true, image: true, web: false })).not.toContain("browser")
+  })
+
+  test("the website-only desktop cannot advertise the local visual tool", async () => {
+    const tools = await offered({ channel: true, image: true, websitesOnly: true })
+    expect(tools).toContain("browser")
+    expect(tools).not.toContain("visual")
   })
 
   test("visuals off in settings removes the visual tool", async () => {

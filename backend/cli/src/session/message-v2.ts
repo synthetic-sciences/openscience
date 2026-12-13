@@ -246,6 +246,7 @@ export namespace MessageV2 {
 
   export const SubtaskPart = PartBase.extend({
     type: z.literal("subtask"),
+    background: z.literal(true).optional(),
     prompt: z.string(),
     description: z.string(),
     agent: z.string(),

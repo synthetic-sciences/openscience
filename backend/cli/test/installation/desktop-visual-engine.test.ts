@@ -250,6 +250,9 @@ beforeAll(async () => {
 })
 
 const platform = process.platform
+// Overriding process.platform cannot give a Mac or Windows host Linux's
+// descriptor paths. The Linux browser job exercises every real file write.
+const linux = test.skipIf(platform !== "linux")
 const sandboxEnv = process.env.ELECTRON_DISABLE_SANDBOX
 const devEnv = process.env.OPENSCIENCE_VISUAL_ENGINE
 let running: any
@@ -317,8 +320,8 @@ async function settle(predicate: () => boolean) {
   for (let i = 0; i < 100 && !predicate(); i++) await Bun.sleep(10)
 }
 
-test("the engine is gated on Linux, a local window and the renderer sandbox", async () => {
-  Object.defineProperty(process, "platform", { value: "darwin" })
+test("the engine requires a supported platform, a local window and the renderer sandbox", async () => {
+  Object.defineProperty(process, "platform", { value: "freebsd" })
   delete process.env.OPENSCIENCE_VISUAL_ENGINE
   expect(await start()).toBeUndefined()
   expect(windows).toHaveLength(0)
@@ -349,7 +352,7 @@ test("the engine is gated on Linux, a local window and the renderer sandbox", as
 })
 
 test("developers opt in on other platforms with OPENSCIENCE_VISUAL_ENGINE=1, still only with the sandbox", async () => {
-  Object.defineProperty(process, "platform", { value: "darwin" })
+  Object.defineProperty(process, "platform", { value: "freebsd" })
   process.env.OPENSCIENCE_VISUAL_ENGINE = "1"
   switches.add("no-sandbox")
   expect(await start()).toBeUndefined()
@@ -1390,7 +1393,7 @@ test("forget is harmless when repeated or for a conversation the engine never sa
   expect(engine.control.state("ses_a")).toEqual({ control: "agent", tabs: [] })
 })
 
-test("the pane's exports run under either control, in turn with the agent's commands, and never overwrite", async () => {
+linux("visual exports serialize under either owner and never overwrite", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const engine = (await start()).engine
   const window = workspaceWindow()
@@ -1740,7 +1743,7 @@ function fakeDownload(url: string, filename: string, data: string) {
   }
 }
 
-test("a website tab exports a capture into the person's Downloads, never the project; never for a blank tab, the visual view or while the agent drives", async () => {
+linux("website captures stay in Downloads and require an idle website", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const started = await start()
   const engine = started.engine
@@ -1802,7 +1805,7 @@ test("a website tab exports a capture into the person's Downloads, never the pro
   }
 })
 
-test("Download this file saves the tab's address as the person's download, once, and never a refused address", async () => {
+linux("manual downloads save the current allowed address once", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const started = await start()
   const engine = started.engine
@@ -1846,7 +1849,7 @@ test("Download this file saves the tab's address as the person's download, once,
   }
 })
 
-test("pushed website tabs carry their history, and the person's download names its tab", async () => {
+linux("pushed website tabs carry their history, and the person's download names its tab", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const started = await start()
   const engine = started.engine
@@ -1900,7 +1903,7 @@ test("pushed website tabs carry their history, and the person's download names i
   }
 })
 
-test("a capture reaches a Downloads folder under a hidden folder, as the person's downloads do", async () => {
+linux("a capture reaches a Downloads folder under a hidden folder, as the person's downloads do", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const started = await start()
   const engine = started.engine
@@ -3233,3 +3236,53 @@ test("a zoomed tab keeps its isolated scale across navigation and can be closed 
   expect(pushed(page.window).at(-1)?.control).toBe("agent")
   expect(pushed(page.window).at(-1)?.web.tabs).toEqual([])
 })
+
+for (const platform of ["darwin", "win32"]) {
+  test(platform + " opens sites by default, without local file commands or queued files", async () => {
+    Object.defineProperty(process, "platform", { value: platform })
+    delete process.env.OPENSCIENCE_VISUAL_ENGINE
+    const started = await start()
+    expect(started.mode).toBe("web")
+    const engine = started.engine
+    const window = workspaceWindow()
+    const id = "ses_native"
+    engine.report(window, { sessionID: id, rect: RECT, visible: true, occluded: false })
+    const opened = await browser(started, id, "browser_open", { url: "https://journal.example/paper" })
+    expect(opened.status).toBe(200)
+    const tab = engine.web.pages.list(id)[0].id
+    const contents = engine.web.pages.contents(id, tab)
+    expect(pushed(window).at(-1).view).toBe("web")
+    for (const action of ["open", "figure", "visual_link", "browser_upload", "browser_download"]) {
+      expect((await browser(started, id, action, { file: path.join(userData, "file.html") })).status).toBe(400)
+    }
+    await engine.act(id, "take_over")
+    expect((await browser(started, id, "open", { file: "index.html" })).status).toBe(400)
+    await expect(engine.open(id, userData, path.join(userData, "test.html"))).rejects.toThrow("websites only")
+    await expect(engine.exportAs(id, "capture")).rejects.toThrow("unavailable")
+    let cancelled = false
+    engine.web.gate.download(
+      {
+        cancel() {
+          cancelled = true
+        },
+      },
+      contents,
+    )
+    expect(cancelled).toBe(true)
+    expect(pushed(window).at(-1).download).toMatchObject({ ok: false, tab })
+    expect(await fs.readdir(path.join(userData, "web-downloads"))).toEqual([])
+    await engine.browse(id, "navigate", { tab, url: "two words" })
+    expect(contents.getURL()).toBe("https://www.google.com/search?q=two+words")
+    await engine.browse(id, "close_tab", { tab })
+    expect(engine.web.pages.list(id)).toHaveLength(0)
+  })
+  test(platform + " refuses the browser with an inactive sandbox", async () => {
+    Object.defineProperty(process, "platform", { value: platform })
+    switches.add("no-sandbox")
+    expect(await start()).toBeUndefined()
+    switches.clear()
+    process.env.ELECTRON_DISABLE_SANDBOX = ""
+    expect(await start()).toBeUndefined()
+    expect(windows).toHaveLength(0)
+  })
+}

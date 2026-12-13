@@ -199,3 +199,103 @@
     min-height: 44px;
   }
 }
+
+.background-tasks__header,
+.task-form__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.background-tasks__header {
+  flex-wrap: wrap;
+}
+
+.background-tasks button.task-new,
+.task-form button,
+.task-form select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 9px;
+  min-height: 32px;
+  border: 0;
+  border-radius: var(--atlas-radius-xs);
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-medium);
+  cursor: pointer;
+}
+.background-tasks .task-new:hover,
+.task-form select:hover {
+  background: var(--color-hover);
+}
+.task-form {
+  width: 100%;
+  min-width: 0;
+  margin: 0 4px 6px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--atlas-radius-md);
+  background: var(--color-surface-solid);
+}
+.task-form:focus-within {
+  border-color: var(--color-border-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus) 20%, transparent);
+}
+.task-form textarea {
+  display: block;
+  width: 100%;
+  resize: none;
+  field-sizing: content;
+  min-height: 4.5lh;
+  max-height: min(26dvh, 12lh);
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-base);
+}
+.task-form__actions {
+  margin-top: 8px;
+}
+.task-form select {
+  min-width: 0;
+  max-width: 60%;
+  text-overflow: ellipsis;
+}
+.task-form button {
+  flex-shrink: 0;
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+.task-form button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.task-form button:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+.background-tasks .task-form p,
+.background-tasks .task-receipt {
+  width: 100%;
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+  margin: 8px 0 0;
+  padding: 0 2px;
+  overflow-wrap: anywhere;
+}
+.background-tasks .task-form [role="alert"] {
+  color: var(--color-text-danger);
+}
+@media (pointer: coarse) {
+  .background-tasks button.task-new,
+  .task-form select,
+  .task-form button {
+    min-height: 44px;
+  }
+}

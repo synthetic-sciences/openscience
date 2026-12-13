@@ -58,6 +58,12 @@ const Parameters = z.object({
   file: z.string().optional().describe("upload: a file inside the project"),
   note: z.string().max(200).optional().describe("handover: what the person should do, shown to them"),
 })
+const Websites = Parameters.omit({ file: true }).extend({
+  action: Parameters.shape.action.exclude(["upload", "download"]),
+  url: Parameters.shape.url.describe("open: the http(s) address"),
+  selector: Parameters.shape.selector.describe("extract, capture, act: a CSS or text selector"),
+  ref: Parameters.shape.ref.describe("act, capture, extract: a ref from the latest snapshot (e.g. e12)"),
+})
 type Params = z.infer<typeof Parameters>
 type Action = Params["action"]
 type Refused = "denied" | "blocked" | "not answered" | "person"
@@ -111,10 +117,8 @@ const OUTPUT_BYTES = Truncate.MAX_BYTES - 1024
 /** How often the shell is checked while a confirmation card is open. */
 export const SHELL_PROBE_MS = 5_000
 
-export const BrowserTool = Tool.define("browser", {
-  description: DESCRIPTION,
-  parameters: Parameters,
-  async execute(input, ctx) {
+const browser = {
+  async execute(input: Params, ctx: Tool.Context<Metadata>) {
     const params = actTarget(input)
     validate(params)
     const action = params.action
@@ -444,7 +448,12 @@ export const BrowserTool = Tool.define("browser", {
     if (files.length) body.saved = files
     if (declined.length) body.declined = declined
     // The shell cancels a file chooser a click opens.
-    if (result.fileChooser === true) line(FILE_CHOOSER)
+    if (result.fileChooser === true)
+      line(
+        VisualChannel.websitesOnly()
+          ? "The file chooser was cancelled. File transfers are unavailable on this desktop."
+          : FILE_CHOOSER,
+      )
     if (typeof result.notApproved === "string" && result.notApproved) lines.unshift(NOT_APPROVED)
     if (result.notCaptured === true) lines.unshift(SIGN_IN_CAPTURE)
     // Usage logging keeps the action, the site's host and the agent's own
@@ -479,7 +488,17 @@ export const BrowserTool = Tool.define("browser", {
       })),
     }
   },
-})
+}
+
+export const BrowserTool = Tool.define<typeof Parameters | typeof Websites, Metadata>("browser", async () => ({
+  description:
+    DESCRIPTION +
+    (VisualChannel.websitesOnly()
+      ? "\n- This desktop supports websites only. Stop if the task requires a browser file transfer."
+      : "\n- File transfers require approval. The download action saves a URL or the current page to sources/ with an evidence id. The upload action attaches a project file using a ref or CSS selector."),
+  parameters: VisualChannel.websitesOnly() ? Websites : Parameters,
+  execute: browser.execute,
+}))
 
 /** The held steps a shell result carries; one without an id cannot be answered. */
 function heldSteps(result: Record<string, unknown>): Held[] {

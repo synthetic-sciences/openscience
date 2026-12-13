@@ -11,27 +11,36 @@ export namespace BrowserProfile {
   // Electron derives userData from the desktop package's `name`
   // (@synsci/desktop), not electron-builder's productName; OpenScience is
   // covered too in case the package ever gains a productName.
-  const NAMES = [path.join("@synsci", "desktop"), "OpenScience"]
+  const NAMES = [["@synsci", "desktop"], ["OpenScience"]]
   // web-signins.json is the sign-ins record's old place, kept in case a
   // leftover survives (the shell deletes it at start).
   const ENTRIES = ["Partitions", "web-state", "web-downloads", "web-uploads", "web-signins.json"]
 
   /** The shell's sign-in storage: beside the partitions folder the running
-   * shell names (any platform), and in its default user-data folders on Linux. */
+   * shell names (any platform), and in its default user-data folders even outside a desktop session. */
   export function paths(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string[] {
-    const partitions = env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
-    const config =
-      env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
-        ? env.XDG_CONFIG_HOME
-        : path.join(env.HOME && path.isAbsolute(env.HOME) ? env.HOME : os.homedir(), ".config")
+    const fs = platform === "win32" ? path.win32 : path.posix
+    const configured = env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+    const partitions = configured && fs.isAbsolute(configured) ? fs.resolve(configured) : undefined
+    const preferred = platform === "win32" ? env.USERPROFILE : env.HOME
+    const home = preferred && fs.isAbsolute(preferred) ? preferred : os.homedir()
+    const config = (() => {
+      if (platform === "darwin") return fs.join(home, "Library", "Application Support")
+      if (platform === "win32")
+        return env.APPDATA && fs.isAbsolute(env.APPDATA) ? env.APPDATA : fs.join(home, "AppData", "Roaming")
+      if (platform === "linux")
+        return env.XDG_CONFIG_HOME && fs.isAbsolute(env.XDG_CONFIG_HOME)
+          ? env.XDG_CONFIG_HOME
+          : fs.join(home, ".config")
+    })()
     const folders = [
-      ...(partitions && path.isAbsolute(partitions) ? [path.dirname(path.resolve(partitions))] : []),
-      ...(platform === "linux" ? NAMES.map((name) => path.join(config, name)) : []),
+      ...(partitions ? [fs.dirname(partitions)] : []),
+      ...(config ? NAMES.map((name) => fs.join(config, ...name)) : []),
     ]
     return [
       ...new Set([
-        ...(partitions && path.isAbsolute(partitions) ? [path.resolve(partitions)] : []),
-        ...folders.flatMap((folder) => ENTRIES.map((entry) => path.join(folder, entry))),
+        ...(partitions ? [partitions] : []),
+        ...folders.flatMap((folder) => ENTRIES.map((entry) => fs.join(folder, entry))),
       ]),
     ]
   }

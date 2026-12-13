@@ -469,6 +469,7 @@ export type SubtaskPart = {
   sessionID: string
   messageID: string
   type: "subtask"
+  background?: true
   prompt: string
   description: string
   agent: string
@@ -3525,6 +3526,7 @@ export type RuntimeCapabilities = {
   serverVersion: string
   idempotentPrompts: true
   richInputs: true
+  backgroundTasks?: true
   runSnapshots: true
   eventRetention: number
   crashRecovery: "interrupt"
@@ -3600,11 +3602,30 @@ export type ProviderAuthMethod = {
   label: string
 }
 
+export type ProviderProfileUsage = {
+  observedAt: number
+  windows: Array<
+    | {
+        kind: "subscription"
+        windowMinutes: number
+        usedPercent: number
+        resetAt: number
+      }
+    | {
+        kind: "requests" | "tokens"
+        limit: number
+        remaining: number
+        resetAt: number
+      }
+  >
+}
+
 export type ProviderProfile = {
   id: "default" | string
   label: string
   type: "oauth" | "api"
   active: boolean
+  usage?: ProviderProfileUsage
 }
 
 export type ProviderAuthAuthorization = {
@@ -16271,6 +16292,7 @@ export type RuntimePromptData = {
     }
     requestID?: string
     message?: string
+    backgroundAgent?: string
     parts?: Array<TextPartInput | FilePartInput | AgentPartInput | ConversationPartInput | SubtaskPartInput>
     effort: "normal" | "ultra"
   }

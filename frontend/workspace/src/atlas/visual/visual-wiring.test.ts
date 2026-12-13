@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { uiStore } from "@/atlas/store/ui"
 import { clearOfHandles, isVisualFile, projectFile, relativeToProject, visualLabel, type VisualBridge } from "./bridge"
 import { COMPOSER_SEND_EVENT, listenComposerSend, sendFromComposer } from "@/components/composer-send"
-import { openInVisual } from "./open"
+import { fileBridge, openInVisual } from "./open"
 
 const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text()
 
@@ -62,15 +62,21 @@ describe("Visual pane wiring", () => {
     expect(preview).toContain('setVisualError(failed ? `Couldn’t open in Browser: ${failed}` : "")')
   })
 
-  test("Files opens a project visual in the pane, and the web preview says where it runs", async () => {
-    const files = await read("../FilesPane.tsx")
-    expect(files).toContain('from.kind === "project" && isVisualFile(projectRoot(), file.path)')
-    const preview = await read("../FilePreview.tsx")
-    expect(preview).toContain("Interactive visuals open in the desktop app")
-    expect(preview).toContain(
-      'const webVisual = () => platform?.platform === "web" && isVisualFile(directory(), requestPath())',
-    )
-    expect(preview).toContain("Open in Browser")
+  test("only a desktop with local visual support can take an HTML preview out of Files", async () => {
+    const calls: string[] = []
+    const bridge = {
+      open: async () => {
+        calls.push("open")
+      },
+    } as unknown as VisualBridge
+    const web = { ...bridge, websitesOnly: true }
+    expect(fileBridge()).toBeUndefined()
+    expect(fileBridge(web)).toBeUndefined()
+    expect(fileBridge(bridge)).toBe(bridge)
+    uiStore.openContext("files")
+    expect(await openInVisual(web, "ses_a", "/work/p", "visuals/a.html")).toContain("Linux")
+    expect(calls).toHaveLength(0)
+    expect(uiStore.context()).toBe("files")
   })
 
   test("a native page is kept off resize handles at either edge, and only where they overlap it", () => {
@@ -82,17 +88,6 @@ describe("Visual pane wiring", () => {
     expect(clearOfHandles(box, [at(495, 0, 10, 600)])).toEqual({ left: 100, top: 40, width: 395, height: 300 })
     // Elsewhere (the sidebar's), above or below it, or hidden: nothing changes.
     expect(clearOfHandles(box, [at(10, 0, 16, 600), at(92, 400, 16, 50), at(92, 0, 0, 0)])).toEqual(box)
-  })
-
-  test("Hand back and continue sends through the conversation's composer, its normal send path", async () => {
-    const pane = await read("../RightPane.tsx")
-    expect(pane).toContain("send={(text) => sendFromComposer(sessionID, text)}")
-    expect(pane).toContain('working={(sync.data.session_status?.[sessionID]?.type ?? "idle") !== "idle"}')
-    const composer = await read("../../components/prompt-input.tsx")
-    // A composer still sending the person's own message takes nothing: the pane is told it was not sent.
-    expect(composer).toMatch(
-      /\(text\) => \{\s*if \(submitting\(\)\) return false\s*void handleSubmit\(new Event\("submit"\), undefined, text\)\s*return true\s*\}/,
-    )
   })
 
   test("a composer takes a send for its own conversation once; none for it says so", () => {

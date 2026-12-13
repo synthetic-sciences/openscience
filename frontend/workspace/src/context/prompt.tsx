@@ -245,9 +245,20 @@ export const { use: usePrompt, provider: PromptProvider } = createSimpleContext(
     }
 
     const session = createMemo(() => load(sdk.scope, params.id))
+    // The side pane shares this project's provider with the active composer.
+    let insert: ((text: string) => boolean) | undefined
 
     return {
       ready: () => session().ready(),
+      onQuote(handler: (text: string) => boolean) {
+        insert = handler
+        return () => {
+          if (insert === handler) insert = undefined
+        }
+      },
+      quote(id: string, text: string) {
+        return id === params.id && !!session().ready() && !!text.trim() && insert?.(text) === true
+      },
       current: () => session().current(),
       cursor: () => session().cursor(),
       dirty: () => session().dirty(),

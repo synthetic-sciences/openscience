@@ -21,6 +21,7 @@ import { LocalProvider } from "@/context/local"
 import { TerminalProvider } from "@/context/terminal"
 import { FileProvider } from "@/context/file"
 import { PromptProvider } from "@/context/prompt"
+import { createSessionTabs, SessionTabsContext } from "@/atlas/store/sessionTabs"
 
 import { readTableView } from "@synsci/util/table-view"
 import { paperCitationID } from "@synsci/util/paper-citation"
@@ -204,6 +205,7 @@ export default function Layout(props: ParentProps) {
                 const sdk = useSDK()
                 const dialog = useDialog()
                 const receipts = sessionReceipts(sdk.request)
+                const sessionTabs = createSessionTabs()
                 // The browser handles a same-document fragment without going
                 // through the router, including Back and Forward within a chat.
                 const [fragment, setFragment] = createSignal(window.location.hash)
@@ -445,15 +447,17 @@ export default function Layout(props: ParentProps) {
                         <TerminalProvider>
                           <FileProvider>
                             <PromptProvider>
-                              <ProjectWorkspaceFrame
-                                inspector={
-                                  <Suspense>
-                                    <ProjectRightPane project={sdk.scope} session={params.id ?? "new"} />
-                                  </Suspense>
-                                }
-                              >
-                                {props.children}
-                              </ProjectWorkspaceFrame>
+                              <SessionTabsContext.Provider value={sessionTabs}>
+                                <ProjectWorkspaceFrame
+                                  inspector={
+                                    <Suspense>
+                                      <ProjectRightPane project={sdk.scope} session={params.id ?? "new"} />
+                                    </Suspense>
+                                  }
+                                >
+                                  {props.children}
+                                </ProjectWorkspaceFrame>
+                              </SessionTabsContext.Provider>
                             </PromptProvider>
                           </FileProvider>
                         </TerminalProvider>

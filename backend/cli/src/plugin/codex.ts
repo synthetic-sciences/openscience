@@ -3,6 +3,7 @@ import { Log } from "../util/log"
 import { escapeHtml, htmlResponse } from "../util/html"
 import { Installation } from "../installation"
 import { Auth, OAUTH_DUMMY_KEY } from "../auth"
+import { ProfileUsage } from "../auth/profile-usage"
 import os from "os"
 import { Provider } from "../provider/provider"
 import { CodexReplay } from "../session/foreign/codex-replay"
@@ -666,6 +667,8 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
               try {
                 const info = CodexUsage.parse(result.headers)
                 if (!info) return
+                if (currentAuth.type === "oauth" && !currentAuth.accountId && Auth.profileID(currentAuth) === "default")
+                  ProfileUsage.legacyCodex(currentAuth, info)
                 RouteState.recordUsage(RouteState.accountKey("openai-codex", Auth.accountID(currentAuth)), info).catch(
                   (error) => log.warn("codex usage not recorded", { error: String(error) }),
                 )

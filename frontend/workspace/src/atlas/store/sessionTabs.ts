@@ -1,4 +1,6 @@
+import { createContext } from "solid-js"
 import { createStore } from "solid-js/store"
+import { mainChatID } from "../side-chat"
 import { workspaceScope } from "./scope"
 
 export interface SessionTabStorage {
@@ -16,6 +18,16 @@ interface ProjectTabs {
 interface PersistedTabs {
   version: 1
   projects: Record<string, ProjectTabs>
+}
+
+export const SessionTabsContext = createContext<ReturnType<typeof createSessionTabs>>()
+
+// A side chat is read from its parent's pane without becoming a main tab.
+// Keep its read position for as long as either conversation has an open tab.
+function tracks(tabs: string[], id: string) {
+  if (tabs.includes(id)) return true
+  const parent = mainChatID(id)
+  return !!parent && tabs.includes(parent)
 }
 
 const STORAGE_KEY = "openscience-session-tabs-v1"
@@ -49,7 +61,7 @@ function restoreProject(value: unknown): ProjectTabs {
   const saved = record(row.seen)
   const seen = Object.fromEntries(
     Object.entries(saved ?? {}).flatMap(([id, value]) =>
-      tabs.includes(id) && typeof value === "number" && Number.isFinite(value) ? [[id, value]] : [],
+      tracks(tabs, id) && typeof value === "number" && Number.isFinite(value) ? [[id, value]] : [],
     ),
   )
   return {
@@ -142,7 +154,7 @@ export function createSessionTabs(options: { storage?: SessionTabStorage } = {})
       if (index === -1) return state.active
       const tabs = state.tabs.filter((tab) => tab !== id)
       const drafts = Object.fromEntries(Object.entries(state.drafts).filter(([tab]) => tab !== id))
-      const seen = Object.fromEntries(Object.entries(state.seen).filter(([tab]) => tab !== id))
+      const seen = Object.fromEntries(Object.entries(state.seen).filter(([tab]) => tracks(tabs, tab)))
       const active = state.active === id ? (tabs[index - 1] ?? tabs[index] ?? tabs[0]) : state.active
       update({ active, tabs, drafts, seen })
       return active
@@ -168,7 +180,7 @@ export function createSessionTabs(options: { storage?: SessionTabStorage } = {})
     },
     markRead(id: string, updated: number) {
       const state = current()
-      if (!state.tabs.includes(id)) return
+      if (!tracks(state.tabs, id)) return
       if (!Number.isFinite(updated) || updated <= (state.seen[id] ?? 0)) return
       update({ ...state, seen: { ...state.seen, [id]: updated } })
     },

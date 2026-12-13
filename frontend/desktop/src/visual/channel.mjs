@@ -94,10 +94,11 @@ function parseCommand(text) {
  *   control: import("./control.mjs").Control,
  *   execute: (command: any, signal: AbortSignal) => Promise<{ result: any, images?: any[] }>,
  *   token?: string,
+ *   files?: boolean,
  * }} options
  * @returns {Promise<{ url: string, token: string, close(): Promise<void> }>}
  */
-export async function startChannel({ control, execute, token }) {
+export async function startChannel({ control, execute, token, files = true }) {
   if (token !== undefined && !/^[0-9a-f]{64}$/.test(token))
     throw new Error("The visual channel token must be 64 lowercase hex characters")
   const secret = token ?? randomBytes(32).toString("hex")
@@ -120,6 +121,16 @@ export async function startChannel({ control, execute, token }) {
       // Stop reading an oversized upload instead of buffering the rest.
       response.once("finish", () => request.destroy())
       respond(response, 400, { ok: false, error: error.message }, { Connection: "close" })
+      return
+    }
+    // Refuse before control.run can queue a local file for a later hand-back.
+    if (
+      !files &&
+      ((!BROWSER.has(command.action) && command.action !== "browser_handover") ||
+        command.action === "browser_download" ||
+        command.action === "browser_upload")
+    ) {
+      respond(response, 400, { ok: false, error: "This browser supports websites without file transfers." })
       return
     }
     let outcome

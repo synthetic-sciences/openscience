@@ -107,6 +107,9 @@ captcha:
 
 ## PDFs and files
 
+- File transfers are available only when the tool lists those actions (Linux). On macOS
+  and Windows, tell the person when a file transfer is needed and stop that step.
+  Never work around a missing file action with another tool.
 - The browser's PDF viewer cannot be read. To read a PDF, `download` it (it saves under the
   project's `sources/` and returns the path), then `read` the file.
 - `upload` puts a project file into a file field after the person allows it. Only files
@@ -133,13 +136,12 @@ the chat.
 
 ## When the browser tool is not offered
 
-It is offered only to the main agent, in the desktop app on Linux, with a model that reads
-images, while web browsing is on in Customize → Browser. Without it (the web app, macOS or
-Windows for now, a remote workspace, a worker, browsing switched off):
+It is offered only to the main agent, in the desktop app on Linux, macOS and Windows, with a model that reads
+images, while web browsing is on in Customize → Browser. Without it (the web app, a remote workspace, a worker, browsing switched off):
 
 - use research search and web fetch as far as they go;
 - say plainly which page needs the browser and why (a sign-in, a page built by scripts),
-  and that it works in the desktop app on Linux with web browsing on;
+  and that it works in the desktop app with web browsing on;
 - never describe a page you could not read as if you had seen it.
 
 ## Before you hand it over

@@ -44,7 +44,7 @@ import { FileChromeProvider } from "@/atlas/file-chrome"
 import { uiStore } from "@/atlas/store/ui"
 import { usePlatform } from "@/context/platform"
 import { isVisualFile } from "@/atlas/visual/bridge"
-import { openInVisual } from "@/atlas/visual/open"
+import { fileBridge, openInVisual } from "@/atlas/visual/open"
 import {
   describeFile,
   createFileRequestOwner,
@@ -858,12 +858,12 @@ export function FileView(props: {
 
   // An HTML file of the project can open interactive in the Browser pane on desktop.
   const visualTarget = () => {
-    const visual = platform?.visual
+    const visual = fileBridge(platform?.visual)
     const session = activeSessionID()
     if (!visual || !session || resolvedScope() !== "project" || !projectContains(directory(), requestPath())) return
     return { visual, session }
   }
-  const webVisual = () => platform?.platform === "web" && isVisualFile(directory(), requestPath())
+  const staticVisual = () => !fileBridge(platform?.visual) && isVisualFile(directory(), requestPath())
   const [visualError, setVisualError] = createSignal("")
   createEffect(on(requestPath, () => setVisualError(""), { defer: true }))
 
@@ -1119,9 +1119,9 @@ export function FileView(props: {
 
                   {/* HTML documents render fully sandboxed — no scripts, no same-origin access */}
                   <Match when={kind() === "html" && !view.source}>
-                    <Show when={webVisual()}>
+                    <Show when={staticVisual()}>
                       <div class="atlas-file-notice" role="note">
-                        Interactive visuals open in the desktop app
+                        This is a static preview. Interactive visuals require the Linux desktop app.
                       </div>
                     </Show>
                     <Show when={visualTarget()}>

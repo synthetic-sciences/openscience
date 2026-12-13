@@ -94,6 +94,7 @@ import { getNodeLength, isPillNode, setCursorPosition } from "./prompt-editor-cu
 import { applyHighlight, clearHighlight, slashTokenRanges } from "./prompt-highlight"
 import { submitComposerPrompt, type ComposerPromptInput } from "./prompt-runtime"
 import { listenComposerSend } from "./composer-send"
+import { appendQuote } from "./composer-quote"
 import { requestFailure, requestStatus } from "@/utils/request-error"
 import {
   slashBlurb,
@@ -2651,10 +2652,27 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
   // A message sent for the person from elsewhere (the Browser pane's Hand back and continue).
   onMount(() => {
+    onCleanup(
+      prompt.onQuote((text) => {
+        if (submitting() || composing() || store.mode !== "normal" || !editorRef?.isConnected) return false
+        const key = sessionKey()
+        const next = appendQuote(prompt.current(), text)
+        const length = promptLength(next)
+        setStore({ popover: null, historyIndex: -1, savedPrompt: null })
+        prompt.set(next, length)
+        requestAnimationFrame(() => {
+          if (key !== sessionKey() || !editorRef?.isConnected) return
+          editorRef.focus({ preventScroll: true })
+          setCursorPosition(editorRef, length)
+          queueScroll()
+        })
+        return true
+      }),
+    )
     const stop = listenComposerSend(
       () => (params.id && params.id !== "new" ? params.id : undefined),
       (text) => {
-        if (submitting()) return false
+        if (submitting() || !local.model.current() || !local.agent.current()) return false
         void handleSubmit(new Event("submit"), undefined, text)
         return true
       },

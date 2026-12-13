@@ -7,6 +7,7 @@ import { WorkerSelect } from "../../src/session/worker-select"
 import { WorkerLimit } from "../../src/session/worker-limit"
 import { WorkerRecord } from "../../src/session/worker-record"
 import { Auth } from "../../src/auth"
+import { ProfileUsage } from "../../src/auth/profile-usage"
 import { CodexAuthPlugin, refreshCodexAuth } from "../../src/plugin/codex"
 import { Instance } from "../../src/project/instance"
 import { ProviderAuth } from "../../src/provider/auth"
@@ -384,6 +385,14 @@ test("device sign-ins without account IDs keep their own usage and in-flight wor
       const next = await WorkerSelect.coolingKey(entry, entry.route)
       expect(next).not.toBe(key)
       expect(await RouteState.usage(next)).toBeUndefined()
+      const response = await request("/openai-codex/profiles")
+      expect(response.headers.get("Cache-Control")).toBe("no-store")
+      const [active, inactive] = Auth.Profile.array().parse(await response.json())
+      expect(active.usage).toBeUndefined()
+      expect(inactive.id).toBe(personal.id)
+      expect(inactive.usage?.windows).toEqual([
+        { kind: "subscription", usedPercent: 100, windowMinutes: 300, resetAt: resetAt * 1000 },
+      ])
       const limit = await WorkerLimit.detect({
         sessionID,
         info,
@@ -455,4 +464,115 @@ test("a failed legacy connection update restores the full local profile selectio
   }
   expect(await Auth.profiles(provider)).toEqual(before)
   expect(await Auth.get(provider)).toEqual(active)
+})
+
+test("only current subscription windows are exposed without internal account or billing fields", async () => {
+  await using tmp = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const accountId = "private-id-" + crypto.randomUUID()
+      await Auth.changeProfile(codex, { kind: "add", label: "Office", credential: { ...oauth("Office"), accountId } })
+      const now = Date.now()
+      await RouteState.recordUsage(RouteState.accountKey(codex, accountId), {
+        plan: "not-public-plan",
+        credits: { has: true, balance: 4321, unlimited: false },
+        windows: [
+          { name: "primary", windowMinutes: 300, usedPercent: 80, resetAt: now - 100 },
+          { name: "secondary", windowMinutes: 10080, usedPercent: 21.5, resetAt: now + 3600_000 },
+        ],
+      })
+      const body = await (await request("/openai-codex/profiles")).text()
+      for (const secret of [accountId, "fixture-access", "fixture-refresh", "not-public-plan", "balance", "credits"])
+        expect(body).not.toContain(secret)
+      const [row] = Auth.Profile.array().parse(JSON.parse(body))
+      expect(row.usage?.windows).toEqual([
+        { kind: "subscription", windowMinutes: 10080, usedPercent: 21.5, resetAt: now + 3600_000 },
+      ])
+      expect(row.usage?.observedAt).toBeGreaterThanOrEqual(now)
+    },
+  })
+})
+
+test("Anthropic limits follow the key that sent the request even when the selected profile changes in flight", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await Auth.changeProfile("anthropic", {
+        kind: "add",
+        label: "Original",
+        credential: { type: "api", key: "fixture-original-key" },
+      })
+      const model = Object.values((await Provider.list()).anthropic.models)[0]
+      const language = await Provider.getLanguage(model)
+      const reset = Date.now() + 60_000
+      let attempts = 0
+      transport(async () => {
+        attempts++
+        await Auth.set("anthropic", { type: "api", key: "fixture-replacement-key" })
+        return Response.json(
+          {
+            type: "message",
+            id: "local",
+            role: "assistant",
+            model: model.id,
+            stop_reason: "end_turn",
+            stop_sequence: null,
+            content: [{ type: "text", text: "Test" }],
+            usage: { input_tokens: 1, output_tokens: 2 },
+          },
+          {
+            headers: {
+              "anthropic-ratelimit-requests-limit": "200",
+              "anthropic-ratelimit-requests-remaining": "137",
+              "anthropic-ratelimit-requests-reset": new Date(reset).toISOString(),
+              "anthropic-ratelimit-tokens-limit": "5000",
+              "anthropic-ratelimit-tokens-remaining": "1000",
+              "anthropic-ratelimit-tokens-reset": new Date(reset).toISOString(),
+            },
+          },
+        )
+      })
+      await language.doGenerate({ prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }] })
+      const body = await (await request("/anthropic/profiles")).text()
+      const [active, saved] = Auth.Profile.array().parse(JSON.parse(body))
+      expect(attempts).toBe(1)
+      expect(body).not.toContain("fixture-")
+      expect(active.usage).toBeUndefined()
+      expect(saved.label).toBe("Original")
+      expect(saved.usage?.windows).toEqual([
+        { kind: "requests", remaining: 137, limit: 200, resetAt: reset },
+        { kind: "tokens", remaining: 1000, limit: 5000, resetAt: reset },
+      ])
+    },
+  })
+})
+
+test("reusing an unnamed account slot cannot expose another key's limits", async () => {
+  const api = { type: "api" as const, key: "original-" + crypto.randomUUID() }
+  const headers = new Headers({
+    "anthropic-ratelimit-requests-limit": "50",
+    "anthropic-ratelimit-requests-reset": new Date(Date.now() + 30000).toISOString(),
+    "anthropic-ratelimit-tokens-limit": "5000",
+    "anthropic-ratelimit-tokens-remaining": "4",
+    "anthropic-ratelimit-tokens-reset": new Date(Date.now() - 1).toISOString(),
+  })
+  ProfileUsage.anthropic("default", api.key, headers)
+  expect(await ProfileUsage.read("default", api)).toBeUndefined()
+  headers.set("anthropic-ratelimit-requests-remaining", "0")
+  ProfileUsage.anthropic("default", api.key, headers)
+  expect((await ProfileUsage.read("default", api))?.windows).toEqual([
+    expect.objectContaining({ kind: "requests", remaining: 0 }),
+  ])
+  expect(await ProfileUsage.read("default", { type: "api", key: "replacement" })).toBeUndefined()
+  const grant = oauth(crypto.randomUUID())
+  ProfileUsage.legacyCodex(grant, {
+    credits: { has: false, balance: 0, unlimited: false },
+    windows: [{ name: "primary", usedPercent: 73, windowMinutes: 300, resetAt: Date.now() + 30000 }],
+  })
+  expect((await ProfileUsage.read("default", grant))?.windows).toEqual([
+    expect.objectContaining({ kind: "subscription", usedPercent: 73 }),
+  ])
+  expect(await ProfileUsage.read("default", oauth("next"))).toBeUndefined()
 })

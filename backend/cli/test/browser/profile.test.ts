@@ -26,7 +26,7 @@ describe("BrowserProfile.paths", () => {
       { OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: "/data/shell/Partitions", XDG_CONFIG_HOME: "/cfg" },
       "darwin",
     )
-    expect(paths.sort()).toEqual(
+    expect(paths.filter((entry) => entry.startsWith("/data/shell/")).sort()).toEqual(
       [
         "/data/shell/Partitions",
         "/data/shell/web-state",
@@ -99,4 +99,20 @@ describe("SignInStorage.contains", () => {
       await SignInStorage.contains(path.join(tmp.path, "dotfiles", "config", "@synsci", "desktop", "Partitions", "x")),
     ).toBe(true)
   })
+})
+
+test("default Mac and Windows browser profiles stay protected when a standalone CLI has no desktop channel", () => {
+  const mac = BrowserProfile.paths({ HOME: "/Users/test", XDG_CONFIG_HOME: "/other" }, "darwin")
+  expect(mac).toContain("/Users/test/Library/Application Support/@synsci/desktop/Partitions")
+  expect(mac).toContain("/Users/test/Library/Application Support/OpenScience/web-state")
+  const win = BrowserProfile.paths(
+    { APPDATA: "D:\\Profiles\\Roaming", OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS: "C:\\Custom\\Partitions" },
+    "win32",
+  )
+  expect(win).toContain("D:\\Profiles\\Roaming\\@synsci\\desktop\\Partitions")
+  expect(win).toContain("D:\\Profiles\\Roaming\\OpenScience\\web-state")
+  expect(win).toContain("C:\\Custom\\web-uploads")
+  expect(BrowserProfile.paths({ USERPROFILE: "C:\\Users\\Example" }, "win32")).toContain(
+    "C:\\Users\\Example\\AppData\\Roaming\\OpenScience\\Partitions",
+  )
 })

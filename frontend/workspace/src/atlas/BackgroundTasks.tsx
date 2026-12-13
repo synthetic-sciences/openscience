@@ -8,6 +8,7 @@ import {
   onMount,
   Show,
   type Accessor,
+  type JSX,
 } from "solid-js"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Icon } from "@synsci/ui/icon"
@@ -23,6 +24,7 @@ import {
   type TaskRow,
   type TaskSession,
 } from "./background-tasks"
+import { NewBackgroundTask } from "./NewBackgroundTask"
 import "./BackgroundTasks.css"
 
 /** The add-tab menu needs only the already-synced tree and current status. */
@@ -36,7 +38,7 @@ export function useBackgroundTaskCount(sessionID: Accessor<string | undefined>) 
 type SessionAPI = ReturnType<typeof useSDK>["client"]["session"]
 type Action = { key: string; phase: "confirm" | "sending" | "requested" | "failed" | "changed" }
 
-export function BackgroundTasks(props: { sessionID?: string; onNavigate?: () => void }) {
+export function BackgroundTasks(props: { active: boolean; sessionID?: string; onNavigate?: () => void }) {
   const sdk = useSDK()
   const sync = useSync()
   const navigate = useNavigate()
@@ -104,8 +106,14 @@ export function BackgroundTasks(props: { sessionID?: string; onNavigate?: () => 
         onMount(() => void load())
         return (
           <TaskPanel
+            active={props.active}
             sessionID={current.sessionID}
             projectID={current.projectID}
+            launcher={
+              current.sessionID && current.sessionID !== "new" ? (
+                <NewBackgroundTask sessionID={current.sessionID} />
+              ) : undefined
+            }
             api={current.client.session}
             data={sync.data}
             ready={sync.ready}
@@ -130,6 +138,8 @@ export function TaskPanel(props: {
   api: Pick<SessionAPI, "status" | "get" | "abort">
   data: TaskData
   ready: boolean
+  active?: boolean
+  launcher?: JSX.Element
   history?: readonly TaskSession[]
   failed?: boolean
   retry?: () => void
@@ -157,7 +167,7 @@ export function TaskPanel(props: {
       .sort((a, b) => b.start - a.start)
       .map((row) => row.id),
   )
-  const ticking = createMemo(() => running().length > 0)
+  const ticking = createMemo(() => props.active !== false && running().length > 0)
   createEffect(() => {
     if (!ticking()) return
     setNow(Date.now())
@@ -168,6 +178,7 @@ export function TaskPanel(props: {
   onCleanup(() => lifetime.abort())
   createEffect(() => {
     const current = action()
+    if (props.active === false && current?.phase === "confirm") return setAction(undefined)
     if (current && !rows().some((row) => row.running && row.key === current.key)) setAction(undefined)
   })
   createEffect(() => {
@@ -329,10 +340,13 @@ export function TaskPanel(props: {
   )
 
   return (
-    <section class="background-tasks" aria-label="Background tasks">
-      <h3>
-        Running <span>{running().length}</span>
-      </h3>
+    <section class="background-tasks" aria-label="Background tasks" hidden={props.active === false}>
+      <div class="background-tasks__header">
+        <h3>
+          Running <span>{running().length}</span>
+        </h3>
+        {props.launcher}
+      </div>
       <Show when={props.ready} fallback={<p role="status">Loading tasks…</p>}>
         <Show when={running().length} fallback={<p class="background-tasks__empty">No tasks running in this chat.</p>}>
           {list(running)}
