@@ -12,8 +12,9 @@
  * fresh server, so the first catalog build and project bootstrap are cold.
  *
  * --base-source measures a second checkout with the same scenario code. Runs
- * alternate base, head, base, head, ... (--runs is per tree) so a slow minute
- * on a shared runner lands on both trees instead of on one. A base that fails,
+ * go in pairs whose order alternates, base then head, then head then base
+ * (--runs is per tree), so a slow minute or a warm cache on a shared runner
+ * lands on both trees instead of on one. A base that fails,
  * for example because it lacks a route this scenario calls, is reported as not
  * measurable and its file is not written; a head that fails fails the command.
  *

@@ -2,9 +2,9 @@ name: Performance
 
 # Runs the app performance scenario (tooling/perf/scenario.ts) on Linux and
 # Windows for every pull request, against both the PR head and its base, in the
-# same job on the same runner, and posts one before/after table. Runs alternate
-# base, head, base, head, base, head (RUNS per tree) so runner noise lands on
-# both sides, and the table shows each step's median. It reports; it does not
+# same job on the same runner, and posts one before/after table. Runs go in
+# pairs whose order alternates (base then head, then head then base; RUNS per
+# tree) so runner noise lands on both sides, and the table shows each step's median. It reports; it does not
 # gate: the job fails only if the head's scenario breaks. A base that cannot run
 # the scenario shows as "base not measurable". Hosted runners are noisy, so a
 # single flagged step is a prompt to look, not proof of a regression.
