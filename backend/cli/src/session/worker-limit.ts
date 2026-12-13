@@ -173,12 +173,20 @@ export namespace WorkerLimit {
     )
   }
 
+  // The selected account can change before an outstanding request fails.
+  // Charge the limit to the subscription that started this worker.
+  async function cooldownKey(sessionID: string, entry: WorkerRecord.Stretch["entry"], kind: Kind) {
+    const registration = running.get(sessionID)
+    if (kind === "account" && registration) return registration.key
+    return key(entry, kind)
+  }
+
   /** Write the cooldown, mark the worker stopped, and stop sibling list
    * workers on the same cooldown key. */
   export async function stop(sessionID: string, limit: Limit): Promise<void> {
     const info = await WorkerRecord.read(sessionID)
     if (!info) return
-    const cooldown = await key(WorkerRecord.current(info).entry, limit.key)
+    const cooldown = await cooldownKey(sessionID, WorkerRecord.current(info).entry, limit.key)
     await RouteState.cool({ key: cooldown, until: limit.until, reason: limit.reason, source: SOURCE[limit.key] })
     await mark(sessionID)
     log.info("worker stopped at a route limit", { sessionID, key: cooldown, until: limit.until })
@@ -206,7 +214,7 @@ export namespace WorkerLimit {
     const entry = WorkerRecord.current(input.info).entry
     const usage =
       entry.route === "chatgpt" || entry.route === "subscription"
-        ? await RouteState.usage(await key(entry, "account")).catch(() => undefined)
+        ? await RouteState.usage(await cooldownKey(input.sessionID, entry, "account")).catch(() => undefined)
         : undefined
     // Only a window at 100% explains the limit. A window below it may reset
     // days later (the weekly one), and a cooldown is never shortened.

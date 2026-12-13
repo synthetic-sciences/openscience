@@ -666,13 +666,9 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
               try {
                 const info = CodexUsage.parse(result.headers)
                 if (!info) return
-                RouteState.recordUsage(
-                  RouteState.accountKey(
-                    "openai-codex",
-                    (currentAuth.type === "oauth" ? currentAuth.accountId : undefined) ?? "default",
-                  ),
-                  info,
-                ).catch((error) => log.warn("codex usage not recorded", { error: String(error) }))
+                RouteState.recordUsage(RouteState.accountKey("openai-codex", Auth.accountID(currentAuth)), info).catch(
+                  (error) => log.warn("codex usage not recorded", { error: String(error) }),
+                )
               } catch (error) {
                 log.warn("codex usage not recorded", { error: String(error) })
               }

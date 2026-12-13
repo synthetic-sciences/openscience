@@ -1,4 +1,9 @@
 import { afterEach, expect, test } from "bun:test"
+import { APICallError } from "ai"
+import { RouteState } from "../../src/session/route-state"
+import { WorkerSelect } from "../../src/session/worker-select"
+import { WorkerLimit } from "../../src/session/worker-limit"
+import { WorkerRecord } from "../../src/session/worker-record"
 import { Auth } from "../../src/auth"
 import { CodexAuthPlugin, refreshCodexAuth } from "../../src/plugin/codex"
 import { Instance } from "../../src/project/instance"
@@ -36,7 +41,7 @@ afterEach(async () => {
   globalThis.fetch = original
   for (const provider of [codex, "anthropic"] as const) {
     for (const profile of await Auth.profiles(provider)) {
-      await ModelRejection.clear(provider)
+      await ModelRejection.clear(provider, profile.id)
       await Auth.changeProfile(provider, { kind: "remove", id: profile.id })
     }
   }
@@ -243,4 +248,184 @@ test("renewal preserves the active identity and disconnect cannot restore an old
   expect(await Auth.renew(codex, rotated, oauth("late"))).toBe(false)
   expect(await Auth.get(codex)).toBeUndefined()
   expect(await Auth.profiles(codex)).toEqual([before[1]])
+})
+
+test("legacy replacement stays single-slot until an account is named, then never overwrites other profiles", async () => {
+  await Auth.set(codex, oauth("first"))
+  await Auth.set(codex, oauth("second"))
+  expect(await Auth.profiles(codex)).toEqual([{ id: "default", type: "oauth", label: "ChatGPT", active: true }])
+  await add("ChatGPT 3")
+  const [named, legacy] = await Auth.profiles(codex)
+  await Auth.set(codex, oauth("third"))
+  const [fresh, parked, other] = await Auth.profiles(codex)
+  expect(fresh).toMatchObject({ active: true, label: "ChatGPT 4" })
+  expect(parked).toEqual({ ...named, active: false })
+  expect(other).toEqual(legacy)
+  expect(new Set([fresh.id, parked.id, other.id]).size).toBe(3)
+  await Auth.set(codex, oauth("ChatGPT 3"))
+  expect(await Auth.profiles(codex)).toEqual([named, { ...fresh, active: false }, legacy])
+  await Auth.changeProfile(codex, { kind: "activate", id: legacy.id })
+  expect(await Auth.get(codex)).toMatchObject({ access: "fixture-access-second" })
+})
+
+test("legacy sign-in recognizes a known Codex account with a new token pair", async () => {
+  const credential = { ...oauth("old"), accountId: "account-1" }
+  await Auth.changeProfile(codex, { kind: "add", label: "Lab", credential })
+  const [lab] = await Auth.profiles(codex)
+  await Auth.set(codex, { ...oauth("personal"), accountId: "account-2" })
+  const [personal] = await Auth.profiles(codex)
+  expect(personal.id).not.toBe(lab.id)
+  await Auth.set(codex, { ...oauth("new"), accountId: "account-1" })
+  expect(await Auth.profiles(codex)).toEqual([lab, { ...personal, active: false }])
+  const auth = await Auth.get(codex)
+  expect(Auth.accountID(auth)).toBe("account-1")
+  expect(auth).toMatchObject({ access: "fixture-access-new" })
+  await expect(Auth.set(codex, { type: "api", key: "fixture" })).rejects.toThrow("connection method")
+  expect(await Auth.get(codex)).toEqual(auth)
+})
+
+test("a legacy Anthropic key write keeps the old API profile and its SDK cannot send after switching", async () => {
+  await using tmp = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const credential = { type: "api" as const, key: "fixture-key-lab" }
+      await Auth.changeProfile("anthropic", { kind: "add", label: "Lab", credential })
+      const [lab] = await Auth.profiles("anthropic")
+      const model = Object.values((await Provider.list()).anthropic.models)[0]
+      const language = await Provider.getLanguage(model)
+      const owners: string[] = []
+      const generate = () =>
+        Promise.resolve(
+          language.doGenerate({
+            prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+          }),
+        )
+      let sent = 0
+      transport(async () => {
+        sent++
+        await Auth.set("anthropic", { type: "api", key: "fixture-key-personal" })
+        return Response.json(
+          { type: "error", error: { type: "not_found_error", message: "model: " + model.id } },
+          { status: 404 },
+        )
+      })
+      const response = await Provider.withRequestContext(
+        { sessionID: "profile", messageID: "refusal", attempt: 1, onProfile: (id) => owners.push(id) },
+        generate,
+      ).catch((error: unknown) => error)
+      expect(owners).toEqual([lab.id])
+      if (!APICallError.isInstance(response)) throw new Error("Expected a provider refusal")
+      expect(ModelRejection.match("anthropic", response)).toBe(true)
+      expect(await ModelRejection.handle("anthropic", model.id, response, owners[0])).toBeUndefined()
+      expect(await ModelRejection.rejected("anthropic", model.id)).toBe(false)
+      const [personal, saved] = await Auth.profiles("anthropic")
+      expect(personal.id).not.toBe(lab.id)
+      expect(saved).toEqual({ ...lab, active: false })
+      await expect(generate()).rejects.toThrow("connection changed")
+      expect(sent).toBe(1)
+      await Auth.set("anthropic", credential)
+      expect(await Auth.profiles("anthropic")).toEqual([lab, { ...personal, active: false }])
+    },
+  })
+})
+
+test("device sign-ins without account IDs keep their own usage and in-flight worker cooldowns", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await Auth.changeProfile(codex, {
+        kind: "add",
+        label: "Personal",
+        credential: { ...oauth("Personal"), expires: Date.now() + 3600_000 },
+      })
+      const entry = { providerID: codex, modelID: "m", route: "chatgpt" as const }
+      const key = await WorkerSelect.coolingKey(entry, entry.route)
+      const [personal] = await Auth.profiles(codex)
+      expect(key).toBe(RouteState.accountKey(codex, personal.id))
+      const sessionID = "profile-worker"
+      const info = await WorkerRecord.start({
+        sessionID,
+        rootSessionID: "root",
+        role: "deep",
+        listRole: "deep",
+        skipped: [],
+        stretch: { entry, startedAt: Date.now(), reason: "first" },
+      })
+      using _worker = await WorkerLimit.register(sessionID, info, () => {})
+      const plugin = await CodexAuthPlugin()
+      const options = await plugin.auth!.loader!(() => Auth.get(codex), {
+        id: codex,
+        name: "ChatGPT",
+        source: "custom",
+        env: [],
+        options: {},
+        models: {},
+      })
+      const send = options.fetch as (input: string, init: RequestInit) => Promise<Response>
+      const resetAt = Math.floor(Date.now() / 1000) + 600
+      transport(
+        () =>
+          new Response("{}", {
+            headers: {
+              "x-codex-primary-window-minutes": "300",
+              "x-codex-primary-used-percent": "100",
+              "x-codex-primary-reset-at": String(resetAt),
+            },
+          }),
+      )
+      await send("https://api.openai.com/v1/responses", { method: "POST", body: "{}" })
+      for (let attempt = 0; attempt < 100 && !(await RouteState.cooling(key)); attempt++) await Bun.sleep(5)
+      expect((await RouteState.usage(key))?.windows[0].usedPercent).toBe(100)
+      await add("Lab")
+      const next = await WorkerSelect.coolingKey(entry, entry.route)
+      expect(next).not.toBe(key)
+      expect(await RouteState.usage(next)).toBeUndefined()
+      const limit = await WorkerLimit.detect({
+        sessionID,
+        info,
+        error: { name: "APIError", data: { statusCode: 429 } },
+      })
+      expect(limit?.until).toBe(resetAt * 1000)
+      expect(await RouteState.cooling(next)).toBeUndefined()
+      expect((await RouteState.cooling(key))?.until).toBe(resetAt * 1000)
+    },
+  })
+})
+
+test("a late Codex refusal cannot hide or clear models on the next account", async () => {
+  await add("Personal")
+  const [personal] = await Auth.profiles(codex)
+  const started = Promise.withResolvers<void>()
+  const result = Promise.withResolvers<Response>()
+  transport(() => {
+    started.resolve()
+    return result.promise
+  })
+  const refused = new APICallError({
+    message: "Model is not supported when using Codex",
+    requestBodyValues: {},
+    statusCode: 400,
+    url: "https://example.test/responses",
+    isRetryable: false,
+  })
+  const pending = ModelRejection.handle(codex, "model-personal", refused, personal.id)
+  await started.promise
+  await add("Lab")
+  await ModelRejection.record(codex, "model-lab")
+  result.resolve(Response.json({ models: [{ slug: "model-personal" }] }))
+  expect(await pending).toBeUndefined()
+  expect(await ModelRejection.rejected(codex, "model-personal")).toBe(false)
+  await ModelRejection.clear(codex, personal.id)
+  expect(await ModelRejection.rejected(codex, "model-lab")).toBe(true)
+  expect((await CodexModels.current()).source).toBe("fallback")
+  let requests = 0
+  transport(() => {
+    requests++
+    return Response.json({})
+  })
+  expect(await ModelRejection.handle(codex, "other", refused, personal.id)).toBeUndefined()
+  expect(requests).toBe(0)
+  expect(await ModelRejection.rejected(codex, "other")).toBe(false)
 })

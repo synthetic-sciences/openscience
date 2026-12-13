@@ -74,6 +74,11 @@ export namespace Auth {
   const profileKey = (providerID: ProfileProvider) => "$profiles/" + providerID
   const profileIDs = new WeakMap<object, string>()
   export const profileID = (credential: object) => profileIDs.get(credential) ?? "default"
+  // Account IDs are optional in device grants. Keep usage and worker
+  // cooldowns separate even before the first refresh supplies one.
+  export function accountID(auth?: Info) {
+    return auth?.type === "oauth" ? auth.accountId || profileID(auth) : "default"
+  }
   export class ProfileError extends Error {}
 
   // The active credential stays in its historical location. Other accounts
@@ -102,6 +107,52 @@ export namespace Auth {
       credential: credential.data,
     }
     return { saved: saved.data, active }
+  }
+
+  function storeProfiles(
+    data: Record<string, unknown>,
+    providerID: ProfileProvider,
+    active: Stored | undefined,
+    saved: Stored[],
+  ) {
+    if (active) data[providerID] = { ...active.credential, profile: { id: active.id, label: active.label } }
+    else delete data[providerID]
+    if (saved.length) data[profileKey(providerID)] = saved
+    else delete data[profileKey(providerID)]
+  }
+
+  function sameAccount(first: Stored["credential"], second: Stored["credential"]) {
+    if (first.type === "api") return second.type === "api" && first.key === second.key
+    if (second.type !== "oauth" || first.enterpriseUrl !== second.enterpriseUrl) return false
+    if (first.accountId && second.accountId) return first.accountId === second.accountId
+    return Boolean(
+      (first.refresh && first.refresh === second.refresh) || (first.access && first.access === second.access),
+    )
+  }
+
+  // CLI and older clients still write the canonical slot. Once the person
+  // names accounts, an unrelated sign-in must not inherit a name or cache.
+  function reconnect(data: Record<string, unknown>, providerID: ProfileProvider, info: Info) {
+    if (info.type === "wellknown" || (providerID === "anthropic") !== (info.type === "api"))
+      throw new ProfileError("This connection method does not match the provider.")
+    const { active, saved } = readProfiles(data, providerID)
+    const rows = active ? [active, ...saved] : saved
+    const existing = rows.find((row) => sameAccount(row.credential, info))
+    const name = providerID === "anthropic" ? "Anthropic" : "ChatGPT"
+    const labels = new Set(rows.map((row) => row.label.toLowerCase()))
+    const label = () => {
+      for (let index = rows.length + 1; ; index++) {
+        const candidate = name + " " + index
+        if (!labels.has(candidate.toLowerCase())) return candidate
+      }
+    }
+    const next = { id: existing?.id ?? crypto.randomUUID(), label: existing?.label ?? label(), credential: info }
+    storeProfiles(
+      data,
+      providerID,
+      next,
+      rows.filter((row) => row !== existing),
+    )
   }
 
   export async function profiles(providerID: ProfileProvider): Promise<Profile[]> {
@@ -137,12 +188,7 @@ export namespace Auth {
           throw new ProfileError("Choose a label that does not include your API key.")
         if (rows.some((row) => row.label.toLowerCase() === label.toLowerCase()))
           throw new ProfileError("A profile with this name already exists.")
-        const duplicate = rows.some(({ credential: existing }) =>
-          credential.type === "api"
-            ? existing.type === "api" && existing.key === credential.key
-            : existing.type === "oauth" &&
-              (existing.refresh === credential.refresh || existing.access === credential.access),
-        )
+        const duplicate = rows.some((row) => sameAccount(row.credential, credential))
         if (duplicate) throw new ProfileError("This connection is already saved.")
         return { id: crypto.randomUUID(), label, credential }
       })()
@@ -151,13 +197,7 @@ export namespace Auth {
       const remaining = rows.filter((row) => row !== next && row !== selected)
       return {
         reason: "provider-auth.profile:" + providerID,
-        action: () =>
-          JsonStore.update(filepath, (data) => {
-            if (next) data[providerID] = { ...next.credential, profile: { id: next.id, label: next.label } }
-            else delete data[providerID]
-            if (remaining.length) data[profileKey(providerID)] = remaining
-            else delete data[profileKey(providerID)]
-          }),
+        action: () => JsonStore.update(filepath, (data) => storeProfiles(data, providerID, next, remaining)),
       }
     })
   }
@@ -234,18 +274,13 @@ export namespace Auth {
       if (!selectsByok) {
         await JsonStore.update(filepath, (data) => {
           const provider = ProfileProvider.safeParse(key)
-          if (!provider.success || !data[profileKey(provider.data)]) {
-            const metadata = Identity.safeParse((data[key] as Record<string, unknown> | undefined)?.profile)
-            data[key] = provider.success && metadata.success ? { ...info, profile: metadata.data } : info
-            return
+          if (
+            provider.success &&
+            (data[profileKey(provider.data)] || (data[key] as Record<string, unknown> | undefined)?.profile)
+          ) {
+            return reconnect(data, provider.data, info)
           }
-          // Older clients still write the canonical provider slot. Do not
-          // reuse the "default" identity if it belongs to a parked account.
-          const { active, saved } = readProfiles(data, provider.data)
-          const profile = active
-            ? { id: active.id, label: active.label }
-            : { id: crypto.randomUUID(), label: (key === "anthropic" ? "Anthropic " : "ChatGPT ") + (saved.length + 1) }
-          data[key] = { ...info, profile }
+          data[key] = info
         })
         return
       }

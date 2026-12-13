@@ -196,7 +196,8 @@ export namespace CodexModels {
       return
     }
     const etag = response.headers.get("etag") ?? undefined
-    if (session(await signIn()) !== owner) return
+    const active = await signIn()
+    if (!active || session(active) !== owner) return
     const previous = await readCache(owner)
     const cached: Cached = { etag, fetchedAt: Date.now(), clientVersion: CLIENT_VERSION, raw }
     await Bun.write(owner.file, JSON.stringify(cached))
@@ -205,7 +206,7 @@ export namespace CodexModels {
     if (JSON.stringify(previous?.raw) === JSON.stringify(raw)) return
     // What ChatGPT sign-in rejected was judged against the old list.
     const { ModelRejection } = await import("./model-rejection")
-    await ModelRejection.clear("openai-codex")
+    await ModelRejection.clear("openai-codex", Auth.profileID(auth))
     const { Provider } = await import("./provider")
     Provider.invalidate()
     // Open apps re-read their model picker on this event.
@@ -220,9 +221,9 @@ export namespace CodexModels {
   }
 
   /** Fetch the list again: at most once a minute, whatever asks. Never throws. */
-  export async function refresh(reason: "boot" | "etag" | "rejection"): Promise<void> {
+  export async function refresh(reason: "boot" | "etag" | "rejection", profile?: string): Promise<void> {
     const auth = await signIn()
-    if (!auth) return
+    if (!auth || (profile !== undefined && Auth.profileID(auth) !== profile)) return
     const owner = session(auth)
     if (owner.inflight) return owner.inflight
     if (Date.now() - owner.lastAttempt < MIN_INTERVAL_MS) return
@@ -243,6 +244,6 @@ export namespace CodexModels {
     const owner = session(auth)
     const previous = owner.notedEtag
     owner.notedEtag = etag
-    if (previous && previous !== etag) return refresh("etag")
+    if (previous && previous !== etag) return refresh("etag", Auth.profileID(auth))
   }
 }

@@ -53,27 +53,34 @@ export namespace ModelRejection {
     return false
   }
 
-  function scope(providerID: string, credentials: Record<string, Auth.Info>) {
-    if (providerID !== "openai-codex" && providerID !== "anthropic") return providerID
-    const id = credentials[providerID] && Auth.profileID(credentials[providerID])
-    return id && id !== "default" ? providerID + "/" + id : providerID
+  function scope(providerID: string, profile?: string) {
+    return profile && profile !== "default" ? providerID + "/" + profile : providerID
   }
 
-  export async function record(providerID: string, modelID: string, at = new Date()) {
+  async function current(providerID: string) {
+    if (providerID !== "openai-codex" && providerID !== "anthropic") return "default"
+    const auth = await Auth.get(providerID)
+    return auth ? Auth.profileID(auth) : "default"
+  }
+
+  export async function record(providerID: string, modelID: string, at = new Date(), profile?: string) {
     if (wallet(providerID)) return
+    const key = scope(providerID, profile ?? (await current(providerID)))
     const records = { ...(await load()) }
-    const key = scope(providerID, await Auth.all())
     records[key] = { ...records[key], [modelID]: at.toISOString() }
     await save(records)
   }
 
   /** A function telling whether a route rejected a model in the last day. */
-  export async function active(): Promise<(providerID: string, modelID: string) => boolean> {
+  export async function active(
+    snapshot?: Record<string, Auth.Info>,
+  ): Promise<(providerID: string, modelID: string) => boolean> {
     const records = await load()
-    const credentials = await Auth.all()
+    const credentials = snapshot ?? (await Auth.all())
     const now = Date.now()
     return (providerID, modelID) => {
-      const at = records[scope(providerID, credentials)]?.[modelID]
+      const auth = credentials[providerID]
+      const at = records[scope(providerID, auth && Auth.profileID(auth))]?.[modelID]
       return !!at && now - Date.parse(at) < TTL_MS
     }
   }
@@ -82,9 +89,9 @@ export namespace ModelRejection {
     return (await active())(providerID, modelID)
   }
 
-  export async function clear(providerID: string) {
+  export async function clear(providerID: string, profile?: string) {
+    const key = scope(providerID, profile ?? (await current(providerID)))
     const records = { ...(await load()) }
-    const key = scope(providerID, await Auth.all())
     if (!records[key]) return
     delete records[key]
     await save(records)
@@ -96,13 +103,21 @@ export namespace ModelRejection {
    * list again (ChatGPT sign-in), and return what to tell the person.
    * Anything else returns undefined and changes nothing. Never throws.
    */
-  export async function handle(providerID: string, modelID: string, error: unknown): Promise<string | undefined> {
+  export async function handle(
+    providerID: string,
+    modelID: string,
+    error: unknown,
+    profile?: string,
+  ): Promise<string | undefined> {
     try {
       const { APICallError } = await import("ai")
       if (!APICallError.isInstance(error) || !match(providerID, error)) return undefined
-      // Ask Codex first: a changed list clears earlier records, never this one.
-      if (providerID === "openai-codex") await CodexModels.refresh("rejection")
-      await record(providerID, modelID)
+      // Never attribute a late response to the profile that happens to be
+      // active when the model list finishes refreshing.
+      const owner = profile ?? (await current(providerID))
+      if (providerID === "openai-codex") await CodexModels.refresh("rejection", owner)
+      if (owner !== (await current(providerID))) return undefined
+      await record(providerID, modelID, new Date(), owner)
       const { Provider } = await import("./provider")
       Provider.invalidate()
       return await notice(providerID, modelID)

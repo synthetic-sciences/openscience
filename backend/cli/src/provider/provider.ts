@@ -111,6 +111,8 @@ export namespace Provider {
     resubmit?: number
     /** Provider-only cancellation; tool execution keeps its own authority signal. */
     abort?: AbortSignal
+    /** Local credential owner for attributing a late provider refusal. */
+    onProfile?: (id: string) => void
     /** Actual fetch dispatch, after local request and credential preparation. */
     onRequest?: () => void
     /** Durable attempt recording, installed by the session trace path. */
@@ -2623,6 +2625,7 @@ export namespace Provider {
   // built state instead of running the whole "[provider] init" pass again.
   let _stateCache: Promise<{
     models: Map<string, LanguageModelV2>
+    profiles: Record<string, string>
     providers: { [providerID: string]: Info }
     advertised: Record<string, Info>
     sdk: Map<number, SDK>
@@ -3115,7 +3118,7 @@ export namespace Provider {
       mergeProvider(providerID, partial)
     }
 
-    const isRejected = await ModelRejection.active()
+    const isRejected = await ModelRejection.active(authEntries)
     for (const [providerID, provider] of Object.entries(providers)) {
       if (!isProviderAllowed(providerID)) {
         delete providers[providerID]
@@ -3279,6 +3282,7 @@ export namespace Provider {
 
     return {
       models: languages,
+      profiles: mapValues(authEntries, Auth.profileID),
       providers,
       advertised: mapValues(providers, advertised),
       sdk,
@@ -3580,6 +3584,16 @@ export namespace Provider {
           opts.redirect = "error"
         }
         const context = requestContext.getStore()
+        if (model.providerID === "openai-codex" || model.providerID === "anthropic") {
+          const owner = s.profiles[model.providerID] ?? "default"
+          if (model.providerID === "anthropic" && provider.source === "api") {
+            // A language object can outlive the provider cache that built it.
+            const current = await Auth.get(model.providerID)
+            if (current?.type !== "api" || current.key !== provider.key || Auth.profileID(current) !== owner)
+              throw new Error("Anthropic connection changed. Retry with the current connection.")
+          }
+          context?.onProfile?.(owner)
+        }
         const funding = managed ? await OpenScience.managedRequestSnapshot(apiKey, context?.funding) : undefined
         opts.headers = requestFundingHeaders({
           baseURL: options["baseURL"],
