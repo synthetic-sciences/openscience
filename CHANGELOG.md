@@ -8,6 +8,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Open a page or start a search directly in the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
+- Search grouped settings with Ctrl+F or Command+F. Narrow windows keep controls reachable. Larger startup and recovery screens offer next steps when loading fails.
+- Name and switch ChatGPT sign-ins and Anthropic API keys in Models. New requests use the active profile without automatic account failover.
+
 - Choose GPT-6.3 Astra, GPT-6.1 Terra, GPT-6 Luna, and GLM 5.4 on supported connections. Users on ChatGPT and Ace keep the previous model until their account offers its replacement.
 
 - Linux desktop app: a new Browser pane holds the agent's live visuals and real websites as tabs. The agent shows and explains things with visuals you can export or turn into paper figures, and uses websites search can't handle, asking before each new site and before a form, download or upload, and handing over to you to sign in; take over and hand back at any time, and manage sites in Customize → Browser.

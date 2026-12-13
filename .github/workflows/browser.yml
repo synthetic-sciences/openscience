@@ -1,0 +1,40 @@
+name: Desktop browser
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/browser.yml"
+      - "frontend/desktop/src/visual/**"
+      - "frontend/desktop/script/*smoke*.mjs"
+      - "frontend/workspace/src/atlas/visual/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-browser-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Sandboxed Linux browser
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Build the desktop runtime with its workspace
+        run: |
+          export OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"
+          bun run --cwd backend/cli build --single --skip-install
+          bun run --cwd frontend/desktop visual-libs
+      - name: Exercise website tabs in sandboxed Electron against local fixtures
+        env:
+          OPENSCIENCE_DESKTOP_SIDECAR: ${{ github.workspace }}/backend/cli/dist/@synsci/openscience-linux-x64/bin/openscience
+          OPENSCIENCE_VISUAL_SMOKE_ONLY: '\[w[0-9]'
+          OPENSCIENCE_VISUAL_SMOKE_ARGS: --ozone-platform=x11
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1100x24' dbus-run-session -- node frontend/desktop/script/visual-smoke.mjs

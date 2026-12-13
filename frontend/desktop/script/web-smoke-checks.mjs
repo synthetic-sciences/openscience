@@ -1,4 +1,4 @@
-// The website checks [w1]-[w11] of the visual smoke (spec "Platform checks for
+// The website checks [w1]-[w12] of the visual smoke (spec "Platform checks for
 // websites"), run by visual-smoke.mjs in the app it launched, after the phase 1
 // checks. Nothing reaches the internet: inside the app's main process the web
 // session's https is answered by an in-memory fixture (protocol.handle) and its
@@ -121,6 +121,7 @@ window.probe = async () => ({
 </script>`
   return {
     "docs.smoke.test/": page("Docs", `<main><h1>Docs</h1><p>The smoke's approved site.</p></main>`),
+    "www.google.com/search": page("Search fixture", "<main>Search results</main>"),
     "docs.smoke.test/cursor": page(
       "Cursor",
       `<button id="one" style="position:absolute;left:40px;top:60px;width:120px;height:40px">one</button><button id="two" style="position:absolute;left:300px;top:260px;width:120px;height:40px">two</button>`,
@@ -255,7 +256,7 @@ async function installFixture(app, input) {
     ses.resolveHost = async (host) => {
       const name = String(host).toLowerCase().replace(/\.$/, "")
       if (name === "loopback.smoke.test") return { endpoints: [{ address: "127.0.0.1", family: "ipv4" }] }
-      if (name.endsWith(".smoke.test") || name.endsWith(".cross.test"))
+      if (name === "www.google.com" || name.endsWith(".smoke.test") || name.endsWith(".cross.test"))
         return { endpoints: [{ address: "93.184.215.14", family: "ipv4" }] }
       throw new Error(`the smoke resolves only its fixture's names, not ${host}`)
     }
@@ -1260,6 +1261,41 @@ export async function webChecks({
       return notes.join("; ")
     },
   )
+
+  await debugCheck("[w12] person search, direct navigation and history in the same tab", async () => {
+    const sessionID = "ses_w_address"
+    const act = (action, args) =>
+      engine(
+        (_electron, input) => globalThis.__visualSmoke.engine().browse(input.sessionID, input.action, input.args),
+        { sessionID, action, args },
+      )
+    const query = "galaxy rotation & redshift"
+    const url = "https://www.google.com/search?q=galaxy+rotation+%26+redshift"
+    const { tab } = await act("open_address", { url: query })
+    const visit = async (expected) => {
+      assert.equal(
+        await until(
+          () => tabURL(sessionID, tab),
+          (actual) => actual === expected,
+        ),
+        expected,
+      )
+    }
+    try {
+      await visit(url)
+      await act("navigate", { tab, url: "docs.smoke.test/cursor" })
+      await visit("https://docs.smoke.test/cursor")
+      await act("back", { tab })
+      await visit(url)
+      await act("forward", { tab })
+      await visit("https://docs.smoke.test/cursor")
+      await act("reload", { tab })
+      assert.ok((await hits("www.google.com")).some((hit) => hit.url === url))
+      return "Search terms and direct addresses reached the expected local fixtures"
+    } finally {
+      await forget(sessionID)
+    }
+  })
 
   // --- [w5] ------------------------------------------------------------------
   await debugCheck(
