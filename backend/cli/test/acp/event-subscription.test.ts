@@ -538,6 +538,66 @@ describe("acp.agent event subscription", () => {
     })
   })
 
+  test("browser confirmations and web egress offer only allow once and reject; Always on a site approves the exact origin", async () => {
+    await using tmp = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const { agent, controller, replies, stop, connection } = createFakeAgent()
+        const offered: Record<string, string[]> = {}
+        connection.requestPermission = async (params: RequestPermissionParams) => {
+          offered[params.toolCall.toolCallId] = params.options.map((option) => option.optionId)
+          const last = params.options.findLast((option) => option.optionId !== "reject")
+          return { outcome: { outcome: "selected", optionId: last!.optionId } } as RequestPermissionResult
+        }
+        const sessionID = await agent.newSession({ cwd: tmp.path, mcpServers: [] } as any).then((x) => x.sessionId)
+        const push = (id: string, permission: string, metadata: Record<string, unknown>, always: string[]) =>
+          controller.push({
+            directory: tmp.path,
+            payload: {
+              type: "permission.asked",
+              properties: { id, sessionID, permission, patterns: [], metadata, always },
+            } as any,
+          })
+
+        push("perm_confirm", "browser_confirm", { confirm: { kind: "submit", host: "login.uni.edu" } }, [])
+        await waitFor(() => replies.length === 1)
+        expect(offered.perm_confirm).toEqual(["once", "reject"])
+        expect(replies[0]).toMatchObject({ requestID: "perm_confirm", reply: "once" })
+
+        push(
+          "perm_egress",
+          "web_egress",
+          { url: "https://data.example/x", network: { host: "data.example" }, egress: true },
+          ["data.example"],
+        )
+        await waitFor(() => replies.length === 2)
+        expect(offered.perm_egress).toEqual(["once", "reject"])
+        expect(replies[1]).toMatchObject({ requestID: "perm_egress", reply: "once" })
+
+        const origin = "https://www-x.ezproxy.uni.edu"
+        push(
+          "perm_site",
+          "browser_site",
+          {
+            browser: {
+              url: `${origin}/a`,
+              origin,
+              host: "www-x.ezproxy.uni.edu",
+              turn: "msg_1",
+              subdomains: "ezproxy.uni.edu",
+            },
+          },
+          [origin, "*.ezproxy.uni.edu"],
+        )
+        await waitFor(() => replies.length === 3)
+        expect(offered.perm_site).toEqual(["once", "always", "reject"])
+        expect(replies[2]).toMatchObject({ requestID: "perm_site", reply: "always", patterns: [origin] })
+        stop()
+      },
+    })
+  })
+
   test("permission.asked events are handled and replied", async () => {
     await using tmp = await tmpdir()
     await Instance.provide({

@@ -42,6 +42,7 @@ export const SETTINGS_PANEL_IDS = [
   "compute",
   "permissions",
   "network",
+  "browser",
   "sandbox",
   "storage",
 ] as const
@@ -159,6 +160,13 @@ export const SETTINGS_PANELS: SettingsPanel[] = [
     icon: "globe",
     section: "runtime",
     component: lazy(() => import("./Network")),
+  },
+  {
+    id: "browser",
+    title: "Browser",
+    icon: "window-cursor",
+    section: "runtime",
+    component: lazy(() => import("./Browser")),
   },
   {
     id: "sandbox",

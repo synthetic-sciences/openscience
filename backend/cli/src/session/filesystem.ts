@@ -15,6 +15,7 @@ import fs from "node:fs/promises"
 import { SessionWorkspace } from "./workspace"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { ToolOutputPath } from "@/tool/tool-output-path"
+import { BrowserProfile } from "@/browser/profile"
 import { FileWatcher } from "@/file/watcher"
 
 /**
@@ -274,6 +275,19 @@ export namespace SessionFilesystem {
     const root = await canonical(directory)
     const worktree = await canonical(Instance.worktree)
     await projectRoots(root, worktree)
+  }
+
+  /** The built-in browser's sign-ins and downloads: no grant reaches them,
+   * a project or connected folder above them included. Processes are kept out
+   * through OpenScience.kernelSensitivePaths(). */
+  async function assertNotBrowserProfile(sessionID: string, target: string, access: Access) {
+    if (!(await BrowserProfile.contains(target))) return
+    throw new DeniedError({
+      sessionID,
+      path: target,
+      access,
+      message: `${target} is the built-in browser's sign-in storage; the agent's tools cannot use it.`,
+    })
   }
 
   async function managedToolOutput(target: string) {
@@ -1019,6 +1033,7 @@ export namespace SessionFilesystem {
     const record = await brokerState(input.sessionID)
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, input.access)
+    await assertNotBrowserProfile(input.sessionID, target, input.access)
     const enclave = await managedToolOutput(target)
     const matches = record.grants
       .filter((grant) =>
@@ -1151,6 +1166,7 @@ export namespace SessionFilesystem {
     const target = await canonical(requested, workspaceGrant(record)?.path ?? record.directory).catch(() => undefined)
     if (!target) throw denied()
     assertPrivate(record, target, access)
+    await assertNotBrowserProfile(binding.sessionID, target, access)
     const grant = record.grants.find((item) => item.id === binding.grantID)
     if (
       !grant ||
@@ -1185,6 +1201,7 @@ export namespace SessionFilesystem {
     const record = await state(input.sessionID)
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, input.access)
+    await assertNotBrowserProfile(input.sessionID, target, input.access)
     const enclave = await managedToolOutput(target)
     return record.grants.some(
       (grant) =>
@@ -1218,6 +1235,7 @@ export namespace SessionFilesystem {
     const record = await state(input.sessionID)
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, "write")
+    await assertNotBrowserProfile(input.sessionID, target, "write")
     if (!(await Instance.containsCanonicalPath(target))) return false
     return !record.grants.some((grant) => Filesystem.contains(grant.path, target))
   }

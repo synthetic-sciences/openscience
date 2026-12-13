@@ -660,6 +660,10 @@ jobs:
             ~/AppData/Local/electron/Cache
             ~/AppData/Local/electron-builder/Cache
           key: ${{ runner.os }}-${{ runner.arch }}-electron-${{ hashFiles('frontend/desktop/package.json') }}
+      - name: Bundle visual libraries
+        if: steps.existing.outputs.found != 'true'
+        shell: bash
+        run: bun run --cwd frontend/desktop visual-libs
       - name: Build desktop installer
         if: steps.existing.outputs.found != 'true'
         shell: bash
@@ -889,6 +893,10 @@ jobs:
             ~/AppData/Local/electron/Cache
             ~/AppData/Local/electron-builder/Cache
           key: ${{ runner.os }}-${{ runner.arch }}-electron-${{ hashFiles('frontend/desktop/package.json') }}
+      - name: Bundle visual libraries
+        if: steps.existing.outputs.found != 'true'
+        shell: bash
+        run: bun run --cwd frontend/desktop visual-libs
       - name: Build desktop installer
         if: steps.existing.outputs.found != 'true'
         shell: bash

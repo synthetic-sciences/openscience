@@ -8,11 +8,20 @@
   "main": "src/main.mjs",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --config electron-builder.mjs --publish never"
+    "predist": "node script/build-visual-libs.mjs --if-missing",
+    "dist": "electron-builder --config electron-builder.mjs --publish never",
+    "visual-libs": "node script/build-visual-libs.mjs",
+    "prestart": "node script/build-visual-libs.mjs --if-missing"
   },
   "devDependencies": {
+    "d3": "7.9.2",
     "electron": "44.5.1",
-    "electron-builder": "26.15.3"
+    "electron-builder": "26.15.3",
+    "katex": "0.19.1",
+    "mermaid": "12.4.1",
+    "molstar": "5.13.1",
+    "plotly.js-dist-min": "4.3.1",
+    "three": "0.187.0"
   },
   "dependencies": {
     "electron-updater": "6.8.9"

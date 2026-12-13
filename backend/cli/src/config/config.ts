@@ -1353,6 +1353,12 @@ export namespace Config {
             .union([z.boolean(), z.object({ max_usd: z.number().positive().optional() })])
             .optional()
             .describe("Spend visibility beside the time budget; an optional soft ceiling injects a wrap-up reminder"),
+          visual: z
+            .boolean()
+            .optional()
+            .describe(
+              "Tell the agent once, before its next request, when the person takes over or hands back the built-in browser",
+            ),
           "durable-jobs": z.boolean().optional(),
           workers: z.boolean().optional(),
         })

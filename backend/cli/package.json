@@ -38,6 +38,7 @@
     "@types/turndown": "5.0.5",
     "@types/yargs": "17.0.35",
     "@typescript/native-preview": "catalog:",
+    "happy-dom": "20.9.0",
     "typescript": "catalog:",
     "vscode-languageserver-types": "3.18.4"
   },

@@ -38,3 +38,60 @@ describe("interface copy keys", () => {
     expect(missing).toEqual([])
   })
 })
+
+describe("the Browser entry's copy", () => {
+  test("is in every locale, and zh calls it 浏览器", async () => {
+    const keys = Object.keys(en).filter(
+      (key) => key.startsWith("session.context.browser") || key.startsWith("visual.empty."),
+    )
+    expect(keys).toHaveLength(7)
+    const dir = fileURLToPath(new URL(".", import.meta.url))
+    const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts")
+    expect(locales.length).toBe(14)
+    for (const file of locales) {
+      const { dict } = (await import(join(dir, file))) as { dict: Record<string, string> }
+      for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
+      // The site goes where the copy names it.
+      expect(dict["visual.control.waiting"], file).toContain("{{origin}}")
+      expect(dict["visual.control.waitingSubmit"], file).toContain("{{origin}}")
+      // The browser's privacy notice names the proxy in every language.
+      expect(dict["visual.notice.privacy"], file).toContain("Synthetic Sciences")
+      expect(dict["visual.notice.dismiss"], file).toBeTruthy()
+    }
+    const { dict: zh } = (await import("./zh")) as { dict: Record<string, string> }
+    expect(zh["session.context.browser"]).toBe("浏览器")
+  })
+})
+
+describe("the Browser pane's hand-back copy", () => {
+  test("is in every locale", async () => {
+    const keys = Object.keys(en).filter((key) => key.startsWith("visual.control."))
+    expect(keys).toEqual([
+      "visual.control.handBack",
+      "visual.control.handBackContinue",
+      "visual.control.continueMessage",
+      "visual.control.continueFailed",
+      "visual.control.continueUnnoted",
+      "visual.control.takeOver",
+      "visual.control.inControl",
+      "visual.control.agentDriving",
+      "visual.control.agentIdle",
+      "visual.control.waiting",
+      "visual.control.waitingSubmit",
+    ])
+    const dir = fileURLToPath(new URL(".", import.meta.url))
+    const locales = readdirSync(dir).filter((file) => /^[a-z]+\.ts$/.test(file) && file !== "en.ts")
+    expect(locales.length).toBe(14)
+    for (const file of locales) {
+      const { dict } = (await import(join(dir, file))) as { dict: Record<string, string> }
+      for (const key of keys) expect(dict[key], `${file} ${key}`).toBeTruthy()
+      // The indicator's two labels are never left in English.
+      for (const key of ["visual.control.agentDriving", "visual.control.agentIdle"])
+        expect(dict[key], `${file} ${key}`).not.toBe(en[key as keyof typeof en])
+    }
+    const { dict: zh } = (await import("./zh")) as { dict: Record<string, string> }
+    expect(zh["visual.control.takeOver"]).toBe("接管")
+    expect(zh["visual.control.inControl"]).toBe("由你控制")
+    expect(zh["visual.control.agentDriving"]).toBe("智能体正在操作")
+  })
+})

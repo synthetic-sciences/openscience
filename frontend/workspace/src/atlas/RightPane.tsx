@@ -21,9 +21,16 @@ import { ExternalFileAccess } from "@/atlas/FileExplorer"
 import { FilesPane } from "@/atlas/FilesPane"
 import { FileView } from "@/atlas/FilePreview"
 import { TerminalSurface } from "@/atlas/TerminalSurface"
+import { VisualPane } from "@/atlas/visual/VisualPane"
+import { browserLinkSites } from "@/atlas/visual/LinkBar"
+import { updateBrowserSettings } from "@/atlas/visual/browser-settings"
+import { usePlatform } from "@/context/platform"
+import { useLanguage } from "@/context/language"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { useSDK } from "@/context/sdk"
+import { useSync } from "@/context/sync"
+import { sendFromComposer } from "@/components/composer-send"
 import { FileIcon } from "@synsci/ui/file-icon"
 import { StoredArtifactView } from "@/artifacts/StoredArtifactView"
 import { confirmDialog } from "@/atlas/dialogs"
@@ -43,6 +50,7 @@ import {
   IconTerminal,
   IconX,
   IconActivity,
+  IconVisual,
 } from "@/atlas/shared/Icon"
 import {
   DEFAULT_PANE_WIDTH,
@@ -68,6 +76,8 @@ const labels: Record<ContextTab, string> = {
   autoresearch: "Autoresearch",
   references: "Browser references",
   trace: "Trace",
+  // The tab id stays "visual" so saved layouts keep restoring it.
+  visual: "Browser",
 }
 
 export function RightPaneGate(props: { children: JSX.Element }): JSX.Element {
@@ -234,6 +244,8 @@ export function RightPane(
   } = {},
 ): JSX.Element {
   const sdk = useSDK()
+  const sync = useSync()
+  const language = useLanguage()
   const paneID = createUniqueId()
   const context = uiStore.context
   const project = () => props.project ?? props.route ?? window.location.pathname
@@ -279,6 +291,34 @@ export function RightPane(
     if (terminal()) setTerminalSeen(true)
   })
   const terminalVisible = () => uiStore.rightPaneOpen() && terminal() && context() === "terminal"
+  // The Browser pane: the desktop shell draws the conversation's page over it.
+  const visual = usePlatform().visual
+  const visualSession = () => (session() === "new" ? undefined : session())
+  const [visualSeen, setVisualSeen] = createSignal(context() === "visual")
+  const [visualMounted, setVisualMounted] = createSignal(false)
+  createEffect(() => {
+    if (context() === "visual") setVisualSeen(true)
+  })
+  const visualVisible = () => uiStore.rightPaneOpen() && context() === "visual"
+  if (visual) {
+    // Whatever the pane shows, the shell learns which conversation this window has on
+    // screen, so the agent's next visual there can bring the Browser tab forward.
+    createEffect(() => {
+      if (visualMounted()) return
+      const sessionID = visualSession()
+      visual.report({ ...(sessionID ? { sessionID } : {}), visible: false, occluded: false })
+    })
+    const stop = visual.onState((state) => {
+      if (!state.reveal || state.sessionID !== visualSession()) return
+      // A closed pane in a narrow window would open as a modal over the conversation.
+      if (narrow() && !uiStore.rightPaneOpen()) return
+      uiStore.openContext("visual")
+    })
+    onCleanup(() => {
+      stop()
+      visual.report({ visible: false, occluded: false })
+    })
+  }
   const selectedFile = (tab: Extract<WorkTab, { kind: "file" }>) => {
     const current = uiStore.file()
     return (
@@ -582,6 +622,53 @@ export function RightPane(
                 <TerminalSurface active={terminalVisible()} />
               </div>
             </Show>
+            <Show when={visual && visualSeen() && visualSession()} keyed>
+              {(sessionID) => {
+                setVisualMounted(true)
+                onCleanup(() => setVisualMounted(false))
+                return (
+                  <div
+                    data-component="visual-context"
+                    aria-hidden={visualVisible() ? undefined : "true"}
+                    hidden={!visualVisible()}
+                    style={{
+                      flex: 1,
+                      "min-height": 0,
+                      "min-width": 0,
+                      display: visualVisible() ? "flex" : "none",
+                      "flex-direction": "column",
+                    }}
+                  >
+                    <VisualPane
+                      bridge={visual!}
+                      sessionID={sessionID}
+                      directory={sdk.directory}
+                      sites={browserLinkSites(() => sdk.client.settings.browser)}
+                      active={visualVisible()}
+                      webBrowsing={async () => (await sdk.client.settings.browser.get()).data?.state.web !== false}
+                      notice={{
+                        dismissed: async () =>
+                          (await sdk.client.settings.browser.get()).data?.state.noticeDismissed === true,
+                        dismiss: async () => {
+                          await updateBrowserSettings(
+                            () => sdk.client.settings.browser,
+                            (state) => (state.noticeDismissed ? undefined : { ...state, noticeDismissed: true }),
+                          )
+                        },
+                      }}
+                      openSettings={() =>
+                        void import("@/components/dialog-settings").then(({ DialogSettings }) =>
+                          dialog.show(() => <DialogSettings initial="browser" />),
+                        )
+                      }
+                      t={language.t}
+                      working={(sync.data.session_status?.[sessionID]?.type ?? "idle") !== "idle"}
+                      send={(text) => sendFromComposer(sessionID, text)}
+                    />
+                  </div>
+                )
+              }}
+            </Show>
             <Switch>
               <Match when={context() === "files" && uiStore.saved()}>
                 {(current) => <StoredArtifactView artifact={current()} />}
@@ -616,9 +703,12 @@ export function RightPane(
 
 const WORK_TAB_DRAG = "text/openscience-work-tab"
 
-function workTabLabel(tab: WorkTab) {
+/** The tab's label; with the workspace's translator, the Browser tab in the person's language. */
+export const workTabLabel = (tab: WorkTab) => workTabText(tab)
+export function workTabText(tab: WorkTab, t?: (key: "session.context.browser") => string) {
   if (tab.kind === "file") return tab.file.name
   if (tab.kind === "saved") return tab.artifact.title
+  if (tab.context === "visual" && t) return t("session.context.browser")
   return labels[tab.context]
 }
 
@@ -631,6 +721,7 @@ function workTabIcon(tab: WorkTab): JSX.Element {
   if (tab.context === "kernels") return <IconCpu size={16} strokeWidth={1.5} />
   if (tab.context === "references") return <IconBookOpen size={16} strokeWidth={1.5} />
   if (tab.context === "autoresearch") return <IconActivity size={16} strokeWidth={1.5} />
+  if (tab.context === "visual") return <IconVisual size={16} strokeWidth={1.5} />
   return <IconArtifact size={16} strokeWidth={1.5} />
 }
 
@@ -641,6 +732,8 @@ function WorkTabStrip(props: {
   onClose: (id: string) => void
   onReorder: (id: string, to: number) => void
 }): JSX.Element {
+  const language = useLanguage()
+  const workTabLabel = (tab: WorkTab) => workTabText(tab, language.t)
   let strip: HTMLElement | undefined
 
   createEffect(() => {

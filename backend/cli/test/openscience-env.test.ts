@@ -279,6 +279,29 @@ test("kernel credential mask covers current OpenScience credential stores", () =
   )
 })
 
+test("the web profile paths are in the kernel's sensitive paths", () => {
+  const saved = process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+  process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = path.join(os.tmpdir(), "shell-user-data", "Partitions")
+  try {
+    const paths = OpenScience.kernelSensitivePaths()
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "Partitions"))
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-state"))
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-signins.json"))
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-downloads"))
+    expect(paths).toContain(path.join(os.tmpdir(), "shell-user-data", "web-uploads"))
+    if (process.platform === "linux") {
+      const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "Partitions"))
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-state"))
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-downloads"))
+      expect(paths).toContain(path.join(config, "@synsci", "desktop", "web-uploads"))
+    }
+  } finally {
+    if (saved === undefined) delete process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+    else process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = saved
+  }
+})
+
 test("mergeByokEnv injects a locally-connected OpenRouter key + pins public base url", () => {
   const merged = OpenScience.mergeByokEnv(
     { PATH: "/usr/bin", OPENROUTER_BASE_URL: "https://atlas.test/api/llm/proxy/openrouter/v1" },
@@ -336,4 +359,17 @@ test("mergeByokEnv supports the canonical direct-provider set and aliases", () =
   expect(merged.FIREWORKS_API_KEY).toBe("fireworks-user")
   expect(merged.DEEPSEEK_API_KEY).toBe("deepseek-user")
   expect(merged.PERPLEXITY_API_KEY).toBe("perplexity-user")
+})
+
+test("subprocess, kernel and MCP env filtering drop OPENSCIENCE_DESKTOP_VISUAL_* variables", () => {
+  const ambient = {
+    PATH: "/usr/bin",
+    OPENSCIENCE_DESKTOP_VISUAL_URL: "http://127.0.0.1:5000",
+    OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "f".repeat(64),
+  }
+  const restored = { OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "restored", OPENSCIENCE_DESKTOP_VISUAL_FUTURE: "x" }
+  expect(OpenScience.filterEnvForSubprocess(ambient)).toEqual({ PATH: "/usr/bin" })
+  expect(OpenScience.filterControlPlaneEnv({ ...ambient, ...restored })).toEqual({ PATH: "/usr/bin" })
+  const kernel = OpenScience.kernelEnv(ambient, restored)
+  expect(Object.keys(kernel).filter((key) => key.startsWith("OPENSCIENCE_DESKTOP_VISUAL_"))).toEqual([])
 })

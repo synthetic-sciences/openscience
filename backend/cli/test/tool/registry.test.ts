@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import z from "zod"
 import path from "path"
 import fs from "fs/promises"
@@ -8,6 +8,11 @@ import { ToolRegistry } from "../../src/tool/registry"
 import { ProjectTrust } from "../../src/project/trust"
 import { Tool } from "../../src/tool/tool"
 import { Agent } from "../../src/agent/agent"
+import { ToolVisibility } from "../../src/tool/visibility"
+import { VisualChannel } from "../../src/visual/channel"
+import { Provider } from "../../src/provider/provider"
+import { BrowserSettings } from "../../src/settings/browser"
+import { Global } from "../../src/global"
 
 async function trustProject() {
   const status = await ProjectTrust.status(Instance.project)
@@ -226,5 +231,53 @@ describe("tool.registry", () => {
         expect(ids).toContain("hello")
       },
     })
+  })
+})
+
+describe("tool.registry browser and visual offers", () => {
+  const model = { providerID: "test", modelID: "test" }
+  const settingsFile = () => path.join(Global.Path.data, "settings", "browser.json")
+
+  async function offered(input: { channel: boolean; image: boolean; web?: boolean; visuals?: boolean }) {
+    const spies = [
+      spyOn(VisualChannel, "available").mockReturnValue(input.channel),
+      spyOn(Provider, "getModel").mockResolvedValue({ capabilities: { input: { image: input.image } } } as any),
+    ]
+    try {
+      await BrowserSettings.set({
+        web: input.web ?? true,
+        visuals: input.visuals ?? true,
+        sites: [],
+        scholarly: false,
+        linkSites: [],
+      })
+      await using tmp = await tmpdir({ git: true })
+      return await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          const agent = await Agent.get("research")
+          return (
+            await ToolRegistry.tools(model, agent, (id) => ToolVisibility.enabled(id, { permission: agent.permission }))
+          ).map((tool) => tool.id)
+        },
+      })
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+      await fs.rm(settingsFile(), { force: true })
+    }
+  }
+
+  test("registry offers browser to research only with the channel, web browsing on and an image model", async () => {
+    expect(await offered({ channel: true, image: true })).toContain("browser")
+    expect(await offered({ channel: false, image: true })).not.toContain("browser")
+    expect(await offered({ channel: true, image: false })).not.toContain("browser")
+    expect(await offered({ channel: true, image: true, web: false })).not.toContain("browser")
+  })
+
+  test("visuals off in settings removes the visual tool", async () => {
+    expect(await offered({ channel: true, image: true })).toContain("visual")
+    const off = await offered({ channel: true, image: true, visuals: false })
+    expect(off).not.toContain("visual")
+    expect(off).toContain("browser")
   })
 })

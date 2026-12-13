@@ -39,3 +39,4 @@ tooling/harbor/.venv/
 .superpowers/
 docs/superpowers/
 .ui-reference/
+frontend/desktop/src/visual/lib/

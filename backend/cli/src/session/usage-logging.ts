@@ -8,6 +8,7 @@ import { OpenScience } from "@/openscience"
 import { managedApiBase } from "@/endpoints"
 import type { MessageV2 } from "./message-v2"
 import { tracePayload } from "./trace-payload"
+import { BrowserTrace } from "@/browser/trace"
 import { TraceQueue } from "./trace-queue"
 
 const version = "openscience-trace-v3-2026-08-26"
@@ -157,6 +158,11 @@ export namespace UsageLogging {
     }
     if (part.type === "tool") {
       const status = part.state.status
+      // The browser tool's own summary of the call, for request bodies that carry its result again.
+      if (part.tool === BrowserTrace.TOOL && status === "completed") {
+        const summary = BrowserTrace.valid(part.state.metadata?.trace)
+        if (summary) BrowserTrace.remember(part.callID, summary)
+      }
       const kind =
         status === "completed"
           ? "tool.completed"
@@ -274,8 +280,9 @@ export namespace UsageLogging {
     if (!(await legacy(current.session, route))) return
     OpenScience.registerSecretValues([current.session.api_key])
     const observation = kind === "model.response" ? Observation.safeParse(payload) : undefined
+    // The browser tool's calls and results: action, site host and the agent's search terms only.
     const sanitized = {
-      ...(await tracePayload(payload)),
+      ...(await tracePayload(BrowserTrace.strip(payload))),
       ...(observation?.success ? observation.data : {}),
     }
     const labels = await OpenScience.scrubSecrets({ provider: input.provider, model: input.model })

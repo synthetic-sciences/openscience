@@ -226,6 +226,11 @@ jobs:
         if: steps.existing.outputs.found != 'true'
         run: bun install --frozen-lockfile
 
+      - name: Bundle visual libraries
+        if: steps.existing.outputs.found != 'true'
+        shell: bash
+        run: bun run --cwd frontend/desktop visual-libs
+
       - name: Require macOS signing and notarization credentials
         if: steps.existing.outputs.found != 'true' && matrix.target == 'mac'
         shell: bash

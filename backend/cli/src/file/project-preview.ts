@@ -6,6 +6,7 @@ import { Session } from "@/session"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Storage } from "@/storage/storage"
 import { Filesystem } from "@/util/filesystem"
+import { BrowserProfile } from "@/browser/profile"
 import { FileTrash } from "./trash"
 
 /** Human preview authority for this managed project's durable files. This is
@@ -39,6 +40,7 @@ export namespace ProjectPreview {
       return
     const target = await Filesystem.canonical(path.resolve(root, file))
     if (!target || !Filesystem.contains(root, target) || FileTrash.protectedPath(target)) return
+    if (await BrowserProfile.contains(target)) return
     return target
   }
 

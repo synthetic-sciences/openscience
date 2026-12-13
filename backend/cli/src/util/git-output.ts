@@ -1,4 +1,5 @@
 import { ProcessOutput } from "./process-output"
+import { withoutControlPlane } from "./control-plane-env"
 
 export namespace GitOutput {
   export const MAX_BYTES = 64 * 1024
@@ -25,8 +26,10 @@ export namespace GitOutput {
     return { maxBytes, timeoutMs }
   }
 
+  // Git runs in project folders whose own config (core.fsmonitor, hooks)
+  // may run commands: never with the desktop shell's tokens.
   const env = () => ({
-    ...process.env,
+    ...withoutControlPlane(process.env),
     GIT_OPTIONAL_LOCKS: "0",
     GIT_PAGER: "cat",
     GIT_TERMINAL_PROMPT: "0",

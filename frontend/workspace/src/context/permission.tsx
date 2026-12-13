@@ -16,7 +16,8 @@ import { projectForDirectory, projectHref, projectScope, resolveProjectRoute } f
 type PermissionRespondFn = (input: {
   sessionID: string
   permissionID: string
-  response: "once" | "session" | "project" | "always" | "reject"
+  response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
+  patterns?: string[]
   directory?: string
 }) => void
 

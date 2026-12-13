@@ -7,6 +7,7 @@ import { Instance } from "../project/instance"
 import path from "path"
 import fs from "node:fs/promises"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
+import { BrowserProfile } from "../browser/profile"
 
 const MAX_LINE_LENGTH = 2000
 const MAX_MATCHES = 100
@@ -93,10 +94,17 @@ export const GrepTool = Tool.define("grep", {
       args.push("--glob", params.include)
     }
     searchPath = (await authorized?.revalidate()) ?? searchPath
+    // After the include glob, which a later glob overrides; anchored globs
+    // match from ripgrep's working directory, so it runs in the folder.
+    const profile = await BrowserProfile.exclusions(searchPath)
+    for (const glob of profile.globs) args.push("--glob", glob)
     args.push(searchPath)
 
     ctx.abort.throwIfAborted()
     const proc = Bun.spawn([rgPath, ...args], {
+      // Only with exclusions: they exist only for a folder, and a file search
+      // path cannot be a working directory. Output paths stay absolute either way.
+      cwd: profile.globs.length ? searchPath : undefined,
       stdout: "pipe",
       stderr: "pipe",
       signal: ctx.abort,
@@ -145,6 +153,7 @@ export const GrepTool = Tool.define("grep", {
 
       const lineNum = parseInt(lineNumStr, 10)
       const lineText = lineTextParts.join("|")
+      if (profile.hides(filePath)) continue
 
       const file = Bun.file(filePath)
       const stats = await file.stat().catch(() => null)

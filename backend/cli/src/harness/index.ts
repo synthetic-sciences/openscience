@@ -8,6 +8,7 @@ import { UnattendedUnit } from "./unattended"
 import { ReviewUnit } from "./review"
 import { BudgetUnit } from "./budget"
 import { CostUnit } from "./cost"
+import { VisualUnit } from "./visual"
 
 /**
  * The harness units: small plugins that deliver context at the point in the
@@ -29,6 +30,7 @@ export namespace Harness {
       review: ReviewUnit,
       budget: BudgetUnit,
       cost: CostUnit,
+      visual: VisualUnit,
     }
   }
 

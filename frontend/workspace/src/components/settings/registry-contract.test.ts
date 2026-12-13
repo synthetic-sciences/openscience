@@ -14,6 +14,7 @@ const modules: Record<(typeof SETTINGS_PANEL_IDS)[number], string> = {
   connectors: "Connectors",
   compute: "Compute",
   network: "Network",
+  browser: "Browser",
   permissions: "Permissions",
   sandbox: "Sandbox",
   credentials: "Credentials",
@@ -48,6 +49,7 @@ describe("settings registry source contract", () => {
       "Compute",
       "Permissions",
       "Network",
+      "Browser",
       "Sandbox",
       "Storage",
     ])
@@ -91,6 +93,15 @@ describe("settings registry source contract", () => {
     expect(general).not.toContain('title="Trace"')
     expect(general).not.toContain("atlas_enabled")
     expect(general).not.toContain("show_trace")
+  })
+
+  test("the registry contract includes the browser panel after network", () => {
+    const ids = SETTINGS_PANELS.map((panel) => panel.id)
+    expect(ids.indexOf("browser")).toBe(ids.indexOf("network") + 1)
+    const panel = SETTINGS_PANELS.find((p) => p.id === "browser")!
+    expect(panel.section).toBe(SETTINGS_PANELS.find((p) => p.id === "network")!.section)
+    expect(panel.title).toBe("Browser")
+    expect(SETTINGS_PANELS.filter((p) => p.icon === panel.icon)).toHaveLength(1)
   })
 
   test("keeps specialist and memory implementations unavailable from the settings surface", () => {
