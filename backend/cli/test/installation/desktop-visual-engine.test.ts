@@ -2891,3 +2891,204 @@ test("the address shortcut from a website focuses only the person's visible work
   expect(press({ control: true })).toBe(false)
   expect(requests(window)).toHaveLength(2)
 })
+
+async function findWebsite() {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const session = "ses_find"
+  const window = workspaceWindow()
+  const other = workspaceWindow()
+  const visible = { sessionID: session, rect: RECT, visible: true, occluded: false }
+  engine.report(window, visible)
+  engine.report(other, visible)
+  const { tab } = await engine.browse(session, "open_address", { url: "https://journal.example/paper" })
+  await settle(() => !pushed(window).at(-1)?.web.tabs[0]?.loading)
+  const requests: { text: string; forward: boolean; findNext: boolean }[] = []
+  const stopped: string[] = []
+  const contents = Object.assign(engine.web.pages.contents(session, tab) as FakeContents, {
+    findInPage(text: string, options: { forward: boolean; findNext: boolean }) {
+      requests.push({ text, ...options })
+      return requests.length
+    },
+    stopFindInPage(how: string) {
+      stopped.push(how)
+    },
+  })
+  const find = (text: string, direction?: string) => engine.browse(session, "find", { tab, text, direction })
+  const stop = () => engine.browse(session, "stop_find", { tab })
+  const result = (requestId: number, activeMatchOrdinal: number, matches: number, finalUpdate = true) =>
+    contents.emit(
+      "found-in-page",
+      {},
+      { requestId, activeMatchOrdinal, matches, finalUpdate, selectionArea: { text: "private page data" } },
+    )
+  return { started, engine, session, window, other, tab, visible, requests, stopped, contents, find, stop, result }
+}
+
+test("website find returns only current native counts to the visible workspace, never terms or page data", async () => {
+  const page = await findWebsite()
+  const text = "unpublished ΔG"
+  const results = () =>
+    pushed(page.window)
+      .filter((state) => state.find)
+      .map((state) => state.find)
+  expect(await page.find(text)).toEqual({ tab: page.tab })
+  page.result(1, 1, 4, false)
+  page.result(1, -1, 5)
+  await page.find(text, "next")
+  page.result(1, 3, 17)
+  page.result(2, 2, -1)
+  await page.find(text, "previous")
+  page.result(3, 1, 5)
+  await page.find("other term")
+  page.result(4, 0, 0)
+  expect(page.requests).toEqual([
+    { text, forward: true, findNext: true },
+    { text, forward: true, findNext: false },
+    { text, forward: false, findNext: false },
+    { text: "other term", forward: true, findNext: true },
+  ])
+  expect(results()).toEqual([
+    { tab: page.tab, active: 1, matches: 4, final: false },
+    { tab: page.tab, active: 1, matches: 5, final: true },
+    { tab: page.tab, active: 2, matches: 5, final: true },
+    { tab: page.tab, active: 1, matches: 5, final: true },
+    { tab: page.tab, active: 0, matches: 0, final: true },
+  ])
+  expect(pushed(page.other).some((state) => state.find)).toBe(false)
+  await page.find("")
+  page.result(4, 1, 7)
+  expect(results().at(-1)).toEqual({ tab: page.tab, active: 0, matches: 0, final: true })
+  expect(page.stopped).toEqual(["clearSelection"])
+  await page.find(text, "previous")
+  expect(page.requests.at(-1)).toEqual({ text, forward: false, findNext: true })
+  await page.stop()
+  await page.stop()
+  expect(page.stopped).toEqual(["clearSelection", "clearSelection"])
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+  expect(pushed(page.window).filter((state) => state.closeFind)).toHaveLength(1)
+  const activity = JSON.stringify([pushed(page.window), pushed(page.other), page.engine.web.pages.list(page.session)])
+  expect(activity).not.toContain(text)
+  expect(activity).not.toContain("private page data")
+  expect(page.engine.web.pages.list(page.session)[0]).not.toHaveProperty("find")
+})
+
+test("website find shortcuts and Escape belong only to a person controlling the active page", async () => {
+  const page = await findWebsite()
+  const press = (key: string, flags: Record<string, boolean> = {}) => {
+    let prevented = false
+    page.contents.emit(
+      "before-input-event",
+      {
+        preventDefault: () => {
+          prevented = true
+        },
+      },
+      { type: "keyDown", key, ...flags },
+    )
+    return prevented
+  }
+  expect(press("f", { control: true })).toBe(false)
+  await page.engine.act(page.session, "take_over")
+  expect(press("Escape")).toBe(false)
+  expect(press("f", { control: true })).toBe(true)
+  expect(page.window.webContents.focused).toBe(true)
+  expect(press("f", { meta: true })).toBe(true)
+  expect(press("f", { meta: true, isAutoRepeat: true })).toBe(true)
+  expect(pushed(page.window).filter((state) => state.focusFind)).toHaveLength(2)
+  expect(pushed(page.other).some((state) => state.focusFind)).toBe(false)
+  expect(page.window.webContents.inputs).toEqual([])
+  expect(press("Escape")).toBe(true)
+  expect(press("Escape")).toBe(false)
+  await page.find("research")
+  expect(press("Escape")).toBe(true)
+  expect(page.stopped).toEqual(["clearSelection"])
+  expect(pushed(page.window).at(-1)?.closeFind).toBe(true)
+  expect(press("f", { control: true })).toBe(true)
+  expect(press("l", { meta: true })).toBe(true)
+  expect(pushed(page.window).at(-1)?.focusAddress).toBe(true)
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+})
+
+test("website find cancels on navigation, tab changes and occlusion without stale result delivery", async () => {
+  const page = await findWebsite()
+  await page.find("paper")
+  page.contents.emit("did-start-navigation", { url: "https://example.org", isMainFrame: false })
+  expect(page.stopped).toHaveLength(0)
+  page.contents.emit("did-start-navigation", { url: page.contents.url + "#1", isMainFrame: true, isSameDocument: true })
+  page.result(1, 4, 10)
+  expect(page.stopped).toHaveLength(1)
+  expect(pushed(page.window).some((state) => state.find)).toBe(false)
+  await page.find("paper")
+  page.contents.emit("did-start-navigation", {}, "https://journal.example/new", false, true)
+  await expect(page.find("paper")).rejects.toThrow("current visible website")
+  page.contents.emit("did-navigate", {}, "https://journal.example/new", 200)
+  expect(page.stopped).toHaveLength(2)
+  await page.find("paper")
+  const next = await page.engine.browse(page.session, "new_tab")
+  expect(page.stopped).toHaveLength(3)
+  await expect(page.find("paper")).rejects.toThrow("current visible website")
+  await expect(page.engine.browse(page.session, "find", { tab: next.tab, text: "paper" })).rejects.toThrow()
+  await page.engine.browse(page.session, "switch_tab", { tab: page.tab })
+  await page.find("paper")
+  page.engine.report(page.other, { ...page.visible, visible: false })
+  page.engine.report(page.window, { ...page.visible, occluded: true })
+  expect(page.stopped).toHaveLength(4)
+  await expect(page.find("paper")).rejects.toThrow("current visible website")
+  await page.find("")
+  await page.stop()
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+})
+
+test("website find clears before handback and before agent work, without recording private terms", async () => {
+  const page = await findWebsite()
+  const text = "private article"
+  await browser(page.started, page.session, "browser_handover", { note: "Please sign in" })
+  await page.find(text)
+  await page.engine.act(page.session, "hand_back")
+  expect(page.stopped).toEqual(["clearSelection"])
+  page.result(1, 1, 2)
+  expect(pushed(page.window).some((state) => state.find)).toBe(false)
+  await page.find(text)
+  const listed = await browser(page.started, page.session, "browser_tabs", { op: "list" })
+  expect(listed.status).toBe(200)
+  expect(JSON.stringify(listed.body)).not.toContain(text)
+  expect(JSON.stringify(listed.body)).not.toContain("matches")
+  expect(page.stopped).toHaveLength(2)
+  await page.find(text)
+  const load = Promise.withResolvers<void>()
+  page.contents.loadURL = () => load.promise
+  const running = browser(page.started, page.session, "browser_open", { url: "https://journal.example/next" })
+  try {
+    await settle(() => pushed(page.window).at(-1)?.busy === "browser_open")
+    expect(page.stopped).toHaveLength(3)
+    await expect(page.find(text)).rejects.toThrow("agent is idle")
+    await page.stop()
+    expect(JSON.stringify(pushed(page.window))).not.toContain(text)
+  } finally {
+    load.resolve()
+    await running
+  }
+})
+
+test("website find rejects invalid input and masks native search failure details", async () => {
+  const page = await findWebsite()
+  await expect(page.find("multi\nline")).rejects.toThrow("one line")
+  await expect(page.find("a".repeat(2049))).rejects.toThrow("2048")
+  await expect(page.find("text", "sideways")).rejects.toThrow("next or previous")
+  await expect(page.engine.browse("ses_other", "find", { tab: page.tab, text: "term" })).rejects.toThrow()
+  const address = page.contents.url
+  for (const url of ["https://localhost/account", "file:///private/paper", "http://127.0.0.1/", "about:blank"]) {
+    page.contents.url = url
+    await expect(page.find("term")).rejects.toThrow("current visible website")
+  }
+  page.contents.url = address
+  expect(page.requests).toHaveLength(0)
+  page.contents.findInPage = (text: string) => {
+    throw new Error("internal error: " + text)
+  }
+  await expect(page.find("private query")).rejects.toThrow(/^Find is unavailable on this page\.$/)
+  expect(page.contents.listenerCount("found-in-page")).toBe(0)
+  expect(JSON.stringify(pushed(page.window))).not.toContain("private query")
+})

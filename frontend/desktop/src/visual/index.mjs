@@ -32,6 +32,7 @@ import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
+import { createPageFind } from "./web-find.mjs"
 import { watchNavigation } from "./web-navigation.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
 import { savedPages, saveable } from "./saved-pages.mjs"
@@ -50,6 +51,8 @@ const WEB_LOAD_MS = HOLD_MS + 30_000
 const WEB_ACTIONS = new Set([
   "navigate",
   "open_address",
+  "find",
+  "stop_find",
   "retry",
   "back",
   "forward",
@@ -453,6 +456,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const active = activeTabs.get(sessionID)
     if (active !== undefined && !tabs.some((tab) => tab.id === active)) {
       // The active tab closed (by its page or for room): the last one shows instead.
+      find.stop(sessionID, active)
       const next = tabs.at(-1)?.id
       if (next === undefined) activeTabs.delete(sessionID)
       else activeTabs.set(sessionID, next)
@@ -482,6 +486,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
 
   /** Shows the conversation's website tab `tab` in the pane (none: the visual). */
   function showWeb(sessionID, tab) {
+    if (activeTabs.get(sessionID) !== tab) find.stop(sessionID)
     if (tab === undefined) {
       activeTabs.delete(sessionID)
       views.delete(sessionID)
@@ -655,6 +660,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (!closing) return
       const sessionID = closing.sessionID
       if (sessionID !== undefined) {
+        find.stop(sessionID)
         const others = [...reports].filter(
           ([other, report]) => other !== window && !other.isDestroyed() && report.sessionID === sessionID,
         )
@@ -671,6 +677,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   }
 
   function release(sessionID) {
+    find.stop(sessionID)
     const window = shownIn(sessionID)
     if (!window) return
     const entry = overlays.get(window)
@@ -684,6 +691,32 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   /** sessionID -> the agent command in flight, if any. */
   const busy = new Map()
   const forwarding = new WeakSet()
+  const find = createPageFind({
+    target(sessionID, tab) {
+      if (!tab || busy.has(sessionID) || viewOf(sessionID) !== "web" || tab !== activeTabs.get(sessionID)) return
+      const window = shownIn(sessionID)
+      if (
+        !window ||
+        window.isDestroyed() ||
+        !window.isVisible() ||
+        window.isMinimized() ||
+        window.webContents.isDestroyed()
+      )
+        return
+      const contents = webPages.contents(sessionID, tab)
+      if (!contents || !webPages.isAttached(sessionID, tab)) return
+      const url = contents.getURL()
+      if (!/^https?:\/\//i.test(url) || refusedURL(url, sidecar())) return
+      const progress = navigation.get(contents)
+      if (progress?.hideAddress() || progress?.status().loading) return
+      return { contents, window }
+    },
+    notify(sessionID, window, extra) {
+      if (window.isDestroyed() || window.webContents.isDestroyed() || reports.get(window)?.sessionID !== sessionID)
+        return
+      window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, extra))
+    },
+  })
 
   // The person's workspace shortcuts keep working while the page has focus; see shortcuts.mjs.
   function forwardShortcuts(sessionID, contents) {
@@ -692,22 +725,33 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     contents.on("before-input-event", (event, input) => {
       const window = shownIn(sessionID)
       if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
-      if (!shouldForward(input, { control: control.state(sessionID).control, busy: busy.has(sessionID) })) return
+      const context = { control: control.state(sessionID).control, busy: busy.has(sessionID) }
+      const tab = activeTabs.get(sessionID)
+      const website = navigation.has(contents)
+      if (website && (viewOf(sessionID) !== "web" || webPages.contents(sessionID, tab) !== contents)) return
       if (
-        navigation.has(contents) &&
-        (input.control || input.meta) &&
+        website &&
+        input.type === "keyDown" &&
+        input.key === "Escape" &&
+        !input.isAutoRepeat &&
         !input.alt &&
         !input.shift &&
-        String(input.key).toLowerCase() === "l"
+        !input.control &&
+        !input.meta
       ) {
-        // An address-bar focus request belongs only to the window showing
-        // this tab. Never broadcast, cache or synthesize it from page input.
-        if (viewOf(sessionID) !== "web" || webPages.contents(sessionID, activeTabs.get(sessionID)) !== contents) return
+        if (context.control === "person" && !context.busy && find.stop(sessionID, tab)) event.preventDefault()
+        return
+      }
+      if (!shouldForward(input, context)) return
+      const key = String(input.key).toLowerCase()
+      if (website && (input.control || input.meta) && !input.alt && !input.shift && (key === "l" || key === "f")) {
+        // Focus belongs only to the window showing this tab.
         event.preventDefault()
-        if (input.type === "keyDown" && !input.isAutoRepeat) {
-          window.webContents.focus()
-          window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, { focusAddress: true }))
-        }
+        if (input.type !== "keyDown" || input.isAutoRepeat) return
+        if (key === "f") return find.focus(sessionID, tab)
+        find.stop(sessionID, tab)
+        window.webContents.focus()
+        window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, { focusAddress: true }))
         return
       }
       event.preventDefault()
@@ -835,6 +879,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // The agent's commands: the pane shows which one runs, and an open reveals the pane.
   async function agentExecute(command, signal) {
     const sessionID = command.sessionID
+    // Remove native find highlights before an agent can read or capture the tab.
+    find.stop(sessionID)
     if (command.action === "browser_handover") return handover(sessionID)
     if (command.action === "visual_link") return visualLink(sessionID, command.args.allow)
     busy.set(sessionID, command.action)
@@ -915,6 +961,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // Nothing when the person did not hold it.
   async function handBack(sessionID) {
     if (control.state(sessionID).control !== "person") return
+    find.stop(sessionID)
     reattachWeb(sessionID)
     // The person answered the agent's handover. A password or two-factor
     // field they submitted already marked its host (onSignIn). Otherwise the
@@ -1161,6 +1208,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
 
   // The pane of the conversation shows something else now: every window that has it places it again.
   function relocate(sessionID) {
+    if (viewOf(sessionID) !== "web") find.stop(sessionID)
     let placed = false
     for (const [window, report] of reports) {
       if (report.sessionID !== sessionID) continue
@@ -1299,6 +1347,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
             : undefined
     // No step, no mark. Marked before it starts: Electron starts a browser-initiated load inside the call.
     if (!step) return
+    find.stop(sessionID, tab)
     personSites.paneLoad(sessionID, webTab(sessionID, tab), undefined)
     step()
   }
@@ -1306,6 +1355,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // Only a safe, explicitly typed address can be replayed on the person's
   // request. Links, agent actions, redirects and form submissions never are.
   function personLoad(sessionID, tab, url, typed = false) {
+    find.stop(sessionID, tab)
     const contents = webPages.contents(sessionID, tab)
     if (contents) gate.personInput(contents)
     showWeb(sessionID, tab)
@@ -1434,6 +1484,14 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (typeof sessionID !== "string" || !sessionID) throw new Error("sessionID must be a non-empty string")
       if (!WEB_ACTIONS.has(action)) throw new Error(`Unknown browser action: ${action}`)
       if (!args || typeof args !== "object") throw new Error("args must be an object")
+      if (action === "stop_find") {
+        find.stop(sessionID, args.tab)
+        return
+      }
+      if (action === "find") {
+        find.search(sessionID, args)
+        return { tab: args.tab }
+      }
       if (action === "dismiss_link") {
         links.delete(sessionID)
         push(sessionID)
@@ -1533,6 +1591,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     },
     /** "Sign out of all sites": the web partition's storage and cache, and the signed-in hosts. */
     async signOut() {
+      find.stopAll()
       await shared.session.clearStorageData()
       await shared.session.clearCache()
       shared.session.clearAuthCache?.()
@@ -1595,6 +1654,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         notes.close()
         await channel.close()
         recorder.stop()
+        find.stopAll()
         host.stop()
         webPages.stop()
         if (webHooks.gate === gate) webHooks.gate = undefined
