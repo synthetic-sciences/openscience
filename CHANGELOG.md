@@ -8,7 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- Open a page or start a search directly in the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
+- Open projects with the keyboard, filter sessions by title and see which chats are working or waiting for you. Collapse Workspace to make room for more chats.
+- Type a website or Google search in the single address bar at the top of the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
 - Search grouped settings with Ctrl+F or Command+F. Narrow windows keep controls reachable. Larger startup and recovery screens offer next steps when loading fails.
 - Find text on a website with Ctrl+F or Command+F. Use All tabs to switch by title or site, and zoom individual pages while you’re in control.
 - Name ChatGPT sign-ins and Anthropic API keys in Models. Switch accounts directly in the model picker. New requests use the active profile without automatic account failover.

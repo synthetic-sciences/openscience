@@ -2,10 +2,7 @@ export const dict = {
   "session.context.browser": "브라우저",
   "session.context.browser.detail": "웹사이트 및 시각화",
   "session.context.browser.open": "브라우저 열기",
-  "visual.empty.title": "브라우저",
-  "visual.empty.conversation": "이 대화",
   "visual.empty.search": "Google에서 검색하거나 URL 입력",
-  "visual.empty.intro": "페이지와 탭은 이 채팅에 연결됩니다.",
   "visual.empty.openWebsite": "웹사이트 열기",
   "visual.empty.webOff":
     "웹 탐색이 꺼져 있어 에이전트가 웹사이트를 사용할 수 없습니다. 시각화는 계속 여기에 표시됩니다.",

@@ -759,6 +759,8 @@ describe("Visual pane", () => {
     expect(fake.calls).toEqual([["web", "ses_a", "save_page", { tab: entry.id, url: entry.url }]])
     const web = { tabs: [], saved: [entry.url], savedPersistent: true }
     fake.push(state({ tabs: [], web }))
+    expect(host.querySelector('[aria-label="Saved pages"]')).toBeNull()
+    host.querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
     expect(host.textContent).toContain("Saved on this device")
     const reopen = host.querySelector<HTMLButtonElement>('[aria-label^="Reopen "]')!
     const remove = host.querySelector<HTMLButtonElement>('[aria-label^="Remove https:"]')!
@@ -858,12 +860,16 @@ describe("Visual pane", () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [], active: undefined }))
-    expect(host.querySelector('[role="search"] input')).toBeTruthy()
+    const address = host.querySelector<HTMLInputElement>("[data-browser-address]")!
+    expect(address.closest("form")).not.toBeNull()
+    expect(host.querySelectorAll("[data-browser-address]")).toHaveLength(1)
+    address.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    expect(fake.calls).toHaveLength(0)
     host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
     expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
   })
 
-  test("an empty pane's Open a website opens the person's tab and puts the cursor in its address bar", async () => {
+  test("an explicit new tab puts the cursor in its address bar", async () => {
     const fake = fakeBridge()
     fake.bridge.web = async (...args) => {
       fake.calls.push(["web", ...args])
@@ -871,7 +877,7 @@ describe("Visual pane", () => {
     }
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [], active: undefined }))
-    const open = buttonNamed(host, "Open a website")!
+    const open = host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!
     expect(open).toBeDefined()
     open.click()
     expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
@@ -889,7 +895,7 @@ describe("Visual pane", () => {
     expect(document.activeElement).not.toBe(host.querySelector('input[aria-label="Address"]'))
   })
 
-  test("the start-page field submits the person's words explicitly and preserves a rejected input", async () => {
+  test("the address bar submits the person's words explicitly and preserves a rejected input", async () => {
     const fake = fakeBridge()
     fake.bridge.web = async (...args) => {
       fake.calls.push(["web", ...args])
@@ -1002,7 +1008,7 @@ describe("Visual pane", () => {
     fake.push(state({ tabs: [], active: undefined }))
     await frames()
     expect(on.host.textContent).not.toContain("Web browsing is off")
-    expect(buttonNamed(on.host, "Open a website")).toBeDefined()
+    expect(on.host.querySelector<HTMLInputElement>("[data-browser-address]")?.disabled).toBe(false)
   })
 
   test("the first time the agent uses the browser, a privacy notice shows until dismissed, for good", async () => {

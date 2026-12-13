@@ -2,10 +2,7 @@ export const dict = {
   "session.context.browser": "Przeglądarka",
   "session.context.browser.detail": "Strony i wizualizacje",
   "session.context.browser.open": "Otwórz przeglądarkę",
-  "visual.empty.title": "Przeglądarka",
-  "visual.empty.conversation": "Ta rozmowa",
   "visual.empty.search": "Wyszukaj w Google lub wpisz adres URL",
-  "visual.empty.intro": "Strony i karty są przypisane do tego czatu.",
   "visual.empty.openWebsite": "Otwórz stronę",
   "visual.empty.webOff":
     "Przeglądanie stron jest wyłączone, więc agent nie może korzystać ze stron. Jego wizualizacje nadal pojawiają się tutaj.",

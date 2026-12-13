@@ -6,10 +6,7 @@ export const dict = {
   "session.context.browser": "Browser",
   "session.context.browser.detail": "Websites und Visualisierungen",
   "session.context.browser.open": "Browser öffnen",
-  "visual.empty.title": "Browser",
-  "visual.empty.conversation": "Diese Unterhaltung",
   "visual.empty.search": "Mit Google suchen oder URL eingeben",
-  "visual.empty.intro": "Seiten und Tabs gehören zu diesem Chat.",
   "visual.empty.openWebsite": "Website öffnen",
   "visual.empty.webOff":
     "Web-Browsing ist aus, daher kann der Agent keine Websites nutzen. Seine Visualisierungen erscheinen weiterhin hier.",

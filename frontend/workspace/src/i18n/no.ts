@@ -5,10 +5,7 @@ export const dict = {
   "session.context.browser": "Nettleser",
   "session.context.browser.detail": "Nettsteder og visualiseringer",
   "session.context.browser.open": "Åpne nettleseren",
-  "visual.empty.title": "Nettleser",
-  "visual.empty.conversation": "Denne samtalen",
   "visual.empty.search": "Søk på Google eller skriv inn en nettadresse",
-  "visual.empty.intro": "Sider og faner hører til i denne samtalen.",
   "visual.empty.openWebsite": "Åpne et nettsted",
   "visual.empty.webOff":
     "Nettlesing er slått av, så agenten kan ikke bruke nettsteder. Visualiseringene vises fortsatt her.",

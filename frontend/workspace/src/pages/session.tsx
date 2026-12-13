@@ -266,7 +266,20 @@ export default function Page(): JSX.Element {
     uiStore.openContext(context)
     // A new conversation has no session yet: the Terminal and the Browser start one.
     if (!contextNeedsSession(context)) return
-    void ensureSession()
+    void ensureSession().then((id) => {
+      if (!id || context !== "visual") return
+      // Only an explicit action should move focus away from the conversation.
+      requestAnimationFrame(() => {
+        if (params.id !== id || uiStore.context() !== "visual" || !uiStore.open()) return
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-component="visual-context"]:not([hidden]) [data-browser-address]',
+        )
+        if (input && !input.readOnly && !input.disabled) {
+          input.focus()
+          input.select()
+        }
+      })
+    })
   }
 
   async function deleteSession(sessionID: string) {

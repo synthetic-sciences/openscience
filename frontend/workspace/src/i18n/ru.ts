@@ -2,10 +2,7 @@ export const dict = {
   "session.context.browser": "Браузер",
   "session.context.browser.detail": "Сайты и визуализации",
   "session.context.browser.open": "Открыть браузер",
-  "visual.empty.title": "Браузер",
-  "visual.empty.conversation": "Этот разговор",
   "visual.empty.search": "Поиск в Google или ввод адреса",
-  "visual.empty.intro": "Страницы и вкладки относятся к этому чату.",
   "visual.empty.openWebsite": "Открыть сайт",
   "visual.empty.webOff":
     "Веб-браузинг выключен, поэтому агент не может использовать сайты. Его визуализации по-прежнему отображаются здесь.",

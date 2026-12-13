@@ -2,10 +2,7 @@ export const dict = {
   "session.context.browser": "ブラウザ",
   "session.context.browser.detail": "ウェブサイトとビジュアル",
   "session.context.browser.open": "ブラウザを開く",
-  "visual.empty.title": "ブラウザ",
-  "visual.empty.conversation": "この会話",
   "visual.empty.search": "Google で検索または URL を入力",
-  "visual.empty.intro": "ページとタブはこのチャット専用です。",
   "visual.empty.openWebsite": "ウェブサイトを開く",
   "visual.empty.webOff":
     "ウェブ閲覧がオフのため、エージェントはウェブサイトを使用できません。ビジュアルは引き続きここに表示されます。",
