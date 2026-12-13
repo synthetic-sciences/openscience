@@ -88,8 +88,8 @@ describe("native DeepSeek provider", () => {
   test("honors the official BYOK base URL while an explicit OpenRouter selection stays exact", async () => {
     await using tmp = await tmpdir({
       config: {
-        model: "openrouter/deepseek/deepseek-r1",
-        provider: { deepseek: { whitelist: ["deepseek-v4-flash"] } },
+        model: "openrouter/deepseek/deepseek-v4.1-flash",
+        provider: { deepseek: { whitelist: ["deepseek-v4-pro"] } },
       },
     })
     await Instance.provide({
@@ -109,7 +109,7 @@ describe("native DeepSeek provider", () => {
           expect(directModels.every((model) => model.api.npm === "@ai-sdk/deepseek")).toBe(true)
           expect(await Provider.defaultModel()).toEqual({
             providerID: "openrouter",
-            modelID: "deepseek/deepseek-r1",
+            modelID: "deepseek/deepseek-v4.1-flash",
           })
         } finally {
           Env.remove("DEEPSEEK_API_KEY")

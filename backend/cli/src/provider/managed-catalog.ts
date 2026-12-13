@@ -5,6 +5,8 @@ export { MODEL_SUCCESSORS }
 // Includes reviewed predecessors for workspaces whose gateway has not rolled
 // out the successor. A replacement mapping alone never admits an Ace route.
 const reviewed = [
+  "openai/gpt-6.3-astra",
+  "openai/gpt-6.1-terra",
   "openai/gpt-6.2-astra",
   "openai/gpt-6.2-sol",
   "openai/gpt-6-astra",
@@ -21,6 +23,7 @@ const reviewed = [
   "google/gemini-3.8-flash",
   "google/gemini-4-argon",
   "x-ai/grok-4.7",
+  "z-ai/glm-5.4",
   "z-ai/glm-5.3",
   "z-ai/glm-5.3-flash",
   "deepseek/deepseek-v4-pro",
@@ -57,6 +60,26 @@ type ManagedModel = {
 // Runtime metadata supplies prices for the actual upstream route; this fallback
 // only keeps model identity and token budgeting usable when models.dev lags.
 export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedModel> = {
+  "openai/gpt-6.3-astra": {
+    name: "GPT-6.3 Astra",
+    context: 1_050_000,
+    maxInput: 922_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    requiresApproval: true,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+  },
+  "openai/gpt-6.1-terra": {
+    name: "GPT-6.1 Terra",
+    context: 1_050_000,
+    maxInput: 922_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    requiresApproval: true,
+    efforts: ["none", "low", "medium", "high", "xhigh", "max"],
+  },
   "openai/gpt-6.2-astra": {
     name: "GPT-6.2 Astra",
     context: 1_050_000,
@@ -197,6 +220,14 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedMod
     input: ["text", "image", "pdf"],
     efforts: ["low", "medium", "high", "xhigh"],
     defaultEffort: "high",
+  },
+  "z-ai/glm-5.4": {
+    name: "GLM 5.4",
+    context: 1_048_576,
+    output: 131_072,
+    input: ["text", "image"],
+    efforts: ["low", "high", "max"],
+    requiresApproval: true,
   },
   "z-ai/glm-5.3": { name: "GLM 5.3", context: 1_310_720, output: 131_072, input: ["text"] },
   "z-ai/glm-5.3-flash": {

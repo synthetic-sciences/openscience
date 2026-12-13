@@ -70,13 +70,21 @@ export namespace ModelFamily {
       key: "gpt-terra",
       match: (id) => gpt(id) && /-terra\b/.test(id),
       header: gptHeader,
-      codex: () => ({ efforts: TO_MAX, defaultEffort: "medium", fast: true }),
+      codex: (id) =>
+        dotted(id) === "gpt-6.1-terra"
+          ? { efforts: TO_MAX, defaultEffort: "low", contextDefault: 500_000, fast: true }
+          : { efforts: TO_MAX, defaultEffort: "medium", fast: true },
     },
     {
       key: "gpt-luna",
       match: (id) => gpt(id) && /-luna\b/.test(id),
       header: gptHeader,
-      codex: () => ({ efforts: TO_MAX, defaultEffort: "medium", fast: true }),
+      codex: (id) => ({
+        efforts: TO_MAX,
+        defaultEffort: "medium",
+        ...(id === "gpt-6-luna" ? { contextDefault: 272_000 } : {}),
+        fast: true,
+      }),
     },
     { key: "gpt-codex", match: (id) => gpt(id) && id.includes("codex"), header: gptHeader },
     {

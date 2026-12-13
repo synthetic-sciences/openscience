@@ -37,54 +37,73 @@ const GLM_PROVIDER_ALIASES = new Set(["zai", "opencode-go", "zai-coding-plan", "
 
 /** Ordered product roster for the composer. Missing entries are presentation-
  * only placeholders; this list never fabricates a callable provider route. */
-export type ComposerModel = { key: string; label: string; provider: string; previous?: string }
+export type ComposerModel = { key: string; label: string; provider: string; previous?: readonly string[] }
 
 export const COMPOSER_MODEL_ROSTER: readonly ComposerModel[] = [
-  { key: "openai/gpt-6-2-astra", label: "6.2 Astra", provider: "openai", previous: "openai/gpt-6-astra" },
-  { key: "openai/gpt-6-2-sol", label: "6.2 Sol", provider: "openai" },
-  { key: "openai/gpt-6-luna", label: "6 Luna", provider: "openai" },
+  {
+    key: "openai/gpt-6-3-astra",
+    label: "6.3 Astra",
+    provider: "openai",
+    previous: ["openai/gpt-6.2-astra", "openai/gpt-6-astra"],
+  },
+  {
+    key: "openai/gpt-6-2-sol",
+    label: "6.2 Sol",
+    provider: "openai",
+    previous: ["openai/gpt-6.1-sol", "openai/gpt-6-sol", "openai/gpt-5.6-sol"],
+  },
+  { key: "openai/gpt-6-1-terra", label: "6.1 Terra", provider: "openai", previous: ["openai/gpt-5.6-terra"] },
+  { key: "openai/gpt-6-luna", label: "6 Luna", provider: "openai", previous: ["openai/gpt-5.6-luna"] },
   { key: "anthropic/claude-opus-5-5", label: "Opus 5.5", provider: "anthropic" },
   {
     key: "anthropic/claude-fable-5-2",
     label: "Fable 5.2",
     provider: "anthropic",
-    previous: "anthropic/claude-fable-5.1",
+    previous: ["anthropic/claude-fable-5.1", "anthropic/claude-fable-5"],
   },
   {
     key: "anthropic/claude-sonnet-5-5",
     label: "Sonnet 5.5",
     provider: "anthropic",
-    previous: "anthropic/claude-sonnet-5",
+    previous: ["anthropic/claude-sonnet-5"],
   },
   {
     key: "anthropic/claude-haiku-5-5",
     label: "Haiku 5.5",
     provider: "anthropic",
-    previous: "anthropic/claude-haiku-4.5",
+    previous: ["anthropic/claude-haiku-4.5"],
   },
-  { key: "moonshotai/kimi-k3-1-pro", label: "Kimi K3.1 Pro", provider: "moonshotai", previous: "moonshotai/kimi-k3" },
-  { key: "zai/glm-5-3", label: "GLM 5.3", provider: "zai" },
+  { key: "moonshotai/kimi-k3-1-pro", label: "Kimi K3.1 Pro", provider: "moonshotai", previous: ["moonshotai/kimi-k3"] },
+  { key: "zai/glm-5-4", label: "GLM 5.4", provider: "zai", previous: ["z-ai/glm-5.3"] },
   { key: "deepseek/deepseek-v4-1-flash", label: "DeepSeek V4.1 Flash", provider: "deepseek" },
   { key: "xai/grok-4-7", label: "Grok 4.7", provider: "xai" },
 ]
 
-/** A Wallet model takes its successor's place only while the gateway still
- * serves the previous route. An ordinary API-key catalog cannot enable it. */
+type ConnectedModel = { id: string; provider: { id: string; source?: string } }
+
+/** Wallet and ChatGPT roll out upgrades by account. Keep the newest model
+ * the selected account actually offers until its successor arrives. */
 export function composerModelRoster(
-  models: readonly { id: string; provider: { id: string; source?: string } }[],
+  models: readonly ConnectedModel[],
   billing?: "managed" | "byok" | null,
 ): readonly ComposerModel[] {
   const wallet = models.filter((model) => model.provider.id === "openrouter" && model.provider.source === "managed")
-  if (!wallet.length || billing === "byok") return COMPOSER_MODEL_ROSTER
-  const managed = new Set(wallet.map((model) => model.id))
-  const connected = new Set(
-    (billing === "managed" ? wallet : models).map((model) => logicalModelKey(model.provider.id, model.id)),
+  const routes = billing === "managed" && wallet.length ? wallet : models
+  const connected = new Set(routes.map((model) => logicalModelKey(model.provider.id, model.id)))
+  const limited = new Set(
+    routes
+      .filter(
+        (model) => model.provider.id === "openai-codex" || (billing !== "byok" && model.provider.source === "managed"),
+      )
+      .map((model) => modelCatalogID(model.provider.id, model.id)),
   )
   return COMPOSER_MODEL_ROSTER.map((slot) => {
-    if (!slot.previous || connected.has(slot.key) || !managed.has(slot.previous)) return slot
+    if (connected.has(slot.key)) return slot
+    const previous = slot.previous?.find((id) => limited.has(id))
+    if (!previous) return slot
     return {
-      key: logicalModelKey("openrouter", slot.previous),
-      label: modelDisplayName(slot.previous, "openrouter", slot.previous),
+      key: logicalModelKey("openrouter", previous),
+      label: modelDisplayName(previous, "openrouter", previous),
       provider: slot.provider,
     }
   })
@@ -94,20 +113,17 @@ export function composerModelRoster(
 // Keep the release's broader frontier defaults intact; the composer roster
 // above only controls ordering and passive unavailable placeholders.
 export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
-  "openai/gpt-6-2-astra",
+  "openai/gpt-6-3-astra",
+  "openai/gpt-6-1-terra",
   "openai/gpt-6-2-sol",
   "openai/gpt-6-sol-pro",
   "openai/gpt-6-luna",
   "openai/gpt-6-luna-pro",
   "openai/gpt-5-6-sol-pro",
-  "openai/gpt-5-6-terra",
   "openai/gpt-5-6-terra-pro",
-  "openai/gpt-5-6-luna",
   "openai/gpt-5-6-luna-pro",
   "openai-codex/gpt-5-4",
   "openai-codex/gpt-5-5",
-  "openai-codex/gpt-5-6-luna",
-  "openai-codex/gpt-5-6-terra",
   "xai/grok-4-5",
   "xai/grok-4-6",
   "xai/grok-4-7",
@@ -129,7 +145,7 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "google/gemini-3-8-flash",
   "google/gemini-3-1-pro-preview",
   "zai/glm-5-2",
-  "zai/glm-5-3",
+  "zai/glm-5-4",
   "zai/glm-5-3-flash",
   "qwen/qwen3-8-max",
   "qwen/qwen3-8-flash",
@@ -285,6 +301,24 @@ export const isFrontier = (model: ModelKey) =>
   FRONTIER_MODELS.has(canonicalKey(model.providerID, model.modelID)) ||
   FRONTIER_MODELS.has(logicalModelKey(model.providerID, model.modelID))
 
+/** A separate connection with a newer release should not hide the newest
+ * model a user can access on their own subscription or Wallet. */
+export function frontierModelKeys(models: readonly ConnectedModel[]) {
+  const keys = (routes: readonly ConnectedModel[]) => new Set(composerModelRoster(routes).map((slot) => slot.key))
+  const wallet = keys(models.filter((model) => model.provider.source === "managed"))
+  const subscription = keys(models.filter((model) => model.provider.id === "openai-codex"))
+  return new Set(
+    models.flatMap((model) => {
+      const providerID = model.provider.id
+      const key = logicalModelKey(providerID, model.id)
+      if (isFrontier({ providerID, modelID: model.id })) return [key]
+      if (model.provider.source === "managed" && wallet.has(key)) return [key]
+      if (providerID === "openai-codex" && subscription.has(key)) return [key]
+      return []
+    }),
+  )
+}
+
 /** Short labels the composer used for models it no longer pins. A connected
  * key can still expose these routes, and a returning user should recognise
  * them by the name they had. */
@@ -292,6 +326,8 @@ const RETIRED_LABELS: Record<string, string> = {
   "openai/gpt-6-1-sol": "6.1 Sol",
   "openai/gpt-6-sol": "6 Sol",
   "openai/gpt-6-astra": "6 Astra",
+  "openai/gpt-6-2-astra": "6.2 Astra",
+  "zai/glm-5-3": "GLM 5.3",
   "anthropic/claude-fable-5-1": "Fable 5.1",
   "anthropic/claude-sonnet-5": "Sonnet 5",
   "anthropic/claude-haiku-4-5": "Haiku 4.5",

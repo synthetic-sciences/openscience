@@ -61,15 +61,15 @@ test("a model Codex lists but the catalog doesn't know is offered, with Codex's 
       source: "live",
       entries: [
         { id: "gpt-6.2-sol", context: 500_000, maxContext: 872_000, fast: true, efforts: ["low", "medium", "high"] },
-        { id: "gpt-6.3-astra", name: "GPT-6.3-Astra", context: 300_000, maxContext: 900_000, images: true },
+        { id: "gpt-6.9-astra", name: "GPT-6.9-Astra", context: 300_000, maxContext: 900_000, images: true },
       ],
     },
     (providers) => {
       const codex = providers["openai-codex"].models
-      expect(Object.keys(codex).sort()).toEqual(["gpt-6.2-sol", "gpt-6.3-astra"])
-      const next = codex["gpt-6.3-astra"]
-      expect(next.api.id).toBe("gpt-6.3-astra")
-      expect(next.name).toBe("GPT-6.3-Astra")
+      expect(Object.keys(codex).sort()).toEqual(["gpt-6.2-sol", "gpt-6.9-astra"])
+      const next = codex["gpt-6.9-astra"]
+      expect(next.api.id).toBe("gpt-6.9-astra")
+      expect(next.name).toBe("GPT-6.9-Astra")
       expect(next.cost).toEqual({ input: 0, output: 0, cache: { read: 0, write: 0 } })
       expect(next.contextDefault).toBe(300_000)
       expect(next.limit.context).toBe(900_000)
@@ -104,5 +104,21 @@ test("a saved id in the other spelling still resolves to the model Codex lists",
     const model = await Provider.getModel("openai-codex", "gpt-5-6-sol")
     expect(model.id).toBe("gpt-5.6-sol")
     expect(model.api.id).toBe("gpt-5.6-sol")
+  })
+})
+
+test("a subscription keeps the latest Astra it can actually use during rollout", async () => {
+  const old = { id: "gpt-6.2-astra" }
+  const current = { id: "gpt-6.3-astra", images: false, efforts: ["low", "high"], defaultEffort: "high" }
+  await withList({ source: "cache", entries: [old] }, (providers) => {
+    expect(Object.keys(providers["openai-codex"].models)).toEqual([old.id])
+    expect(providers.openai.models[current.id]).toBeDefined()
+  })
+  await withList({ source: "live", entries: [old, current] }, async (providers) => {
+    const models = providers["openai-codex"].models
+    expect(Object.keys(models)).toEqual([current.id])
+    expect(models[current.id].capabilities.input).toMatchObject({ image: false, pdf: false })
+    expect(Object.keys(models[current.id].variants ?? {})).toEqual(["low", "high"])
+    expect((await Provider.getModel("openai-codex", old.id)).api.id).toBe(old.id)
   })
 })

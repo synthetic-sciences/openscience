@@ -278,9 +278,9 @@ test("GitLab Duo: has multiple agentic chat models available", async () => {
       expect(providers["gitlab"]).toBeDefined()
       const models = Object.keys(providers["gitlab"].models)
       expect(models.length).toBeGreaterThan(0)
-      expect(models).toContain("duo-chat-haiku-4-5")
-      expect(models).toContain("duo-chat-sonnet-4-5")
-      expect(models).toContain("duo-chat-opus-4-5")
+      expect(models).toContain("duo-chat-haiku-5-5")
+      expect(models).toContain("duo-chat-sonnet-5-5")
+      expect(models).toContain("duo-chat-opus-5-5")
     },
   })
 })

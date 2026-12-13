@@ -5,9 +5,8 @@ import { createSimpleContext } from "@synsci/ui/context"
 import { useProviders } from "@/hooks/use-providers"
 import { Persist, persisted } from "@/utils/persist"
 import {
-  composerModelRoster,
+  frontierModelKeys,
   isChatModel,
-  isFrontier,
   logicalModelKey,
   preferredModel,
   preferredModels,
@@ -141,16 +140,7 @@ export const { use: useModels, provider: ModelsProvider } = createSimpleContext(
     // Are any of the connected providers exposing a frontier model at all? If
     // not (e.g. a lone local model, or a BYOK key with no frontier tier), the
     // frontier-only default would empty the picker — so fall back to show-all.
-    const frontier = createMemo(() => {
-      const managed = new Set(composerModelRoster(available(), "managed").map((slot) => slot.key))
-      return new Set(
-        available().flatMap((model) => {
-          const route = { providerID: model.provider.id, modelID: model.id }
-          const key = composerModelPreferenceKey(route)
-          return isFrontier(route) || (model.provider.source === "managed" && managed.has(key)) ? [key] : []
-        }),
-      )
-    })
+    const frontier = createMemo(() => frontierModelKeys(available()))
 
     const visible = (model: ModelKey) => {
       const key = composerModelPreferenceKey(model)

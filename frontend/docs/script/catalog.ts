@@ -288,7 +288,7 @@ const models = [
     )
   }),
   "",
-  "Ace rolls out GPT-6.2 Astra, GPT-6.2 Sol, Claude Fable 5.2, Claude Sonnet 5.5, Claude Haiku 5.5, and Kimi K3.1 Pro by workspace. Until the gateway confirms a successor, the picker offers the supported predecessor where available. After confirmation, it offers the successor. Each choice shows the rates and controls for its route.",
+  "The Wallet list follows the available, priced models in your workspace’s Ace catalog. The short list shows the newest available generation in each family. Each choice shows the rates and controls for its route.",
   "",
   "Gemini 4 Argon uses the backend Gemini route with Low, Medium and High reasoning (Medium by default). Ace currently limits synchronous output to the deployed key’s verified 32,768 tokens. It appears only after the managed service explicitly confirms availability.",
   "",

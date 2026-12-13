@@ -2,6 +2,9 @@
 // are resolved separately for each route.
 export const MODEL_SUCCESSORS: ReadonlyMap<string, string> = new Map([
   ["openai/gpt-6-astra", "openai/gpt-6.2-astra"],
+  ["openai/gpt-6.2-astra", "openai/gpt-6.3-astra"],
+  ["openai/gpt-5.6-terra", "openai/gpt-6.1-terra"],
+  ["openai/gpt-5.6-luna", "openai/gpt-6-luna"],
   ["openai/gpt-5.6-sol", "openai/gpt-6.2-sol"],
   ["openai/gpt-6-sol", "openai/gpt-6.2-sol"],
   ["openai/gpt-6.1-sol", "openai/gpt-6.2-sol"],
@@ -10,7 +13,16 @@ export const MODEL_SUCCESSORS: ReadonlyMap<string, string> = new Map([
   ["anthropic/claude-sonnet-5", "anthropic/claude-sonnet-5.5"],
   ["anthropic/claude-haiku-4.5", "anthropic/claude-haiku-5.5"],
   ["moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro"],
+  ["z-ai/glm-5.3", "z-ai/glm-5.4"],
 ])
+
+/** A gateway may skip an intermediate release during rollout. */
+export function hasModelUpgrade(id: string, available: (candidate: string) => boolean) {
+  for (let next = MODEL_SUCCESSORS.get(id); next; next = MODEL_SUCCESSORS.get(next)) {
+    if (available(next)) return true
+  }
+  return false
+}
 
 /** Normalize registry spellings only for identifying a superseded catalog row.
  * Execution and saved turns keep their exact provider and wire model IDs. */
@@ -28,6 +40,7 @@ export function modelCatalogID(providerID: string, modelID: string): string {
           : `${vendor}/${bare}`
   const stable = slug
     .replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "")
+    .replace(/^(?:zai|zhipuai|zai-coding-plan|zhipuai-coding-plan)\/(glm-)/, "z-ai/$1")
     .replace(/^(anthropic\/claude-(?:fable|haiku|sonnet)-\d+)-(\d+)$/, "$1.$2")
     .replace(/^(openai\/gpt-\d+)-(\d+)(?=-|$)/, "$1.$2")
   return stable === "openai/gpt-5.6" ? "openai/gpt-5.6-sol" : stable

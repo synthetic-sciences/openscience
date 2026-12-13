@@ -19,7 +19,7 @@ describe("curated composer models", () => {
   test("interleaves connected choices and placeholders in DOM order before explicit exceptions", () => {
     const choice = (key: string) => ({ key })
     const rows = curateQuickModelRows([
-      choice("openai/gpt-6-2-astra"),
+      choice("openai/gpt-6-3-astra"),
       choice("openai/gpt-6-2-sol"),
       choice("openai/gpt-6-luna"),
       choice("anthropic/claude-opus-5-5"),
@@ -29,21 +29,22 @@ describe("curated composer models", () => {
     ])
 
     expect(rows.map((row) => row.key)).toEqual([
-      "openai/gpt-6-2-astra",
+      "openai/gpt-6-3-astra",
       "openai/gpt-6-2-sol",
+      "openai/gpt-6-1-terra",
       "openai/gpt-6-luna",
       "anthropic/claude-opus-5-5",
       "anthropic/claude-fable-5-2",
       "anthropic/claude-sonnet-5-5",
       "anthropic/claude-haiku-5-5",
       "moonshotai/kimi-k3-1-pro",
-      "zai/glm-5-3",
+      "zai/glm-5-4",
       "deepseek/deepseek-v4-1-flash",
       "xai/grok-4-7",
       "google/gemini-3-6-flash",
     ])
     expect(rows.filter((row) => row.kind === "choice").map((row) => row.key)).toEqual([
-      "openai/gpt-6-2-astra",
+      "openai/gpt-6-3-astra",
       "openai/gpt-6-2-sol",
       "openai/gpt-6-luna",
       "anthropic/claude-opus-5-5",
@@ -60,7 +61,7 @@ describe("curated composer models", () => {
     })
 
     expect(rows.map((row) => row.key)).not.toContain("openai/gpt-6-luna")
-    expect(rows.find((row) => row.key === "zai/glm-5-3")?.kind).toBe("unavailable")
+    expect(rows.find((row) => row.key === "zai/glm-5-4")?.kind).toBe("unavailable")
   })
 
   test("moves pinned roster and catalog choices ahead of the default roster", () => {
@@ -78,7 +79,7 @@ describe("curated composer models", () => {
     expect(rows.slice(0, 4).map((row) => row.key)).toEqual([
       "anthropic/claude-opus-5-5",
       "google/gemini-3-6-flash",
-      "openai/gpt-6-2-astra",
+      "openai/gpt-6-3-astra",
       "openai/gpt-6-2-sol",
     ])
   })
