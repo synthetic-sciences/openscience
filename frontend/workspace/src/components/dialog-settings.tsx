@@ -263,7 +263,7 @@ export const SETTINGS_STYLES = `
 .settings-nav__title {
   color: var(--color-text);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   line-height: 22px;
   letter-spacing: -0.015em;
 }
@@ -641,7 +641,7 @@ export const SETTINGS_STYLES = `
   margin: 0;
   color: var(--color-text);
   font-size: var(--settings-type-title);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   line-height: var(--settings-leading-title);
   letter-spacing: -0.015em;
 }
@@ -680,7 +680,7 @@ export const SETTINGS_STYLES = `
   margin: 0;
   color: var(--color-text);
   font-size: var(--settings-type-heading);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
   line-height: 24px;
 }
 .settings-page-body [id] {
@@ -1279,7 +1279,7 @@ export const SETTINGS_STYLES = `
 }
 .settings-dialog .settings-page-header h2 {
   font-size: var(--settings-type-title);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold, 600);
 }
 .settings-dialog .text-14-medium {
   font-family: inherit;
