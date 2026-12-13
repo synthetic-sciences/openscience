@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createRevealState, noteArrival, REVEAL, revealLimit, stepReveal } from "./typewriter"
+import { createRevealLimit, createRevealState, noteArrival, REVEAL, stepReveal } from "./typewriter"
 import recorded from "./fixtures/stream-arrivals.json"
 
 const FRAME = 1000 / 60
@@ -101,6 +101,8 @@ test("text released from a hold counts from its release, not its arrival", () =>
   expect(shown - 10).toBeLessThanOrEqual(25)
 })
 
+const revealLimit = (text: string, done: boolean) => createRevealLimit()(text, done)
+
 describe("revealLimit", () => {
   test("shows everything once the text is complete", () => {
     expect(revealLimit("Some **bold", true)).toBe(11)
@@ -136,5 +138,18 @@ describe("revealLimit", () => {
   test("releases a hold that grew too long to be markup", () => {
     const text = "a stray ` then " + "words ".repeat(30)
     expect(revealLimit(text, false)).toBe(text.length)
+  })
+
+  test("a reused limit counts fences incrementally and agrees with a fresh one", async () => {
+    const text = await Bun.file(new URL("./fixtures/long-reply.md", import.meta.url)).text()
+    const limit = createRevealLimit()
+    for (let end = 0; end <= text.length; end += 7) {
+      const prefix = text.slice(0, end)
+      expect(limit(prefix, false)).toBe(revealLimit(prefix, false))
+    }
+    // A text that does not extend the previous one is counted from scratch.
+    const fenced = "```py\nx = a ** 2"
+    expect(limit(fenced, false)).toBe(fenced.length)
+    expect(limit("Intro **bold", false)).toBe(6)
   })
 })

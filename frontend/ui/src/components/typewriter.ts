@@ -67,36 +67,45 @@ export function stepReveal(state: RevealState, limit: number, now: number, elaps
   while (state.arrivals.length > 0 && state.arrivals[0].length <= shown) state.arrivals.shift()
   const backlog = limit - state.position
   const age = state.arrivals.length > 0 ? now - state.arrivals[0].at : 0
-  const gear = REVEAL.catchUp
-
-  if (!state.catchUp) {
-    const pressing = backlog >= gear.enterChars || age >= gear.enterAgeMs
-    const severe = backlog >= gear.severeChars || age >= gear.severeAgeMs
-    if (pressing && (severe || now - state.leftCatchUpAt >= gear.cooldownMs)) {
-      state.catchUp = true
-      state.calmSince = undefined
-    }
-  } else if (backlog <= gear.exitChars && age <= gear.exitAgeMs) {
-    state.calmSince ??= now
-    if (now - state.calmSince >= gear.calmMs) {
-      state.catchUp = false
-      state.leftCatchUpAt = now
-    }
-  } else state.calmSince = undefined
+  shiftGear(state, backlog, age, now)
 
   const elapsed = Math.min(Math.max(elapsedMs, 0), REVEAL.maxFrameMs)
-  const want = Math.max(REVEAL.minCps, (backlog / (state.catchUp ? gear.drainMs : REVEAL.drainMs)) * 1000)
-  // Start at the wanted speed when idle; otherwise ease toward it, so a new
+  const targetCps = Math.max(
+    REVEAL.minCps,
+    (backlog / (state.catchUp ? REVEAL.catchUp.drainMs : REVEAL.drainMs)) * 1000,
+  )
+  // Start at the target speed when idle; otherwise ease toward it, so a new
   // burst raises the pace over ~150 ms instead of in one jump.
   state.cps =
     state.cps === 0 || state.catchUp
-      ? want
-      : state.cps + (want - state.cps) * (1 - Math.exp(-elapsed / REVEAL.smoothingMs))
+      ? targetCps
+      : state.cps + (targetCps - state.cps) * (1 - Math.exp(-elapsed / REVEAL.smoothingMs))
   state.position = Math.min(limit, state.position + Math.max(REVEAL.minCps, state.cps) * (elapsed / 1000))
   return Math.floor(state.position)
 }
 
+function shiftGear(state: RevealState, backlog: number, age: number, now: number) {
+  const thresholds = REVEAL.catchUp
+  if (!state.catchUp) {
+    const pressing = backlog >= thresholds.enterChars || age >= thresholds.enterAgeMs
+    const severe = backlog >= thresholds.severeChars || age >= thresholds.severeAgeMs
+    if (!pressing || (!severe && now - state.leftCatchUpAt < thresholds.cooldownMs)) return
+    state.catchUp = true
+    state.calmSince = undefined
+    return
+  }
+  if (backlog > thresholds.exitChars || age > thresholds.exitAgeMs) {
+    state.calmSince = undefined
+    return
+  }
+  state.calmSince ??= now
+  if (now - state.calmSince < thresholds.calmMs) return
+  state.catchUp = false
+  state.leftCatchUpAt = now
+}
+
 const HOLD_MAX = 120
+const FENCE = /^ {0,3}(?:`{3,}|~{3,})/gm
 
 /**
  * How much of a streaming text may be shown. Markup that is still open at the
@@ -104,25 +113,41 @@ const HOLD_MAX = 120
  * flashes as raw syntax: an unclosed inline code span, strong emphasis or link,
  * or a line that is starting a table row, fence or display math. A hold longer
  * than `HOLD_MAX` characters is released; the text was not markup after all.
+ *
+ * The returned function is called on every frame with a growing text, so it
+ * counts fence lines only in the lines completed since the previous call.
  */
-export function revealLimit(text: string, done: boolean): number {
-  if (done) return text.length
-  const lineStart = text.lastIndexOf("\n") + 1
-  const line = text.slice(lineStart)
-  let hold = text.length
-  const fences = text.slice(0, lineStart).match(/^ {0,3}(?:`{3,}|~{3,})/gm)?.length ?? 0
-  if (/^ {0,3}(?:`{3}|~{3}|`{1,2}$|~{1,2}$|\||\$\$)/.test(line)) hold = lineStart
-  else if (fences % 2 === 0) {
-    // Code inside an open fence is shown as written; only prose holds markup.
-    const code = unmatched(line, "`")
-    const strong = unmatched(
+export function createRevealLimit() {
+  const fences = { counted: "", count: 0 }
+  return (text: string, done: boolean): number => {
+    if (done) return text.length
+    const lineStart = text.lastIndexOf("\n") + 1
+    if (!text.startsWith(fences.counted)) {
+      fences.counted = ""
+      fences.count = 0
+    }
+    fences.count += text.slice(fences.counted.length, lineStart).match(FENCE)?.length ?? 0
+    fences.counted = text.slice(0, lineStart)
+    const open = openMarkup(text.slice(lineStart), fences.count % 2 === 1)
+    const end = open === undefined ? text.length : lineStart + open
+    return text.length - end > HOLD_MAX ? text.length : end
+  }
+}
+
+/** Where open markup starts in the last line, if any. */
+function openMarkup(line: string, inFence: boolean): number | undefined {
+  if (/^ {0,3}(?:`{3}|~{3}|`{1,2}$|~{1,2}$|\||\$\$)/.test(line)) return 0
+  // Code inside an open fence is shown as written; only prose holds markup.
+  if (inFence) return undefined
+  const starts = [
+    unmatched(line, "`"),
+    unmatched(
       line.replace(/`[^`]*`/g, (span) => " ".repeat(span.length)),
       "**",
-    )
-    const link = openLink(line)
-    for (const at of [code, strong, link]) if (at !== undefined) hold = Math.min(hold, lineStart + at)
-  }
-  return text.length - hold > HOLD_MAX ? text.length : hold
+    ),
+    openLink(line),
+  ].filter((at) => at !== undefined)
+  return starts.length > 0 ? Math.min(...starts) : undefined
 }
 
 function unmatched(line: string, marker: string): number | undefined {
@@ -143,7 +168,8 @@ function openLink(line: string): number | undefined {
   return rest.indexOf(")", close) === -1 ? start : undefined
 }
 
-function instant() {
+/** A hidden page gets no animation frames, and reduced motion asks for none. */
+function revealAtOnce() {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return true
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
 }
@@ -159,6 +185,7 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
   if (isServer) return () => getText()
 
   const state = createRevealState(getText().length)
+  const revealLimit = createRevealLimit()
   let raf = 0
   let previous = 0
 
@@ -167,7 +194,7 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
     const limit = revealLimit(target, done())
     const elapsed = previous ? now - previous : 1000 / 60
     previous = now
-    if (instant()) state.position = limit
+    if (revealAtOnce()) state.position = limit
     const count = stepReveal(state, limit, now, elapsed)
     setShown(target.slice(0, count))
     raf = count < limit ? requestAnimationFrame(tick) : 0
@@ -179,14 +206,13 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
     const limit = revealLimit(target, done())
     const current = untrack(shown)
     if (!target.startsWith(current)) {
-      // The source was replaced or shortened: show it as it is now.
       state.position = target.length
       state.arrivals = []
       setShown(target)
       return
     }
     noteArrival(state, limit, performance.now())
-    if (instant()) {
+    if (revealAtOnce()) {
       state.position = limit
       setShown(target.slice(0, limit))
       return
