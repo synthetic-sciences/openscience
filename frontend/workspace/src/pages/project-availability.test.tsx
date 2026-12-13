@@ -69,3 +69,55 @@ describe("project availability recovery", () => {
     expect(actions).toEqual(["back", "remove"])
   })
 })
+
+describe("workspace recovery", () => {
+  const render = async (error: unknown) => {
+    const platform = (await server.ssrLoadModule("/src/context/platform.tsx")) as typeof import("@/context/platform")
+    const language = (await server.ssrLoadModule("/src/context/language.tsx")) as typeof import("@/context/language")
+    const page = (await server.ssrLoadModule("/src/pages/error.tsx")) as typeof import("./error")
+    return mount(() =>
+      web.createComponent(platform.PlatformProvider, {
+        value: {
+          platform: "web",
+          openLink() {},
+          back() {},
+          forward() {},
+          notify: async () => {},
+          restart: async () => {
+            throw new Error("Reload blocked")
+          },
+          checkUpdate: async () => ({ updateAvailable: false }),
+        },
+        get children() {
+          return web.createComponent(language.LanguageProvider, {
+            get children() {
+              return web.createComponent(page.ErrorPage, { error })
+            },
+          })
+        },
+      }),
+    )
+  }
+
+  test("a refused folder offers Projects ahead of reload and leaves diagnostics collapsed", async () => {
+    const host = await render({ name: "ProjectUnknownError", data: { projectID: "prj_unknown" } })
+    expect(host.querySelector("button")?.textContent?.trim()).toBe("Back to Projects")
+    expect(host.querySelector("details")?.open).toBe(false)
+    expect(host.querySelector("pre")?.textContent).toContain("ProjectUnknownError")
+  })
+
+  test("a failed module load offers reload and announces recovery failures and update results", async () => {
+    const host = await render(new Error("Failed to fetch dynamically imported module"))
+    const status = host.querySelector('[role="status"]')!
+    expect(host.querySelector("h1")?.textContent).toContain("Part of the workspace")
+    const reload = host.querySelector("button")!
+    expect(reload.textContent?.trim()).toBe("Reload workspace")
+    reload.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(status.textContent).toContain("Reload failed")
+    expect(reload.disabled).toBe(false)
+    host.querySelector("footer button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(status.textContent).toContain("up to date")
+  })
+})

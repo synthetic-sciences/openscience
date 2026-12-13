@@ -15,10 +15,70 @@
     <!-- All fonts are self-hosted: Inter for product UI, Computer Modern for
          scientific writing, and locally bundled mono families for code. -->
     <script id="openscience-theme-preload-script" src="/openscience-theme-preload.js"></script>
+    <!-- Keep recovery available even when the application bundle fails to load. -->
+    <style>
+      #workspace-boot {
+        display: none;
+      }
+      @media (scripting: none) {
+        #workspace-starting {
+          display: none;
+        }
+      }
+      #root:empty + #workspace-boot {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: safe center;
+        overflow: auto;
+        padding: 24px;
+        color: #f2f2f2;
+        background: #191919;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+      }
+      :root[data-color-scheme="light"] #root:empty + #workspace-boot {
+        color: #1f1f1f;
+        background: #f7f7f7;
+      }
+      :root:has(#openscience-theme-preload) #root:empty + #workspace-boot {
+        color: var(--text-strong);
+        background: var(--background-base);
+      }
+      #workspace-boot strong {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      #workspace-boot button {
+        display: block;
+        margin-top: 20px;
+        padding: 9px 14px;
+        border: 1px solid currentColor;
+        border-radius: 8px;
+        color: inherit;
+        background: transparent;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
   </head>
   <body class="antialiased overscroll-none text-12-regular overflow-hidden">
-    <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root" class="flex flex-col h-dvh p-px"></div>
+    <div id="workspace-boot">
+      <div>
+        <strong>OpenScience</strong>
+        <noscript>Enable JavaScript to open the workspace.</noscript>
+        <div role="status" id="workspace-starting">Opening your workspace…</div>
+        <div role="alert" id="workspace-load-error" hidden>
+          The workspace couldn’t load. Check your connection and try again.
+          <button type="button">Reload workspace</button>
+        </div>
+      </div>
+    </div>
     <script src="/src/entry.tsx" type="module"></script>
   </body>
 </html>

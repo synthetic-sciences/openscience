@@ -6,14 +6,30 @@ test("lists existing macOS windows before the New Window Dock action", async () 
   expect(dock.indexOf("...entries")).toBeLessThan(dock.indexOf('label: "New Window"'))
 })
 
-test("declares UTF-8 for every inline desktop document", async () => {
-  const source = await Bun.file(new URL("../../../../frontend/desktop/src/main.mjs", import.meta.url)).text()
-
-  // The splash pages are files now; whatever documents remain inline (the
-  // startup error page today) must each carry the charset.
-  const documents = source.match(/data:text\/html[^,]*,/g) ?? []
-  expect(documents.length).toBeGreaterThan(0)
-  for (const document of documents) expect(document).toBe("data:text/html;charset=utf-8,")
+test("only the local startup error page can ask the shell to restart or copy its diagnostic", async () => {
+  const preload = new Function("require", "location", await desktopSource("splash/preload.cjs"))
+  const calls: string[][] = []
+  const exposed: Record<string, Record<string, () => Promise<void>>> = {}
+  const electron = {
+    contextBridge: {
+      exposeInMainWorld(key: string, value: Record<string, () => Promise<void>>) {
+        exposed[key] = value
+      },
+    },
+    ipcRenderer: { invoke: async (...args: string[]) => void calls.push(args) },
+  }
+  preload(() => electron, new URL("https://example.org/?state=failure"))
+  preload(() => electron, new URL("file:///other.html?state=failure"))
+  preload(() => electron, new URL("file:///splash.html?state=start"))
+  expect(exposed).toEqual({})
+  preload(() => electron, new URL("file:///splash.html?state=failure"))
+  expect(Object.keys(exposed.startupRecovery).sort()).toEqual(["copy", "details", "quit", "restart"])
+  await exposed.startupRecovery.copy()
+  await exposed.startupRecovery.restart()
+  expect(calls).toEqual([
+    ["openscience:startup", "copy"],
+    ["openscience:startup", "restart"],
+  ])
 })
 
 test("records what the workspace painted before the quit path tears the windows down", async () => {

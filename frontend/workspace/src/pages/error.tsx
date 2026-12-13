@@ -1,11 +1,9 @@
-import { Button } from "@synsci/ui/button"
 import { basePath } from "@/config/base-path"
-import { Component, Show, createSignal } from "solid-js"
+import { type Component, Show, createMemo } from "solid-js"
 import { createStore } from "solid-js/store"
 import { usePlatform } from "@/context/platform"
 import { useLanguage } from "@/context/language"
-import { FONT_SANS } from "@/styles/tokens"
-import { IconAlertCircle, IconCopy, IconRefresh } from "@/atlas/shared/Icon"
+import { IconAlertCircle, IconCopy, IconFolder, IconRefresh } from "@/atlas/shared/Icon"
 import { updateController } from "@/components/settings/update-controller"
 
 type InitError = {
@@ -21,7 +19,8 @@ function isInitError(error: unknown): error is InitError {
     error !== null &&
     "name" in error &&
     "data" in error &&
-    typeof (error as InitError).data === "object"
+    error.data !== null &&
+    typeof error.data === "object"
   )
 }
 
@@ -233,9 +232,11 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
   const updates = updateController(platform)
   updates.start()
   const language = useLanguage()
-  const [copied, setCopied] = createSignal(false)
   const [store, setStore] = createStore({
     checking: false,
+    copying: false,
+    notice: "",
+    restarting: false,
     updating: false,
     version: undefined as string | undefined,
     updateError: undefined as string | undefined,
@@ -243,11 +244,12 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
 
   async function checkForUpdates() {
     if (!platform.checkUpdate) return
-    setStore("checking", true)
+    setStore({ checking: true, notice: "" })
     setStore("updateError", undefined)
     try {
       const result = await updates.check()
-      if (result?.updateAvailable && result.version) setStore("version", result.version)
+      setStore("version", result?.updateAvailable ? result.version : undefined)
+      if (result && !result.updateAvailable) setStore("notice", "OpenScience is up to date.")
     } catch (error) {
       setStore("updateError", error instanceof Error ? error.message : String(error))
     } finally {
@@ -261,7 +263,7 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
     setStore("updateError", undefined)
     try {
       if (platform.stageUpdate && platform.applyUpdate) {
-        if (updates.state.phase === "ready") await updates.apply()
+        if (staged()) await updates.apply()
         else await updates.stage()
         return
       }
@@ -275,233 +277,142 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
     }
   }
 
-  const detail = () => formatError(props.error, language.t)
-  // A project or folder the server refuses is bound to this URL; reloading it
-  // reproduces the same error, so the way out is the Projects list.
+  const detail = createMemo(() => formatError(props.error, language.t))
   const projectProblem = () => projectRecovery(detail())
+  const staged = () => updates.state.phase === "ready" || updates.state.phase === "restart_blocked"
+  const preparing = () => ["downloading", "extracting", "verifying", "restarting"].includes(updates.state.phase)
   const home = () => window.location.assign(basePath + "/")
-  const hint = () => {
-    const text = detail().toLowerCase()
-    if (projectProblem()) {
-      return "This conversation link points at a project folder the server cannot use. Your files and saved conversations are intact; go back to Projects and open the project from there."
+  const problem = () => {
+    if (projectProblem())
+      return {
+        title: "This project couldn’t open",
+        hint: "Choose the project again from Projects. If you moved its folder, open it from the new location.",
+      }
+    const text = detail().split("\n", 2).join(" ").toLowerCase()
+    if (/dynamically imported module|module script|loading chunk/.test(text))
+      return {
+        title: "Part of the workspace couldn’t load",
+        hint: "Reload to get the latest files. If the problem returns, check your connection to the OpenScience server.",
+      }
+    if (/providerauth|unauthorized|\b401\b/.test(text))
+      return {
+        title: "Your provider couldn’t sign in",
+        hint: "Reload the workspace. If the problem returns, reconnect the provider in Settings.",
+      }
+    if (/config|json/.test(text))
+      return {
+        title: "OpenScience couldn’t read its settings",
+        hint: "Check the file named in the technical details, then reload the workspace.",
+      }
+    if (/fetch|network|connection/.test(text))
+      return {
+        title: "The workspace lost its connection",
+        hint: "Check that the OpenScience server is running, then reload the workspace.",
+      }
+    return {
+      title: "The workspace couldn’t load",
+      hint: "Reload to try again, or return to Projects to open another conversation.",
     }
-    if (text.includes("providerauth") || text.includes("unauthorized") || text.includes("401")) {
-      return "A model provider rejected its credentials. Reload first; if it returns, reconnect that provider in Settings."
-    }
-    if (text.includes("config") || text.includes("json")) {
-      return "OpenScience could not read part of its configuration. The technical details below identify the file to repair."
-    }
-    if (text.includes("fetch") || text.includes("network") || text.includes("connection")) {
-      return "The app lost contact with its server. Make sure the local server is running, then reload."
-    }
-    return "Reloading usually restores the workspace without losing project files or saved conversations."
   }
-  const diagnostics = () =>
-    [
+  const restart = async () => {
+    setStore({ restarting: true, notice: "" })
+    await platform.restart().catch(() => setStore("notice", "Reload failed. Close this window and open it again."))
+    setStore("restarting", false)
+  }
+  const copy = async () => {
+    const diagnostics = [
       "OpenScience diagnostic",
       `time: ${new Date().toISOString()}`,
       `version: ${platform.version ?? "unknown"}`,
       `platform: ${platform.platform}${platform.os ? `/${platform.os}` : ""}`,
-      `url: ${typeof location === "undefined" ? "unknown" : location.href}`,
+      `path: ${window.location.pathname}`,
       "",
       detail(),
     ].join("\n")
-  const copy = async () => {
-    await navigator.clipboard?.writeText(diagnostics())
-    setCopied(true)
+    setStore({ copying: true, notice: "" })
+    const copied = await Promise.resolve()
+      .then(() => navigator.clipboard.writeText(diagnostics))
+      .then(
+        () => true,
+        () => false,
+      )
+    setStore({
+      copying: false,
+      notice: copied ? "Details copied." : "Select the technical details and copy them manually.",
+    })
   }
-
   return (
-    <div
-      class="relative flex-1 h-screen w-screen min-h-0 flex flex-col items-center justify-center bg-background-base"
-      style={{
-        "font-family": FONT_SANS,
-        padding: "32px",
-        background:
-          "radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--color-error) 6%, transparent), transparent 34%), var(--color-bg)",
-      }}
-    >
-      <main
-        style={{
-          width: "min(100%, 720px)",
-          display: "flex",
-          "flex-direction": "column",
-          gap: "24px",
-          padding: "30px",
-          border: "1px solid var(--color-border)",
-          "border-radius": "10px",
-          background: "var(--color-surface-solid)",
-          "box-shadow": "var(--shadow-lg)",
-        }}
-      >
-        <div style={{ display: "flex", "align-items": "flex-start", gap: "16px" }}>
-          <span
-            style={{
-              width: "40px",
-              height: "40px",
-              display: "inline-flex",
-              "align-items": "center",
-              "justify-content": "center",
-              "border-radius": "10px",
-              background: "color-mix(in srgb, var(--color-error) 10%, transparent)",
-              color: "var(--color-error)",
-              "flex-shrink": 0,
-            }}
-          >
-            <IconAlertCircle size={20} strokeWidth={1.5} />
-          </span>
-          <div style={{ display: "flex", "flex-direction": "column", gap: "8px", "min-width": 0 }}>
-            <span
-              style={{
-                "font-family": FONT_SANS,
-                "font-size": "12px",
-                "font-weight": "var(--font-weight-medium)",
-                color: "var(--color-text-muted)",
-              }}
-            >
-              Workspace recovery
-            </span>
-            <h1
-              style={{
-                margin: 0,
-                color: "var(--color-text)",
-                "font-size": "24px",
-                "font-weight": "var(--font-weight-emphasis)",
-                "letter-spacing": "-0.025em",
-              }}
-            >
-              OpenScience hit a problem
-            </h1>
-            <p style={{ margin: 0, color: "var(--color-text-muted)", "font-size": "13px", "line-height": 1.6 }}>
-              {hint()}
-            </p>
-          </div>
+    <main class="workspace-recovery" aria-labelledby="recovery-title">
+      <div class="workspace-recovery__body">
+        <div role="alert">
+          <IconAlertCircle class="workspace-recovery__icon" strokeWidth={1.6} />
+          <h1 id="recovery-title">{problem().title}</h1>
+          <p>{problem().hint}</p>
         </div>
-
-        <div style={{ display: "flex", "align-items": "center", "flex-wrap": "wrap", gap: "8px" }}>
-          <Button
-            size="large"
-            variant={projectProblem() ? "secondary" : "primary"}
-            onClick={() => void platform.restart()}
+        <div class="workspace-recovery__actions">
+          <Show when={projectProblem()}>
+            <button type="button" class="workspace-recovery__action" onClick={home}>
+              <IconFolder size={16} />
+              Back to Projects
+            </button>
+          </Show>
+          <button
+            type="button"
+            class="workspace-recovery__action"
+            classList={{ "workspace-recovery__action--quiet": projectProblem() }}
+            onClick={restart}
+            disabled={store.restarting}
           >
-            <span style={{ display: "inline-flex", "align-items": "center", gap: "7px" }}>
-              <IconRefresh size={12} />
-              {platform.platform === "desktop" ? "Restart App" : "Reload App"}
-            </span>
-          </Button>
-          <Button size="large" variant={projectProblem() ? "primary" : "secondary"} onClick={home}>
-            Back to Projects
-          </Button>
-          <Button size="large" variant="secondary" onClick={() => void copy()}>
-            <span style={{ display: "inline-flex", "align-items": "center", gap: "7px" }}>
-              <IconCopy size={12} />
-              {copied() ? "Diagnostic Copied" : "Copy Diagnostic"}
-            </span>
-          </Button>
-          <Show when={platform.checkUpdate}>
-            <Show
-              when={store.version}
-              fallback={
-                <Button size="large" variant="ghost" onClick={checkForUpdates} disabled={store.checking}>
-                  {store.checking ? "Checking…" : "Check for Updates"}
-                </Button>
-              }
-            >
-              <Button
-                size="large"
-                onClick={installUpdate}
-                disabled={
-                  store.updating ||
-                  ["downloading", "extracting", "verifying", "restarting"].includes(updates.state.phase)
-                }
-              >
-                {updates.state.phase === "ready"
-                  ? "Restart to update"
-                  : ["downloading", "extracting", "verifying"].includes(updates.state.phase)
-                    ? "Preparing update…"
-                    : `Download ${store.version}`}
-              </Button>
-            </Show>
+            <IconRefresh size={16} />
+            {store.restarting ? "Reloading…" : "Reload workspace"}
+          </button>
+          <Show when={!projectProblem()}>
+            <button type="button" class="workspace-recovery__action workspace-recovery__action--quiet" onClick={home}>
+              Back to Projects
+            </button>
           </Show>
         </div>
-        <Show when={store.updateError ?? updates.state.error}>
-          {(message) => (
-            <p role="alert" style={{ margin: 0, color: "var(--color-error)", "font-size": "12px" }}>
-              Update check failed: {message()}
-            </p>
-          )}
-        </Show>
-
-        <details
-          style={{
-            border: "1px solid var(--color-border)",
-            "border-radius": "6px",
-            background: "var(--color-bg-subtle)",
-            overflow: "hidden",
-          }}
-        >
-          <summary
-            style={{
-              cursor: "pointer",
-              padding: "11px 13px",
-              color: "var(--color-text-muted)",
-              "font-family": FONT_SANS,
-              "font-size": "10px",
-              "user-select": "none",
-            }}
-          >
-            technical details
-          </summary>
-          <pre
-            style={{
-              margin: 0,
-              padding: "13px",
-              "max-height": "260px",
-              overflow: "auto",
-              "border-top": "1px solid var(--color-border)",
-              background: "var(--color-bg)",
-              color: "var(--color-text-muted)",
-              "font-family": FONT_SANS,
-              "font-size": "10px",
-              "line-height": 1.55,
-              "white-space": "pre-wrap",
-              "overflow-wrap": "anywhere",
-            }}
-          >
+        <details>
+          <summary>Technical details</summary>
+          <pre tabindex="0" aria-label="Workspace error">
             {detail()}
           </pre>
+          <button
+            type="button"
+            class="workspace-recovery__action workspace-recovery__action--quiet"
+            onClick={copy}
+            disabled={store.copying}
+          >
+            <IconCopy size={16} />
+            {store.copying ? "Copying…" : "Copy details"}
+          </button>
         </details>
-
-        <footer
-          style={{
-            display: "flex",
-            "align-items": "center",
-            "justify-content": "space-between",
-            gap: "16px",
-            color: "var(--color-text-faint)",
-            "font-family": FONT_SANS,
-            "font-size": "10px",
-          }}
-        >
-          <span>OpenScience {platform.version ?? "development build"}</span>
-          <span style={{ display: "inline-flex", "align-items": "center", gap: "5px" }}>
-            Still stuck?
-            <button
-              type="button"
-              onClick={() => platform.openLink("https://github.com/synthetic-sciences/openscience/issues/new")}
-              style={{
-                all: "unset",
-                cursor: "pointer",
-                color: "var(--color-accent)",
-                "text-decoration": "underline",
-                "text-underline-offset": "3px",
-              }}
+        <p role="status">{store.notice}</p>
+        <Show when={store.updateError ?? updates.state.error}>{(message) => <p role="alert">{message()}</p>}</Show>
+        <footer>
+          <span>OpenScience {platform.version}</span>
+          <Show when={platform.checkUpdate}>
+            <Show
+              when={store.version || staged() || preparing()}
+              fallback={
+                <button type="button" onClick={checkForUpdates} disabled={store.checking}>
+                  {store.checking ? "Checking…" : "Check for updates"}
+                </button>
+              }
             >
-              Report This Issue
-            </button>
-          </span>
+              <button type="button" onClick={installUpdate} disabled={store.updating || preparing()}>
+                {staged() ? "Restart to update" : preparing() ? "Preparing update…" : `Download ${store.version}`}
+              </button>
+            </Show>
+          </Show>
+          <button
+            type="button"
+            onClick={() => platform.openLink("https://github.com/synthetic-sciences/openscience/issues/new")}
+          >
+            Report an issue
+          </button>
         </footer>
-      </main>
-    </div>
+      </div>
+    </main>
   )
 }
