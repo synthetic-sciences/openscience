@@ -43,6 +43,7 @@ const execute = promisify(execFile)
 // whether the shell's trace is on (the pane's reports carry it only then).
 const visualArguments = ["--openscience-visual-engine", ...(visualTracing ? ["--openscience-visual-trace"] : [])]
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
+const workspaceSize = { width: 1440, height: 940 }
 const splashPage = fileURLToPath(new URL("./splash/splash.html", import.meta.url))
 const windows = new Set()
 const remoteWindows = new Set()
@@ -1023,8 +1024,7 @@ async function createWindow(remote) {
     callback(permissions.has(permission) && workspaceNavigation(details?.requestingUrl || contents.getURL(), origin))
   })
   const window = new BrowserWindow({
-    width: 1440,
-    height: 940,
+    ...workspaceSize,
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -1227,9 +1227,9 @@ app
       // No write is in flight yet, so anything still staged is from a kill.
       void sweepAppearance(appearanceFile())
       splash = new BrowserWindow({
-        width: 440,
-        height: 240,
-        resizable: false,
+        ...workspaceSize,
+        minWidth: 320,
+        minHeight: 240,
         show: false,
         title: "OpenScience",
         backgroundColor: appearance().background,
@@ -1315,9 +1315,6 @@ app
         state.restartAfterFailure = action === "restart"
         await stop()
       })
-      splash.setResizable(true)
-      splash.setSize(640, 460)
-      splash.center()
       await splash.loadFile(splashPage, { query: splashQuery(appearance(), "failure") })
       splash.show()
     }

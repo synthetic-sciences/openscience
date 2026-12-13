@@ -1,10 +1,22 @@
 import { test, expect } from "./fixtures"
 
+test("a web workspace does not offer the desktop browser", async ({ page, openSession }) => {
+  await openSession()
+  await expect(page.getByRole("button", { name: "Open browser references", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Open browser", exact: true })).toHaveCount(0)
+})
+
 test("opens a public article, pauses for manual sign-in and saves a revisitable, removable excerpt", async ({
   page,
   context,
   openSession,
 }) => {
+  // Supply the same desktop capability as a local window without the native engine.
+  // All reference persistence and retrieval still go through the running server.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "openscienceDesktop", { value: { openWorkspace: async () => false } })
+  })
+  await page.reload()
   const article = "https://arxiv.org/abs/1706.03762v1"
   const excerpt = "The fixture compares two methods on a held-out sample."
   await context.route(article, (route) =>

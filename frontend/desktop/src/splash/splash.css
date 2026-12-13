@@ -36,7 +36,7 @@ main {
 .launch strong,
 h1 {
   font-weight: 600;
-  font-size: 24px;
+  font-size: clamp(24px, 2.3vw, 32px);
   line-height: 1.25;
   letter-spacing: -0.025em;
 }
@@ -45,7 +45,7 @@ p {
   color: var(--subtle);
 }
 .launch p {
-  font-size: 14px;
+  font-size: clamp(14px, 1.25vw, 16px);
 }
 .recovery {
   width: min(100%, 482px);
@@ -96,7 +96,7 @@ summary:hover {
 }
 details {
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: clamp(14px, 1.25vw, 16px);
 }
 summary {
   padding-block: 14px;
@@ -118,7 +118,7 @@ pre {
   padding: 14px;
 }
 #notice {
-  font-size: 14px;
+  font-size: clamp(14px, 1.25vw, 16px);
 }
 #notice:empty {
   display: none;
