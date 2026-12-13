@@ -856,7 +856,7 @@ describe("Visual pane", () => {
     expect(add().disabled).toBe(false)
   })
 
-  test("the person can open a website tab from an empty pane", async () => {
+  test("an empty pane has one address bar and ignores a blank submission", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [], active: undefined }))
@@ -865,8 +865,7 @@ describe("Visual pane", () => {
     expect(host.querySelectorAll("[data-browser-address]")).toHaveLength(1)
     address.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
     expect(fake.calls).toHaveLength(0)
-    host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
-    expect(fake.calls).toEqual([["web", "ses_a", "new_tab", {}]])
+    expect(host.querySelector('[aria-label="New tab"]')).toBeNull()
   })
 
   test("an explicit new tab puts the cursor in its address bar", async () => {
@@ -876,7 +875,7 @@ describe("Visual pane", () => {
       return args[1] === "new_tab" ? { tab: BLANK.id } : undefined
     }
     const { host } = mount(fake.bridge)
-    fake.push(state({ tabs: [], active: undefined }))
+    fake.push(state({ tabs: [SIR], active: SIR }))
     const open = host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!
     expect(open).toBeDefined()
     open.click()

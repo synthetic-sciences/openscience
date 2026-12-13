@@ -14,6 +14,11 @@ import {
   type JSX,
 } from "solid-js"
 import { uiStore, type ContextTab, type WorkTab } from "@/atlas/store/ui"
+import { SideChat } from "./SideChat"
+import { ChangesPane } from "./ChangesPane"
+import { BackgroundTasks } from "./BackgroundTasks"
+import { WorkMenu } from "./WorkMenu"
+import { focusWorkTab, requestWorkFocus, workFocus } from "./work-focus"
 import { ComputeSurface } from "@/atlas/ComputeSurface"
 import { BrowserReferences } from "@/atlas/BrowserReferences"
 import { AutoresearchPane } from "@/atlas/AutoresearchPane"
@@ -39,6 +44,9 @@ import { AtomLoader } from "@synsci/ui/atom-loader"
 import { PaneResizer } from "@/atlas/PaneResizer"
 import {
   IconArchive,
+  IconClock,
+  IconMessageSquare,
+  IconEdit,
   IconBookOpen,
   IconArtifact,
   IconChevronLeft,
@@ -68,6 +76,9 @@ import {
 import "./right-pane-tabs.css"
 
 const labels: Record<ContextTab, string> = {
+  changes: "Changes",
+  sidechat: "Side chat",
+  tasks: "Background tasks",
   artifact: "Files",
   files: "Files",
   terminal: "Terminal",
@@ -385,6 +396,21 @@ export function RightPane(
     if (context() === "files") setSeen(true)
   })
 
+  createEffect(() => {
+    const request = workFocus()
+    if (!request || request.project !== project() || request.session !== session()) return
+    if (!uiStore.rightPaneOpen() || context() !== request.context) {
+      requestWorkFocus(undefined)
+      return
+    }
+    const id = requestAnimationFrame(() => {
+      if (request !== workFocus()) return
+      requestWorkFocus(undefined)
+      if (frame.pane?.isConnected) focusWorkTab(frame.pane, request.context)
+    })
+    onCleanup(() => cancelAnimationFrame(id))
+  })
+
   onMount(() => {
     const resize = () => {
       setNarrow(window.innerWidth < INLINE_PANE_BREAKPOINT)
@@ -482,11 +508,17 @@ export function RightPane(
               <WorkTabStrip
                 tabs={uiStore.workTabs()}
                 active={uiStore.activeWorkTab()}
-                onSelect={uiStore.activateWorkTab}
+                onSelect={(id, focus) => {
+                  uiStore.activateWorkTab(id)
+                  if (focus && (context() === "visual" || context() === "sidechat")) {
+                    requestWorkFocus({ project: project(), session: session(), context: context() })
+                  }
+                }}
                 onClose={(id) => void closeWorkTab(id)}
                 onReorder={uiStore.moveWorkTab}
               />
             </Show>
+            <WorkMenu sessionID={visualSession()} />
             <div class="research-inspector__controls">
               <Show when={!narrow() && !expanded()}>
                 <DropdownMenu placement="bottom-end">
@@ -673,6 +705,27 @@ export function RightPane(
               <Match when={context() === "files" && uiStore.saved()}>
                 {(current) => <StoredArtifactView artifact={current()} />}
               </Match>
+              <Match when={context() === "changes"}>
+                <ChangesPane sessionID={visualSession()} />
+              </Match>
+              <Match when={context() === "sidechat"}>
+                <Show
+                  when={visualSession()}
+                  keyed
+                  fallback={<p class="work-tab-empty">Start a chat to open a side conversation.</p>}
+                >
+                  {(id) => <SideChat sessionID={id} />}
+                </Show>
+              </Match>
+              <Match when={context() === "tasks"}>
+                <Show
+                  when={visualSession()}
+                  keyed
+                  fallback={<p class="work-tab-empty">Tasks appear here once you start a chat.</p>}
+                >
+                  {(id) => <BackgroundTasks sessionID={id} />}
+                </Show>
+              </Match>
               <Match when={context() === "kernels"}>
                 <ComputeSurface />
               </Match>
@@ -716,6 +769,9 @@ function workTabIcon(tab: WorkTab): JSX.Element {
   if (tab.kind === "saved") return <IconArchive size={16} strokeWidth={1.5} />
   if (tab.kind === "file")
     return <FileIcon node={{ path: tab.file.name, type: "file" }} class="right-pane-file-icon" aria-hidden="true" />
+  if (tab.context === "tasks") return <IconClock size={16} />
+  if (tab.context === "sidechat") return <IconMessageSquare size={16} />
+  if (tab.context === "changes") return <IconEdit size={16} />
   if (tab.context === "files") return <IconFolder size={16} strokeWidth={1.5} />
   if (tab.context === "terminal") return <IconTerminal size={16} strokeWidth={1.5} />
   if (tab.context === "kernels") return <IconCpu size={16} strokeWidth={1.5} />
@@ -728,7 +784,7 @@ function workTabIcon(tab: WorkTab): JSX.Element {
 function WorkTabStrip(props: {
   tabs: WorkTab[]
   active: string | undefined
-  onSelect: (id: string) => void
+  onSelect: (id: string, focus?: boolean) => void
   onClose: (id: string) => void
   onReorder: (id: string, to: number) => void
 }): JSX.Element {
@@ -784,7 +840,7 @@ function WorkTabStrip(props: {
                 event.preventDefault()
                 props.onReorder(dragged, index())
               }}
-              onClick={() => props.onSelect(tab.id)}
+              onClick={() => props.onSelect(tab.id, true)}
               onKeyDown={(event) => {
                 if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
                   event.preventDefault()

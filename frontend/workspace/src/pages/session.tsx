@@ -32,6 +32,8 @@ import { PaneResizer } from "@/atlas/PaneResizer"
 import { AppHeader } from "@/atlas/AppHeader"
 import { FONT_SANS } from "@/styles/tokens"
 import { uiStore } from "@/atlas/store/ui"
+import { requestWorkFocus } from "@/atlas/work-focus"
+import { WorkMenu } from "@/atlas/WorkMenu"
 import { useGlobalKeys } from "@/atlas/useGlobalKeys"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
@@ -264,22 +266,13 @@ export default function Page(): JSX.Element {
   const openContext = (context: SessionContext) => {
     if (!publicContextAvailable(context)) return
     uiStore.openContext(context)
-    // A new conversation has no session yet: the Terminal and the Browser start one.
-    if (!contextNeedsSession(context)) return
-    void ensureSession().then((id) => {
-      if (!id || context !== "visual") return
-      // Only an explicit action should move focus away from the conversation.
-      requestAnimationFrame(() => {
-        if (params.id !== id || uiStore.context() !== "visual" || !uiStore.open()) return
-        const input = document.querySelector<HTMLInputElement>(
-          '[data-component="visual-context"]:not([hidden]) [data-browser-address]',
-        )
-        if (input && !input.readOnly && !input.disabled) {
-          input.focus()
-          input.select()
-        }
+    if (contextNeedsSession(context) && params.id === "new") {
+      void ensureSession().then((id) => {
+        if (id && uiStore.context() === context) requestWorkFocus({ project: sdk.scope, session: id, context })
       })
-    })
+      return
+    }
+    requestWorkFocus({ project: sdk.scope, session: params.id ?? "new", context })
   }
 
   async function deleteSession(sessionID: string) {
@@ -620,7 +613,19 @@ export default function Page(): JSX.Element {
     const onOpenContext = (event: Event) => {
       const context = (event as CustomEvent).detail?.context
       if (
-        !(["files", "terminal", "kernels", "autoresearch", "references", "trace"] as SessionContext[]).includes(context)
+        !(
+          [
+            "files",
+            "terminal",
+            "kernels",
+            "autoresearch",
+            "references",
+            "visual",
+            "changes",
+            "sidechat",
+            "tasks",
+          ] as SessionContext[]
+        ).includes(context)
       )
         return
       openContext(context)
@@ -820,6 +825,7 @@ export default function Page(): JSX.Element {
         id: "project.files",
         title: "Open project files",
         description: "Browse, preview, and edit files in this project",
+        keybind: "mod+shift+f",
         category: "Project",
         onSelect: () => openContext("files"),
       },
@@ -830,6 +836,41 @@ export default function Page(): JSX.Element {
         category: "Project",
         onSelect: () => openContext("kernels"),
       },
+      {
+        id: "session.changes",
+        title: "Open changes",
+        description: "Review files changed in this conversation",
+        keybind: "mod+shift+d",
+        category: "Session",
+        onSelect: () => openContext("changes"),
+      },
+      {
+        id: "session.sidechat",
+        title: "Open side chat",
+        description: "Ask a separate question beside this conversation",
+        keybind: "mod+;",
+        category: "Session",
+        onSelect: () => openContext("sidechat"),
+      },
+      {
+        id: "session.tasks",
+        title: "Open background tasks",
+        description: "Inspect running and finished agents",
+        category: "Session",
+        onSelect: () => openContext("tasks"),
+      },
+      ...(publicContextAvailable("visual")
+        ? [
+            {
+              id: "session.browser",
+              title: language.t("session.context.browser.open"),
+              description: language.t("session.context.browser.detail"),
+              category: "Session",
+              keybind: "mod+shift+b",
+              onSelect: () => openContext("visual"),
+            },
+          ]
+        : []),
       // Desktop app only, like the sidebar's entry.
       ...(publicContextAvailable("references")
         ? [
@@ -1739,6 +1780,9 @@ function Header(props: {
         onWarm={props.onWarm}
       />
       <SessionContextUsage variant="header" sample={props.context} />
+      <Show when={!uiStore.rightPaneOpen()}>
+        <WorkMenu sessionID={props.active === "new" ? undefined : props.active} launcher />
+      </Show>
     </AppHeader>
   )
 }

@@ -385,9 +385,9 @@ export const SETTINGS_STYLES = `
 }
 /* Group labels share the project sidebar's type metrics. */
 .settings-nav__label {
-  padding: 0 var(--settings-space-2) 1px;
+  padding: 0 var(--settings-space-2);
   color: var(--color-text-muted);
-  font-size: var(--font-size-x-small);
+  font-size: var(--font-size-small);
   font-weight: var(--font-weight-medium);
   line-height: 1.35;
   letter-spacing: 0.02em;

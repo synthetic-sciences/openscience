@@ -13,8 +13,9 @@ import type { dict as en } from "@/i18n/en"
 import { publicContextAvailable } from "./public-contexts"
 import "./session-sidebar.css"
 
-export type SessionContext =
-  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "visual" | "artifact"
+import type { ContextTab } from "@/atlas/store/ui"
+
+export type SessionContext = ContextTab
 
 type SidebarKey = Extract<keyof typeof en, `session.context.browser${string}`>
 const ENGLISH: Record<SidebarKey, string> = {
@@ -26,7 +27,7 @@ const translate = (t: ((key: SidebarKey) => string) | undefined) => (key: Sideba
 
 /** Contexts that need a conversation: from a new one, opening them starts it, as Terminal always has. */
 export function contextNeedsSession(context: SessionContext) {
-  return context === "terminal" || context === "visual"
+  return context === "terminal" || context === "visual" || context === "sidechat"
 }
 
 export function CompactContextActions(props: {

@@ -31,6 +31,19 @@ Give files descriptive names and tell OpenScience where to save outputs. A new c
 
 Use the command palette to find actions such as **Open project files**, **Open project terminal**, **Open settings**, and **New session**. On narrow windows, workspace actions may appear in a menu.
 
+On **Projects**, press **/** to search, move through the results with the arrow keys and press **Enter** to open one. In a project, choose **New chat** to start fresh. Choose the magnifying glass beside **Sessions** to narrow the list by title. Press **Escape** to dismiss the filter. Collapse **Workspace** to make more room for conversations.
+
+## Work beside a chat
+
+Choose **Open side panel** in the conversation header, then choose a view. The **+** beside the tabs opens another view. Selecting an open view takes you back to its tab. Arrow keys move between focused tabs. **Workspace layout → Focus conversation** hides the panel and keeps its tabs.
+
+- **Changes** shows file changes for this conversation. Select a file to inspect its diff, or open an available project file in its own tab. The preview skips large and binary content.
+- **Side chat** starts a separate conversation on your first send. The question goes to the model shown below the input and can incur the usual charges. It does not include the main transcript or unsent message. Use **Open full chat** for rich output and approvals. Returning to the same main conversation reopens its companion. Unsent text lasts only in this window.
+- **Background tasks** lists agents working for this conversation, including nested tasks. Open a row to view its session. To interrupt a running task, select its stop control and confirm. Closing a tab leaves the task running.
+- **Files**, **Terminal**, **Compute**, and **Autoresearch** use the current project. Browser tools appear on supported desktop connections.
+
+Use **Command+Shift+D** for Changes, **Command+Shift+F** for Files, **Command+Shift+B** for Browser when available, and **Command+;** for Side chat. On Windows and Linux use **Ctrl** instead of **Command**. **Ctrl+backtick** opens Terminal on all platforms. Custom key bindings take precedence.
+
 ## Add context
 
 Mention the input files and the outcome in your request. The file picker and attachments let you provide material directly. You can also use `@file` references where the composer offers them.

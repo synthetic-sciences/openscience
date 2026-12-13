@@ -649,16 +649,18 @@ export function VisualPane(props: {
             }}
           </For>
         </div>
-        <button
-          type="button"
-          class="visual-pane__tab-new"
-          aria-label="New tab"
-          title="New tab"
-          disabled={locked() || pane.opening}
-          onClick={newTab}
-        >
-          <IconPlus size={16} strokeWidth={1.5} />
-        </button>
+        <Show when={!empty()}>
+          <button
+            type="button"
+            class="visual-pane__tab-new"
+            aria-label="New tab"
+            title="New tab"
+            disabled={locked() || pane.opening}
+            onClick={newTab}
+          >
+            <IconPlus size={16} strokeWidth={1.5} />
+          </button>
+        </Show>
         <Show when={count() > 1}>
           <DropdownMenu placement="bottom-end" gutter={6}>
             <DropdownMenu.Trigger

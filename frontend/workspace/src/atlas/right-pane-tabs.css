@@ -135,6 +135,7 @@
 }
 
 .research-inspector__controls {
+  margin-inline-start: auto;
   position: relative;
   display: flex;
   align-items: center;
@@ -183,7 +184,7 @@
 .inspector-tabs {
   min-width: 0;
   height: 44px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 1px;
