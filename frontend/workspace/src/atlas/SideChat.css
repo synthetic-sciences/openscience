@@ -96,7 +96,7 @@
   font-size: var(--font-size-medium);
 }
 
-.side-chat p {
+.side-chat p:not(.side-chat__note) {
   margin: 0;
 }
 

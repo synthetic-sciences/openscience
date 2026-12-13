@@ -142,8 +142,9 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
 
   const edit = (text: string) => {
     setDraft(text)
+    drafts.delete(key)
     if (text) drafts.set(key, text)
-    else drafts.delete(key)
+    if (drafts.size > 32) drafts.delete(drafts.keys().next().value!)
   }
 
   const send = async () => {
@@ -151,7 +152,13 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
     const selected = model()!
     const text = draft().trim()
     const route = { providerID: selected.provider.id, modelID: selected.id }
+    const source = selected.provider.source
     const agent = local.agent.current()!.name
+    const sameRoute = () =>
+      model()?.id === route.modelID &&
+      model()?.provider.id === route.providerID &&
+      model()?.provider.source === source &&
+      local.agent.current()?.name === agent
     const variant = local.model.variant.prompt()
     const tier = local.model.tier.prompt()
     const context = local.model.context.prompt()
@@ -162,16 +169,15 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
     follow = true
     try {
       const exists = await checkChat(client, owner)
-      if (!current() || controller.signal.aborted) return
+      if (!current() || controller.signal.aborted || state() === "error") return
       if (!exists) {
         if (ready()) throw new Error("Conversation changed")
         await createChat(client, owner)
       }
-      if (!current() || controller.signal.aborted) return
+      if (!current() || controller.signal.aborted || state() === "error") return
       setState("ready")
       if (working() || approval()) return
-      if (model()?.id !== route.modelID || model()?.provider.id !== route.providerID)
-        return setError("The selected model changed. Review it before sending.")
+      if (!sameRoute()) return setError("The selected model changed. Review it before sending.")
       await submitComposerPrompt(
         client,
         {
@@ -188,6 +194,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
         },
         controller.signal,
         () => {
+          if (!current() || !ready() || !sameRoute()) throw new Error("Conversation changed")
           negotiation = undefined
         },
       )
@@ -205,6 +212,13 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
       setSending(false)
       if (current()) field?.focus({ preventScroll: true })
     }
+  }
+
+  const open = async () => {
+    const valid = await checkChat(client, owner).catch(() => false)
+    if (!current()) return
+    if (!valid) return setState("error")
+    props.open(props.full ? owner.primary : id)
   }
 
   const stop = async () => {
@@ -243,7 +257,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
       <Match when={props.full}>
         <div class="side-chat__note">
           <p>You’re viewing the full side chat.</p>
-          <button type="button" onClick={() => props.open(owner.primary)}>
+          <button type="button" onClick={() => void open()}>
             Back to main chat
           </button>
         </div>
@@ -252,7 +266,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
         <header>
           <strong>Side chat</strong>
           <Show when={ready()}>
-            <button type="button" title="Open full chat" aria-label="Open full chat" onClick={() => props.open(id)}>
+            <button type="button" title="Open full chat" aria-label="Open full chat" onClick={() => void open()}>
               <IconExpand />
             </button>
           </Show>
@@ -304,7 +318,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
           </div>
         </div>
         <Show when={approval()}>
-          <button class="side-chat__review" type="button" onClick={() => props.open(id)}>
+          <button class="side-chat__review" type="button" onClick={() => void open()}>
             Review request in full chat <IconExpand size={14} />
           </button>
         </Show>
