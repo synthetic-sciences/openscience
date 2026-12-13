@@ -10,25 +10,23 @@ import { ManagedGzip } from "../../src/provider/managed-gzip"
 type Seen = { path: string; key?: string; body: string }
 const seen: Seen[] = []
 const sessionsOpened: number[] = []
-let behaviour: "normal" | "slow-headers" | "die-mid-stream" | "hang-mid-stream" = "normal"
+let behaviour: "normal" | "slow-headers" | "hang-mid-stream" = "normal"
 
 const server = http2.createServer({ settings: { initialWindowSize: 1 << 20 } })
 server.on("session", () => sessionsOpened.push(Date.now()))
 server.on("stream", (stream, headers) => {
   let body = ""
   stream.on("data", (chunk) => (body += chunk))
-  stream.on("end", async () => {
+  stream.on("end", () => {
     seen.push({ path: String(headers[":path"]), key: headers["idempotency-key"] as string | undefined, body })
     if (headers[":path"] === "/api/health") {
       stream.respond({ ":status": 200, "x-openscience-request-encoding": "gzip" })
       return stream.end("ok")
     }
-    if (behaviour === "slow-headers") await Bun.sleep(5_000)
+    if (behaviour === "slow-headers") return
     if (stream.destroyed) return
     stream.respond({ ":status": 200, "content-type": "text/event-stream" })
     stream.write("data: one\n\n")
-    // The connection drops under the reply (no GOAWAY, no end of stream).
-    if (behaviour === "die-mid-stream") return setTimeout(drop, 20)
     if (behaviour === "hang-mid-stream") return
     stream.write("data: two\n\n")
     stream.end("data: [DONE]\n\n")
@@ -101,6 +99,12 @@ afterEach(async () => {
   else process.env["OPENSCIENCE_MANAGED_H2"] = previousFlag
 })
 
+const until = async (check: () => boolean, ms = 3_000) => {
+  const deadline = Date.now() + ms
+  while (!check() && Date.now() < deadline) await Bun.sleep(10)
+  return check()
+}
+
 const post = (key?: string, signal?: AbortSignal) =>
   ManagedH2.fetch(`${origin}/v1/chat/completions`, {
     method: "POST",
@@ -153,21 +157,21 @@ test("a connection that dies while waiting for headers is caught by the in-fligh
   expect((await post("warm")).status).toBe(200)
   behaviour = "slow-headers"
   const sending = post("long-wait")
-  await Bun.sleep(50)
+  expect(await until(() => seen.some((item) => item.key === "long-wait"))).toBe(true)
   behaviour = "normal" // the resent copy is answered at once
   silence()
   const response = await sending
   expect(await response.text()).toContain("[DONE]")
   expect(ManagedH2.stats.retries).toBe(1)
   // Both copies carry the same key; the gateway answers a duplicate safely.
-  expect(new Set(seen.filter((item) => item.key === "long-wait").map((item) => item.key)).size).toBe(1)
+  expect(seen.map((item) => item.key)).toEqual(["warm", "long-wait", "long-wait"])
 })
 
 test("a call without an idempotency key is not resent after the connection dies", async () => {
   expect((await post("warm")).status).toBe(200)
   behaviour = "slow-headers"
   const sending = post()
-  await Bun.sleep(50)
+  expect(await until(() => seen.some((item) => !item.key))).toBe(true)
   silence()
   await expect(sending).rejects.toBeInstanceOf(ManagedH2.DeadConnection)
   expect(ManagedH2.stats.retries).toBe(0)
@@ -184,18 +188,43 @@ test("a stream that goes silent mid-reply errors instead of hanging, and is not 
 })
 
 test("a reply cut off by a dead connection is never reported as complete", async () => {
-  behaviour = "die-mid-stream"
-  const response = await post("cut")
-  await expect(response.text()).rejects.toBeInstanceOf(ManagedH2.DeadConnection)
+  behaviour = "hang-mid-stream"
+  const reader = (await post("cut")).body!.getReader()
+  expect(new TextDecoder().decode((await reader.read()).value)).toContain("one")
+  drop()
+  await expect(reader.read()).rejects.toBeInstanceOf(ManagedH2.DeadConnection)
+  expect(ManagedH2.stats.retries).toBe(0)
+})
+
+test("a pre-aborted call does not open a connection or send the request", async () => {
+  const controller = new AbortController()
+  controller.abort(new Error("cancelled before connect"))
+  await expect(post("pre-aborted", controller.signal)).rejects.toBe(controller.signal.reason)
+  expect(ManagedH2.stats).toMatchObject({ connects: 0, retries: 0, fallbacks: 0 })
+  expect(seen).toHaveLength(0)
+})
+
+test("an aborted stream keeps the shared connection usable", async () => {
+  behaviour = "hang-mid-stream"
+  const controller = new AbortController()
+  const reader = (await post("cancel-stream", controller.signal)).body!.getReader()
+  expect(new TextDecoder().decode((await reader.read()).value)).toContain("one")
+  controller.abort(new Error("cancelled during streaming"))
+  await expect(reader.read()).rejects.toBe(controller.signal.reason)
+  behaviour = "normal"
+  expect(await (await post("next")).text()).toContain("[DONE]")
+  expect(ManagedH2.stats).toMatchObject({ connects: 1, reused: 1, retries: 0 })
+  expect(seen.map((item) => item.key)).toEqual(["cancel-stream", "next"])
 })
 
 test("an aborted call is not resent", async () => {
   behaviour = "slow-headers"
   const controller = new AbortController()
   const sending = post("aborted", controller.signal)
-  await Bun.sleep(50)
+  expect(await until(() => seen.some((item) => item.key === "aborted"))).toBe(true)
   controller.abort()
-  await expect(sending).rejects.toThrow()
+  await expect(sending).rejects.toBe(controller.signal.reason)
+  expect(seen.filter((item) => item.key === "aborted")).toHaveLength(1)
   expect(ManagedH2.stats.retries).toBe(0)
 })
 
@@ -276,12 +305,6 @@ test("warming learns that the gateway reads gzip bodies, so the first model call
 
 // Keep-warm: open at app start, keep usable until the first message.
 const health = () => seen.filter((item) => item.path === "/api/health").length
-const until = async (check: () => boolean, ms = 3_000) => {
-  const deadline = Date.now() + ms
-  while (!check() && Date.now() < deadline) await Bun.sleep(10)
-  return check()
-}
-
 test("keep-warm opens the connection at start and sends a keepalive only after an idle period", async () => {
   const restore = ManagedH2.configure({ keepWarmCheckMs: 50, keepaliveMs: 300, keepWarmIdleStopMs: 10_000 })
   try {
