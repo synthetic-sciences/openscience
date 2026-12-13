@@ -5,16 +5,23 @@
  * workspace makes for each user-visible step, and record how long each took.
  *
  *   bun tooling/perf/scenario.ts [--source <repo>] [--binary <openscience>] [--runs 3] [--out result.json]
+ *                                [--base-source <repo> --base-out base.json]
  *
  * --source runs `backend/cli/src/bootstrap.ts` from a checkout (default: this
  * checkout); --binary runs a compiled `openscience` instead. Each run starts a
  * fresh server, so the first catalog build and project bootstrap are cold.
  *
+ * --base-source measures a second checkout with the same scenario code. Runs
+ * alternate base, head, base, head, ... (--runs is per tree) so a slow minute
+ * on a shared runner lands on both trees instead of on one. A base that fails,
+ * for example because it lacks a route this scenario calls, is reported as not
+ * measurable and its file is not written; a head that fails fails the command.
+ *
  * The model answers at once, so every number here is the app's own time, not a
  * provider's. Nothing reaches the network: catalog fetches and update checks
  * are switched off, and the only provider is the local fake.
  */
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, mkdir, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
@@ -26,34 +33,48 @@ const { values: args } = parseArgs({
     runs: { type: "string", default: "3" },
     out: { type: "string" },
     label: { type: "string" },
+    "base-source": { type: "string" },
+    "base-out": { type: "string" },
   },
 })
 
-const root = path.resolve(args.source ?? path.join(import.meta.dir, "../.."))
-const runs = Math.max(1, Number(args.runs) || 1)
+const runs = Number(args.runs)
+if (!Number.isInteger(runs) || runs < 1) {
+  console.error(`--runs must be a whole number of at least 1, got "${args.runs}"`)
+  process.exit(2)
+}
+if (args["base-source"] && args.binary) {
+  console.error("--base-source needs --source mode; --binary measures one build")
+  process.exit(2)
+}
 
 export type Result = {
   meta: { label?: string; platform: string; arch: string; bun: string; mode: "source" | "binary"; runs: number }
   /** Client-side wall time of each scenario step, one entry per run. */
   steps: Record<string, number[]>
+  /** Steps whose routes this tree does not serve (404), so they have no time. */
+  missing: string[]
   /** Server-side duration of each request, by normalized path, every occurrence. */
   requests: Record<string, number[]>
   /** Counted events per run, such as full backend resets. */
   counters: Record<string, number[]>
 }
 
-const result: Result = {
-  meta: {
-    label: args.label,
-    platform: process.platform,
-    arch: process.arch,
-    bun: Bun.version,
-    mode: args.binary ? "binary" : "source",
-    runs,
-  },
-  steps: {},
-  requests: {},
-  counters: {},
+function emptyResult(label: string | undefined): Result {
+  return {
+    meta: {
+      label,
+      platform: process.platform,
+      arch: process.arch,
+      bun: Bun.version,
+      mode: args.binary ? "binary" : "source",
+      runs,
+    },
+    steps: {},
+    missing: [],
+    requests: {},
+    counters: {},
+  }
 }
 
 function record(bucket: Record<string, number[]>, key: string, value: number) {
@@ -88,22 +109,15 @@ const model = Bun.serve({
 
 // --- one run -------------------------------------------------------------
 
-async function freePort() {
-  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() })
-  const port = probe.port
-  probe.stop(true)
-  return port
-}
-
 async function fixtureProject(dir: string) {
   await mkdir(dir, { recursive: true })
   for (let d = 0; d < 20; d++) {
     await mkdir(path.join(dir, "src", `m${d}`), { recursive: true })
     for (let f = 0; f < 25; f++) {
-      await writeFile(path.join(dir, "src", `m${d}`, `f${f}.ts`), `export const v${d}_${f} = ${f}\n`)
+      await Bun.write(path.join(dir, "src", `m${d}`, `f${f}.ts`), `export const v${d}_${f} = ${f}\n`)
     }
   }
-  await writeFile(path.join(dir, "README.md"), "# perf fixture\n")
+  await Bun.write(path.join(dir, "README.md"), "# perf fixture\n")
   const git = (...cmd: string[]) => Bun.spawn(["git", ...cmd], { cwd: dir, stdout: "ignore", stderr: "ignore" }).exited
   await git("init", "-q")
   await git("add", "-A")
@@ -119,7 +133,21 @@ function normalize(route: string) {
     .replace(/\/assets\/[^/]+$/, "/assets/:file")
 }
 
-async function run(index: number) {
+/** A route this tree does not serve. Only the base tree may lack routes. */
+class RouteMissing extends Error {}
+
+function idOf(value: unknown) {
+  if (typeof value !== "object" || value === null || !("id" in value) || typeof value.id !== "string") return undefined
+  return value.id
+}
+
+type Call = { scope?: boolean; method?: string; body?: unknown }
+
+/**
+ * @param source checkout whose server is started
+ * @param tolerateMissing record a 404 route as missing instead of failing; set for the base tree only
+ */
+async function run(result: Result, index: number, source: string, tolerateMissing: boolean) {
   const scratch = await mkdtemp(path.join(os.tmpdir(), "openscience-perf-"))
   const home = path.join(scratch, "home")
   const config = path.join(scratch, "config")
@@ -127,7 +155,7 @@ async function run(index: number) {
   const project = path.join(scratch, "project")
   await Promise.all([mkdir(home, { recursive: true }), mkdir(config, { recursive: true }), mkdir(data)])
   await fixtureProject(project)
-  await writeFile(
+  await Bun.write(
     path.join(config, "openscience.json"),
     JSON.stringify({
       model: "fake/fake",
@@ -145,7 +173,6 @@ async function run(index: number) {
     }),
   )
 
-  const port = await freePort()
   const command = args.binary
     ? [path.resolve(args.binary)]
     : [
@@ -153,7 +180,7 @@ async function run(index: number) {
         "--no-env-file",
         "run",
         "--conditions=browser",
-        path.join(root, "backend/cli/src/bootstrap.ts"),
+        path.join(source, "backend/cli/src/bootstrap.ts"),
       ]
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
@@ -167,62 +194,94 @@ async function run(index: number) {
     OPENSCIENCE_DISABLE_CLAUDE_CODE: "1",
   }
   const started = performance.now()
-  const server = Bun.spawn([...command, "serve", "--port", String(port), "--print-logs", "--log-level", "DEBUG"], {
-    cwd: path.join(root, "backend/cli"),
+  // Port 0 lets the server pick one; the line it prints says which. Probing for
+  // a free port first would leave a gap for something else to take it.
+  const server = Bun.spawn([...command, "serve", "--port", "0", "--print-logs", "--log-level", "DEBUG"], {
+    cwd: path.join(source, "backend/cli"),
     env,
     stdout: "pipe",
     stderr: "pipe",
   })
 
   const lines: string[] = []
+  const listening = Promise.withResolvers<number>()
   const drain = async (stream: ReadableStream<Uint8Array>) => {
     const decoder = new TextDecoder()
-    let rest = ""
-    for await (const part of stream) {
-      const text = rest + decoder.decode(part, { stream: true })
-      const split = text.split("\n")
-      rest = split.pop() ?? ""
-      lines.push(...split)
+    const pending = { text: "" }
+    const take = (line: string) => {
+      lines.push(line)
+      const port = line.match(/server listening on http:\/\/[^:\s]+:(\d+)/)?.[1]
+      if (port) listening.resolve(Number(port))
     }
-    if (rest) lines.push(rest)
+    for await (const part of stream) {
+      const split = (pending.text + decoder.decode(part, { stream: true })).split("\n")
+      pending.text = split.pop() ?? ""
+      split.forEach(take)
+    }
+    if (pending.text) take(pending.text)
   }
   const draining = Promise.all([drain(server.stdout), drain(server.stderr)])
+  void server.exited.then((code) => listening.reject(new Error(`server exited early (${code})`)))
+  const timer = setTimeout(() => listening.reject(new Error("server did not print its port within 30 s")), 30_000)
+  void listening.promise.then(
+    () => clearTimeout(timer),
+    () => clearTimeout(timer),
+  )
 
-  const base = `http://127.0.0.1:${port}`
-  const scoped = { "x-openscience-directory": encodeURIComponent(project) }
-  const call = async (route: string, init: RequestInit & { headers?: Record<string, string> } = {}) => {
-    const response = await fetch(base + route, { ...init, headers: { accept: "application/json", ...init.headers } })
-    const body = await response.text()
-    if (!response.ok && response.status !== 404) {
-      throw new Error(`${init.method ?? "GET"} ${route} → ${response.status}: ${body.slice(0, 300)}`)
-    }
-    return body ? (JSON.parse(body.startsWith("<") ? "null" : body) as any) : undefined
-  }
-  const step = async <T>(name: string, action: () => Promise<T>) => {
-    const begin = performance.now()
-    const value = await action()
-    record(result.steps, name, performance.now() - begin)
-    return value
-  }
   const resets = () => lines.filter((line) => line.includes("disposing all instances")).length
 
   try {
-    await step("startup", async () => {
-      for (let attempt = 0; attempt < 600; attempt++) {
-        const healthy = await fetch(`${base}/global/health`).then(
-          (r) => r.ok,
-          () => false,
-        )
-        if (healthy) return
-        if (server.exitCode !== null) throw new Error(`server exited early (${server.exitCode})`)
-        await Bun.sleep(50)
-      }
-      throw new Error("server did not become healthy within 30 s")
-    })
-    // Startup's own number is measured from spawn, not from the first probe.
-    result.steps.startup[result.steps.startup.length - 1] = performance.now() - started
+    const port = await listening.promise
+    const origin = `http://127.0.0.1:${port}`
 
-    await step("page", () => fetch(base + "/", { headers: { accept: "text/html" } }).then((r) => r.text()))
+    /** One request: the scoped header and the JSON content type are added here and nowhere else. */
+    const send = async (route: string, call: Call = {}) => {
+      const headers: Record<string, string> = { accept: "application/json" }
+      if (call.scope) headers["x-openscience-directory"] = encodeURIComponent(project)
+      if (call.body !== undefined) headers["content-type"] = "application/json"
+      const response = await fetch(origin + route, {
+        method: call.method,
+        headers,
+        body: call.body === undefined ? undefined : JSON.stringify(call.body),
+      })
+      const text = await response.text()
+      if (response.status === 404 && tolerateMissing) throw new RouteMissing(route)
+      if (!response.ok) throw new Error(`${call.method ?? "GET"} ${route} -> ${response.status}: ${text.slice(0, 300)}`)
+      return text
+    }
+    const call = async (route: string, options: Call = {}): Promise<unknown> => {
+      const text = await send(route, options)
+      // The app's HTML fallback answers unknown routes with 200 and a page.
+      return text && !text.startsWith("<") ? JSON.parse(text) : undefined
+    }
+    const step = async <T>(name: string, action: () => Promise<T>) => {
+      const begin = performance.now()
+      const value = await action().then(
+        (ok) => ({ ok }),
+        (error: unknown) => {
+          if (!(error instanceof RouteMissing)) throw error
+          if (!result.missing.includes(name)) result.missing.push(name)
+          return undefined
+        },
+      )
+      if (value) record(result.steps, name, performance.now() - begin)
+      return value?.ok
+    }
+
+    for (let attempt = 0; ; attempt++) {
+      const healthy = await fetch(`${origin}/global/health`).then(
+        (r) => r.ok,
+        () => false,
+      )
+      if (healthy) break
+      if (attempt >= 600) throw new Error("server did not become healthy within 30 s")
+      if (server.exitCode !== null) throw new Error(`server exited early (${server.exitCode})`)
+      await Bun.sleep(50)
+    }
+    // Startup is measured from spawn, not from the first probe.
+    record(result.steps, "startup", performance.now() - started)
+
+    await step("page", () => fetch(origin + "/", { headers: { accept: "text/html" } }).then((r) => r.text()))
 
     const globalBootstrap = () =>
       Promise.all([call("/path"), call("/global/config"), call("/project"), call("/provider"), call("/provider/auth")])
@@ -231,44 +290,41 @@ async function run(index: number) {
 
     await step("project-open", () =>
       Promise.all([
-        call("/project/current", { headers: scoped }),
-        call("/provider", { headers: scoped }),
-        call("/agent", { headers: scoped }),
-        call("/config", { headers: scoped }),
+        call("/project/current", { scope: true }),
+        call("/provider", { scope: true }),
+        call("/agent", { scope: true }),
+        call("/config", { scope: true }),
       ]),
     )
 
     await step("project-panels", () =>
       Promise.all([
-        call("/session", { headers: scoped }),
-        call("/skill", { headers: scoped }),
-        call("/find/file?query=f1&dirs=false", { headers: scoped }),
-        call("/vcs", { headers: scoped }),
-        call("/lsp", { headers: scoped }),
-        call("/mcp", { headers: scoped }),
-        call("/command", { headers: scoped }),
-        call("/session/status", { headers: scoped }),
+        call("/session", { scope: true }),
+        call("/skill", { scope: true }),
+        call("/find/file?query=f1&dirs=false", { scope: true }),
+        call("/vcs", { scope: true }),
+        call("/lsp", { scope: true }),
+        call("/mcp", { scope: true }),
+        call("/command", { scope: true }),
+        call("/session/status", { scope: true }),
       ]),
     )
 
-    const session = await step("session-create", () =>
-      call("/session", { method: "POST", headers: { ...scoped, "content-type": "application/json" }, body: "{}" }),
-    )
-    const id = session?.id as string
+    const id = idOf(await step("session-create", () => call("/session", { scope: true, method: "POST", body: {} })))
     if (!id) throw new Error("session create returned no id")
 
     await step("session-open", () =>
-      Promise.all([call(`/session/${id}`, { headers: scoped }), call(`/session/${id}/message`, { headers: scoped })]),
+      Promise.all([call(`/session/${id}`, { scope: true }), call(`/session/${id}/message`, { scope: true })]),
     )
 
     await step("message", () =>
       call(`/session/${id}/message`, {
+        scope: true,
         method: "POST",
-        headers: { ...scoped, "content-type": "application/json" },
-        body: JSON.stringify({
+        body: {
           model: { providerID: "fake", modelID: "fake" },
           parts: [{ type: "text", text: "say hi" }],
-        }),
+        },
       }),
     )
 
@@ -285,29 +341,32 @@ async function run(index: number) {
 
     // A request that has nothing to do with the catalog, sent while a catalog
     // read is in flight: how long the catalog holds up the rest of the backend.
-    await step("blocked-request", async () => {
-      const catalog = call("/provider", { headers: scoped })
+    const blocked = await step("blocked-request", async () => {
+      const catalog = call("/provider", { scope: true })
       await Bun.sleep(20)
       const begin = performance.now()
-      await call("/path", { headers: scoped })
-      const blocked = performance.now() - begin
+      await call("/path", { scope: true })
+      const elapsed = performance.now() - begin
       await catalog
-      return blocked
-    }).then((blocked) => record(result.steps, "blocked-request-path", blocked))
+      return elapsed
+    })
+    if (blocked !== undefined) record(result.steps, "blocked-request-path", blocked)
 
+    // An OAuth sign-in is what the app saves when someone connects ChatGPT.
     const before = resets()
     await step("credential-add", async () => {
-      await call("/auth/anthropic", {
+      await call("/auth/openai-codex", {
         method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ type: "api", key: "perf-not-a-real-key" }),
+        body: { type: "oauth", access: "perf-access", refresh: "perf-refresh", expires: Date.now() + 3_600_000 },
       })
-      await call("/provider", { headers: scoped })
+      await call("/provider", { scope: true })
     })
+    // The skills catalog is rebuilt after a reset, so read it right after one.
+    await step("skills-after-credential", () => call("/skill", { scope: true }))
     const afterAdd = resets()
     await step("credential-remove", async () => {
-      await call("/auth/anthropic", { method: "DELETE" })
-      await call("/provider", { headers: scoped })
+      await call("/auth/openai-codex", { method: "DELETE" })
+      await call("/provider", { scope: true })
     })
     // Disposal logs land a moment after the response.
     await Bun.sleep(200)
@@ -317,21 +376,43 @@ async function run(index: number) {
     server.kill()
     await server.exited
     await draining.catch(() => undefined)
-    for (const line of lines) {
-      const match = line.match(/service=server method=(\w+) path=(\S+) status=completed duration=(\d+)/)
-      if (match) record(result.requests, `${match[1]} ${normalize(match[2])}`, Number(match[3]))
-    }
     await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
   }
-  console.error(`run ${index + 1}/${runs} done`)
+
+  const durations = lines.flatMap((line) => {
+    const match = line.match(/service=server method=(\w+) path=(\S+) status=completed duration=(\d+)/)
+    return match ? [{ key: `${match[1]} ${normalize(match[2])}`, ms: Number(match[3]) }] : []
+  })
+  // The scenario made requests, so a log with none of them means the server's
+  // log format changed and every request table would silently go empty.
+  if (!durations.length) throw new Error("no request durations found in the server log; has its format changed?")
+  for (const item of durations) record(result.requests, item.key, item.ms)
+  console.error(`run ${index + 1}/${runs} done (${path.basename(source)})`)
 }
 
+const source = path.resolve(args.source ?? path.join(import.meta.dir, "../.."))
+const baseSource = args["base-source"] ? path.resolve(args["base-source"]) : undefined
+const head = emptyResult(args.label)
+const base = baseSource ? emptyResult("base") : undefined
+const baseFailures: string[] = []
+
 try {
-  for (let index = 0; index < runs; index++) await run(index)
+  for (let index = 0; index < runs; index++) {
+    if (base && baseSource && !baseFailures.length) {
+      await run(base, index, baseSource, true).catch((error: unknown) => {
+        baseFailures.push(error instanceof Error ? error.message : String(error))
+        console.error(`base not measurable: ${baseFailures[0]}`)
+      })
+    }
+    await run(head, index, source, false)
+  }
 } finally {
   model.stop(true)
 }
 
-const json = JSON.stringify(result, null, 2)
+if (base && args["base-out"] && !baseFailures.length)
+  await Bun.write(args["base-out"], JSON.stringify(base, null, 2) + "\n")
+
+const json = JSON.stringify(head, null, 2)
 if (args.out) await Bun.write(args.out, json + "\n")
 else console.log(json)

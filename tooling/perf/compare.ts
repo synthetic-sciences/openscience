@@ -4,6 +4,10 @@
  *
  *   bun tooling/perf/compare.ts base.json head.json [--title "Linux"] [--threshold 0.25]
  *
+ * A missing base.json means the scenario could not measure the base; the table
+ * then shows the head alone and says so. A step the base does not serve (404)
+ * shows as "new" and is never flagged.
+ *
  * Steps are compared by median. A step is flagged when the head median is
  * slower than the base by more than the threshold AND by more than 20 ms, so
  * millisecond jitter on fast steps does not raise flags. Server-side request
@@ -25,8 +29,16 @@ if (positionals.length !== 2) {
   process.exit(2)
 }
 
-const [base, head] = (await Promise.all(positionals.map((file) => Bun.file(file).json()))) as [Result, Result]
 const threshold = Number(values.threshold)
+if (!Number.isFinite(threshold) || threshold <= 0) {
+  console.error(`--threshold must be a number above 0, got "${values.threshold}"`)
+  process.exit(2)
+}
+
+const [basePath, headPath] = positionals
+const head = (await Bun.file(headPath).json()) as Result
+const baseFile = Bun.file(basePath)
+const base = (await baseFile.exists()) ? ((await baseFile.json()) as Result) : undefined
 
 function median(list: number[] | undefined) {
   if (!list?.length) return undefined
@@ -51,33 +63,40 @@ const lines: string[] = []
 lines.push(`### ${values.title ?? `${head.meta.platform}-${head.meta.arch}`}`)
 lines.push("")
 lines.push(
-  `Median of ${base.meta.runs} base and ${head.meta.runs} head runs, ${head.meta.mode} mode, Bun ${head.meta.bun}. ` +
-    `⚠️ marks a step more than ${Math.round(threshold * 100)}% and 20 ms slower than base.`,
+  base
+    ? `Median of ${base.meta.runs} base and ${head.meta.runs} head runs, alternating, ${head.meta.mode} mode, Bun ${head.meta.bun}. ` +
+        `⚠️ marks a step more than ${Math.round(threshold * 100)}% and 20 ms slower than base.`
+    : `**Base not measurable**: the scenario could not run on the base commit, so only the head is shown. ` +
+        `Median of ${head.meta.runs} head runs, ${head.meta.mode} mode, Bun ${head.meta.bun}.`,
 )
 lines.push("")
 lines.push("| Step | Base | Head | Change |")
 lines.push("| --- | ---: | ---: | --- |")
-let flagged = 0
-for (const name of new Set([...Object.keys(base.steps), ...Object.keys(head.steps)])) {
-  const before = median(base.steps[name])
+const rows = [...new Set([...Object.keys(base?.steps ?? {}), ...Object.keys(head.steps)])].map((name) => {
+  const before = median(base?.steps[name])
   const after = median(head.steps[name])
-  const diff = change(before, after)
-  if (diff.flag) flagged++
-  lines.push(`| ${diff.flag ? "⚠️ " : ""}${name} | ${ms(before)} | ${ms(after)} | ${diff.text} |`)
+  // A step the base cannot serve has no base time to compare against.
+  const isNew = base?.missing?.includes(name) === true && after !== undefined
+  const diff = isNew ? { text: "new", flag: false } : change(before, after)
+  return { name, before, after, diff }
+})
+const flagged = rows.filter((row) => row.diff.flag).length
+for (const row of rows) {
+  lines.push(`| ${row.diff.flag ? "⚠️ " : ""}${row.name} | ${ms(row.before)} | ${ms(row.after)} | ${row.diff.text} |`)
 }
 
-const counters = new Set([...Object.keys(base.counters), ...Object.keys(head.counters)])
+const counters = new Set([...Object.keys(base?.counters ?? {}), ...Object.keys(head.counters)])
 if (counters.size) {
   lines.push("")
   lines.push("| Count per run | Base | Head |")
   lines.push("| --- | ---: | ---: |")
   for (const name of counters) {
-    lines.push(`| ${name} | ${median(base.counters[name]) ?? "–"} | ${median(head.counters[name]) ?? "–"} |`)
+    lines.push(`| ${name} | ${median(base?.counters[name]) ?? "–"} | ${median(head.counters[name]) ?? "–"} |`)
   }
 }
 
 const slowest = Object.entries(head.requests)
-  .map(([route, list]) => ({ route, after: median(list)!, before: median(base.requests[route]) }))
+  .map(([route, list]) => ({ route, after: median(list)!, before: median(base?.requests[route]) }))
   .sort((a, b) => b.after - a.after)
   .slice(0, 10)
 lines.push("")
@@ -89,6 +108,6 @@ for (const row of slowest) lines.push(`| \`${row.route}\` | ${ms(row.before)} | 
 lines.push("")
 lines.push("</details>")
 lines.push("")
-lines.push(flagged ? `**${flagged} step(s) slower than base.**` : "No step is slower than base.")
+if (base) lines.push(flagged ? `**${flagged} step(s) slower than base.**` : "No step is slower than base.")
 
 console.log(lines.join("\n"))
