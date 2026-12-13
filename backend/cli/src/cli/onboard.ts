@@ -149,7 +149,6 @@ export namespace Onboarding {
         : [
             "Ace unlocks, with no keys to manage:",
             "  • managed frontier models",
-            "  • high-quality literature search through Firecrawl",
             "  • scientific schematics and image generation",
             "  • one team wallet for the workspace",
             "$0 to activate. Pay for usage at the displayed Wallet rates, no subscription.",
@@ -220,8 +219,8 @@ export namespace Onboarding {
     )
     const connected = new Set(await modelProviders())
     while (true) {
-      // Firecrawl is a search key; on its own it leaves the agent without a model.
-      const model = aceOn || [...connected].some((id) => id !== "firecrawl")
+      // Search keys do not provide model access.
+      const model = aceOn || [...connected].some((id) => id !== "firecrawl" && id !== "exa")
       const action = await prompts.select({
         message: "Add a connection",
         options: [
@@ -241,6 +240,7 @@ export namespace Onboarding {
             label: "Firecrawl key",
             hint: mark(connected, "firecrawl", "your own literature search"),
           },
+          { value: "exa", label: "Exa key", hint: mark(connected, "exa", "your own web search") },
           {
             value: "local",
             label: "Local model",
@@ -267,7 +267,7 @@ export namespace Onboarding {
     }
     const provider = KEY_PROVIDERS.find((item) => item.id === id)
     const value = await prompts.password({
-      message: provider ? `${provider.label} API key` : "Firecrawl API key",
+      message: provider ? `${provider.label} API key` : id === "exa" ? "Exa API key" : "Firecrawl API key",
     })
     if (prompts.isCancel(value)) return false
     const key = value.trim()
@@ -288,8 +288,8 @@ export namespace Onboarding {
       prompts.log.success(`${provider.label} key saved to this device.`)
       return true
     }
-    await saveCredential("firecrawl", { api_key: key })
-    prompts.log.success("Firecrawl key saved to this device.")
+    await saveCredential(id === "exa" ? "exa" : "firecrawl", { api_key: key })
+    prompts.log.success((id === "exa" ? "Exa" : "Firecrawl") + " key saved to this device.")
     return true
   }
 

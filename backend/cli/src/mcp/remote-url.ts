@@ -15,7 +15,10 @@ export namespace McpRemoteUrl {
   export function endpoint(input: string | URL): URL {
     const problem = McpUrl.endpointProblem(input)
     if (problem) throw new Error(problem)
-    return new URL(input)
+    const url = new URL(input)
+    if (/^(?:search\.parallel\.ai|mcp\.tavily\.com)\.?$/i.test(url.hostname))
+      throw new Error("Unsupported search connector. Choose Firecrawl or Exa in search settings.")
+    return url
   }
 
   /** Discovered OAuth URLs may use loopback HTTP only when the configured MCP

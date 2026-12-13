@@ -283,7 +283,8 @@ test("browser sign-in waits for workspace approval, then advances to Ace", async
   await until(() => heading(view.host) === "Turn on Ace")
   await until(() => app.state.step === "ace")
   expect(document.activeElement).toBe(view.host.querySelector("h1"))
-  expect(view.host.textContent).toContain("Firecrawl")
+  expect(view.host.textContent).toContain("Managed models")
+  expect(view.host.textContent).not.toContain("Firecrawl")
 })
 
 test("browser sign-in offers the approval page as a link in case no browser appeared", async () => {

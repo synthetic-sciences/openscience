@@ -11128,7 +11128,7 @@ export type SettingsScientificToolsResponses = {
     }
     connectors: Array<{
       schema_version: 1
-      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode" | "parallel-search"
+      id: "github" | "benchling" | "box" | "dropbox" | "s3" | "givemeanode"
       name: string
       provider: string
       recommended?: boolean
@@ -11333,9 +11333,8 @@ export type SettingsSearchResponses = {
    */
   200: {
     configured: boolean
-    route: "firecrawl" | "parallel" | "ace" | "none"
-    preference?: "auto" | "firecrawl" | "parallel" | "ace"
-    workspace?: string
+    route: "firecrawl" | "exa" | "none"
+    preference?: "auto" | "firecrawl" | "exa" | "off"
     problem?: "unreadable"
     binding?: string
   }
@@ -11345,7 +11344,7 @@ export type SettingsSearchResponse = SettingsSearchResponses[keyof SettingsSearc
 
 export type SettingsUpdateSearchRouteData = {
   body?: {
-    preference: "auto" | "firecrawl" | "parallel" | "ace"
+    preference: "auto" | "firecrawl" | "exa" | "off"
   }
   path?: never
   query?: never
@@ -11358,9 +11357,8 @@ export type SettingsUpdateSearchRouteResponses = {
    */
   200: {
     configured: boolean
-    route: "firecrawl" | "parallel" | "ace" | "none"
-    preference?: "auto" | "firecrawl" | "parallel" | "ace"
-    workspace?: string
+    route: "firecrawl" | "exa" | "none"
+    preference?: "auto" | "firecrawl" | "exa" | "off"
     problem?: "unreadable"
     binding?: string
   }

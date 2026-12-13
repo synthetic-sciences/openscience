@@ -33,7 +33,7 @@ const shortcuts: Choice[] = [
     anchor: "research-search",
     label: "Research search",
     scope: "Search access",
-    terms: "Firecrawl Parallel web search research",
+    terms: "Firecrawl Exa web search research",
   },
   {
     id: "credentials",
@@ -44,10 +44,10 @@ const shortcuts: Choice[] = [
   },
   {
     id: "credentials",
-    anchor: "parallel-credential",
-    label: "Parallel credential",
+    anchor: "exa-credential",
+    label: "Exa credential",
     scope: "This device",
-    terms: "Parallel search key",
+    terms: "Exa search key",
   },
   {
     id: "permissions",

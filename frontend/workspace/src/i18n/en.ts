@@ -118,13 +118,12 @@ export const dict = {
   "settings.search.loading": "Checking search setup…",
   "settings.search.error": "Could not read search status. Refresh to retry.",
   "settings.search.configured":
-    "Research search (research_search): Firecrawl or Ace is configured. A real search is still needed to check access and quota.",
+    "Research search (research_search): Firecrawl or Exa is configured. A real search is still needed to check access and quota.",
   "settings.search.missing":
-    "Research search (research_search): Missing Firecrawl or Ace credentials. Add Firecrawl in Customize → Credentials, or connect Ace in Wallet.",
+    "Research search (research_search): Missing Firecrawl or Exa credentials. Add a key in Customize → Credentials.",
   "settings.search.builtin":
     "Built in: literature for papers, webfetch for a known URL, and science_search / science_fetch for databases. These do not require a model-provider search add-on; source credentials and network rules still apply.",
-  "settings.search.mcp":
-    "Existing Exa, Tavily, or other search MCPs: add them in Customize → Connectors, then inspect the connected server’s Tools list to see exactly what it exposes.",
+  "settings.search.mcp": "Choose Firecrawl or Exa in Models. Your search key is separate from your model key.",
   "settings.search.limits":
     "A connected service can still reject a search for expired credentials or exhausted quota. Model-hosted search is not enabled automatically by choosing Responses.",
   "settings.validation.masked": "Replace the masked value for {{key}} before saving",

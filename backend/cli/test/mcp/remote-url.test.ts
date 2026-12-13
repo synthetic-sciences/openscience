@@ -141,3 +141,13 @@ test("discovered OAuth URLs use HTTPS except for explicit loopback development",
   expect(() => McpRemoteUrl.network("http://id.example/token")).toThrow(/HTTPS/)
   expect(() => McpRemoteUrl.network("https://client:secret@id.example/token")).toThrow(/credentials/)
 })
+
+test("retired search endpoints stay disconnected even when a previous preset was enabled", () => {
+  for (const endpoint of [
+    "https://search.parallel.ai/mcp",
+    "https://SEARCH.PARALLEL.AI./mcp",
+    "https://mcp.tavily.com/mcp",
+  ])
+    expect(() => McpRemoteUrl.endpoint(endpoint)).toThrow("Firecrawl or Exa")
+  expect(McpRemoteUrl.endpoint("https://mcp.exa.ai/mcp").hostname).toBe("mcp.exa.ai")
+})

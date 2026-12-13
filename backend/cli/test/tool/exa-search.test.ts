@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { FundingSnapshot, ResearchSearchInput } from "../../src/openscience"
+import type { ResearchSearchInput } from "../../src/openscience"
 import { ResearchSearch } from "../../src/research/search"
 
 const input: ResearchSearchInput = {
@@ -9,17 +9,15 @@ const input: ResearchSearchInput = {
   limit: 8,
   content: "snippets",
 }
-const snapshot: FundingSnapshot = { api_key: "ace-fixture", user_id: "fixture", account: "fixture" }
 const access = {
-  preference: "parallel" as const,
-  parallelKey: "parallel-fixture",
+  preference: "exa" as const,
+  exaKey: "exa-fixture",
   key: "firecrawl-fixture",
-  snapshot,
   signal: new AbortController().signal,
   operationID: "selected-search",
 }
 
-test("native Parallel sends a scoped search and normalizes dated excerpts without inventing a price", async () => {
+test("native Exa sends a scoped search and normalizes dated excerpts without inventing a price", async () => {
   const requests: {
     path: string
     method: string
@@ -30,8 +28,8 @@ test("native Parallel sends a scoped search and normalizes dated excerpts withou
   const source = {
     url: "https://journal.example/reference",
     title: "Reference",
-    publish_date: "2025-04-21",
-    excerpts: ["First passage.", "Second passage."],
+    publishedDate: "2025-04-21",
+    highlights: ["First passage.", "Second passage."],
   }
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -45,15 +43,13 @@ test("native Parallel sends a scoped search and normalizes dated excerpts withou
         body: await request.json(),
       })
       return Response.json({
-        search_id: "search-fixture",
-        warnings: null,
-        usage: [{ name: "sku_search", count: 1 }],
+        requestId: "search-fixture",
         results: [
           source,
           { ...source, url: source.url + "#section" },
           { ...source, url: "https://outside.example/work" },
-          { ...source, url: "https://journal.example/undated", publish_date: null },
-          { ...source, url: "https://journal.example/newer", publish_date: "2026-01-02" },
+          { ...source, url: "https://journal.example/undated", publishedDate: null },
+          { ...source, url: "https://journal.example/newer", publishedDate: "2026-01-02" },
         ],
       })
     },
@@ -71,29 +67,29 @@ test("native Parallel sends a scoped search and normalizes dated excerpts withou
     )
     expect(requests).toHaveLength(1)
     const request = requests[0]
-    expect(request.path).toBe("/v1/search")
+    expect(request.path).toBe("/search")
     expect(request.method).toBe("POST")
-    expect(request.apiKey).toBe(access.parallelKey)
+    expect(request.apiKey).toBe(access.exaKey)
     expect(request.authorization).toBeNull()
     expect(request.body).toMatchObject({
-      search_queries: [input.query],
-      mode: "advanced",
-      max_chars_total: 10500,
-      advanced_settings: {
-        max_results: 3,
-        source_policy: { include_domains: ["journal.example"], after_date: "2025-01-01" },
-      },
+      query: input.query,
+      type: "auto",
+      numResults: 3,
+      category: "research paper",
+      contents: { highlights: true },
+      includeDomains: ["journal.example"],
+      startPublishedDate: "2025-01-01T00:00:00.000Z",
+      endPublishedDate: "2025-12-31T23:59:59.999Z",
     })
     expect(result).toMatchObject({
-      provider: "parallel_byok",
-      provider_usage: [{ name: "sku_search", count: 1 }],
+      provider: "exa_byok",
       funding: "byok",
       operation_id: "search-fixture",
       results: [
         {
           title: source.title,
           url: source.url,
-          published_at: source.publish_date,
+          published_at: source.publishedDate,
           description: "First passage.\n\nSecond passage.",
         },
       ],
@@ -107,13 +103,14 @@ test("native Parallel sends a scoped search and normalizes dated excerpts withou
     })
     expect(result).not.toHaveProperty("provider_credits_used")
     expect(result).not.toHaveProperty("wallet_charge_microusd")
+    expect(result).not.toHaveProperty("provider_cost_usd")
     expect(result?.warnings?.join(" ")).toContain("without an absolute provider-reported publication date")
   } finally {
     server.stop(true)
   }
 })
 
-test("missing or rejected Parallel access stays on the selected account", async () => {
+test("missing or rejected Exa access stays on the selected account", async () => {
   const requests: string[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -125,19 +122,19 @@ test("missing or rejected Parallel access stays on the selected account", async 
   })
   try {
     const options = { ...access, baseURL: server.url.href }
-    expect(await ResearchSearch.search(input, { ...options, parallelKey: undefined })).toBeUndefined()
+    expect(await ResearchSearch.search(input, { ...options, exaKey: undefined })).toBeUndefined()
     expect(await ResearchSearch.search(input, { ...options, preference: "firecrawl", key: undefined })).toBeUndefined()
     expect(requests).toEqual([])
-    await expect(ResearchSearch.search(input, options)).rejects.toThrow("Parallel search failed with HTTP 429")
-    expect(requests).toEqual(["/v1/search"])
+    await expect(ResearchSearch.search(input, options)).rejects.toThrow("Exa search failed with HTTP 429")
+    expect(requests).toEqual(["/search"])
   } finally {
     server.stop(true)
   }
 })
 
-test("invalid and oversized Parallel responses cannot be presented as successful empty search", async () => {
+test("invalid and oversized Exa responses cannot be presented as successful empty search", async () => {
   const responses = [
-    Response.json({ search_id: "bad", results: [{ url: "https://journal.example", excerpts: 4 }] }),
+    Response.json({ requestId: "bad", results: [{ url: "https://journal.example", highlights: 4 }] }),
     new Response(new Uint8Array(2 * 1024 * 1024 + 1)),
   ]
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => responses.shift()! })
@@ -145,6 +142,29 @@ test("invalid and oversized Parallel responses cannot be presented as successful
     const options = { ...access, baseURL: server.url.href }
     await expect(ResearchSearch.search(input, options)).rejects.toThrow("invalid search response")
     await expect(ResearchSearch.search(input, options)).rejects.toThrow("2 MB")
+  } finally {
+    server.stop(true)
+  }
+})
+
+test("automatic search can use only Exa when there is no Firecrawl key and preserves reported costs", async () => {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      Response.json({
+        requestId: "exa-charge",
+        results: [],
+        costDollars: { total: 0.005 },
+      }),
+  })
+  try {
+    const options = { ...access, preference: "auto" as const, key: undefined, baseURL: server.url.href }
+    expect(await ResearchSearch.search(input, options)).toMatchObject({
+      provider: "exa_byok",
+      provider_cost_usd: 0.005,
+    })
+    expect(await ResearchSearch.search(input, { ...options, preference: "off" })).toBeUndefined()
   } finally {
     server.stop(true)
   }
