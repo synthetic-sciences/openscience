@@ -658,7 +658,7 @@ describe("Visual pane", () => {
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [SIR, PHASE], active: SIR }))
     const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')]
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(["◆Visual: sir", "◆Visual: phase"])
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(["Visual: sir", "Visual: phase"])
     expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false"])
 
     tabs[1].click()
@@ -758,6 +758,27 @@ describe("Visual pane", () => {
     fake.push(state({ tabs: [], web: { tabs: [] } }))
     expect(host.querySelector('[aria-label="Saved pages"]')).toBeNull()
   })
+  test("keyboard navigation crosses visual and website tabs, wraps and stops while locked", () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const value = { web: { tabs: [ARXIV, UNTITLED], active: ARXIV.id } }
+    fake.push(state(value))
+    const keys = (index: number, key: string) =>
+      host
+        .querySelectorAll<HTMLElement>('[role="tab"]')
+        [index]!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }))
+    keys(0, "ArrowLeft")
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "switch_tab", { tab: UNTITLED.id }])
+    keys(0, "ArrowRight")
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "switch_tab", { tab: ARXIV.id }])
+    fake.push(state({ ...value, view: "web" }))
+    keys(1, "Home")
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "switch_visual", {}])
+    fake.push(state({ ...value, busy: "browser_read" }))
+    keys(0, "End")
+    expect(fake.calls).toHaveLength(3)
+  })
+
   test("visual and website tabs share one row; switching calls the bridge", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
@@ -766,10 +787,10 @@ describe("Visual pane", () => {
     const tabs = () => [...host.querySelectorAll<HTMLElement>('[role="tab"]')]
     // A website tab shows the page title, falling back to the host.
     expect(tabs().map((tab) => tab.textContent?.trim())).toEqual([
-      "◆Visual: sir",
-      "◆Visual: phase",
-      "🌐Website: A paper on arXiv",
-      "🌐Website: www.example.org",
+      "Visual: sir",
+      "Visual: phase",
+      "Website: A paper on arXiv",
+      "Website: www.example.org",
     ])
     // The kind is told to screen readers; the glyph is not. A page's title cannot reorder the tab's text.
     expect(tabs().map((tab) => tab.querySelector(".sr-only")?.textContent)).toEqual([

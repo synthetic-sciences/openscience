@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
-import { IconDownload, IconPlus, IconX } from "@/atlas/shared/Icon"
+import { IconArtifact, IconDownload, IconPlus, IconVisual, IconX } from "@/atlas/shared/Icon"
 import {
   bridgeError,
   clearOfHandles,
@@ -301,13 +301,45 @@ export function VisualPane(props: {
   const active = () => pane.state?.active
   const control = () => pane.state?.control ?? "agent"
   const webTabs = () => pane.state?.web?.tabs ?? []
-  const saved = () => pane.state?.web.saved ?? []
-  const expanded = () => pane.showSaved ?? empty()
   const webTab = () => webTabs().find((tab) => tab.id === pane.state?.web?.active)
   const view = () => (pane.state?.view === "web" && webTab() ? "web" : "visual")
   // While the agent's command runs, the page is its: tabs wait (the person can still take over).
   const locked = () => control() === "agent" && Boolean(pane.state?.busy)
   const empty = () => tabs().length === 0 && webTabs().length === 0
+  const saved = () => pane.state?.web.saved ?? []
+  const expanded = () => pane.showSaved ?? empty()
+  let strip: HTMLDivElement | undefined
+  // The active tab can change outside the pane when the agent opens a page.
+  createEffect(
+    on([view, active, () => webTab()?.id, () => props.active], () => {
+      if (!props.active) return
+      queueMicrotask(() => {
+        const selected = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        if (!strip || !selected || strip.scrollWidth <= strip.clientWidth) return
+        const bounds = strip.getBoundingClientRect()
+        const tab = selected.parentElement!.getBoundingClientRect()
+        if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right
+        if (tab.left < bounds.left) strip.scrollLeft -= bounds.left - tab.left
+      })
+    }),
+  )
+  const moveTab: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
+    if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const all = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    const index = all.findIndex((element) => element === event.target)
+    if (index < 0) return
+    const positions: Record<string, number> = {
+      Home: 0,
+      End: all.length - 1,
+      ArrowLeft: (index + all.length - 1) % all.length,
+      ArrowRight: (index + 1) % all.length,
+    }
+    if (!Object.hasOwn(positions, event.key)) return
+    event.preventDefault()
+    const target = all[positions[event.key]]
+    target?.focus()
+    if (target?.getAttribute("aria-selected") !== "true") target?.click()
+  }
   // A blank website tab has nothing to capture or download.
   const exports = () =>
     view() === "web"
@@ -397,7 +429,7 @@ export function VisualPane(props: {
   return (
     <div class="visual-pane" data-component="visual-pane" data-control={control()}>
       <div class="visual-pane__tabs">
-        <div class="visual-pane__tablist" role="tablist" aria-label="Browser tabs">
+        <div ref={strip} onKeyDown={moveTab} class="visual-pane__tablist" role="tablist" aria-label="Browser tabs">
           <For each={tabs()}>
             {(file) => {
               const selected = () => view() === "visual" && file === active()
@@ -408,12 +440,13 @@ export function VisualPane(props: {
                     role="tab"
                     class="visual-pane__tab-name"
                     aria-selected={selected()}
+                    tabIndex={selected() ? 0 : -1}
                     disabled={locked()}
                     title={relativeToProject(props.directory, file)}
                     onClick={() => showVisual(file)}
                   >
                     <span class="visual-pane__tab-kind" aria-hidden="true">
-                      ◆
+                      <IconArtifact size={12} />
                     </span>
                     <span class="sr-only">Visual: </span>
                     <bdi>{visualLabel(file)}</bdi>
@@ -441,12 +474,13 @@ export function VisualPane(props: {
                     role="tab"
                     class="visual-pane__tab-name"
                     aria-selected={selected()}
+                    tabIndex={selected() ? 0 : -1}
                     disabled={locked()}
                     title={tab.url}
                     onClick={() => !selected() && browse("switch_tab", { tab: tab.id })}
                   >
                     <span class="visual-pane__tab-kind" aria-hidden="true">
-                      🌐
+                      <IconVisual size={12} />
                     </span>
                     <span class="sr-only">Website: </span>
                     <bdi>{webLabel(tab)}</bdi>

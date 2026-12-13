@@ -1,6 +1,13 @@
 import { createEffect, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
-import { IconChevronLeft, IconChevronRight, IconRefresh, IconStar, IconStarFilled } from "@/atlas/shared/Icon"
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconRefresh,
+  IconShield,
+  IconStar,
+  IconStarFilled,
+} from "@/atlas/shared/Icon"
 import { bridgeError, type WebAction, type WebTab } from "./bridge"
 
 /**
@@ -48,7 +55,7 @@ export function WebChrome(props: {
       if (tab === props.tab.id && url === props.tab.url) setChrome("error", bridgeError(error))
     })
   }
-  const secure = () => /^https:/i.test(props.tab.url)
+  const secure = () => chrome.draft === props.tab.url && /^https:/i.test(props.tab.url)
 
   return (
     <div class="visual-pane__web" data-component="web-chrome">
@@ -83,7 +90,7 @@ export function WebChrome(props: {
         <label class="visual-pane__address" data-readonly={props.locked ? "true" : undefined}>
           <Show when={secure()}>
             <span class="visual-pane__lock" role="img" aria-label="Secure connection" title="Secure connection (https)">
-              🔒
+              <IconShield size={12} />
             </span>
           </Show>
           <input
@@ -111,7 +118,7 @@ export function WebChrome(props: {
             class="visual-pane__icon-button"
             aria-label="Save page in this conversation"
             aria-pressed={Boolean(props.saved)}
-            disabled={props.locked || (!props.tab.saveable && !props.saved)}
+            disabled={props.locked || chrome.draft !== props.tab.url || (!props.tab.saveable && !props.saved)}
             title={
               props.saved
                 ? "Remove saved page"
