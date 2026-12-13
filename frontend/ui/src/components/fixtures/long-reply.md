@@ -4,7 +4,7 @@ This is a synthetic long reply used to measure streaming render cost. It mixes e
 
 ## 1. Data loading
 
-The **data loading** stage is where most of the hidden cost sits. In the runs we compared, the median step took `137 ms`, but the tail was much longer: the p99 reached *940 ms* once the cache was cold. The [benchmark notes](https://example.org/notes/1) describe the setup, and the summary below keeps only what changed between runs.
+The **data loading** stage is where most of the hidden cost sits. In the runs we compared, the median step took `137 ms`, but the tail was much longer: the p99 reached _940 ms_ once the cache was cold. The [benchmark notes](https://example.org/notes/1) describe the setup, and the summary below keeps only what changed between runs.
 
 - Keep the input pipeline **deterministic**: seed every shuffle and record the seed.
 - Cache decoded samples, not raw files; decoding dominates on small images.
@@ -48,7 +48,7 @@ export function summarize1(rows: { ms: number }[]) {
 
 ## 2. Model training
 
-The **model training** stage is where most of the hidden cost sits. In the runs we compared, the median step took `154 ms`, but the tail was much longer: the p99 reached *980 ms* once the cache was cold. The [benchmark notes](https://example.org/notes/2) describe the setup, and the summary below keeps only what changed between runs.
+The **model training** stage is where most of the hidden cost sits. In the runs we compared, the median step took `154 ms`, but the tail was much longer: the p99 reached _980 ms_ once the cache was cold. The [benchmark notes](https://example.org/notes/2) describe the setup, and the summary below keeps only what changed between runs.
 
 - Keep the input pipeline **deterministic**: seed every shuffle and record the seed.
 - Cache decoded samples, not raw files; decoding dominates on small images.
@@ -76,14 +76,14 @@ def run_model_training(config, seed=2):
     return {"stage": "model training", "elapsed": elapsed, "results": results}
 ```
 
-| Run | Median (ms) | p99 (ms) | Notes |
-| --- | ---: | ---: | --- |
-| r21 | 107 | 831 | cold cache |
-| r22 | 114 | 862 | warm |
-| r23 | 121 | 893 | cold cache |
-| r24 | 128 | 924 | warm |
-| r25 | 135 | 955 | cold cache |
-| r26 | 142 | 986 | warm |
+| Run | Median (ms) | p99 (ms) | Notes      |
+| --- | ----------: | -------: | ---------- |
+| r21 |         107 |      831 | cold cache |
+| r22 |         114 |      862 | warm       |
+| r23 |         121 |      893 | cold cache |
+| r24 |         128 |      924 | warm       |
+| r25 |         135 |      955 | cold cache |
+| r26 |         142 |      986 | warm       |
 
 > **Note.** Numbers for stage 2 come from three runs on the same machine; treat differences under 5% as noise.
 
@@ -101,7 +101,7 @@ export function summarize2(rows: { ms: number }[]) {
 
 ## 3. Evaluation
 
-The **evaluation** stage is where most of the hidden cost sits. In the runs we compared, the median step took `171 ms`, but the tail was much longer: the p99 reached *1020 ms* once the cache was cold. The [benchmark notes](https://example.org/notes/3) describe the setup, and the summary below keeps only what changed between runs.
+The **evaluation** stage is where most of the hidden cost sits. In the runs we compared, the median step took `171 ms`, but the tail was much longer: the p99 reached _1020 ms_ once the cache was cold. The [benchmark notes](https://example.org/notes/3) describe the setup, and the summary below keeps only what changed between runs.
 
 - Keep the input pipeline **deterministic**: seed every shuffle and record the seed.
 - Cache decoded samples, not raw files; decoding dominates on small images.
@@ -145,7 +145,7 @@ export function summarize3(rows: { ms: number }[]) {
 
 ## 4. Error analysis
 
-The **error analysis** stage is where most of the hidden cost sits. In the runs we compared, the median step took `188 ms`, but the tail was much longer: the p99 reached *1060 ms* once the cache was cold. The [benchmark notes](https://example.org/notes/4) describe the setup, and the summary below keeps only what changed between runs.
+The **error analysis** stage is where most of the hidden cost sits. In the runs we compared, the median step took `188 ms`, but the tail was much longer: the p99 reached _1060 ms_ once the cache was cold. The [benchmark notes](https://example.org/notes/4) describe the setup, and the summary below keeps only what changed between runs.
 
 - Keep the input pipeline **deterministic**: seed every shuffle and record the seed.
 - Cache decoded samples, not raw files; decoding dominates on small images.
@@ -173,14 +173,14 @@ def run_error_analysis(config, seed=4):
     return {"stage": "error analysis", "elapsed": elapsed, "results": results}
 ```
 
-| Run | Median (ms) | p99 (ms) | Notes |
-| --- | ---: | ---: | --- |
-| r41 | 107 | 831 | cold cache |
-| r42 | 114 | 862 | warm |
-| r43 | 121 | 893 | cold cache |
-| r44 | 128 | 924 | warm |
-| r45 | 135 | 955 | cold cache |
-| r46 | 142 | 986 | warm |
+| Run | Median (ms) | p99 (ms) | Notes      |
+| --- | ----------: | -------: | ---------- |
+| r41 |         107 |      831 | cold cache |
+| r42 |         114 |      862 | warm       |
+| r43 |         121 |      893 | cold cache |
+| r44 |         128 |      924 | warm       |
+| r45 |         135 |      955 | cold cache |
+| r46 |         142 |      986 | warm       |
 
 > **Note.** Numbers for stage 4 come from three runs on the same machine; treat differences under 5% as noise.
 
@@ -198,7 +198,7 @@ export function summarize4(rows: { ms: number }[]) {
 
 ## 5. Deployment
 
-The **deployment** stage is where most of the hidden cost sits. In the runs we compared, the median step took `205 ms`, but the tail was much longer: the p99 reached *1100 ms* once the cache was cold. The [benchmark notes](https://example.org/notes/5) describe the setup, and the summary below keeps only what changed between runs.
+The **deployment** stage is where most of the hidden cost sits. In the runs we compared, the median step took `205 ms`, but the tail was much longer: the p99 reached _1100 ms_ once the cache was cold. The [benchmark notes](https://example.org/notes/5) describe the setup, and the summary below keeps only what changed between runs.
 
 - Keep the input pipeline **deterministic**: seed every shuffle and record the seed.
 - Cache decoded samples, not raw files; decoding dominates on small images.
@@ -242,7 +242,7 @@ export function summarize5(rows: { ms: number }[]) {
 
 ## 6. Monitoring
 
-The **monitoring** stage is where most of the hidden cost sits. In the runs we compared, the median step took `222 ms`, but the tail was much longer: the p99 reached *1140 ms* once the cache was cold. The [benchmark notes](https://example.org/notes/6) describe the setup, and the summary below keeps only what changed between runs.
+The **monitoring** stage is where most of the hidden cost sits. In the runs we compared, the median step took `222 ms`, but the tail was much longer: the p99 reached _1140 ms_ once the cache was cold. The [benchmark notes](https://example.org/notes/6) describe the setup, and the summary below keeps only what changed between runs.
 
 - Keep the input pipeline **deterministic**: seed every shuffle and record the seed.
 - Cache decoded samples, not raw files; decoding dominates on small images.
@@ -270,14 +270,14 @@ def run_monitoring(config, seed=6):
     return {"stage": "monitoring", "elapsed": elapsed, "results": results}
 ```
 
-| Run | Median (ms) | p99 (ms) | Notes |
-| --- | ---: | ---: | --- |
-| r61 | 107 | 831 | cold cache |
-| r62 | 114 | 862 | warm |
-| r63 | 121 | 893 | cold cache |
-| r64 | 128 | 924 | warm |
-| r65 | 135 | 955 | cold cache |
-| r66 | 142 | 986 | warm |
+| Run | Median (ms) | p99 (ms) | Notes      |
+| --- | ----------: | -------: | ---------- |
+| r61 |         107 |      831 | cold cache |
+| r62 |         114 |      862 | warm       |
+| r63 |         121 |      893 | cold cache |
+| r64 |         128 |      924 | warm       |
+| r65 |         135 |      955 | cold cache |
+| r66 |         142 |      986 | warm       |
 
 > **Note.** Numbers for stage 6 come from three runs on the same machine; treat differences under 5% as noise.
 
