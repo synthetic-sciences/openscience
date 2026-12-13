@@ -17,7 +17,7 @@ export type ModelGroup =
 
 export const MODEL_GROUPS: Array<{ id: ModelGroup; label: string }> = [
   { id: "pinned", label: "Quick access" },
-  { id: "codex", label: "OpenAI Codex" },
+  { id: "codex", label: "ChatGPT subscription" },
   { id: "openai", label: "OpenAI" },
   { id: "anthropic", label: "Anthropic" },
   { id: "google", label: "Google" },
@@ -71,4 +71,13 @@ export function modelGroupRank(group: ModelGroup) {
 export function modelGroupLabelRank(label: string) {
   const rank = MODEL_GROUPS.findIndex((item) => item.label === label)
   return rank < 0 ? MODEL_GROUPS.length : rank
+}
+
+/** The All models section for a row: the route a click selects decides it, so a row that runs on the ChatGPT
+ * subscription sits under that section rather than being folded into OpenAI with the API-key and Wallet rows. */
+export function catalogGroup(route: GroupModel, pinned = false): ModelGroup {
+  if (pinned) return "pinned"
+  if (route.provider.id === "openai-codex") return "codex"
+  if (canonicalKey(route.provider.id, route.id).startsWith("openai/")) return "openai"
+  return modelGroup(route)
 }

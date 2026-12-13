@@ -530,3 +530,43 @@ export function preferredModel<T extends CatalogModel>(models: T[], key: ModelKe
   const canonical = canonicalKey(key.providerID, key.modelID)
   return models.find((model) => canonicalKey(model.provider.id, model.id) === canonical)
 }
+
+/** The picker's access filter: every model, or only one kind of access. */
+export type RouteFilter = "All" | ModelFunding
+
+const ROUTE_FILTER_ORDER: readonly ModelFunding[] = ["Subscription", "Wallet", "Your key", "Local"]
+
+type FundedRoute = CatalogModel & {
+  provider: { id: string; source?: Parameters<typeof inferenceSource>[0]["credential"] }
+}
+
+const routeFunding = (route: FundedRoute, billing?: "managed" | "byok" | null) =>
+  route.provider.source
+    ? modelFunding({ providerID: route.provider.id, credential: route.provider.source, billing })
+    : isLocalProvider(route.provider.id)
+      ? "Local"
+      : undefined
+
+/** The kinds of access the connected models use, in a fixed order. None when there is only one: a filter
+ * with a single choice only takes space. */
+export function routeFilters<T extends FundedRoute>(
+  groups: readonly ModelRouteGroup<T>[],
+  billing?: "managed" | "byok" | null,
+): ModelFunding[] {
+  const present = new Set(groups.flatMap((group) => group.routes.map((route) => routeFunding(route, billing))))
+  const filters = ROUTE_FILTER_ORDER.filter((funding) => present.has(funding))
+  return filters.length > 1 ? filters : []
+}
+
+/** Rows that run on the chosen kind of access, each narrowed to those routes so a click selects one of them. */
+export function filterModelRoutes<T extends FundedRoute>(
+  groups: readonly ModelRouteGroup<T>[],
+  filter: RouteFilter,
+  billing?: "managed" | "byok" | null,
+): ModelRouteGroup<T>[] {
+  if (filter === "All") return [...groups]
+  return groups.flatMap((group) => {
+    const routes = group.routes.filter((route) => routeFunding(route, billing) === filter)
+    return routes.length ? [{ key: group.key, model: routes[0]!, routes }] : []
+  })
+}

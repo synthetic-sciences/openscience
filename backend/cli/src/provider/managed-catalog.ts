@@ -8,6 +8,7 @@ const reviewed = [
   "openai/gpt-6.2-astra",
   "openai/gpt-6.2-sol",
   "openai/gpt-6-astra",
+  "openai/gpt-6-sol",
   "openai/gpt-6-luna",
   "anthropic/claude-opus-5.5",
   "anthropic/claude-fable-5.2",
@@ -82,6 +83,16 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedMod
     input: ["text", "image", "pdf"],
     temperature: false,
     efforts: ["low", "medium", "high", "xhigh", "max"],
+  },
+  "openai/gpt-6-sol": {
+    name: "GPT-6 Sol",
+    context: 1_050_000,
+    maxInput: 922_000,
+    output: 128_000,
+    input: ["text", "image", "pdf"],
+    temperature: false,
+    efforts: ["none", "low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "medium",
   },
   // Every OpenAI-hosted GPT-6 endpoint reports max_prompt_tokens 922000.
   // Luna accepts `none`; Astra does not.

@@ -16,6 +16,7 @@ import {
   chosenModelRoute,
   composerModelRoster,
   displayProviderForModel,
+  filterModelRoutes,
   groupModelRoutes,
   inferenceSource,
   logicalModelKey,
@@ -24,9 +25,12 @@ import {
   modelFunding,
   modelSummary,
   parseModelRoute,
+  routeFilters,
+  type ModelFunding,
+  type RouteFilter,
 } from "@/context/model-catalog"
 import { DialogSettings } from "./dialog-settings"
-import { modelGroup, modelGroupLabel, modelGroupLabelRank } from "./model-groups"
+import { catalogGroup, modelGroupLabel, modelGroupLabelRank } from "./model-groups"
 import { exactRouteFastMode, type FastMode } from "./model-fast"
 import { rateBasis, rateLine, routeRates, type RouteRates } from "@/context/model-pricing"
 import { modelControl } from "./model-presentation"
@@ -102,6 +106,33 @@ export const providerLabels: Record<string, string> = {
   xai: "xAI",
   zai: "Z.AI",
 }
+
+/** The access filter above a model list: All, then each kind of access that has a connected model. Hidden when
+ * there is only one kind, since a filter with a single choice only takes space. */
+export const RouteFilterChips: Component<{
+  filters: readonly ModelFunding[]
+  value: RouteFilter
+  onChange: (filter: RouteFilter) => void
+}> = (props) => (
+  <Show when={props.filters.length}>
+    <div class="model-settings-filters" role="radiogroup" aria-label="Access" data-model-route-filters>
+      <For each={["All", ...props.filters] as RouteFilter[]}>
+        {(filter) => (
+          <button
+            type="button"
+            role="radio"
+            data-model-route-filter={filter}
+            aria-checked={props.value === filter}
+            class="model-settings-filter"
+            onClick={() => props.onChange(filter)}
+          >
+            {filter}
+          </button>
+        )}
+      </For>
+    </div>
+  </Show>
+)
 
 export const ModelMark: Component<{ id: string; name: string }> = (props) => (
   <span class="model-settings-logo" aria-hidden="true">
@@ -549,10 +580,28 @@ export const ModelSettingsPopover: Component<{
       recent: recent().map((model) => ({ providerID: model.provider.id, modelID: model.id })),
     }),
   )
-  const choices = createMemo(() => {
+  const billing = () => sync.data.config.billing?.llm
+  const visibleChoices = createMemo(() => {
     const visible = new Set(available().map((model) => exact(model)))
     return allChoices().filter((choice) => choice.routes.some((model) => visible.has(exact(model))))
   })
+  // The access filter (Subscription, Wallet, Your key, Local) is remembered across menus and restarts. A saved
+  // filter whose access is no longer connected reads as All.
+  const savedFilter = () => (local.model.routeFilter?.get() ?? "All") as RouteFilter
+  const filters = createMemo(() => routeFilters(visibleChoices(), billing()))
+  const routeFilter = createMemo<RouteFilter>(() =>
+    savedFilter() !== "All" && filters().includes(savedFilter() as Exclude<RouteFilter, "All">) ? savedFilter() : "All",
+  )
+  const choices = createMemo(() => filterModelRoutes(visibleChoices(), routeFilter(), billing()))
+  const chosenRoute = (choice: ReturnType<typeof choices>[number]) => {
+    const selected = current()
+    return chosenModelRoute({
+      choice,
+      current: selected ? { providerID: selected.provider.id, modelID: selected.id } : undefined,
+      configured: parseModelRoute(sync.data.config.model),
+      billing: sync.data.config.billing?.llm,
+    })
+  }
   const choiceFor = (model: NonNullable<ReturnType<typeof current>>) =>
     choices().find((choice) => choice.key === logicalModelKey(model.provider.id, model.id))
   const pinnedChoice = (choice: ReturnType<typeof choices>[number]) =>
@@ -564,6 +613,8 @@ export const ModelSettingsPopover: Component<{
       .filter((model): model is NonNullable<typeof model> => Boolean(model))
       .flatMap((model) => choiceFor(model)?.model ?? [])
     const selected = current() ? choiceFor(current()!)?.model : undefined
+    // Under an access filter the short list is every model on that access: the roster only orders it.
+    if (routeFilter() !== "All") return choices()
     const models = curateQuickModels({
       roster: roster(),
       pinned,
@@ -589,7 +640,12 @@ export const ModelSettingsPopover: Component<{
       .flatMap((model) => choiceFor(model)?.key ?? []),
   )
   const quickRows = createMemo(() =>
-    curateQuickModelRows(quick(), { roster: roster(), pinned: pinnedChoiceKeys(), hidden: hiddenChoiceKeys() }),
+    curateQuickModelRows(quick(), {
+      roster: roster(),
+      pinned: pinnedChoiceKeys(),
+      hidden: hiddenChoiceKeys(),
+      placeholders: routeFilter() === "All",
+    }),
   )
   const catalog = createMemo(() => {
     const value = catalogQuery().trim().toLowerCase()
@@ -606,9 +662,8 @@ export const ModelSettingsPopover: Component<{
   const groups = createMemo(() => {
     const map = new Map<string, ReturnType<typeof catalog>>()
     for (const choice of catalog()) {
-      const label = modelGroupLabel(
-        choice.key.startsWith("openai/") ? "openai" : modelGroup(choice.model, pinnedChoice(choice)),
-      )
+      // The route a click selects decides the section, so ChatGPT subscription rows keep their own.
+      const label = modelGroupLabel(catalogGroup(chosenRoute(choice), pinnedChoice(choice)))
       map.set(label, [...(map.get(label) ?? []), choice])
     }
     return [...map.entries()].sort(
@@ -778,15 +833,6 @@ export const ModelSettingsPopover: Component<{
       refs.content?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
     })
 
-  const chosenRoute = (choice: ReturnType<typeof choices>[number]) => {
-    const selected = current()
-    return chosenModelRoute({
-      choice,
-      current: selected ? { providerID: selected.provider.id, modelID: selected.id } : undefined,
-      configured: parseModelRoute(sync.data.config.model),
-      billing: sync.data.config.billing?.llm,
-    })
-  }
   // A logical model can be served by a key and by the Wallet at once; the row names the one a click selects.
   const funding = (choice: ReturnType<typeof choices>[number]) => {
     const route = chosenRoute(choice)
@@ -919,6 +965,11 @@ export const ModelSettingsPopover: Component<{
           <Show when={view() === "root"}>
             <div class="model-settings-primary">
               <div data-model-menu-scope class="flex flex-col">
+                <RouteFilterChips
+                  filters={filters()}
+                  value={routeFilter()}
+                  onChange={(filter) => local.model.routeFilter?.set(filter)}
+                />
                 <div
                   class="model-settings-models"
                   role="radiogroup"
@@ -1026,6 +1077,11 @@ export const ModelSettingsPopover: Component<{
           <Show when={view() === "models"}>
             <div class="model-settings-secondary">
               <div data-model-menu-scope class="model-settings-browser">
+                <RouteFilterChips
+                  filters={filters()}
+                  value={routeFilter()}
+                  onChange={(filter) => local.model.routeFilter?.set(filter)}
+                />
                 <label class="model-settings-search">
                   <Icon name="magnifying-glass" size="small" aria-hidden="true" />
                   <input

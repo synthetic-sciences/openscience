@@ -1,4 +1,5 @@
 import { MessageV2 } from "./message-v2"
+import { ModelRejection } from "../provider/model-rejection"
 import { iife } from "@synsci/util/iife"
 import { Log } from "@/util/log"
 import { Identifier } from "@/id/id"
@@ -92,6 +93,30 @@ export namespace SessionProcessor {
     if (facts.length === 0) return error.message
     const text = `${error.name}: ${facts.join("; ")}`
     return text.length > 600 ? `${text.slice(0, 597)}...` : text
+  }
+
+  /**
+   * When the route answered that it doesn't serve this model, the model is
+   * hidden on that route (ModelRejection) and the turn ends with what to use
+   * instead, not the provider's raw text. Not retryable: the same request
+   * can only be refused again. Any other error is returned unchanged.
+   */
+  export async function rejection<E extends ReturnType<NamedError["toObject"]>>(
+    model: { providerID: string; id: string },
+    cause: unknown,
+    error: E,
+  ): Promise<E | ReturnType<InstanceType<typeof MessageV2.APIError>["toObject"]>> {
+    if (error.name !== "APIError") return error
+    const notice = await ModelRejection.handle(model.providerID, model.id, cause)
+    if (!notice) return error
+    const data = error.data as { statusCode?: number; responseBody?: string; metadata?: Record<string, string> }
+    return new MessageV2.APIError({
+      message: notice,
+      statusCode: data.statusCode,
+      isRetryable: false,
+      responseBody: data.responseBody,
+      metadata: { ...data.metadata, model_rejected: "true" },
+    }).toObject()
   }
 
   export function managedPauseError(message: string, code?: string) {
@@ -1523,7 +1548,7 @@ export namespace SessionProcessor {
             const error =
               timeoutError(cause) ??
               incompleteError(cause) ??
-              MessageV2.fromError(cause, { providerID: input.model.providerID })
+              (await rejection(input.model, cause, MessageV2.fromError(cause, { providerID: input.model.providerID })))
             // A context-window overflow is deterministic — retrying the same
             // oversized input can only fail again. Signal the outer loop (via the
             // "overflow" return below) to compact + resume instead of burning

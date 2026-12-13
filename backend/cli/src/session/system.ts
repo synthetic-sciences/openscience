@@ -18,6 +18,7 @@ import { PermissionNext } from "../permission/next"
 import { ProjectAccess } from "../project/access"
 import { ImageRoute } from "../tool/image-route"
 import { VisualChannel } from "../visual/channel"
+import { ModelFamily } from "../provider/family"
 
 export namespace SystemPrompt {
   const skillPrompts = new WeakMap<Skill.Info[], Map<string, string>>()
@@ -56,18 +57,9 @@ export namespace SystemPrompt {
     return DESKTOP_ONLY_SCIENCE.reduce((out, fragment) => out.replace(fragment, ""), text)
   }
 
-  /** Header family by wire model id, in OpenCode's order. */
+  /** Header family by wire model id: the model family table decides (provider/family.ts). */
   export function family(id: string): Family {
-    const lower = id.toLowerCase()
-    if (lower.includes("gpt-4") || lower.includes("o1") || lower.includes("o3")) return "gpt"
-    if (lower.includes("gpt")) {
-      if (lower.includes("gpt-6") || lower.includes("astra")) return "gpt-astra"
-      if (lower.includes("codex")) return "codex"
-      return "gpt"
-    }
-    if (lower.includes("gemini-")) return "gemini"
-    if (lower.includes("claude")) return "anthropic"
-    return "default"
+    return ModelFamily.header(id)
   }
 
   export function response(prompt: string) {

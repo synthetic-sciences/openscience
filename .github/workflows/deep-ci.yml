@@ -48,7 +48,7 @@ jobs:
           for file in tooling/repo/*.ts; do
             bun -e "new Bun.Transpiler({ loader: 'ts' }).transformSync(await Bun.file('$file').text())"
           done
-      - uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2
+      - uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2
 
   plan:
     name: Plan backend shards

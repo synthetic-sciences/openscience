@@ -7,6 +7,7 @@ import os from "os"
 import { Provider } from "../provider/provider"
 import { CodexReplay } from "../session/foreign/codex-replay"
 import { CodexUsage } from "./codex-usage"
+import { CodexModels } from "../provider/codex-models"
 import { RouteState } from "../session/route-state"
 
 const log = Log.create({ service: "plugin.codex" })
@@ -652,6 +653,8 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
             // Usage rides on every response; persist it off the response path.
             const recordUsage = (result: Response) => {
               if (!isCodexRoute) return
+              // A different models ETag means Codex's model list changed.
+              void CodexModels.noteEtag(result.headers.get("x-models-etag"))
               try {
                 const info = CodexUsage.parse(result.headers)
                 if (!info) return

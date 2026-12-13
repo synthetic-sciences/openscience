@@ -8,6 +8,7 @@ import { normalizeDeepSeekToolSchema } from "./tool-schema"
 import { isAtlasProxyURL } from "../openscience/synced-env-policy"
 import { BILLING_URL } from "../endpoints"
 import { iife } from "@synsci/util/iife"
+import { ModelFamily } from "./family"
 
 type Modality = NonNullable<ModelsDev.Model["modalities"]>["input"][number]
 
@@ -465,44 +466,23 @@ export namespace ProviderTransform {
     return msgs
   }
 
+  // Gemini 3.6/3.7 Flash take no sampling overrides; every other model's come
+  // from its family (provider/family.ts).
+  const unsampled = (model: Provider.Model) => /gemini-3[.-][67]-flash/.test(model.api.id.toLowerCase())
+
   export function temperature(model: Provider.Model) {
-    const id = model.id.toLowerCase()
-    if (/gemini-3[.-][67]-flash/.test(model.api.id.toLowerCase())) return undefined
-    if (id.includes("qwen")) return 0.55
-    if (id.includes("claude")) return undefined
-    if (id.includes("gemini")) return 1.0
-    if (id.includes("glm-4.6")) return 1.0
-    if (id.includes("glm-4.7")) return 1.0
-    if (id.includes("minimax-m2")) return 1.0
-    if (id.includes("kimi-k2")) {
-      // kimi-k2-thinking & kimi-k2.5 && kimi-k2p5
-      if (id.includes("thinking") || id.includes("k2.") || id.includes("k2p")) {
-        return 1.0
-      }
-      return 0.6
-    }
-    return undefined
+    if (unsampled(model)) return undefined
+    return ModelFamily.sampling(model.id).temperature
   }
 
   export function topP(model: Provider.Model) {
-    const id = model.id.toLowerCase()
-    if (/gemini-3[.-][67]-flash/.test(model.api.id.toLowerCase())) return undefined
-    if (id.includes("qwen")) return 1
-    if (id.includes("minimax-m2") || id.includes("kimi-k2.5") || id.includes("kimi-k2p5") || id.includes("gemini")) {
-      return 0.95
-    }
-    return undefined
+    if (unsampled(model)) return undefined
+    return ModelFamily.sampling(model.id).topP
   }
 
   export function topK(model: Provider.Model) {
-    const id = model.id.toLowerCase()
-    if (/gemini-3[.-][67]-flash/.test(model.api.id.toLowerCase())) return undefined
-    if (id.includes("minimax-m2")) {
-      if (id.includes("m2.1")) return 40
-      return 20
-    }
-    if (id.includes("gemini")) return 64
-    return undefined
+    if (unsampled(model)) return undefined
+    return ModelFamily.sampling(model.id).topK
   }
 
   const WIDELY_SUPPORTED_EFFORTS = ["low", "medium", "high"]
@@ -564,22 +544,18 @@ export namespace ProviderTransform {
     return id === "gpt-6.2-astra" || id === "gpt-6.2-sol"
   }
 
-  // ChatGPT/Codex is not the public OpenAI API. Keep this exact model-by-model
-  // ladder in sync with the OAuth model catalog rather than deriving it from a
-  // release date or inheriting API-only `none`/`minimal` values.
-  function codexOAuthEfforts(id: string): string[] | undefined {
-    if (id === "gpt-6-astra" || id === "gpt-6-sol" || id === "gpt-6.1-sol" || isGPT62(id))
-      return [...WIDELY_SUPPORTED_EFFORTS, "xhigh", "max"]
-    if (/^gpt-5[.-]6-(?:sol|terra)$/.test(id)) {
-      return [...WIDELY_SUPPORTED_EFFORTS, "xhigh", "max"]
-    }
-    if (/^gpt-5[.-]6-luna$/.test(id)) {
-      return [...WIDELY_SUPPORTED_EFFORTS, "xhigh", "max"]
-    }
-    if (/^gpt-5[.-](?:5|4)(?:-mini)?$/.test(id)) {
-      return [...WIDELY_SUPPORTED_EFFORTS, "xhigh"]
-    }
-    return undefined
+  /** ChatGPT sign-in (Codex) variants: one per effort the subscription accepts. */
+  export function codexVariants(id: string, efforts: string[]): Record<string, Record<string, any>> {
+    return Object.fromEntries(
+      efforts.map((effort) => [
+        effort,
+        {
+          reasoningEffort: effort,
+          reasoningSummary: openaiSummary(id.toLowerCase()),
+          include: ["reasoning.encrypted_content"],
+        },
+      ]),
+    )
   }
 
   export function variants(model: Provider.Model): Record<string, Record<string, any>> {
@@ -592,19 +568,15 @@ export namespace ProviderTransform {
 
     // The synthesized provider recomputes variants after changing provider id,
     // so this transport-specific contract cannot inherit public-API options.
-    const codexEfforts = model.providerID === "openai-codex" ? codexOAuthEfforts(id) : undefined
-    if (codexEfforts) {
-      return Object.fromEntries(
-        codexEfforts.map((effort) => [
-          effort,
-          {
-            reasoningEffort: effort,
-            reasoningSummary: openaiSummary(id),
-            include: ["reasoning.encrypted_content"],
-          },
-        ]),
-      )
-    }
+    // ChatGPT sign-in: the efforts Codex's own list gave (marked `source: "codex"`), else the family's.
+    const listed = model.reasoningOptions?.find((option) => option.type === "effort" && option.source === "codex")
+    const codexEfforts =
+      model.providerID === "openai-codex"
+        ? Array.isArray(listed?.values)
+          ? (listed.values as string[])
+          : ModelFamily.codex(id)?.efforts
+        : undefined
+    if (codexEfforts) return codexVariants(id, codexEfforts)
 
     // Reasoning-effort coverage for families that previously had none. On
     // OpenRouter the unified `reasoning.effort` works for reasoning models; native

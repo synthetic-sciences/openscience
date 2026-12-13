@@ -1,8 +1,8 @@
 import { For, Show, createMemo, createSignal } from "solid-js"
 import type { Component } from "solid-js"
 import { Icon } from "@synsci/ui/icon"
-import { COMPOSER_MODEL_ROSTER, logicalModelKey } from "@/context/model-catalog"
-import { ModelMark, modelMenuRow } from "../model-settings-popover"
+import { COMPOSER_MODEL_ROSTER, logicalModelKey, type ModelFunding, type RouteFilter } from "@/context/model-catalog"
+import { ModelMark, RouteFilterChips, modelMenuRow } from "../model-settings-popover"
 import "../model-settings-popover.css"
 import "./worker-lists.css"
 
@@ -34,6 +34,16 @@ const TITLES = {
 } as const
 
 const SHOWN = 60
+/** The access filter's name for each worker route; a custom route has none and shows only under All. */
+const ROUTE_FUNDING: Record<WorkerRoute, ModelFunding | undefined> = {
+  chatgpt: "Subscription",
+  subscription: "Subscription",
+  managed: "Wallet",
+  byok: "Your key",
+  local: "Local",
+  custom: undefined,
+}
+const FUNDING_ORDER: readonly ModelFunding[] = ["Subscription", "Wallet", "Your key", "Local"]
 
 const ROSTER = COMPOSER_MODEL_ROSTER.map((model) => model.key)
 
@@ -90,14 +100,27 @@ export const WorkerLists: Component<{
 }> = (props) => {
   const [open, setOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
+  const [filter, setFilter] = createSignal<RouteFilter>("All")
+  /** One chip per kind of access the options use; none when there is only one kind. */
+  const filters = createMemo(() => {
+    const present = new Set(props.options.map((option) => ROUTE_FUNDING[option.route]))
+    const kinds = FUNDING_ORDER.filter((funding) => present.has(funding))
+    return kinds.length > 1 ? kinds : []
+  })
+  const routeFilter = createMemo<RouteFilter>(() =>
+    filter() !== "All" && filters().includes(filter() as ModelFunding) ? filter() : "All",
+  )
   const known = createMemo(() => new Map(props.options.map((option) => [workerEntryKey(option), option])))
   const chosen = createMemo(() => new Set(props.entries.map(workerEntryKey)))
   /** Rows found by the search, or every option when the search is empty. */
   const found = createMemo(() => {
     const needle = query().trim().toLowerCase()
+    const access = routeFilter()
+    const options =
+      access === "All" ? props.options : props.options.filter((option) => ROUTE_FUNDING[option.route] === access)
     return needle
-      ? props.options.filter((option) => `${option.label} ${option.byline}`.toLowerCase().includes(needle))
-      : props.options
+      ? options.filter((option) => `${option.label} ${option.byline}`.toLowerCase().includes(needle))
+      : options
   })
   /** The chat composer's curated models come first, in its order, as they do in the chat picker. */
   const suggested = createMemo(() => {
@@ -274,6 +297,7 @@ export const WorkerLists: Component<{
             value={query()}
             onInput={(event) => setQuery(event.currentTarget.value)}
           />
+          <RouteFilterChips filters={filters()} value={routeFilter()} onChange={setFilter} />
           <Show
             when={props.options.length > 0}
             fallback={<p class="text-12-regular text-text-weak">Connect a model in Models to add it here.</p>}

@@ -241,6 +241,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             return promptVariant(this.current(), Object.keys(m.variants ?? {}), modelVariantDefault(m))
           },
         },
+        routeFilter: models.routeFilter,
         tier: {
           current() {
             const m = current()
