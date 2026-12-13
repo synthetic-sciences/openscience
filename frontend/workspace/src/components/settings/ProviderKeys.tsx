@@ -1,4 +1,4 @@
-import { McpUrl } from "@synsci/util/mcp-url"
+import { validBaseURL } from "./provider-endpoint"
 import { For, Show, createMemo } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { Button } from "@synsci/ui/button"
@@ -63,6 +63,10 @@ const SOURCES: Record<ProviderSource, { label: Copy; removable: boolean; title: 
   },
 }
 
+// Anthropic owns a separate profile list and shared endpoint editor. A
+// generic auth.connection key write would replace its active credential.
+const providersWithSingleKey = MODEL_PROVIDERS.filter((provider) => provider.id !== "anthropic")
+
 export function ProviderKeys(props: { onError?: (error: string | undefined) => void }) {
   const sdk = useGlobalSDK()
   const sync = useGlobalSync()
@@ -70,7 +74,7 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
   const dialog = useDialog()
   const language = useLanguage()
   const [form, setForm] = createStore({
-    provider: MODEL_PROVIDERS[0].id as string,
+    provider: providersWithSingleKey[0]!.id as string,
     key: "",
     adding: false,
     saving: false,
@@ -90,7 +94,12 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
   const connected = createMemo(() =>
     providers
       .connected()
-      .filter((item) => item.source !== "managed" && MODEL_PROVIDERS.some((provider) => provider.id === item.id)),
+      .filter(
+        (item) =>
+          item.source !== "managed" &&
+          (item.id !== "anthropic" || item.source !== "api") &&
+          MODEL_PROVIDERS.some((provider) => provider.id === item.id),
+      ),
   )
   const source = (item: { id: string; source?: ProviderSource }) => SOURCES[item.source ?? "api"]
   const refreshAfterSave = (
@@ -107,18 +116,9 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
       props.onError?.(language.t("settings.providerKeys.aceKey"))
       return
     }
-    if (form.baseURL.trim()) {
-      const url = URL.canParse(form.baseURL.trim()) ? new URL(form.baseURL.trim()) : undefined
-      if (
-        !url ||
-        McpUrl.networkProblem(url, "Base URL", true) ||
-        url.search ||
-        url.hash ||
-        /\/(?:responses|chat\/completions|messages)\/?$/.test(url.pathname)
-      ) {
-        props.onError?.(language.t("settings.providerKeys.invalidURL"))
-        return
-      }
+    if (!validBaseURL(form.baseURL.trim())) {
+      props.onError?.(language.t("settings.providerKeys.invalidURL"))
+      return
     }
     setForm("saving", true)
     props.onError?.(undefined)
@@ -222,7 +222,7 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
               <Select
                 aria-label={language.t("settings.providerKeys.field.provider.ariaLabel")}
                 class="models-provider-options"
-                options={[...MODEL_PROVIDERS]}
+                options={providersWithSingleKey}
                 current={modelProvider(form.provider)}
                 value={(item) => item.id}
                 label={(item) => item.label}
@@ -260,9 +260,7 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
               disabled={form.saving}
               value={form.baseURL}
               onInput={(event) => setForm("baseURL", event.currentTarget.value)}
-              placeholder={
-                form.provider === "anthropic" ? "https://api.anthropic.com/v1" : "https://api.example.com/v1"
-              }
+              placeholder="https://api.example.com/v1"
               class="settings-field models-key-input"
             />
             <span class="text-12-regular text-text-weak">{language.t("settings.providerKeys.baseURL.help")}</span>
@@ -270,13 +268,7 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
           <Show
             when={form.provider === "openai"}
             fallback={
-              <span class="text-12-regular text-text-weak">
-                {language.t(
-                  form.provider === "anthropic"
-                    ? "settings.providerKeys.anthropicProtocol"
-                    : "settings.providerKeys.providerProtocol",
-                )}
-              </span>
+              <span class="text-12-regular text-text-weak">{language.t("settings.providerKeys.providerProtocol")}</span>
             }
           >
             <label class="models-key-field">
@@ -353,11 +345,6 @@ export function ProviderKeys(props: { onError?: (error: string | undefined) => v
             )}
           </For>
         </div>
-      </Show>
-      <Show when={connected().length === 0 && !form.adding}>
-        <p class="models-provider-empty" role="status">
-          {language.t("settings.providerKeys.empty")}
-        </p>
       </Show>
     </div>
   )

@@ -6,21 +6,18 @@
   --models-gap-4: 16px;
 }
 
-/* Models uses the one settings card and the one row: a bordered card,
-   48px rows separated by hairlines, no raised islands. */
 .settings-dialog .settings-models-panel .settings-card {
   gap: 0;
   padding: 0;
-  border: 1px solid var(--settings-border);
-  border-radius: var(--settings-radius-card);
-  background: var(--settings-surface);
+  border: 0;
+  background: transparent;
   box-shadow: none;
 }
 
 .settings-dialog .settings-models-panel .models-compact-row {
   min-height: 48px;
   gap: var(--models-gap-3);
-  padding: 8px var(--models-gap-3);
+  padding: var(--settings-row-padding);
   border: 0;
   border-radius: 0;
 }
@@ -50,11 +47,6 @@
   height: auto;
   flex: 0 0 auto;
   align-self: flex-start;
-}
-
-.models-connections-card,
-.models-preferences-card {
-  overflow: hidden;
 }
 
 .models-connections-card > * + *,
@@ -170,11 +162,6 @@
 .models-preference-row,
 .models-provider-row {
   justify-content: space-between;
-}
-
-.models-provider-keys > .models-provider-empty {
-  padding: 2px var(--models-gap-3) 12px 56px;
-  text-align: left;
 }
 
 .models-connection-actions {
