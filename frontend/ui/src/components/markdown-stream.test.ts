@@ -1,15 +1,13 @@
 import { expect, test } from "bun:test"
 import { parseMarkdown } from "../context/marked"
-import { reconcileMarkdown, sanitize } from "./markdown"
+import { prepareMarkdown, reconcileMarkdown, sanitize } from "./markdown"
 
 const labels = { copy: "Copy", copied: "Copied" }
 
 async function stream(text: string, step: number) {
   const container = document.createElement("div")
   for (let end = step; end < text.length + step; end += step) {
-    const next = document.createElement("div")
-    next.innerHTML = sanitize(await parseMarkdown(text.slice(0, end)))
-    reconcileMarkdown(container, next, labels)
+    reconcileMarkdown(container, prepareMarkdown(sanitize(await parseMarkdown(text.slice(0, end))), { labels }))
   }
   return container
 }
@@ -37,9 +35,8 @@ test("a copied state survives the next streamed update of the same block", async
   const container = await stream("Before\n\n```text\nalpha\n```\n\nafter", 6)
   const button = container.querySelector('[data-slot="markdown-copy-button"]')!
   button.setAttribute("data-copied", "true")
-  const next = document.createElement("div")
-  next.innerHTML = sanitize(await parseMarkdown("Before\n\n```text\nalpha\n```\n\nafter, and more"))
-  reconcileMarkdown(container, next, labels)
+  const next = sanitize(await parseMarkdown("Before\n\n```text\nalpha\n```\n\nafter, and more"))
+  reconcileMarkdown(container, prepareMarkdown(next, { labels }))
   expect(container.querySelector('[data-slot="markdown-copy-button"]')?.getAttribute("data-copied")).toBe("true")
   expect(container.querySelectorAll("pre")).toHaveLength(1)
 })

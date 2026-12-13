@@ -12,6 +12,7 @@ import {
   ParentProps,
   createContext,
   createEffect,
+  createMemo,
   createResource,
   createSignal,
   onCleanup,
@@ -19,6 +20,7 @@ import {
   useContext,
 } from "solid-js"
 import { isServer } from "solid-js/web"
+import { createBlockStream, createStreamView, type StreamFrame } from "./markdown-blocks"
 
 type Entry = {
   hash: string
@@ -318,13 +320,10 @@ export function wrapCodeBlocks(root: ParentNode, labels: CopyLabels) {
   }
 }
 
-function setupCodeCopy(root: HTMLDivElement, labels: CopyLabels) {
+/** Copy a code block from its button. Delegated from the container, so
+ * buttons added by later renders work without attaching anything to them. */
+function setupCodeCopy(root: HTMLElement, labels: () => CopyLabels) {
   const timeouts = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>()
-
-  const updateLabel = (button: HTMLButtonElement) => {
-    const copied = button.getAttribute("data-copied") === "true"
-    setCopyState(button, labels, copied)
-  }
 
   const handleClick = async (event: MouseEvent) => {
     const target = event.target
@@ -337,18 +336,11 @@ function setupCodeCopy(root: HTMLDivElement, labels: CopyLabels) {
     const clipboard = navigator?.clipboard
     if (!clipboard) return
     await clipboard.writeText(content)
-    setCopyState(button, labels, true)
+    setCopyState(button, labels(), true)
     const existing = timeouts.get(button)
     if (existing) clearTimeout(existing)
-    const timeout = setTimeout(() => setCopyState(button, labels, false), 2000)
+    const timeout = setTimeout(() => setCopyState(button, labels(), false), 2000)
     timeouts.set(button, timeout)
-  }
-
-  wrapCodeBlocks(root, labels)
-
-  const buttons = Array.from(root.querySelectorAll('[data-slot="markdown-copy-button"]'))
-  for (const button of buttons) {
-    if (button instanceof HTMLButtonElement) updateLabel(button)
   }
 
   root.addEventListener("click", handleClick)
@@ -361,27 +353,66 @@ function setupCodeCopy(root: HTMLDivElement, labels: CopyLabels) {
   }
 }
 
-/** Bring the live container to the parsed HTML. Code blocks are framed on
- * the parsed side first, and a framed block updates only its `pre`, so the
- * copy button and its state survive a streamed re-render. */
-export function reconcileMarkdown(container: HTMLElement, next: HTMLElement, labels: CopyLabels) {
-  wrapCodeBlocks(next, labels)
-  morphdom(container, next, {
-    childrenOnly: true,
-    onBeforeElUpdated: (fromEl, toEl) => {
-      if (fromEl.isEqualNode(toEl)) return false
-      if (
-        fromEl.getAttribute("data-component") === "markdown-code" &&
-        toEl.getAttribute("data-component") === "markdown-code"
-      ) {
-        const fromPre = fromEl.querySelector("pre")
-        const toPre = toEl.querySelector("pre")
-        if (fromPre && toPre && !fromPre.isEqualNode(toPre)) morphdom(fromPre, toPre)
-        return false
-      }
-      return true
-    },
-  })
+type PrepareOptions = {
+  labels: CopyLabels
+  /** Frame tables in a keyboard-scrollable region. */
+  tables?: boolean
+  resolveImage?: Resolve
+  files?: { resolve: ResolveFile; resolveInline: ResolveFile }
+}
+
+/** Sanitized HTML to the nodes a Markdown container shows. Table frames,
+ * local image sources, file links and code frames are applied before the
+ * nodes reach the live DOM, the same way for a whole message and for one
+ * streamed block, so reconciliation never fights them. */
+export function prepareMarkdown(html: string, options: PrepareOptions): HTMLElement {
+  const temp = document.createElement("div")
+  temp.innerHTML = html
+  if (options.tables) {
+    for (const table of temp.querySelectorAll("table")) {
+      const frame = document.createElement("div")
+      frame.setAttribute("data-component", "markdown-table")
+      frame.setAttribute("data-scrollable", "true")
+      frame.setAttribute("role", "region")
+      frame.setAttribute("aria-label", table.caption?.textContent?.trim() || "Response table")
+      frame.tabIndex = 0
+      table.replaceWith(frame)
+      frame.append(table)
+    }
+  }
+  if (options.resolveImage) resolveImages(temp, options.resolveImage)
+  if (options.files) {
+    resolveFileLinks(temp, options.files.resolve)
+    resolveInlineFileLinks(temp, options.files.resolveInline)
+  }
+  wrapCodeBlocks(temp, options.labels)
+  return temp
+}
+
+/** Bring the live container to `next`, the output of `prepareMarkdown`. A
+ * framed code block updates only its `pre`, so the copy button and its state
+ * survive a streamed re-render. */
+export function reconcileMarkdown(container: HTMLElement, next: HTMLElement) {
+  morphdom(container, next, { childrenOnly: true, onBeforeElUpdated: keepCodeFrames })
+}
+
+/** Update one rendered node in place with the reconciler's rules. */
+export function morphMarkdownNode(from: ChildNode, to: ChildNode) {
+  morphdom(from, to, { onBeforeElUpdated: keepCodeFrames })
+}
+
+function keepCodeFrames(fromEl: HTMLElement, toEl: HTMLElement) {
+  if (fromEl.isEqualNode(toEl)) return false
+  if (
+    fromEl.getAttribute("data-component") === "markdown-code" &&
+    toEl.getAttribute("data-component") === "markdown-code"
+  ) {
+    const fromPre = fromEl.querySelector("pre")
+    const toPre = toEl.querySelector("pre")
+    if (fromPre && toPre && !fromPre.isEqualNode(toPre)) morphdom(fromPre, toPre)
+    return false
+  }
+  return true
 }
 
 function touch(key: string, value: Entry) {
@@ -398,6 +429,8 @@ function touch(key: string, value: Entry) {
 export function Markdown(
   props: ComponentProps<"div"> & {
     text: string
+    /** The text is still growing: render it block by block (see markdown-blocks.ts). */
+    streaming?: boolean
     cacheKey?: string
     class?: string
     classList?: Record<string, boolean>
@@ -408,6 +441,7 @@ export function Markdown(
 ) {
   const [local, others] = splitProps(props, [
     "text",
+    "streaming",
     "cacheKey",
     "class",
     "classList",
@@ -420,121 +454,117 @@ export function Markdown(
   const marked = useMarked()
   const i18n = useI18n()
   const [root, setRoot] = createSignal<HTMLDivElement>()
-  const [html] = createResource(
-    () => local.text,
-    async (markdown) => {
-      if (isServer) return ""
+  const render = (markdown: string) =>
+    marked.parse(markdown).then(
+      (next) => sanitize(next, markdown),
+      () => markdownFallback(markdown),
+    )
+  const stream = createBlockStream(render, marked.splitBlocks)
+  type Output = { html: string } | { frame: StreamFrame }
+  const [output] = createResource(
+    () => ({ markdown: local.text, streaming: !!local.streaming }),
+    async (source): Promise<Output> => {
+      if (isServer) return { html: "" }
+      if (source.streaming && source.markdown) return { frame: await stream.update(source.markdown) }
 
-      const hash = checksum(markdown)
+      const hash = checksum(source.markdown)
       const key = local.cacheKey ?? hash
 
       if (key && hash) {
         const cached = cache.get(key)
         if (cached && cached.hash === hash) {
           touch(key, cached)
-          return cached.html
+          return { html: cached.html }
         }
       }
 
       // Unsupported sanitizers can only display escaped source text.
-      const safe = await marked.parse(markdown).then(
-        (next) => sanitize(next, markdown),
-        () => markdownFallback(markdown),
-      )
+      const safe = await render(source.markdown)
       if (key && hash) touch(key, { hash, html: safe })
-      return safe
+      return { html: safe }
     },
-    { initialValue: "" },
+    { initialValue: { html: "" } },
   )
 
-  let copySetupTimer: ReturnType<typeof setTimeout> | undefined
-  let copyCleanup: (() => void) | undefined
-  let fileCleanup: (() => void) | undefined
+  const labels = () => ({
+    copy: i18n.t("ui.message.copy"),
+    copied: i18n.t("ui.message.copied"),
+  })
+  const openFile = () => local.onOpenFile ?? shared?.openFile
+
+  const prepare = (container: HTMLElement, html: string) => {
+    const resolveFile = local.resolveFile ?? shared?.resolveFile
+    return prepareMarkdown(html, {
+      labels: labels(),
+      // Only assistant prose opts into a keyboard-scrollable table frame, so
+      // standalone file previews keep their plain tables.
+      tables: container.dataset.slot === "assistant-prose",
+      resolveImage: local.resolveImage ?? shared?.resolveImage,
+      files:
+        resolveFile && openFile()
+          ? {
+              resolve: resolveFile,
+              resolveInline: (reference) =>
+                resolveInlineFileTarget(
+                  reference,
+                  local.resolveFile ? [] : (paths?.() ?? []),
+                  resolveFile,
+                  shared?.resolveFileReceipt,
+                ),
+            }
+          : undefined,
+    })
+  }
+
+  const view = createMemo(() => {
+    const container = root()
+    if (!container) return undefined
+    return createStreamView(container, (html) => Array.from(prepare(container, html).childNodes), morphMarkdownNode)
+  })
 
   createEffect(() => {
     const container = root()
-    const content = html()
-    if (!container) return
-    if (isServer) return
-
-    if (!content) {
-      if (fileCleanup) {
-        fileCleanup()
-        fileCleanup = undefined
-      }
+    const streamView = view()
+    const content = output()
+    if (!container || !streamView || isServer) return
+    if ("frame" in content) {
+      streamView.apply(content.frame)
+      return
+    }
+    streamView.reset()
+    if (!content.html) {
       container.innerHTML = ""
       return
     }
-
-    const temp = document.createElement("div")
-    temp.innerHTML = content
-
-    // Only assistant prose opts into a keyboard-scrollable table frame. Build
-    // it before reconciliation so updates preserve native table semantics and
-    // do not fight the Markdown DOM diff or affect standalone file previews.
-    if (container.dataset.slot === "assistant-prose") {
-      for (const table of temp.querySelectorAll("table")) {
-        const frame = document.createElement("div")
-        frame.setAttribute("data-component", "markdown-table")
-        frame.setAttribute("data-scrollable", "true")
-        frame.setAttribute("role", "region")
-        frame.setAttribute("aria-label", table.caption?.textContent?.trim() || "Response table")
-        frame.tabIndex = 0
-        table.replaceWith(frame)
-        frame.append(table)
-      }
-    }
-
-    const resolve = local.resolveImage ?? shared?.resolveImage
-    if (resolve) resolveImages(temp, resolve)
-    const resolveFile = local.resolveFile ?? shared?.resolveFile
-    const openFile = local.onOpenFile ?? shared?.openFile
-    if (resolveFile && openFile) {
-      resolveFileLinks(temp, resolveFile)
-      resolveInlineFileLinks(temp, (reference) =>
-        resolveInlineFileTarget(
-          reference,
-          local.resolveFile ? [] : (paths?.() ?? []),
-          resolveFile,
-          shared?.resolveFileReceipt,
-        ),
-      )
-    }
-
-    reconcileMarkdown(container, temp, {
-      copy: i18n.t("ui.message.copy"),
-      copied: i18n.t("ui.message.copied"),
-    })
-
-    if (fileCleanup) {
-      fileCleanup()
-      fileCleanup = undefined
-    }
-    if (resolveFile && openFile) {
-      const handler = (event: MouseEvent) => openFileLink(container, event, openFile)
-      const keyboard = (event: KeyboardEvent) => openFileLink(container, event, openFile)
-      container.addEventListener("click", handler)
-      container.addEventListener("keydown", keyboard)
-      fileCleanup = () => {
-        container.removeEventListener("click", handler)
-        container.removeEventListener("keydown", keyboard)
-      }
-    }
-
-    if (copySetupTimer) clearTimeout(copySetupTimer)
-    copySetupTimer = setTimeout(() => {
-      if (copyCleanup) copyCleanup()
-      copyCleanup = setupCodeCopy(container, {
-        copy: i18n.t("ui.message.copy"),
-        copied: i18n.t("ui.message.copied"),
-      })
-    }, 150)
+    reconcileMarkdown(container, prepare(container, content.html))
   })
 
-  onCleanup(() => {
-    if (copySetupTimer) clearTimeout(copySetupTimer)
-    if (copyCleanup) copyCleanup()
-    if (fileCleanup) fileCleanup()
+  // Listeners are delegated and attached once per container: a streamed
+  // reply re-renders every frame, and its links and copy buttons must work
+  // between frames.
+  createEffect(() => {
+    const container = root()
+    if (!container || isServer) return
+    const handleFileLink = (event: MouseEvent | KeyboardEvent) => {
+      const open = openFile()
+      if (open) openFileLink(container, event, open)
+    }
+    container.addEventListener("click", handleFileLink)
+    container.addEventListener("keydown", handleFileLink)
+    const stopCopy = setupCodeCopy(container, labels)
+    onCleanup(() => {
+      container.removeEventListener("click", handleFileLink)
+      container.removeEventListener("keydown", handleFileLink)
+      stopCopy()
+    })
+  })
+
+  createEffect(() => {
+    const container = root()
+    const current = labels()
+    if (!container) return
+    for (const button of container.querySelectorAll<HTMLButtonElement>('[data-slot="markdown-copy-button"]'))
+      setCopyState(button, current, button.getAttribute("data-copied") === "true")
   })
 
   return (

@@ -772,10 +772,11 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   const part = props.part as TextPart
   // Paths inside Markdown targets, prose, and code are content, not labels.
   // Removing a project prefix corrupts their meaning before file resolution.
-  const displayText = () => (part.text ?? "").trim()
-  const throttledText = createTypewriter(displayText)
-  const [copied, setCopied] = createSignal(false)
+  // Memoized: the typewriter reads it on every animation frame.
+  const displayText = createMemo(() => (part.text ?? "").trim())
   const streaming = () => props.message.role === "assistant" && !completedAt(props.message) && !part.time?.end
+  const revealedText = createTypewriter(displayText, () => !streaming())
+  const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
     const content = displayText()
@@ -786,12 +787,13 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   }
 
   return (
-    <Show when={throttledText()}>
+    <Show when={revealedText()}>
       <div data-component="text-part" data-streaming={streaming() ? "true" : undefined}>
         <div data-slot="text-part-body">
           <Markdown
             data-slot={props.message.role === "assistant" ? "assistant-prose" : undefined}
-            text={throttledText()}
+            text={revealedText()}
+            streaming={streaming() || revealedText() !== displayText()}
             cacheKey={part.id}
           />
           <Show when={!props.hideCopy}>
@@ -825,15 +827,18 @@ function completedAt(message: MessageType) {
 
 PART_MAPPING["reasoning"] = function ReasoningPartDisplay(props) {
   const part = props.part as ReasoningPart
-  const text = () => reasoningDisplayText(part.text)
+  // Memoized: the typewriter reads it on every animation frame, and the
+  // cleanup is regex work over the whole text.
+  const text = createMemo(() => reasoningDisplayText(part.text))
   const live = () => !part.time?.end && !completedAt(props.message)
+  const shown = createTypewriter(text, () => !live())
   // A private-only continuation renders nothing; its time still counts in the
   // row label, and the persisted provider text is never shown.
   return (
-    <Show when={text()}>
+    <Show when={shown()}>
       <div data-component="reasoning-part" data-origin="provider-reasoning" data-live={live() ? "true" : undefined}>
         <div data-slot="reasoning-part-body">
-          <Markdown text={text()} cacheKey={part.id} />
+          <Markdown text={shown()} streaming={live() || shown() !== text()} cacheKey={part.id} />
         </div>
       </div>
     </Show>
