@@ -46,7 +46,12 @@ export const COMPOSER_MODEL_ROSTER: readonly ComposerModel[] = [
     provider: "openai",
     previous: ["openai/gpt-6.2-astra", "openai/gpt-6-astra"],
   },
-  { key: "openai/gpt-6-2-sol", label: "6.2 Sol", provider: "openai" },
+  {
+    key: "openai/gpt-6-2-sol",
+    label: "6.2 Sol",
+    provider: "openai",
+    previous: ["openai/gpt-6.1-sol", "openai/gpt-6-sol", "openai/gpt-5.6-sol"],
+  },
   { key: "openai/gpt-6-1-terra", label: "6.1 Terra", provider: "openai", previous: ["openai/gpt-5.6-terra"] },
   { key: "openai/gpt-6-luna", label: "6 Luna", provider: "openai", previous: ["openai/gpt-5.6-luna"] },
   { key: "anthropic/claude-opus-5-5", label: "Opus 5.5", provider: "anthropic" },
@@ -54,7 +59,7 @@ export const COMPOSER_MODEL_ROSTER: readonly ComposerModel[] = [
     key: "anthropic/claude-fable-5-2",
     label: "Fable 5.2",
     provider: "anthropic",
-    previous: ["anthropic/claude-fable-5.1"],
+    previous: ["anthropic/claude-fable-5.1", "anthropic/claude-fable-5"],
   },
   {
     key: "anthropic/claude-sonnet-5-5",
@@ -74,10 +79,12 @@ export const COMPOSER_MODEL_ROSTER: readonly ComposerModel[] = [
   { key: "xai/grok-4-7", label: "Grok 4.7", provider: "xai" },
 ]
 
+type ConnectedModel = { id: string; provider: { id: string; source?: string } }
+
 /** Wallet and ChatGPT roll out upgrades by account. Keep the newest model
  * the selected account actually offers until its successor arrives. */
 export function composerModelRoster(
-  models: readonly { id: string; provider: { id: string; source?: string } }[],
+  models: readonly ConnectedModel[],
   billing?: "managed" | "byok" | null,
 ): readonly ComposerModel[] {
   const wallet = models.filter((model) => model.provider.id === "openrouter" && model.provider.source === "managed")
@@ -289,6 +296,24 @@ export function logicalModelKey(providerID: string, modelID: string): string {
 export const isFrontier = (model: ModelKey) =>
   FRONTIER_MODELS.has(canonicalKey(model.providerID, model.modelID)) ||
   FRONTIER_MODELS.has(logicalModelKey(model.providerID, model.modelID))
+
+/** A separate connection with a newer release should not hide the newest
+ * model a user can access on their own subscription or Wallet. */
+export function frontierModelKeys(models: readonly ConnectedModel[]) {
+  const keys = (routes: readonly ConnectedModel[]) => new Set(composerModelRoster(routes).map((slot) => slot.key))
+  const wallet = keys(models.filter((model) => model.provider.source === "managed"))
+  const subscription = keys(models.filter((model) => model.provider.id === "openai-codex"))
+  return new Set(
+    models.flatMap((model) => {
+      const providerID = model.provider.id
+      const key = logicalModelKey(providerID, model.id)
+      if (isFrontier({ providerID, modelID: model.id })) return [key]
+      if (model.provider.source === "managed" && wallet.has(key)) return [key]
+      if (providerID === "openai-codex" && subscription.has(key)) return [key]
+      return []
+    }),
+  )
+}
 
 /** Short labels the composer used for models it no longer pins. A connected
  * key can still expose these routes, and a returning user should recognise

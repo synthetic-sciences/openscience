@@ -7,6 +7,7 @@ import {
   displayProviderForModel,
   foldedRouteMode,
   FRONTIER_MODELS,
+  frontierModelKeys,
   groupModelRoutes,
   isChatModel,
   isFrontier,
@@ -138,6 +139,22 @@ describe("frontier model canonicalization", () => {
     expect(composerModelRoster([older, prior])[0]?.label).toBe("6.2 Astra")
     expect(composerModelRoster([older, prior, latest])[0]?.label).toBe("6.3 Astra")
     expect(composerModelRoster([{ id: "gpt-6.2-astra", provider: { id: "openai-codex" } }])[0]?.label).toBe("6.2 Astra")
+  })
+
+  test("account-specific replacements remain visible under their access filters", () => {
+    const subscription = (id: string) => ({ id, provider: { id: "openai-codex" } })
+    const models = [
+      { id: "gpt-6.3-astra", provider: { id: "openai" } },
+      subscription("gpt-6.2-astra"),
+      subscription("gpt-6.1-sol"),
+      { id: "openai/gpt-6-astra", provider: { id: "openrouter", source: "managed" } },
+    ]
+    expect(frontierModelKeys(models)).toEqual(
+      new Set(["openai/gpt-6-3-astra", "openai/gpt-6-2-astra", "openai/gpt-6-1-sol", "openai/gpt-6-astra"]),
+    )
+    const latest = frontierModelKeys([...models, subscription("gpt-6.3-astra")])
+    expect(latest.has("openai/gpt-6-2-astra")).toBe(false)
+    expect(latest.has("openai/gpt-6-astra")).toBe(true)
   })
 
   test("the generic GPT-5.6 API route stays exact while presentation groups it with Sol", () => {
