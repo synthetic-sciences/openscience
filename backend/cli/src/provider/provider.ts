@@ -11,6 +11,7 @@ import { APICallError, NoSuchModelError, type Provider as SDK } from "ai"
 import { Log } from "../util/log"
 import { BunProc } from "../bun"
 import { Plugin } from "../plugin"
+import { GROK_ENDPOINT, GROK_PROVIDER, grokClientID } from "../plugin/grok"
 import { ModelsDev } from "./models"
 import { NamedError } from "@synsci/util/error"
 import { modelCatalogID } from "@synsci/util/model-successors"
@@ -2719,8 +2720,36 @@ export namespace Provider {
       providers[providerID] = mergeDeep(match, provider)
     }
 
+    // Derive the subscription from the bundled xAI data before applying API-key overrides.
+    if (database.xai && grokClientID() && authEntries[GROK_PROVIDER]?.type === "oauth") {
+      const models: Record<string, Model> = {}
+      for (const model of Object.values(database.xai.models)) {
+        if (!model.id.startsWith("grok-") || !model.capabilities.output.text) continue
+        models[model.id] = {
+          ...model,
+          providerID: GROK_PROVIDER,
+          api: { id: model.api.id, npm: "@ai-sdk/xai", url: GROK_ENDPOINT },
+          cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+          pricing: undefined,
+          options: {},
+          headers: {},
+          modes: {},
+        }
+      }
+      database[GROK_PROVIDER] = {
+        id: GROK_PROVIDER,
+        name: "Grok subscription",
+        source: "custom",
+        env: [],
+        options: {},
+        models,
+      }
+      modelLoaders[GROK_PROVIDER] = async (sdk: ReturnType<typeof createXai>, id: string) => sdk.responses(id)
+    }
+
     // extend database from config
     for (const [providerID, provider] of configProviders) {
+      if (providerID === GROK_PROVIDER) continue
       const existing = database[providerID]
       const parsed: Info = {
         id: providerID,
@@ -3031,6 +3060,7 @@ export namespace Provider {
 
     // load config
     for (const [providerID, provider] of configProviders) {
+      if (providerID === GROK_PROVIDER) continue
       // A provider already registered by an earlier stage under a genuinely
       // credential-derived source (env/api) must not be relabeled —
       // a `config.provider` entry that only supplies a `whitelist`, `name`,

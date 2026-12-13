@@ -56,13 +56,14 @@ function rateLines(rates: Rates, prefix = "", maximum = false): PricingLine[] {
 /** Ace prices must come from the account's selected upstream, never a generic
  * models.dev OpenRouter entry. Unknown/zero placeholder rates are not "free". */
 export function modelPricing(input: {
-  access: "managed" | "byok" | "chatgpt"
+  access: "managed" | "byok" | "chatgpt" | "grok"
   pricing?: ModelPricing
   cost: RuntimeCost
   /** The route's Fast mode rates, when it offers one. */
   fast?: RuntimeCost
   fastPricing?: ModelPricing
 }): { note: string; lines: PricingLine[] } {
+  if (input.access === "grok") return { note: "Usage is subject to your Grok plan and its limits.", lines: [] }
   if (input.access === "chatgpt") return { note: "Included with an eligible ChatGPT subscription.", lines: [] }
   const rates =
     input.access === "managed" && !known(input.pricing)
@@ -158,13 +159,13 @@ export type RouteRates = {
 }
 
 export function routeRates(input: {
-  access: "managed" | "byok" | "chatgpt"
+  access: "managed" | "byok" | "chatgpt" | "grok"
   pricing?: ModelPricing
   cost: RuntimeCost
   fast?: RuntimeCost
   fastPricing?: ModelPricing
 }): RouteRates | undefined {
-  if (input.access === "chatgpt") return
+  if (input.access === "chatgpt" || input.access === "grok") return
   if (input.access === "managed" && !known(input.pricing)) return
   const standard = { input: input.cost.input, output: input.cost.output }
   if (!valid(standard) || (standard.input === 0 && standard.output === 0)) return

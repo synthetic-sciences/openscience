@@ -9,6 +9,7 @@ import { BunProc } from "../bun"
 import { Instance } from "../project/instance"
 import { Flag } from "../flag/flag"
 import { CodexAuthPlugin } from "./codex"
+import { GrokAuthPlugin } from "./grok"
 import { Session } from "../session"
 import { NamedError } from "@synsci/util/error"
 import { CopilotAuthPlugin } from "./copilot"
@@ -36,7 +37,7 @@ export namespace Plugin {
   const INSTALL_TIMEOUT_MS = Number(process.env["OPENSCIENCE_PLUGIN_INSTALL_TIMEOUT_MS"]) || 30_000
 
   // Built-in plugins that are directly imported (not installed from npm)
-  const INTERNAL_PLUGINS: PluginInstance[] = [CodexAuthPlugin, CopilotAuthPlugin]
+  const INTERNAL_PLUGINS: PluginInstance[] = [CodexAuthPlugin, CopilotAuthPlugin, GrokAuthPlugin]
 
   // Install a plugin package, but never wait longer than INSTALL_TIMEOUT_MS — a
   // hung `bun add` (unreachable registry, missing package) must not block plugin

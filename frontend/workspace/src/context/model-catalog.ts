@@ -181,6 +181,7 @@ export function restoreModelChoice(
 }
 
 export function displayProviderForModel(provider: ModelProviderDisplay, modelID: string): ModelProviderDisplay {
+  if (provider.id === "xai-subscription") return { id: "xai", name: "xAI" }
   if (provider.id === "openai-codex") return { id: "openai", name: "OpenAI" }
   if (GLM_PROVIDER_ALIASES.has(provider.id) && /^glm[-.]/i.test(modelID)) return { id: "zai", name: "Z.AI" }
   if (provider.id !== "openrouter") return provider
@@ -188,7 +189,7 @@ export function displayProviderForModel(provider: ModelProviderDisplay, modelID:
   return OPENROUTER_VENDOR_DISPLAY[vendor?.toLowerCase() ?? ""] ?? provider
 }
 
-export type InferenceSource = "managed" | "byok" | "chatgpt"
+export type InferenceSource = "managed" | "byok" | "chatgpt" | "grok"
 
 /** Factual access route for a connected provider; ambiguous routes stay unlabeled. */
 export function inferenceSource(input: {
@@ -196,6 +197,7 @@ export function inferenceSource(input: {
   credential: "env" | "config" | "custom" | "api" | "workspace" | "managed"
   billing?: "managed" | "byok" | null
 }): InferenceSource | undefined {
+  if (input.providerID === "xai-subscription") return "grok"
   if (input.providerID === "openai-codex") return "chatgpt"
   if (input.providerID === "openrouter" && input.credential === "managed") return "managed"
   if (input.credential === "api" || input.credential === "workspace") return "byok"
@@ -207,6 +209,7 @@ export function inferenceSource(input: {
 export function inferenceSourceLabel(source: InferenceSource | undefined, fallback = "Provider") {
   if (source === "managed") return "Ace"
   if (source === "byok") return "BYOK"
+  if (source === "grok") return "Grok subscription"
   if (source === "chatgpt") return "ChatGPT"
   return fallback
 }
@@ -227,7 +230,7 @@ export function modelFunding(input: Parameters<typeof inferenceSource>[0]): Mode
   if (input.providerID.startsWith("github-copilot")) return "Subscription"
   const source = inferenceSource(input)
   if (source === "managed") return "Wallet"
-  if (source === "chatgpt") return "Subscription"
+  if (source === "chatgpt" || source === "grok") return "Subscription"
   if (source === "byok") return "Your key"
   return undefined
 }
@@ -273,6 +276,7 @@ export function canonicalKey(providerID: string, modelID: string): string {
 export function logicalModelKey(providerID: string, modelID: string): string {
   let key = canonicalKey(providerID, modelID)
   if (key === "openai/gpt-5-6") key = "openai/gpt-5-6-sol"
+  if (providerID === "xai-subscription") key = canonicalKey("xai", modelID)
   if (providerID === "openai-codex") key = key.replace(/^openai-codex\//, "openai/")
   return key
 }

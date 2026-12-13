@@ -26,6 +26,20 @@ import {
 } from "./model-catalog"
 
 describe("frontier model canonicalization", () => {
+  test("Grok subscription and API key share one model row and keep distinct funding", () => {
+    const api = { id: "grok-4.7", provider: { id: "xai" } }
+    const grok = { id: api.id, provider: { id: "xai-subscription" } }
+    const grouped = groupModelRoutes({
+      models: [api, grok],
+      current: { providerID: grok.provider.id, modelID: grok.id },
+    })
+    expect(grouped).toHaveLength(1)
+    expect(grouped[0]?.model).toBe(grok)
+    expect(grouped[0]?.routes).toEqual([grok, api])
+    expect(modelFunding({ providerID: grok.provider.id, credential: "custom" })).toBe("Subscription")
+    expect(modelFunding({ providerID: api.provider.id, credential: "api" })).toBe("Your key")
+  })
+
   test("retired Sol selections keep their original identities", () => {
     const sol = { id: "gpt-6.1-sol", provider: { id: "openai" } }
     const previous = { id: "gpt-6-sol", provider: { id: "openai" } }

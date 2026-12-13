@@ -1,4 +1,5 @@
 import { Auth } from "../../auth"
+import { GROK_PROVIDER, grokClientID } from "../../plugin/grok"
 import { cmd } from "./cmd"
 import * as prompts from "@clack/prompts"
 import { UI } from "../ui"
@@ -505,6 +506,7 @@ export const AuthLoginCommand = cmd({
         // A preselected provider id (bare positional) skips the picker and goes
         // straight to that provider's auth path, so `keys add deepseek` works.
         const specialIds = new Set([
+          GROK_PROVIDER,
           "openai-codex",
           "local",
           "other",
@@ -532,6 +534,9 @@ export const AuthLoginCommand = cmd({
                 label: "Sign in with ChatGPT (Codex)",
                 hint: "use your ChatGPT Plus/Pro/Business subscription — no API key",
               },
+              ...(grokClientID()
+                ? [{ value: GROK_PROVIDER, label: "Sign in with Grok", hint: "eligible Grok subscription" }]
+                : []),
               // Local models aren't in the models.dev catalog — surface them at the
               // top so pointing OpenScience at Ollama / LM Studio / any local
               // OpenAI-compatible endpoint is a first-class, discoverable choice.
@@ -622,6 +627,10 @@ export const AuthLoginCommand = cmd({
           prompts.log.warn(
             `This only stores a credential for ${provider} - you will need to configure it in openscience.json, check the docs for examples.`,
           )
+        }
+
+        if (provider === GROK_PROVIDER) {
+          throw new Error("Grok sign-in requires a registered OPENSCIENCE_XAI_OAUTH_CLIENT_ID. Use xai for an API key.")
         }
 
         if (provider === "amazon-bedrock") {
