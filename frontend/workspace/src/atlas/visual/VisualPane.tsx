@@ -532,6 +532,7 @@ export function VisualPane(props: {
           {(_session) => (
             <form
               class="visual-pane__address visual-pane__first"
+              data-focus-frame=""
               role="search"
               onSubmit={submit}
               aria-busy={Boolean(pane.opening)}

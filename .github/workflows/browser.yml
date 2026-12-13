@@ -28,7 +28,8 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Build the desktop runtime with its workspace
         run: |
-          export OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"
+          OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"
+          export OPENSCIENCE_VERSION
           bun run --cwd backend/cli build --single --skip-install
           bun run --cwd frontend/desktop visual-libs
       - name: Exercise website tabs in sandboxed Electron against local fixtures

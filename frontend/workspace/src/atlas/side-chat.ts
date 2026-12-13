@@ -23,23 +23,32 @@ export type ChatScope = {
   directory: string
 }
 
-export function belongsToChat(session: Session | undefined, scope: ChatScope, id: string) {
+export class SubagentChat extends Error {
+  constructor(readonly parentID: string) {
+    super("Subagent conversation")
+  }
+}
+
+function inScope(session: Session | undefined, scope: ChatScope, id: string): session is Session {
   return (
     !!session &&
     session.id === id &&
     session.projectID === scope.projectID &&
     session.directory === scope.directory &&
-    !session.parentID &&
-    !session.time.archived &&
-    (id === scope.primary || session.workspace === "isolated")
+    !session.time.archived
   )
+}
+
+export function belongsToChat(session: Session | undefined, scope: ChatScope, id: string) {
+  return inScope(session, scope, id) && !session.parentID && (id === scope.primary || session.workspace === "isolated")
 }
 
 export async function checkChat(client: OpenScienceClient, scope: ChatScope) {
   if (!scope.projectID || !scope.directory || scope.id !== sideChatID(scope.primary))
     throw new Error("Invalid conversation")
   const parent = await client.session.get({ sessionID: scope.primary })
-  if (!belongsToChat(parent.data, scope, scope.primary)) throw new Error("Conversation unavailable")
+  if (!inScope(parent.data, scope, scope.primary)) throw new Error("Conversation unavailable")
+  if (parent.data.parentID) throw new SubagentChat(parent.data.parentID)
   const result = await client.session.get({ sessionID: scope.id }, { throwOnError: false })
   if (result.response?.status === 404) return false
   if (!belongsToChat(result.data, scope, scope.id)) throw new Error("Side chat unavailable")

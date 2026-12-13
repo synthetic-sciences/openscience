@@ -36,7 +36,7 @@ export function useBackgroundTaskCount(sessionID: Accessor<string | undefined>) 
 type SessionAPI = ReturnType<typeof useSDK>["client"]["session"]
 type Action = { key: string; phase: "confirm" | "sending" | "requested" | "failed" | "changed" }
 
-export function BackgroundTasks(props: { sessionID?: string }) {
+export function BackgroundTasks(props: { sessionID?: string; onNavigate?: () => void }) {
   const sdk = useSDK()
   const sync = useSync()
   const navigate = useNavigate()
@@ -113,7 +113,9 @@ export function BackgroundTasks(props: { sessionID?: string }) {
             failed={failed()}
             retry={load}
             open={(id) => {
-              if (scope() === current && current.dir) navigate(`/${current.dir}/session/${encodeURIComponent(id)}`)
+              if (scope() !== current || !current.dir) return
+              props.onNavigate?.()
+              navigate(`/${current.dir}/session/${encodeURIComponent(id)}`)
             }}
           />
         )

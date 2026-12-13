@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, type Signal } from "solid-js"
 import { useNavigate } from "@solidjs/router"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
@@ -8,13 +8,23 @@ import { submitComposerPrompt } from "@/components/prompt-runtime"
 import { Identifier } from "@/utils/id"
 import { projectPathname } from "@/utils/project-route"
 import { IconArrowUp, IconExpand, IconMessageSquare } from "./shared/Icon"
-import { belongsToChat, chatText, checkChat, createChat, mainChatID, sideChatID, type ChatScope } from "./side-chat"
+import {
+  belongsToChat,
+  chatText,
+  checkChat,
+  createChat,
+  mainChatID,
+  sideChatID,
+  SubagentChat,
+  type ChatScope,
+} from "./side-chat"
 import "./SideChat.css"
 
 // Keep unsent edits across inspector tab switches, never in persistent browser storage.
-const drafts = new Map<string, string>()
+type Draft = { text: string; sending?: boolean }
+const drafts = new Map<string, Signal<Draft>>()
 
-export function SideChat(props: { sessionID?: string }) {
+export function SideChat(props: { sessionID?: string; onNavigate?: () => void }) {
   const sdk = useSDK()
   const sync = useSync()
   const navigate = useNavigate()
@@ -33,7 +43,10 @@ export function SideChat(props: { sessionID?: string }) {
             scope={owner}
             full={owner.full}
             draftKey={JSON.stringify([owner.server, owner.projectID, owner.directory, owner.id])}
-            open={(id) => navigate(projectPathname(sdk.scope, id))}
+            open={(id) => {
+              props.onNavigate?.()
+              navigate(projectPathname(sdk.scope, id))
+            }}
           />
         )}
       </Show>
@@ -50,8 +63,10 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
   const client = sdk.client
   const key = props.draftKey
   const [state, setState] = createSignal<"loading" | "empty" | "ready" | "error">("loading")
-  const [draft, setDraft] = createSignal(drafts.get(key) ?? "")
-  const [sending, setSending] = createSignal(false)
+  const [parent, setParent] = createSignal<string>()
+  const editor = drafts.get(key) ?? createSignal<Draft>({ text: "" })
+  const [draft, setDraft] = editor
+  const sending = () => !!draft().sending
   const [stopping, setStopping] = createSignal(false)
   const [error, setError] = createSignal("")
   let field: HTMLTextAreaElement | undefined
@@ -83,7 +98,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
     )
   })
   const canSend = () =>
-    !!draft().trim() &&
+    !!draft().text.trim() &&
     !!model() &&
     !!local.agent.current() &&
     !working() &&
@@ -100,8 +115,10 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
       if (!current()) return
       if (exists && !props.full) await sync.session.sync(id, { refresh: true })
       if (current()) setState(exists ? "ready" : "empty")
-    } catch {
-      if (current()) setState("error")
+    } catch (error) {
+      if (!current()) return
+      if (error instanceof SubagentChat) setParent(error.parentID)
+      setState("error")
     }
   }
 
@@ -141,16 +158,18 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
   }
 
   const edit = (text: string) => {
-    setDraft(text)
+    setDraft({ text })
     drafts.delete(key)
-    if (text) drafts.set(key, text)
+    if (text) drafts.set(key, editor)
     if (drafts.size > 32) drafts.delete(drafts.keys().next().value!)
   }
 
   const send = async () => {
     if (!canSend()) return
+    field?.focus({ preventScroll: true })
     const selected = model()!
-    const text = draft().trim()
+    const pending = { text: draft().text, sending: true }
+    const text = pending.text.trim()
     const route = { providerID: selected.provider.id, modelID: selected.id }
     const source = selected.provider.source
     const agent = local.agent.current()!.name
@@ -164,7 +183,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
     const context = local.model.context.prompt()
     const controller = new AbortController()
     negotiation = controller
-    setSending(true)
+    setDraft(pending)
     setError("")
     follow = true
     try {
@@ -198,9 +217,12 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
           negotiation = undefined
         },
       )
-      if (drafts.get(key) === draft()) drafts.delete(key)
+      // A tab switch can remount this editor before the request settles.
+      if (draft() === pending) {
+        if (drafts.get(key) === editor) drafts.delete(key)
+        setDraft({ text: "" })
+      }
       if (!current()) return
-      setDraft("")
       void sync.session
         .sync(id, { refresh: true })
         .catch(() => setError("Open the full chat to check the latest reply."))
@@ -209,8 +231,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
         setError("Couldn’t confirm delivery. Check the chat before sending again.")
     } finally {
       negotiation = undefined
-      setSending(false)
-      if (current()) field?.focus({ preventScroll: true })
+      if (draft() === pending) setDraft({ text: pending.text })
     }
   }
 
@@ -243,6 +264,16 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
         <p class="side-chat__note" role="status">
           Opening side chat…
         </p>
+      </Match>
+      <Match when={parent()}>
+        {(id) => (
+          <div class="side-chat__note">
+            <p>Side chat is available from the conversation that started this task.</p>
+            <button type="button" onClick={() => props.open(id())}>
+              Open parent conversation
+            </button>
+          </div>
+        )}
       </Match>
       <Match when={state() === "error" || (props.full && !ready())}>
         <div class="side-chat__note">
@@ -326,6 +357,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
           <p role="alert">{error()}</p>
         </Show>
         <form
+          data-focus-frame=""
           onSubmit={(event) => {
             event.preventDefault()
             void send()
@@ -337,7 +369,7 @@ function Thread(props: { scope: ChatScope; full: boolean; draftKey: string; open
             placeholder="Message side chat"
             rows={2}
             ref={field}
-            value={draft()}
+            value={draft().text}
             readOnly={sending()}
             onInput={(event) => edit(event.currentTarget.value)}
             onKeyDown={(event) => {

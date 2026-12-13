@@ -156,14 +156,17 @@ export function RightPaneFrame(props: {
   })
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!props.modal) return
+    // Portaled menus bubble through the Solid tree but own their keyboard interaction.
+    if (!props.modal || event.defaultPrevented || event.isComposing || !(event.target instanceof Element)) return
+    if (!refs.pane?.contains(event.target)) return
     if (event.key === "Escape") {
+      if (event.target.closest('[aria-haspopup][aria-expanded="true"]')) return
       event.preventDefault()
       event.stopPropagation()
       props.onClose()
       return
     }
-    if (event.key !== "Tab" || !refs.pane) return
+    if (event.key !== "Tab") return
     const items = Array.from(refs.pane.querySelectorAll<HTMLElement>(focusable)).filter(
       (item) => !item.closest('[hidden], [aria-hidden="true"], [inert]'),
     )
@@ -360,6 +363,10 @@ export function RightPane(
     if (target?.kind === "file")
       discardFileDraft(target.file.directory, target.file.path, target.file.scope, target.file.sessionID, owner.server)
     uiStore.closeWorkTab(target?.id ?? id)
+  }
+  const revealConversation = () => {
+    if (narrow()) uiStore.closeContext()
+    else setExpanded(false)
   }
   const closePane = async () => {
     const owner = fileOwner()
@@ -714,7 +721,7 @@ export function RightPane(
                   keyed
                   fallback={<p class="work-tab-empty">Start a chat to open a side conversation.</p>}
                 >
-                  {(id) => <SideChat sessionID={id} />}
+                  {(id) => <SideChat sessionID={id} onNavigate={revealConversation} />}
                 </Show>
               </Match>
               <Match when={context() === "tasks"}>
@@ -723,7 +730,7 @@ export function RightPane(
                   keyed
                   fallback={<p class="work-tab-empty">Tasks appear here once you start a chat.</p>}
                 >
-                  {(id) => <BackgroundTasks sessionID={id} />}
+                  {(id) => <BackgroundTasks sessionID={id} onNavigate={revealConversation} />}
                 </Show>
               </Match>
               <Match when={context() === "kernels"}>
@@ -792,14 +799,20 @@ function WorkTabStrip(props: {
   const workTabLabel = (tab: WorkTab) => workTabText(tab, language.t)
   let strip: HTMLElement | undefined
 
+  const reveal = () => {
+    strip?.querySelector<HTMLElement>('.inspector-tab-pair[data-active="true"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    })
+  }
   createEffect(() => {
-    const active = props.active
-    if (!active) return
-    queueMicrotask(() =>
-      Array.from(strip?.querySelectorAll<HTMLElement>("[data-work-tab]") ?? [])
-        .find((item) => item.dataset.workTab === active)
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
-    )
+    if (props.active) queueMicrotask(reveal)
+  })
+  onMount(() => {
+    if (!strip) return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    onCleanup(() => observer.disconnect())
   })
 
   return (
@@ -816,6 +829,7 @@ function WorkTabStrip(props: {
             class="inspector-tab-pair"
             title={tab.kind === "file" ? tab.file.path : tab.kind === "saved" ? tab.artifact.title : workTabLabel(tab)}
             data-active={props.active === tab.id ? "true" : undefined}
+            data-kind={tab.kind}
             role="presentation"
           >
             <button
@@ -823,6 +837,7 @@ function WorkTabStrip(props: {
               class="inspector-tab"
               role="tab"
               data-work-tab={tab.id}
+              aria-label={workTabLabel(tab)}
               tabindex={props.active === tab.id ? 0 : -1}
               aria-selected={props.active === tab.id}
               data-active={props.active === tab.id ? "true" : undefined}

@@ -116,7 +116,7 @@ export function WebChrome(props: {
         >
           <IconRefresh size={16} strokeWidth={1.5} />
         </button>
-        <label class="visual-pane__address" data-readonly={props.locked ? "true" : undefined}>
+        <label data-focus-frame="" class="visual-pane__address" data-readonly={props.locked ? "true" : undefined}>
           <Show when={!display()}>
             <span class="visual-pane__lock" aria-hidden="true">
               <IconSearch size={15} />

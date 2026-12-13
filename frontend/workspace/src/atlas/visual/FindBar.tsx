@@ -35,7 +35,7 @@ export function FindBar(props: {
   })
   return (
     <div class="visual-pane__find" role="search" aria-label={props.t("visual.control.find")}>
-      <label>
+      <label data-focus-frame="">
         <input
           ref={props.ref}
           type="text"

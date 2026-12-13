@@ -61,7 +61,7 @@ const until = async (check: () => boolean) => {
   expect(check()).toBe(true)
 }
 
-function scenario(primary: string, saved = false) {
+function scenario(primary: string, saved = false, options: { parentID?: string; delivery?: Promise<void> } = {}) {
   const id = "ses_side_" + primary.slice(4)
   const metadata = {
     projectID: "project_test",
@@ -92,15 +92,18 @@ function scenario(primary: string, saved = false) {
         request.headers.get("x-openscience-directory") !== "/study"
       )
         return json({}, { status: 403 })
-      if (path === "/session/" + primary) return json({ ...metadata, id: primary, projectID: "project_test" })
+      if (path === "/session/" + primary)
+        return json({ ...metadata, id: primary, projectID: "project_test", parentID: options.parentID })
       if (path === "/session" && request.method === "POST") saved = true
       if (path === "/session/" + id || path === "/session")
         return saved ? json({ ...metadata, id }) : json({}, { status: 404 })
       if (path.endsWith("/message")) return json([])
       if (path === "/runtime/capabilities")
         return json({ protocolVersion: "1.0", idempotentPrompts: true, richInputs: true })
-      if (path === "/runtime/prompt")
+      if (path === "/runtime/prompt") {
+        await options.delivery
         return json({ sessionID: id, runID: "run_test", status: "accepted" }, { status: 202 })
+      }
       if (path === "/session/" + id + "/abort") return json(true)
       return json({}, { status: 400 })
     },
@@ -113,10 +116,10 @@ function scenario(primary: string, saved = false) {
     projectID: "project_test",
     throwOnError: true,
   })
-  const mount = (sessionID = primary) => {
+  const mount = (sessionID = primary, onNavigate?: () => void) => {
     const host = document.createElement("div")
     document.body.append(host)
-    const dispose = web.render(() => web.createComponent(subject.SideChat, { sessionID }), host)
+    const dispose = web.render(() => web.createComponent(subject.SideChat, { sessionID, onNavigate }), host)
     cleanups.push(dispose)
     return { host, dispose }
   }
@@ -181,6 +184,61 @@ test("a reopened side chat follows only visible parts of its own transcript and 
   await until(() => !!reopened.host.querySelector("textarea"))
   expect(reopened.host.querySelector("textarea")!.value).toBe("Unsaved")
   expect(requests.some((r) => !!r.body)).toBe(false)
+})
+
+test("a delayed side reply leaves focus in the main chat once the user returns there", async () => {
+  const delivery = Promise.withResolvers<void>()
+  const { mount, requests } = scenario("ses_focus", true, { delivery: delivery.promise })
+  const { host } = mount()
+  const main = document.createElement("textarea")
+  document.body.append(main)
+  await until(() => !!host.querySelector("textarea"))
+  const input = host.querySelector("textarea")!
+  input.value = "Review notes"
+  input.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  expect(document.activeElement).toBe(input)
+  await until(() => requests.some((r) => r.path === "/runtime/prompt"))
+  main.focus()
+  delivery.resolve()
+  await until(() => input.value === "")
+  expect(document.activeElement).toBe(main)
+})
+
+test("remounting while a send is pending keeps one submission and clears the delivered draft", async () => {
+  const delivery = Promise.withResolvers<void>()
+  const { mount, requests } = scenario("ses_pending", true, { delivery: delivery.promise })
+  const { host, dispose } = mount()
+  await until(() => !!host.querySelector("textarea"))
+  const input = host.querySelector("textarea")!
+  input.value = "One submission"
+  input.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  await until(() => requests.some((r) => r.path === "/runtime/prompt"))
+  dispose()
+  const reopened = mount()
+  await until(() => !!reopened.host.querySelector("textarea"))
+  const next = reopened.host.querySelector("textarea")!
+  expect(next.readOnly).toBe(true)
+  next.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  delivery.resolve()
+  await until(() => next.value === "" && !next.readOnly)
+  expect(requests.filter((r) => r.path === "/runtime/prompt")).toHaveLength(1)
+})
+
+test("a delegated task links back to its parent without opening a companion", async () => {
+  const { mount, requests } = scenario("ses_task", false, { parentID: "ses_owner" })
+  const steps: number[] = []
+  const { host } = mount("ses_task", () => steps.push(fixture.paths.length))
+  await until(() => !!host.querySelector("button"))
+  expect(host.querySelector("textarea")).toBeNull()
+  expect(host.querySelector('[role="alert"]')).toBeNull()
+  const button = host.querySelector("button")!
+  expect(button.textContent).toContain("Open parent conversation")
+  button.click()
+  expect(steps).toEqual([0])
+  expect(fixture.paths).toEqual(["/project_test/session/ses_owner"])
+  expect(requests.map((request) => request.path)).toEqual(["/session/ses_task"])
 })
 
 test("a mismatched workspace is never hydrated or submitted", async () => {

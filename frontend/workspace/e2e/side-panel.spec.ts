@@ -40,6 +40,16 @@ test("the side panel opens a unified diff and switches tabs without duplicates",
   await menu.getByRole("menuitem", { name: /^Changes/ }).click()
   await expect(tabs.getByRole("tab")).toHaveCount(2)
   await expect(changes).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 800 })
+  await add.click()
+  await expect(menu).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  await expect(add).toBeFocused()
+  await expect(changes).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(changes).toBeHidden()
   expect(errors).toEqual([])
 })
 
@@ -69,14 +79,27 @@ test("side chat keeps its own model turn and draft when switching views and relo
     await expect(field).toBeFocused()
     const token = "E2E_OK_" + Date.now()
     await field.fill("Reply with exactly: " + token)
+    await page.route(
+      "**/runtime/prompt*",
+      async (route) => {
+        await main.focus()
+        await route.continue()
+      },
+      { times: 1 },
+    )
     await field.press("Enter")
     const reply = chat.locator('[data-role="assistant"]').filter({ hasText: token })
     await expect(reply).toBeVisible({ timeout: 20000 })
+    await expect(main).toBeFocused()
     await expect(main).toContainText("Unsent main draft")
     expect((await sdk.session.messages({ sessionID: primary })).data).toHaveLength(0)
     await page.reload()
     await expect(reply).toBeVisible()
     await expect(page).toHaveURL(new RegExp("/session/" + primary))
+    await page.setViewportSize({ width: 390, height: 800 })
+    await chat.getByRole("button", { name: "Open full chat" }).click()
+    await expect(page).toHaveURL(new RegExp("/session/" + side))
+    await expect(chat).toBeHidden()
   } finally {
     await sdk.session.delete({ sessionID: side }).catch(() => undefined)
   }
@@ -93,8 +116,11 @@ test("the task list shows this conversation’s agents and opens their session",
     const finished = tasks.getByRole("button", { name: /Finished.*1/ })
     await expect(finished).toBeVisible()
     if ((await finished.getAttribute("aria-expanded")) === "false") await finished.click()
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect(page.getByRole("dialog").filter({ has: tasks })).toBeVisible()
     await tasks.getByRole("button", { name: /Open task Check the latest references/ }).click()
     await expect(page).toHaveURL(new RegExp("/session/" + task.id))
+    await expect(tasks).toBeHidden()
   } finally {
     await sdk.session.delete({ sessionID: task.id }).catch(() => undefined)
   }
