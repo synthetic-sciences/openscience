@@ -79,6 +79,13 @@ describe("the Browser pane's control labels", () => {
   test("is in every locale", async () => {
     const keys = Object.keys(en).filter((key) => key.startsWith("visual.control."))
     expect(keys).toEqual([
+      "visual.control.tabs",
+      "visual.control.saved",
+      "visual.control.zoom",
+      "visual.control.closeZoom",
+      "visual.control.zoomIn",
+      "visual.control.zoomOut",
+      "visual.control.actualSize",
       "visual.control.find",
       "visual.control.previous",
       "visual.control.next",

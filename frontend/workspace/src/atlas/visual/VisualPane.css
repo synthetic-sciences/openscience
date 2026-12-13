@@ -712,3 +712,18 @@ button.visual-pane__link {
     max-width: none;
   }
 }
+
+.visual-pane__zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 8px 12px;
+}
+.visual-pane__zoom-row > span {
+  margin-inline-end: auto;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.visual-pane__zoom[aria-expanded="true"] {
+  color: var(--color-text-interactive);
+}

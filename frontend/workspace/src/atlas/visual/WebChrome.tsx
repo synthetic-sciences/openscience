@@ -1,5 +1,4 @@
-import { createEffect, on, Show, type JSX } from "solid-js"
-import { DropdownMenu } from "@synsci/ui/dropdown-menu"
+import { createEffect, createSignal, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   IconAlertCircle,
@@ -10,6 +9,8 @@ import {
   IconShield,
   IconStar,
   IconStarFilled,
+  IconPlus,
+  IconX,
 } from "@/atlas/shared/Icon"
 import type { PaneKey } from "./VisualPane"
 import { bridgeError, type WebAction, type WebTab } from "./bridge"
@@ -54,6 +55,12 @@ export function WebChrome(props: {
     ),
   )
 
+  const [zoomOpen, setZoomOpen] = createSignal(false)
+  let trigger: HTMLButtonElement | undefined
+  const closeZoom = () => {
+    setZoomOpen(false)
+    trigger?.focus()
+  }
   const zoomable = () =>
     props.canZoom &&
     !props.locked &&
@@ -62,6 +69,7 @@ export function WebChrome(props: {
     !props.tab.loadError &&
     props.tab.zoom !== undefined &&
     /^https?:/i.test(props.tab.url)
+  createEffect(on([zoomable, () => props.tab.id, () => props.tab.url], () => setZoomOpen(false)))
   const send = (action: WebAction, args: Record<string, unknown> = {}) => {
     if (props.locked || (action === "zoom" && !zoomable())) return
     if (action === "back" && !props.tab.canGoBack) return
@@ -187,50 +195,75 @@ export function WebChrome(props: {
           </button>
         </Show>
         <Show when={zoomable()}>
-          <DropdownMenu placement="bottom-end" gutter={6}>
-            <DropdownMenu.Trigger
-              class="visual-pane__button visual-pane__zoom"
-              aria-label={(props.t?.("visual.control.zoom") ?? "Page zoom") + " " + props.tab.zoom + "%"}
-              title={props.t?.("visual.control.zoom") ?? "Page zoom"}
-            >
-              {props.tab.zoom}%
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content>
-                <DropdownMenu.Item
-                  disabled={props.tab.zoom! >= 200}
-                  closeOnSelect={false}
-                  onSelect={() => send("zoom", { direction: "in" })}
-                >
-                  <DropdownMenu.ItemLabel>{props.t?.("visual.control.zoomIn") ?? "Zoom in"}</DropdownMenu.ItemLabel>
-                  <span aria-hidden="true">+</span>
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  disabled={props.tab.zoom! <= 50}
-                  closeOnSelect={false}
-                  onSelect={() => send("zoom", { direction: "out" })}
-                >
-                  <DropdownMenu.ItemLabel>{props.t?.("visual.control.zoomOut") ?? "Zoom out"}</DropdownMenu.ItemLabel>
-                  <span aria-hidden="true">−</span>
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator />
-                <DropdownMenu.Item
-                  disabled={props.tab.zoom === 100}
-                  onSelect={() => send("zoom", { direction: "reset" })}
-                >
-                  <DropdownMenu.ItemLabel>
-                    {props.t?.("visual.control.actualSize") ?? "Actual size"}
-                  </DropdownMenu.ItemLabel>
-                  <span aria-hidden="true">100%</span>
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu>
+          <button
+            type="button"
+            ref={trigger}
+            class="visual-pane__button visual-pane__zoom"
+            aria-expanded={zoomOpen()}
+            aria-label={(props.t?.("visual.control.zoom") ?? "Page zoom") + " " + props.tab.zoom + "%"}
+            title={props.t?.("visual.control.zoom") ?? "Page zoom"}
+            onClick={() => setZoomOpen(!zoomOpen())}
+          >
+            {props.tab.zoom}%
+          </button>
         </Show>
         <Show when={props.tab.signedIn}>
           <span class="visual-pane__badge">Signed in</span>
         </Show>
       </div>
+      {/* Keep the native view attached. An overlapping menu would hide the page being resized. */}
+      <Show when={zoomOpen() && zoomable()}>
+        <div
+          class="visual-pane__zoom-row"
+          role="group"
+          aria-label={props.t?.("visual.control.zoom") ?? "Page zoom"}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return
+            event.stopPropagation()
+            closeZoom()
+          }}
+        >
+          <span>{props.t?.("visual.control.zoom") ?? "Page zoom"}</span>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            aria-label={props.t?.("visual.control.zoomOut") ?? "Zoom out"}
+            disabled={(props.tab.zoom ?? 100) <= 50}
+            onClick={() => send("zoom", { direction: "out" })}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path stroke="currentColor" stroke-linecap="round" stroke-width="1.5" d="M3 8h10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="visual-pane__button"
+            disabled={props.tab.zoom === 100}
+            title={props.t?.("visual.control.actualSize") ?? "Actual size"}
+            aria-label={props.t?.("visual.control.actualSize") ?? "Actual size"}
+            onClick={() => send("zoom", { direction: "reset" })}
+          >
+            100%
+          </button>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            aria-label={props.t?.("visual.control.zoomIn") ?? "Zoom in"}
+            disabled={(props.tab.zoom ?? 100) >= 200}
+            onClick={() => send("zoom", { direction: "in" })}
+          >
+            <IconPlus size={16} />
+          </button>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            aria-label={props.t?.("visual.control.closeZoom") ?? "Close zoom"}
+            onClick={closeZoom}
+          >
+            <IconX size={15} />
+          </button>
+        </div>
+      </Show>
       <Show when={props.tab.loading}>
         <div class="visual-pane__progress" role="progressbar" aria-label="Loading page" />
       </Show>

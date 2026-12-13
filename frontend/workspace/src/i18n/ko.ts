@@ -13,6 +13,7 @@ export const dict = {
   "visual.control.tabs": "모든 탭",
   "visual.control.saved": "저장됨",
   "visual.control.zoom": "페이지 확대/축소",
+  "visual.control.closeZoom": "확대/축소 닫기",
   "visual.control.zoomIn": "확대",
   "visual.control.zoomOut": "축소",
   "visual.control.actualSize": "실제 크기",

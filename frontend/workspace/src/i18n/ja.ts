@@ -13,6 +13,7 @@ export const dict = {
   "visual.control.tabs": "すべてのタブ",
   "visual.control.saved": "保存済み",
   "visual.control.zoom": "ページのズーム",
+  "visual.control.closeZoom": "ズームを閉じる",
   "visual.control.zoomIn": "拡大",
   "visual.control.zoomOut": "縮小",
   "visual.control.actualSize": "実際のサイズ",

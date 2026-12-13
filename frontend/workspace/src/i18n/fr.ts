@@ -13,6 +13,7 @@ export const dict = {
   "visual.control.tabs": "Tous les onglets",
   "visual.control.saved": "Enregistrés",
   "visual.control.zoom": "Zoom de la page",
+  "visual.control.closeZoom": "Fermer le zoom",
   "visual.control.zoomIn": "Agrandir",
   "visual.control.zoomOut": "Réduire",
   "visual.control.actualSize": "Taille réelle",

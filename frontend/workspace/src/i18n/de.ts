@@ -17,6 +17,7 @@ export const dict = {
   "visual.control.tabs": "Alle Tabs",
   "visual.control.saved": "Gespeichert",
   "visual.control.zoom": "Seitenzoom",
+  "visual.control.closeZoom": "Zoom schließen",
   "visual.control.zoomIn": "Vergrößern",
   "visual.control.zoomOut": "Verkleinern",
   "visual.control.actualSize": "Originalgröße",

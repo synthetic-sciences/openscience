@@ -10,7 +10,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Open a page or start a search directly in the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
 - Search grouped settings with Ctrl+F or Command+F. Narrow windows keep controls reachable. Larger startup and recovery screens offer next steps when loading fails.
-- Find text on the current website with Ctrl+F or Command+F and move through matches with Enter or Shift+Enter.
+- Find text on a website with Ctrl+F or Command+F. Use All tabs to switch by title or site, and zoom individual pages while you’re in control.
 - Name and switch ChatGPT sign-ins and Anthropic API keys in Models. New requests use the active profile without automatic account failover.
 - Launch separate Claude Code profiles in a local Terminal. Each profile keeps its own CLI sign-in across projects on this device.
 

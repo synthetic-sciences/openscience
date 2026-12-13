@@ -16,6 +16,7 @@ export const dict = {
   "visual.control.tabs": "所有标签页",
   "visual.control.saved": "已保存",
   "visual.control.zoom": "页面缩放",
+  "visual.control.closeZoom": "关闭缩放",
   "visual.control.zoomIn": "放大",
   "visual.control.zoomOut": "缩小",
   "visual.control.actualSize": "实际大小",

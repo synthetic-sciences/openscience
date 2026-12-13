@@ -13,6 +13,7 @@ export const dict = {
   "visual.control.tabs": "Wszystkie karty",
   "visual.control.saved": "Zapisane",
   "visual.control.zoom": "Powiększenie strony",
+  "visual.control.closeZoom": "Zamknij powiększenie",
   "visual.control.zoomIn": "Powiększ",
   "visual.control.zoomOut": "Pomniejsz",
   "visual.control.actualSize": "Rozmiar rzeczywisty",

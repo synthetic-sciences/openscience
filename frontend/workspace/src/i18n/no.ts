@@ -16,6 +16,7 @@ export const dict = {
   "visual.control.tabs": "Alle faner",
   "visual.control.saved": "Lagret",
   "visual.control.zoom": "Sidezoom",
+  "visual.control.closeZoom": "Lukk zoom",
   "visual.control.zoomIn": "Zoom inn",
   "visual.control.zoomOut": "Zoom ut",
   "visual.control.actualSize": "Faktisk størrelse",

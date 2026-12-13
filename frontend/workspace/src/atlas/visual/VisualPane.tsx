@@ -65,6 +65,7 @@ const ENGLISH: Record<PaneKey, string> = {
   "visual.control.tabs": "All tabs",
   "visual.control.saved": "Saved",
   "visual.control.zoom": "Page zoom",
+  "visual.control.closeZoom": "Close zoom",
   "visual.control.zoomIn": "Zoom in",
   "visual.control.zoomOut": "Zoom out",
   "visual.control.actualSize": "Actual size",

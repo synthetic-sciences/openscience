@@ -1298,6 +1298,9 @@ export async function webChecks({
       assert.equal(JSON.stringify(match.find).includes("results"), false)
       await act("stop_find", { tab })
       assert.ok((await pushes(sessionID)).some((state) => state.closeFind))
+      const percentage = async () => (await pushes(sessionID)).at(-1)?.web.tabs.find((item) => item.id === tab)?.zoom
+      await act("zoom", { tab, direction: "in" })
+      assert.equal(await until(percentage, (value) => value === 110), 110)
       await act("navigate", { tab, url: "docs.smoke.test/cursor" })
       await visit("https://docs.smoke.test/cursor")
       await act("back", { tab })
@@ -1306,7 +1309,9 @@ export async function webChecks({
       await visit("https://docs.smoke.test/cursor")
       await act("reload", { tab })
       assert.ok((await hits("www.google.com")).some((hit) => hit.url === url))
-      return "Search terms and direct addresses reached the expected local fixtures"
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
+      assert.equal(await until(percentage, (value) => value === 100), 100)
+      return "Search and history reached the local fixtures. Hand-back reset isolated page zoom."
     } finally {
       await show()
       await forget(sessionID)

@@ -13,6 +13,7 @@ export const dict = {
   "visual.control.tabs": "Все вкладки",
   "visual.control.saved": "Сохранённые",
   "visual.control.zoom": "Масштаб страницы",
+  "visual.control.closeZoom": "Закрыть масштабирование",
   "visual.control.zoomIn": "Увеличить",
   "visual.control.zoomOut": "Уменьшить",
   "visual.control.actualSize": "Исходный размер",

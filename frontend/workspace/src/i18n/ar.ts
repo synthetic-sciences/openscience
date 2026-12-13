@@ -12,6 +12,7 @@ export const dict = {
   "visual.control.tabs": "كل علامات التبويب",
   "visual.control.saved": "المحفوظات",
   "visual.control.zoom": "تكبير الصفحة",
+  "visual.control.closeZoom": "إغلاق التكبير",
   "visual.control.zoomIn": "تكبير",
   "visual.control.zoomOut": "تصغير",
   "visual.control.actualSize": "الحجم الفعلي",

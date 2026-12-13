@@ -12,6 +12,7 @@ export const dict = {
   "visual.control.tabs": "แท็บทั้งหมด",
   "visual.control.saved": "บันทึกแล้ว",
   "visual.control.zoom": "ซูมหน้าเว็บ",
+  "visual.control.closeZoom": "ปิดการซูม",
   "visual.control.zoomIn": "ขยาย",
   "visual.control.zoomOut": "ย่อ",
   "visual.control.actualSize": "ขนาดจริง",
