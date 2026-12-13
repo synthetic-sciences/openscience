@@ -1,5 +1,6 @@
 import type { APICallError } from "ai"
 import path from "path"
+import { Auth } from "../auth"
 import { Global } from "../global"
 import { CodexModels } from "./codex-models"
 import { ModelFamily } from "./family"
@@ -52,19 +53,27 @@ export namespace ModelRejection {
     return false
   }
 
+  function scope(providerID: string, credentials: Record<string, Auth.Info>) {
+    if (providerID !== "openai-codex" && providerID !== "anthropic") return providerID
+    const id = credentials[providerID] && Auth.profileID(credentials[providerID])
+    return id && id !== "default" ? providerID + "/" + id : providerID
+  }
+
   export async function record(providerID: string, modelID: string, at = new Date()) {
     if (wallet(providerID)) return
     const records = { ...(await load()) }
-    records[providerID] = { ...records[providerID], [modelID]: at.toISOString() }
+    const key = scope(providerID, await Auth.all())
+    records[key] = { ...records[key], [modelID]: at.toISOString() }
     await save(records)
   }
 
   /** A function telling whether a route rejected a model in the last day. */
   export async function active(): Promise<(providerID: string, modelID: string) => boolean> {
     const records = await load()
+    const credentials = await Auth.all()
     const now = Date.now()
     return (providerID, modelID) => {
-      const at = records[providerID]?.[modelID]
+      const at = records[scope(providerID, credentials)]?.[modelID]
       return !!at && now - Date.parse(at) < TTL_MS
     }
   }
@@ -75,8 +84,9 @@ export namespace ModelRejection {
 
   export async function clear(providerID: string) {
     const records = { ...(await load()) }
-    if (!records[providerID]) return
-    delete records[providerID]
+    const key = scope(providerID, await Auth.all())
+    if (!records[key]) return
+    delete records[key]
     await save(records)
   }
 

@@ -60,19 +60,23 @@ export namespace CodexModels {
 
   type Cached = { etag?: string; fetchedAt: number; clientVersion: string; raw: unknown }
 
-  const cacheFile = () => path.join(Global.Path.cache, "codex-models.json")
+  // Each account has its own entitlements, ETag and refresh cooldown. Never
+  // use a label, an account identifier or an OAuth token as a filename.
+  type Session = { file: string; last?: List; lastAttempt: number; notedEtag?: string; inflight?: Promise<void> }
+  const sessions = new Map<string, Session>()
+  function session(auth?: Auth.Oauth): Session {
+    const id = auth ? Auth.profileID(auth) : "default"
+    const current = sessions.get(id)
+    if (current) return current
+    const file = path.join(Global.Path.cache, id === "default" ? "codex-models.json" : "codex-models-" + id + ".json")
+    const created = { file, lastAttempt: 0 }
+    sessions.set(id, created)
+    return created
+  }
 
-  let last: List | undefined
-  let lastAttempt = 0
-  let notedEtag: string | undefined
-  let inflight: Promise<void> | undefined
-
-  /** Forget in-memory state (the disk cache stays). */
+  /** Forget in-memory state (the disk caches stay). */
   export function reset() {
-    last = undefined
-    lastAttempt = 0
-    notedEtag = undefined
-    inflight = undefined
+    sessions.clear()
   }
 
   function newer(version: string, than: string) {
@@ -128,8 +132,8 @@ export namespace CodexModels {
     return entries
   }
 
-  async function readCache(): Promise<Cached | undefined> {
-    return Bun.file(cacheFile())
+  async function readCache(owner: Session): Promise<Cached | undefined> {
+    return Bun.file(owner.file)
       .json()
       .catch(() => undefined)
   }
@@ -138,13 +142,14 @@ export namespace CodexModels {
 
   /** The list to offer now: the last fetched, else the disk cache, else the hand list. Never fetches. */
   export async function current(): Promise<List> {
-    if (last) return last
-    const cached = await readCache()
+    const owner = session(await signIn())
+    if (owner.last) return owner.last
+    const cached = await readCache(owner)
     if (cached) {
       const entries = parse(cached.raw)
       if (entries.length) {
-        last = { entries, etag: cached.etag, source: "cache" }
-        return last
+        owner.last = { entries, etag: cached.etag, source: "cache" }
+        return owner.last
       }
     }
     return fallback()
@@ -152,7 +157,7 @@ export namespace CodexModels {
 
   /** Whether the cached list is missing or a day old. */
   export async function stale() {
-    const cached = await readCache()
+    const cached = await readCache(session(await signIn()))
     return !cached || Date.now() - cached.fetchedAt > STALE_MS
   }
 
@@ -174,9 +179,7 @@ export namespace CodexModels {
     })
   }
 
-  async function fetchList(reason: string) {
-    let auth = await signIn()
-    if (!auth) return
+  async function fetchList(reason: string, owner: Session, auth: Auth.Oauth) {
     // Same refresh the transport uses; dynamic import avoids a cycle (the plugin imports Provider).
     const { refreshCodexAuth } = await import("../plugin/codex")
     if (auth.expires < Date.now()) auth = await refreshCodexAuth(auth)
@@ -193,10 +196,11 @@ export namespace CodexModels {
       return
     }
     const etag = response.headers.get("etag") ?? undefined
-    const previous = await readCache()
+    if (session(await signIn()) !== owner) return
+    const previous = await readCache(owner)
     const cached: Cached = { etag, fetchedAt: Date.now(), clientVersion: CLIENT_VERSION, raw }
-    await Bun.write(cacheFile(), JSON.stringify(cached))
-    last = { entries, etag, source: "live" }
+    await Bun.write(owner.file, JSON.stringify(cached))
+    owner.last = { entries, etag, source: "live" }
     // Only a changed list is worth rebuilding provider state for.
     if (JSON.stringify(previous?.raw) === JSON.stringify(raw)) return
     // What ChatGPT sign-in rejected was judged against the old list.
@@ -216,26 +220,29 @@ export namespace CodexModels {
   }
 
   /** Fetch the list again: at most once a minute, whatever asks. Never throws. */
-  export function refresh(reason: "boot" | "etag" | "rejection"): Promise<void> {
-    if (inflight) return inflight
-    if (Date.now() - lastAttempt < MIN_INTERVAL_MS) return Promise.resolve()
-    lastAttempt = Date.now()
-    inflight = fetchList(reason)
+  export async function refresh(reason: "boot" | "etag" | "rejection"): Promise<void> {
+    const auth = await signIn()
+    if (!auth) return
+    const owner = session(auth)
+    if (owner.inflight) return owner.inflight
+    if (Date.now() - owner.lastAttempt < MIN_INTERVAL_MS) return
+    owner.lastAttempt = Date.now()
+    owner.inflight = fetchList(reason, owner, auth)
       .catch((error) => log.warn("codex model list refresh failed", { reason, error: String(error) }))
       .finally(() => {
-        inflight = undefined
+        owner.inflight = undefined
       })
-    return inflight
+    return owner.inflight
   }
 
-  /** Called with each Codex response's `x-models-etag`: a change means the list changed. */
-  export function noteEtag(etag: string | null | undefined): Promise<void> {
-    if (!etag) return Promise.resolve()
-    if (notedEtag === undefined || notedEtag === etag) {
-      notedEtag = etag
-      return Promise.resolve()
-    }
-    notedEtag = etag
-    return refresh("etag")
+  /** Called with each Codex response's x-models-etag. */
+  export async function noteEtag(etag: string | null | undefined, sender?: object): Promise<void> {
+    if (!etag) return
+    const auth = await signIn()
+    if (!auth || (sender && Auth.profileID(sender) !== Auth.profileID(auth))) return
+    const owner = session(auth)
+    const previous = owner.notedEtag
+    owner.notedEtag = etag
+    if (previous && previous !== etag) return refresh("etag")
   }
 }

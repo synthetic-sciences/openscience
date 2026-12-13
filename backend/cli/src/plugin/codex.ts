@@ -335,12 +335,15 @@ export class CodexCredentialsChangedError extends Error {
 }
 
 export async function refreshCodexAuth(previous: Auth.Oauth): Promise<Auth.Oauth> {
-  const pending = refreshInflight.get(previous.refresh)
+  const owner = Auth.profileID(previous)
+  const key = JSON.stringify([owner, previous.refresh])
+  const pending = refreshInflight.get(key)
   if (pending) return pending
   const read = async () => {
     const current = await Auth.get("openai-codex")
     if (
       current?.type !== "oauth" ||
+      Auth.profileID(current) !== owner ||
       (previous.accountId !== undefined && current.accountId !== previous.accountId) ||
       current.enterpriseUrl !== previous.enterpriseUrl
     )
@@ -369,8 +372,8 @@ export async function refreshCodexAuth(previous: Auth.Oauth): Promise<Auth.Oauth
     const latest = await read()
     if (latest.access && latest.expires > Date.now()) return latest
     throw new CodexCredentialsChangedError()
-  })().finally(() => refreshInflight.delete(previous.refresh))
-  refreshInflight.set(previous.refresh, task)
+  })().finally(() => refreshInflight.delete(key))
+  refreshInflight.set(key, task)
   return task
 }
 
@@ -481,7 +484,7 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
     auth: {
       provider: "openai-codex",
       async loader(getAuth, _provider) {
-        const auth = await getAuth()
+        const auth: Auth.Info = await getAuth()
         if (auth?.type !== "oauth") return {}
 
         // Provider models + cost-zeroing are handled at database
@@ -506,7 +509,12 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
             }
 
             let currentAuth: Auth.Info = await getAuth()
-            if (currentAuth?.type !== "oauth") throw new CodexCredentialsChangedError()
+            if (
+              currentAuth?.type !== "oauth" ||
+              Auth.profileID(currentAuth) !== Auth.profileID(auth) ||
+              (auth.accountId !== undefined && currentAuth.accountId !== auth.accountId)
+            )
+              throw new CodexCredentialsChangedError()
 
             // Refresh before expiry without revoking the turn doing the refresh.
             if (!currentAuth.access || currentAuth.expires < Date.now() + REFRESH_MARGIN_MS) {
@@ -654,7 +662,7 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
             const recordUsage = (result: Response) => {
               if (!isCodexRoute) return
               // A different models ETag means Codex's model list changed.
-              void CodexModels.noteEtag(result.headers.get("x-models-etag"))
+              void CodexModels.noteEtag(result.headers.get("x-models-etag"), currentAuth).catch(() => undefined)
               try {
                 const info = CodexUsage.parse(result.headers)
                 if (!info) return

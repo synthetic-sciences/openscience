@@ -55,6 +55,113 @@ export namespace Auth {
 
   const filepath = path.join(Global.Path.data, "auth.json")
 
+  export const ProfileProvider = z.enum(["openai-codex", "anthropic"])
+  export type ProfileProvider = z.infer<typeof ProfileProvider>
+  export const ProfileLabel = z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u)
+  const Identity = z.object({ id: z.union([z.literal("default"), z.uuid()]), label: ProfileLabel })
+  export const Profile = Identity.extend({
+    type: z.enum(["oauth", "api"]),
+    active: z.boolean(),
+  }).meta({ ref: "ProviderProfile" })
+  export type Profile = z.infer<typeof Profile>
+  const Stored = Identity.extend({ credential: z.discriminatedUnion("type", [Oauth, Api]) })
+  type Stored = z.infer<typeof Stored>
+  const profileKey = (providerID: ProfileProvider) => "$profiles/" + providerID
+  const profileIDs = new WeakMap<object, string>()
+  export const profileID = (credential: object) => profileIDs.get(credential) ?? "default"
+  export class ProfileError extends Error {}
+
+  // The active credential stays in its historical location. Other accounts
+  // are never returned by resolve(), inherited by tools or treated as providers.
+  function readProfiles(data: Record<string, unknown>, providerID: ProfileProvider) {
+    const saved = Stored.array().safeParse(data[profileKey(providerID)] ?? [])
+    if (
+      !saved.success ||
+      saved.data.some(({ credential }) =>
+        providerID === "openai-codex"
+          ? credential.type !== "oauth"
+          : credential.type !== "api" || isAtlasApiKey(credential.key),
+      )
+    )
+      throw new ProfileError("Cannot read the saved profiles. No credentials changed.")
+    const current = data[providerID]
+    if (!current) return { saved: saved.data, active: undefined }
+    const credential = (providerID === "anthropic" ? Api : Oauth).safeParse(current)
+    if (!credential.success || (credential.data.type === "api" && isAtlasApiKey(credential.data.key)))
+      throw new ProfileError("This connection is managed outside provider profiles.")
+    const identity = Identity.safeParse((current as Record<string, unknown>).profile)
+    const active: Stored = {
+      ...(identity.success
+        ? identity.data
+        : { id: "default", label: providerID === "anthropic" ? "Anthropic" : "ChatGPT" }),
+      credential: credential.data,
+    }
+    return { saved: saved.data, active }
+  }
+
+  export async function profiles(providerID: ProfileProvider): Promise<Profile[]> {
+    const { active, saved } = readProfiles(await JsonStore.read(filepath), providerID)
+    return (active ? [active, ...saved] : saved).map((row) => ({
+      id: row.id,
+      label: row.label,
+      type: row.credential.type,
+      active: row === active,
+    }))
+  }
+
+  type ProfileAction =
+    { kind: "add"; label: string; credential: Stored["credential"] } | { kind: "activate" | "remove"; id: string }
+
+  export async function changeProfile(providerID: ProfileProvider, action: ProfileAction) {
+    await CredentialLifecycle.update(async () => {
+      const { active, saved } = readProfiles(await JsonStore.read(filepath), providerID)
+      const rows = active ? [active, ...saved] : saved
+      const selected = (() => {
+        if (action.kind !== "add") {
+          const match = rows.find((row) => row.id === action.id)
+          if (!match) throw new ProfileError("This profile no longer exists. Refresh and try again.")
+          return match
+        }
+        const credential = action.credential
+        if (providerID === "anthropic" ? credential.type !== "api" : credential.type !== "oauth")
+          throw new ProfileError("This connection method does not match the provider.")
+        if (credential.type === "api" && (!credential.key.trim() || isAtlasApiKey(credential.key)))
+          throw new ProfileError("Enter a valid Anthropic API key.")
+        const label = ProfileLabel.parse(action.label)
+        if (credential.type === "api" && label.includes(credential.key))
+          throw new ProfileError("Choose a label that does not include your API key.")
+        if (rows.some((row) => row.label.toLowerCase() === label.toLowerCase()))
+          throw new ProfileError("A profile with this name already exists.")
+        const duplicate = rows.some(({ credential: existing }) =>
+          credential.type === "api"
+            ? existing.type === "api" && existing.key === credential.key
+            : existing.type === "oauth" &&
+              (existing.refresh === credential.refresh || existing.access === credential.access),
+        )
+        if (duplicate) throw new ProfileError("This connection is already saved.")
+        return { id: crypto.randomUUID(), label, credential }
+      })()
+      if (action.kind === "activate" && selected === active) return
+      const next = action.kind === "remove" ? (selected === active ? undefined : active) : selected
+      const remaining = rows.filter((row) => row !== next && row !== selected)
+      return {
+        reason: "provider-auth.profile:" + providerID,
+        action: () =>
+          JsonStore.update(filepath, (data) => {
+            if (next) data[providerID] = { ...next.credential, profile: { id: next.id, label: next.label } }
+            else delete data[providerID]
+            if (remaining.length) data[profileKey(providerID)] = remaining
+            else delete data[profileKey(providerID)]
+          }),
+      }
+    })
+  }
+
   export async function get(providerID: string) {
     const auth = await all()
     return auth[providerID]
@@ -97,6 +204,11 @@ export namespace Auth {
         const parsed = Info.safeParse(value)
         if (!parsed.success) return acc
         if (parsed.data.type === "api" && isAtlasApiKey(parsed.data.key)) return acc
+        if (key.startsWith("$profiles/")) return acc
+        if (key === "openai-codex" || key === "anthropic") {
+          const identity = Identity.safeParse((value as Record<string, unknown>).profile)
+          if (identity.success) profileIDs.set(parsed.data, identity.data.id)
+        }
         acc[key] = parsed.data
         return acc
       },
@@ -111,6 +223,7 @@ export namespace Auth {
   }
 
   export async function set(key: string, info: Info) {
+    if (key.startsWith("$profiles/")) throw new ProfileError("Reserved provider identifier.")
     if (info.type === "api" && isAtlasApiKey(info.key)) {
       throw new Error(
         "Ace workspace credentials belong to OpenScience sign-in, not provider keys. Sign in to Ace or add a provider key you control.",
@@ -119,7 +232,21 @@ export namespace Auth {
     const selectsByok = key === "openrouter" && info.type === "api" && !isAtlasApiKey(info.key)
     await CredentialLifecycle.mutate(`provider-auth.set:${key}`, async () => {
       if (!selectsByok) {
-        await JsonStore.update(filepath, (data) => ({ ...data, [key]: info }))
+        await JsonStore.update(filepath, (data) => {
+          const provider = ProfileProvider.safeParse(key)
+          if (!provider.success || !data[profileKey(provider.data)]) {
+            const metadata = Identity.safeParse((data[key] as Record<string, unknown> | undefined)?.profile)
+            data[key] = provider.success && metadata.success ? { ...info, profile: metadata.data } : info
+            return
+          }
+          // Older clients still write the canonical provider slot. Do not
+          // reuse the "default" identity if it belongs to a parked account.
+          const { active, saved } = readProfiles(data, provider.data)
+          const profile = active
+            ? { id: active.id, label: active.label }
+            : { id: crypto.randomUUID(), label: (key === "anthropic" ? "Anthropic " : "ChatGPT ") + (saved.length + 1) }
+          data[key] = { ...info, profile }
+        })
         return
       }
       const previous = await JsonStore.read(filepath)
@@ -170,25 +297,55 @@ export namespace Auth {
       throw new Error("OAuth refresh changed the connected account; reconnect the provider.")
     }
     const result = await CredentialLifecycle.update(async () => {
-      const current = Oauth.safeParse((await JsonStore.read(filepath))[key])
-      if (
-        !current.success ||
-        current.data.refresh !== previous.refresh ||
-        current.data.access !== previous.access ||
-        current.data.expires !== previous.expires ||
-        current.data.accountId !== previous.accountId ||
-        current.data.enterpriseUrl !== previous.enterpriseUrl
-      )
-        return
+      const data = await JsonStore.read(filepath)
+      const matches = (value: unknown) => {
+        const current = Oauth.safeParse(value)
+        return (
+          current.success &&
+          current.data.refresh === previous.refresh &&
+          current.data.access === previous.access &&
+          current.data.expires === previous.expires &&
+          current.data.accountId === previous.accountId &&
+          current.data.enterpriseUrl === previous.enterpriseUrl
+        )
+      }
+      const reason = "provider-auth.renew:" + key
+      if (!matches(data[key])) {
+        if (key !== "openai-codex") return
+        // A refresh can finish after a switch. Keep the rotated token for
+        // its original owner without authorizing that stale request to run.
+        const { saved } = readProfiles(data, key)
+        const parked = saved.find((row) => row.id === profileID(previous) && matches(row.credential))
+        if (!parked) return
+        parked.credential = next
+        return {
+          reason,
+          action: async () => {
+            await JsonStore.update(filepath, (data) => {
+              data[profileKey(key)] = saved
+            })
+            return false
+          },
+        }
+      }
+      const profile = Identity.safeParse((data[key] as Record<string, unknown>).profile)
+      if (profile.success && profile.data.id !== profileID(previous)) return
       return {
-        reason: `provider-auth.renew:${key}`,
-        action: () => JsonStore.update(filepath, (data) => ({ ...data, [key]: next })),
+        reason,
+        action: async () => {
+          await JsonStore.update(filepath, (data) => {
+            data[key] = profile.success ? { ...next, profile: profile.data } : next
+          })
+          if (profile.success) profileIDs.set(info, profile.data.id)
+          return true
+        },
       }
     })
-    return result.applied
+    return result.applied && result.value
   }
 
   export async function remove(key: string) {
+    if (key.startsWith("$profiles/")) throw new ProfileError("Reserved provider identifier.")
     await CredentialLifecycle.mutate(`provider-auth.remove:${key}`, async () => {
       const local = await JsonStore.read(filepath)
       if (!local[key] && (await WorkspaceCredentials.read())?.auth[key]) {
