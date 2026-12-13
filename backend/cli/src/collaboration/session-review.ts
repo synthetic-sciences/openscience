@@ -137,10 +137,10 @@ export namespace SessionReview {
         .immediate(),
     )
   }
-  export function invite(project: string, session: string, input: z.infer<typeof Invite>, base: string) {
+  export function invite(project: string, session: string, input: z.infer<typeof Invite>, base: string, basePath = "") {
     suitable(input.name)
     const token = randomBytes(32).toString("base64url"),
-      url = ResultShare.origin(base) + "/shared/reviews/" + token,
+      url = ResultShare.origin(base) + basePath + "/shared/reviews/" + token,
       id = crypto.randomUUID()
     return store((db) =>
       db
@@ -206,7 +206,7 @@ export namespace SessionReview {
     return !!owner && !!(await Storage.read(["session", owner.project, owner.session]).catch(() => undefined))
   }
   const missing = () => new Response("This review invitation is unavailable.", { status: 404, headers })
-  export async function page(token: string) {
+  export async function page(token: string, basePath = "") {
     const key = tokenID(token)
     if (!(await available(key))) return missing()
     return store((db) => {
@@ -231,7 +231,9 @@ export namespace SessionReview {
         .join("")
       const form =
         row.role === "comment"
-          ? '<form method="post" action="/shared/reviews/' +
+          ? '<form method="post" action="' +
+            basePath +
+            "/shared/reviews/" +
             token +
             '/comments"><input type="hidden" name="version" value="' +
             row.version +
@@ -259,7 +261,7 @@ export namespace SessionReview {
       )
     })
   }
-  export async function comment(token: string, req: Request) {
+  export async function comment(token: string, req: Request, basePath = "") {
     const key = tokenID(token)
     if (!(await available(key))) return missing()
     const origin = req.headers.get("origin")
@@ -322,7 +324,10 @@ export namespace SessionReview {
             room.version,
             Date.now(),
           )
-          return new Response(null, { status: 303, headers: { ...headers, location: "/shared/reviews/" + token } })
+          return new Response(null, {
+            status: 303,
+            headers: { ...headers, location: basePath + "/shared/reviews/" + token },
+          })
         })
         .immediate(),
     )

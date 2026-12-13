@@ -13,14 +13,21 @@ import { advertiseDesktopServer, withdrawDesktopServer } from "../local-server"
 export const ServeCommand = cmd({
   command: "serve",
   builder: (yargs) =>
-    withNetworkOptions(yargs).option("format", {
-      choices: ["text", "json"] as const,
-      describe: "server readiness output format",
-    }),
+    withNetworkOptions(yargs)
+      .option("base-path", {
+        type: "string",
+        requiresArg: true,
+        describe: "URL prefix for the workbench and API, e.g. /lab/openscience",
+      })
+      .option("format", {
+        choices: ["text", "json"] as const,
+        describe: "server readiness output format",
+      }),
   describe: "starts a headless openscience server",
   handler: async (args) => {
     const opts = await resolveNetworkOptions(args)
-    const server = Server.listen(opts)
+    const server = Server.listen({ ...opts, basePath: args["base-path"] })
+    const prefix = Server.url().pathname.replace(/\/$/, "")
     using parent = DesktopParent.watch()
     // Only the app's own sidecar advertises itself. A terminal `openscience
     // serve` is a deliberate second server, not the one a plain `openscience`
@@ -55,11 +62,11 @@ export const ServeCommand = cmd({
         ? JSON.stringify({
             type: "server.ready",
             schemaVersion: 1,
-            url: server.url.origin,
+            url: server.url.origin + prefix,
             pid: process.pid,
             version: Installation.VERSION,
           })
-        : `openscience server listening on http://localhost:${server.port}`,
+        : `openscience server listening on http://localhost:${server.port}${prefix}`,
     )
     try {
       await Promise.race([signal.promise, parent?.exited ?? new Promise<never>(() => undefined)])

@@ -38,6 +38,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Self-hosted research workers can run bounded tasks against reviewed Result versions, share a project allowance, recover interrupted attempts, and persist timezone-aware schedules.
 - A study script that calls `wandb.init(config=args)` with an argparse `Namespace`, as wandb's own examples do, now starts and records its config; the tracking shim used to stop it with `TypeError: 'Namespace' object is not iterable`.
 - Format a file whose name contains `$` correctly: the `$FILE` placeholder is now substituted literally, so a path such as `report$&final.ts` is no longer expanded into the wrong filename before the formatter runs.
+- Serve the workbench and API under a reverse proxy prefix with `openscience serve --base-path /lab/openscience`.
 - Search settings show the active funding route and offer a single live verification after confirmation. Firecrawl recovery opens Credentials.
 - Research search cards show source dates, funding, provider-reported usage and the original cost of cached results.
 - Usage opens on settled Wallet spending, with keyboard-accessible daily amounts and separate personal-key cost categories.

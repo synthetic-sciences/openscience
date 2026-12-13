@@ -1,4 +1,5 @@
 import { Button } from "@synsci/ui/button"
+import { basePath } from "@/config/base-path"
 import { Component, Show, createSignal } from "solid-js"
 import { createStore } from "solid-js/store"
 import { usePlatform } from "@/context/platform"
@@ -278,7 +279,7 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
   // A project or folder the server refuses is bound to this URL; reloading it
   // reproduces the same error, so the way out is the Projects list.
   const projectProblem = () => projectRecovery(detail())
-  const home = () => window.location.assign("/")
+  const home = () => window.location.assign(basePath + "/")
   const hint = () => {
     const text = detail().toLowerCase()
     if (projectProblem()) {

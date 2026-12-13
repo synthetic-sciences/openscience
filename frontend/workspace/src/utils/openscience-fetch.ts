@@ -35,9 +35,9 @@ export function createProjectRequest(input: {
   fetch: () => typeof fetch
 }): ProjectRequest {
   const target = (path: string, query?: Query) => {
-    const base = `${input.baseUrl().replace(/\/+$/, "")}/`
+    const base = new URL(`${input.baseUrl().replace(/\/+$/, "")}/`)
     const url = new URL(path.replace(/^\/+/, ""), base)
-    if (url.origin !== new URL(base).origin)
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname))
       throw new Error("Project requests must target the active OpenScience server.")
     for (const selector of selectors) url.searchParams.delete(selector)
     for (const [key, value] of Object.entries(query ?? {})) {

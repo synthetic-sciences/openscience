@@ -1,4 +1,5 @@
 import { base64Decode } from "@synsci/util/encode"
+import { workspacePath } from "@/config/base-path"
 import { createSignal } from "solid-js"
 
 const [active, setActive] = createSignal({ directory: "", projectID: undefined as string | undefined })
@@ -35,7 +36,7 @@ export function decode64(value: string | undefined) {
 export function currentDirectory(): string {
   if (active().directory) return active().directory
   if (typeof window === "undefined") return ""
-  const seg = window.location.pathname.split("/").filter(Boolean)[0]
+  const seg = workspacePath(window.location.pathname).split("/").filter(Boolean)[0]
   return decode64(seg) ?? ""
 }
 

@@ -22,6 +22,7 @@ import Layout from "@/pages/layout"
 import DirectoryLayout from "@/pages/directory-layout"
 import { ErrorPage } from "./pages/error"
 import { resolveDefaultServerUrl } from "@/config/server-url"
+import { basePath } from "@/config/base-path"
 import { LoadingScreen } from "@synsci/ui/atom-loader"
 import { DesktopOnboarding } from "@/atlas/DesktopOnboarding"
 import Home from "@/pages/home"
@@ -120,7 +121,7 @@ export function AppInterface(props: { defaultUrl?: string }) {
       stored,
       configured,
       hostname: location.hostname,
-      origin: window.location.origin,
+      origin: window.location.origin + basePath,
       dev: import.meta.env.DEV,
     })
   }
@@ -133,6 +134,7 @@ export function AppInterface(props: { defaultUrl?: string }) {
           <GlobalSDKProvider>
             <GlobalSyncProvider>
               <Router
+                base={basePath}
                 root={(props) => (
                   <SettingsProvider>
                     <StartupUpdateCheck />

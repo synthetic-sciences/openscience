@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { storageKey } from "@/config/base-path"
 import { createStore } from "solid-js/store"
 import { normalizeStoredArtifact, type StoredArtifact } from "@/artifacts/store"
 import { defaultWorkspaceScope, projectScope, workspaceScope } from "./scope"
@@ -35,8 +36,8 @@ export interface ContextFile {
   external?: boolean
 }
 
-const AGENT_KEY = "thesis-agent-v1"
-const CONTEXT_KEY = "openscience-context-state-v2"
+const AGENT_KEY = storageKey("thesis-agent-v1")
+const CONTEXT_KEY = storageKey("openscience-context-state-v2")
 
 export interface ContextStorage {
   getItem(key: string): string | null

@@ -1,3 +1,5 @@
+import { basePath } from "@/config/base-path"
+
 export type DirectoryPickerOptions = {
   title?: string
   multiple?: boolean
@@ -19,8 +21,8 @@ export async function openNativeDirectoryPicker(
   options: DirectoryPickerOptions = {},
   request: DirectoryPickerRequest = fetch,
 ): Promise<string | string[] | null> {
-  const base = options.serverUrl?.trim() || window.location.origin
-  const url = new URL("/api/resolve-folder/dialog", base)
+  const base = options.serverUrl?.trim() || window.location.origin + basePath
+  const url = new URL("api/resolve-folder/dialog", base.replace(/\/+$/, "") + "/")
   if (options.title?.trim()) url.searchParams.set("title", options.title.trim())
   if (options.multiple) url.searchParams.set("multiple", "true")
 

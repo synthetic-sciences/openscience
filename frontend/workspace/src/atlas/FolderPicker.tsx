@@ -6,6 +6,7 @@ import { useDialog } from "@synsci/ui/context/dialog"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
 import { validateDirectoryPath } from "@/atlas/openDirectory"
+import { storageKey } from "@/config/base-path"
 import {
   basenameLocalPath,
   displayLocalPath,
@@ -33,7 +34,7 @@ interface PickerProps {
   onSelect: (result: string | string[] | null) => void
 }
 
-const RECENT_KEY = "thesis-folder-picker-recents-v1"
+const RECENT_KEY = storageKey("thesis-folder-picker-recents-v1")
 
 export function createRequestGeneration() {
   let current = 0

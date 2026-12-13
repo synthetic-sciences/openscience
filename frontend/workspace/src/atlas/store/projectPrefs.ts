@@ -1,4 +1,5 @@
 import { createSignal, createEffect } from "solid-js"
+import { storageKey } from "@/config/base-path"
 
 /**
  * Per-user preferences for project rows on the home page:
@@ -12,8 +13,8 @@ import { createSignal, createEffect } from "solid-js"
  * and the user might want to "unhide" later.
  */
 
-const FAV_KEY = "thesis-project-favorites-v1"
-const HIDE_KEY = "thesis-project-hidden-v1"
+const FAV_KEY = storageKey("thesis-project-favorites-v1")
+const HIDE_KEY = storageKey("thesis-project-hidden-v1")
 
 function readSet(key: string): Set<string> {
   try {

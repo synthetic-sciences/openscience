@@ -64,6 +64,15 @@ describe("resolveDesktopServerUrl", () => {
 })
 
 describe("resolveServerRoute", () => {
+  test("keeps a nested mount for same-origin and separate servers", () => {
+    expect(resolveServerRoute("/global/event", base.origin + "/lab/science/", base.origin)).toBe(
+      "/lab/science/global/event",
+    )
+    expect(
+      resolveServerRoute("/api/resolve-folder/probe?path=%2Fdata", "https://lab.example.org/team", base.origin),
+    ).toBe("https://lab.example.org/team/api/resolve-folder/probe?path=%2Fdata")
+  })
+
   test("uses the selected server for a separately hosted production UI", () => {
     expect(resolveServerRoute("/api/atlas/graphs", "http://127.0.0.1:4100", base.origin)).toBe(
       "http://127.0.0.1:4100/api/atlas/graphs",

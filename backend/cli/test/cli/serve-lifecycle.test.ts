@@ -159,6 +159,8 @@ test("SIGTERM runs the shutdown body instead of the kernel signal hook's immedia
       "0",
       "--format",
       "json",
+      "--base-path",
+      "/lab/openscience/",
       "--print-logs",
     ],
     {
@@ -190,6 +192,8 @@ test("SIGTERM runs the shutdown body instead of the kernel signal hook's immedia
   const stderr = new Response(proc.stderr).text()
   try {
     const url = await readyURL(proc.stdout)
+    expect(new URL(url).pathname).toBe("/lab/openscience")
+    expect((await fetch(new URL("/global/health", url))).status).toBe(404)
     const health = await fetch(`${url}/global/health`).then((response) => response.json())
     expect(health.healthy).toBe(true)
 

@@ -2,6 +2,7 @@ import { createStore } from "solid-js/store"
 import type { ArtifactKind } from "./model"
 import type { ArtifactInspection } from "@/science/renderers"
 import { defaultWorkspaceScope, projectScope, workspaceScope } from "@/atlas/store/scope"
+import { storageKey } from "@/config/base-path"
 
 export type ArtifactContextKind = ArtifactKind | "file"
 
@@ -34,7 +35,7 @@ interface PersistedArtifacts {
   scopes: Record<string, ArtifactContext | undefined>
 }
 
-const STORAGE_KEY = "openscience-artifact-context-v1"
+const STORAGE_KEY = storageKey("openscience-artifact-context-v1")
 
 const kinds: Partial<Record<string, ArtifactContextKind>> = {
   csv: "dataset",

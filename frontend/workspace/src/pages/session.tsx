@@ -80,6 +80,7 @@ import { terminalEndpointAvailable } from "@/atlas/terminal-endpoint"
 import { productPreferences, type ProductPreferences } from "@/context/product-preferences"
 import { SIDEBAR_WIDTH, clampSidebarWidth } from "@/pages/session-sidebar-size"
 import { URLS } from "@/config/urls"
+import { workspacePath } from "@/config/base-path"
 import { SessionTabStrip, sessionTabID, type SessionTabItem } from "@/pages/session-tabs"
 import { sessionUnavailable } from "@/pages/session-availability"
 import { publicContextAvailable, sanitizePublicContexts } from "@/pages/public-contexts"
@@ -347,7 +348,7 @@ export default function Page(): JSX.Element {
   createEffect(() => {
     const projectID = params.dir
     if (!projectID || !takeImportFlag(projectID, location.search)) return
-    navigate(location.pathname + location.hash, { replace: true })
+    navigate(workspacePath(location.pathname) + location.hash, { replace: true })
     void sdk.client.session
       .importProject({}, { throwOnError: true })
       .then(async (response) => {

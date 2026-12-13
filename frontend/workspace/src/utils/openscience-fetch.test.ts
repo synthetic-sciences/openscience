@@ -63,7 +63,7 @@ describe("project request boundary", () => {
 
   test("uses bound query selectors only for direct transports", () => {
     const request = createProjectRequest({
-      baseUrl: () => "http://127.0.0.1:4096",
+      baseUrl: () => "http://127.0.0.1:4096/lab/app",
       projectID: () => "prj_alpha",
       directory: () => "/work/alpha",
       fetch: () => fetch,
@@ -74,8 +74,11 @@ describe("project request boundary", () => {
       }),
     )
 
+    expect(url.pathname).toBe("/lab/app/pty/pty_1/connect")
     expect(url.searchParams.get("project")).toBe("prj_alpha")
     expect(url.searchParams.get("directory")).toBe("/work/alpha")
+    expect(() => request.url("../app2/file/raw")).toThrow("active OpenScience server")
+    expect(() => request("http://127.0.0.1:4096/file/raw")).toThrow("active OpenScience server")
   })
 
   test("rejects missing selectors and cross-server capability forwarding", () => {

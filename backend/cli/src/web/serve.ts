@@ -1,5 +1,6 @@
 import type { Context } from "hono"
 import { WEB_ASSETS, WEB_INDEX } from "./assets"
+import { mountPath } from "./base-path"
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -7,6 +8,7 @@ const MIME: Record<string, string> = {
   ".mjs": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
   ".map": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -63,11 +65,35 @@ const embedded: WebAssetSource = {
   index: WEB_INDEX,
 }
 
+function serveIndex(file: string, basePath: string) {
+  const response = new Response(Bun.file(file), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": REVALIDATE_CACHE },
+  })
+  if (!basePath) return response
+
+  // Only the entry document needs the deployment prefix. Vite resolves chunk,
+  // worker, and font URLs relative to their own files, including on deep links.
+  const html = new HTMLRewriter().on("html", {
+    element(element) {
+      element.setAttribute("data-openscience-base-path", basePath)
+    },
+  })
+  for (const attribute of ["href", "src", "content"]) {
+    html.on(`[${attribute}]`, {
+      element(element) {
+        const url = element.getAttribute(attribute)
+        if (url?.startsWith("/") && !url.startsWith("//")) element.setAttribute(attribute, basePath + url)
+      },
+    })
+  }
+  return html.transform(response)
+}
+
 export async function serveWebAsset(c: Context, source: WebAssetSource = embedded): Promise<Response | undefined> {
   if (!source.index) return undefined
 
-  let reqPath = c.req.path
-  if (reqPath === "/") reqPath = "/index.html"
+  const reqPath = c.req.path
+  if (reqPath === "/" || reqPath === "/index.html") return serveIndex(source.index, mountPath(c.env))
 
   const direct = source.assets[reqPath]
   if (direct) {
@@ -91,10 +117,5 @@ export async function serveWebAsset(c: Context, source: WebAssetSource = embedde
     return c.notFound()
   }
 
-  return new Response(Bun.file(source.index), {
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": REVALIDATE_CACHE,
-    },
-  })
+  return serveIndex(source.index, mountPath(c.env))
 }
