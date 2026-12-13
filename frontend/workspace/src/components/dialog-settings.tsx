@@ -1246,6 +1246,7 @@ export const SETTINGS_STYLES = `
   }
   .settings-row--grammar .settings-row-control {
     flex-wrap: wrap;
+    margin-inline-start: auto;
   }
 }
 .settings-panel-action {
