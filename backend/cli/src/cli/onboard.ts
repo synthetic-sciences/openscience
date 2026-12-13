@@ -129,7 +129,7 @@ export namespace Onboarding {
 
   /** Step 2: Ace is recommended and skippable. Returns whether managed models are funded. */
   async function ace(): Promise<boolean> {
-    prompts.log.step("Ace · managed models and research tools, pay as you go")
+    prompts.log.step("Ace · managed models and image generation, pay as you go")
     const current = await readWallet(true, OpenScience, new AbortController().signal).catch(() => undefined)
     if (current?.aceEnabled && current.managedUnlocked) {
       await OpenScience.setBillingMode("managed").catch(() => undefined)
@@ -238,7 +238,7 @@ export namespace Onboarding {
           {
             value: "firecrawl",
             label: "Firecrawl key",
-            hint: mark(connected, "firecrawl", "your own literature search"),
+            hint: mark(connected, "firecrawl", "your own web search"),
           },
           { value: "exa", label: "Exa key", hint: mark(connected, "exa", "your own web search") },
           {

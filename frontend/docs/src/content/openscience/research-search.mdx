@@ -5,9 +5,15 @@ description: "Find web and scholarly material, apply source filters, and inspect
 
 Use research search to discover material across the web. Use a known URL when you already have the source, and a scientific database when you need structured records, accession identifiers, or a supported download format.
 
-Add a Firecrawl or Exa API key in **Customize → Credentials**. Open **Customize → Models → Research and web search** to select an account. **Automatic** uses a Firecrawl key first, then Exa if no Firecrawl key is configured. A failed request stays on its selected account. **Off** disables this tool. Previously selected routes outside these two providers stay off until you choose again.
+## Choose a web search provider
 
-**Refresh status** checks configuration locally. **Test live access** asks before running one small search on the selected account. Ace model access stays separate from search.
+Open **Customize → Models → Web search**. Choose a provider on the right. The line below **Web search** shows which provider the agent will use or which API key you need.
+
+- **Automatic** uses Firecrawl if you have a Firecrawl key. Otherwise it uses Exa if you have an Exa key. A failed search never switches providers.
+- **Firecrawl** or **Exa** limits searches to the provider you choose.
+- **Off** disables the agent’s built-in web search. If your previous provider was retired, search stays off until you choose again.
+
+Choose **Set up** to add a missing key in **Customize → Credentials**. Once you save the key, return to **Web search** and open **Manage**. **Refresh status** checks the saved configuration without running a search. To verify access, choose **Test access** and confirm **Run one search**. The provider may charge your account for that search.
 
 Exa returns ranked excerpts and publication dates when available. **Top content** keeps longer excerpts for up to three sources. The price stays **Unknown** unless the provider reports an amount.
 
@@ -57,7 +63,7 @@ the page or paper. Save the source list and unanswered questions.
 
 ## Understand access and cost
 
-The selected search provider bills its own account. Search stops if the key is missing or the provider refuses the request.
+Firecrawl or Exa bills your account directly. Your Ace Wallet does not pay for web searches. Search stops if the key is missing or the provider refuses the request.
 
 Search cost is separate from the selected chat model. Using a local model does not make a paid search service free. See [Pricing](/openscience/pricing) and [Credentials](/openscience/service-credentials).
 

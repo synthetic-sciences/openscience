@@ -68,7 +68,7 @@ const MODES: { value: Mode; title: string; body: string }[] = [
   {
     value: "byok",
     title: "Keys & subscriptions",
-    body: "Your connected keys and eligible subscriptions. The Wallet still funds what they cannot: models without a key, web search routed through Ace, and image generation.",
+    body: "Use your connected keys and eligible subscriptions. Your Wallet can still cover models without a key and image generation.",
   },
   {
     value: "managed",

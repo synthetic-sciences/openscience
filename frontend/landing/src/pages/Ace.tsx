@@ -53,7 +53,7 @@ function Arrow() {
 
 const INCLUDED: readonly (readonly [string, string, boolean?])[] = [
   ["Managed models", `${MODELS.length} reviewed models from OpenAI, Anthropic, Google, xAI, and more`],
-  ["Managed search", "Research search for the agent with no search key to manage"],
+  ["Image generation", "Generate images and scientific schematics using your Wallet"],
   ["Memory", "Persistent memory across your sessions and projects", true],
   ["Ace-first plugins", "Exclusive integrations that land on Ace first", true],
 ]
@@ -63,9 +63,8 @@ const FAQ = [
     q: "What is Ace?",
     a: (
       <p>
-        Ace is the managed service inside OpenScience: reviewed models and research search behind one Wallet, with
-        memory coming soon. Sign in to Synthetic Sciences and add a balance. The model selector shows the routes
-        available to your workspace.
+        Ace gives you access to reviewed models in OpenScience through one Wallet. Sign in to Synthetic Sciences and add
+        a balance. The model selector shows the routes available to your workspace.
       </p>
     ),
   },
@@ -73,9 +72,8 @@ const FAQ = [
     q: "What does Ace include?",
     a: (
       <p>
-        Managed models on validated routes and managed research search with no search key to manage. Memory that
-        persists across sessions and Ace-first plugins are coming soon. Everything else in OpenScience stays free and
-        works without Ace.
+        Ace covers managed models and image generation. For <a href={docs("research-search")}>web search</a>, connect
+        your own Firecrawl or Exa key in Customize → Models → Web search. The search provider bills you directly.
       </p>
     ),
   },
@@ -173,9 +171,8 @@ export default function Ace() {
             <div data-slot="hero-copy">
               <h1>Reliable, optimized models for scientific agents</h1>
               <p>
-                Ace gives you access to a handpicked set of AI models, search and memory providers that OpenScience has
-                tested and benchmarked for scientific agents. No need to worry about inconsistent performance and
-                quality, use validated models that work.
+                Ace gives you access to AI models that OpenScience has tested and benchmarked for scientific agents. Use
+                them through one Wallet without managing separate provider accounts.
               </p>
               <ProviderRow />
               <a href={DASHBOARD} data-slot="button" target="_blank" rel="noreferrer">
@@ -191,7 +188,7 @@ export default function Ace() {
                   separate)
                 </span>
               </p>
-              <p>Models and search in one Wallet, memory coming soon. Set a monthly cap. Cancel any time.</p>
+              <p>Pay for models and image generation from one Wallet. Set a monthly cap. Cancel any time.</p>
             </div>
           </section>
 
