@@ -13,7 +13,7 @@ import { BunProc } from "../bun"
 import { Plugin } from "../plugin"
 import { ModelsDev } from "./models"
 import { NamedError } from "@synsci/util/error"
-import { modelCatalogID } from "@synsci/util/model-successors"
+import { hasModelUpgrade, modelCatalogID } from "@synsci/util/model-successors"
 import { Auth } from "../auth"
 import { Env } from "../env"
 import { Instance } from "../project/instance"
@@ -923,6 +923,43 @@ export namespace Provider {
     },
   } satisfies ModelsDev.Model
 
+  const ASTRA63 = {
+    ...ASTRA62,
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
+    release_date: "2026-12-11",
+  } satisfies ModelsDev.Model
+
+  const TERRA61 = {
+    ...SOL6,
+    id: "gpt-6.1-terra",
+    name: "GPT-6.1 Terra",
+    release_date: "2026-10-26",
+    knowledge: "2026-06-01",
+    cost: {
+      input: 1,
+      output: 5,
+      cache_read: 0.05,
+      cache_write: 1.25,
+      tiers: [{ input: 2, output: 7.5, cache_read: 0.1, cache_write: 2.5, tier: { type: "context", size: 272_000 } }],
+    },
+  } satisfies ModelsDev.Model
+
+  const LUNA6 = {
+    ...SOL6,
+    id: "gpt-6-luna",
+    name: "GPT-6 Luna",
+    release_date: "2026-09-22",
+    knowledge: "2026-05-18",
+    cost: {
+      input: 0.1,
+      output: 0.5,
+      cache_read: 0.01,
+      cache_write: 0.125,
+      tiers: [{ input: 0.2, output: 0.75, cache_read: 0.02, cache_write: 0.25, tier: { type: "context", size: 272_000 } }],
+    },
+  } satisfies ModelsDev.Model
+
   const FABLE51 = {
     id: "claude-fable-5-1",
     name: "Claude Fable 5.1",
@@ -1017,13 +1054,13 @@ export namespace Provider {
   } satisfies ModelsDev.Model
 
   const reviewed = new Map<string, ModelsDev.Model[]>([
-    ["openai", [ASTRA, SOL61, ASTRA62, SOL62]],
+    ["openai", [ASTRA, SOL61, ASTRA62, ASTRA63, SOL62, TERRA61, LUNA6]],
     ["anthropic", [FABLE51, FABLE52, SONNET55, HAIKU55]],
     ["moonshotai", [KIMI31]],
     [
       "openrouter",
       [
-        ...[ASTRA, ASTRA62, SOL62].map((model) => ({ ...model, id: `openai/${model.id}`, provider: openrouterSDK })),
+        ...[ASTRA, ASTRA62, ASTRA63, SOL62, TERRA61, LUNA6].map((model) => ({ ...model, id: `openai/${model.id}`, provider: openrouterSDK })),
         { ...SONNET55, id: "anthropic/claude-sonnet-5.5", provider: openrouterSDK },
         {
           ...HAIKU55,
@@ -1344,7 +1381,7 @@ export namespace Provider {
   }
 
   export function normalizeOpenAIReasoningRequestBody(value: Record<string, unknown>) {
-    if (value.model !== "gpt-6-astra" && value.model !== "gpt-6.1-sol" && !ProviderTransform.isGPT62(value.model))
+    if (value.model !== "gpt-6-astra" && value.model !== "gpt-6.1-sol" && !ProviderTransform.isCurrentGPT6(value.model))
       return value
     const body = { ...value }
     for (const key of ["temperature", "top_p", "logprobs", "top_logprobs"]) delete body[key]
@@ -2412,7 +2449,7 @@ export namespace Provider {
     // would lose the tier the Ace route offers for the same model.
     const openai: NonNullable<Model["modes"]> =
       provider.id === "openai" &&
-      (/^gpt-(?:6-(?:astra|sol|luna)|6\.1-sol)$/.test(model.id) || ProviderTransform.isGPT62(model.id)) &&
+      (/^gpt-(?:6-(?:astra|sol|luna)|6\.1-sol)$/.test(model.id) || ProviderTransform.isCurrentGPT6(model.id)) &&
       !direct.fast
         ? { fast: priority() }
         : {}
@@ -2558,18 +2595,13 @@ export namespace Provider {
    * its own generation from the workspace's live availability. */
   export function advertised(provider: Info): Info {
     if (provider.source === "managed") return provider
-    const vendor = provider.id === "openai-codex" ? "openai" : provider.id
-    const curated = ["openai", "anthropic", "moonshotai", "openrouter"].includes(vendor)
     // Connected gateways can expose the same IDs with a vendor prefix or as
     // native IDs. Only retire a third-party route when its own catalog offers
     // the replacement, so a limited subscription keeps a usable model.
     const key = (id: string) => modelCatalogID(provider.id, id)
     const entries = Object.entries(provider.models)
-    const available = curated ? undefined : new Set(entries.map(([id]) => key(id)))
-    const models = entries.filter(([id]) => {
-      const successor = MODEL_SUCCESSORS.get(key(id))
-      return !successor || (available && !available.has(successor))
-    })
+    const available = new Set(entries.map(([id]) => key(id)))
+    const models = entries.filter(([id]) => !hasModelUpgrade(key(id), (candidate) => available.has(candidate)))
     return models.length === entries.length ? provider : { ...provider, models: Object.fromEntries(models) }
   }
 
@@ -2841,25 +2873,23 @@ export namespace Provider {
             ? {
                 id: entry.id,
                 api: { ...model.api, id: entry.id },
-                ...(entry.images === false
-                  ? { capabilities: { ...model.capabilities, input: { ...model.capabilities.input, image: false } } }
-                  : {}),
               }
             : {}),
+          capabilities: {
+            ...model.capabilities,
+            input: {
+              ...model.capabilities.input,
+              ...(entry?.images === false ? { image: false } : {}),
+              ...(ProviderTransform.isCurrentGPT6(id) ? { pdf: false } : {}),
+            },
+          },
           providerID: "openai-codex",
           cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
           // Keep each model's catalog window. Flattening the whole Codex
           // family to a legacy input allowance made flagship and mini
           // models advertise the same, incorrect context in every picker.
           limit: context ? { context: maxContext, output: 128_000 } : { ...model.limit },
-          ...(ProviderTransform.isGPT62(id)
-            ? {
-                contextDefault: context,
-                capabilities: { ...model.capabilities, input: { ...model.capabilities.input, pdf: false } },
-              }
-            : entry?.context
-              ? { contextDefault: context }
-              : {}),
+          ...(ProviderTransform.isCurrentGPT6(id) || entry?.context ? { contextDefault: context } : {}),
           // The subscription catalog advertises a smaller default/maximum
           // context than the public API. Ultra is a Codex orchestration mode,
           // not an additional Responses reasoning.effort value.
@@ -3735,7 +3765,9 @@ export namespace Provider {
     "claude-sonnet-5",
     "claude-sonnet-4",
     "claude-opus-4",
-    "gpt-6.2-astra",
+    "gpt-6.3-astra",
+    "gpt-6.1-terra",
+    "gpt-6-luna",
     "gpt-5",
     "gemini-3.1-pro",
     "gemini-3-pro",

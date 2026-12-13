@@ -90,7 +90,9 @@ describe("frontier model canonicalization", () => {
   })
 
   test.each([
-    ["openai-codex", "gpt-6.2-astra", "openai/gpt-6.2-astra", "6.2 Astra"],
+    ["openai-codex", "gpt-6.3-astra", "openai/gpt-6.3-astra", "6.3 Astra"],
+    ["openai-codex", "gpt-6.1-terra", "openai/gpt-6.1-terra", "6.1 Terra"],
+    ["openai-codex", "gpt-6-luna", "openai/gpt-6-luna", "6 Luna"],
     ["openai", "gpt-6.2-sol", "openai/gpt-6.2-sol", "6.2 Sol"],
     ["anthropic", "claude-fable-5-2", "anthropic/claude-fable-5.2", "Fable 5.2"],
     ["moonshotai", "kimi-k3.1-pro", "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro"],
@@ -127,10 +129,21 @@ describe("frontier model canonicalization", () => {
     expect(labels([])).toEqual(["Fable 5.2"])
   })
 
+  test("the Astra slot follows each account through two generations of upgrades", () => {
+    const wallet = (id: string) => ({ id: "openai/" + id, provider: { id: "openrouter", source: "managed" } })
+    const older = wallet("gpt-6-astra")
+    const prior = wallet("gpt-6.2-astra")
+    const latest = wallet("gpt-6.3-astra")
+    expect(composerModelRoster([older])[0]?.label).toBe("6 Astra")
+    expect(composerModelRoster([older, prior])[0]?.label).toBe("6.2 Astra")
+    expect(composerModelRoster([older, prior, latest])[0]?.label).toBe("6.3 Astra")
+    expect(composerModelRoster([{ id: "gpt-6.2-astra", provider: { id: "openai-codex" } }])[0]?.label).toBe("6.2 Astra")
+  })
+
   test("the generic GPT-5.6 API route stays exact while presentation groups it with Sol", () => {
     for (const id of ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
       expect(canonicalKey("openai", id)).toBe(canonicalKey("openrouter", `openai/${id}`))
-      expect(isFrontier({ providerID: "openai", modelID: id })).toBe(id.endsWith("terra") || id.endsWith("luna"))
+      expect(isFrontier({ providerID: "openai", modelID: id })).toBe(false)
     }
     expect(canonicalKey("openai", "gpt-5.6")).not.toBe(canonicalKey("openai", "gpt-5.6-sol"))
     expect(logicalModelKey("openai", "gpt-5.6")).toBe(logicalModelKey("openai", "gpt-5.6-sol"))
@@ -323,15 +336,16 @@ describe("frontier model canonicalization", () => {
 
   test("uses the requested composer roster and normalizes GLM provider aliases", () => {
     expect(COMPOSER_MODEL_ROSTER.map((model) => model.label)).toEqual([
-      "6.2 Astra",
+      "6.3 Astra",
       "6.2 Sol",
+      "6.1 Terra",
       "6 Luna",
       "Opus 5.5",
       "Fable 5.2",
       "Sonnet 5.5",
       "Haiku 5.5",
       "Kimi K3.1 Pro",
-      "GLM 5.3",
+      "GLM 5.4",
       "DeepSeek V4.1 Flash",
       "Grok 4.7",
     ])
@@ -414,7 +428,7 @@ describe("frontier model canonicalization", () => {
   })
 
   test("shows ChatGPT subscription models with Fast mode in the default picker", () => {
-    for (const modelID of ["gpt-5.4", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-6.2-sol"]) {
+    for (const modelID of ["gpt-5.4", "gpt-5.5", "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
       expect(isFrontier({ providerID: "openai-codex", modelID })).toBe(true)
     }
     expect(isFrontier({ providerID: "openai-codex", modelID: "gpt-5.4-mini" })).toBe(false)
@@ -422,7 +436,7 @@ describe("frontier model canonicalization", () => {
 
   test("restoring a retired BYOK selection cannot choose the Wallet’s older model or another default", () => {
     const old = { providerID: "openai", modelID: "gpt-6-astra" }
-    const newer = { providerID: "openai", modelID: "gpt-6.2-astra" }
+    const newer = { providerID: "openai", modelID: "gpt-6.3-astra" }
     const wallet = { providerID: "openrouter", modelID: "openai/gpt-6-astra" }
     const available = [newer, wallet]
     const connected = (model: typeof old) =>

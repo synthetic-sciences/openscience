@@ -23,6 +23,7 @@ test("new native model contracts survive an absent or stale model catalog", () =
     ["openai", "gpt-6-astra", 1_050_000, 128_000],
     ["openai", "gpt-6.1-sol", 1_050_000, 128_000],
     ["openai", "gpt-6.2-astra", 1_050_000, 128_000],
+    ["openai", "gpt-6.3-astra", 1_050_000, 128_000],
     ["openai", "gpt-6.2-sol", 1_050_000, 128_000],
     ["anthropic", "claude-fable-5-1", 1_000_000, 128_000],
     ["anthropic", "claude-fable-5-2", 1_000_000, 128_000],
@@ -88,7 +89,7 @@ test("Astra API and Codex options preserve their distinct defaults and valid eff
   }
 })
 
-test.each(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"])(
+test.each(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"])(
   "native %s uses Responses with tools, max, replay and no rejected sampling fields",
   async (id) => {
     const requests: { path: string; body: Record<string, unknown> }[] = []
@@ -112,7 +113,7 @@ test.each(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"])(
           const options = {
             ...ProviderTransform.options({ model, sessionID: "fixture" }),
             ...ProviderTransform.variants(model).max,
-            ...(id.startsWith("gpt-6.2-") ? ProviderTransform.tier(model, "fast").options : {}),
+            ...(ProviderTransform.isCurrentGPT6(id) ? ProviderTransform.tier(model, "fast").options : {}),
             logprobs: true,
           }
           await generateText({
@@ -133,7 +134,7 @@ test.each(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"])(
             reasoning: { effort: "max", summary: "detailed" },
             tools: [{ type: "function", name: "probe" }],
           })
-          if (id.startsWith("gpt-6.2-")) expect(requests[0].body.service_tier).toBe("priority")
+          if (ProviderTransform.isCurrentGPT6(id)) expect(requests[0].body.service_tier).toBe("priority")
           expect(requests[0].body.include).toContain("reasoning.encrypted_content")
           expect(requests[0].body.include).not.toContain("message.output_text.logprobs")
           for (const field of ["temperature", "top_p", "logprobs", "top_logprobs"])
@@ -378,7 +379,7 @@ test("native Fable streams supplied reasoning and progress verbatim, retaining s
   }
 })
 
-test("GPT-6.2 native and OpenRouter fallback models use their route's options and published prices", () => {
+test("GPT-6 native and OpenRouter fallback models use their route's options and published prices", () => {
   const native = Provider.fromModelsDevProvider(catalog("openai"))
   const router = Provider.fromModelsDevProvider({
     ...catalog("openai"),
@@ -387,6 +388,9 @@ test("GPT-6.2 native and OpenRouter fallback models use their route's options an
   })
   for (const [id, input, output, read, write] of [
     ["gpt-6.2-astra", 8, 40, 0.4, 10],
+    ["gpt-6.3-astra", 8, 40, 0.4, 10],
+    ["gpt-6.1-terra", 1, 5, 0.05, 1.25],
+    ["gpt-6-luna", 0.1, 0.5, 0.01, 0.125],
     ["gpt-6.2-sol", 2, 10, 0.1, 2.5],
   ] as const) {
     const direct = native.models[id]

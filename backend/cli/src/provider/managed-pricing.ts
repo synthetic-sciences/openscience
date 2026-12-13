@@ -4,7 +4,8 @@ import type { Provider } from "./provider"
 import { GlobalBus } from "@/bus/global"
 import { managedApiBase } from "@/endpoints"
 import { OpenScience, type FundingSnapshot } from "@/openscience"
-import { MANAGED_OPENROUTER_MODEL_SET, MODEL_SUCCESSORS, managedModelDetails } from "./managed-catalog"
+import { hasModelUpgrade } from "@synsci/util/model-successors"
+import { MANAGED_OPENROUTER_MODEL_SET, managedModelDetails } from "./managed-catalog"
 
 const Rate = z.number().finite().nonnegative().max(100_000)
 const Tokens = z.number().int().positive().max(20_000_000)
@@ -239,8 +240,7 @@ export namespace ManagedPricing {
     // Not `=== true`: a conflicting duplicate row reads false, so it fails closed.
     if (priced.length > 0) return priced.filter((id) => catalog.availability[id] !== false)
     return [...MANAGED_OPENROUTER_MODEL_SET].filter((id) => {
-      const successor = MODEL_SUCCESSORS.get(id)
-      if (successor && catalog.availability[successor] === true) return false
+      if (hasModelUpgrade(id, (candidate) => catalog.availability[candidate] === true)) return false
       if (catalog.availability[id] === false) return false
       return !managedModelDetails(id)?.requiresApproval || catalog.availability[id] === true
     })

@@ -540,8 +540,8 @@ export namespace ProviderTransform {
     return arr
   }
 
-  export function isGPT62(id: unknown): boolean {
-    return id === "gpt-6.2-astra" || id === "gpt-6.2-sol"
+  export function isCurrentGPT6(id: unknown): boolean {
+    return typeof id === "string" && /^gpt-(?:6[.-][23]-astra|6[.-]2-sol|6[.-]1-terra|6-luna)$/.test(id)
   }
 
   /** ChatGPT sign-in (Codex) variants: one per effort the subscription accepts. */
@@ -620,7 +620,7 @@ export namespace ProviderTransform {
     // DeepSeek V4 has three canonical effort values. The native adapter maps
     // these to reasoning_effort and preserves reasoning_content through tool
     // loops; do not surface its accepted compatibility aliases as UI tiers.
-    if (/deepseek-v4\b/.test(id) || /glm-5[.-]3\b/.test(id)) return efforts(["low", "high", "max"])
+    if (/deepseek-v4\b/.test(id) || /glm-5[.-][34]\b/.test(id)) return efforts(["low", "high", "max"])
     if (model.api.npm === "@ai-sdk/deepseek") return {}
 
     // https://www.kimi.com/help/kimi-api/api-model-selection
@@ -1017,7 +1017,7 @@ export namespace ProviderTransform {
         const effort =
           typeof documented === "string"
             ? documented
-            : /glm-5[.-]3\b|kimi-k3\b/.test(id)
+            : /glm-5[.-][34]\b|kimi-k3\b/.test(id)
               ? "max"
               : /deepseek-v4\b|grok-4[.-][56]\b/.test(id)
                 ? "high"
@@ -1097,7 +1097,7 @@ export namespace ProviderTransform {
         input.model.api.id === "gpt-6-astra" ||
         input.model.api.id === "gpt-6-sol" ||
         input.model.api.id === "gpt-6.1-sol" ||
-        isGPT62(input.model.api.id)) &&
+        isCurrentGPT6(input.model.api.id)) &&
       !input.model.api.id.includes("gpt-5-chat") &&
       input.model.api.npm !== "@openrouter/ai-sdk-provider"
     ) {
@@ -1105,14 +1105,13 @@ export namespace ProviderTransform {
         !input.model.api.id.includes("gpt-5-pro") &&
         (input.model.api.id !== "gpt-6-astra" || input.model.providerID === "openai-codex")
       ) {
-        // Defaults differ by transport and exact model. Sol defaults to low in
-        // the live Codex OAuth catalog; the other Codex models default to
-        // medium. On the public API GPT-5.4 / 5.4-mini default to none, while
-        // GPT-5.5 and GPT-5.6 default to medium.
         const apiID = input.model.api.id.toLowerCase()
+        const codexEffort = input.model.reasoningOptions?.find((option) => option.type === "effort")?.default
         result["reasoningEffort"] =
-          input.model.providerID === "openai-codex" && (/^gpt-5[.-]6-sol$/.test(apiID) || isGPT62(apiID))
-            ? "low"
+          input.model.providerID === "openai-codex" && isCurrentGPT6(apiID)
+            ? (codexEffort ?? ModelFamily.codex(apiID)?.defaultEffort)
+            : input.model.providerID === "openai-codex" && /^gpt-5[.-]6-sol$/.test(apiID)
+              ? "low"
             : input.model.providerID === "openai" && /^gpt-5[.-]4(?:-mini)?$/.test(apiID)
               ? "none"
               : "medium"
@@ -1174,7 +1173,7 @@ export namespace ProviderTransform {
   export function smallOptions(model: Provider.Model) {
     const apiID = model.api.id.toLowerCase()
     if (
-      /(^|\/)gpt-(?:6-astra|6-sol|6[.-]1-sol|6[.-]2-(?:astra|sol))$|(^|\/)claude-(?:fable-5[.-][12]|opus-5[.-]5)$/.test(
+      /(^|\/)gpt-(?:6-astra|6-sol|6-luna|6[.-]1-(?:sol|terra)|6[.-]2-(?:astra|sol)|6[.-]3-astra)$|(^|\/)claude-(?:fable-5[.-][12]|opus-5[.-]5)$/.test(
         apiID,
       )
     ) {
@@ -1193,7 +1192,7 @@ export namespace ProviderTransform {
     if (apiID === "anthropic/claude-sonnet-5.5" && model.api.npm === "@openrouter/ai-sdk-provider") {
       return { reasoning: { effort: "low" } }
     }
-    if (/glm-5[.-]3\b|kimi-k3\b/.test(apiID)) {
+    if (/glm-5[.-][34]\b|kimi-k3\b/.test(apiID)) {
       return model.api.npm === "@openrouter/ai-sdk-provider"
         ? { reasoning: { effort: "low" } }
         : { reasoningEffort: "low" }
