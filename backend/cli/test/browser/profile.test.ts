@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { SignInStorage } from "../../src/sign-in-storage"
 import { BrowserProfile } from "../../src/browser/profile"
 import { tmpdir } from "../fixture/fixture"
 
@@ -65,18 +66,18 @@ describe("BrowserProfile.paths", () => {
   )
 })
 
-describe("BrowserProfile.contains", () => {
+describe("SignInStorage.contains", () => {
   test.skipIf(process.platform !== "linux")("is true inside a profile path, false beside it", async () => {
     await using tmp = await tmpdir()
     process.env.XDG_CONFIG_HOME = path.join(tmp.path, "cfg")
     const user = path.join(tmp.path, "cfg", "@synsci", "desktop")
     await fs.mkdir(path.join(user, "Partitions", "openscience-web"), { recursive: true })
     await fs.mkdir(path.join(user, "Partitions-old"), { recursive: true })
-    expect(await BrowserProfile.contains(path.join(user, "Partitions", "openscience-web", "Cookies"))).toBe(true)
-    expect(await BrowserProfile.contains(path.join(user, "web-state", "signins.json"))).toBe(true)
-    expect(await BrowserProfile.contains(path.join(user, "web-signins.json"))).toBe(true)
-    expect(await BrowserProfile.contains(path.join(user, "Partitions-old", "Cookies"))).toBe(false)
-    expect(await BrowserProfile.contains(user)).toBe(false)
+    expect(await SignInStorage.contains(path.join(user, "Partitions", "openscience-web", "Cookies"))).toBe(true)
+    expect(await SignInStorage.contains(path.join(user, "web-state", "signins.json"))).toBe(true)
+    expect(await SignInStorage.contains(path.join(user, "web-signins.json"))).toBe(true)
+    expect(await SignInStorage.contains(path.join(user, "Partitions-old", "Cookies"))).toBe(false)
+    expect(await SignInStorage.contains(user)).toBe(false)
   })
 
   test.skipIf(process.platform === "win32")("follows symbolic links before deciding", async () => {
@@ -85,7 +86,7 @@ describe("BrowserProfile.contains", () => {
     await fs.mkdir(path.join(tmp.path, "shell", "Partitions", "openscience-web"), { recursive: true })
     await Bun.write(path.join(tmp.path, "shell", "Partitions", "openscience-web", "Cookies"), "secret")
     await fs.symlink(path.join(tmp.path, "shell", "Partitions", "openscience-web"), path.join(tmp.path, "innocent"))
-    expect(await BrowserProfile.contains(path.join(tmp.path, "innocent", "Cookies"))).toBe(true)
+    expect(await SignInStorage.contains(path.join(tmp.path, "innocent", "Cookies"))).toBe(true)
   })
 
   test.skipIf(process.platform !== "linux")("follows a symbolic link in the profile path itself", async () => {
@@ -95,7 +96,7 @@ describe("BrowserProfile.contains", () => {
     process.env.XDG_CONFIG_HOME = path.join(tmp.path, "cfg")
     await fs.mkdir(path.join(tmp.path, "dotfiles", "config", "@synsci", "desktop", "Partitions"), { recursive: true })
     expect(
-      await BrowserProfile.contains(path.join(tmp.path, "dotfiles", "config", "@synsci", "desktop", "Partitions", "x")),
+      await SignInStorage.contains(path.join(tmp.path, "dotfiles", "config", "@synsci", "desktop", "Partitions", "x")),
     ).toBe(true)
   })
 })

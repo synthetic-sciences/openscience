@@ -8,3 +8,10 @@ export function terminalEndpointAvailable(value: string, origin?: string) {
   if (!base || !URL.canParse(base) || !URL.canParse(value, base)) return false
   return loopback.has(new URL(value, base).hostname)
 }
+
+export function localProfilesAvailable(value: string, origin = globalThis.location?.origin) {
+  if (!origin || !URL.canParse(origin) || !URL.canParse(value, origin)) return false
+  return [new URL(origin), new URL(value, origin)].every(
+    (url) => (url.protocol === "http:" || url.protocol === "https:") && loopback.has(url.hostname),
+  )
+}

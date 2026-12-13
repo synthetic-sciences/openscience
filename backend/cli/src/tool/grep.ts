@@ -7,7 +7,7 @@ import { Instance } from "../project/instance"
 import path from "path"
 import fs from "node:fs/promises"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
-import { BrowserProfile } from "../browser/profile"
+import { SignInStorage } from "../sign-in-storage"
 
 const MAX_LINE_LENGTH = 2000
 const MAX_MATCHES = 100
@@ -96,7 +96,7 @@ export const GrepTool = Tool.define("grep", {
     searchPath = (await authorized?.revalidate()) ?? searchPath
     // After the include glob, which a later glob overrides; anchored globs
     // match from ripgrep's working directory, so it runs in the folder.
-    const profile = await BrowserProfile.exclusions(searchPath)
+    const profile = await SignInStorage.exclusions(searchPath)
     for (const glob of profile.globs) args.push("--glob", glob)
     args.push(searchPath)
 

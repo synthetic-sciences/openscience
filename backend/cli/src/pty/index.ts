@@ -20,6 +20,9 @@ import { Filesystem } from "@/util/filesystem"
 import { SessionFilesystem } from "@/session/filesystem"
 import { UpdateQuiescence } from "@/process/update-quiescence"
 import { ProcessIdentity } from "@/process/process-identity"
+import { Global } from "@/global"
+import { claudeProfileName } from "@synsci/util/claude-profile"
+import { claudeExecutable, profileDirectory, ClaudeLaunchError } from "./claude-profile"
 
 export namespace Pty {
   const log = Log.create({ service: "pty" })
@@ -30,11 +33,17 @@ export namespace Pty {
     return spawn
   })
 
+  // Older servers reject the distinct program instead of ignoring a new
+  // profile field and inadvertently opening the user's default account.
+  const program = z.enum(["claude", "claude-profile"]).optional()
+  const profile = z.string().regex(claudeProfileName).optional()
+
   export const Info = z
     .object({
       id: Identifier.schema("pty"),
       title: z.string(),
-      program: z.literal("claude").optional(),
+      program,
+      profile,
       command: z.string(),
       args: z.array(z.string()),
       cwd: z.string(),
@@ -48,11 +57,16 @@ export namespace Pty {
 
   export type Info = z.infer<typeof Info>
 
-  export const CreateInput = z.object({
-    sessionID: z.string().startsWith("ses_"),
-    title: z.string().optional(),
-    program: z.literal("claude").optional(),
-  })
+  export const CreateInput = z
+    .object({
+      sessionID: z.string().startsWith("ses_"),
+      title: z.string().optional(),
+      program,
+      profile,
+    })
+    .refine((input) => (input.program === "claude-profile") === (input.profile !== undefined), {
+      message: "Only a named Claude Code terminal takes a profile.",
+    })
 
   export type CreateInput = z.infer<typeof CreateInput>
 
@@ -115,8 +129,12 @@ export namespace Pty {
 
   export async function create(input: CreateInput) {
     const id = Identifier.create("pty", false)
-    const command = Shell.preferred()
-    const args = terminalArgs(command)
+    const isolated = input.program === "claude-profile"
+    if (
+      isolated !== (input.profile !== undefined) ||
+      (isolated && !["linux", "darwin", "win32"].includes(process.platform))
+    )
+      throw new ClaudeLaunchError("A named Claude Code terminal requires a supported local installation and a profile.")
     const spawn = await pty()
     return AuthoritySignal.exclusive(async () => {
       const releaseUpdate = UpdateQuiescence.enter("pty")
@@ -147,7 +165,17 @@ export namespace Pty {
               .map((key) => [key, process.env[key]!]),
           ),
         }
-        const env = terminalEnv(source, Instance.project.id, input.sessionID, command)
+        const shell = isolated ? "claude" : Shell.preferred()
+        const env = terminalEnv(source, Instance.project.id, input.sessionID, shell)
+        const executable = isolated
+          ? await claudeExecutable(env.PATH, [project, cwd, ...authority.writable, ...authority.readable])
+          : undefined
+        const command = executable?.file ?? shell
+        const args = isolated ? [] : terminalArgs(command)
+        if (executable && input.profile !== undefined) {
+          env.PATH = executable.path
+          env.CLAUDE_CONFIG_DIR = await profileDirectory(Global.Path.state, input.profile)
+        }
         const sandbox = Sandbox.wrapArgv({
           file: command,
           args,
@@ -161,6 +189,7 @@ export namespace Pty {
         const launch = WindowsJobLauncher.wrap({
           file: sandbox.file,
           args: sandbox.args,
+          isolatedPty: isolated,
           linuxOwner: owner ? { pid: process.pid, identity: owner } : undefined,
         })
         log.info("creating session", { id, cmd: command, args, cwd })
@@ -255,8 +284,11 @@ export namespace Pty {
 
         const info = {
           id,
-          title: input.title || (input.program === "claude" ? "Claude Code" : `Terminal ${id.slice(-4)}`),
+          title: isolated
+            ? `Claude Code · ${input.profile}`
+            : input.title || (input.program === "claude" ? "Claude Code" : `Terminal ${id.slice(-4)}`),
           program: input.program,
+          profile: input.profile,
           command,
           args,
           cwd,
@@ -278,7 +310,8 @@ export namespace Pty {
         // Fixed input is queued only for an explicitly selected user terminal.
         // The login shell resolves the CLI using the user’s own setup.
         if (input.program === "claude") ptyProcess.write("claude\r")
-        void Bus.publish(Event.Created, { info })
+        // Remote event subscribers must not receive local profile names.
+        if (!isolated) void Bus.publish(Event.Created, { info })
         return info
       } finally {
         if (!handedOff) releaseUpdate()
@@ -295,7 +328,7 @@ export namespace Pty {
     if (input.size) {
       session.process.resize(input.size.cols, input.size.rows)
     }
-    Bus.publish(Event.Updated, { info: session.info })
+    if (session.info.program !== "claude-profile") Bus.publish(Event.Updated, { info: session.info })
     return session.info
   }
 

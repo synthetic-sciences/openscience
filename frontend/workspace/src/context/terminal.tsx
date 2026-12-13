@@ -4,11 +4,13 @@ import { batch, createEffect, createMemo, createRoot, createSignal, onCleanup, u
 import { useParams } from "@solidjs/router"
 import { useSDK } from "./sdk"
 import { Persist, persisted } from "@/utils/persist"
+import type { Pty } from "@synsci/sdk/v2/client"
 
 export type LocalPTY = {
   id: string
   title: string
-  program?: "claude"
+  program?: Pty["program"]
+  profile?: string
   titleNumber: number
   /** Session whose execution authority created this project terminal. */
   sessionID?: string
@@ -19,6 +21,7 @@ export type LocalPTY = {
 }
 
 const MAX_TERMINAL_PROJECTS = 20
+type TerminalOptions = Partial<Pick<LocalPTY, "title" | "program" | "profile">>
 
 type TerminalSession = ReturnType<typeof createProjectTerminalSession>
 
@@ -80,6 +83,7 @@ function createProjectTerminalSession(
             id: pty.id,
             title: pty.title,
             program: pty.program,
+            profile: pty.profile,
             titleNumber: remembered?.titleNumber ?? numberFromTitle(pty.title) ?? index + 1,
             sessionID: pty.sessionID,
           } satisfies LocalPTY
@@ -151,7 +155,7 @@ function createProjectTerminalSession(
     ready: () => persistenceReady() && hydrated(),
     all: createMemo(() => Object.values(store.all)),
     active: createMemo(() => store.active),
-    new(opts?: { title?: string; program?: "claude" }) {
+    new(opts?: TerminalOptions) {
       const session = currentSession()
       if (!session || session === "new") {
         return Promise.reject(new Error("Create or open a session before starting a terminal."))
@@ -176,6 +180,7 @@ function createProjectTerminalSession(
           sessionID: session,
           title: opts?.title ?? (opts?.program === "claude" ? "Claude Code" : `Terminal ${nextNumber}`),
           program: opts?.program,
+          profile: opts?.profile,
         })
         .then((pty) => {
           const id = pty.data?.id
@@ -184,6 +189,7 @@ function createProjectTerminalSession(
             id,
             title: pty.data?.title ?? "Terminal",
             program: pty.data?.program,
+            profile: pty.data?.profile,
             titleNumber: nextNumber,
             sessionID: pty.data?.sessionID ?? session,
           }
@@ -226,6 +232,7 @@ function createProjectTerminalSession(
         sessionID: session,
         title: pty.title,
         program: pty.program,
+        profile: pty.profile,
       })
       if (!clone.data) throw new Error("The server did not return a replacement terminal.")
 
@@ -234,6 +241,7 @@ function createProjectTerminalSession(
         id: clone.data.id,
         title: clone.data.title ?? pty.title,
         program: clone.data.program,
+        profile: clone.data.profile,
         titleNumber: pty.titleNumber,
         sessionID: clone.data.sessionID ?? session,
       }
@@ -354,7 +362,7 @@ export const { use: useTerminal, provider: TerminalProvider } = createSimpleCont
       ready: () => workspace().ready(),
       all: () => workspace().all(),
       active: () => workspace().active(),
-      new: (opts?: { title?: string; program?: "claude" }) => workspace().new(opts),
+      new: (opts?: TerminalOptions) => workspace().new(opts),
       update: (pty: Partial<LocalPTY> & { id: string }) => owner(pty.id).update(pty),
       clone: (id: string) => owner(id).clone(id),
       open: (id: string) => owner(id).open(id),

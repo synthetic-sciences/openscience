@@ -13,7 +13,7 @@ import { CredentialOverlay } from "@/credentials/overlay"
 import { Global } from "@/global"
 import { DataRootBarrier } from "@/global/data-root-barrier"
 import { ToolOutputPath } from "@/tool/tool-output-path"
-import { BrowserProfile } from "@/browser/profile"
+import { SignInStorage } from "@/sign-in-storage"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { CONTROL_PLANE_ENV_PREFIXES } from "@/util/control-plane-env"
@@ -1677,7 +1677,7 @@ export namespace OpenScience {
       path.join(home, ".git-credentials"),
       path.join(home, ".npmrc"),
       path.join(home, ".pypirc"),
-      ...BrowserProfile.paths(),
+      ...SignInStorage.paths(),
     ]
   }
 
