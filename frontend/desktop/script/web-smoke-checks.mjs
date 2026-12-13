@@ -1284,9 +1284,12 @@ export async function webChecks({
     try {
       await visit(url)
       await show(sessionID)
-      await until(
-        () => inTab(sessionID, tab, "document.readyState"),
-        (value) => value === "complete",
+      assert.equal(
+        await until(
+          () => inTab(sessionID, tab, "document.readyState"),
+          (value) => value === "complete",
+        ),
+        "complete",
       )
       await act("find", { tab, text: "results" })
       const match = await until(
@@ -1298,9 +1301,27 @@ export async function webChecks({
       assert.equal(JSON.stringify(match.find).includes("results"), false)
       await act("stop_find", { tab })
       assert.ok((await pushes(sessionID)).some((state) => state.closeFind))
-      const percentage = async () => (await pushes(sessionID)).at(-1)?.web.tabs.find((item) => item.id === tab)?.zoom
+      const percentage = async () => {
+        const current = (await pushes(sessionID)).at(-1)?.web.tabs.find((item) => item.id === tab)
+        return current?.loading ? undefined : current?.zoom
+      }
+      // Find works while the agent is idle. Zoom changes input coordinates
+      // and requires an explicit takeover, even on a page the person opened.
+      assert.equal((await pushes(sessionID)).at(-1)?.control, "agent")
+      await assert.rejects(act("zoom", { tab, direction: "in" }), /while you have control/)
+      assert.equal(await percentage(), 100)
+      await engine((_electron, id) => globalThis.__visualSmoke.engine().takeOver(id), sessionID)
+      assert.equal((await pushes(sessionID)).at(-1)?.control, "person")
       await act("zoom", { tab, direction: "in" })
       assert.equal(await until(percentage, (value) => value === 110), 110)
+      assert.equal(
+        await engine(
+          (_electron, input) =>
+            globalThis.__visualSmoke.engine().web.pages.contents(input.sessionID, input.tab).getZoomMode(),
+          { sessionID, tab },
+        ),
+        "isolated",
+      )
       await act("navigate", { tab, url: "docs.smoke.test/cursor" })
       await visit("https://docs.smoke.test/cursor")
       await act("back", { tab })
@@ -1309,8 +1330,10 @@ export async function webChecks({
       await visit("https://docs.smoke.test/cursor")
       await act("reload", { tab })
       assert.ok((await hits("www.google.com")).some((hit) => hit.url === url))
+      assert.equal(await until(percentage, (value) => value === 110), 110, "the person's zoom must survive navigation")
       await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
       assert.equal(await until(percentage, (value) => value === 100), 100)
+      assert.equal((await pushes(sessionID)).at(-1)?.control, "agent")
       return "Search and history reached the local fixtures. Hand-back reset isolated page zoom."
     } finally {
       await show()
