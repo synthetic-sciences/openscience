@@ -19,6 +19,7 @@ import {
   useContext,
 } from "solid-js"
 import { isServer } from "solid-js/web"
+import { applyStreamFrame, createBlockStream, emptyAppliedStream, type StreamFrame } from "./markdown-blocks"
 
 type Entry = {
   hash: string
@@ -366,22 +367,26 @@ function setupCodeCopy(root: HTMLDivElement, labels: CopyLabels) {
  * copy button and its state survive a streamed re-render. */
 export function reconcileMarkdown(container: HTMLElement, next: HTMLElement, labels: CopyLabels) {
   wrapCodeBlocks(next, labels)
-  morphdom(container, next, {
-    childrenOnly: true,
-    onBeforeElUpdated: (fromEl, toEl) => {
-      if (fromEl.isEqualNode(toEl)) return false
-      if (
-        fromEl.getAttribute("data-component") === "markdown-code" &&
-        toEl.getAttribute("data-component") === "markdown-code"
-      ) {
-        const fromPre = fromEl.querySelector("pre")
-        const toPre = toEl.querySelector("pre")
-        if (fromPre && toPre && !fromPre.isEqualNode(toPre)) morphdom(fromPre, toPre)
-        return false
-      }
-      return true
-    },
-  })
+  morphdom(container, next, { childrenOnly: true, onBeforeElUpdated: keepCodeFrames })
+}
+
+/** Update one rendered node in place with the reconciler's rules. */
+export function morphMarkdownNode(from: ChildNode, to: ChildNode) {
+  morphdom(from, to, { onBeforeElUpdated: keepCodeFrames })
+}
+
+function keepCodeFrames(fromEl: HTMLElement, toEl: HTMLElement) {
+  if (fromEl.isEqualNode(toEl)) return false
+  if (
+    fromEl.getAttribute("data-component") === "markdown-code" &&
+    toEl.getAttribute("data-component") === "markdown-code"
+  ) {
+    const fromPre = fromEl.querySelector("pre")
+    const toPre = toEl.querySelector("pre")
+    if (fromPre && toPre && !fromPre.isEqualNode(toPre)) morphdom(fromPre, toPre)
+    return false
+  }
+  return true
 }
 
 function touch(key: string, value: Entry) {
@@ -398,6 +403,8 @@ function touch(key: string, value: Entry) {
 export function Markdown(
   props: ComponentProps<"div"> & {
     text: string
+    /** The text is still growing: render it block by block (see markdown-blocks.ts). */
+    streaming?: boolean
     cacheKey?: string
     class?: string
     classList?: Record<string, boolean>
@@ -408,6 +415,7 @@ export function Markdown(
 ) {
   const [local, others] = splitProps(props, [
     "text",
+    "streaming",
     "cacheKey",
     "class",
     "classList",
@@ -420,10 +428,18 @@ export function Markdown(
   const marked = useMarked()
   const i18n = useI18n()
   const [root, setRoot] = createSignal<HTMLDivElement>()
+  const render = (markdown: string) =>
+    marked.parse(markdown).then(
+      (next) => sanitize(next, markdown),
+      () => markdownFallback(markdown),
+    )
+  const blocks = createBlockStream(render, marked.blocks)
+  type Rendered = { html: string } | { frame: StreamFrame }
   const [html] = createResource(
-    () => local.text,
-    async (markdown) => {
-      if (isServer) return ""
+    () => ({ markdown: local.text, streaming: !!local.streaming }),
+    async ({ markdown, streaming }): Promise<Rendered> => {
+      if (isServer) return { html: "" }
+      if (streaming && markdown) return { frame: await blocks.update(markdown) }
 
       const hash = checksum(markdown)
       const key = local.cacheKey ?? hash
@@ -432,40 +448,31 @@ export function Markdown(
         const cached = cache.get(key)
         if (cached && cached.hash === hash) {
           touch(key, cached)
-          return cached.html
+          return { html: cached.html }
         }
       }
 
       // Unsupported sanitizers can only display escaped source text.
-      const safe = await marked.parse(markdown).then(
-        (next) => sanitize(next, markdown),
-        () => markdownFallback(markdown),
-      )
+      const safe = await render(markdown)
       if (key && hash) touch(key, { hash, html: safe })
-      return safe
+      return { html: safe }
     },
-    { initialValue: "" },
+    { initialValue: { html: "" } },
   )
 
   let copySetupTimer: ReturnType<typeof setTimeout> | undefined
   let copyCleanup: (() => void) | undefined
   let fileCleanup: (() => void) | undefined
+  const applied = emptyAppliedStream()
+  const labels = () => ({
+    copy: i18n.t("ui.message.copy"),
+    copied: i18n.t("ui.message.copied"),
+  })
 
-  createEffect(() => {
-    const container = root()
-    const content = html()
-    if (!container) return
-    if (isServer) return
-
-    if (!content) {
-      if (fileCleanup) {
-        fileCleanup()
-        fileCleanup = undefined
-      }
-      container.innerHTML = ""
-      return
-    }
-
+  /** Sanitized HTML to the nodes this container shows: table frames, local
+   * image sources, file links and code frames are applied before the nodes
+   * reach the live DOM, the same way for a whole message and for one block. */
+  const prepare = (container: HTMLElement, content: string) => {
     const temp = document.createElement("div")
     temp.innerHTML = content
 
@@ -500,11 +507,44 @@ export function Markdown(
         ),
       )
     }
+    return temp
+  }
 
-    reconcileMarkdown(container, temp, {
-      copy: i18n.t("ui.message.copy"),
-      copied: i18n.t("ui.message.copied"),
-    })
+  createEffect(() => {
+    const container = root()
+    const content = html()
+    if (!container) return
+    if (isServer) return
+
+    if ("frame" in content) {
+      applyStreamFrame(
+        container,
+        content.frame,
+        applied,
+        (block) => {
+          const temp = prepare(container, block)
+          wrapCodeBlocks(temp, labels())
+          return Array.from(temp.childNodes)
+        },
+        morphMarkdownNode,
+      )
+    } else if (!content.html) {
+      if (fileCleanup) {
+        fileCleanup()
+        fileCleanup = undefined
+      }
+      applied.generation = -1
+      container.innerHTML = ""
+      return
+    } else {
+      // A whole render replaces any block-by-block state; the next stream
+      // starts from an empty container.
+      applied.generation = -1
+      reconcileMarkdown(container, prepare(container, content.html), labels())
+    }
+
+    const resolveFile = local.resolveFile ?? shared?.resolveFile
+    const openFile = local.onOpenFile ?? shared?.openFile
 
     if (fileCleanup) {
       fileCleanup()
@@ -524,10 +564,7 @@ export function Markdown(
     if (copySetupTimer) clearTimeout(copySetupTimer)
     copySetupTimer = setTimeout(() => {
       if (copyCleanup) copyCleanup()
-      copyCleanup = setupCodeCopy(container, {
-        copy: i18n.t("ui.message.copy"),
-        copied: i18n.t("ui.message.copied"),
-      })
+      copyCleanup = setupCodeCopy(container, labels())
     }, 150)
   })
 

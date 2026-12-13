@@ -773,9 +773,9 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   // Paths inside Markdown targets, prose, and code are content, not labels.
   // Removing a project prefix corrupts their meaning before file resolution.
   const displayText = () => (part.text ?? "").trim()
-  const throttledText = createTypewriter(displayText)
-  const [copied, setCopied] = createSignal(false)
   const streaming = () => props.message.role === "assistant" && !completedAt(props.message) && !part.time?.end
+  const throttledText = createTypewriter(displayText, () => !streaming())
+  const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
     const content = displayText()
@@ -792,6 +792,7 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
           <Markdown
             data-slot={props.message.role === "assistant" ? "assistant-prose" : undefined}
             text={throttledText()}
+            streaming={streaming() || throttledText() !== displayText()}
             cacheKey={part.id}
           />
           <Show when={!props.hideCopy}>

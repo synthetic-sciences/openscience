@@ -593,9 +593,27 @@ export async function parseMarkdown(input: string, nativeParser?: NativeMarkdown
   return html
 }
 
+/**
+ * Split Markdown into its top-level blocks with the same lexer (and math
+ * extensions) the renderer uses. The pieces join back to the input exactly;
+ * blank-line separators are attached to the block before them. Returns
+ * `undefined` when the lexer does not cover the input byte for byte, so the
+ * caller can fall back to rendering the whole text.
+ */
+export async function splitMarkdownBlocks(markdown: string): Promise<string[] | undefined> {
+  const parser = await loadJsParser()
+  const blocks: string[] = []
+  for (const token of parser.lexer(markdown)) {
+    if (token.type === "space" && blocks.length > 0) blocks[blocks.length - 1] += token.raw
+    else blocks.push(token.raw)
+  }
+  return blocks.join("") === markdown ? blocks : undefined
+}
+
 export const { use: useMarked, provider: MarkedProvider } = createSimpleContext({
   name: "Marked",
   init: (props: { nativeParser?: NativeMarkdownParser }) => ({
     parse: (markdown: string) => parseMarkdown(markdown, props.nativeParser),
+    blocks: splitMarkdownBlocks,
   }),
 })
