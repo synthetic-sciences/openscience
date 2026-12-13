@@ -67,6 +67,20 @@ const shortcuts: Choice[] = [
   },
   {
     id: "models",
+    anchor: "chatgpt-accounts",
+    label: "ChatGPT accounts",
+    scope: "This device",
+    terms: "Codex subscription sign in sign-in device code account profile",
+  },
+  {
+    id: "models",
+    anchor: "anthropic-keys",
+    label: "Anthropic API keys",
+    scope: "This device",
+    terms: "Claude profile key endpoint base URL",
+  },
+  {
+    id: "models",
     anchor: "research-search",
     label: "Research search",
     scope: "Search access",

@@ -499,10 +499,8 @@
     grid-template-columns: 1fr;
   }
 
-  .models-connection-row,
-  .models-provider-key-heading,
-  .models-provider-row,
-  .models-preference-row {
+  .settings-models-panel
+    :is(.models-connection-row, .models-provider-key-heading, .models-provider-row, .models-preference-row) {
     align-items: flex-start;
     flex-direction: column;
   }
@@ -514,7 +512,11 @@
   }
 
   .models-connection-actions,
-  .models-row-action,
+  .models-row-action {
+    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+
   .models-provider-note,
   .models-preference-row > :last-child {
     width: 100%;

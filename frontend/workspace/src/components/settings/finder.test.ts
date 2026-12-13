@@ -30,3 +30,11 @@ test("terms used in the workspace find their settings panels", () => {
   expect(locate("data directory")[0]?.id).toBe("storage")
   expect(locate("research sites")[0]?.id).toBe("browser")
 })
+
+test("profile queries distinguish ChatGPT sign-in and Anthropic keys from other provider keys", () => {
+  expect(locate("ChatGPT")[0]).toMatchObject({ id: "models", anchor: "chatgpt-accounts" })
+  expect(locate("Codex sign in")[0]).toMatchObject({ id: "models", anchor: "chatgpt-accounts" })
+  expect(locate("Claude key")[0]).toMatchObject({ id: "models", anchor: "anthropic-keys" })
+  expect(locate("Anthropic endpoint")[0]).toMatchObject({ id: "models", anchor: "anthropic-keys" })
+  expect(locate("API keys")[0]).toMatchObject({ id: "models", anchor: "provider-api-keys" })
+})

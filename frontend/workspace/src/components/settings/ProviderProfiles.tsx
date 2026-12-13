@@ -211,7 +211,11 @@ export function ProviderProfiles(props: { providerID: Provider }) {
   }
 
   return (
-    <section class="provider-profiles" aria-label={chat ? "ChatGPT accounts" : "Anthropic API keys"}>
+    <section
+      id={chat ? "chatgpt-accounts" : "anthropic-keys"}
+      class="provider-profiles"
+      aria-label={chat ? "ChatGPT accounts" : "Anthropic API keys"}
+    >
       <div class="settings-row models-connection-row">
         <div class="models-connection-identity">
           <span class="settings-row-logo" aria-hidden="true">

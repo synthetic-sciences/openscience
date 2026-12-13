@@ -140,3 +140,29 @@ test("disabled providers cannot receive local profiles", async ({ page, gotoSess
   await expect(keys.getByRole("alert")).toContainText("disabled by configuration")
   expect(await profiles()).toEqual([])
 })
+
+test("profile search reaches both connection sections on a phone", async ({ page, gotoSession }) => {
+  await gotoSession()
+  const dialog = await openSettings(page)
+  await page.setViewportSize({ width: 390, height: 760 })
+  const menu = dialog.locator(".settings-nav__mobile-trigger")
+  const search = dialog.getByRole("searchbox", { name: "Find a setting" })
+  for (const [term, name] of [
+    ["Codex sign in", "ChatGPT accounts"],
+    ["Claude key", "Anthropic API keys"],
+  ] as const) {
+    await menu.click()
+    await search.fill(term)
+    await search.press("Enter")
+    const section = dialog.getByRole("region", { name })
+    await expect(section).toBeFocused()
+    await expect(section).toBeInViewport()
+  }
+  const buttons = await Promise.all(
+    ["Add account", "Add API key", "Add key"].map((name) =>
+      dialog.getByRole("button", { name, exact: true }).boundingBox(),
+    ),
+  )
+  const edges = buttons.map((bounds) => bounds!.x + bounds!.width)
+  expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(2)
+})
