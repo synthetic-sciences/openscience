@@ -39,7 +39,7 @@ export const ResearchSearchParameters = z
       .enum(["fast", "balanced", "deep"])
       .default("balanced")
       .describe(
-        "Firecrawl and Exa use provider ranking in fast and balanced modes. Deep requests more text for up to 3 results. OpenScience does not perform extra searches or reranking.",
+        "Each search service uses the same provider ranking for fast and balanced modes. Deep requests more text for up to 3 results. OpenScience does not perform extra searches or reranking.",
       ),
     limit: z
       .number()
