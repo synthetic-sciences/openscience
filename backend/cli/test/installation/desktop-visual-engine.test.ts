@@ -960,7 +960,7 @@ test("a pane report shows the page at its rect, and takes it out while occluded 
     control: "agent",
     shownElsewhere: false,
     view: "visual",
-    web: { tabs: [] },
+    web: { tabs: [], saved: [], savedLocked: false, savedPersistent: false },
     persistent: expect.any(Boolean),
   })
 
@@ -1068,7 +1068,7 @@ test("the agent's open reveals the pane, and an open queued during a take-over r
       shownElsewhere: false,
       reveal: true,
       view: "visual",
-      web: { tabs: [] },
+      web: { tabs: [], saved: [], savedLocked: false, savedPersistent: false },
       persistent: expect.any(Boolean),
     })
 
@@ -2536,4 +2536,35 @@ test("back or forward with no history to go to leaves no mark: a page's own navi
   await engine.browse("ses_a", "forward", { tab })
   navigate("https://script-after-back.example/")
   expect(engine.web.personSites.of("ses_a")).toEqual(["https://mail.example"])
+})
+
+test("saved pages require the current tab, reopen only on request, and go away with the conversation", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const started = await start()
+  const engine = started.engine
+  const session = "ses_a"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const url = "https://arxiv.org/abs/2401.00001"
+  await engine.browse(session, "navigate", { tab, url })
+  await settle(() => engine.web.pages.contents(session, tab)?.getURL?.() === url)
+  await expect(engine.browse(session, "save_page", { tab, url: url + "0" })).rejects.toThrow("changed")
+  engine.web.signedIn.add("arxiv.org")
+  await expect(engine.browse(session, "save_page", { tab, url })).rejects.toThrow("sign-in")
+  engine.web.signedIn.delete("arxiv.org")
+  await engine.browse(session, "save_page", { tab, url })
+  expect(pushed(window).at(-1)?.web.saved).toEqual([url])
+  expect((await engine.browse(session, "reopen_page", { url })).tab).toBe(tab)
+  expect(engine.web.pages.list(session)).toHaveLength(1)
+  await engine.browse(session, "close_tab", { tab })
+  expect(engine.web.pages.list(session)).toHaveLength(0)
+  await expect(engine.browse("ses_b", "reopen_page", { url })).rejects.toThrow("no longer saved")
+  const reopened = await engine.browse(session, "reopen_page", { url })
+  await settle(() => engine.web.pages.contents(session, reopened.tab)?.getURL?.() === url)
+  await engine.browse(session, "remove_page", { url })
+  expect(pushed(window).at(-1)?.web.saved).toEqual([])
+  await engine.browse(session, "save_page", { tab: reopened.tab, url })
+  engine.forget(session)
+  await expect(engine.browse(session, "reopen_page", { url })).rejects.toThrow("no longer saved")
 })

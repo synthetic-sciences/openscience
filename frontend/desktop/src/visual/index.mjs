@@ -7,7 +7,7 @@ import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "n
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, View, WebContentsView } from "electron"
+import { app, BrowserWindow, ipcMain, safeStorage, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
 import { BROWSER, createControl } from "./control.mjs"
@@ -33,6 +33,7 @@ import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
+import { savedPages, saveable } from "./saved-pages.mjs"
 import { webSession } from "./web-session.mjs"
 import { createTabPolicy } from "./web-tabs.mjs"
 import { FOCUS_KIND, createPersonSites } from "./person-sites.mjs"
@@ -51,6 +52,9 @@ const WEB_ACTIONS = new Set([
   "forward",
   "reload",
   "new_tab",
+  "save_page",
+  "remove_page",
+  "reopen_page",
   "switch_tab",
   "close_tab",
   "open_link",
@@ -300,6 +304,10 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   webHooks.sidecar = sidecar
   const shared = sharedWebSession()
   const signIns = createSignIns(profile.signIns, shared.persistent)
+  const saved = savedPages(
+    path.dirname(profile.signIns),
+    shared.persistent && safeStorage.isEncryptionAvailable?.() ? safeStorage : undefined,
+  )
   // The badge: the exact host the person signed in on.
   const signedIn = (url) => signIns.hosts.has(hostOf(url))
   // What the agent's reads count as signed in (the privacy guard: web fetch
@@ -918,6 +926,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const history = contents?.navigationHistory
     return {
       ...tab,
+      saveable: !tab.signedIn && saveable(tab.url),
       canGoBack: Boolean(history?.canGoBack?.()),
       canGoForward: Boolean(history?.canGoForward?.()),
     }
@@ -988,6 +997,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       ...(reveal ? { reveal: true } : {}),
       view: viewOf(sessionID),
       web: {
+        saved: saved.list(sessionID),
+        savedPersistent: saved.persistent,
+        savedLocked: saved.locked(sessionID),
         tabs: webPages.list(sessionID).map((tab) => withHistory(sessionID, tab)),
         ...(active !== undefined ? { active } : {}),
         // The first navigation waiting for the person's answer (a site, a form).
@@ -1152,6 +1164,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     }
     control.forget(sessionID)
     if (personKeeps) control.takeOver(sessionID)
+    if (!keepWeb) saved.forget(sessionID)
   }
 
   async function closeTab(sessionID, file) {
@@ -1332,6 +1345,31 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (control.state(sessionID).control === "agent" && busy.has(sessionID)) {
         throw new Error("The agent is using the browser: wait until it is done, or take over")
       }
+      if (action === "save_page") {
+        const current = webPages.list(sessionID).find((item) => item.id === args.tab)
+        if (!current || current.id !== activeTabs.get(sessionID) || current.url !== args.url || current.signedIn)
+          throw new Error("The page changed or requires sign-in. Check the address before saving.")
+        saved.change(sessionID, current.url, true)
+        push(sessionID)
+        return
+      }
+      if (action === "remove_page" || action === "reopen_page") {
+        if (!saved.list(sessionID).includes(args.url)) throw new Error("This page is no longer saved.")
+        if (action === "remove_page") {
+          saved.change(sessionID, args.url, false)
+          push(sessionID)
+          return
+        }
+        const url = personURL(args.url, sidecar)
+        const existing = webPages.list(sessionID).find((item) => item.url === url)
+        if (existing) {
+          showWeb(sessionID, existing.id)
+          return { tab: existing.id }
+        }
+        const { tabId } = webPages.open(sessionID)
+        personLoad(sessionID, tabId, url)
+        return { tab: tabId }
+      }
       if (action === "navigate") {
         const tab = webTab(sessionID, args.tab)
         personLoad(sessionID, tab, personURL(args.url, sidecar))
@@ -1375,6 +1413,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       await shared.session.clearCache()
       shared.session.clearAuthCache?.()
       signIns.clear()
+      saved.clear()
       // Open pages keep their tokens in memory: each live website tab loads
       // again, signed out (a tab not loaded loads fresh when shown).
       for (const sessionID of webPages.sessions())

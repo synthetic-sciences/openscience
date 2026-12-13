@@ -732,6 +732,32 @@ describe("Visual pane", () => {
     expect(fake.calls).toEqual([["exportAs", "ses_a", "png"]])
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn’t export PNG: not yet available")
   })
+  test("saving and reopening a page are explicit and agent activity locks the actions", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const entry = { ...ARXIV, saveable: true }
+    fake.push(state({ view: "web", web: { tabs: [entry], active: entry.id, saved: [] } }))
+    const star = host.querySelector<HTMLButtonElement>('[aria-label="Save page in this conversation"]')!
+    expect(star.getAttribute("aria-pressed")).toBe("false")
+    star.click()
+    expect(fake.calls).toEqual([["web", "ses_a", "save_page", { tab: entry.id, url: entry.url }]])
+    const web = { tabs: [], saved: [entry.url], savedPersistent: true }
+    fake.push(state({ tabs: [], web }))
+    expect(host.textContent).toContain("Saved on this device")
+    const reopen = host.querySelector<HTMLButtonElement>('[aria-label^="Reopen "]')!
+    const remove = host.querySelector<HTMLButtonElement>('[aria-label^="Remove https:"]')!
+    fake.push(state({ tabs: [], web, busy: "browser_read" }))
+    expect(reopen.disabled).toBe(true)
+    expect(remove.disabled).toBe(true)
+    expect(fake.calls).toHaveLength(1)
+    fake.push(state({ tabs: [], web }))
+    reopen.click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "reopen_page", { url: entry.url }])
+    remove.click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "remove_page", { url: entry.url }])
+    fake.push(state({ tabs: [], web: { tabs: [] } }))
+    expect(host.querySelector('[aria-label="Saved pages"]')).toBeNull()
+  })
   test("visual and website tabs share one row; switching calls the bridge", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
