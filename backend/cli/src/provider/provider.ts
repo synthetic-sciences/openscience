@@ -2744,7 +2744,7 @@ export namespace Provider {
         options: {},
         models,
       }
-      modelLoaders[GROK_PROVIDER] = (sdk: ReturnType<typeof createXai>, id: string) => sdk.responses(id)
+      modelLoaders[GROK_PROVIDER] = async (sdk: ReturnType<typeof createXai>, id: string) => sdk.responses(id)
     }
 
     // extend database from config

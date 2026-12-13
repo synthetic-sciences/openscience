@@ -20,7 +20,7 @@ import {
 import { type ModelRouteAccess } from "@/context/model-route-resolution"
 import { useSettingsNav } from "./nav"
 import { ModelRateDetails } from "./ModelRateDetails"
-import { CodexConnection } from "./CodexConnection"
+import { CodexConnection, GrokConnection } from "./CodexConnection"
 import { SearchConnections } from "./SearchConnections"
 import { ProviderKeys } from "./ProviderKeys"
 import { modelGroup, modelGroupLabel, modelGroupRank } from "../model-groups"
@@ -248,6 +248,9 @@ export default function Models() {
           >
             <div class="settings-card models-connections-card">
               <CodexConnection onError={setError} />
+              <Show when={sync.data.provider_auth?.["xai-subscription"]?.[0]?.type === "oauth"}>
+                <GrokConnection onError={setError} />
+              </Show>
               <ProviderKeys onError={setError} />
               <SearchConnections />
             </div>

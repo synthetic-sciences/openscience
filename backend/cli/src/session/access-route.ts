@@ -7,7 +7,14 @@ import { Provider } from "@/provider/provider"
 export type CredentialSource = "byok" | "managed" | "oauth"
 export type AccessRoute = "managed" | "byok" | "chatgpt" | "subscription" | "local" | "custom"
 
-const OAUTH_PROVIDERS = new Set(["anthropic", "openai", "openai-codex", "github-copilot", "github-copilot-enterprise"])
+const OAUTH_PROVIDERS = new Set([
+  "anthropic",
+  "openai",
+  "openai-codex",
+  "xai-subscription",
+  "github-copilot",
+  "github-copilot-enterprise",
+])
 
 export async function resolveCredentialSource(providerID: string, _modelID: string): Promise<CredentialSource> {
   const auth = await Auth.get(providerID).catch(() => undefined)

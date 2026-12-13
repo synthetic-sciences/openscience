@@ -76,6 +76,19 @@ To disconnect that connection:
 openscience disconnect codex
 ```
 
+### Connect an eligible Grok subscription
+
+Grok sign-in appears in **Models** only when the server operator has set
+`OPENSCIENCE_XAI_OAUTH_CLIENT_ID` to their own registered public client ID
+with xAI device authorization and Grok CLI access. Leave it unset on other
+installations. Never put a client secret or an API key in this setting.
+
+Choose **Sign in** beside **Grok** or run `openscience keys add xai-subscription`.
+Enter the displayed code on the xAI verification page. Choose **Grok subscription**
+for your model. Your plan determines model access and usage limits. If a request
+is refused, OpenScience will not retry it with your metered xAI key. You can
+switch to **xAI** explicitly or disconnect the subscription in **Models**.
+
 ## Select a model
 
 Use the conversation's model picker. Each row leads with what a request on that model is charged to: **Wallet**, **Your key**, **Subscription**, or **Local**. When a model is available through more than one connection, the row names the one that choosing it selects: the credential you are already using stays in use, then your configured default, then the **Model access** mode. A connection the app cannot classify, such as a cloud profile, has no label.

@@ -1,7 +1,7 @@
 import type { ModelKey } from "./model-catalog"
 
 export type ModelBillingMode = "managed" | "byok" | null | undefined
-export type ModelRouteAccess = "managed" | "byok" | "chatgpt"
+export type ModelRouteAccess = "managed" | "byok" | "chatgpt" | "grok"
 export type ModelAccessRoute = ModelKey & { access: ModelRouteAccess }
 
 const exactRoute = (left: ModelKey, right: ModelKey) =>
@@ -28,8 +28,8 @@ export function resolveModelAccessRoute<T extends ModelAccessRoute>(input: {
     input.billing === "managed"
       ? ["managed"]
       : input.billing === "byok"
-        ? ["byok", "chatgpt"]
-        : ["chatgpt", "byok", "managed"]
+        ? ["byok", "chatgpt", "grok"]
+        : ["chatgpt", "grok", "byok", "managed"]
 
   for (const access of priority) {
     const route = input.routes.find((candidate) => candidate.access === access)

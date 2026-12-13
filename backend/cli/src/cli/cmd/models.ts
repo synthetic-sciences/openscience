@@ -17,6 +17,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   google: "Google",
   gemini: "Google Gemini",
   xai: "xAI",
+  "xai-subscription": "Grok",
   meta: "Meta Model API",
   openrouter: "OpenRouter",
   togetherai: "Together AI",
@@ -39,6 +40,7 @@ const PROVIDER_LABELS: Record<string, string> = {
  *  - anything else with a key → BYOK.
  */
 function routingLabel(providerID: string, provider: Provider.Info): string {
+  if (providerID === "xai-subscription") return "Grok subscription"
   if (providerID === "openai-codex") return "ChatGPT subscription"
   // Read the EFFECTIVE credential, not just provider.key: a custom loader stores
   // its key under options.apiKey (e.g. openrouter), and a multi-env provider
