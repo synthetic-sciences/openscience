@@ -32,7 +32,6 @@ const { values: args } = parseArgs({
     binary: { type: "string" },
     runs: { type: "string", default: "3" },
     out: { type: "string" },
-    label: { type: "string" },
     "base-source": { type: "string" },
     "base-out": { type: "string" },
   },
@@ -49,7 +48,7 @@ if (args["base-source"] && args.binary) {
 }
 
 export type Result = {
-  meta: { label?: string; platform: string; arch: string; bun: string; mode: "source" | "binary"; runs: number }
+  meta: { platform: string; arch: string; bun: string; mode: "source" | "binary"; runs: number }
   /** Client-side wall time of each scenario step, one entry per run. */
   steps: Record<string, number[]>
   /** Steps whose routes this tree does not serve (404), so they have no time. */
@@ -60,10 +59,9 @@ export type Result = {
   counters: Record<string, number[]>
 }
 
-function emptyResult(label: string | undefined): Result {
+function emptyResult(): Result {
   return {
     meta: {
-      label,
       platform: process.platform,
       arch: process.arch,
       bun: Bun.version,
@@ -133,20 +131,32 @@ function normalize(route: string) {
     .replace(/\/assets\/[^/]+$/, "/assets/:file")
 }
 
+const source = path.resolve(args.source ?? path.join(import.meta.dir, "../.."))
+
+/** How long the server gets to print its port and then to answer its health check. */
+const SERVER_START_LIMIT_MS = 30_000
+const HEALTH_POLL_MS = 50
+
 /**
  * The catalog every run reads: the committed models.dev fixture the tests use.
  * Without it a source checkout has no catalog snapshot and the server would see
  * zero providers in CI, or the developer's own cache locally. Base and head get
  * the same bytes, so both measure the same catalog.
  */
-const catalogFile = path.join(
-  path.resolve(args.source ?? path.join(import.meta.dir, "../..")),
-  "backend/cli/test/fixture/models-catalog.json.gz",
-)
+const catalogFile = path.join(source, "backend/cli/test/fixture/models-catalog.json.gz")
 const catalog = Bun.gunzipSync(await Bun.file(catalogFile).arrayBuffer())
 
 /** Fewer than this many providers means the catalog did not load. */
 const MIN_PROVIDERS = 50
+
+/**
+ * Windows has no process groups here: kill() ends only the bun process, and its
+ * children (git, LSP servers) could outlive it into the next run.
+ */
+async function stop(server: { pid: number; kill(): void }) {
+  if (process.platform !== "win32") return server.kill()
+  await Bun.spawn(["taskkill", "/pid", String(server.pid), "/T", "/F"], { stdout: "ignore", stderr: "ignore" }).exited
+}
 
 /** A route this tree does not serve. Only the base tree may lack routes. */
 class RouteMissing extends Error {}
@@ -158,22 +168,30 @@ function idOf(value: unknown) {
 
 type Call = { scope?: boolean; method?: string; body?: unknown }
 
+/** A checkout to measure and the Bun transpiler cache its runs share. */
+type Tree = { source: string; transpilerCache: string }
+
 /**
- * @param source checkout whose server is started
+ * @param tree checkout whose server is started
  * @param tolerateMissing record a 404 route as missing instead of failing; set for the base tree only
  */
-async function run(result: Result, index: number, source: string, tolerateMissing: boolean) {
+async function run(result: Result, index: number, tree: Tree, tolerateMissing: boolean) {
   const scratch = await mkdtemp(path.join(os.tmpdir(), "openscience-perf-"))
   // Cleanup wraps everything after mkdtemp, so a failed fixture or config
   // write does not leave the folder behind.
   try {
-    await measure(result, index, source, tolerateMissing, scratch)
+    await measure(result, index, tree, tolerateMissing, scratch)
   } finally {
-    await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
+    await rm(scratch, { recursive: true, force: true }).catch((error: unknown) => {
+      console.error(
+        `could not remove scratch dir ${scratch}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    })
   }
 }
 
-async function measure(result: Result, index: number, source: string, tolerateMissing: boolean, scratch: string) {
+async function measure(result: Result, index: number, tree: Tree, tolerateMissing: boolean, scratch: string) {
+  const source = tree.source
   const home = path.join(scratch, "home")
   const config = path.join(scratch, "config")
   const data = path.join(scratch, "data")
@@ -242,6 +260,11 @@ async function measure(result: Result, index: number, source: string, tolerateMi
     OPENSCIENCE_DISABLE_AUTOUPDATE: "1",
     OPENSCIENCE_DISABLE_LSP_DOWNLOAD: "1",
     OPENSCIENCE_DISABLE_CLAUDE_CODE: "1",
+    // Every run has fresh HOME/XDG dirs, so Bun's default transpiler cache would
+    // be cold each time and startup would time transpiling, not the app. One
+    // cache per tree, kept outside the run's scratch dir, is warm from run two
+    // like a real install, and base and head never share compiled output.
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: tree.transpilerCache,
   }
   const started = performance.now()
   // Port 0 lets the server pick one; the line it prints says which. Probing for
@@ -272,7 +295,10 @@ async function measure(result: Result, index: number, source: string, tolerateMi
   }
   const draining = Promise.all([drain(server.stdout), drain(server.stderr)])
   void server.exited.then((code) => listening.reject(new Error(`server exited early (${code})`)))
-  const timer = setTimeout(() => listening.reject(new Error("server did not print its port within 30 s")), 30_000)
+  const timer = setTimeout(
+    () => listening.reject(new Error(`server did not print its port within ${SERVER_START_LIMIT_MS / 1000} s`)),
+    SERVER_START_LIMIT_MS,
+  )
   void listening.promise.then(
     () => clearTimeout(timer),
     () => clearTimeout(timer),
@@ -319,15 +345,16 @@ async function measure(result: Result, index: number, source: string, tolerateMi
       return value?.ok
     }
 
-    for (let attempt = 0; ; attempt++) {
+    for (;;) {
       const healthy = await fetch(`${origin}/global/health`).then(
         (r) => r.ok,
         () => false,
       )
       if (healthy) break
-      if (attempt >= 600) throw new Error("server did not become healthy within 30 s")
+      if (performance.now() - started > SERVER_START_LIMIT_MS)
+        throw new Error(`server did not become healthy within ${SERVER_START_LIMIT_MS / 1000} s`)
       if (server.exitCode !== null) throw new Error(`server exited early (${server.exitCode})`)
-      await Bun.sleep(50)
+      await Bun.sleep(HEALTH_POLL_MS)
     }
     // Startup is measured from spawn, not from the first probe.
     record(result.steps, "startup", performance.now() - started)
@@ -437,7 +464,7 @@ async function measure(result: Result, index: number, source: string, tolerateMi
     record(result.counters, "resets-on-credential-add", afterAdd - before)
     record(result.counters, "resets-on-credential-remove", resets() - afterAdd)
   } finally {
-    server.kill()
+    await stop(server)
     await server.exited
     await draining.catch(() => undefined)
   }
@@ -453,24 +480,38 @@ async function measure(result: Result, index: number, source: string, tolerateMi
   console.error(`run ${index + 1}/${runs} done (${path.basename(source)})`)
 }
 
-const source = path.resolve(args.source ?? path.join(import.meta.dir, "../.."))
 const baseSource = args["base-source"] ? path.resolve(args["base-source"]) : undefined
-const head = emptyResult(args.label)
-const base = baseSource ? emptyResult("base") : undefined
+const head = emptyResult()
+const base = baseSource ? emptyResult() : undefined
 const baseFailures: string[] = []
+// One transpiler cache per tree for the whole job, removed at the end.
+const cacheRoot = await mkdtemp(path.join(os.tmpdir(), "openscience-perf-cache-"))
+const headTree: Tree = { source, transpilerCache: path.join(cacheRoot, "head") }
+const baseTree: Tree | undefined = baseSource
+  ? { source: baseSource, transpilerCache: path.join(cacheRoot, "base") }
+  : undefined
+
+async function runBase(index: number) {
+  if (!base || !baseTree || baseFailures.length) return
+  await run(base, index, baseTree, true).catch((error: unknown) => {
+    baseFailures.push(error instanceof Error ? error.message : String(error))
+    console.error(`base not measurable: ${baseFailures[0]}`)
+  })
+}
 
 try {
   for (let index = 0; index < runs; index++) {
-    if (base && baseSource && !baseFailures.length) {
-      await run(base, index, baseSource, true).catch((error: unknown) => {
-        baseFailures.push(error instanceof Error ? error.message : String(error))
-        console.error(`base not measurable: ${baseFailures[0]}`)
-      })
-    }
-    await run(head, index, source, false)
+    // ABBA: alternate which tree goes first, so neither always gets the
+    // warmer machine (page cache, CPU boost) that follows the other's run.
+    if (index % 2 === 0) await runBase(index)
+    await run(head, index, headTree, false)
+    if (index % 2 === 1) await runBase(index)
   }
 } finally {
   model.stop(true)
+  await rm(cacheRoot, { recursive: true, force: true }).catch((error: unknown) => {
+    console.error(`could not remove cache dir ${cacheRoot}: ${error instanceof Error ? error.message : String(error)}`)
+  })
 }
 
 if (base && args["base-out"] && !baseFailures.length)

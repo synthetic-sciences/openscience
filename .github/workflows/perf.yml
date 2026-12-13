@@ -68,7 +68,7 @@ jobs:
           mkdir -p perf
           # The head's scenario measures both trees, so a change to the
           # scenario itself never shows up as a change in the app.
-          args=(--source . --runs "$RUNS" --label head --out perf/head.json)
+          args=(--source . --runs "$RUNS" --out perf/head.json)
           if [ "$BASE_INSTALL" = "success" ]; then
             args+=(--base-source base --base-out perf/base.json)
           fi
