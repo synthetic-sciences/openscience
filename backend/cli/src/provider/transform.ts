@@ -1112,9 +1112,9 @@ export namespace ProviderTransform {
             ? (codexEffort ?? ModelFamily.codex(apiID)?.defaultEffort)
             : input.model.providerID === "openai-codex" && /^gpt-5[.-]6-sol$/.test(apiID)
               ? "low"
-            : input.model.providerID === "openai" && /^gpt-5[.-]4(?:-mini)?$/.test(apiID)
-              ? "none"
-              : "medium"
+              : input.model.providerID === "openai" && /^gpt-5[.-]4(?:-mini)?$/.test(apiID)
+                ? "none"
+                : "medium"
       }
 
       if (

@@ -4,7 +4,7 @@ name: Catalog
 # PR CI runs against a committed fixture (test/fixture/models-catalog.json.gz) and
 # is fully deterministic; this job is the only thing that talks to live models.dev,
 # so an upstream delisting reddens this job — not every PR. When it fails, update
-# the SONNET/OPUS pins in provider.test.ts and regenerate the fixture.
+# the shared IDs in test/provider/catalog-pins.ts and regenerate the fixture.
 on:
   workflow_dispatch:
   schedule:

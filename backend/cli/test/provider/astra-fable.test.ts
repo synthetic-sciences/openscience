@@ -89,64 +89,69 @@ test("Astra API and Codex options preserve their distinct defaults and valid eff
   }
 })
 
-test.each(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"])(
-  "native %s uses Responses with tools, max, replay and no rejected sampling fields",
-  async (id) => {
-    const requests: { path: string; body: Record<string, unknown> }[] = []
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      async fetch(request) {
-        requests.push({ path: new URL(request.url).pathname, body: await request.json() })
-        return Response.json({ error: { message: "offline wire capture" } }, { status: 400 })
+test.each([
+  "gpt-6-astra",
+  "gpt-6.1-sol",
+  "gpt-6.2-astra",
+  "gpt-6.3-astra",
+  "gpt-6.2-sol",
+  "gpt-6.1-terra",
+  "gpt-6-luna",
+])("native %s uses Responses with tools, max, replay and no rejected sampling fields", async (id) => {
+  const requests: { path: string; body: Record<string, unknown> }[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      requests.push({ path: new URL(request.url).pathname, body: await request.json() })
+      return Response.json({ error: { message: "offline wire capture" } }, { status: 400 })
+    },
+  })
+  await using tmp = await tmpdir({
+    config: { provider: { openai: { options: { apiKey: "fixture", baseURL: `${server.url}v1` } } } },
+  })
+  try {
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        Provider.invalidate()
+        const model = await Provider.getModel("openai", id)
+        const options = {
+          ...ProviderTransform.options({ model, sessionID: "fixture" }),
+          ...ProviderTransform.variants(model).max,
+          ...(ProviderTransform.isCurrentGPT6(id) ? ProviderTransform.tier(model, "fast").options : {}),
+          logprobs: true,
+        }
+        await generateText({
+          model: await Provider.getLanguage(model),
+          prompt: "Use probe",
+          tools: { probe: tool({ inputSchema: z.object({ value: z.string() }) }) },
+          providerOptions: ProviderTransform.providerOptions(model, options),
+          temperature: 0.9,
+          topP: 0.8,
+          maxOutputTokens: 128,
+          maxRetries: 0,
+        }).catch(() => undefined)
+        expect(requests).toHaveLength(1)
+        expect(requests[0].path).toBe("/v1/responses")
+        expect(requests[0].body).toMatchObject({
+          model: id,
+          max_output_tokens: 128,
+          reasoning: { effort: "max", summary: "detailed" },
+          tools: [{ type: "function", name: "probe" }],
+        })
+        if (ProviderTransform.isCurrentGPT6(id)) expect(requests[0].body.service_tier).toBe("priority")
+        expect(requests[0].body.include).toContain("reasoning.encrypted_content")
+        expect(requests[0].body.include).not.toContain("message.output_text.logprobs")
+        for (const field of ["temperature", "top_p", "logprobs", "top_logprobs"])
+          expect(requests[0].body[field]).toBeUndefined()
       },
     })
-    await using tmp = await tmpdir({
-      config: { provider: { openai: { options: { apiKey: "fixture", baseURL: `${server.url}v1` } } } },
-    })
-    try {
-      await Instance.provide({
-        directory: tmp.path,
-        fn: async () => {
-          Provider.invalidate()
-          const model = await Provider.getModel("openai", id)
-          const options = {
-            ...ProviderTransform.options({ model, sessionID: "fixture" }),
-            ...ProviderTransform.variants(model).max,
-            ...(ProviderTransform.isCurrentGPT6(id) ? ProviderTransform.tier(model, "fast").options : {}),
-            logprobs: true,
-          }
-          await generateText({
-            model: await Provider.getLanguage(model),
-            prompt: "Use probe",
-            tools: { probe: tool({ inputSchema: z.object({ value: z.string() }) }) },
-            providerOptions: ProviderTransform.providerOptions(model, options),
-            temperature: 0.9,
-            topP: 0.8,
-            maxOutputTokens: 128,
-            maxRetries: 0,
-          }).catch(() => undefined)
-          expect(requests).toHaveLength(1)
-          expect(requests[0].path).toBe("/v1/responses")
-          expect(requests[0].body).toMatchObject({
-            model: id,
-            max_output_tokens: 128,
-            reasoning: { effort: "max", summary: "detailed" },
-            tools: [{ type: "function", name: "probe" }],
-          })
-          if (ProviderTransform.isCurrentGPT6(id)) expect(requests[0].body.service_tier).toBe("priority")
-          expect(requests[0].body.include).toContain("reasoning.encrypted_content")
-          expect(requests[0].body.include).not.toContain("message.output_text.logprobs")
-          for (const field of ["temperature", "top_p", "logprobs", "top_logprobs"])
-            expect(requests[0].body[field]).toBeUndefined()
-        },
-      })
-    } finally {
-      Provider.invalidate()
-      server.stop(true)
-    }
-  },
-)
+  } finally {
+    Provider.invalidate()
+    server.stop(true)
+  }
+})
 
 test.each(["claude-fable-5-1", "claude-fable-5-2"])(
   "native %s sends adaptive thinking, effort and binding controls",

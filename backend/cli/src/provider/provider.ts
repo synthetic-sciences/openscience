@@ -956,7 +956,9 @@ export namespace Provider {
       output: 0.5,
       cache_read: 0.01,
       cache_write: 0.125,
-      tiers: [{ input: 0.2, output: 0.75, cache_read: 0.02, cache_write: 0.25, tier: { type: "context", size: 272_000 } }],
+      tiers: [
+        { input: 0.2, output: 0.75, cache_read: 0.02, cache_write: 0.25, tier: { type: "context", size: 272_000 } },
+      ],
     },
   } satisfies ModelsDev.Model
 
@@ -1060,7 +1062,11 @@ export namespace Provider {
     [
       "openrouter",
       [
-        ...[ASTRA, ASTRA62, ASTRA63, SOL62, TERRA61, LUNA6].map((model) => ({ ...model, id: `openai/${model.id}`, provider: openrouterSDK })),
+        ...[ASTRA, ASTRA62, ASTRA63, SOL62, TERRA61, LUNA6].map((model) => ({
+          ...model,
+          id: `openai/${model.id}`,
+          provider: openrouterSDK,
+        })),
         { ...SONNET55, id: "anthropic/claude-sonnet-5.5", provider: openrouterSDK },
         {
           ...HAIKU55,

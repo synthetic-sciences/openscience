@@ -61,7 +61,9 @@ test("Ace preserves reviewed fallback models but requires approval for new bound
         // Offline parity with Ace, which serves GPT-6 Sol.
         expect(provider.models["openai/gpt-6-sol"].name).toBe("GPT-6 Sol")
         // No row and no reviewed value: the models.dev value stands.
-        expect(provider.models["moonshotai/kimi-k3"].capabilities.temperature).toBe((await ModelsDev.get()).openrouter.models["moonshotai/kimi-k3"].temperature)
+        expect(provider.models["moonshotai/kimi-k3"].capabilities.temperature).toBe(
+          (await ModelsDev.get()).openrouter.models["moonshotai/kimi-k3"].temperature,
+        )
         expect(provider.models["anthropic/claude-fable-5.1"]).toBeUndefined()
         expect(provider.models["anthropic/claude-fable-5"]).toBeUndefined()
         await expect(Provider.getModel("openrouter", "google/gemini-3.7-flash")).rejects.toThrow()
@@ -248,9 +250,7 @@ test("synthesized Codex OAuth models use Codex variants and preserve model-speci
         }
         for (const [id, model] of Object.entries(codex.models)) {
           expect(model.limit.context).toBe(
-            FRONTIER_MODELS.openai.includes(id)
-              ? 872_000
-              : providers.openai?.models[id]?.limit.context,
+            FRONTIER_MODELS.openai.includes(id) ? 872_000 : providers.openai?.models[id]?.limit.context,
           )
         }
         expect(Object.keys(publicSol?.variants ?? {})).toEqual(["none", "low", "medium", "high", "xhigh", "max"])
@@ -300,8 +300,19 @@ test("current frontier models are routable from the seeded catalog", async () =>
         "high",
         "max",
       ])
-      expect(Object.keys(providers["xai"].models["grok-4.3"].variants ?? {})).toEqual(["none", "low", "medium", "high", "xhigh"])
-      expect(Object.keys(providers["xai"].models["grok-4.5"].variants ?? {})).toEqual(["low", "medium", "high", "xhigh"])
+      expect(Object.keys(providers["xai"].models["grok-4.3"].variants ?? {})).toEqual([
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+      ])
+      expect(Object.keys(providers["xai"].models["grok-4.5"].variants ?? {})).toEqual([
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+      ])
       expect(providers["xai"].models["grok-4.5"].cost.cache.read).toBe(0.3)
       expect(providers["openrouter"].models["x-ai/grok-4.5"].cost.cache.read).toBe(0.5)
       expect(Object.keys(providers["xai"].models["grok-4.20-multi-agent-0309"].variants ?? {})).toEqual([
@@ -310,11 +321,11 @@ test("current frontier models are routable from the seeded catalog", async () =>
         "high",
         "xhigh",
       ])
-      expect((providers["openai"].models["gpt-5.4"] as any).modes?.fast?.provider?.body).toEqual({
+      expect(providers.openai.models["gpt-5.4"].modes?.fast?.provider?.body).toEqual({
         service_tier: "priority",
       })
       const oldSol = await Provider.getModel("openrouter", "openai/gpt-5.6-sol")
-      expect(Object.keys((await Provider.getModel("openai", "gpt-5.6-sol")).modes ?? {})).toEqual(["fast"])
+      expect(Object.keys((await Provider.getModel("openai", "gpt-5.6-sol")).modes ?? {})).toEqual(["fast", "flex"])
       expect(oldSol.modes?.fast?.provider?.body).toEqual({
         service_tier: "priority",
       })
@@ -324,14 +335,15 @@ test("current frontier models are routable from the seeded catalog", async () =>
       expect(providers["xai"].models["grok-4.5"].modes?.fast).toBeUndefined()
       expect(oldSol.modes?.pro).toBeUndefined()
       expect(providers["openrouter"].models["openai/gpt-5.6-sol-pro"]).toBeDefined()
-      expect((providers["anthropic"].models["claude-opus-4-8"] as any).modes?.fast?.provider?.body).toEqual({
+      expect(providers.anthropic.models["claude-opus-5"].modes?.fast?.provider?.body).toEqual({
         speed: "fast",
       })
-      expect((providers["anthropic"].models["claude-opus-4-8"] as any).modes?.fast?.provider?.headers).toEqual({
+      expect(providers.anthropic.models["claude-opus-5"].modes?.fast?.provider?.headers).toEqual({
         "anthropic-beta": "fast-mode-2026-02-01",
       })
-      expect((providers["anthropic"].models["claude-opus-4-7"] as any).modes).toBeUndefined()
-      expect((providers["anthropic"].models["claude-opus-4-6"] as any).modes).toBeUndefined()
+      expect(providers.anthropic.models["claude-opus-4-8"].modes).toBeUndefined()
+      expect(providers.anthropic.models["claude-opus-4-7"].modes).toBeUndefined()
+      expect(providers.anthropic.models["claude-opus-4-6"].modes).toBeUndefined()
     },
   })
 })

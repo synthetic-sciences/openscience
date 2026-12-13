@@ -40,7 +40,12 @@ const GLM_PROVIDER_ALIASES = new Set(["zai", "opencode-go", "zai-coding-plan", "
 export type ComposerModel = { key: string; label: string; provider: string; previous?: readonly string[] }
 
 export const COMPOSER_MODEL_ROSTER: readonly ComposerModel[] = [
-  { key: "openai/gpt-6-3-astra", label: "6.3 Astra", provider: "openai", previous: ["openai/gpt-6.2-astra", "openai/gpt-6-astra"] },
+  {
+    key: "openai/gpt-6-3-astra",
+    label: "6.3 Astra",
+    provider: "openai",
+    previous: ["openai/gpt-6.2-astra", "openai/gpt-6-astra"],
+  },
   { key: "openai/gpt-6-2-sol", label: "6.2 Sol", provider: "openai" },
   { key: "openai/gpt-6-1-terra", label: "6.1 Terra", provider: "openai", previous: ["openai/gpt-5.6-terra"] },
   { key: "openai/gpt-6-luna", label: "6 Luna", provider: "openai", previous: ["openai/gpt-5.6-luna"] },
@@ -79,7 +84,10 @@ export function composerModelRoster(
   const routes = billing === "managed" && wallet.length ? wallet : models
   const connected = new Set(routes.map((model) => logicalModelKey(model.provider.id, model.id)))
   const limited = new Set(
-    routes.filter((model) => model.provider.id === "openai-codex" || (billing !== "byok" && model.provider.source === "managed"))
+    routes
+      .filter(
+        (model) => model.provider.id === "openai-codex" || (billing !== "byok" && model.provider.source === "managed"),
+      )
       .map((model) => modelCatalogID(model.provider.id, model.id)),
   )
   return COMPOSER_MODEL_ROSTER.map((slot) => {

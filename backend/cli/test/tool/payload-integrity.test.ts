@@ -60,7 +60,7 @@ function history(
       role: "assistant",
       parentID: "user",
       time: { created: 1, completed: 2 },
-      modelID: "gpt-4o",
+      modelID: "gpt-5.4",
       providerID: "openai",
       mode: "research",
       agent: "research",
@@ -93,7 +93,7 @@ test("long write/read history stays exact, and copying its legacy preview cannot
     expect(read.output).toContain("retaining every sample identifier")
     context.messages.push(record(context, "read", { filePath: source }, read))
 
-    const model = await Provider.getModel("openai", "gpt-4o")
+    const model = await Provider.getModel("openai", "gpt-5.4")
     const rendered = JSON.stringify(MessageV2.toModelMessages(context.messages, model))
     expect(rendered).toContain(JSON.stringify(content).slice(1, -1))
     expect(rendered).not.toContain("…[+")

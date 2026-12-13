@@ -109,30 +109,33 @@ Open the context indicator for the latest request's token breakdown and the sess
 
 The token breakdown separates ordinary input, cache reads, cache writes, and output when reported by the model service. Cache writes are counted once in the total. A reported request charge takes precedence over an estimate from the token rates. Ace applies the same rounding to each reported request charge as Wallet settlement; provider-key costs retain the provider's reported precision.
 
-### Current GPT, Claude, and Kimi models
+### Current GPT, Claude, Kimi, and GLM models
 
 Choose a model in the composer and select the connection you want to use. For the CLI, pass an exact ID to `openscience run --model`.
 
 | Model | Provider-key CLI ID | ChatGPT subscription CLI ID |
 | --- | --- | --- |
-| GPT-6.2 Astra | `openai/gpt-6.2-astra` | `openai-codex/gpt-6.2-astra` |
+| GPT-6.3 Astra | `openai/gpt-6.3-astra` | `openai-codex/gpt-6.3-astra` |
 | GPT-6.2 Sol | `openai/gpt-6.2-sol` | `openai-codex/gpt-6.2-sol` |
+| GPT-6.1 Terra | `openai/gpt-6.1-terra` | `openai-codex/gpt-6.1-terra` |
+| GPT-6 Luna | `openai/gpt-6-luna` | `openai-codex/gpt-6-luna` |
 | Claude Fable 5.2 | `anthropic/claude-fable-5-2` | — |
 | Claude Sonnet 5.5 | `anthropic/claude-sonnet-5-5` | — |
 | Claude Haiku 5.5 | `anthropic/claude-haiku-5-5` | — |
 | Kimi K3.1 Pro | `moonshotai/kimi-k3.1-pro` | — |
+| GLM 5.4 | `zai/glm-5.4` | — |
 
-Both GPT models use Responses for native OpenAI requests and offer Low, Medium, High, Extra high, and Max reasoning. On the ChatGPT route, Astra offers 272K and 872K context budgets, and Sol offers 500K and 872K. With your own OpenRouter key, select `openrouter/openai/gpt-6.2-astra`, `openrouter/openai/gpt-6.2-sol`, or `openrouter/moonshotai/kimi-k3.1-pro`.
+These GPT models use the Responses API and support Low through Max reasoning. On ChatGPT sign-in, your account controls which models, effort levels, and context sizes appear. If your account still offers GPT-6.2 Astra as its latest Astra, the composer keeps that option until 6.3 arrives. With your own OpenRouter key, prefix the OpenAI model ID with `openrouter/`, as in `openrouter/openai/gpt-6.3-astra`. For GLM, use `openrouter/z-ai/glm-5.4`.
 
 For Fable 5.2, the Anthropic connection supports adaptive thinking and preserves signed thinking blocks across tool calls. Eligible Anthropic accounts can also select Fast mode at twice the standard token rates. OpenScience lists Fable automatically on the native Anthropic connection, where it can configure replay after the conversation changes.
 
 Sonnet 5.5 and Haiku 5.5 also support OpenRouter keys as `openrouter/anthropic/claude-sonnet-5.5` and `openrouter/anthropic/claude-haiku-5.5`.
 
-These six models replace the earlier Astra, Sol, Fable, Sonnet, Haiku, and Kimi choices. On first use, the workspace composer prefers GPT-6.2 Sol when a matching connection is available. The CLI honors your configured provider defaults. Run `openscience models --flat` to see the model IDs available on your connections.
+The composer shows one generation per model family when a replacement is available on your connection. On first use, the workspace composer prefers GPT-6.2 Sol when a matching connection is available. The CLI honors your configured provider defaults. Run `openscience models --flat` to see the model IDs available on your connections.
 
 On Ace, each workspace switches one family at a time, as the gateway enables its successor. An existing conversation retains the model ID recorded for each turn. If its Ace route has retired, choose the current model before continuing.
 
-Provider references are available for [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [Claude models](https://platform.claude.com/docs/en/models/overview), and [Kimi K3.1 Pro](https://www.kimi.com/en/blog/kimi-k3-1-pro).
+Provider references are available for [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra), [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [Claude models](https://platform.claude.com/docs/en/models/overview), and [Kimi K3.1 Pro](https://www.kimi.com/en/blog/kimi-k3-1-pro).
 
 `openscience run --variant <tier>` selects a supported reasoning tier for that run. Research effort, selected with `--effort normal` or `--effort ultra`, is a separate control for how broadly to investigate the task.
 

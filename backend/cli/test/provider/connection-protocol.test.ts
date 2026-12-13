@@ -27,7 +27,7 @@ test.each(["chat", "responses"] as const)("OpenAI custom endpoint sends the sele
       fn: async () => {
         Provider.invalidate()
         await generateText({
-          model: await Provider.getLanguage(await Provider.getModel("openai", "gpt-4o")),
+          model: await Provider.getLanguage(await Provider.getModel("openai", "gpt-5.4")),
           prompt: "Protocol fixture",
           maxRetries: 0,
         }).catch(() => undefined)
