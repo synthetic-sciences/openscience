@@ -8,6 +8,8 @@ export function createTestServer(config: InlineConfig) {
   const aliases = config.resolve?.alias
   return createServer({
     ...config,
+    // Solid uses the test mode to emit DOM code for components loaded through ssrLoadModule.
+    mode: "test",
     configFile: false,
     optimizeDeps: { noDiscovery: true, include: [] },
     resolve: {

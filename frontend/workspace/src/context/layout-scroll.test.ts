@@ -58,7 +58,7 @@ describe("createScrollPersistence", () => {
           sessionView: {} as Record<string, { scroll: Record<string, { x: number; y: number }> }>,
         })
 
-        const [store, setStore] = makePersisted<typeof raw, [typeof raw, typeof setRaw]>([raw, setRaw], {
+        const [store, setStore] = makePersisted([raw, setRaw], {
           name: key,
           storage,
         })
