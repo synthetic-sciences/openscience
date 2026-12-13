@@ -55,9 +55,11 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Build the local desktop runtime and workspace
         run: |
-          export OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"
+          OPENSCIENCE_VERSION="$(node -p "require('./backend/cli/package.json').version")"
+          export OPENSCIENCE_VERSION
           bun run --cwd backend/cli build --single --skip-install
       - name: Check the sandboxed native browser with local pages
         run: |
-          export OPENSCIENCE_DESKTOP_SIDECAR="$GITHUB_WORKSPACE/backend/cli/dist/@synsci/openscience-darwin-$(node -p 'process.arch')/bin/openscience"
+          OPENSCIENCE_DESKTOP_SIDECAR="$GITHUB_WORKSPACE/backend/cli/dist/@synsci/openscience-darwin-$(node -p 'process.arch')/bin/openscience"
+          export OPENSCIENCE_DESKTOP_SIDECAR
           node frontend/desktop/script/startup-smoke.mjs

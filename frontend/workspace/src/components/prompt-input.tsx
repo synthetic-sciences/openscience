@@ -2672,7 +2672,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     const stop = listenComposerSend(
       () => (params.id && params.id !== "new" ? params.id : undefined),
       (text) => {
-        if (submitting()) return false
+        if (submitting() || !local.model.current() || !local.agent.current()) return false
         void handleSubmit(new Event("submit"), undefined, text)
         return true
       },

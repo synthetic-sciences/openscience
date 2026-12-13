@@ -36,6 +36,11 @@ test("open files become tabs in the right pane", async ({ page, openSession }) =
   await fileTab(page, "package.json").focus()
   await page.keyboard.press("Alt+ArrowRight")
   await expect(tabs.nth(1)).toHaveAccessibleName("README.md")
+  await expect(fileTab(page, "package.json")).toBeFocused()
+  await page.keyboard.press("Alt+ArrowLeft")
+  await expect(tabs.nth(1)).toHaveAccessibleName("package.json")
+  await expect(fileTab(page, "package.json")).toBeFocused()
+  await expect(tabs.first()).toHaveAttribute("aria-selected", "true")
 
   // Inactive tabs reveal their close action on hover, matching the user path.
   await fileTab(page, "README.md").hover()

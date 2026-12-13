@@ -144,6 +144,8 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect(button("Take over")).toBeEnabled()
   await button("Take over").click()
   await expect(button("Hand back")).toBeEnabled()
+  // This isolated profile can browse without a model. It cannot send a continuation.
+  await expect(button("Hand back and continue")).toHaveCount(0)
   await address.fill("http://127.0.0.1:9999/private")
   await address.press("Enter")
   await expect(pane.getByRole("alert")).toBeVisible()

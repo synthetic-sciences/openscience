@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Keep keyboard focus on the tab you move, retain task briefs when returning to chat on a small screen, and offer browser continuation only when a model is available.
+
 - Browse websites on macOS and Windows in the sandboxed desktop app. Use the same address bar, tabs, page search, zoom and handover as on Linux. Local visuals and browser file transfers remain Linux-only.
 
 - Check remaining ChatGPT subscription limits and Anthropic API rate limits in the account picker and **Customize → Models**.
