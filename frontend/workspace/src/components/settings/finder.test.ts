@@ -15,3 +15,18 @@ test("intent searches resolve to the control and its owner", () => {
   expect(locate("no such setting")).toEqual([])
   expect(locate("  ")).toEqual([])
 })
+
+test("appearance, audio and release queries locate the corresponding General sections", () => {
+  expect(locate("dark mode")[0]).toMatchObject({ id: "general", anchor: "appearance" })
+  expect(locate("language")[0]).toMatchObject({ id: "general", anchor: "appearance" })
+  expect(locate("notifications")[0]).toMatchObject({ id: "general", anchor: "notifications" })
+  expect(locate("volume")[0]).toMatchObject({ id: "general", anchor: "sounds" })
+  expect(locate("release notes")[0]).toMatchObject({ id: "general", anchor: "updates" })
+})
+
+test("terms used in the workspace find their settings panels", () => {
+  expect(locate("MCP")[0]?.id).toBe("connectors")
+  expect(locate("spending")[0]?.id).toBe("usage")
+  expect(locate("data directory")[0]?.id).toBe("storage")
+  expect(locate("research sites")[0]?.id).toBe("browser")
+})

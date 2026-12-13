@@ -1,11 +1,3 @@
-/*
- * Calm grouped settings surfaces for the system and app preference panels.
- *
- * The panel components opt into this layer with `.settings-preferences-panel`.
- * It intentionally keeps one semantic surface around each related group, uses
- * spacing instead of nested separators, and leaves advanced controls behind
- * explicit disclosure actions.
- */
 .settings-preferences-panel {
   --settings-preferences-accent: var(--settings-accent);
   min-width: 0;
@@ -34,19 +26,6 @@
   gap: var(--settings-space-2);
 }
 
-.settings-preferences-panel .settings-card {
-  border: 1px solid var(--settings-border);
-  border-radius: var(--settings-radius-card);
-  background: var(--settings-surface);
-  box-shadow: none;
-}
-
-/* Grouped preference rows sit flush inside one surface, as in Models. */
-.settings-preferences-card {
-  gap: 0;
-  overflow: hidden;
-}
-
 .settings-preferences-panel .settings-list-item + .settings-list-item {
   border-top: 1px solid var(--settings-border);
 }
@@ -56,7 +35,7 @@
   position: relative;
   min-height: 48px;
   gap: var(--settings-space-3);
-  padding: 8px var(--settings-space-3);
+  padding: var(--settings-row-padding);
   border-bottom: 0;
 }
 
@@ -87,7 +66,8 @@
   display: flex;
   flex: 1 1 220px;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  overflow-wrap: anywhere;
 }
 
 .settings-row-copy strong {

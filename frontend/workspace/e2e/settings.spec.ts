@@ -178,3 +178,29 @@ test("create or cancel from empty Workspaces without losing Settings", async ({ 
   await zotero.fill("library.json")
   await expect(zotero).toBeInViewport()
 })
+
+test("search stays available while browsing settings and the keyboard opens a control on mobile", async ({
+  page,
+  gotoSession,
+}) => {
+  await gotoSession()
+  const dialog = await openSettings(page)
+  const finder = dialog.getByRole("searchbox", { name: "Find a setting" })
+  await dialog.getByRole("button", { name: "Storage", exact: true }).scrollIntoViewIfNeeded()
+  await expect(finder).toBeInViewport()
+  await finder.fill("nonexistent section")
+  await expect(dialog.getByText("No matching settings")).toBeVisible()
+  await dialog.getByRole("button", { name: "Clear search" }).click()
+  await expect(finder).toBeFocused()
+  await expect(finder).toHaveValue("")
+  await page.setViewportSize({ width: 390, height: 760 })
+  const menu = dialog.locator(".settings-nav__mobile-trigger")
+  await menu.press("Control+f")
+  await expect(finder).toBeFocused()
+  await finder.fill("volume")
+  await finder.press("Enter")
+  await expect(menu).toHaveAttribute("aria-expanded", "false")
+  const sounds = dialog.getByRole("heading", { name: "Sound effects", exact: true })
+  await expect(sounds).toBeFocused()
+  await expect(sounds).toBeInViewport()
+})

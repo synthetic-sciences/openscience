@@ -1,12 +1,49 @@
 import { For, Show, createMemo, createSignal, type ParentComponent } from "solid-js"
 import { Icon } from "@synsci/ui/icon"
 import { useLanguage } from "@/context/language"
-import { SETTINGS_PANELS, type SettingsPanelId } from "./registry"
+import { SETTINGS_PANELS, findPanel, type SettingsPanelId } from "./registry"
 
 export type SettingsDestination = { id: SettingsPanelId; anchor?: string }
 type Choice = SettingsDestination & { label: string; scope: string; terms?: string }
 
+const keywords: Partial<Record<SettingsPanelId, string>> = {
+  browser: "website navigation history sign-ins cookies domains research sites",
+  connectors: "MCP integration server",
+  permissions: "trust approvals folders tools",
+  sandbox: "isolation terminal commands",
+  storage: "data directory location cache files",
+  usage: "cost spending tokens",
+}
+
 const shortcuts: Choice[] = [
+  {
+    id: "general",
+    anchor: "appearance",
+    label: "Appearance",
+    scope: "This device",
+    terms: "theme color scheme light dark mode language",
+  },
+  {
+    id: "general",
+    anchor: "notifications",
+    label: "System notifications",
+    scope: "This device",
+    terms: "alert errors permissions agent",
+  },
+  {
+    id: "general",
+    anchor: "sounds",
+    label: "Sound effects",
+    scope: "This device",
+    terms: "sound volume audio mute",
+  },
+  {
+    id: "general",
+    anchor: "updates",
+    label: "Updates",
+    scope: "This device",
+    terms: "update release notes version startup",
+  },
   {
     id: "general",
     anchor: "subagent-defaults",
@@ -86,7 +123,7 @@ export function findSettings(query: string, panelLabel: (id: SettingsPanelId) =>
     id: panel.id,
     label: panelLabel(panel.id),
     scope: "",
-    terms: panel.title,
+    terms: [panel.title, keywords[panel.id]].join(" "),
   }))
   return [...shortcuts, ...panels]
     .map((choice) => {
@@ -107,13 +144,17 @@ export const SettingsFinder: ParentComponent<{ open: (destination: SettingsDesti
   let input: HTMLInputElement | undefined
   let list: HTMLDivElement | undefined
 
+  const clear = () => {
+    setQuery("")
+    input?.focus()
+  }
+
   const keydown = (event: KeyboardEvent) => {
-    if (!query().trim()) return
+    if (event.isComposing || !query().trim()) return
     const buttons = Array.from(list?.querySelectorAll("button") ?? [])
     const index = buttons.indexOf(event.target as HTMLButtonElement)
     if (event.key === "Escape") {
-      setQuery("")
-      input?.focus()
+      clear()
     } else if (event.key === "ArrowDown") {
       buttons[Math.min(index + 1, buttons.length - 1)]?.focus()
     } else if (event.key === "ArrowUp") {
@@ -132,31 +173,44 @@ export const SettingsFinder: ParentComponent<{ open: (destination: SettingsDesti
       on:keydown={keydown}
       data-dialog-escape-scope={query().trim() ? "true" : undefined}
     >
-      <label class="settings-nav__search">
+      <div class="settings-nav__search" data-focus-frame>
         <Icon name="magnifying-glass" size="small" />
         <input
           ref={input}
           type="search"
+          aria-keyshortcuts="Control+f Meta+f"
           placeholder="Find a setting"
           aria-label="Find a setting"
           value={query()}
           onInput={(event) => setQuery(event.currentTarget.value)}
         />
-      </label>
-      <Show when={query().trim()} fallback={props.children}>
-        <div ref={list} class="settings-nav__section">
-          <span class="settings-nav__label" role="status">
-            {results().length ? `${results().length} matching settings` : "No matching settings"}
+        <Show when={query()}>
+          <button class="settings-nav__clear" type="button" aria-label="Clear search" onClick={clear}>
+            <Icon name="close" size="small" />
+          </button>
+        </Show>
+      </div>
+      <Show when={query().trim()} fallback={<div class="settings-nav__list">{props.children}</div>}>
+        <div ref={list} class="settings-nav__list">
+          <span class="settings-nav__matches" role="status">
+            {results().length === 1
+              ? "1 matching setting"
+              : results().length
+                ? `${results().length} matching settings`
+                : "No matching settings"}
           </span>
           <For each={results()}>
             {(item) => (
               <button class="settings-nav__item settings-nav__result" type="button" onClick={() => props.open(item)}>
-                <span>{item.label}</span>
-                <Show when={item.anchor}>
-                  <small>
-                    {language.t(`settings.shell.panel.${item.id}`)} · {item.scope}
-                  </small>
-                </Show>
+                <Icon name={findPanel(item.id).icon} size="normal" />
+                <span>
+                  {item.label}
+                  <Show when={item.anchor}>
+                    <small>
+                      {language.t(`settings.shell.panel.${item.id}`)} · {item.scope}
+                    </small>
+                  </Show>
+                </span>
               </button>
             )}
           </For>
