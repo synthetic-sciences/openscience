@@ -708,6 +708,30 @@ export function RightPane(
                 )
               }}
             </Show>
+            <Show
+              when={
+                context() === "tasks" ||
+                uiStore.workTabs().some((tab) => tab.kind === "view" && tab.context === "tasks")
+              }
+            >
+              <Show
+                when={visualSession()}
+                keyed
+                fallback={
+                  <Show when={context() === "tasks"}>
+                    <p class="work-tab-empty">Start a chat to run background tasks.</p>
+                  </Show>
+                }
+              >
+                {(id) => (
+                  <BackgroundTasks
+                    active={context() === "tasks" && uiStore.rightPaneOpen()}
+                    sessionID={id}
+                    onNavigate={revealConversation}
+                  />
+                )}
+              </Show>
+            </Show>
             <Switch>
               <Match when={context() === "files" && uiStore.saved()}>
                 {(current) => <StoredArtifactView artifact={current()} />}
@@ -722,15 +746,6 @@ export function RightPane(
                   fallback={<p class="work-tab-empty">Start a chat to open a side conversation.</p>}
                 >
                   {(id) => <SideChat sessionID={id} onNavigate={revealConversation} />}
-                </Show>
-              </Match>
-              <Match when={context() === "tasks"}>
-                <Show
-                  when={visualSession()}
-                  keyed
-                  fallback={<p class="work-tab-empty">Tasks appear here once you start a chat.</p>}
-                >
-                  {(id) => <BackgroundTasks sessionID={id} onNavigate={revealConversation} />}
                 </Show>
               </Match>
               <Match when={context() === "kernels"}>

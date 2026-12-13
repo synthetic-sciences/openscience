@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Start a worker directly from **Background tasks** and keep working in the main chat while it runs.
+
 - Quote a side-chat reply or a selected passage in the main draft while keeping your existing text and attachments.
 
 - Open tools beside the conversation from the side panel button or **+**. Switch between file changes, a separate side chat, and running or finished background agents.

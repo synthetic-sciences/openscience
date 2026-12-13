@@ -468,3 +468,40 @@ test("a prompt sent while a run is live joins that run and is answered by it", a
     },
   })
 }, 30_000)
+
+test("background briefs require a visible, permitted worker, an idle parent and exactly one text message", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const parent = await Session.create({ title: "Parent" })
+      const child = await Session.create({ parentID: parent.id, title: "Child" })
+      const denied = await Session.create({ permission: [{ permission: "task", pattern: "explore", action: "deny" }] })
+      const request = {
+        sessionID: parent.id,
+        effort: "normal" as const,
+        message: "Check the notes",
+        backgroundAgent: "explore",
+      }
+      expect(
+        RuntimeRuns.Input.safeParse({
+          ...request,
+          message: undefined,
+          parts: [{ type: "text", text: request.message }],
+        }).success,
+      ).toBe(false)
+      expect(RuntimeRuns.Input.safeParse({ ...request, message: "x".repeat(32001) }).success).toBe(false)
+      for (const invalid of [
+        { ...request, backgroundAgent: "research" },
+        { ...request, backgroundAgent: "not-a-worker" },
+        { ...request, sessionID: child.id },
+        { ...request, sessionID: denied.id },
+      ])
+        await expect(RuntimeRuns.admit(invalid)).rejects.toBeInstanceOf(RuntimeRuns.BackgroundError)
+      const active = await RuntimeRuns.admit({ ...request, backgroundAgent: undefined, requestID: "ordinary" })
+      await expect(RuntimeRuns.admit(request)).rejects.toBeInstanceOf(RuntimeEvents.ActiveRunError)
+      await RuntimeRuns.cancel(parent.id, active.run.runID)
+      expect(await Session.messages({ sessionID: parent.id })).toEqual([])
+    },
+  })
+})

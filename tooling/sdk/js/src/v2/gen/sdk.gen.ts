@@ -6764,6 +6764,7 @@ export class Runtime extends HeyApiClient {
       }
       requestID?: string
       message?: string
+      backgroundAgent?: string
       parts?: Array<TextPartInput | FilePartInput | AgentPartInput | ConversationPartInput | SubtaskPartInput>
       effort: "normal" | "ultra"
     },
@@ -6785,6 +6786,7 @@ export class Runtime extends HeyApiClient {
             { in: "body", key: "delegationSettings" },
             { in: "body", key: "requestID" },
             { in: "body", key: "message" },
+            { in: "body", key: "backgroundAgent" },
             { in: "body", key: "parts" },
             { in: "body", key: "effort" },
           ],

@@ -469,6 +469,7 @@ export type SubtaskPart = {
   sessionID: string
   messageID: string
   type: "subtask"
+  background?: true
   prompt: string
   description: string
   agent: string
@@ -3525,6 +3526,7 @@ export type RuntimeCapabilities = {
   serverVersion: string
   idempotentPrompts: true
   richInputs: true
+  backgroundTasks?: true
   runSnapshots: true
   eventRetention: number
   crashRecovery: "interrupt"
@@ -16271,6 +16273,7 @@ export type RuntimePromptData = {
     }
     requestID?: string
     message?: string
+    backgroundAgent?: string
     parts?: Array<TextPartInput | FilePartInput | AgentPartInput | ConversationPartInput | SubtaskPartInput>
     effort: "normal" | "ultra"
   }

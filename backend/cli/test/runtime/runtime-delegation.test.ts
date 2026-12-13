@@ -298,3 +298,94 @@ test("serial task failures get one redirect after the third error instead of a s
     },
   })
 }, 30_000)
+
+test("an explicit background brief starts one worker, releases the lead and returns a report", async () => {
+  const release = Promise.withResolvers<void>()
+  const requests: string[] = []
+  using provider = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const body = await request.text()
+      // Titles use a separate tool-free model request.
+      const parsed = JSON.parse(body) as { tools?: unknown[] }
+      if (!parsed.tools?.length) return reply()
+      requests.push(body)
+      if (requests.length === 1) await release.promise
+      return reply()
+    },
+  })
+  await using tmp = await tmpdir({
+    git: true,
+    config: { ...stressProviderConfig(provider.url.origin + "/v1"), permission: { "*": "allow" } },
+  })
+  await Instance.provide({
+    directory: tmp.path,
+    init: async () => {
+      await trustProject()
+      await Provider.invalidate()
+    },
+    fn: async () => {
+      const parent = await Session.create({ title: "Explicit background worker" })
+      using api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => Server.App().fetch(request) })
+      const runtime = createOpenScienceRuntime({ baseUrl: api.url.origin, directory: tmp.path })
+      expect((await runtime.capabilities()).backgroundTasks).toBe(true)
+      const input = {
+        sessionID: parent.id,
+        requestID: "dispatch-once",
+        model,
+        effort: "normal" as const,
+        delegation: false,
+        backgroundAgent: "explore",
+        message: "Find the timestamp in the sample notes.",
+      }
+      try {
+        const dispatch = await runtime.prompt(input)
+        expect(await runtime.prompt(input)).toEqual(dispatch)
+        const run = await runtime.wait({
+          sessionID: parent.id,
+          runID: dispatch.runID,
+          intervalMs: 10,
+          signal: AbortSignal.timeout(8000),
+        })
+        expect(run.state).toBe("completed")
+        await until(() => requests.length > 0)
+        const children = await Session.children(parent.id)
+        expect(children).toHaveLength(1)
+        const child = children[0]!
+        expect(requests[0]).toContain(input.message)
+        expect(requests).toHaveLength(1)
+        expect(SessionPrompt.activeController(parent.id)).toBeUndefined()
+        expect(SessionPrompt.activeController(child.id)?.aborted).toBe(false)
+        const parts = (await Session.messages({ sessionID: parent.id })).flatMap((item) => item.parts)
+        expect(parts.find((item) => item.type === "tool")).toMatchObject({
+          tool: "task",
+          state: {
+            status: "completed",
+            input: { background: true, subagent_type: "explore" },
+            metadata: { sessionId: child.id, background: true },
+          },
+        })
+        expect(await runtime.prompt(input)).toEqual(dispatch)
+        expect(await Session.children(parent.id)).toHaveLength(1)
+        release.resolve()
+        await until(
+          async () =>
+            requests.length >= 2 &&
+            !SessionPrompt.activeController(parent.id) &&
+            !SessionPrompt.activeController(child.id),
+        )
+        const replies = (await Session.messages({ sessionID: parent.id })).filter(
+          (item) => item.info.role === "assistant",
+        )
+        expect(replies.at(-1)?.info).toMatchObject({ agent: "research", finish: "stop" })
+        expect(
+          replies.at(-1)?.parts.some((item) => item.type === "text" && item.text.includes("FIXTURE_COMPLETE")),
+        ).toBe(true)
+      } finally {
+        release.resolve()
+        SessionPrompt.cancel(parent.id)
+      }
+    },
+  })
+}, 15000)

@@ -1161,6 +1161,16 @@ export namespace SessionPrompt {
       }
       const bareMode = lastUser.tools?.["*"] === false
       const owned = lastAssistant?.parentID === lastUser.id
+      // An explicit dispatch already has an answer. Only the worker's
+      // eventual completion should wake the lead for a provider turn.
+      if (
+        owned &&
+        lastAssistant?.finish &&
+        lastAssistantMsg?.parts.some(
+          (part) => part.type === "tool" && part.state.input.background === true && TaskAttempt.wrapperSource(part),
+        )
+      )
+        break
       // Provider/auth/payment/cancellation errors are terminal for the durable
       // attempt that produced them. A backend restart must not silently issue
       // the same request again; a newer real prompt has a newer user id and is
@@ -1319,8 +1329,18 @@ export namespace SessionPrompt {
         step = nextStep
         // A command names the subagent that runs it. Older saved definitions
         // may name a retired one; those run on the general data worker.
-        const taskProfile =
-          (await Agent.get(task.agent))?.mode !== "primary" && (await Agent.get(task.agent)) ? task.agent : "data"
+        const worker = await Agent.get(task.agent)
+        if (task.background && (!worker || worker.mode !== "subagent" || worker.hidden))
+          throw new Error("The requested background worker is no longer available.")
+        const taskProfile = worker && worker.mode !== "primary" ? task.agent : "data"
+        const caller = task.background ? lastUser.agent : taskProfile
+        const taskArgs = {
+          prompt: task.prompt,
+          description: task.description,
+          subagent_type: taskProfile,
+          command: task.command,
+          ...(task.background ? { background: true } : {}),
+        }
         const taskTool = await TaskTool.init()
         const taskModel = task.model ? await Provider.getModel(task.model.providerID, task.model.modelID) : model
         const source = { messageID: lastUser.id, partID: task.id }
@@ -1333,8 +1353,8 @@ export namespace SessionPrompt {
             role: "assistant",
             parentID: lastUser.id,
             sessionID,
-            mode: taskProfile,
-            agent: taskProfile,
+            mode: caller,
+            agent: caller,
             path: {
               cwd: workspace,
               root: Instance.worktree,
@@ -1365,23 +1385,12 @@ export namespace SessionPrompt {
             metadata: TaskAttempt.wrapper(source),
             state: {
               status: "running",
-              input: {
-                prompt: task.prompt,
-                description: task.description,
-                subagent_type: taskProfile,
-                command: task.command,
-              },
+              input: { ...taskArgs },
               time: {
                 start: Date.now(),
               },
             },
           })) as MessageV2.ToolPart)
-        const taskArgs = {
-          prompt: task.prompt,
-          description: task.description,
-          subagent_type: taskProfile,
-          command: task.command,
-        }
         const replayed = part.state.status === "completed" || part.state.status === "error"
         if (!replayed) {
           await Plugin.trigger(
@@ -1395,15 +1404,15 @@ export namespace SessionPrompt {
           )
         }
         let executionError: Error | undefined
-        const taskAgent = await Agent.get(taskProfile)
+        const taskAgent = await Agent.get(caller)
         const taskCtx: Tool.Context = {
-          agent: taskProfile,
+          agent: caller,
           messageID: assistantMessage.id,
           sessionID: sessionID,
           abort,
           callID: part.callID,
           extra: {
-            bypassAgentCheck: true,
+            bypassAgentCheck: !task.background,
             attachments: task.attachments,
             effort: MessageV2.resolveResearchEffort(lastUser.effort),
             variant: lastUser.variant,
@@ -1498,7 +1507,7 @@ export namespace SessionPrompt {
         // The terminal tool result is the durable commit point. Mark the
         // wrapper assistant finished only afterwards; startup recovery handles
         // the remaining crash edge in the opposite order idempotently.
-        assistantMessage.finish = "tool-calls"
+        assistantMessage.finish = task.background ? "stop" : "tool-calls"
         assistantMessage.time.completed = Date.now()
         await Session.updateMessage(assistantMessage)
 

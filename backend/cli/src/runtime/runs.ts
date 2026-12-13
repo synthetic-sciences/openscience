@@ -1,5 +1,7 @@
 import path from "node:path"
 import z from "zod"
+import { Agent } from "../agent/agent"
+import { PermissionNext } from "../permission/next"
 import { Global } from "../global"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
@@ -34,12 +36,16 @@ export namespace RuntimeRuns {
         .regex(/^msg_[0-9a-fA-F]{12}[A-Za-z0-9]{14}$/)
         .optional(),
       message: z.string().trim().min(1).max(1_000_000).optional(),
+      backgroundAgent: z.string().trim().min(1).max(120).optional(),
       parts: PromptInput.shape.parts.min(1).optional(),
       effort: z.enum(["normal", "ultra"]),
     })
     .strict()
     .refine((value) => (value.message !== undefined) !== (value.parts !== undefined), {
       message: "Supply exactly one of message or parts",
+    })
+    .refine((value) => !value.backgroundAgent || (!!value.message && value.message.length <= 32000), {
+      message: "A background task requires one text brief of up to 32,000 characters",
     })
 
   export type Input = z.infer<typeof Input>
@@ -70,6 +76,8 @@ export namespace RuntimeRuns {
     owner: z.object({ pid: z.number().int().positive(), identity: z.string() }),
   })
   type Record = z.infer<typeof Record>
+
+  export class BackgroundError extends Error {}
 
   export class ConflictError extends Error {
     constructor() {
@@ -182,7 +190,7 @@ export namespace RuntimeRuns {
    * A crash in the admission/execution gap is interrupted, never auto-retried. */
   export async function admit(value: Input, agent = "research") {
     const input = Input.parse(value)
-    await Session.get(input.sessionID)
+    const session = await Session.get(input.sessionID)
     const identity = input.requestID ?? input.messageID
     const fingerprint = digest(JSON.stringify(ordered({ ...input, requestID: undefined, agent })))
     const runID = identity ? "run_" + digest(input.sessionID + "\0" + identity) : Identifier.ascending("runtime")
@@ -196,6 +204,17 @@ export namespace RuntimeRuns {
       if (prior.fingerprint !== fingerprint) throw new ConflictError()
       return { run: await reconcile(prior), replayed: true }
     }
+    if (input.backgroundAgent) {
+      await Session.assertDirectory(session.id)
+      if (agent !== "research" || session.parentID || session.time.archived)
+        throw new BackgroundError("Start a background task from an active main chat.")
+      const [lead, worker] = await Promise.all([Agent.get(agent), Agent.get(input.backgroundAgent)])
+      if (!lead || !worker || worker.mode !== "subagent" || worker.hidden)
+        throw new BackgroundError("This worker is unavailable. Choose another worker.")
+      const rules = PermissionNext.merge(lead.permission, session.permission ?? [])
+      if (PermissionNext.evaluate("task", worker.name, rules).action === "deny")
+        throw new BackgroundError("This chat does not allow that worker.")
+    }
     const active = await RuntimeEvents.activeRun(input.sessionID)
     const busy = (() => {
       try {
@@ -207,6 +226,9 @@ export namespace RuntimeRuns {
       }
     })()
     if (active || busy) {
+      // A dispatch is its own turn. Joining it to a live prompt would let
+      // another user message take its place before the task wrapper runs.
+      if (input.backgroundAgent) throw new RuntimeEvents.ActiveRunError(input.sessionID)
       // A message sent while a run is live joins that run: the loop reads the
       // newest user message on its next step and answers both, so the reply
       // stays one run and Enter never has to mean Stop. Idempotent on the
@@ -217,7 +239,8 @@ export namespace RuntimeRuns {
             throw error
           })
         : undefined
-      if (!current || finished(current.run)) throw new RuntimeEvents.ActiveRunError(input.sessionID)
+      if (!current || current.input.backgroundAgent || finished(current.run))
+        throw new RuntimeEvents.ActiveRunError(input.sessionID)
       const existing = input.messageID
         ? await MessageV2.get({ sessionID: input.sessionID, messageID: input.messageID }).catch((error) => {
             if (Storage.NotFoundError.isInstance(error)) return
@@ -310,12 +333,24 @@ export namespace RuntimeRuns {
         const record = await read(run.sessionID, run.runID)
         if (finished(await reconcile(record))) return
         await update(run.sessionID, run.runID, { state: "running" })
-        const { requestID: _, message, ...input } = record.input
+        const { requestID: _, message, backgroundAgent, ...input } = record.input
         const promise = SessionPrompt.controlled({
           ...input,
           messageID: run.messageID,
           agent: record.agent,
-          parts: input.parts ?? [{ type: "text", text: message! }],
+          parts:
+            backgroundAgent && message
+              ? [
+                  { type: "text", text: "@" + backgroundAgent + " " + message },
+                  {
+                    type: "subtask",
+                    agent: backgroundAgent,
+                    background: true,
+                    description: message.replace(/\s+/g, " ").slice(0, 100),
+                    prompt: message,
+                  },
+                ]
+              : (input.parts ?? [{ type: "text", text: message! }]),
         })
         const controller = SessionPrompt.activeController(run.sessionID)
         if (controller) local.set(run.runID, { sessionID: run.sessionID, controller })

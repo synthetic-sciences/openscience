@@ -39653,6 +39653,11 @@
                     "minLength": 1,
                     "maxLength": 1000000
                   },
+                  "backgroundAgent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
                   "parts": {
                     "minItems": 1,
                     "type": "array",
@@ -64967,6 +64972,10 @@
             "type": "string",
             "const": "subtask"
           },
+          "background": {
+            "type": "boolean",
+            "const": true
+          },
           "prompt": {
             "type": "string"
           },
@@ -74528,6 +74537,10 @@
             "const": true
           },
           "richInputs": {
+            "type": "boolean",
+            "const": true
+          },
+          "backgroundTasks": {
             "type": "boolean",
             "const": true
           },

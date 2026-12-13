@@ -145,3 +145,98 @@ test("the task list shows this conversation’s agents and opens their session",
     await sdk.session.delete({ sessionID: task.id }).catch(() => undefined)
   }
 })
+
+test("a new background task starts one real worker and leaves the main draft alone", async ({
+  page,
+  sdk,
+  openSession,
+}) => {
+  test.skip(process.env.OPENSCIENCE_E2E_FAKE_MODEL !== "1", "requires the deterministic local model")
+  const id = await openSession()
+  const main = page.locator(promptSelector).first()
+  await main.click()
+  await page.keyboard.type("Keep this note")
+  await page.getByRole("button", { name: "Open side panel", exact: true }).click()
+  await page.getByRole("menuitem", { name: /^Background tasks/ }).click()
+  const panel = page.getByRole("region", { name: "Background tasks" })
+  const start = panel.getByRole("button", { name: "New task", exact: true })
+  await start.click()
+  const brief = panel.getByRole("textbox", { name: "Task brief" })
+  const button = panel.getByRole("button", { name: "Start task", exact: true })
+  await expect(brief).toBeFocused()
+  await expect(button).toBeDisabled()
+  await panel.getByRole("combobox", { name: "Worker" }).selectOption("explore")
+  const text = "Review sample notes E2E_OK_" + Date.now()
+  await brief.fill(text)
+  await page.getByRole("button", { name: "Add side tab" }).click()
+  await page.getByRole("menuitem", { name: /^Changes/ }).click()
+  await expect(brief).toBeHidden()
+  await page.getByRole("tab", { name: "Background tasks", exact: true }).click()
+  await expect(brief).toHaveValue(text)
+  await brief.press("Escape")
+  await expect(start).toBeFocused()
+  await start.click()
+  await expect(brief).toHaveValue(text)
+  const response = page.waitForResponse((r) => r.url().includes("/runtime/prompt") && r.request().method() === "POST")
+  await button.click()
+  expect((await response).status()).toBe(202)
+  await expect(brief).toBeHidden()
+  await expect
+    .poll(async () => (await sdk.session.children({ sessionID: id })).data?.length, { timeout: 15000 })
+    .toBe(1)
+  await expect(main).toContainText("Keep this note")
+  const finished = panel.getByRole("button", { name: /Finished.*1/ })
+  await expect(finished).toBeVisible({ timeout: 20000 })
+  if ((await finished.getAttribute("aria-expanded")) === "false") await finished.click()
+  await expect(panel.getByRole("button", { name: "Open task " + text, exact: true })).toBeVisible()
+  const children = (await sdk.session.children({ sessionID: id })).data!
+  expect(children).toHaveLength(1)
+  expect(children[0].title).toBe(text)
+  await expect
+    .poll(async () =>
+      (await sdk.session.messages({ sessionID: children[0].id })).data?.some(
+        (m) => m.info.role === "assistant" && m.info.finish === "stop",
+      ),
+    )
+    .toBe(true)
+  await expect
+    .poll(
+      async () => {
+        const turns = (await sdk.session.messages({ sessionID: id })).data ?? []
+        const last = turns.at(-1)?.info
+        return (
+          turns.filter((turn) => turn.info.role === "assistant").length >= 2 &&
+          last?.role === "assistant" &&
+          last.finish === "stop"
+        )
+      },
+      { timeout: 15000 },
+    )
+    .toBe(true)
+  await expect(main).toContainText("Keep this note")
+})
+
+test("a server without direct background tasks cannot turn a brief into a normal prompt", async ({
+  page,
+  openSession,
+}) => {
+  test.skip(process.env.OPENSCIENCE_E2E_FAKE_MODEL !== "1", "requires the deterministic local model")
+  await openSession()
+  let prompts = 0
+  await page.route("**/runtime/capabilities*", (route) => route.fulfill({ json: {} }))
+  await page.route("**/runtime/prompt*", (route) => {
+    prompts++
+    return route.abort()
+  })
+  await page.getByRole("button", { name: "Open side panel", exact: true }).click()
+  await page.getByRole("menuitem", { name: /^Background tasks/ }).click()
+  const panel = page.getByRole("region", { name: "Background tasks" })
+  await panel.getByRole("button", { name: "New task", exact: true }).click()
+  const brief = panel.getByRole("textbox", { name: "Task brief" })
+  await brief.fill("Hold for a supported server")
+  await expect(panel.getByRole("button", { name: "Start task" })).toBeEnabled()
+  await brief.press("Control+Enter")
+  await expect(panel.getByRole("alert")).toContainText("Update the connected server")
+  await expect(brief).toHaveValue("Hold for a supported server")
+  expect(prompts).toBe(0)
+})
