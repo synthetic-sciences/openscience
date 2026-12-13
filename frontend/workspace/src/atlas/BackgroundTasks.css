@@ -1,0 +1,201 @@
+.background-tasks {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding: 10px 8px 20px;
+  box-sizing: border-box;
+  overflow: auto;
+  scrollbar-width: thin;
+  color: var(--color-text);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-medium);
+  line-height: 1.45;
+}
+
+.background-tasks button {
+  padding: 0;
+  appearance: none;
+  border: 0;
+  border-radius: var(--atlas-radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.background-tasks button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.background-tasks h3,
+.background-tasks .background-tasks__finished {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 6px 10px;
+  min-height: 34px;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+}
+
+.background-tasks h3 span,
+.background-tasks__finished span {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.background-tasks .background-tasks__finished {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.background-tasks__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.background-tasks__item {
+  margin-inline-start: min(calc(12px * var(--task-depth)), 10%);
+}
+
+.background-tasks__line,
+.background-tasks .background-tasks__open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border-radius: var(--atlas-radius-sm);
+}
+
+.background-tasks__line {
+  padding-right: 5px;
+}
+
+.background-tasks__line:hover,
+.background-tasks__line:focus-within,
+.background-tasks__finished:hover {
+  background: var(--color-bg-subtle);
+}
+
+.background-tasks .background-tasks__open {
+  flex: 1;
+  padding: 9px 5px 9px 10px;
+  text-align: start;
+  align-items: flex-start;
+}
+
+.background-tasks__indicator,
+.background-tasks .background-tasks__stop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--color-text-muted);
+}
+
+.background-tasks__indicator {
+  width: 16px;
+  height: 1.45em;
+}
+
+.background-tasks__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.background-tasks__item:is([data-status="Running"], [data-status="Compacting"]) .background-tasks__indicator {
+  color: var(--color-accent);
+}
+
+.background-tasks__item:is([data-status="Needs approval"], [data-status="Waiting for input"], [data-status="Retrying"])
+  .background-tasks__indicator {
+  color: var(--color-icon-warning);
+}
+
+.background-tasks__item[data-status="Failed"] .background-tasks__indicator {
+  color: var(--color-icon-error);
+}
+
+.background-tasks__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.background-tasks__title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.background-tasks__status {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.background-tasks .background-tasks__stop {
+  width: 32px;
+  height: 32px;
+}
+
+.background-tasks__stop:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.background-tasks__stop:hover:not(:disabled),
+.background-tasks__confirm button:last-child {
+  background: var(--color-error-muted);
+  color: var(--color-text-error);
+}
+
+.background-tasks p {
+  margin: 0;
+  padding: 5px 10px;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.background-tasks__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px 12px;
+  border-radius: var(--atlas-radius-sm);
+  background: var(--color-bg-subtle);
+}
+
+.background-tasks__confirm p {
+  width: 100%;
+  padding: 0;
+  color: var(--color-text);
+}
+
+.background-tasks__confirm button,
+.background-tasks p button {
+  min-height: 32px;
+  padding-inline: 8px;
+  background: var(--color-bg-elevated);
+}
+
+.background-tasks__confirm button:hover,
+.background-tasks p button:hover {
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+@media (pointer: coarse) {
+  .background-tasks button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
