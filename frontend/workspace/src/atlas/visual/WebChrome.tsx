@@ -10,6 +10,7 @@ import {
   IconStar,
   IconStarFilled,
 } from "@/atlas/shared/Icon"
+import type { PaneKey } from "./VisualPane"
 import { bridgeError, type WebAction, type WebTab } from "./bridge"
 
 /**
@@ -27,6 +28,9 @@ export function WebChrome(props: {
   /** The person just opened this tab: put the cursor in the address bar. */
   focus?: boolean
   onFocused?: () => void
+  t?: (key: PaneKey) => string
+  onFind?: () => void
+  finding?: boolean
 }): JSX.Element {
   let address: HTMLInputElement | undefined
   createEffect(() => {
@@ -107,7 +111,7 @@ export function WebChrome(props: {
             ref={address}
             type="text"
             aria-label="Address"
-            placeholder="Search Google or enter a URL"
+            placeholder={props.t?.("visual.empty.search") ?? "Search Google or enter a URL"}
             aria-keyshortcuts="Control+L Meta+L"
             data-browser-address=""
             enterkeyhint="go"
@@ -157,6 +161,21 @@ export function WebChrome(props: {
             </Show>
           </button>
         </Show>
+        <Show when={props.onFind}>
+          <button
+            type="button"
+            class="visual-pane__icon-button"
+            data-browser-find=""
+            aria-label={props.t?.("visual.control.find") ?? "Find in page"}
+            title={props.t?.("visual.control.find") ?? "Find in page"}
+            aria-expanded={Boolean(props.finding)}
+            aria-keyshortcuts="Control+F Meta+F"
+            disabled={props.locked || !props.tab.loaded || !display() || !!props.tab.loading || !!props.tab.loadError}
+            onClick={() => props.onFind?.()}
+          >
+            <IconSearch size={16} />
+          </button>
+        </Show>
         <Show when={props.tab.signedIn}>
           <span class="visual-pane__badge">Signed in</span>
         </Show>
@@ -168,12 +187,12 @@ export function WebChrome(props: {
         <div class="visual-pane__failure">
           <IconAlertCircle size={18} />
           <div role="alert">
-            <strong>Page couldn’t load</strong>
+            <strong>{props.t?.("visual.control.failed") ?? "Page couldn’t load"}</strong>
             <p>{props.tab.loadError}</p>
           </div>
           <Show when={props.tab.canRetry}>
             <button class="visual-pane__button" type="button" disabled={props.locked} onClick={() => send("retry")}>
-              Try again
+              {props.t?.("visual.control.retry") ?? "Try again"}
             </button>
           </Show>
         </div>

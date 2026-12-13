@@ -936,6 +936,53 @@ describe("Visual pane", () => {
     expect(fake.calls).toHaveLength(0)
   })
 
+  test("find stays in the active website and clears on escape, navigation, or a new agent action", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const current = state({ view: "web", web: { tabs: [ARXIV, UNTITLED], active: ARXIV.id } })
+    const input = () => host.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')
+    const key = (target: HTMLElement, key: string, extra: KeyboardEventInit = {}) =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }))
+    fake.push(current)
+    const address = host.querySelector<HTMLInputElement>('[aria-label="Address"]')!
+    key(address, "f", { metaKey: true })
+    await frames()
+    expect(document.activeElement).toBe(input())
+    input()!.value = "wavelength"
+    input()!.dispatchEvent(new Event("input", { bubbles: true }))
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "find", { tab: ARXIV.id, text: "wavelength" }])
+    fake.push({ ...current, find: { tab: ARXIV.id, active: 1, matches: 4, final: true } })
+    expect(host.textContent).toContain("1 / 4")
+    key(input()!, "Enter", { shiftKey: true })
+    expect(fake.calls.at(-1)).toEqual([
+      "web",
+      "ses_a",
+      "find",
+      { tab: ARXIV.id, text: "wavelength", direction: "previous" },
+    ])
+    key(input()!, "Enter")
+    expect(fake.calls.at(-1)).toEqual([
+      "web",
+      "ses_a",
+      "find",
+      { tab: ARXIV.id, text: "wavelength", direction: "next" },
+    ])
+    key(input()!, "Escape")
+    expect(input()).toBeNull()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "stop_find", { tab: ARXIV.id }])
+    fake.push({ ...current, focusFind: true })
+    expect(input()!.value).toBe("")
+    fake.push({ ...current, web: { ...current.web, active: UNTITLED.id } })
+    expect(input()).toBeNull()
+    fake.push({ ...current, focusFind: true })
+    expect(input()).not.toBeNull()
+    fake.push({ ...current, busy: "browser_read" })
+    expect(input()).toBeNull()
+    fake.push({ ...current, focusFind: true })
+    fake.push({ ...current, closeFind: true })
+    expect(input()).toBeNull()
+  })
+
   test("an empty pane says when web browsing is off and links to Customize → Browser", async () => {
     const fake = fakeBridge()
     let settings = 0

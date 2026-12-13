@@ -1283,6 +1283,21 @@ export async function webChecks({
     }
     try {
       await visit(url)
+      await show(sessionID)
+      await until(
+        () => inTab(sessionID, tab, "document.readyState"),
+        (value) => value === "complete",
+      )
+      await act("find", { tab, text: "results" })
+      const match = await until(
+        async () => (await pushes(sessionID)).findLast((state) => state.find?.final),
+        (state) => !!state,
+      )
+      assert.equal(match?.find?.matches, 1, "the native page should find the fixture passage")
+      assert.equal(match.find.active, 1)
+      assert.equal(JSON.stringify(match.find).includes("results"), false)
+      await act("stop_find", { tab })
+      assert.ok((await pushes(sessionID)).some((state) => state.closeFind))
       await act("navigate", { tab, url: "docs.smoke.test/cursor" })
       await visit("https://docs.smoke.test/cursor")
       await act("back", { tab })
@@ -1293,6 +1308,7 @@ export async function webChecks({
       assert.ok((await hits("www.google.com")).some((hit) => hit.url === url))
       return "Search terms and direct addresses reached the expected local fixtures"
     } finally {
+      await show()
       await forget(sessionID)
     }
   })
@@ -1324,12 +1340,10 @@ export async function webChecks({
       await engine((_electron, id) => globalThis.__visualSmoke.engine().handBack(id), sessionID)
       const next = await command(sessionID, projectA, "browser_read", { sites: sites() })
       assert.equal(next.status, 200, JSON.stringify(next.body))
-      // Handed back on a site the agent may not use: it is admitted, and told so (the backend then asks).
-      assert.deepEqual(next.body.result.refused, {
-        reason: "unapproved",
-        host: "other.smoke.test",
-        origin: "https://other.smoke.test",
-      })
+      // A deliberate HTTPS visit approves this exact origin for this conversation.
+      // It becomes visible to the agent only after the person hands back.
+      assert.equal(next.body.result.refused, undefined)
+      assert.deepEqual(next.body.result.personSites, ["https://other.smoke.test"])
       const back = await ok(sessionID, projectA, "browser_open", {
         url: "https://docs.smoke.test/",
         sites: sites(),
@@ -1337,7 +1351,7 @@ export async function webChecks({
       })
       assert.equal(back.url, "https://docs.smoke.test/")
       await forget(sessionID)
-      return `the person loaded ${url} with no pending; read under take-over 409 ${JSON.stringify(read.body)}; after hand-back read 200 (refused ${JSON.stringify(next.body.result.refused)}) and open 200`
+      return `the person loaded ${url} with no pending; read under take-over 409 ${JSON.stringify(read.body)}; after hand-back read 200 for the exact person-approved site and open 200`
     },
   )
 

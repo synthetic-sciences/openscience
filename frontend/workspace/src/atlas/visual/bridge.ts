@@ -11,6 +11,8 @@ export type VisualExportKind = "png" | "svg" | "webm" | "offline" | "capture" | 
 export type WebAction =
   | "open_address"
   | "retry"
+  | "find"
+  | "stop_find"
   | "navigate"
   | "back"
   | "forward"
@@ -109,6 +111,9 @@ export interface VisualState {
   reveal?: boolean
   /** A person pressed the address shortcut in the focused website. */
   focusAddress?: boolean
+  focusFind?: boolean
+  closeFind?: boolean
+  find?: { tab: string; active: number; matches: number; final: boolean }
   /** What the pane shows: the active visual, or the active website tab. */
   view: "visual" | "web"
   web: {

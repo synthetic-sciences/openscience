@@ -35,6 +35,7 @@ import {
 } from "./bridge"
 import { LinkBar, type LinkSites } from "./LinkBar"
 import { BROWSER_PRIVACY } from "./browser-settings"
+import { FindBar } from "./FindBar"
 import { WebChrome } from "./WebChrome"
 import type { dict as en } from "@/i18n/en"
 import "./VisualPane.css"
@@ -58,6 +59,14 @@ const ENGLISH: Record<PaneKey, string> = {
   "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
   "visual.control.continueUnnoted":
     "Handed back, but the agent could not be told. Ask it to continue from the composer.",
+  "visual.control.find": "Find in page",
+  "visual.control.previous": "Previous match",
+  "visual.control.next": "Next match",
+  "visual.control.closeFind": "Close find",
+  "visual.control.noMatch": "No match",
+  "visual.control.unavailable": "Unavailable",
+  "visual.control.retry": "Try again",
+  "visual.control.failed": "Page couldn’t load",
   "visual.control.takeOver": "Take over",
   "visual.control.inControl": "You're in control",
   "visual.control.agentDriving": "Agent driving",
@@ -157,6 +166,8 @@ export function VisualPane(props: {
     focusTab?: string
     showSaved?: boolean
     opening?: boolean
+    finding?: string
+    findCount?: VisualState["find"]
   }>({})
   const text = (key: PaneKey) => props.t?.(key) ?? ENGLISH[key]
   // The privacy notice: asked about once, when the agent first runs a browser command here.
@@ -245,6 +256,18 @@ export function VisualPane(props: {
     setPane("state", reconcile(state))
     if (state.focusAddress && props.active && !state.shownElsewhere && state.view === "web")
       setPane("focusTab", state.web.active)
+    if (
+      state.closeFind ||
+      state.shownElsewhere ||
+      state.view !== "web" ||
+      state.web.active !== pane.finding ||
+      state.web.tabs.some((tab) => tab.id === pane.finding && (tab.loading || tab.loadError)) ||
+      state.busy
+    )
+      setPane({ finding: undefined, findCount: undefined })
+    if (state.focusFind && props.active && state.view === "web" && !state.shownElsewhere && !state.busy)
+      focusFind(state.web.active)
+    if (state.find && state.find.tab === pane.finding) setPane("findCount", state.find)
     // Sent once: the line stays until the next download.
     if (state.download) setPane("download", { line: downloadLine(state.download), tab: state.download.tab })
   })
@@ -259,6 +282,8 @@ export function VisualPane(props: {
           focusTab: undefined,
           showSaved: undefined,
           opening: undefined,
+          finding: undefined,
+          findCount: undefined,
         }),
       { defer: true },
     ),
@@ -452,9 +477,31 @@ export function VisualPane(props: {
         if (session === props.sessionID) setPane("opening", false)
       })
   }
+  let field: HTMLInputElement | undefined
+  function focusFind(id?: string) {
+    if (!id) return
+    setPane("finding", id)
+    queueMicrotask(() => {
+      if (pane.finding !== id || !props.active) return
+      field?.focus()
+      field?.select()
+    })
+  }
+  createEffect(() => {
+    if (!props.active) setPane({ finding: undefined, findCount: undefined })
+  })
   const shortcut: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
     if (!props.active || event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return
-    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "l") return
+    if (!(event.metaKey || event.ctrlKey)) return
+    if (event.key.toLowerCase() === "f" && view() === "web") {
+      const button = event.currentTarget.querySelector<HTMLButtonElement>("[data-browser-find]")
+      if (!button || button.disabled) return
+      event.preventDefault()
+      event.stopPropagation()
+      button.click()
+      return
+    }
+    if (event.key.toLowerCase() !== "l") return
     const address = event.currentTarget.querySelector<HTMLInputElement>("[data-browser-address]")
     if (!address || address.disabled) return
     event.preventDefault()
@@ -621,6 +668,7 @@ export function VisualPane(props: {
         {(tab) => (
           <>
             <WebChrome
+              t={text}
               tab={tab()}
               saved={saved().includes(tab().url)}
               savedPersistent={pane.state?.web.savedPersistent}
@@ -628,7 +676,28 @@ export function VisualPane(props: {
               web={web}
               focus={tab().id === pane.focusTab}
               onFocused={() => setPane("focusTab", undefined)}
+              onFind={() => {
+                if (!pane.state?.busy) focusFind(tab().id)
+              }}
+              finding={pane.finding === tab().id}
             />
+            <Show when={pane.finding && pane.finding === tab().id ? pane.finding : undefined} keyed>
+              {(id) => (
+                <FindBar
+                  t={text}
+                  ref={(input) => (field = input)}
+                  session={props.sessionID}
+                  tab={id}
+                  bridge={props.bridge}
+                  count={pane.findCount}
+                  clear={() => setPane("findCount", undefined)}
+                  close={() => {
+                    setPane({ finding: undefined, findCount: undefined })
+                    setPane("focusTab", id)
+                  }}
+                />
+              )}
+            </Show>
             <Show
               when={
                 pane.state?.web.handover && control() === "person" && !tab().signedIn && /^https?:\/\//.test(tab().url)

@@ -10,7 +10,9 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Open a page or start a search directly in the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
 - Search grouped settings with Ctrl+F or Command+F. Narrow windows keep controls reachable. Larger startup and recovery screens offer next steps when loading fails.
+- Find text on the current website with Ctrl+F or Command+F and move through matches with Enter or Shift+Enter.
 - Name and switch ChatGPT sign-ins and Anthropic API keys in Models. New requests use the active profile without automatic account failover.
+- Launch separate Claude Code profiles in a local Terminal. Each profile keeps its own CLI sign-in across projects on this device.
 
 - Choose GPT-6.3 Astra, GPT-6.1 Terra, GPT-6 Luna, and GLM 5.4 on supported connections. Users on ChatGPT and Ace keep the previous model until their account offers its replacement.
 

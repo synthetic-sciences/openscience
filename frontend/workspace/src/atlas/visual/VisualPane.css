@@ -605,3 +605,38 @@ button.visual-pane__link {
   justify-content: space-between;
   flex-wrap: wrap;
 }
+
+.visual-pane__find {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+.visual-pane__find label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  gap: 6px;
+}
+.visual-pane__find label:focus-within {
+  border-color: var(--color-focus);
+}
+.visual-pane__find input {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  outline: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+}
+.visual-pane__find [role="status"] {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
