@@ -10,6 +10,7 @@ import { createStore } from "solid-js/store"
 export const [data,set] = createStore({config:{},session_status:{},message:{},part:{},permission:{},question:{}})
 export const sdk = {directory:"/study",projectID:"project_test",scope:"project_test",event:{on:()=>()=>{}}}
 export const paths=[]
+export const usePrompt=()=>({quote:()=>false})
 export const useNavigate=()=>path=>paths.push(path)
 export const useSDK=()=>sdk
 export const useSync=()=>({data,session:{get:()=>undefined,sync:async id=>{await sdk.client.session.messages({sessionID:id})}}})
@@ -19,7 +20,10 @@ export const useLocal=()=>({
     variant:{prompt:()=>"high"},tier:{prompt:()=>"fast"},context:{prompt:()=>64000}}
 })
 `
-const modules = new Set(["@solidjs/router", ...["sdk", "sync", "local"].map((name) => root + "/src/context/" + name)])
+const modules = new Set([
+  "@solidjs/router",
+  ...["sdk", "sync", "local", "prompt"].map((name) => root + "/src/context/" + name),
+])
 const vite = await createTestServer({
   configFile: false,
   root,

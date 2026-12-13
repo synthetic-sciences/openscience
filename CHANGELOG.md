@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Quote a side-chat reply or a selected passage in the main draft while keeping your existing text and attachments.
+
 - Open tools beside the conversation from the side panel button or **+**. Switch between file changes, a separate side chat, and running or finished background agents.
 
 - Open projects with the keyboard, filter sessions by title and see which chats are working or waiting for you. Collapse Workspace to make room for more chats.

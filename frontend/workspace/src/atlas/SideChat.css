@@ -83,6 +83,14 @@
   border-radius: var(--atlas-radius-md);
 }
 
+.side-chat .side-chat__quote {
+  display: flex;
+  margin: 6px 0 0 -6px;
+  padding: 0 6px;
+  font-size: var(--font-size-small);
+  white-space: normal;
+}
+
 .side-chat__note {
   display: flex;
   margin: auto;
