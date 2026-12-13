@@ -184,7 +184,9 @@ export namespace Server {
       app
         // These two capability URLs serve only the publisher-reviewed snapshot. The workspace keeps its usual authority rules.
         .get("/shared/reviews/:token", (c) => SessionReview.page(c.req.param("token"), mountPath(c.env)))
-        .post("/shared/reviews/:token/comments", (c) => SessionReview.comment(c.req.param("token"), c.req.raw, mountPath(c.env)))
+        .post("/shared/reviews/:token/comments", (c) =>
+          SessionReview.comment(c.req.param("token"), c.req.raw, mountPath(c.env)),
+        )
         .get("/shared/results/:token", (c) => ResultShare.view(c.req.param("token"), undefined, mountPath(c.env)))
         .get("/shared/results/:token/figures/:index", (c) =>
           ResultShare.view(c.req.param("token"), c.req.param("index")),

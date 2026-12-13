@@ -31,7 +31,9 @@ describe("spa fallback", () => {
     expect(redirect.headers.get("location")).toBe("/lab/app/?project=one%20two")
     expect((await call("/global/health")).status).toBe(404)
     expect((await call("/lab/application/global/health")).status).toBe(404)
-    expect((await call("/lab/app/global/health", { headers: { origin: "https://untrusted.example" } })).status).toBe(403)
+    expect((await call("/lab/app/global/health", { headers: { origin: "https://untrusted.example" } })).status).toBe(
+      403,
+    )
     expect(await (await call("/lab/app/global/health/")).json()).toMatchObject({ healthy: true })
     const missing = await call("/lab/app/api/missing")
     expect(missing.status).toBe(404)

@@ -59,7 +59,14 @@ export function ResultShareRoutes() {
       async (c) => {
         const { fingerprint, ...input } = c.req.valid("json")
         return c.json(
-          await ResultShare.publish(Instance.project.id, c.req.valid("param").id, input, fingerprint, c.req.url, mountPath(c.env)),
+          await ResultShare.publish(
+            Instance.project.id,
+            c.req.valid("param").id,
+            input,
+            fingerprint,
+            c.req.url,
+            mountPath(c.env),
+          ),
         )
       },
     )

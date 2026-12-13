@@ -6,7 +6,10 @@ export function normalizeBasePath(value = "") {
   const path = value.replace(/\/$/, "")
   if (
     !path.startsWith("/") ||
-    path.slice(1).split("/").some((part) => !/^[A-Za-z0-9._~-]+$/.test(part) || part === "." || part === "..")
+    path
+      .slice(1)
+      .split("/")
+      .some((part) => !/^[A-Za-z0-9._~-]+$/.test(part) || part === "." || part === "..")
   ) {
     throw new Error("Expected --base-path to be an absolute URL path such as /lab/openscience")
   }

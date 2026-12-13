@@ -236,7 +236,10 @@ export default function Layout(props: ParentProps) {
                       {
                         onClose: () => {
                           if (window.location.hash !== value) return
-                          navigate(workspacePath(window.location.pathname) + window.location.search, { replace: true, scroll: false })
+                          navigate(workspacePath(window.location.pathname) + window.location.search, {
+                            replace: true,
+                            scroll: false,
+                          })
                           setFragment("")
                         },
                       },

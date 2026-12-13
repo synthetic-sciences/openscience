@@ -77,6 +77,8 @@ describe("project request boundary", () => {
     expect(url.pathname).toBe("/lab/app/pty/pty_1/connect")
     expect(url.searchParams.get("project")).toBe("prj_alpha")
     expect(url.searchParams.get("directory")).toBe("/work/alpha")
+    expect(() => request.url("../app2/file/raw")).toThrow("active OpenScience server")
+    expect(() => request("http://127.0.0.1:4096/file/raw")).toThrow("active OpenScience server")
   })
 
   test("rejects missing selectors and cross-server capability forwarding", () => {

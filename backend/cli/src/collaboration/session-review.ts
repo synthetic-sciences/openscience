@@ -231,7 +231,9 @@ export namespace SessionReview {
         .join("")
       const form =
         row.role === "comment"
-          ? '<form method="post" action="' + basePath + '/shared/reviews/' +
+          ? '<form method="post" action="' +
+            basePath +
+            "/shared/reviews/" +
             token +
             '/comments"><input type="hidden" name="version" value="' +
             row.version +
@@ -322,7 +324,10 @@ export namespace SessionReview {
             room.version,
             Date.now(),
           )
-          return new Response(null, { status: 303, headers: { ...headers, location: basePath + "/shared/reviews/" + token } })
+          return new Response(null, {
+            status: 303,
+            headers: { ...headers, location: basePath + "/shared/reviews/" + token },
+          })
         })
         .immediate(),
     )
