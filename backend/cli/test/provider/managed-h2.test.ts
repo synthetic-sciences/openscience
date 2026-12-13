@@ -361,7 +361,7 @@ test("keep-warm does nothing with the switch off or before the gateway is known"
   }
 })
 
-test("keep-warm opens the connection within about a second of the gateway becoming known", async () => {
+test("keep-warm polls for credentials on the short interval until the gateway is known", async () => {
   const restore = ManagedH2.configure({
     keepWarmCheckMs: 30_000,
     keepWarmPendingMs: 50,
@@ -369,15 +369,25 @@ test("keep-warm opens the connection within about a second of the gateway becomi
     keepWarmIdleStopMs: 60_000,
   })
   try {
-    let base: string | undefined
-    ManagedH2.keepWarm(() => base)
-    await Bun.sleep(150)
-    expect(sessionsOpened).toHaveLength(0)
-    base = origin // credential sync finished
-    expect(await until(() => sessionsOpened.length === 1 && health() === 1, 500)).toBe(true)
+    // A second lookup must run well before the regular 30-second check.
+    // Let the resolver report readiness instead of racing it with a second timer.
+    let lookups = 0
+    ManagedH2.keepWarm(() => (++lookups === 1 ? undefined : origin))
+    expect(await until(() => health() === 1)).toBe(true)
+    expect(lookups).toBe(2)
+    expect(sessionsOpened).toHaveLength(1)
   } finally {
     restore()
   }
+})
+
+test("stopping keep-warm discards a pending gateway lookup", async () => {
+  const lookup = Promise.withResolvers<string>()
+  ManagedH2.keepWarm(() => lookup.promise)
+  ManagedH2.stopKeepWarm()
+  lookup.resolve(origin)
+  await Bun.sleep(0)
+  expect(ManagedH2.stats.connects).toBe(0)
 })
 
 test("keep-warm accepts an asynchronous gateway lookup (the saved Ace session)", async () => {
