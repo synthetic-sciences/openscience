@@ -32,6 +32,7 @@ import { forwardedKey, shouldForward } from "./shortcuts.mjs"
 import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
+import { watchNavigation } from "./web-navigation.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
 import { savedPages, saveable } from "./saved-pages.mjs"
 import { webSession } from "./web-session.mjs"
@@ -48,6 +49,8 @@ const WEB_EXPORTS = new Set(["capture", "download"])
 const WEB_LOAD_MS = HOLD_MS + 30_000
 const WEB_ACTIONS = new Set([
   "navigate",
+  "open_address",
+  "retry",
   "back",
   "forward",
   "reload",
@@ -147,7 +150,7 @@ function address(value, sidecar) {
   if (text.startsWith("//")) return personURL("https:" + text, sidecar)
   if (/^(?:[./~]*[/\\]|[a-z]:[/\\])|^(?:bearer\s+|sk-|ghp_|github_pat_|sbp_|AKIA[A-Z0-9]{16})/i.test(text))
     throw new Error("Local paths and credentials cannot be opened or searched.")
-  const operator = /^(?:site|intitle|inurl|filetype|author|after|before|related):/i.test(text)
+  const operator = /^(?:site|intitle|inurl|filetype|author|after|before|related|doi|pmid|arxiv):/i.test(text)
   const scheme = /^[a-z][a-z0-9+.-]*:/i.test(text)
   const explicit = /^https?:\/\//i.test(text)
   const first = text.split(/[/?#]/, 1)[0]
@@ -162,6 +165,20 @@ function address(value, sidecar) {
       throw new Error("Only http and https addresses open in the browser")
     return personURL(explicit ? text : "https://" + text, sidecar)
   }
+  // A pasted prompt can include a path, local host, private link or token
+  // after ordinary words. Do not send it to a search engine.
+  if (
+    /(?:^|\s)(?:https?:\/\/|file:|[a-z]:[\\/]|[.~]?\/\S|\.{2}\/|\\\\)/i.test(text) ||
+    /(?:^|[\s:=])(?:bearer\s+\S|sk-|gh[pousr]_|github_pat_|sbp_|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.)/i.test(text) ||
+    /(?:^|[?&#\s])(?:access_token|refresh_token|id_token|token|api[_-]?key|password|authorization|session|code)\s*=/i.test(
+      text,
+    ) ||
+    /(?:^|[\s:])(?:(?:[\w.-]+\.)?localhost|[\w.-]+\.local|\[[\da-f:]+\]|\d{1,3}(?:\.\d{1,3}){3})(?:[:/?#\s]|$)/i.test(
+      text,
+    ) ||
+    /\S+@\S+/.test(text)
+  )
+    throw new Error("Search terms cannot include private addresses, local paths, or credentials.")
   const search = new URL("https://www.google.com/search")
   search.searchParams.set("q", text)
   return personURL(search.href, sidecar)
@@ -349,6 +366,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     for (const entry of signIns.hosts) if (registrableDomain(entry) === site) return true
     return false
   }
+  const navigation = new WeakMap()
   const webPages = createWebPages({
     web: shared,
     policy: createTabPolicy(),
@@ -365,7 +383,19 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     // A first page the gate refused: the tab shows a plain "Not opened" page.
     refused: (contents) => gate.lastRefused(contents),
     // A page the person opened in a conversation's tab is approved for its agent.
-    onContents: (sessionID, tabId, contents) => personSites.attach(sessionID, tabId, contents),
+    onContents: (sessionID, tabId, contents) => {
+      personSites.attach(sessionID, tabId, contents)
+      navigation.set(
+        contents,
+        watchNavigation(contents, {
+          changed: () => {
+            if (webPages.contents(sessionID, tabId) === contents) push(sessionID)
+          },
+          fallingBack: () => webPages.fallingBack(contents),
+          refused: () => gate.lastRefused(contents),
+        }),
+      )
+    },
     electron: { WebContentsView, View, app },
     loadMs: WEB_LOAD_MS,
   })
@@ -663,6 +693,23 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       const window = shownIn(sessionID)
       if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
       if (!shouldForward(input, { control: control.state(sessionID).control, busy: busy.has(sessionID) })) return
+      if (
+        navigation.has(contents) &&
+        (input.control || input.meta) &&
+        !input.alt &&
+        !input.shift &&
+        String(input.key).toLowerCase() === "l"
+      ) {
+        // An address-bar focus request belongs only to the window showing
+        // this tab. Never broadcast, cache or synthesize it from page input.
+        if (viewOf(sessionID) !== "web" || webPages.contents(sessionID, activeTabs.get(sessionID)) !== contents) return
+        event.preventDefault()
+        if (input.type === "keyDown" && !input.isAutoRepeat) {
+          window.webContents.focus()
+          window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, { focusAddress: true }))
+        }
+        return
+      }
       event.preventDefault()
       window.webContents.sendInputEvent(forwardedKey(input))
     })
@@ -953,9 +1000,23 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   function withHistory(sessionID, tab) {
     const contents = webPages.contents(sessionID, tab.id)
     const history = contents?.navigationHistory
+    const progress = navigation.get(contents)
+    const status = progress?.status()
+    const retry = progress?.retry()
     return {
       ...tab,
-      saveable: !signedInSite(tab.url) && saveable(tab.url),
+      ...status,
+      // Chromium may leave an error URL (including an OAuth callback) or
+      // the old document in the tab. Neither is a new page to save.
+      ...(progress?.hideAddress()
+        ? {
+            url: retry && !signedInSite(retry) ? retry : "",
+            title: "",
+            signedIn: false,
+            canRetry: Boolean(retry && !signedInSite(retry)),
+          }
+        : {}),
+      saveable: !status?.loading && !progress?.hideAddress() && !signedInSite(tab.url) && saveable(tab.url),
       canGoBack: Boolean(history?.canGoBack?.()),
       canGoForward: Boolean(history?.canGoForward?.()),
     }
@@ -1242,14 +1303,17 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     step()
   }
 
-  // The person's load: shown at once; a failure shows in the page itself.
-  function personLoad(sessionID, tab, url) {
+  // Only a safe, explicitly typed address can be replayed on the person's
+  // request. Links, agent actions, redirects and form submissions never are.
+  function personLoad(sessionID, tab, url, typed = false) {
     const contents = webPages.contents(sessionID, tab)
     if (contents) gate.personInput(contents)
     showWeb(sessionID, tab)
     // Marked before it starts: Electron starts a browser-initiated load inside the call.
     personSites.paneLoad(sessionID, tab, url)
-    webPages.load(sessionID, tab, url).catch(() => undefined)
+    const progress = navigation.get(webPages.contents(sessionID, tab))
+    const load = progress?.start(url, typed && saveable(url) && !signedInSite(url) ? url : undefined)
+    webPages.load(sessionID, tab, url).then(load?.loaded, (error) => load?.failed(error))
   }
 
   const engine = {
@@ -1387,6 +1451,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
           current.url !== args.url
         )
           throw new Error("The page changed. Check the address and try again.")
+        const progress = navigation.get(webPages.contents(sessionID, current.id))
+        if (progress?.status().loading || progress?.hideAddress())
+          throw new Error("Wait for the page to load and try again.")
         if (action === "mark_signed_in") {
           // Passwordless and single-page logins can leave the address unchanged.
           // Only the person can report one, without inspecting their page or cookies.
@@ -1418,9 +1485,18 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         personLoad(sessionID, tabId, url)
         return { tab: tabId }
       }
-      if (action === "navigate") {
+      if (action === "navigate" || action === "open_address") {
+        // Validate before opening a tab: an invalid address must never evict one.
+        const url = address(args.url, sidecar)
+        const tab = action === "navigate" ? webTab(sessionID, args.tab) : webPages.open(sessionID).tabId
+        personLoad(sessionID, tab, url, true)
+        return { tab }
+      }
+      if (action === "retry") {
         const tab = webTab(sessionID, args.tab)
-        personLoad(sessionID, tab, address(args.url, sidecar))
+        const url = navigation.get(webPages.contents(sessionID, tab))?.retry()
+        if (!url || !saveable(url) || signedInSite(url)) throw new Error("Enter the address again to retry.")
+        personLoad(sessionID, tab, personURL(url, sidecar), true)
         return { tab }
       }
       if (action === "back" || action === "forward" || action === "reload") {

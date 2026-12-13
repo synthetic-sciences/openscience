@@ -45,6 +45,10 @@ class FakeContents extends EventEmitter {
       return {}
     },
   })
+  focused = false
+  focus() {
+    this.focused = true
+  }
   sendInputEvent(input: unknown) {
     this.inputs.push(input)
   }
@@ -2548,7 +2552,10 @@ test("saved pages require the current tab, reopen only on request, and go away w
   const { tab } = await engine.browse(session, "new_tab")
   const url = "https://arxiv.org/abs/2401.00001"
   await engine.browse(session, "navigate", { tab, url })
-  await settle(() => engine.web.pages.contents(session, tab)?.getURL?.() === url)
+  await settle(
+    () => engine.web.pages.contents(session, tab)?.getURL?.() === url && pushed(window).at(-1)?.web.tabs[0]?.saveable,
+  )
+  expect(pushed(window).at(-1)?.web.tabs[0]?.saveable).toBe(true)
   await expect(engine.browse(session, "save_page", { tab, url: url + "0" })).rejects.toThrow("changed")
   engine.web.signedIn.add("arxiv.org")
   await expect(engine.browse(session, "save_page", { tab, url })).rejects.toThrow("sign-in")
@@ -2566,7 +2573,12 @@ test("saved pages require the current tab, reopen only on request, and go away w
   expect(engine.web.pages.list(session)).toHaveLength(0)
   await expect(engine.browse("ses_b", "reopen_page", { url })).rejects.toThrow("no longer saved")
   const reopened = await engine.browse(session, "reopen_page", { url })
-  await settle(() => engine.web.pages.contents(session, reopened.tab)?.getURL?.() === url)
+  await settle(
+    () =>
+      engine.web.pages.contents(session, reopened.tab)?.getURL?.() === url &&
+      pushed(window).at(-1)?.web.tabs[0]?.saveable,
+  )
+  expect(pushed(window).at(-1)?.web.tabs[0]?.saveable).toBe(true)
   await engine.browse(session, "remove_page", { url })
   expect(pushed(window).at(-1)?.web.saved).toEqual([])
   await engine.browse(session, "save_page", { tab: reopened.tab, url })
@@ -2640,4 +2652,242 @@ test("only a person’s address-bar text can become a Google query, while links 
   await expect(engine.browse(id, "open_link", { url: "private words" })).rejects.toThrow()
   expect(shown()).toBe(before)
   expect(engine.web.pages.list(id)).toHaveLength(1)
+})
+
+test("start-page addresses and searches use the same person-only navigation as an existing tab", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_address"
+  for (const query of [
+    "optical lattice clocks",
+    "site:arxiv.org neutrinos",
+    "arxiv:2401.00001",
+    "filetype:pdf molecular dynamics",
+    "doi:10.1111/abcd",
+    "pH = 7.4 & ΔG",
+  ]) {
+    const { tab } = await engine.browse(session, "open_address", { url: "  " + query + "  " })
+    const shown = () => engine.web.pages.contents(session, tab)?.getURL()
+    await settle(() => shown()?.startsWith("https://www.google.com/search?"))
+    expect(new URL(shown()).searchParams.get("q")).toBe(query)
+    await engine.browse(session, "navigate", { tab, url: "nature.com/articles/a" })
+    await settle(() => shown() === "https://nature.com/articles/a")
+  }
+  const { tab } = await engine.browse(session, "open_address", { url: "journal.example:8443/paper" })
+  await settle(() => engine.web.pages.contents(session, tab)?.getURL() === "https://journal.example:8443/paper")
+  const before = engine.web.pages.list(session)
+  for (const url of [
+    "https://user:secret@example.com/",
+    "https://localhost/path",
+    "//127.0.0.1:1234",
+    "file:///private/file",
+    "ssh://example.org",
+    "search /Users/hidden/paper",
+    "lookup https://site.test/login?token=secret",
+    "check 127.0.0.1 folder",
+    "10.1234/private",
+    "site:dev.localhost files",
+    "localhost dashboard",
+    "lab.local project",
+    "Authorization: Bearer private",
+    "my api_key=secret",
+    "show sk-secret",
+    "user@example.org profile",
+    "  ",
+  ]) {
+    await expect(engine.browse(session, "open_address", { url })).rejects.toThrow()
+    await expect(engine.browse(session, "navigate", { tab, url })).rejects.toThrow()
+  }
+  expect(engine.web.pages.list(session)).toEqual(before)
+  await expect(engine.browse(session, "open_link", { url: "optical lattice clocks" })).rejects.toThrow()
+})
+
+test("only main-frame progress reaches the workspace and an older failed load cannot replace a newer page", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_status"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const old = Promise.withResolvers<void>()
+  const page = "https://example.org/new"
+  const older = "https://example.org/old"
+  contents.loadURL = (url: string) => {
+    contents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false })
+    if (url === older) return old.promise
+    contents.url = url
+    contents.emit("did-navigate", {}, url, 201, "Created")
+    contents.emit("did-stop-loading")
+    return Promise.resolve()
+  }
+  await engine.browse(session, "navigate", { tab, url: older })
+  expect(status()).toMatchObject({ loading: true, loaded: true })
+  contents.emit("did-fail-load", {}, -105, "private information", "https://ads.example/", false)
+  expect(status().loadError).toBeUndefined()
+  await engine.browse(session, "navigate", { tab, url: page })
+  old.reject(new Error("stale DNS failure"))
+  contents.emit("did-fail-load", {}, -105, "old", older, true)
+  await settle(() => status()?.httpStatus === 201)
+  expect(status().url).toBe(page)
+  expect(status().loadError).toBeUndefined()
+  expect(status().loading).not.toBe(true)
+  expect(engine.web.pages.list(session)[0]).not.toHaveProperty("httpStatus")
+  contents.emit("did-start-navigation", { url: page, isMainFrame: true, isSameDocument: true })
+  expect(status().httpStatus).toBe(201)
+  contents.emit("did-start-navigation", { url: page, isMainFrame: true, isSameDocument: false })
+  expect(status().loading).toBe(true)
+  contents.emit("did-navigate", {}, page, 404, "Not Found")
+  contents.emit("did-stop-loading")
+  expect(status().httpStatus).toBe(404)
+  expect(status().loadError).toBeUndefined()
+})
+
+test("retry replays the original safe address once and never trusts a renderer-supplied replacement", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_retry"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const page = "https://nature.com/articles/one"
+  const attempts: string[] = []
+  contents.loadURL = async (url: string) => {
+    attempts.push(url)
+    contents.emit("did-start-navigation", {}, url, false, true)
+    if (attempts.length === 1) {
+      contents.emit("did-fail-load", {}, -105, "private diagnostic", url, true)
+      throw new Error("unsafe details")
+    }
+    contents.url = url
+    contents.emit("did-navigate", {}, url, 200, "OK")
+    contents.emit("did-stop-loading")
+  }
+  await engine.browse(session, "navigate", { tab, url: page })
+  await settle(() => status()?.canRetry === true)
+  expect(status().loadError).toContain("could not be found")
+  expect(status().saveable).toBe(false)
+  expect(JSON.stringify(status())).not.toContain("private diagnostic")
+  await expect(engine.browse("ses_another", "retry", { tab })).rejects.toThrow()
+  await engine.browse(session, "retry", { tab, url: "https://attacker.example/" })
+  await settle(() => status()?.httpStatus === 200)
+  expect(attempts).toEqual([page, page])
+  expect(status().loadError).toBeUndefined()
+  await expect(engine.browse(session, "retry", { tab })).rejects.toThrow()
+})
+
+test("login, redirect, signed-in and blocked failures cannot be saved, replayed or exposed through diagnostics", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_private"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const callback = "https://journal.example/oauth/callback?code=private-secret"
+  engine.web.signedIn.add("lab.example")
+  for (const [url, code, redirect] of [
+    [callback, -105, false],
+    ["https://journal.example/auth/start", -7, false],
+    ["https://journal.example/article", -105, true],
+    ["https://lab.example/article", -106, false],
+    ["https://example.org/blocked", -20, false],
+    ["https://example.org/tls", -202, false],
+  ] as const) {
+    contents.loadURL = async (requested: string) => {
+      contents.emit("did-start-navigation", { url: requested, isMainFrame: true, isSameDocument: false })
+      if (redirect) contents.emit("did-redirect-navigation", { url: callback, isMainFrame: true })
+      const target = redirect ? callback : requested
+      contents.url = target
+      contents.emit("did-fail-load", {}, code, "private-secret", target, true)
+      throw Object.assign(new Error("private-secret"), { errno: code })
+    }
+    await engine.browse(session, "navigate", { tab, url })
+    await settle(() => Boolean(status()?.loadError))
+    expect(status()).toMatchObject({ canRetry: false, saveable: false, url: "", title: "" })
+    expect(JSON.stringify(pushed(window))).not.toContain("private-secret")
+    await expect(engine.browse(session, "retry", { tab })).rejects.toThrow()
+    await expect(engine.browse(session, "save_page", { tab, url: contents.url })).rejects.toThrow("load")
+  }
+})
+
+test("main-frame promise failures and provisional blocks use safe diagnostics even after loading stops", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_rejected"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const status = () => pushed(window).at(-1)?.web.tabs[0]
+  const url = "https://example.org/paper"
+  for (const [code, error, canRetry] of [
+    ["VISUAL_LOAD_TIMEOUT", "too long", true],
+    ["ERR_CERT_AUTHORITY_INVALID", "secure", false],
+    ["ERR_BLOCKED_BY_CLIENT", "blocked", false],
+  ] as const) {
+    contents.loadURL = async () => {
+      contents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false })
+      if (code === "ERR_BLOCKED_BY_CLIENT")
+        contents.emit("did-fail-provisional-load", {}, -20, "private diagnostic", url, true)
+      contents.emit("did-stop-loading")
+      throw Object.assign(new Error("private diagnostic"), { code })
+    }
+    await engine.browse(session, "navigate", { tab, url })
+    await settle(() => Boolean(status()?.loadError))
+    expect(status().loadError).toContain(error)
+    expect(status().canRetry).toBe(canRetry)
+    expect(status().loading).not.toBe(true)
+    expect(JSON.stringify(status())).not.toContain("private diagnostic")
+  }
+})
+
+test("the address shortcut from a website focuses only the person's visible workspace and is never replayed", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const session = "ses_shortcut"
+  const window = workspaceWindow()
+  const hidden = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  engine.report(hidden, { sessionID: session, rect: RECT, visible: false, occluded: false })
+  const { tab } = await engine.browse(session, "new_tab")
+  const contents = engine.web.pages.contents(session, tab)
+  const view = views.find((view) => view.webContents === contents)
+  expect(view?.background).toBe(window.getBackgroundColor())
+  const press = (input: Record<string, boolean | string>) => {
+    let prevented = false
+    contents.emit(
+      "before-input-event",
+      {
+        preventDefault: () => {
+          prevented = true
+        },
+      },
+      { type: "keyDown", key: "l", code: "KeyL", ...input },
+    )
+    return prevented
+  }
+  const requests = (w: FakeWindow) => pushed(w).filter((state) => state.focusAddress)
+  expect(press({ control: true })).toBe(false)
+  expect(requests(window)).toHaveLength(0)
+  await engine.act(session, "take_over")
+  expect(press({ control: true })).toBe(true)
+  expect(window.webContents.focused).toBe(true)
+  expect(press({ meta: true })).toBe(true)
+  expect(press({ meta: true, type: "keyUp" })).toBe(true)
+  expect(press({ meta: true, isAutoRepeat: true })).toBe(true)
+  expect(press({})).toBe(false)
+  expect(requests(window)).toHaveLength(2)
+  expect(requests(hidden)).toHaveLength(0)
+  expect(window.webContents.inputs).toEqual([])
+  contents.emit("did-start-navigation", { url: "https://example.org/", isMainFrame: true, isSameDocument: false })
+  expect(view?.background).toBe("#ffffff")
+  expect(pushed(window).at(-1)?.focusAddress).toBeUndefined()
+  await engine.browse(session, "new_tab")
+  expect(press({ control: true })).toBe(false)
+  expect(requests(window)).toHaveLength(2)
 })

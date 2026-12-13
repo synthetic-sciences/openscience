@@ -330,6 +330,17 @@ export function createWebPages({
     // Kept here as well: the view drops its webContents once they are destroyed.
     tab.contents = tab.view.webContents
     prepare(tab, tab.contents)
+    // A pristine tab follows the workspace theme. Restore Chromium's white
+    // canvas before the first real page renders, including transparent sites.
+    tab.blank = !webContents && !tab.url
+    if (tab.blank) {
+      const view = tab.view
+      tab.contents.once("did-start-navigation", () => {
+        if (view !== tab.view) return
+        tab.blank = false
+        view.setBackgroundColor?.("#ffffff")
+      })
+    }
   }
 
   // A new tab in the conversation, after closing the one the policy names
@@ -491,6 +502,7 @@ export function createWebPages({
       }
       window.once("closed", tab.onClosed)
     }
+    if (tab.blank && window.getBackgroundColor) tab.view.setBackgroundColor?.(window.getBackgroundColor())
     tab.bounds = rect
     unpark(tab)
     place(tab, window, rect)
