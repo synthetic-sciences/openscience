@@ -76,46 +76,41 @@ export function createBlockStream(render: Render, split: Split) {
   }
 }
 
-export type AppliedStream = {
-  generation: number
-  settled: number
-  live: ChildNode[]
-}
-
-export function emptyAppliedStream(): AppliedStream {
-  return { generation: -1, settled: 0, live: [] }
-}
-
 /**
- * Bring `container` to `frame`. Settled blocks are inserted once and never
- * touched again; the block that just settled keeps the live block's nodes, so
- * an image, a selection or a copied state survives the moment it completes.
- * `prepare` turns block HTML into nodes; `morph` updates one node in place.
+ * The DOM side of a block stream, bound to one container. Settled blocks are
+ * inserted once and never touched again; the block that just settled keeps the
+ * live block's nodes, so an image, a selection or a copied state survives the
+ * moment it completes. `prepare` turns block HTML into nodes; `morph` updates
+ * one node in place.
  */
-export function applyStreamFrame(
+export function createStreamView(
   container: HTMLElement,
-  frame: StreamFrame,
-  applied: AppliedStream,
   prepare: (html: string) => ChildNode[],
   morph: (from: ChildNode, to: ChildNode) => void,
 ) {
-  if (applied.generation !== frame.generation) {
-    container.replaceChildren()
-    applied.generation = frame.generation
-    applied.settled = 0
-    applied.live = []
+  const applied = { generation: -1, settled: 0, live: [] as ChildNode[] }
+  return {
+    apply(frame: StreamFrame) {
+      if (applied.generation !== frame.generation) {
+        container.replaceChildren()
+        applied.generation = frame.generation
+        applied.settled = 0
+        applied.live = []
+      }
+      for (const html of frame.settled.slice(applied.settled)) {
+        const nodes = prepare(html)
+        if (applied.live.length > 0) morphNodes(container, applied.live, nodes, morph)
+        else container.append(...nodes)
+        applied.live = []
+        applied.settled++
+      }
+      applied.live = morphNodes(container, applied.live, prepare(frame.live), morph)
+    },
+    /** Someone else rewrote the container: the next frame starts it over. */
+    reset() {
+      applied.generation = -1
+    },
   }
-  while (applied.settled < frame.settled.length) {
-    const html = frame.settled[applied.settled]
-    if (applied.live.length > 0) {
-      morphNodes(container, applied.live, prepare(html), morph)
-      applied.live = []
-    } else {
-      container.append(...prepare(html))
-    }
-    applied.settled++
-  }
-  applied.live = morphNodes(container, applied.live, prepare(frame.live), morph)
 }
 
 /** Replace `previous` (consecutive children at the end of `container`) with

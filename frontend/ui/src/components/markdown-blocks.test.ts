@@ -1,35 +1,27 @@
 import { describe, expect, test } from "bun:test"
 import { parseMarkdown, splitMarkdownBlocks } from "../context/marked"
-import { morphMarkdownNode, reconcileMarkdown, sanitize, wrapCodeBlocks } from "./markdown"
-import { applyStreamFrame, createBlockStream, emptyAppliedStream } from "./markdown-blocks"
+import { morphMarkdownNode, prepareMarkdown, reconcileMarkdown, sanitize } from "./markdown"
+import { createBlockStream, createStreamView } from "./markdown-blocks"
 
 const labels = { copy: "Copy", copied: "Copied" }
 const render = async (markdown: string) => sanitize(await parseMarkdown(markdown), markdown)
 
-function prepare(html: string) {
-  const temp = document.createElement("div")
-  temp.innerHTML = html
-  wrapCodeBlocks(temp, labels)
-  return Array.from(temp.childNodes)
-}
+const prepare = (html: string) => Array.from(prepareMarkdown(html, { labels }).childNodes)
 
 async function canonical(text: string) {
   const container = document.createElement("div")
-  const next = document.createElement("div")
-  next.innerHTML = await render(text)
-  reconcileMarkdown(container, next, labels)
+  reconcileMarkdown(container, prepareMarkdown(await render(text), { labels }))
   return container
 }
 
 function streamer() {
   const container = document.createElement("div")
-  const blocks = createBlockStream(render, splitMarkdownBlocks)
-  const applied = emptyAppliedStream()
+  const stream = createBlockStream(render, splitMarkdownBlocks)
+  const view = createStreamView(container, prepare, morphMarkdownNode)
   return {
     container,
-    applied,
     async show(text: string) {
-      applyStreamFrame(container, await blocks.update(text), applied, prepare, morphMarkdownNode)
+      view.apply(await stream.update(text))
     },
   }
 }
@@ -57,7 +49,6 @@ describe("block-by-block streaming", () => {
       }
       const whole = await canonical(text)
       expect(stream.container.innerHTML).toBe(whole.innerHTML)
-      expect(stream.applied.settled).toBeGreaterThan(0)
     })
   }
 

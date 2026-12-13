@@ -614,6 +614,6 @@ export const { use: useMarked, provider: MarkedProvider } = createSimpleContext(
   name: "Marked",
   init: (props: { nativeParser?: NativeMarkdownParser }) => ({
     parse: (markdown: string) => parseMarkdown(markdown, props.nativeParser),
-    blocks: splitMarkdownBlocks,
+    splitBlocks: splitMarkdownBlocks,
   }),
 })
