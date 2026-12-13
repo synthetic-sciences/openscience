@@ -3599,10 +3599,18 @@ export type ProviderAuthMethod = {
   label: string
 }
 
+export type ProviderProfile = {
+  id: "default" | string
+  label: string
+  type: "oauth" | "api"
+  active: boolean
+}
+
 export type ProviderAuthAuthorization = {
   url: string
   method: "auto" | "code"
   instructions: string
+  flowID?: string
 }
 
 export type Symbol = {
@@ -17236,12 +17244,134 @@ export type ProviderAuthResponses = {
 
 export type ProviderAuthResponse = ProviderAuthResponses[keyof ProviderAuthResponses]
 
+export type ProviderProfilesData = {
+  body?: never
+  path: {
+    providerID: "openai-codex" | "anthropic"
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/provider/{providerID}/profiles"
+}
+
+export type ProviderProfilesErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ProviderProfilesError = ProviderProfilesErrors[keyof ProviderProfilesErrors]
+
+export type ProviderProfilesResponses = {
+  /**
+   * Saved profiles
+   */
+  200: Array<ProviderProfile>
+}
+
+export type ProviderProfilesResponse = ProviderProfilesResponses[keyof ProviderProfilesResponses]
+
+export type ProviderAddProfileData = {
+  body?: {
+    label: string
+    key: string
+  }
+  path: {
+    providerID: "anthropic"
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/provider/{providerID}/profiles"
+}
+
+export type ProviderAddProfileErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ProviderAddProfileError = ProviderAddProfileErrors[keyof ProviderAddProfileErrors]
+
+export type ProviderAddProfileResponses = {
+  /**
+   * Updated provider profile
+   */
+  200: boolean
+}
+
+export type ProviderAddProfileResponse = ProviderAddProfileResponses[keyof ProviderAddProfileResponses]
+
+export type ProviderRemoveProfileData = {
+  body?: never
+  path: {
+    providerID: "openai-codex" | "anthropic"
+    profileID: "default" | string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/provider/{providerID}/profiles/{profileID}"
+}
+
+export type ProviderRemoveProfileErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ProviderRemoveProfileError = ProviderRemoveProfileErrors[keyof ProviderRemoveProfileErrors]
+
+export type ProviderRemoveProfileResponses = {
+  /**
+   * Updated provider profile
+   */
+  200: boolean
+}
+
+export type ProviderRemoveProfileResponse = ProviderRemoveProfileResponses[keyof ProviderRemoveProfileResponses]
+
+export type ProviderActivateProfileData = {
+  body?: never
+  path: {
+    providerID: "openai-codex" | "anthropic"
+    profileID: "default" | string
+  }
+  query?: {
+    directory?: string
+  }
+  url: "/provider/{providerID}/profiles/{profileID}"
+}
+
+export type ProviderActivateProfileErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ProviderActivateProfileError = ProviderActivateProfileErrors[keyof ProviderActivateProfileErrors]
+
+export type ProviderActivateProfileResponses = {
+  /**
+   * Updated provider profile
+   */
+  200: boolean
+}
+
+export type ProviderActivateProfileResponse = ProviderActivateProfileResponses[keyof ProviderActivateProfileResponses]
+
 export type ProviderOauthAuthorizeData = {
   body?: {
     /**
      * Auth method index
      */
     method: number
+    label?: string
   }
   path: {
     /**
@@ -17283,6 +17413,7 @@ export type ProviderOauthCallbackData = {
      * OAuth authorization code
      */
     code?: string
+    flowID?: string
   }
   path: {
     /**
