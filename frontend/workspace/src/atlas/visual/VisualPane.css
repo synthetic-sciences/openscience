@@ -26,7 +26,7 @@
   gap: 2px;
   min-width: 0;
   overflow-x: auto;
-  scroll-snap-type: inline proximity;
+  scroll-snap-type: inline mandatory;
   scrollbar-width: none;
   overscroll-behavior-inline: contain;
 }
@@ -35,8 +35,8 @@
   display: inline-flex;
   align-items: center;
   scroll-snap-align: start;
-  min-width: min(134px, 100%);
-  max-width: 100%;
+  min-width: 0;
+  flex: 0 0 100%;
   border-radius: 8px;
   color: var(--color-text-muted);
 }
@@ -62,7 +62,6 @@
 
 .visual-pane__tab-name {
   flex: 1;
-  max-width: 180px;
   text-align: start;
   padding: 6px 4px 6px 10px;
   overflow: hidden;
@@ -701,15 +700,31 @@ button.visual-pane__link {
   .visual-pane__saved-toggle span {
     display: none;
   }
-  .visual-pane__tablist:not(:empty) {
-    flex: 1;
-  }
+}
+
+/* Fit whole tabs between the fixed controls. Scroll by complete titles. */
+.visual-pane__tablist:not(:empty) {
+  container: tabstrip / inline-size;
+  flex: 1;
+}
+@container tabstrip (width >= 310px) {
   .visual-pane__tab {
-    flex: none;
-    width: 100%;
+    flex-basis: calc((100% - 2px) / 2);
   }
-  .visual-pane__tab-name {
-    max-width: none;
+}
+@container tabstrip (width >= 470px) {
+  .visual-pane__tab {
+    flex-basis: calc((100% - 4px) / 3);
+  }
+}
+@container tabstrip (width >= 630px) {
+  .visual-pane__tab {
+    flex-basis: calc((100% - 6px) / 4);
+  }
+}
+@container tabstrip (width >= 800px) {
+  .visual-pane__tab {
+    flex-basis: calc((100% - 8px) / 5);
   }
 }
 

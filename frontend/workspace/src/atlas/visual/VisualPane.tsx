@@ -361,20 +361,23 @@ export function VisualPane(props: {
   const saved = () => pane.state?.web.saved ?? []
   const expanded = () => pane.showSaved ?? empty()
   let strip: HTMLDivElement | undefined
-  // The active tab can change outside the pane when the agent opens a page.
-  createEffect(
-    on([view, active, () => webTab()?.id, () => props.active], () => {
-      if (!props.active) return
-      queueMicrotask(() => {
-        const selected = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-        if (!strip || !selected || strip.scrollWidth <= strip.clientWidth) return
-        const bounds = strip.getBoundingClientRect()
-        const tab = selected.parentElement!.getBoundingClientRect()
-        if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right
-        if (tab.left < bounds.left) strip.scrollLeft -= bounds.left - tab.left
-      })
-    }),
-  )
+  // The active page can change outside the pane. Resizing may also change how many tabs fit.
+  const reveal = () => {
+    if (!props.active || !strip || strip.scrollWidth <= strip.clientWidth) return
+    const selected = strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    if (!selected) return
+    const bounds = strip.getBoundingClientRect()
+    const tab = selected.parentElement!.getBoundingClientRect()
+    if (tab.right > bounds.right) strip.scrollLeft += tab.right - bounds.right
+    if (tab.left < bounds.left) strip.scrollLeft -= bounds.left - tab.left
+  }
+  createEffect(on([view, active, () => webTab()?.id, () => props.active, count], () => queueMicrotask(reveal)))
+  onMount(() => {
+    if (!strip || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    onCleanup(() => observer.disconnect())
+  })
   const moveTab: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
     if (locked() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const all = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))

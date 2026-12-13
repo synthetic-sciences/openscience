@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   IconAlertCircle,
@@ -61,14 +61,16 @@ export function WebChrome(props: {
     setZoomOpen(false)
     trigger?.focus()
   }
-  const zoomable = () =>
-    props.canZoom &&
-    !props.locked &&
-    props.tab.loaded &&
-    !props.tab.loading &&
-    !props.tab.loadError &&
-    props.tab.zoom !== undefined &&
-    /^https?:/i.test(props.tab.url)
+  const zoomable = createMemo(
+    () =>
+      props.canZoom &&
+      !props.locked &&
+      props.tab.loaded &&
+      !props.tab.loading &&
+      !props.tab.loadError &&
+      props.tab.zoom !== undefined &&
+      /^https?:/i.test(props.tab.url),
+  )
   createEffect(on([zoomable, () => props.tab.id, () => props.tab.url], () => setZoomOpen(false)))
   const send = (action: WebAction, args: Record<string, unknown> = {}) => {
     if (props.locked || (action === "zoom" && !zoomable())) return
