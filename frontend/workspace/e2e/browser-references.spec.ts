@@ -1,9 +1,10 @@
 import { test, expect } from "./fixtures"
+import type { VisualBridge, VisualState } from "../src/atlas/visual/bridge"
 
 test("a web workspace does not offer the desktop browser", async ({ page, openSession }) => {
   await openSession()
   await expect(page.getByRole("button", { name: "Open browser references", exact: true })).toHaveCount(0)
-  await expect(page.getByRole("button", { name: "Open browser", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Open the browser", exact: true })).toHaveCount(0)
 })
 
 test("opens a public article, pauses for manual sign-in and saves a revisitable, removable excerpt", async ({
@@ -64,4 +65,84 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   await view.getByRole("button", { name: "Discard review" }).click()
   await expect(view.getByLabel("Public article URL")).toBeVisible()
   await expect(view).not.toContainText("An unsubmitted reading note")
+})
+
+test("the workspace opens a search, finds text locally and handles page recovery from the desktop bridge", async ({
+  page,
+  openSession,
+}) => {
+  // The Linux Electron smoke covers actual navigation. Chromium checks the
+  // renderer side of the same IPC contract with deterministic state updates.
+  await page.addInitScript(() => {
+    const listeners = new Set<(state: VisualState) => void>()
+    const push = (state: VisualState) => listeners.forEach((listener) => listener(structuredClone(state)))
+    const tab = {
+      id: "web_a",
+      url: "https://example.org/paper",
+      title: "An example paper",
+      loaded: true,
+      signedIn: false,
+      saveable: true,
+      canGoBack: true,
+      canGoForward: false,
+    }
+    const state: VisualState = {
+      sessionID: "",
+      tabs: [],
+      view: "web",
+      control: "person",
+      shownElsewhere: false,
+      persistent: false,
+      web: { tabs: [tab], active: tab.id },
+    }
+    const visual: VisualBridge = {
+      onState: (fn) => {
+        listeners.add(fn)
+        return () => listeners.delete(fn)
+      },
+      report: () => {},
+      zoomFactor: () => 1,
+      control: async () => {},
+      open: async () => {},
+      signOut: async () => {},
+      profile: async () => ({ persistent: false, backend: "basic_text" }),
+      exportAs: async () => ({ ok: false, error: "Unsupported" }),
+      web: async (sessionID, action, args) => {
+        state.sessionID = sessionID
+        if (action === "open_address" && args?.url === "spectra of distant galaxies") return push(state)
+        if (args?.tab !== tab.id) throw new Error("Unexpected tab")
+        if (action === "find" && args.text === "redshift")
+          return push({ ...state, find: { tab: tab.id, active: 1, matches: 2, final: true } })
+        if (action === "stop_find") return push({ ...state, closeFind: true })
+        if (action === "navigate" && args.url === "https://example.org/offline")
+          return push({
+            ...state,
+            web: { ...state.web, tabs: [{ ...tab, loadError: "Check your connection.", canRetry: true }] },
+          })
+        if (action === "retry") return push(state)
+        throw new Error("Unexpected action")
+      },
+    }
+    Object.defineProperty(window, "openscienceDesktop", { value: { openWorkspace: async () => false, visual } })
+  })
+  await openSession()
+  await page.getByRole("button", { name: "Open the browser", exact: true }).click()
+  const start = page.getByRole("textbox", { name: "Search Google or enter a URL" })
+  await start.fill("spectra of distant galaxies")
+  await start.press("Enter")
+  const address = page.getByRole("textbox", { name: "Address", exact: true })
+  await expect(address).toHaveValue("https://example.org/paper")
+  await page.getByRole("button", { name: "Find in page" }).click()
+  const field = page.getByRole("textbox", { name: "Find in page" })
+  await expect(field).toBeFocused()
+  await field.fill("redshift")
+  await expect(page.getByRole("search", { name: "Find in page" })).toContainText("1 / 2")
+  await field.press("Escape")
+  await expect(field).toHaveCount(0)
+  await expect(address).toBeFocused()
+  await address.fill("https://example.org/offline")
+  await address.press("Enter")
+  await expect(page.getByText("Check your connection.", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Try again", exact: true }).click()
+  await expect(page.getByText("Check your connection.", { exact: true })).toHaveCount(0)
 })
