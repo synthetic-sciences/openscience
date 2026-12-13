@@ -97,6 +97,9 @@ export function WebChrome(props: {
             ref={address}
             type="text"
             aria-label="Address"
+            placeholder="Search Google or enter a URL"
+            autoCapitalize="off"
+            onFocus={(event) => event.currentTarget.select()}
             spellcheck={false}
             autocomplete="off"
             readOnly={props.locked}
@@ -105,7 +108,7 @@ export function WebChrome(props: {
             onInput={(event) => setChrome({ draft: event.currentTarget.value, error: undefined })}
             onKeyDown={(event) => {
               if (event.key === "Escape") return setChrome({ draft: props.tab.url, error: undefined })
-              if (event.key !== "Enter") return
+              if (event.key !== "Enter" || event.isComposing) return
               event.preventDefault()
               const url = chrome.draft.trim()
               if (url) send("navigate", { url })

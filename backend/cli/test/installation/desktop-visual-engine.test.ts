@@ -2596,3 +2596,48 @@ test("a person can confirm a same-address sign-in only on the current handover t
   await engine.signOut()
   expect(engine.web.signedIn.size).toBe(0)
 })
+
+test("only a person’s address-bar text can become a Google query, while links keep their host", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const { engine } = await start()
+  const id = "ses_a"
+  const { tab } = await engine.browse(id, "new_tab")
+  const go = (url: string) => engine.browse(id, "navigate", { tab, url })
+  const shown = () => engine.web.pages.contents(id, tab)?.getURL()
+  for (const query of ["entropy", "beta decay & ΔE+", "site:arxiv.org black holes", "p = 0.05", "  quantum fields  "]) {
+    await go(query)
+    await settle(
+      () =>
+        shown()?.startsWith("https://www.google.com/search?") &&
+        new URL(shown()).searchParams.get("q") === query.trim(),
+    )
+  }
+  for (const [input, target] of [
+    ["arxiv.org/abs/2401.00001", "https://arxiv.org/abs/2401.00001"],
+    ["journal.example:8080/path", "https://journal.example:8080/path"],
+    ["https://example.org/a b?q=a#top", "https://example.org/a%20b?q=a#top"],
+    ["//example.org/alpha", "https://example.org/alpha"],
+    ["http://journal.example/test", "http://journal.example/test"],
+  ]) {
+    await go(input)
+    await settle(() => shown() === target)
+  }
+  const before = shown()
+  for (const value of [
+    "file:///project/file",
+    "javascript:alert(1)",
+    "http://bad address",
+    "https://user:pass@example.org",
+    "127.0.0.1:4000",
+    "localhost",
+    "[::1]",
+    "/Users/me/papers",
+    "~/private/file",
+    "sk-test-only",
+    " ",
+  ])
+    await expect(go(value)).rejects.toThrow()
+  await expect(engine.browse(id, "open_link", { url: "private words" })).rejects.toThrow()
+  expect(shown()).toBe(before)
+  expect(engine.web.pages.list(id)).toHaveLength(1)
+})

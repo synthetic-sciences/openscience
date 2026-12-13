@@ -139,15 +139,43 @@ function hostOf(url) {
   }
 }
 
-// An address the person typed or a link they opened: http(s) only, never a refused one.
+// Only text submitted by a person in the address bar may become a search.
+// Invalid links, local paths and blocked destinations must never be forwarded.
+function address(value, sidecar) {
+  const text = typeof value === "string" ? value.trim() : ""
+  if (!text || text.length > 8192 || /[\x00-\x1f\x7f]/.test(text)) throw new Error("Enter a website or a search term.")
+  if (text.startsWith("//")) return personURL("https:" + text, sidecar)
+  if (/^(?:[./~]*[/\\]|[a-z]:[/\\])|^(?:bearer\s+|sk-|ghp_|github_pat_|sbp_|AKIA[A-Z0-9]{16})/i.test(text))
+    throw new Error("Local paths and credentials cannot be opened or searched.")
+  const operator = /^(?:site|intitle|inurl|filetype|author|after|before|related):/i.test(text)
+  const scheme = /^[a-z][a-z0-9+.-]*:/i.test(text)
+  const explicit = /^https?:\/\//i.test(text)
+  const first = text.split(/[/?#]/, 1)[0]
+  const host =
+    !/\s/.test(first) &&
+    (first.includes(".") ||
+      first.includes("@") ||
+      first.startsWith("[") ||
+      /^(?:localhost|0x[0-9a-f]+|\d{7,})(?::\d+)?$/i.test(first))
+  if (!operator && (scheme || host)) {
+    if (scheme && !explicit && !(host && /:\d+$/.test(first)))
+      throw new Error("Only http and https addresses open in the browser")
+    return personURL(explicit ? text : "https://" + text, sidecar)
+  }
+  const search = new URL("https://www.google.com/search")
+  search.searchParams.set("q", text)
+  return personURL(search.href, sidecar)
+}
+
 function personURL(value, sidecar) {
   if (typeof value !== "string" || !value.trim()) throw new Error("url must be a non-empty string")
   const text = value.trim()
-  const url = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
-  if (!/^https?:\/\//i.test(url)) throw new Error("Only http and https addresses open in the browser")
-  const why = refusedURL(url, sidecar())
+  if (!/^https?:\/\//i.test(text)) throw new Error("Only http and https addresses open in the browser")
+  const why = refusedURL(text, sidecar())
   if (why) throw new Error(`The browser never opens this address: ${why}`)
-  return url
+  const url = new URL(text)
+  if (url.username || url.password) throw new Error("Use an address without embedded credentials.")
+  return url.href
 }
 
 /**
@@ -1392,7 +1420,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       }
       if (action === "navigate") {
         const tab = webTab(sessionID, args.tab)
-        personLoad(sessionID, tab, personURL(args.url, sidecar))
+        personLoad(sessionID, tab, address(args.url, sidecar))
         return { tab }
       }
       if (action === "back" || action === "forward" || action === "reload") {
