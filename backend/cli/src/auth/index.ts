@@ -262,6 +262,26 @@ export namespace Auth {
     return { auth, overlay: { organization: workspace.organization_id, providers } }
   }
 
+  /** Capture only the connection's local slots while holding the credential
+   * lease. Reconnecting the old key would leave a failed key parked, and a
+   * resolved workspace credential must never be copied into local storage. */
+  export async function connectionRollback(key: string) {
+    if (key.startsWith("$profiles/")) throw new ProfileError("Reserved provider identifier.")
+    const provider = ProfileProvider.safeParse(key)
+    const keys = provider.success ? [key, profileKey(provider.data)] : [key]
+    const data = await JsonStore.read(filepath, { strict: true })
+    const entries = keys.map((id) => [id, Object.hasOwn(data, id) ? data[id] : undefined] as const)
+    return () =>
+      CredentialLifecycle.mutate("provider-auth.rollback:" + key, () =>
+        JsonStore.update(filepath, (next) => {
+          for (const [id, value] of entries) {
+            if (value === undefined) delete next[id]
+            else next[id] = value
+          }
+        }),
+      )
+  }
+
   export async function set(key: string, info: Info) {
     if (key.startsWith("$profiles/")) throw new ProfileError("Reserved provider identifier.")
     if (info.type === "api" && isAtlasApiKey(info.key)) {

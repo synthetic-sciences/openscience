@@ -31,7 +31,7 @@ export async function saveProviderConnection(id: string, input: z.infer<typeof P
   return CredentialLifecycle.serialized(async () => {
     // Retain environment references verbatim instead of copying resolved secrets into config.
     const previous = Config.Info.parse(parse((await Config.getGlobalRaw()).content)).provider?.[id]
-    const credential = await Auth.get(id)
+    const restoreCredential = input.key ? await Auth.connectionRollback(id) : undefined
     const options = { ...previous?.options }
     options.requiresCredential = true
     if (input.baseURL) options.baseURL = input.baseURL.replace(/\/+$/, "")
@@ -43,7 +43,7 @@ export async function saveProviderConnection(id: string, input: z.infer<typeof P
     } catch (cause) {
       const restored = await Promise.allSettled([
         previous ? Config.setProvider(id, previous) : Config.removeProvider(id),
-        credential ? Auth.set(id, credential) : Auth.remove(id),
+        restoreCredential?.(),
       ])
       const failures = restored.filter((result) => result.status === "rejected").map((result) => result.reason)
       if (failures.length)

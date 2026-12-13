@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { Config } from "../../src/config/config"
+import { saveProviderConnection } from "../../src/server/routes/provider-connection"
 import { APICallError } from "ai"
 import { RouteState } from "../../src/session/route-state"
 import { WorkerSelect } from "../../src/session/worker-select"
@@ -428,4 +430,29 @@ test("a late Codex refusal cannot hide or clear models on the next account", asy
   expect(await ModelRejection.handle(codex, "other", refused, personal.id)).toBeUndefined()
   expect(requests).toBe(0)
   expect(await ModelRejection.rejected(codex, "other")).toBe(false)
+})
+
+test("a failed legacy connection update restores the full local profile selection", async () => {
+  const provider = "anthropic"
+  const active = { type: "api" as const, key: "fixture-active" }
+  await Auth.changeProfile(provider, {
+    kind: "add",
+    label: "Personal",
+    credential: { type: "api", key: "fixture-personal" },
+  })
+  await Auth.changeProfile(provider, { kind: "add", label: "Lab", credential: active })
+  const before = await Auth.profiles(provider)
+  await Config.setProvider(provider, { options: { timeout: 3000 } })
+  // Simulate a config write failure after the credentials were successfully saved.
+  const write = spyOn(Config, "setProvider").mockRejectedValueOnce(new Error("configuration write failed"))
+  try {
+    await expect(
+      saveProviderConnection(provider, { key: "fixture-rejected", baseURL: "", api: "responses" }),
+    ).rejects.toThrow("configuration write failed")
+  } finally {
+    write.mockRestore()
+    await Config.removeProvider(provider)
+  }
+  expect(await Auth.profiles(provider)).toEqual(before)
+  expect(await Auth.get(provider)).toEqual(active)
 })
