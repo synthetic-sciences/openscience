@@ -147,6 +147,7 @@ test("the workspace opens a search, finds text locally and handles page recovery
   page,
   openSession,
 }) => {
+  await page.setViewportSize({ width: 965, height: 670 })
   await desktopBrowser(page)
   await openSession()
   await page.getByRole("button", { name: "Open the browser", exact: true }).click()
@@ -161,10 +162,19 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await start.fill("draft")
   await start.press("Escape")
   await expect(start).toHaveValue("")
+  await expect(start).toBeFocused()
+  await start.press("Escape")
+  await expect(start).toBeHidden()
+  await page.getByRole("button", { name: "Open the browser", exact: true }).click()
+  await expect(start).toBeFocused()
   await start.fill("spectra of distant galaxies")
   await start.press("Enter")
   const address = page.getByRole("textbox", { name: "Address", exact: true })
   await expect(address).toHaveValue("https://example.org/paper")
+  await address.fill("different words")
+  await address.press("Escape")
+  await expect(address).toHaveValue("https://example.org/paper")
+  await expect(address).toBeFocused()
   const tabs = page.getByRole("button", { name: "All tabs" })
   await tabs.press("Enter")
   const menu = page.getByRole("menu", { name: "All tabs" })

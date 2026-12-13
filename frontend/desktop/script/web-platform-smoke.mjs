@@ -12,10 +12,15 @@ export async function checkNativeBrowser(app, base, directory) {
   assert(window, "Workspace window missing")
   window.setDefaultTimeout(10_000)
   assert.equal(await window.evaluate(() => window.openscienceDesktop?.visual?.websitesOnly), true)
-  await app.evaluate(({ BrowserWindow }, origin) => {
-    const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().startsWith(origin + "/"))
-    window.setContentSize(1280, 800)
-  }, base)
+  const resize = (width, height) =>
+    app.evaluate(
+      ({ BrowserWindow }, { base, width, height }) => {
+        const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().startsWith(base + "/"))
+        window.setContentSize(width, height)
+      },
+      { base, width, height },
+    )
+  await resize(1280, 800)
   await app.evaluate(async ({ session }) => {
     const engine = globalThis.__smokeEngine()
     const ses = engine.web.session
@@ -66,17 +71,23 @@ export async function checkNativeBrowser(app, base, directory) {
   const button = (name) => window.getByRole("button", { name, exact: true })
   const pane = window.locator('[data-component="visual-pane"]')
   const inspect = () =>
-    app.evaluate((_, id) => {
-      const sites = globalThis.__smokeEngine().web.pages
-      return sites.list(id).map((tab) => {
-        const contents = sites.contents(id, tab.id)
-        return {
-          url: contents.getURL(),
-          loading: contents.isLoadingMainFrame(),
-          sandbox: contents.getLastWebPreferences().sandbox,
-        }
-      })
-    }, id)
+    app.evaluate(
+      ({ BrowserWindow }, { base, id }) => {
+        const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().startsWith(base + "/"))
+        const sites = globalThis.__smokeEngine().web.pages
+        return sites.list(id).map((tab) => {
+          const contents = sites.contents(id, tab.id)
+          const view = window.contentView.children.find((item) => item.webContents === contents)
+          return {
+            visible: Boolean(view?.getVisible() && view.getBounds().width > 0 && view.getBounds().height > 0),
+            url: contents.getURL(),
+            loading: contents.isLoadingMainFrame(),
+            sandbox: contents.getLastWebPreferences().sandbox,
+          }
+        })
+      },
+      { base, id },
+    )
   await button("Open the browser").click()
   const start = pane.getByRole("textbox", { name: "Search Google or enter a URL" })
   await expect(start).toBeFocused()
@@ -128,6 +139,18 @@ export async function checkNativeBrowser(app, base, directory) {
     )
   }, id)
   assert.deepEqual(pageState, { visible: "visible", node: "undefined", bridge: "undefined", text: "Galaxy spectra" })
+  // The native view sits above the renderer. It must yield to the menu and other tabs.
+  await expect.poll(inspect).toMatchObject([{ url, visible: true }])
+  await button("Add side tab").click()
+  const tasks = window.getByRole("menuitem", { name: /^Background tasks/ })
+  await expect(tasks).toBeVisible()
+  await expect.poll(inspect).toMatchObject([{ url, visible: false }])
+  await tasks.click()
+  await expect(button("New task")).toBeVisible()
+  await expect.poll(inspect).toMatchObject([{ url, visible: false }])
+  await window.getByRole("tab", { name: "Browser", exact: true }).click()
+  await expect(address).toBeFocused()
+  await expect.poll(inspect).toMatchObject([{ url, visible: true }])
   await button("New tab").click()
   await expect(address).toHaveValue("")
   await address.fill("spectroscopy")
@@ -146,6 +169,8 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect(button("Hand back")).toBeEnabled()
   // This isolated profile can browse without a model. It cannot send a continuation.
   await expect(button("Hand back and continue")).toHaveCount(0)
+  await resize(970, 668)
+  await expect(button("Back to conversation")).toBeVisible()
   await address.fill("http://127.0.0.1:9999/private")
   await address.press("Enter")
   await expect(pane.getByRole("alert")).toBeVisible()
@@ -156,6 +181,12 @@ export async function checkNativeBrowser(app, base, directory) {
   await button("Close Sample journal").click()
   await expect(start).toBeVisible()
   await expect.poll(inspect).toHaveLength(0)
+  await start.fill("unfinished search")
+  await start.press("Escape")
+  await expect(start).toHaveValue("")
+  await expect(start).toBeFocused()
+  await start.press("Escape")
+  await expect(start).toBeHidden()
   console.log(
     "Native browser passed search, navigation, sandbox, history, find, zoom, tabs and hand-back on " + process.platform,
   )

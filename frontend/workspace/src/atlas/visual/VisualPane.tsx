@@ -559,6 +559,9 @@ export function VisualPane(props: {
                 onKeyDown={(event) => {
                   if (event.isComposing && event.key === "Enter") event.preventDefault()
                   if (event.key !== "Escape" || event.isComposing || pane.opening) return
+                  if (!event.currentTarget.value && !pane.message) return
+                  event.preventDefault()
+                  event.stopPropagation()
                   event.currentTarget.value = ""
                   setPane("message", undefined)
                 }}

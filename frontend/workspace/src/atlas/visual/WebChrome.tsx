@@ -46,13 +46,15 @@ export function WebChrome(props: {
   })
   const display = () => (props.tab.url === "about:blank" ? "" : props.tab.url)
   const [chrome, setChrome] = createStore<{ draft: string; error?: string }>({ draft: display() })
+  // A delayed refusal belongs to the submitted address, even if the tab hasn't moved yet.
+  let revision = 0
+  const edit = (draft: string) => {
+    revision++
+    setChrome({ draft, error: undefined })
+  }
   createEffect(
     // A new page, another tab, or the agent taking or leaving the wheel: the bar starts from the tab's address.
-    on(
-      [() => props.tab.id, () => props.tab.url, () => props.locked],
-      () => setChrome({ draft: display(), error: undefined }),
-      { defer: true },
-    ),
+    on([() => props.tab.id, () => props.tab.url, () => props.locked], () => edit(display()), { defer: true }),
   )
 
   const [zoomOpen, setZoomOpen] = createSignal(false)
@@ -77,10 +79,9 @@ export function WebChrome(props: {
     if (action === "back" && !props.tab.canGoBack) return
     if (action === "forward" && !props.tab.canGoForward) return
     setChrome("error", undefined)
-    const tab = props.tab.id
-    const url = props.tab.url
-    props.web(action, { tab, ...args }).catch((error) => {
-      if (tab === props.tab.id && url === props.tab.url) setChrome("error", bridgeError(error))
+    const request = ++revision
+    props.web(action, { tab: props.tab.id, ...args }).catch((error) => {
+      if (request === revision) setChrome("error", bridgeError(error))
     })
   }
   const secure = () =>
@@ -142,10 +143,18 @@ export function WebChrome(props: {
             readOnly={props.locked}
             value={props.locked ? display() : chrome.draft}
             title={props.locked ? "The agent is using this tab" : undefined}
-            onInput={(event) => setChrome({ draft: event.currentTarget.value, error: undefined })}
+            onInput={(event) => edit(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") return setChrome({ draft: display(), error: undefined })
-              if (event.key !== "Enter" || event.isComposing) return
+              if (event.isComposing) return
+              if (event.key === "Escape") {
+                if (chrome.draft === display() && !chrome.error) return
+                event.preventDefault()
+                event.stopPropagation()
+                edit(display())
+                event.currentTarget.select()
+                return
+              }
+              if (event.key !== "Enter") return
               event.preventDefault()
               const url = chrome.draft.trim()
               if (url) send("navigate", { url })
