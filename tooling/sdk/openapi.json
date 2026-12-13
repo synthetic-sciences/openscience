@@ -29944,7 +29944,14 @@
                   },
                   "program": {
                     "type": "string",
-                    "const": "claude"
+                    "enum": [
+                      "claude",
+                      "claude-profile"
+                    ]
+                  },
+                  "profile": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,30}[A-Za-z0-9])?$"
                   }
                 },
                 "required": [
@@ -69543,7 +69550,14 @@
           },
           "program": {
             "type": "string",
-            "const": "claude"
+            "enum": [
+              "claude",
+              "claude-profile"
+            ]
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,30}[A-Za-z0-9])?$"
           },
           "command": {
             "type": "string"

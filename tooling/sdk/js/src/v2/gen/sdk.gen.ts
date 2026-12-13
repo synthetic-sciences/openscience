@@ -4081,7 +4081,8 @@ export class Pty extends HeyApiClient {
       directory?: string
       sessionID: string
       title?: string
-      program?: "claude"
+      program?: "claude" | "claude-profile"
+      profile?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -4094,6 +4095,7 @@ export class Pty extends HeyApiClient {
             { in: "body", key: "sessionID" },
             { in: "body", key: "title" },
             { in: "body", key: "program" },
+            { in: "body", key: "profile" },
           ],
         },
       ],
