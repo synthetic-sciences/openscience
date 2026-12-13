@@ -876,7 +876,8 @@ describe("research search receipts", () => {
   })
 
   test.each([
-    [{ provider: "parallel_byok", funding: "byok" }, false, "Unknown"],
+    [{ provider: "exa_byok", funding: "byok" }, false, "Unknown"],
+    [{ provider: "exa_byok", funding: "byok", provider_cost_usd: 0.005 }, false, "$0.005"],
     [
       { provider: "parallel_byok", funding: "byok", provider_usage: [{ name: "sku_search", count: 2 }] },
       false,

@@ -57,10 +57,10 @@ export function SearchConnections() {
   }
   const current = () => (status.error ? undefined : status.latest)
   const route = () => current()?.route
-  const provider = () => (route() === "parallel" ? "Parallel" : "Firecrawl")
+  const provider = () => (route() === "exa" ? "Exa" : "Firecrawl")
   const choose = async (field: HTMLSelectElement) => {
     const value = field.value
-    if (value !== "auto" && value !== "firecrawl" && value !== "parallel" && value !== "ace") return
+    if (value !== "auto" && value !== "firecrawl" && value !== "exa" && value !== "off") return
     const url = sdk.url
     setChoosing(true)
     setChoiceError("")
@@ -95,10 +95,10 @@ export function SearchConnections() {
             disabled={choosing() || checking() || status.loading}
             onChange={(event) => void choose(event.currentTarget)}
           >
-            <option value="auto">Automatic (Firecrawl key, then Ace)</option>
-            <option value="parallel">Parallel · personal key</option>
+            <option value="auto">Automatic (Firecrawl, then Exa)</option>
+            <option value="exa">Exa · personal key</option>
             <option value="firecrawl">Firecrawl · personal key</option>
-            <option value="ace">Ace · selected workspace</option>
+            <option value="off">Off</option>
           </select>
         </label>
       </Show>
@@ -112,31 +112,25 @@ export function SearchConnections() {
             ? "Search configuration is unavailable."
             : current()?.problem === "unreadable"
               ? "The selected credentials could not be read. Reconnect the key or choose another search provider."
-              : route() === "firecrawl" || route() === "parallel"
+              : route() === "firecrawl" || route() === "exa"
                 ? current()?.configured
                   ? `${provider()} · Connected API key`
                   : `Connect your ${provider()} key to use this route.`
-                : route() === "ace"
-                  ? current()?.configured
-                    ? `Ace · ${current()?.workspace ?? "Selected workspace"}`
-                    : "Sign in and choose an Ace workspace."
-                  : current()?.configured
-                    ? "Search configured on this server"
-                    : "Connect a Firecrawl key or choose an Ace workspace."}
+                : current()?.preference === "off"
+                  ? "Search is off. Choose Firecrawl or Exa to enable it."
+                  : "Connect a Firecrawl or Exa key to search."}
       </p>
       <div class="models-search-actions">
-        <Button
-          size="small"
-          variant="secondary"
-          onClick={() =>
-            navigate("credentials", route() === "parallel" ? "parallel-credential" : "firecrawl-credential")
-          }
-        >
-          {provider()} credentials
-        </Button>
-        <Button size="small" variant="secondary" onClick={() => navigate("ace")}>
-          Manage Ace
-        </Button>
+        <Show when={route() !== "exa"}>
+          <Button size="small" variant="secondary" onClick={() => navigate("credentials", "firecrawl-credential")}>
+            Firecrawl credentials
+          </Button>
+        </Show>
+        <Show when={route() !== "firecrawl"}>
+          <Button size="small" variant="secondary" onClick={() => navigate("credentials", "exa-credential")}>
+            Exa credentials
+          </Button>
+        </Show>
         <Show when={current()?.binding && !confirming()}>
           <Button size="small" variant="ghost" disabled={checking() || choosing()} onClick={() => setConfirming(true)}>
             {checking() ? "Testing…" : "Test live access"}
@@ -145,11 +139,7 @@ export function SearchConnections() {
       </div>
       <Show when={confirming()}>
         <div class="models-search-confirm">
-          <p>
-            {route() === "firecrawl" || route() === "parallel"
-              ? `One live search may use ${provider()} credits.`
-              : `One live search may charge the Ace Wallet for ${current()?.workspace ?? "this workspace"}.`}
-          </p>
+          <p>One live search may use {provider()} credits.</p>
           <div class="models-search-actions">
             <Button size="small" variant="secondary" onClick={() => void verify()}>
               Run one search
@@ -168,9 +158,6 @@ export function SearchConnections() {
       <details>
         <summary>Other search tools</summary>
         <p>Use Literature for papers, WebFetch for a known URL, or Scientific databases for structured records.</p>
-        <Button size="small" variant="ghost" onClick={() => navigate("connectors")}>
-          Open search connectors
-        </Button>
       </details>
     </section>
   )

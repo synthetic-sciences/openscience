@@ -75,6 +75,7 @@ const CONNECTIONS: Connection[] = [
   { id: "openrouter", logo: "openrouter", name: "OpenRouter", kind: "key", placeholder: "sk-or-…" },
   { id: "google", logo: "google", name: "Google", kind: "key", placeholder: "AIza…" },
   { id: "firecrawl", logo: "firecrawl", name: "Firecrawl", kind: "credential", placeholder: "fc-…" },
+  { id: "exa", logo: "exa", name: "Exa", kind: "credential", placeholder: "Exa API key" },
   { id: "modal", logo: "modal", name: "Modal", kind: "detect" },
 ]
 
@@ -614,8 +615,7 @@ export function DesktopOnboardingController(
                     {ace.enabled ? "Set up Ace" : "Turn on Ace"}
                   </h1>
                   <p class="desktop-onboarding__body">
-                    Managed models, literature search through Firecrawl, schematics and image generation, and one team
-                    wallet. Pay as you go, $0 to start.
+                    Managed models, schematics and image generation, and one team wallet. Pay as you go, $0 to start.
                   </p>
                   <p class="desktop-onboarding__note">{reloadRule()}</p>
                   <div class="desktop-onboarding__actions">

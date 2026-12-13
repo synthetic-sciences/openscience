@@ -2824,7 +2824,7 @@ export class Settings extends HeyApiClient {
    */
   public updateSearchRoute<ThrowOnError extends boolean = false>(
     parameters: {
-      preference: "auto" | "firecrawl" | "parallel" | "ace"
+      preference: "auto" | "firecrawl" | "exa" | "off"
     },
     options?: Options<never, ThrowOnError>,
   ) {
