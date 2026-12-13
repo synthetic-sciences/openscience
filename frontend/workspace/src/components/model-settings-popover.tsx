@@ -38,6 +38,7 @@ import { rateBasis, rateLine, routeRates, type RouteRates } from "@/context/mode
 import { modelControl } from "./model-presentation"
 import { composerOverlays, registerOverlay } from "./overlay-group"
 import { curateQuickModelRows, curateQuickModels } from "./model-quick"
+import { ProfileLimits } from "./profile-limits"
 import "./model-settings-popover.css"
 
 export const modelMenuRow =
@@ -1071,6 +1072,7 @@ export const ModelSettingsPopover: Component<{
                   <>
                     <ModelMark id={accounts.provider()!} name={accounts.name()} />
                     <span class="truncate">{profile().label}</span>
+                    <ProfileLimits mode="current" usage={profile().usage} />
                   </>
                 )
                 const title = () => `${accounts.name()} · ${profile().label}`
@@ -1138,6 +1140,7 @@ export const ModelSettingsPopover: Component<{
                       onClick={() => void accounts.select(profile)}
                     >
                       <span class="truncate">{profile.label}</span>
+                      <ProfileLimits mode="menu" usage={profile.usage} />
                       <Show when={profile.active}>
                         <Icon name="check" size="small" class="model-settings-check" aria-hidden="true" />
                       </Show>

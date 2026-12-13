@@ -16,7 +16,7 @@ export namespace CodexUsage {
   const flag = (value: string | null) => value?.trim().toLowerCase() === "true"
 
   /** Undefined when the response carries no usage headers. Windows with no
-   * length or no reset time are omitted; `resetAt` is in epoch milliseconds. */
+   * length, used percentage or reset time are omitted; `resetAt` is in epoch milliseconds. */
   export function parse(headers: Headers): Info | undefined {
     let seen = false
     for (const name of headers.keys())
@@ -29,10 +29,19 @@ export namespace CodexUsage {
     for (const name of ["primary", "secondary"] as const) {
       const windowMinutes = number(headers.get(`x-codex-${name}-window-minutes`))
       const resetAt = number(headers.get(`x-codex-${name}-reset-at`))
-      if (!windowMinutes || resetAt === undefined || resetAt <= 0) continue
+      const usedPercent = number(headers.get(`x-codex-${name}-used-percent`))
+      if (
+        !windowMinutes ||
+        windowMinutes < 0 ||
+        usedPercent === undefined ||
+        usedPercent < 0 ||
+        resetAt === undefined ||
+        resetAt <= 0
+      )
+        continue
       windows.push({
         name,
-        usedPercent: number(headers.get(`x-codex-${name}-used-percent`)) ?? 0,
+        usedPercent,
         windowMinutes,
         resetAt: resetAt * 1000,
       })

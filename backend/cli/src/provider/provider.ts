@@ -16,6 +16,7 @@ import { ModelsDev } from "./models"
 import { NamedError } from "@synsci/util/error"
 import { hasModelUpgrade, modelCatalogID } from "@synsci/util/model-successors"
 import { Auth } from "../auth"
+import { ProfileUsage } from "../auth/profile-usage"
 import { Env } from "../env"
 import { Instance } from "../project/instance"
 import { ProjectTrust } from "../project/trust"
@@ -3650,6 +3651,18 @@ export namespace Provider {
             idleTimeoutMs: resolveIdleTimeout(idleTimeout),
           },
         })
+        if (
+          model.providerID === "anthropic" &&
+          provider.source === "api" &&
+          apiKey &&
+          apiKey === provider.key &&
+          !managed &&
+          !options["tokenCommand"] &&
+          opts.headers.get("x-api-key") === apiKey &&
+          (resolved.ok || resolved.status === 429)
+        ) {
+          ProfileUsage.anthropic(s.profiles[model.providerID] ?? "default", apiKey, resolved.headers)
+        }
         // A refused request (a 402 once the reload retry is spent) may mean
         // the balance is gone, so the cached one is dropped here. A served
         // request is charged only after its stream ends; the processor

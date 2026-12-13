@@ -166,3 +166,66 @@ test("profile search reaches both connection sections on a phone", async ({ page
   const edges = buttons.map((bounds) => bounds!.x + bounds!.width)
   expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(2)
 })
+
+test("settings distinguish rolling rate limits from subscription windows and expire them without polling", async ({
+  page,
+  gotoSession,
+}) => {
+  await page.clock.install()
+  let loads = 0
+  let observedAt = 0
+  await page.route("**/provider/*/profiles**", async (route) => {
+    const chat = route.request().url().includes("/openai-codex/")
+    if (route.request().method() !== "GET") return route.abort()
+    loads++
+    if (!observedAt) observedAt = await page.evaluate(() => Date.now())
+    await route.fulfill({
+      json: [
+        {
+          id: "default",
+          label: chat ? "Personal" : "Lab",
+          type: chat ? "oauth" : "api",
+          active: true,
+          usage: {
+            observedAt,
+            windows: chat
+              ? [
+                  { kind: "subscription", windowMinutes: 300, usedPercent: 21, resetAt: observedAt + 90000 },
+                  { kind: "subscription", windowMinutes: 10080, usedPercent: 100, resetAt: observedAt + 120000 },
+                ]
+              : [
+                  { kind: "requests", remaining: 14, limit: 50, resetAt: observedAt + 60000 },
+                  { kind: "tokens", remaining: 2000, limit: 15000, resetAt: observedAt + 60000 },
+                ],
+          },
+        },
+      ],
+    })
+  })
+  await gotoSession()
+  const dialog = await openSettings(page)
+  await dialog.getByRole("button", { name: "Models", exact: true }).click()
+  const accounts = dialog.getByRole("region", { name: "ChatGPT accounts" })
+  const keys = dialog.getByRole("region", { name: "Anthropic API keys" })
+  await expect(accounts.getByText("79% left", { exact: true })).toBeVisible()
+  await expect(accounts.getByText("0% left", { exact: true })).toBeVisible()
+  await expect(accounts.getByText(/^Resets /)).toHaveCount(2)
+  await expect(keys.getByText("14 of 50 left")).toBeVisible()
+  await expect(keys.getByText(/^Refills /)).toHaveCount(2)
+  await page.setViewportSize({ width: 390, height: 780 })
+  const limits = dialog.getByRole("group", { name: "Last reported limits" })
+  await expect(limits).toHaveCount(2)
+  for (const group of await limits.all()) {
+    expect(await group.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  }
+  const loaded = loads
+  await page.clock.fastForward(65000)
+  await expect(keys.getByText("14 of 50 left")).toBeHidden()
+  await expect(accounts.getByText("79% left")).toBeVisible()
+  await page.clock.fastForward(30000)
+  await expect(accounts.getByText("79% left")).toBeHidden()
+  await expect(accounts.getByText("0% left", { exact: true })).toBeVisible()
+  await page.clock.fastForward(30000)
+  await expect(limits).toHaveCount(0)
+  expect(loads).toBe(loaded)
+})

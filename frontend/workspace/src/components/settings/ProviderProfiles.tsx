@@ -7,6 +7,7 @@ import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
+import { ProfileLimits } from "../profile-limits"
 import { ProviderLogo } from "./ProviderLogo"
 import { credentialChange } from "./credential-change"
 import { validBaseURL } from "./provider-endpoint"
@@ -305,6 +306,7 @@ export function ProviderProfiles(props: { providerID: Provider }) {
                     Remove
                   </Button>
                 </div>
+                <ProfileLimits usage={profile.usage} mode="settings" />
               </li>
             )}
           </For>

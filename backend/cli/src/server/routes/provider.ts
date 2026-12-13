@@ -144,7 +144,8 @@ export const ProviderRoutes = lazy(() =>
       validator("param", z.object({ providerID: Auth.ProfileProvider })),
       async (c) => {
         const { providerID } = c.req.valid("param")
-        return c.json(await Auth.profiles(providerID))
+        c.header("Cache-Control", "no-store")
+        return c.json(await Auth.profiles(providerID, { usage: true }))
       },
     )
     .post(

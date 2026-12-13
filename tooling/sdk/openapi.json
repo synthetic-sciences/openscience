@@ -74865,6 +74865,92 @@
           "label"
         ]
       },
+      "ProviderProfileUsage": {
+        "type": "object",
+        "properties": {
+          "observedAt": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 8640000000000000
+          },
+          "windows": {
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "subscription"
+                    },
+                    "windowMinutes": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "usedPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "resetAt": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 8640000000000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "windowMinutes",
+                    "usedPercent",
+                    "resetAt"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "requests",
+                        "tokens"
+                      ]
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "remaining": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "resetAt": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 8640000000000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "limit",
+                    "remaining",
+                    "resetAt"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "observedAt",
+          "windows"
+        ]
+      },
       "ProviderProfile": {
         "type": "object",
         "properties": {
@@ -74896,6 +74982,9 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/ProviderProfileUsage"
           }
         },
         "required": [

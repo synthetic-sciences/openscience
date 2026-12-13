@@ -3602,11 +3602,30 @@ export type ProviderAuthMethod = {
   label: string
 }
 
+export type ProviderProfileUsage = {
+  observedAt: number
+  windows: Array<
+    | {
+        kind: "subscription"
+        windowMinutes: number
+        usedPercent: number
+        resetAt: number
+      }
+    | {
+        kind: "requests" | "tokens"
+        limit: number
+        remaining: number
+        resetAt: number
+      }
+  >
+}
+
 export type ProviderProfile = {
   id: "default" | string
   label: string
   type: "oauth" | "api"
   active: boolean
+  usage?: ProviderProfileUsage
 }
 
 export type ProviderAuthAuthorization = {

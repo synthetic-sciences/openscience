@@ -1,5 +1,6 @@
 import path from "path"
 import { Global } from "../global"
+import { ProfileUsage } from "./profile-usage"
 import { JsonStore } from "../util/jsonstore"
 import z from "zod"
 import { CredentialLifecycle } from "../credentials/lifecycle"
@@ -67,6 +68,7 @@ export namespace Auth {
   export const Profile = Identity.extend({
     type: z.enum(["oauth", "api"]),
     active: z.boolean(),
+    usage: ProfileUsage.Snapshot.optional(),
   }).meta({ ref: "ProviderProfile" })
   export type Profile = z.infer<typeof Profile>
   const Stored = Identity.extend({ credential: z.discriminatedUnion("type", [Oauth, Api]) })
@@ -155,14 +157,22 @@ export namespace Auth {
     )
   }
 
-  export async function profiles(providerID: ProfileProvider): Promise<Profile[]> {
+  export async function profiles(providerID: ProfileProvider, options?: { usage: boolean }): Promise<Profile[]> {
     const { active, saved } = readProfiles(await JsonStore.read(filepath), providerID)
-    return (active ? [active, ...saved] : saved).map((row) => ({
-      id: row.id,
-      label: row.label,
-      type: row.credential.type,
-      active: row === active,
-    }))
+    return Promise.all(
+      (active ? [active, ...saved] : saved).map(async (row) => {
+        const usage = options?.usage
+          ? await ProfileUsage.read(row.id, row.credential).catch(() => undefined)
+          : undefined
+        return {
+          id: row.id,
+          label: row.label,
+          type: row.credential.type,
+          active: row === active,
+          ...(usage ? { usage } : {}),
+        }
+      }),
+    )
   }
 
   type ProfileAction =

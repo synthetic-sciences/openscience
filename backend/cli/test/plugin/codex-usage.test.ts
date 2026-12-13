@@ -46,3 +46,16 @@ test("a non-positive reset-at omits the window", () => {
   )
   expect(info?.windows).toEqual([])
 })
+
+test("an incomplete or invalid usage reading is not a full allowance", () => {
+  for (const value of [undefined, "", "no data", "-1"]) {
+    const headers = new Headers({
+      "x-codex-primary-window-minutes": "300",
+      "x-codex-primary-reset-at": "1796797486",
+    })
+    if (value !== undefined) headers.set("x-codex-primary-used-percent", value)
+    expect(CodexUsage.parse(headers)?.windows).toEqual([])
+    headers.set("x-codex-primary-used-percent", "0")
+    expect(CodexUsage.parse(headers)?.windows[0].usedPercent).toBe(0)
+  }
+})
