@@ -82,9 +82,9 @@ const shortcuts: Choice[] = [
   {
     id: "models",
     anchor: "research-search",
-    label: "Research search",
-    scope: "Search access",
-    terms: "Firecrawl Exa web search research",
+    label: "Web search",
+    scope: "Firecrawl / Exa",
+    terms: "Firecrawl Exa web search research provider",
   },
   {
     id: "credentials",
@@ -130,7 +130,7 @@ const shortcuts: Choice[] = [
   },
 ]
 
-export function findSettings(query: string, panelLabel: (id: SettingsPanelId) => string): Choice[] {
+export function findSettings(query: string, panelLabel: (id: SettingsPanelId) => string, webSearch?: string): Choice[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const panels = SETTINGS_PANELS.map((panel) => ({
@@ -140,7 +140,9 @@ export function findSettings(query: string, panelLabel: (id: SettingsPanelId) =>
     terms: [panel.title, keywords[panel.id]].join(" "),
   }))
   return [...shortcuts, ...panels]
-    .map((choice) => {
+    .map((item) => {
+      const choice =
+        webSearch && "anchor" in item && item.anchor === "research-search" ? { ...item, label: webSearch } : item
       const title = choice.label.toLowerCase()
       const text = [title, choice.terms, panelLabel(choice.id)].join(" ").toLowerCase()
       const rank = words.every((word) => title.includes(word)) ? 0 : 1
@@ -154,7 +156,9 @@ export function findSettings(query: string, panelLabel: (id: SettingsPanelId) =>
 export const SettingsFinder: ParentComponent<{ open: (destination: SettingsDestination) => void }> = (props) => {
   const language = useLanguage()
   const [query, setQuery] = createSignal("")
-  const results = createMemo(() => findSettings(query(), (id) => language.t(`settings.shell.panel.${id}`)))
+  const results = createMemo(() =>
+    findSettings(query(), (id) => language.t(`settings.shell.panel.${id}`), language.t("settings.search.title")),
+  )
   let input: HTMLInputElement | undefined
   let list: HTMLDivElement | undefined
 

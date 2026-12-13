@@ -8,7 +8,11 @@ test("intent searches resolve to the control and its owner", () => {
   expect(locate("wallet")[0]).toMatchObject({ id: "ace", anchor: "funding-workspace" })
   expect(locate("Exa key")[0]).toMatchObject({ id: "credentials", anchor: "exa-credential" })
   expect(locate("Firecrawl key")[0]).toMatchObject({ id: "credentials", anchor: "firecrawl-credential" })
-  expect(locate("web search")[0]).toMatchObject({ id: "models", anchor: "research-search" })
+  expect(locate("web search")[0]).toMatchObject({ id: "models", anchor: "research-search", label: "Web search" })
+  expect(findSettings("网页搜索", (id) => id, "网页搜索")[0]).toMatchObject({
+    anchor: "research-search",
+    label: "网页搜索",
+  })
   expect(locate("TRACE   sharing")[0]).toMatchObject({ id: "permissions", anchor: "trace-sharing" })
   expect(locate("working folder")[0]).toMatchObject({ id: "workspaces", anchor: "project-folders" })
   expect(locate("GPU")[0]).toMatchObject({ id: "compute", anchor: "compute-gpu" })
