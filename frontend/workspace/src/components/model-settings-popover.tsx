@@ -1,5 +1,6 @@
 import { Popover as Kobalte } from "@kobalte/core/popover"
 import { createMediaQuery } from "@solid-primitives/media"
+import type { ProviderProfile, ProviderProfilesData } from "@synsci/sdk/v2/client"
 import { Button } from "@synsci/ui/button"
 import { Icon } from "@synsci/ui/icon"
 import { IconButton } from "@synsci/ui/icon-button"
@@ -10,6 +11,7 @@ import { Switch } from "@synsci/ui/switch"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Component, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLocal } from "@/context/local"
+import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
 import { useGlobalSync } from "@/context/global-sync"
 import {
@@ -228,7 +230,8 @@ export const ModelOptionList: Component<ModelOptionListProps> = (props) => {
 
 type ModelPopoverSurfaceProps = {
   kind: "model" | "effort"
-  view: "root" | "models" | "effort"
+  view: "root" | "models" | "effort" | "profiles"
+  accessory?: JSX.Element
   title: string
   close: () => void
   onBack?: () => void
@@ -257,6 +260,11 @@ export const ModelPopoverSurface: Component<ModelPopoverSurfaceProps> = (props) 
         data-model-settings-view={props.view}
         class="z-50 outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-border-strong focus-visible:outline-offset-2"
         onKeyDown={props.onKeyDown}
+        onEscapeKeyDown={(event) => {
+          if (props.view !== "profiles") return
+          event.preventDefault()
+          props.onBack?.()
+        }}
         onOpenAutoFocus={(event) => {
           if (!props.initialFocus) return
           event.preventDefault()
@@ -281,7 +289,8 @@ export const ModelPopoverSurface: Component<ModelPopoverSurfaceProps> = (props) 
               />
             )}
           </Show>
-          <Kobalte.Title>{props.title}</Kobalte.Title>
+          <Kobalte.Title class="model-settings-popover__title">{props.title}</Kobalte.Title>
+          {props.accessory}
           <IconButton
             type="button"
             icon="close"
@@ -543,6 +552,95 @@ export const ModelEffortPopover: Component<ModelEffortPopoverProps> = (props) =>
   )
 }
 
+type AccountProvider = ProviderProfilesData["path"]["providerID"]
+
+function createAccountSelection(connection: () => { id: string; source?: string } | undefined, onSelected: () => void) {
+  const sync = useSync()
+  const global = useGlobalSync()
+  const [profiles, setProfiles] = createSignal<ProviderProfile[]>([])
+  const [saving, setSaving] = createSignal(false)
+  const [error, setError] = createSignal<string>()
+  const active = createMemo(() => profiles().find((item) => item.active))
+  const busy = createMemo(
+    () => profiles().length > 0 && Object.values(sync.data.session_status).some((status) => status.type !== "idle"),
+  )
+  const provider = createMemo<AccountProvider | undefined>(() => {
+    const route = connection()
+    if (route?.id === "openai-codex" && (route.source === "custom" || route.source === "config")) return route.id
+    if (route?.id === "anthropic" && route.source === "api") return route.id
+  })
+  const client = createMemo(() => (provider() ? useSDK().client : undefined))
+  const name = () => (provider() === "openai-codex" ? "ChatGPT account" : "Anthropic key")
+  let revision = 0
+
+  const load = async () => {
+    const request = ++revision
+    const providerID = provider()
+    const api = client()?.provider
+    if (!providerID || !api?.profiles) return
+    const response = await api.profiles({ providerID }).catch(() => undefined)
+    if (request !== revision) return
+    const type = providerID === "anthropic" ? "api" : "oauth"
+    const list = Array.isArray(response?.data)
+      ? response.data.filter(
+          (item) => item?.type === type && typeof item.id === "string" && typeof item.label === "string",
+        )
+      : []
+    setProfiles(list)
+    return list.find((item) => item.active)
+  }
+
+  createEffect(() => {
+    setProfiles([])
+    setError()
+    if (!provider()) return
+    void load()
+    onCleanup(
+      global.onProvidersRefreshed(() => {
+        if (!saving()) void load()
+      }),
+    )
+    onCleanup(() => revision++)
+  })
+
+  const select = async (profile: ProviderProfile) => {
+    const providerID = provider()
+    const sdk = client()
+    if (!providerID || !sdk || saving() || busy() || !profiles().includes(profile)) return
+    if (!sdk.provider.activateProfile || !sdk.session?.status)
+      return setError("Switching is unavailable on this server.")
+    if (profile.active) return onSelected()
+    setSaving(true)
+    setError()
+    try {
+      // The event stream can lag behind a request just submitted from another tab.
+      const status = await sdk.session.status().catch(() => undefined)
+      if (!profiles().includes(profile) || sdk !== client()) return
+      if (!status?.data) return setError("Couldn’t check for active requests. Try again.")
+      if (busy() || Object.values(status.data).some((item) => item.type !== "idle")) {
+        return setError("Wait for active requests to finish before switching.")
+      }
+      const changed = await sdk.provider.activateProfile({ providerID, profileID: profile.id }).catch(() => undefined)
+      const refreshed =
+        changed?.data === true &&
+        (await global.refreshProviders().then(
+          () => true,
+          () => false,
+        ))
+      if (provider() !== providerID || client() !== sdk) return
+      const selected = await load()
+      if (!selected || provider() !== providerID || client() !== sdk) return
+      if (changed?.data !== true) return setError("Couldn’t switch. Check your connection in Models.")
+      if (!refreshed) return setError("Switched. Reopen Models to refresh the list.")
+      if (selected.id !== profile.id) return setError("The active account changed. Check your selection.")
+      onSelected()
+    } finally {
+      setSaving(false)
+    }
+  }
+  return { active, profiles, provider, name, busy, saving, error, select }
+}
+
 export const ModelSettingsPopover: Component<{
   trigger?: "label" | "icon"
   onReady?: (openCatalog: () => void) => void
@@ -554,7 +652,7 @@ export const ModelSettingsPopover: Component<{
   const mobile = createMediaQuery("(max-width: 719px)")
   const [open, setOpen] = createSignal(false)
   const [effortOpen, setEffortOpen] = createSignal(false)
-  const [view, setView] = createSignal<"root" | "models">("root")
+  const [view, setView] = createSignal<"root" | "models" | "profiles">("root")
   const [query, setQuery] = createSignal("")
   const [catalogQuery, setCatalogQuery] = createSignal("")
   const [catalogReady, setCatalogReady] = createSignal(false)
@@ -833,6 +931,20 @@ export const ModelSettingsPopover: Component<{
       refs.content?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
     })
 
+  const backFromAccounts = () => {
+    if (view() !== "profiles") return
+    setView("root")
+    focus(".model-settings-account")
+  }
+  const accounts = createAccountSelection(() => (open() ? current()?.provider : undefined), backFromAccounts)
+  const showAccounts = () => {
+    setView("profiles")
+    focus('[role="menuitemradio"][aria-checked="true"]')
+  }
+  createEffect(() => {
+    if (view() === "profiles" && !accounts.active()) setView("root")
+  })
+
   // A logical model can be served by a key and by the Wallet at once; the row names the one a click selects.
   const funding = (choice: ReturnType<typeof choices>[number]) => {
     const route = chosenRoute(choice)
@@ -877,6 +989,11 @@ export const ModelSettingsPopover: Component<{
   }
 
   const onMenuKeyDown = (event: KeyboardEvent) => {
+    if (view() === "profiles" && event.key === "ArrowLeft") {
+      event.preventDefault()
+      backFromAccounts()
+      return
+    }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
     const target = event.target
     if (!(target instanceof HTMLElement)) return
@@ -946,15 +1063,58 @@ export const ModelSettingsPopover: Component<{
         <ModelPopoverSurface
           kind="model"
           view={view()}
-          title={view() === "models" ? "All models" : "Models"}
+          title={view() === "profiles" ? accounts.name() : view() === "models" ? "All models" : "Models"}
+          accessory={
+            <Show when={view() === "root" && accounts.active()}>
+              {(profile) => {
+                const label = () => (
+                  <>
+                    <ModelMark id={accounts.provider()!} name={accounts.name()} />
+                    <span class="truncate">{profile().label}</span>
+                  </>
+                )
+                const title = () => `${accounts.name()} · ${profile().label}`
+                return (
+                  <Show
+                    when={accounts.profiles().length > 1}
+                    fallback={
+                      <span class="model-settings-account" title={title()}>
+                        {label()}
+                      </span>
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="model-settings-account"
+                      aria-haspopup="menu"
+                      aria-label={`Switch ${accounts.name()}, current: ${profile().label}`}
+                      title={title()}
+                      onClick={showAccounts}
+                      onKeyDown={(event) => {
+                        if (event.key !== "ArrowDown" && event.key !== "ArrowRight") return
+                        event.preventDefault()
+                        event.stopPropagation()
+                        showAccounts()
+                      }}
+                    >
+                      {label()}
+                      <Icon name="chevron-down" size="small" aria-hidden="true" />
+                    </button>
+                  </Show>
+                )
+              }}
+            </Show>
+          }
           close={close}
           onBack={
-            view() === "models"
-              ? () => {
-                  setView("root")
-                  focus('[data-model-quick][role="radio"][aria-checked="true"], [data-model-menu-row="model"]', true)
-                }
-              : undefined
+            view() === "profiles"
+              ? backFromAccounts
+              : view() === "models"
+                ? () => {
+                    setView("root")
+                    focus('[data-model-quick][role="radio"][aria-checked="true"], [data-model-menu-row="model"]', true)
+                  }
+                : undefined
           }
           backLabel="Back to model shortcuts"
           initialFocus='[data-model-quick][role="radio"][aria-checked="true"], [data-model-menu-row="model"]'
@@ -962,6 +1122,41 @@ export const ModelSettingsPopover: Component<{
           onKeyDown={onMenuKeyDown}
           notice={notice()}
         >
+          <Show when={view() === "profiles"}>
+            <div class="model-settings-accounts">
+              <div role="menu" aria-label={accounts.name()} aria-busy={accounts.saving()} data-model-menu-scope>
+                <For each={accounts.profiles()}>
+                  {(profile) => (
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      class={row}
+                      data-model-menu-item
+                      aria-checked={profile.active}
+                      aria-disabled={accounts.saving() || accounts.busy()}
+                      tabindex={profile.active ? 0 : -1}
+                      onClick={() => void accounts.select(profile)}
+                    >
+                      <span class="truncate">{profile.label}</span>
+                      <Show when={profile.active}>
+                        <Icon name="check" size="small" class="model-settings-check" aria-hidden="true" />
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </div>
+              <p role="status">
+                {accounts.saving()
+                  ? "Switching…"
+                  : accounts.busy()
+                    ? "Wait for active requests to finish before switching."
+                    : `Applies to future ${accounts.provider() === "anthropic" ? "Anthropic API" : "ChatGPT"} requests on this server.`}
+              </p>
+              <Show when={accounts.error()}>
+                <p role="alert">{accounts.error()}</p>
+              </Show>
+            </div>
+          </Show>
           <Show when={view() === "root"}>
             <div class="model-settings-primary">
               <div data-model-menu-scope class="flex flex-col">

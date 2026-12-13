@@ -34,9 +34,16 @@ export const useLocal = () => ({ model: {
     set: () => {},
   },
 } })
-export const useSync = () => ({ data: { config: { get billing() { return { llm: state.billing } } } } })
-export const events = { refresh: async () => {} }
-export const useGlobalSync = () => ({ refreshProviders: () => events.refresh() })
+export const useSync = () => ({ data: { get session_status() { return state.sessions ?? {} }, config: { get billing() { return { llm: state.billing } } } } })
+export const events = { refresh: async () => {}, provider: {}, status: async () => ({data: {}}) }
+export const useSDK = () => ({ client: { provider: events.provider, session: {status: () => events.status()} } })
+export const useGlobalSync = () => ({
+  refreshProviders: () => events.refresh(),
+  onProvidersRefreshed: callback => {
+    events.reload = callback
+    return () => { events.reload = undefined }
+  },
+})
 export const useDialog = () => ({ show: () => {} })
 export const DialogSettings = () => undefined
 `
@@ -45,6 +52,7 @@ const imports = new Set([
   "@/context/sync",
   `${root}/src/context/local`,
   `${root}/src/context/sync`,
+  `${root}/src/context/sdk`,
   `${root}/src/context/global-sync`,
   "@synsci/ui/context/dialog",
   "./dialog-settings",
@@ -74,7 +82,15 @@ const web = (await server.ssrLoadModule("solid-js/web")) as typeof import("solid
 const fixture = (await server.ssrLoadModule("\0composer-state")) as {
   state: { index: number; effort: Record<string, string>; tier: Record<string, string>; routeFilter: string }
   setState: (...args: unknown[]) => void
-  events: { refresh: () => Promise<void> }
+  events: {
+    refresh: () => Promise<void>
+    reload?: () => void
+    status: () => Promise<{ data: Record<string, { type: string }> }>
+    provider: {
+      profiles?: (input: { providerID: string }) => Promise<{ data: unknown }>
+      activateProfile?: (input: { providerID: string; profileID: string }) => Promise<{ data: boolean }>
+    }
+  }
 }
 const cleanups: Array<() => void> = []
 afterAll(() => server.close())
@@ -82,6 +98,9 @@ afterEach(() => {
   cleanups.splice(0).forEach((cleanup) => cleanup())
   document.body.replaceChildren()
   fixture.events.refresh = async () => {}
+  fixture.events.provider = {}
+  fixture.events.status = async () => ({ data: {} })
+  fixture.setState("sessions", {})
   fixture.setState("billing", "managed")
 })
 const settle = async () => {
@@ -450,4 +469,145 @@ test("the composer switches maximum Standard quotes to exact direct Fast rates",
   expect(row().textContent).toContain("$10.00 in")
   expect(row().textContent).not.toMatch(/Up to|OpenAI|OpenRouter|fee|%/)
   expect(row().getAttribute("title")).toBe("Wallet rates")
+})
+
+const accountButton = () => document.querySelector<HTMLButtonElement>("button.model-settings-account")
+const accounts = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
+const startProfiles = async (index = 0) => {
+  fixture.setState({ models: funded, index, effort: {}, tier: {}, billing: "byok", routeFilter: "All" })
+  const host = mount()
+  await openMenu(host)
+  await settle()
+}
+const profiles = (active = "default", type = "oauth") => [
+  { id: "default", type, active: active === "default", label: type === "oauth" ? "ChatGPT" : "Anthropic" },
+  { id: "second", type, active: active === "second", label: "Research group" },
+]
+
+test("the account menu uses explicit keyboard selection, checks the server and refreshes the model catalog", async () => {
+  const changes: unknown[] = []
+  const gate = Promise.withResolvers<{ data: boolean }>()
+  fixture.events.provider = {
+    profiles: async () => ({ data: profiles(changes.length ? "second" : "default") }),
+    activateProfile: async (input) => {
+      changes.push(input)
+      return gate.promise
+    },
+  }
+  fixture.events.refresh = async () => {
+    changes.push("refreshed")
+  }
+  await startProfiles()
+  expect(accountButton()?.textContent).toBe("ChatGPT")
+  accountButton()!.click()
+  await settle()
+  expect(document.activeElement).toBe(accounts()[0]!)
+  accounts()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))
+  expect(document.activeElement).toBe(accounts()[1]!)
+  expect(changes).toEqual([])
+  accounts()[1]!.click()
+  accounts()[1]!.click()
+  await settle()
+  expect(changes).toEqual([{ providerID: "openai-codex", profileID: "second" }])
+  expect(accounts()[0]?.getAttribute("aria-checked")).toBe("true")
+  gate.resolve({ data: true })
+  await Bun.sleep(0)
+  expect(changes.at(-1)).toBe("refreshed")
+  expect(accountButton()?.textContent).toBe("Research group")
+  expect(document.activeElement).toBe(accountButton()!)
+  expect(fixture.state.index).toBe(0)
+})
+
+test("Anthropic switching is blocked by local or newly observed activity and surfaces only safe failures", async () => {
+  const changes: unknown[] = []
+  fixture.events.provider = {
+    profiles: async () => ({ data: profiles("default", "api") }),
+    activateProfile: async (input) => {
+      changes.push(input)
+      throw new Error("sensitive transport body")
+    },
+  }
+  await startProfiles(1)
+  accountButton()!.click()
+  await settle()
+  fixture.setState("sessions", { test: { type: "retry" } })
+  expect(accounts()[1]?.getAttribute("aria-disabled")).toBe("true")
+  accounts()[1]!.click()
+  fixture.setState("sessions", { test: { type: "idle" } })
+  fixture.events.status = async () => ({ data: { other: { type: "busy" } } })
+  accounts()[1]!.click()
+  await Bun.sleep(0)
+  expect(changes).toEqual([])
+  fixture.events.status = async () => ({ data: {} })
+  accounts()[1]!.click()
+  await Bun.sleep(0)
+  expect(changes).toEqual([{ providerID: "anthropic", profileID: "second" }])
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t switch")
+  expect(document.body.textContent).not.toContain("sensitive transport body")
+  expect(accounts()[0]?.getAttribute("aria-checked")).toBe("true")
+})
+
+test("late profile lists cannot cross connections or leave credentials on a managed route", async () => {
+  const late = Promise.withResolvers<{ data: unknown }>()
+  const reads: string[] = []
+  fixture.events.provider.profiles = async ({ providerID }) => {
+    reads.push(providerID)
+    if (providerID === "openai-codex") return late.promise
+    return { data: profiles("default", "api") }
+  }
+  await startProfiles()
+  fixture.setState("index", 1)
+  await settle()
+  expect(accountButton()?.textContent).toBe("Anthropic")
+  late.resolve({ data: profiles() })
+  await settle()
+  expect(accountButton()?.textContent).toBe("Anthropic")
+  accountButton()!.click()
+  fixture.setState("index", 2)
+  await settle()
+  expect(accountButton()).toBeNull()
+  expect(accounts()).toHaveLength(0)
+  expect(reads).toEqual(["openai-codex", "anthropic"])
+})
+
+test("older servers and inactive saved profiles do not imply an active account", async () => {
+  fixture.events.provider.profiles = async () => {
+    throw new Error("unsupported")
+  }
+  await startProfiles()
+  expect(accountButton()).toBeNull()
+  fixture.events.provider.profiles = async () => ({ data: profiles("none") })
+  fixture.events.reload?.()
+  await settle()
+  expect(accountButton()).toBeNull()
+  fixture.events.provider.profiles = async () => ({ data: profiles().slice(0, 1) })
+  fixture.events.reload?.()
+  await settle()
+  expect(accountButton()).toBeNull()
+  expect(document.querySelector(".model-settings-account")?.textContent).toBe("ChatGPT")
+  fixture.events.provider.profiles = async () => ({ data: profiles("second") })
+  fixture.events.reload?.()
+  await settle()
+  expect(accountButton()?.textContent).toBe("Research group")
+})
+
+test("a connection change cancels a pending account switch before submission", async () => {
+  const gate = Promise.withResolvers<{ data: Record<string, { type: string }> }>()
+  const writes: string[] = []
+  fixture.events.status = () => gate.promise
+  fixture.events.provider = {
+    profiles: async () => ({ data: profiles() }),
+    activateProfile: async ({ profileID }) => {
+      writes.push(profileID)
+      return { data: true }
+    },
+  }
+  await startProfiles()
+  accountButton()!.click()
+  accounts()[1]!.click()
+  fixture.setState("index", 2)
+  gate.resolve({ data: {} })
+  await Bun.sleep(0)
+  expect(writes).toEqual([])
+  expect(accountButton()).toBeNull()
 })
