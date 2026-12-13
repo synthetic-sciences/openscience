@@ -509,7 +509,7 @@ export function persisted<T>(
     return api
   })()
 
-  const [state, setState, init] = makePersisted<T, [Store<T>, SetStoreFunction<T>]>(store, {
+  const [state, setState, init] = makePersisted(store, {
     name: config.key,
     storage,
   })
