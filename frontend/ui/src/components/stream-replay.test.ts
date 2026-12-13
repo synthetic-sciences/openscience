@@ -53,7 +53,7 @@ test("a long reply replayed at the recorded rhythm reveals steadily and renders 
   const state = createRevealState(0)
 
   const steps: { added: number; waiting: number; catchUp: boolean }[] = []
-  const updates: { at: number; added: number; parsed: number; renders: number; settled: number; live: boolean }[] = []
+  const updates: { added: number; parsed: number; renders: number; settled: number; live: boolean }[] = []
   const generations = new Set<number>()
   let next = 0
   let arrived = 0
@@ -74,7 +74,6 @@ test("a long reply replayed at the recorded rhythm reveals steadily and renders 
     view.apply(frame)
     const work = parsed.slice(calls)
     updates.push({
-      at,
       added: count - shown,
       parsed: work.reduce((sum, length) => sum + length, 0),
       // The first call of an update splits the unsettled tail; the rest render.

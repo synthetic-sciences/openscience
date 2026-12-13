@@ -110,9 +110,9 @@ function shiftGear(state: RevealState, backlog: number, age: number, now: number
 }
 
 const HOLD_MAX = 120
-const FENCE = /^ {0,3}(?:`{3,}|~{3,})/
+const FENCE = /^ {0,3}(`{3,}|~{3,})/
 /** A line that opens or closes display math. */
-const MATH = /^[ \t]*\$\$$/
+const MATH = /^ {0,3}\$\$$/
 const TABLE_ROW = /^ {0,3}\|/
 /** A line that may still become a table's delimiter row, such as `|--`. */
 const DELIMITER_PREFIX = /^ {0,3}\|?[ \t:|-]*$/
@@ -136,13 +136,13 @@ export type RevealLimit = (text: string, done: boolean) => number
  * previous call.
  */
 export function createRevealLimit(): RevealLimit {
-  const blocks = { counted: "", fence: false, math: undefined as number | undefined }
+  const blocks: Blocks = { counted: "", fence: undefined, math: undefined }
   return (text: string, done: boolean): number => {
     if (done) return text.length
     const lineStart = text.lastIndexOf("\n") + 1
     if (!text.startsWith(blocks.counted)) {
       blocks.counted = ""
-      blocks.fence = false
+      blocks.fence = undefined
       blocks.math = undefined
     }
     for (let at = blocks.counted.length; at < lineStart;) {
@@ -152,25 +152,41 @@ export function createRevealLimit(): RevealLimit {
     }
     blocks.counted = text.slice(0, lineStart)
     if (blocks.math !== undefined && text.length - blocks.math <= REVEAL.displayMathMax) return blocks.math
-    const open = openMarkup(text.slice(lineStart), blocks.fence)
-    const header = blocks.fence ? undefined : tableHeader(text, lineStart)
+    const inFence = blocks.fence !== undefined
+    const open = openMarkup(text.slice(lineStart), inFence)
+    const header = inFence ? undefined : tableHeader(text, lineStart)
     const end = header ?? (open === undefined ? text.length : lineStart + open)
     return text.length - end > HOLD_MAX ? text.length : end
   }
 }
 
+type Blocks = {
+  counted: string
+  /** The open fence's marker run, such as "```". */
+  fence: string | undefined
+  /** Where the open display math block starts. */
+  math: number | undefined
+}
+
 /** Track whether a complete line leaves a code fence or display math open.
- * `$$` in code is code, and a fence marker inside math is part of the math. */
-function scanLine(blocks: { fence: boolean; math: number | undefined }, line: string, at: number) {
+ * `$$` in code is code, and a fence marker inside math is part of the math.
+ * A fence closes only on a run of its own marker at least as long, so a
+ * ``` line inside a ~~~ fence is code. */
+function scanLine(blocks: Blocks, line: string, at: number) {
   if (blocks.math !== undefined) {
     if (MATH.test(line)) blocks.math = undefined
     return
   }
-  if (FENCE.test(line)) {
-    blocks.fence = !blocks.fence
+  const run = FENCE.exec(line)?.[1]
+  if (blocks.fence !== undefined) {
+    if (run && run[0] === blocks.fence[0] && run.length >= blocks.fence.length) blocks.fence = undefined
     return
   }
-  if (!blocks.fence && MATH.test(line)) blocks.math = at
+  if (run) {
+    blocks.fence = run
+    return
+  }
+  if (MATH.test(line)) blocks.math = at
 }
 
 /**
@@ -196,9 +212,10 @@ function openMarkup(line: string, inFence: boolean): number | undefined {
   // the final render would merge it with the next item into one loose list.
   if (LIST_NUMBER.test(line)) return 0
   const starts = [
-    // A lone trailing `*` or `_` may become `**`, which is then held; shown
-    // now, it would stay on screen as raw text while the rest waits.
-    /[*_]$/.test(line) ? line.length - 1 : undefined,
+    // A lone `*` or `_` that may still open emphasis can become `**`, which is
+    // then held; shown now, it would stay on screen as raw text while the rest
+    // waits. One after other text closes a run and is shown.
+    /(?:^|\s)[*_]$/.test(line) ? line.length - 1 : undefined,
     unmatched(line, "`"),
     unmatched(
       line.replace(/`[^`]*`/g, (span) => " ".repeat(span.length)),

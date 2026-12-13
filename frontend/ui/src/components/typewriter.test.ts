@@ -215,6 +215,29 @@ describe("revealLimit", () => {
     expect(revealLimit("```\na *", false)).toBe(7)
   })
 
+  test("a closing emphasis run shows in full while streaming", () => {
+    expect(revealLimit("See **bold**", false)).toBe(12)
+    expect(revealLimit("**Note:**", false)).toBe(9)
+    expect(revealLimit("__x__", false)).toBe(5)
+    expect(revealLimit("Some *", false)).toBe(5)
+    expect(revealLimit("*", false)).toBe(0)
+  })
+
+  test("only a `$$` line indented up to three spaces opens display math", () => {
+    const indented = "Intro\n\n    $$\nx\n"
+    expect(revealLimit(indented, false)).toBe(indented.length)
+    const tabbed = "Intro\n\n\t$$\nx\n"
+    expect(revealLimit(tabbed, false)).toBe(tabbed.length)
+    expect(revealLimit("Intro\n\n   $$\nx\n", false)).toBe(7)
+  })
+
+  test("a fence closes only on its own marker, at least as long", () => {
+    expect(revealLimit("~~~\n```\n$$\nx\n", false)).toBe(13)
+    expect(revealLimit("````\n```\n$$\nx\n", false)).toBe(14)
+    // A longer run of the same marker closes it, so the `$$` after it is math.
+    expect(revealLimit("~~~\nx\n~~~~\n$$\nx\n", false)).toBe(11)
+  })
+
   test("a reused limit counts fences incrementally and agrees with a fresh one", async () => {
     const text = await Bun.file(new URL("./fixtures/long-reply.md", import.meta.url)).text()
     const limit = createRevealLimit()
