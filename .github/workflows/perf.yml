@@ -1,0 +1,140 @@
+name: Performance
+
+# Runs the app performance scenario (tooling/perf/scenario.ts) on Linux and
+# Windows for every pull request, against both the PR head and its base, on the
+# same runner, and posts one before/after table. It reports; it does not gate:
+# the job fails only if the scenario itself breaks. Hosted runners are noisy,
+# so a single flagged step is a prompt to look, not proof of a regression.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scenario:
+    name: Scenario (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUNS: "3"
+    steps:
+      - name: Check out the PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+
+      - name: Check out the base
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: head/package.json
+
+      - name: Cache Bun downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ runner.os }}-${{ runner.arch }}-perf-bun-${{ hashFiles('head/bun.lock', 'base/bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-perf-bun-
+          path: ~/.bun/install/cache
+
+      # The base result depends only on the base commit, the runner image and
+      # the scenario code, so a PR re-run reuses it instead of measuring again.
+      - name: Restore the base result
+        id: base-cache
+        if: github.event_name == 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: perf-base-${{ runner.os }}-${{ github.event.pull_request.base.sha }}-${{ hashFiles('head/tooling/perf/**') }}
+          path: perf/base.json
+
+      - name: Measure the base
+        if: github.event_name == 'pull_request' && steps.base-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p perf
+          (cd base && bun install --frozen-lockfile)
+          # The head's scenario measures both trees, so a change to the
+          # scenario itself never shows up as a change in the app.
+          bun head/tooling/perf/scenario.ts --source base --runs "$RUNS" --label base --out perf/base.json
+
+      - name: Measure the head
+        run: |
+          set -euo pipefail
+          mkdir -p perf
+          (cd head && bun install --frozen-lockfile)
+          bun head/tooling/perf/scenario.ts --source head --runs "$RUNS" --label head --out perf/head.json
+
+      - name: Compare
+        run: |
+          set -euo pipefail
+          title="${{ runner.os }}"
+          if [ -f perf/base.json ]; then
+            bun head/tooling/perf/compare.ts perf/base.json perf/head.json --title "$title" > perf/table.md
+          else
+            bun head/tooling/perf/compare.ts perf/head.json perf/head.json --title "$title (no base)" > perf/table.md
+          fi
+          cat perf/table.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-${{ runner.os }}
+          path: perf/
+
+  comment:
+    name: Comment
+    needs: scenario
+    # Forks get a read-only token; their tables stay in the job summaries.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: perf-*
+          path: perf
+
+      - name: Post or update the table
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          marker="<!-- openscience-perf -->"
+          {
+            echo "$marker"
+            echo "## Performance scenario"
+            echo
+            echo "App time only: the model is a local fake that answers at once. Base and head run on the same runner. Details: \`tooling/perf/\`."
+            echo
+            for table in perf/*/table.md; do cat "$table"; echo; done
+          } > body.md
+          existing="$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)"
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$existing" -F body=@body.md > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@body.md > /dev/null
+          fi
