@@ -6,7 +6,7 @@ import path from "node:path"
 import { Config } from "../config/config"
 import { Global } from "../global"
 import { WorkspaceCredentials } from "../openscience/workspace-credentials"
-import { mapValues, mergeDeep, omit, pickBy, sortBy } from "remeda"
+import { mapValues, mergeDeep, omit, pickBy } from "remeda"
 import { APICallError, NoSuchModelError, type Provider as SDK } from "ai"
 import { Log } from "../util/log"
 import { BunProc } from "../bun"
@@ -3823,7 +3823,8 @@ export namespace Provider {
   export const NO_PROVIDER_HINT =
     "No model providers are available. Sign in to Ace, add your own API key, or connect a local/subscription model in Customize → Models."
 
-  const priority = [
+  /** Name fragments of the preferred default models, best first. */
+  export const defaultPriority: readonly string[] = [
     "gpt-6.2-sol",
     "claude-sonnet-5",
     "claude-sonnet-4",
@@ -3840,37 +3841,74 @@ export namespace Provider {
   // Image, speech, video and embedding models share their chat siblings' names
   // ("gemini-3-pro-image-preview"), so a name match alone once made one the
   // default for a Google key. A model that does not describe itself stays in.
-  function agentic(model: Model) {
+  export function agentic(model: Model) {
     const caps: Model["capabilities"] | undefined = model.capabilities
     if (!caps) return true
     return caps.toolcall && caps.output.text && !caps.output.image && !caps.output.audio && !caps.output.video
   }
 
+  type Ranked = { model: Model; notAgentic: number; priority: number; notLatest: number; isVariant: number }
+
+  /**
+   * Each model's sort keys, computed once. A model is a variant when some
+   * other model's id followed by "-" begins its id ("…-preview-customtools", a
+   * dated snapshot of an alias). Looking up each "-" prefix in a set of ids is
+   * the same rule as scanning every other model, without a scan inside every
+   * comparison.
+   */
+  function rank(models: Model[]): Ranked[] {
+    const ids = new Set(models.map((model) => model.id))
+    return models.map((model) => {
+      const index = defaultPriority.findIndex((filter) => model.id.includes(filter))
+      return {
+        model,
+        notAgentic: agentic(model) ? 0 : 1,
+        // Higher is better: a matched model scores (length - index), unmatched -1.
+        priority: index >= 0 ? defaultPriority.length - index : -1,
+        notLatest: model.id.includes("latest") ? 0 : 1,
+        isVariant: Array.from(model.id.matchAll(/-/g)).some((dash) => ids.has(model.id.slice(0, dash.index))) ? 1 : 0,
+      }
+    })
+  }
+
+  /** Negative when a comes first. Ties on every key fall through to the next; equal ids return 0 so the stable sort keeps input order. */
+  function compare(a: Ranked, b: Ranked) {
+    if (a.notAgentic !== b.notAgentic) return a.notAgentic > b.notAgentic ? 1 : -1
+    if (a.priority !== b.priority) return a.priority < b.priority ? 1 : -1
+    if (a.notLatest !== b.notLatest) return a.notLatest > b.notLatest ? 1 : -1
+    if (a.isVariant !== b.isVariant) return a.isVariant > b.isVariant ? 1 : -1
+    // Descending by id.
+    if (a.model.id < b.model.id) return 1
+    if (a.model.id > b.model.id) return -1
+    return 0
+  }
+
+  /**
+   * Models in the order they are offered: models that can run the research
+   * loop first, then the preferred families, "latest" aliases, a model before
+   * its own variants, and finally by id, descending.
+   */
   export function sort(models: Model[]) {
-    return sortBy(
-      models,
-      [(model) => (agentic(model) ? 0 : 1), "asc"],
-      // Higher score = sorted first. Matched models get (priority.length - index), unmatched get -1.
-      [
-        (model) => {
-          const idx = priority.findIndex((filter) => model.id.includes(filter))
-          return idx >= 0 ? priority.length - idx : -1
-        },
-        "desc",
-      ],
-      [(model) => (model.id.includes("latest") ? 0 : 1), "asc"],
-      // A suffixed variant of another candidate ("…-preview-customtools", a
-      // dated snapshot of an alias) follows the model it is a variant of.
-      [(model) => (models.some((other) => model.id.startsWith(`${other.id}-`)) ? 1 : 0), "asc"],
-      [(model) => model.id, "desc"],
-    )
+    // Array.prototype.sort is stable, so equal keys keep their input order.
+    return rank(models)
+      .sort(compare)
+      .map((entry) => entry.model)
+  }
+
+  /** The model `sort` would put first, without sorting the rest. */
+  function first(models: Model[]): Model | undefined {
+    // Strictly better only: on a tie the earlier model stays, as a stable sort keeps it.
+    return rank(models).reduce<Ranked | undefined>(
+      (best, entry) => (!best || compare(entry, best) < 0 ? entry : best),
+      undefined,
+    )?.model
   }
 
   export function defaults(providers: Record<string, Info>): Record<string, string> {
     return Object.fromEntries(
       Object.entries(providers).flatMap(([id, provider]) => {
-        const first = sort(Object.values(provider.models))[0]
-        return first ? [[id, first.id]] : []
+        const model = first(Object.values(provider.models))
+        return model ? [[id, model.id]] : []
       }),
     )
   }
@@ -3898,7 +3936,7 @@ export namespace Provider {
       cfg.billing?.llm === "managed" ? providers.filter((p) => p.source === "managed") : providers.filter(configured)
     const provider = candidates.find((p) => Object.keys(p.models).length > 0) ?? candidates[0]
     if (!provider) throw new Error(NO_PROVIDER_HINT)
-    const [model] = sort(Object.values(provider.models))
+    const model = first(Object.values(provider.models))
     if (!model) throw new Error(NO_PROVIDER_HINT)
     return {
       providerID: provider.id,
