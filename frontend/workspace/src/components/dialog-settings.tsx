@@ -1,6 +1,7 @@
 import {
   Component,
   For,
+  Show,
   batch,
   createEffect,
   createMemo,
@@ -9,6 +10,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js"
+import { createMediaQuery } from "@solid-primitives/media"
 import { Dialog } from "@synsci/ui/dialog"
 import { Icon } from "@synsci/ui/icon"
 import { IconButton } from "@synsci/ui/icon-button"
@@ -307,9 +309,6 @@ export const SETTINGS_STYLES = `
   overflow: hidden;
   border-inline-end: 1px solid var(--settings-border);
   background: var(--settings-rail);
-}
-.settings-nav__mobile-trigger {
-  display: none;
 }
 .settings-nav__sections,
 .settings-nav__finder {
@@ -1208,6 +1207,9 @@ export const SETTINGS_STYLES = `
   width: 100%;
   text-align: left;
 }
+.settings-row > .settings-list-copy {
+  flex-basis: 140px;
+}
 .settings-row--grammar .settings-list-copy {
   flex: 1 1 220px;
 }
@@ -1441,7 +1443,6 @@ export const SETTINGS_STYLES = `
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .settings-main__context,
   .settings-nav {
     display: none;
   }
@@ -1750,6 +1751,7 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
   const [pending, setPending] = createSignal<SettingsPanelId>()
   const [expanded, setExpanded] = createSignal(false)
   const [navOpen, setNavOpen] = createSignal(false)
+  const mobile = createMediaQuery("(max-width: 820px)")
   const [focusTarget, setFocusTarget] = createSignal<SettingsDestination>()
   let viewport: HTMLDivElement | undefined
   let layout: HTMLDivElement | undefined
@@ -1762,8 +1764,11 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
   const canBack = createMemo(() => cursor() > 0)
   const canForward = createMemo(() => cursor() < history().length - 1)
 
+  createEffect(() => {
+    if (!mobile()) setNavOpen(false)
+  })
+
   onMount(() => {
-    const mobile = window.matchMedia("(max-width: 820px)")
     const dismiss = () => setNavOpen(false)
     const outside = (event: Event) => {
       if (!navOpen() || !(event.target instanceof Node)) return
@@ -1773,7 +1778,7 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault()
         event.stopPropagation()
-        if (mobile.matches) setNavOpen(true)
+        if (mobile()) setNavOpen(true)
         const input = navSections?.querySelector("input")
         input?.focus()
         input?.select()
@@ -1793,7 +1798,6 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
     layout?.addEventListener("keydown", keydown, true)
     layout?.addEventListener("focusin", outside)
     layout?.addEventListener("pointerdown", outside)
-    mobile.addEventListener("change", dismiss)
 
     // Keep the opening interaction light. Preloading every settings chunk at
     // once competes with the active panel on slower machines. The most likely
@@ -1813,7 +1817,6 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
       layout?.removeEventListener("keydown", keydown, true)
       layout?.removeEventListener("focusin", outside)
       layout?.removeEventListener("pointerdown", outside)
-      mobile.removeEventListener("change", dismiss)
       if (idleHandle !== undefined) window.cancelIdleCallback(idleHandle)
       if (timerHandle !== undefined) globalThis.clearTimeout(timerHandle)
     })
@@ -1910,23 +1913,29 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
         <div ref={layout} class="settings-layout">
           <header class="settings-main__header">
             <div class="settings-nav__title">{language.t("settings.shell.title")}</div>
-            <div class="settings-main__context" aria-live="polite">
-              <Icon name="chevron-right" size="small" />
-              <span>{language.t(`settings.shell.panel.${current().id}`)}</span>
-            </div>
-            <button
-              type="button"
-              ref={navTrigger}
-              class="settings-nav__mobile-trigger"
-              aria-expanded={navOpen()}
-              aria-controls="settings-section-menu"
-              data-dialog-escape-scope={navOpen() ? "true" : undefined}
-              onClick={() => setNavOpen((value) => !value)}
+            <Show
+              when={mobile()}
+              fallback={
+                <div class="settings-main__context" aria-live="polite">
+                  <Icon name="chevron-right" size="small" />
+                  <span>{language.t(`settings.shell.panel.${current().id}`)}</span>
+                </div>
+              }
             >
-              <Icon name={current().icon} size="small" />
-              <span>{language.t(`settings.shell.panel.${current().id}`)}</span>
-              <Icon name="chevron-down" size="small" classList={{ "rotate-180": navOpen() }} />
-            </button>
+              <button
+                type="button"
+                ref={navTrigger}
+                class="settings-nav__mobile-trigger"
+                aria-expanded={navOpen()}
+                aria-controls="settings-section-menu"
+                data-dialog-escape-scope={navOpen() ? "true" : undefined}
+                onClick={() => setNavOpen((value) => !value)}
+              >
+                <Icon name={current().icon} size="small" />
+                <span>{language.t(`settings.shell.panel.${current().id}`)}</span>
+                <Icon name="chevron-down" size="small" classList={{ "rotate-180": navOpen() }} />
+              </button>
+            </Show>
             <div class="settings-main__actions">
               <div class="settings-main__history">
                 <IconButton

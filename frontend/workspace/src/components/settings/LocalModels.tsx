@@ -346,7 +346,7 @@ const LocalModels: Component = () => {
 
   const runtimeDetail = (rt: Runtime) => {
     if (!rt.installed) return `Not installed · ${rt.serveHint}`
-    if (rt.running) return `Running · ${rt.models.length} model(s)`
+    if (rt.running) return `Running · ${rt.models.length} ${rt.models.length === 1 ? "model" : "models"}`
     return "Installed · not running"
   }
 
@@ -420,9 +420,6 @@ const LocalModels: Component = () => {
                   <div class="settings-row">
                     <RowCopy title={rt.name} description={runtimeDetail(rt)} />
                     <div class="ml-auto flex max-w-full shrink-0 items-center gap-2">
-                      <Show when={rt.running}>
-                        <span class="settings-row-status">Running</span>
-                      </Show>
                       <Show
                         when={rt.installed}
                         fallback={

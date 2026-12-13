@@ -602,16 +602,6 @@
     align-items: center;
   }
 
-  .settings-preferences-panel--network .settings-network-group-description {
-    block-size: var(--settings-leading-helper);
-    max-block-size: var(--settings-leading-helper);
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-wrap: nowrap;
-    white-space: nowrap;
-  }
-
   .settings-compute-summary-action {
     width: 100%;
     margin-left: 0;
