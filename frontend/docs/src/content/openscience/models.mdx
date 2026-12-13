@@ -23,7 +23,9 @@ The Wallet control opens account and funding details. Changing model access to *
 
 Open **Customize → Models**. Under **ChatGPT / Codex**, choose **Add account**, give it a short name, and complete the device sign-in in your browser. Repeat for each account. For **Anthropic**, choose **Add API key** and use a separate label for each key. All saved Anthropic keys share the configured base URL. Verify the endpoint before changing it.
 
-Adding a profile makes it active. Choose **Use** beside another saved profile to switch future requests across this server. Removing the active profile leaves the others inactive. OpenScience does not rotate accounts when a request fails or a quota runs out.
+Adding a profile makes it active. To switch without leaving a chat, open the model picker and choose the account name at the top. If you have several saved profiles for that provider, choose one from the list. A checkmark shows which is active. You can also choose **Use** beside a profile in **Models**.
+
+The selection applies to future requests across this server, including other projects. The picker waits for active requests in the current workspace. It cannot check whether other workspaces are busy. Removing the active profile leaves the others inactive. OpenScience does not rotate accounts when a request fails or a quota runs out.
 
 ### Use separate Claude Code sign-ins in a terminal
 
