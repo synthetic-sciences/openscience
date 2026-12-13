@@ -889,6 +889,53 @@ describe("Visual pane", () => {
     expect(document.activeElement).not.toBe(host.querySelector('input[aria-label="Address"]'))
   })
 
+  test("the start-page field submits the person's words explicitly and preserves a rejected input", async () => {
+    const fake = fakeBridge()
+    fake.bridge.web = async (...args) => {
+      fake.calls.push(["web", ...args])
+      throw new Error("Address refused")
+    }
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [], active: undefined }))
+    const input = host.querySelector<HTMLInputElement>("input[name=address]")!
+    input.value = "  galaxy rotation curves  "
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    expect(fake.calls).toHaveLength(0)
+    const form = input.closest("form")!
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    submit()
+    submit()
+    await frames()
+    expect(fake.calls).toEqual([["web", "ses_a", "open_address", { url: "galaxy rotation curves" }]])
+    expect(host.textContent).toContain("Address refused")
+    expect(input.value).toContain("galaxy rotation curves")
+    fake.push(state({ tabs: [], active: undefined, busy: "browser_read" }))
+    submit()
+    expect(fake.calls).toHaveLength(1)
+  })
+
+  test("address shortcuts select the current page from the toolbar or a focused web view", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const current = state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } })
+    fake.push(current)
+    const input = host.querySelector<HTMLInputElement>("[data-browser-address]")!
+    const button = host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!
+    button.focus()
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "l", ctrlKey: true, bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(input)
+    expect(input.selectionEnd).toBe(ARXIV.url.length)
+    button.focus()
+    fake.push({ ...current, focusAddress: true })
+    await frames()
+    expect(document.activeElement).toBe(input)
+    button.focus()
+    fake.push(current)
+    await frames()
+    expect(document.activeElement).toBe(button)
+    expect(fake.calls).toHaveLength(0)
+  })
+
   test("an empty pane says when web browsing is off and links to Customize → Browser", async () => {
     const fake = fakeBridge()
     let settings = 0

@@ -1,7 +1,9 @@
 import { createEffect, on, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
+  IconAlertCircle,
   IconChevronLeft,
+  IconSearch,
   IconChevronRight,
   IconRefresh,
   IconShield,
@@ -31,15 +33,17 @@ export function WebChrome(props: {
     if (!props.focus || props.locked) return
     queueMicrotask(() => {
       address?.focus()
+      address?.select()
       props.onFocused?.()
     })
   })
-  const [chrome, setChrome] = createStore<{ draft: string; error?: string }>({ draft: props.tab.url })
+  const display = () => (props.tab.url === "about:blank" ? "" : props.tab.url)
+  const [chrome, setChrome] = createStore<{ draft: string; error?: string }>({ draft: display() })
   createEffect(
     // A new page, another tab, or the agent taking or leaving the wheel: the bar starts from the tab's address.
     on(
       [() => props.tab.id, () => props.tab.url, () => props.locked],
-      () => setChrome({ draft: props.tab.url, error: undefined }),
+      () => setChrome({ draft: display(), error: undefined }),
       { defer: true },
     ),
   )
@@ -55,10 +59,11 @@ export function WebChrome(props: {
       if (tab === props.tab.id && url === props.tab.url) setChrome("error", bridgeError(error))
     })
   }
-  const secure = () => chrome.draft === props.tab.url && /^https:/i.test(props.tab.url)
+  const secure = () =>
+    !props.tab.loadError && !props.tab.loading && chrome.draft === props.tab.url && /^https:/i.test(props.tab.url)
 
   return (
-    <div class="visual-pane__web" data-component="web-chrome">
+    <div class="visual-pane__web" data-component="web-chrome" aria-busy={Boolean(props.tab.loading)}>
       <div class="visual-pane__web-row">
         <button
           type="button"
@@ -82,12 +87,17 @@ export function WebChrome(props: {
           type="button"
           class="visual-pane__icon-button"
           aria-label="Reload"
-          disabled={props.locked}
+          disabled={props.locked || !!props.tab.loading || !!props.tab.loadError || !display()}
           onClick={() => send("reload")}
         >
           <IconRefresh size={16} strokeWidth={1.5} />
         </button>
         <label class="visual-pane__address" data-readonly={props.locked ? "true" : undefined}>
+          <Show when={!display()}>
+            <span class="visual-pane__lock" aria-hidden="true">
+              <IconSearch size={15} />
+            </span>
+          </Show>
           <Show when={secure()}>
             <span class="visual-pane__lock" role="img" aria-label="Secure connection" title="Secure connection (https)">
               <IconShield size={12} />
@@ -98,16 +108,19 @@ export function WebChrome(props: {
             type="text"
             aria-label="Address"
             placeholder="Search Google or enter a URL"
+            aria-keyshortcuts="Control+L Meta+L"
+            data-browser-address=""
+            enterkeyhint="go"
             autoCapitalize="off"
             onFocus={(event) => event.currentTarget.select()}
             spellcheck={false}
             autocomplete="off"
             readOnly={props.locked}
-            value={props.locked ? props.tab.url : chrome.draft}
+            value={props.locked ? display() : chrome.draft}
             title={props.locked ? "The agent is using this tab" : undefined}
             onInput={(event) => setChrome({ draft: event.currentTarget.value, error: undefined })}
             onKeyDown={(event) => {
-              if (event.key === "Escape") return setChrome({ draft: props.tab.url, error: undefined })
+              if (event.key === "Escape") return setChrome({ draft: display(), error: undefined })
               if (event.key !== "Enter" || event.isComposing) return
               event.preventDefault()
               const url = chrome.draft.trim()
@@ -121,7 +134,13 @@ export function WebChrome(props: {
             class="visual-pane__icon-button"
             aria-label="Save page in this conversation"
             aria-pressed={Boolean(props.saved)}
-            disabled={props.locked || chrome.draft !== props.tab.url || (!props.tab.saveable && !props.saved)}
+            disabled={
+              props.locked ||
+              !!props.tab.loading ||
+              !!props.tab.loadError ||
+              chrome.draft !== props.tab.url ||
+              (!props.tab.saveable && !props.saved)
+            }
             title={
               props.saved
                 ? "Remove saved page"
@@ -142,6 +161,28 @@ export function WebChrome(props: {
           <span class="visual-pane__badge">Signed in</span>
         </Show>
       </div>
+      <Show when={props.tab.loading}>
+        <div class="visual-pane__progress" role="progressbar" aria-label="Loading page" />
+      </Show>
+      <Show when={!props.tab.loading && props.tab.loadError && !chrome.error}>
+        <div class="visual-pane__failure">
+          <IconAlertCircle size={18} />
+          <div role="alert">
+            <strong>Page couldn’t load</strong>
+            <p>{props.tab.loadError}</p>
+          </div>
+          <Show when={props.tab.canRetry}>
+            <button class="visual-pane__button" type="button" disabled={props.locked} onClick={() => send("retry")}>
+              Try again
+            </button>
+          </Show>
+        </div>
+      </Show>
+      <Show when={!props.tab.loading && !props.tab.loadError && (props.tab.httpStatus ?? 0) >= 400}>
+        <p role="status" class="visual-pane__message">
+          This site responded with HTTP {props.tab.httpStatus}.
+        </p>
+      </Show>
       <Show when={chrome.error}>
         {(error) => (
           <p class="visual-pane__web-error" role="alert">

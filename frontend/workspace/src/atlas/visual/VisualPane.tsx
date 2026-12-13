@@ -1,7 +1,16 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
-import { IconArtifact, IconDownload, IconPlus, IconVisual, IconX } from "@/atlas/shared/Icon"
+import {
+  IconArrowRight,
+  IconArtifact,
+  IconDownload,
+  IconPlus,
+  IconSearch,
+  IconStar,
+  IconVisual,
+  IconX,
+} from "@/atlas/shared/Icon"
 import {
   bridgeError,
   clearOfHandles,
@@ -36,6 +45,9 @@ export type PaneKey = Extract<
   `visual.empty.${string}` | `visual.control.${string}` | `visual.notice.${string}`
 >
 const ENGLISH: Record<PaneKey, string> = {
+  "visual.empty.title": "Research browser",
+  "visual.empty.conversation": "This conversation",
+  "visual.empty.search": "Search Google or enter a URL",
   "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
   "visual.empty.openWebsite": "Open a website",
   "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
@@ -144,6 +156,7 @@ export function VisualPane(props: {
     /** A tab the person just opened: its address bar takes focus. */
     focusTab?: string
     showSaved?: boolean
+    opening?: boolean
   }>({})
   const text = (key: PaneKey) => props.t?.(key) ?? ENGLISH[key]
   // The privacy notice: asked about once, when the agent first runs a browser command here.
@@ -230,6 +243,8 @@ export function VisualPane(props: {
   const stop = props.bridge.onState((state) => {
     if (state.sessionID !== props.sessionID) return
     setPane("state", reconcile(state))
+    if (state.focusAddress && props.active && !state.shownElsewhere && state.view === "web")
+      setPane("focusTab", state.web.active)
     // Sent once: the line stays until the next download.
     if (state.download) setPane("download", { line: downloadLine(state.download), tab: state.download.tab })
   })
@@ -243,6 +258,7 @@ export function VisualPane(props: {
           download: undefined,
           focusTab: undefined,
           showSaved: undefined,
+          opening: undefined,
         }),
       { defer: true },
     ),
@@ -421,14 +437,42 @@ export function VisualPane(props: {
         .catch(() => setPane("webOff", false))
     }),
   )
+  const submit: JSX.EventHandler<HTMLFormElement, SubmitEvent> = (event) => {
+    event.preventDefault()
+    if (locked() || pane.opening) return
+    const url = String(new FormData(event.currentTarget).get("address") ?? "").trim()
+    if (!url) return newTab()
+    const session = props.sessionID
+    setPane({ opening: true, message: undefined })
+    web("open_address", { url })
+      .catch((error) => {
+        if (session === props.sessionID) setPane("message", bridgeError(error))
+      })
+      .finally(() => {
+        if (session === props.sessionID) setPane("opening", false)
+      })
+  }
+  const shortcut: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
+    if (!props.active || event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return
+    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "l") return
+    const address = event.currentTarget.querySelector<HTMLInputElement>("[data-browser-address]")
+    if (!address || address.disabled) return
+    event.preventDefault()
+    event.stopPropagation()
+    address.focus()
+    address.select()
+  }
   const showVisual = (file: string) => {
     if (view() === "web" && file === active()) return browse("switch_visual")
     if (file !== active()) act("switch_tab", file)
   }
 
   return (
-    <div class="visual-pane" data-component="visual-pane" data-control={control()}>
+    <div class="visual-pane" data-component="visual-pane" data-control={control()} onKeyDown={shortcut}>
       <div class="visual-pane__tabs">
+        <Show when={empty()}>
+          <span class="visual-pane__context">{text("visual.empty.conversation")}</span>
+        </Show>
         <div ref={strip} onKeyDown={moveTab} class="visual-pane__tablist" role="tablist" aria-label="Browser tabs">
           <For each={tabs()}>
             {(file) => {
@@ -507,7 +551,7 @@ export function VisualPane(props: {
           disabled={locked()}
           onClick={newTab}
         >
-          <IconPlus size={12} strokeWidth={1.5} />
+          <IconPlus size={16} strokeWidth={1.5} />
         </button>
         <Show when={saved().length > 0}>
           <button
@@ -516,7 +560,7 @@ export function VisualPane(props: {
             aria-expanded={expanded()}
             onClick={() => setPane("showSaved", !expanded())}
           >
-            Saved <span>{saved().length}</span>
+            <IconStar size={14} /> Saved <span>{saved().length}</span>
           </button>
         </Show>
       </div>
@@ -542,7 +586,11 @@ export function VisualPane(props: {
                   disabled={locked()}
                   onClick={() => browse("reopen_page", { url })}
                 >
-                  <bdi>{url.slice(8)}</bdi>
+                  <IconVisual size={16} />
+                  <bdi>
+                    <strong>{url.slice(8).split("/")[0]}</strong>
+                    {url.slice(8).replace(/^[^/]+/, "")}
+                  </bdi>
                 </button>
                 <button
                   type="button"
@@ -717,32 +765,66 @@ export function VisualPane(props: {
         ref={placeholder}
         class="visual-pane__page"
         data-slot="visual-placeholder"
-        aria-busy={pane.state?.busy ? "true" : undefined}
+        aria-busy={pane.state?.busy || pane.opening || webTab()?.loading ? "true" : undefined}
       >
         <Show when={pane.state?.shownElsewhere}>
           <p>Shown in another window</p>
         </Show>
-        <Show when={!pane.state?.shownElsewhere && empty()}>
-          <div class="visual-pane__empty" data-slot="visual-empty">
-            <p>{text("visual.empty.intro")}</p>
-            <button
-              type="button"
-              class="visual-pane__button"
-              data-variant="primary"
-              disabled={locked()}
-              onClick={newTab}
-            >
-              {text("visual.empty.openWebsite")}
-            </button>
-            <Show when={pane.webOff}>
-              <p role="status">
-                {text("visual.empty.webOff")}{" "}
-                <button type="button" class="visual-pane__link" onClick={() => props.openSettings?.()}>
-                  {text("visual.empty.settings")}
+        <Show when={!pane.state?.shownElsewhere && empty() ? props.sessionID : undefined} keyed>
+          {(_session) => (
+            <div class="visual-pane__empty" data-slot="visual-empty">
+              <svg
+                class="visual-pane__orbit"
+                width="90"
+                height="72"
+                viewBox="0 0 90 72"
+                fill="none"
+                stroke="currentColor"
+                aria-hidden="true"
+              >
+                <g transform="rotate(-22 45 36)">
+                  <circle cx="45" cy="36" r="25" stroke-width="1.6" />
+                  <g opacity="0.52">
+                    <ellipse cx="45" cy="36" rx="12" ry="25" />
+                    <path d="M23 24Q45 31 67 24M23 48Q45 41 67 48M20 36H70M45 11V61" />
+                  </g>
+                  <path d="M21 28C-22 42 35 51 72 42S78 25 69 27" stroke-width="1.6" stroke-linecap="round" />
+                  <circle cx="76" cy="41" r="3.2" fill="currentColor" />
+                </g>
+              </svg>
+              <h2>{text("visual.empty.title")}</h2>
+              <form class="visual-pane__start" role="search" onSubmit={submit}>
+                <IconSearch size={18} />
+                <input
+                  name="address"
+                  type="text"
+                  data-browser-address=""
+                  aria-label={text("visual.empty.search")}
+                  aria-keyshortcuts="Control+L Meta+L"
+                  placeholder={text("visual.empty.search")}
+                  autoCapitalize="off"
+                  spellcheck={false}
+                  autocomplete="off"
+                  enterkeyhint="go"
+                  disabled={locked() || pane.opening}
+                  onInput={() => setPane("message", undefined)}
+                />
+                <button type="submit" disabled={locked() || pane.opening} title={text("visual.empty.openWebsite")}>
+                  <IconArrowRight size={18} />
+                  <span class="sr-only">{text("visual.empty.openWebsite")}</span>
                 </button>
-              </p>
-            </Show>
-          </div>
+              </form>
+              <p>{text("visual.empty.intro")}</p>
+              <Show when={pane.webOff}>
+                <p role="status">
+                  {text("visual.empty.webOff")}{" "}
+                  <button type="button" class="visual-pane__link" onClick={() => props.openSettings?.()}>
+                    {text("visual.empty.settings")}
+                  </button>
+                </p>
+              </Show>
+            </div>
+          )}
         </Show>
       </div>
     </div>

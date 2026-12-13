@@ -9,6 +9,8 @@ export type VisualAction = "take_over" | "hand_back" | "switch_tab" | "close_tab
 export type VisualExportKind = "png" | "svg" | "webm" | "offline" | "capture" | "download"
 /** The person's browsing in the website tabs (`openscience:browser-web`). */
 export type WebAction =
+  | "open_address"
+  | "retry"
   | "navigate"
   | "back"
   | "forward"
@@ -31,6 +33,10 @@ export interface WebTab {
   title: string
   /** The tab's page is live (an idle tab unloads and keeps its address and title). */
   loaded: boolean
+  loading?: boolean
+  httpStatus?: number
+  loadError?: string
+  canRetry?: boolean
   /** The person signed in to this site in the pane. */
   signedIn: boolean
   saveable?: boolean
@@ -101,6 +107,8 @@ export interface VisualState {
   busy?: string
   /** The agent just opened a visual: show the Browser tab. */
   reveal?: boolean
+  /** A person pressed the address shortcut in the focused website. */
+  focusAddress?: boolean
   /** What the pane shows: the active visual, or the active website tab. */
   view: "visual" | "web"
   web: {
@@ -314,6 +322,7 @@ export function siteOrigin(url: string) {
 
 /** A website tab's name: its page title, else its host. */
 export function webLabel(tab: WebTab) {
+  if (!tab.title.trim() && (!tab.url || tab.url === "about:blank")) return "New tab"
   return tab.title.trim() || parseURL(tab.url)?.hostname || tab.url
 }
 
