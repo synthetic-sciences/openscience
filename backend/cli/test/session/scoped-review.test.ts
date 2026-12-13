@@ -5,6 +5,7 @@ import { Session } from "../../src/session"
 import { Identifier } from "../../src/id/id"
 import { SessionReview } from "../../src/collaboration/session-review"
 import { Server } from "../../src/server/server"
+import { mountedFetch } from "../../src/web/base-path"
 
 test("scoped invitations select visible excerpts, attribute comments, enforce revisions and revoke separately", async () => {
   await using dir = await tmpdir({ git: true })
@@ -75,6 +76,18 @@ test("scoped invitations select visible excerpts, attribute comments, enforce re
       expect((await post(viewer.url, nonce)).status).toBe(403)
       expect((await post(editor.url, nonce)).status).toBe(303)
       expect((await post(editor.url, nonce)).status).toBe(303)
+      const mounted = mountedFetch(Server.App(), "/lab/app")
+      const prefixed = "/lab/app" + new URL(editor.url).pathname
+      const page = await mounted(new Request("http://localhost" + prefixed))
+      expect(await page.text()).toContain(`action="${prefixed}/comments"`)
+      const duplicate = await mounted(
+        new Request("http://localhost" + prefixed + "/comments", {
+          method: "POST",
+          body: new URLSearchParams({ nonce, version: "1", text: "Repeat with six samples." }),
+        }),
+      )
+      expect(duplicate.status).toBe(303)
+      expect(duplicate.headers.get("location")).toBe(prefixed)
       expect(SessionReview.get(project, session.id)?.comments).toEqual([
         expect.objectContaining({
           author: "Jo",

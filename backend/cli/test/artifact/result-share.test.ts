@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { ArtifactStore } from "../../src/artifact/store"
 import { ResultShare } from "../../src/artifact/result-share"
 import { Server } from "../../src/server/server"
+import { mountedFetch } from "../../src/web/base-path"
 
 async function save(projectID: string, file: string, content: Blob) {
   return ArtifactStore.save({
@@ -56,6 +57,20 @@ test("publish, reopen and revoke a single immutable version with only the review
   const image = await Server.App().request(url)
   expect(image.headers.get("content-type")).toBe("image/png")
   expect(await image.arrayBuffer()).toEqual(pixel.buffer.slice(pixel.byteOffset, pixel.byteOffset + pixel.byteLength))
+  const mounted = mountedFetch(Server.App(), "/lab/app")
+  const shared = await ResultShare.publish(
+    project,
+    result.id,
+    input,
+    preview.fingerprint,
+    "http://localhost",
+    "/lab/app",
+  )
+  const published = await mounted(new Request(shared.url))
+  expect(new URL(shared.url).pathname).toStartWith("/lab/app/shared/results/")
+  expect(await published.text()).toContain(`src="${new URL(shared.url).pathname}/figures/0"`)
+  expect((await mounted(new Request(shared.url + "/figures/0"))).headers.get("content-type")).toBe("image/png")
+  expect(await ResultShare.revoke(project, result.id, shared.id)).toBe(true)
   await save(project, "answer.md", new Blob(["Updated private answer."]))
   expect(await (await page()).text()).toEqual(html)
   expect(await ResultShare.list("other-project", result.id)).toEqual([])

@@ -40,6 +40,8 @@ location /lab/openscience/ {
 
 Use the same prefix for API clients, health probes and event streams. For example, the health URL is `https://research.example.org/lab/openscience/global/health`. The JSON readiness URL includes the mount. A path can have multiple segments made of letters, digits, hyphens, dots, underscores and tildes. Omit the option or use `/` to serve at the root.
 
+If you share Results or invite reviewers through this proxy, set `OPENSCIENCE_RESULT_SHARE_ORIGIN=https://research.example.org` on the server. Set only the HTTPS origin. OpenScience adds the prefix to the generated links. Keep these links out of access logs.
+
 Run each instance on a separate port with its own data and configuration directories. The browser keeps drafts, recent folders and project state scoped to the mount. Paths share a browser origin, so use separate origins and authenticated access for projects with different trust boundaries.
 
 ## Connect to a separately managed server
