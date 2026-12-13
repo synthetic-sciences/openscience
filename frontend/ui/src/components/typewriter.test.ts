@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { createRevealLimit, createRevealState, noteArrival, REVEAL, stepReveal } from "./typewriter"
+import { splitMarkdownBlocks } from "../context/marked"
 import recorded from "./fixtures/stream-arrivals.json"
 
 const FRAME = 1000 / 60
@@ -166,6 +167,52 @@ describe("revealLimit", () => {
   test("releases a hold that grew too long to be markup", () => {
     const text = "a stray ` then " + "words ".repeat(30)
     expect(revealLimit(text, false)).toBe(text.length)
+  })
+
+  test("holds a last line that may still become an ordered-list marker", () => {
+    expect(revealLimit("1. a\n\n2", false)).toBe(6)
+    expect(revealLimit("1. a\n\n  12)", false)).toBe(6)
+    expect(revealLimit("1. a\n\n2. b", false)).toBe(10)
+    expect(revealLimit("1. a\n\n2 apples", false)).toBe(14)
+  })
+
+  test("an ordered list streamed char by char never settles a list the final render merges", async () => {
+    const text = "1. a\n\n2. b\n\nAfter"
+    const ends = (blocks: string[]) => blocks.map((_, index) => blocks.slice(0, index + 1).join("").length)
+    const final = new Set(ends((await splitMarkdownBlocks(text))!))
+    const limit = createRevealLimit()
+    for (let end = 1; end <= text.length; end++) {
+      const shown = text.slice(0, limit(text.slice(0, end), false))
+      expect(shown).not.toMatch(/(?:^|\n)[ \t]*\d+[.)]?$/)
+      const settled = ends((await splitMarkdownBlocks(shown)) ?? [shown]).slice(0, -1)
+      for (const boundary of settled) expect(final.has(boundary)).toBe(true)
+    }
+  })
+
+  test("holds an open display math block until its closing line", () => {
+    const limit = createRevealLimit()
+    expect(limit("Intro\n\n$$\n", false)).toBe(7)
+    expect(limit("Intro\n\n$$\nx^2\n", false)).toBe(7)
+    expect(limit("Intro\n\n$$\nx^2\n$$", false)).toBe(7)
+    expect(limit("Intro\n\n$$\nx^2\n$$\n", false)).toBe(17)
+    expect(revealLimit("Intro\n\n$$\nx^2\n", false)).toBe(7)
+    // `$$` in a code fence is code, not math.
+    expect(revealLimit("```\n$$\n```\nafter", false)).toBe(16)
+  })
+
+  test("releases an open display math block that grew past its bound", () => {
+    const body = "x + ".repeat(REVEAL.displayMathMax / 4) + "\n"
+    const text = `Intro\n\n$$\n${body}`
+    expect(revealLimit(text, false)).toBe(text.length)
+  })
+
+  test("holds a trailing emphasis marker that may still double", () => {
+    expect(revealLimit("Some *", false)).toBe(5)
+    expect(revealLimit("Some _", false)).toBe(5)
+    expect(revealLimit("Some *em* and", false)).toBe(13)
+    expect(revealLimit("Intro\n* ", false)).toBe(8)
+    expect(revealLimit("Some *", true)).toBe(6)
+    expect(revealLimit("```\na *", false)).toBe(7)
   })
 
   test("a reused limit counts fences incrementally and agrees with a fresh one", async () => {

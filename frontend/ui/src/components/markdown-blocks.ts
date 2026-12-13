@@ -24,47 +24,55 @@ export type StreamFrame = {
 
 type Render = (markdown: string) => Promise<string>
 type Split = (markdown: string) => Promise<string[] | undefined>
+type Waiter = { text: string; resolve: (frame: StreamFrame) => void; reject: (error: unknown) => void }
 
-export function createBlockStream(render: Render, split: Split) {
-  let generation = 0
-  let settledText = ""
-  let settled: string[] = []
-  let running: Promise<void> | undefined
-  let pending: { text: string; resolve: (frame: StreamFrame) => void; reject: (error: unknown) => void }[] = []
+export type BlockStream = {
+  /** Render `text`, reusing every block settled by an earlier update it extends. */
+  update(text: string): Promise<StreamFrame>
+}
+
+export function createBlockStream(render: Render, split: Split): BlockStream {
+  const state = {
+    generation: 0,
+    settledText: "",
+    settled: [] as string[],
+    running: undefined as Promise<void> | undefined,
+    pending: [] as Waiter[],
+  }
 
   async function compute(text: string): Promise<StreamFrame> {
-    if (!text.startsWith(settledText)) {
-      generation++
-      settledText = ""
-      settled = []
+    if (!text.startsWith(state.settledText)) {
+      state.generation++
+      state.settledText = ""
+      state.settled = []
     }
-    const tail = text.slice(settledText.length)
+    const tail = text.slice(state.settledText.length)
     // A split can fail (the parser chunk did not load, the lexer threw). The
     // tail rendered whole is still correct, only slower, so a failure must not
     // reach the caller and break the reply.
     const blocks = (await split(tail).catch(() => undefined)) ?? [tail]
     for (const block of blocks.slice(0, -1)) {
-      settled.push(await render(block))
-      settledText += block
+      state.settled.push(await render(block))
+      state.settledText += block
     }
     const last = blocks.at(-1) ?? ""
-    return { generation, settled: settled.slice(), live: last ? await render(last) : "" }
+    return { generation: state.generation, settled: state.settled.slice(), live: last ? await render(last) : "" }
   }
 
   // Updates arrive once per animation frame. While one is being rendered,
   // keep only the newest text: every caller still waiting gets its frame,
   // which is never older than the text it asked for.
   function drain() {
-    if (running || pending.length === 0) return
-    const batch = pending
-    pending = []
+    if (state.running || state.pending.length === 0) return
+    const batch = state.pending
+    state.pending = []
     const text = batch[batch.length - 1].text
-    running = compute(text).then(
+    state.running = compute(text).then(
       (frame) => batch.forEach((waiter) => waiter.resolve(frame)),
       (error) => batch.forEach((waiter) => waiter.reject(error)),
     )
-    running.finally(() => {
-      running = undefined
+    state.running.finally(() => {
+      state.running = undefined
       drain()
     })
   }
@@ -72,11 +80,17 @@ export function createBlockStream(render: Render, split: Split) {
   return {
     update(text: string): Promise<StreamFrame> {
       return new Promise((resolve, reject) => {
-        pending.push({ text, resolve, reject })
+        state.pending.push({ text, resolve, reject })
         drain()
       })
     },
   }
+}
+
+export type StreamView = {
+  apply(frame: StreamFrame): void
+  /** Someone else rewrote the container: the next frame starts it over. */
+  reset(): void
 }
 
 /**
@@ -90,7 +104,7 @@ export function createStreamView(
   container: HTMLElement,
   prepare: (html: string) => ChildNode[],
   morph: (from: ChildNode, to: ChildNode) => void,
-) {
+): StreamView {
   const applied = { generation: -1, settled: 0, live: [] as ChildNode[] }
   return {
     apply(frame: StreamFrame) {
@@ -101,15 +115,12 @@ export function createStreamView(
         applied.live = []
       }
       for (const html of frame.settled.slice(applied.settled)) {
-        const nodes = prepare(html)
-        if (applied.live.length > 0) morphNodes(container, applied.live, nodes, morph)
-        else container.append(...nodes)
+        morphNodes(container, applied.live, prepare(html), morph)
         applied.live = []
         applied.settled++
       }
       applied.live = morphNodes(container, applied.live, prepare(frame.live), morph)
     },
-    /** Someone else rewrote the container: the next frame starts it over. */
     reset() {
       applied.generation = -1
     },
@@ -124,21 +135,31 @@ function morphNodes(
   next: ChildNode[],
   morph: (from: ChildNode, to: ChildNode) => void,
 ): ChildNode[] {
-  const result: ChildNode[] = []
-  for (let index = 0; index < next.length; index++) {
-    const from = previous[index]
-    const to = next[index]
-    if (from && from.nodeType === to.nodeType && from.nodeName === to.nodeName) {
-      if (from.nodeType === Node.TEXT_NODE) {
-        if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue
-      } else morph(from, to)
-      result.push(from)
-      continue
-    }
-    if (from) from.replaceWith(to)
-    else container.append(to)
-    result.push(to)
-  }
+  const result = next.map((to, index) => morphNode(container, previous[index], to, morph))
   for (const extra of previous.slice(next.length)) extra.remove()
   return result
+}
+
+/** Bring `from` to `to` in place when they are the same kind of node, else
+ * put `to` in its place (or at the end). Returns the node now shown. */
+function morphNode(
+  container: HTMLElement,
+  from: ChildNode | undefined,
+  to: ChildNode,
+  morph: (from: ChildNode, to: ChildNode) => void,
+): ChildNode {
+  if (!from) {
+    container.append(to)
+    return to
+  }
+  if (from.nodeType !== to.nodeType || from.nodeName !== to.nodeName) {
+    from.replaceWith(to)
+    return to
+  }
+  if (from.nodeType !== Node.TEXT_NODE) {
+    morph(from, to)
+    return from
+  }
+  if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue
+  return from
 }

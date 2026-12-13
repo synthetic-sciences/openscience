@@ -775,7 +775,7 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   // Memoized: the typewriter reads it on every animation frame.
   const displayText = createMemo(() => (part.text ?? "").trim())
   const streaming = () => props.message.role === "assistant" && !completedAt(props.message) && !part.time?.end
-  const throttledText = createTypewriter(displayText, () => !streaming())
+  const revealedText = createTypewriter(displayText, () => !streaming())
   const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
@@ -787,13 +787,13 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   }
 
   return (
-    <Show when={throttledText()}>
+    <Show when={revealedText()}>
       <div data-component="text-part" data-streaming={streaming() ? "true" : undefined}>
         <div data-slot="text-part-body">
           <Markdown
             data-slot={props.message.role === "assistant" ? "assistant-prose" : undefined}
-            text={throttledText()}
-            streaming={streaming() || throttledText() !== displayText()}
+            text={revealedText()}
+            streaming={streaming() || revealedText() !== displayText()}
             cacheKey={part.id}
           />
           <Show when={!props.hideCopy}>

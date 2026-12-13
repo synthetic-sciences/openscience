@@ -102,18 +102,4 @@ test("a long reply replayed at the recorded rhythm reveals steadily and renders 
   const whole = document.createElement("div")
   reconcileMarkdown(whole, prepareMarkdown(await render(text), { labels }))
   expect(container.innerHTML).toBe(whole.innerHTML)
-
-  // Reveal-rate variation: characters per 100 ms window while text arrives.
-  const end = trace.at(-1)![0]
-  const windows = Array.from({ length: Math.floor(end / 100) }, (_, index) =>
-    updates
-      .filter((update) => update.at >= index * 100 && update.at < (index + 1) * 100)
-      .reduce((sum, update) => sum + update.added, 0),
-  )
-  const mean = windows.reduce((sum, value) => sum + value, 0) / windows.length
-  const deviation = Math.sqrt(windows.reduce((sum, value) => sum + (value - mean) ** 2, 0) / windows.length)
-  console.log(
-    `stream replay: ${text.length} characters, ${updates.length} updates, ${steps.length - steady.length} catch-up frames, ` +
-      `reveal-rate variation ${(deviation / mean).toFixed(2)} per 100 ms`,
-  )
 }, 120_000)

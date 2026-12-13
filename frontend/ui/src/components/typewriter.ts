@@ -32,6 +32,10 @@ export const REVEAL = {
     severeAgeMs: 1500,
   },
   maxFrameMs: 250,
+  // An open `$$` block is held until its closing line, so the math body does
+  // not show as a paragraph first. Real formulas are far shorter; a block this
+  // long was never closed, and holding it longer would stall the reply.
+  displayMathMax: 2000,
 } as const
 
 export type RevealState = {
@@ -106,38 +110,67 @@ function shiftGear(state: RevealState, backlog: number, age: number, now: number
 }
 
 const HOLD_MAX = 120
-const FENCE = /^ {0,3}(?:`{3,}|~{3,})/gm
+const FENCE = /^ {0,3}(?:`{3,}|~{3,})/
+/** A line that opens or closes display math. */
+const MATH = /^[ \t]*\$\$$/
 const TABLE_ROW = /^ {0,3}\|/
 /** A line that may still become a table's delimiter row, such as `|--`. */
 const DELIMITER_PREFIX = /^ {0,3}\|?[ \t:|-]*$/
+/** A line that may still become an ordered-list marker, such as `2` or `2.`. */
+const LIST_NUMBER = /^[ \t]*\d{1,9}[.)]?$/
+
+/** How much of a streaming text may be shown, given whether it is complete. */
+export type RevealLimit = (text: string, done: boolean) => number
 
 /**
  * How much of a streaming text may be shown. Markup that is still open at the
  * end is held back until it closes, so `**bold` or a half-written link never
  * flashes as raw syntax: an unclosed inline code span, strong emphasis or link,
- * or a line that is starting a table row, fence or display math. A hold longer
- * than `HOLD_MAX` characters is released; the text was not markup after all.
+ * a trailing `*` or `_` that may still double, or a line that is starting a
+ * table row, fence, display math or ordered-list item. A hold longer than
+ * `HOLD_MAX` characters is released; the text was not markup after all. An
+ * open display math block is held whole, up to `REVEAL.displayMathMax`.
  *
  * The returned function is called on every frame with a growing text, so it
- * counts fence lines only in the lines completed since the previous call.
+ * scans for fence and math lines only in the lines completed since the
+ * previous call.
  */
-export function createRevealLimit() {
-  const fences = { counted: "", count: 0 }
+export function createRevealLimit(): RevealLimit {
+  const blocks = { counted: "", fence: false, math: undefined as number | undefined }
   return (text: string, done: boolean): number => {
     if (done) return text.length
     const lineStart = text.lastIndexOf("\n") + 1
-    if (!text.startsWith(fences.counted)) {
-      fences.counted = ""
-      fences.count = 0
+    if (!text.startsWith(blocks.counted)) {
+      blocks.counted = ""
+      blocks.fence = false
+      blocks.math = undefined
     }
-    fences.count += text.slice(fences.counted.length, lineStart).match(FENCE)?.length ?? 0
-    fences.counted = text.slice(0, lineStart)
-    const inFence = fences.count % 2 === 1
-    const open = openMarkup(text.slice(lineStart), inFence)
-    const header = inFence ? undefined : tableHeader(text, lineStart)
+    for (let at = blocks.counted.length; at < lineStart;) {
+      const next = text.indexOf("\n", at) + 1
+      scanLine(blocks, text.slice(at, next - 1), at)
+      at = next
+    }
+    blocks.counted = text.slice(0, lineStart)
+    if (blocks.math !== undefined && text.length - blocks.math <= REVEAL.displayMathMax) return blocks.math
+    const open = openMarkup(text.slice(lineStart), blocks.fence)
+    const header = blocks.fence ? undefined : tableHeader(text, lineStart)
     const end = header ?? (open === undefined ? text.length : lineStart + open)
     return text.length - end > HOLD_MAX ? text.length : end
   }
+}
+
+/** Track whether a complete line leaves a code fence or display math open.
+ * `$$` in code is code, and a fence marker inside math is part of the math. */
+function scanLine(blocks: { fence: boolean; math: number | undefined }, line: string, at: number) {
+  if (blocks.math !== undefined) {
+    if (MATH.test(line)) blocks.math = undefined
+    return
+  }
+  if (FENCE.test(line)) {
+    blocks.fence = !blocks.fence
+    return
+  }
+  if (!blocks.fence && MATH.test(line)) blocks.math = at
 }
 
 /**
@@ -159,7 +192,13 @@ function openMarkup(line: string, inFence: boolean): number | undefined {
   if (/^ {0,3}(?:`{3}|~{3}|`{1,2}$|~{1,2}$|\||\$\$)/.test(line)) return 0
   // Code inside an open fence is shown as written; only prose holds markup.
   if (inFence) return undefined
+  // A bare number after a list would settle that list on its own, tight, and
+  // the final render would merge it with the next item into one loose list.
+  if (LIST_NUMBER.test(line)) return 0
   const starts = [
+    // A lone trailing `*` or `_` may become `**`, which is then held; shown
+    // now, it would stay on screen as raw text while the rest waits.
+    /[*_]$/.test(line) ? line.length - 1 : undefined,
     unmatched(line, "`"),
     unmatched(
       line.replace(/`[^`]*`/g, (span) => " ".repeat(span.length)),
@@ -219,12 +258,19 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
   let raf = 0
   let previous = 0
 
+  /** Jump to `limit` when `revealAtOnce`; reports whether it did. */
+  const jumpIfAtOnce = (limit: number) => {
+    if (!revealAtOnce()) return false
+    state.position = Math.max(state.position, limit)
+    return true
+  }
+
   const tick = (now: number) => {
     const target = getText()
     const limit = revealLimit(target, done())
     const elapsed = previous ? now - previous : 1000 / 60
     previous = now
-    if (revealAtOnce()) state.position = Math.max(state.position, limit)
+    jumpIfAtOnce(limit)
     const count = stepReveal(state, limit, now, elapsed)
     setShown(target.slice(0, count))
     raf = count < limit ? requestAnimationFrame(tick) : 0
@@ -242,8 +288,7 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
       return
     }
     noteArrival(state, limit, performance.now())
-    if (revealAtOnce()) {
-      state.position = Math.max(state.position, limit)
+    if (jumpIfAtOnce(limit)) {
       setShown(target.slice(0, Math.floor(state.position)))
       return
     }

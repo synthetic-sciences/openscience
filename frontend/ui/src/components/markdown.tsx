@@ -365,7 +365,7 @@ type PrepareOptions = {
  * local image sources, file links and code frames are applied before the
  * nodes reach the live DOM, the same way for a whole message and for one
  * streamed block, so reconciliation never fights them. */
-export function prepareMarkdown(html: string, options: PrepareOptions) {
+export function prepareMarkdown(html: string, options: PrepareOptions): HTMLElement {
   const temp = document.createElement("div")
   temp.innerHTML = html
   if (options.tables) {
