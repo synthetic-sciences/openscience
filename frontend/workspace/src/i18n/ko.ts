@@ -210,7 +210,7 @@ export const dict = {
   "common.attachment": "첨부 파일",
 
   "prompt.placeholder.shell": "셸 명령어 입력...",
-  "prompt.placeholder.normal": "진행할 연구 과제를 설명하세요…",
+  "prompt.placeholder.normal": "질문이나 작업 내용을 입력하세요…",
   "prompt.placeholder.summarizeComments": "댓글 요약…",
   "prompt.placeholder.summarizeComment": "댓글 요약…",
   "prompt.mode.shell": "셸",

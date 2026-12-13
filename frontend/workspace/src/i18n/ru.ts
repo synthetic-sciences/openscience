@@ -212,7 +212,7 @@ export const dict = {
   "common.attachment": "вложение",
 
   "prompt.placeholder.shell": "Введите команду оболочки...",
-  "prompt.placeholder.normal": "Опишите исследовательскую задачу, над которой хотите работать…",
+  "prompt.placeholder.normal": "Задайте вопрос или опишите задачу…",
   "prompt.placeholder.summarizeComments": "Суммировать комментарии…",
   "prompt.placeholder.summarizeComment": "Суммировать комментарий…",
   "prompt.mode.shell": "Оболочка",

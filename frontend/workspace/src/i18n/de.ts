@@ -217,7 +217,7 @@ export const dict = {
   "common.attachment": "Anhang",
 
   "prompt.placeholder.shell": "Shell-Befehl eingeben...",
-  "prompt.placeholder.normal": "Beschreiben Sie die Forschungsaufgabe, an der Sie arbeiten möchten…",
+  "prompt.placeholder.normal": "Stelle eine Frage oder beschreibe eine Aufgabe…",
   "prompt.placeholder.summarizeComments": "Kommentare zusammenfassen…",
   "prompt.placeholder.summarizeComment": "Kommentar zusammenfassen…",
   "prompt.mode.shell": "Shell",

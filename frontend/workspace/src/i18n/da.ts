@@ -211,7 +211,7 @@ export const dict = {
   "common.attachment": "vedhæftning",
 
   "prompt.placeholder.shell": "Indtast shell-kommando...",
-  "prompt.placeholder.normal": "Beskriv den forskningsopgave, du vil arbejde med…",
+  "prompt.placeholder.normal": "Stil et spørgsmål eller beskriv en opgave…",
   "prompt.placeholder.summarizeComments": "Opsummér kommentarer…",
   "prompt.placeholder.summarizeComment": "Opsummér kommentar…",
   "prompt.mode.shell": "Shell",

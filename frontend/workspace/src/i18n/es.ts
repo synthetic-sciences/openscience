@@ -212,7 +212,7 @@ export const dict = {
   "common.attachment": "adjunto",
 
   "prompt.placeholder.shell": "Introduce comando de shell...",
-  "prompt.placeholder.normal": "Describe la tarea de investigación en la que quieres trabajar…",
+  "prompt.placeholder.normal": "Haz una pregunta o describe una tarea…",
   "prompt.placeholder.summarizeComments": "Resumir comentarios…",
   "prompt.placeholder.summarizeComment": "Resumir comentario…",
   "prompt.mode.shell": "Shell",

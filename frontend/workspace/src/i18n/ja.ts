@@ -211,7 +211,7 @@ export const dict = {
   "common.attachment": "添付ファイル",
 
   "prompt.placeholder.shell": "シェルコマンドを入力...",
-  "prompt.placeholder.normal": "取り組みたい研究課題を入力…",
+  "prompt.placeholder.normal": "質問や作業内容を入力…",
   "prompt.placeholder.summarizeComments": "コメントを要約…",
   "prompt.placeholder.summarizeComment": "コメントを要約…",
   "prompt.mode.shell": "Shell",

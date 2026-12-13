@@ -212,7 +212,7 @@ export const dict = {
   "common.attachment": "附件",
 
   "prompt.placeholder.shell": "輸入 shell 命令...",
-  "prompt.placeholder.normal": "描述你想進行的研究任務…",
+  "prompt.placeholder.normal": "提出問題或描述任務…",
   "prompt.placeholder.summarizeComments": "摘要評論…",
   "prompt.placeholder.summarizeComment": "摘要這則評論…",
   "prompt.mode.shell": "Shell",

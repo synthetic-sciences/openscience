@@ -213,7 +213,7 @@ export const dict = {
   "common.attachment": "vedlegg",
 
   "prompt.placeholder.shell": "Skriv inn shell-kommando...",
-  "prompt.placeholder.normal": "Beskriv forskningsoppgaven du vil arbeide med…",
+  "prompt.placeholder.normal": "Still et spørsmål eller beskriv en oppgave…",
   "prompt.placeholder.summarizeComments": "Oppsummer kommentarer…",
   "prompt.placeholder.summarizeComment": "Oppsummer kommentar…",
   "prompt.mode.shell": "Shell",

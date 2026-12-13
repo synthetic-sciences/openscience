@@ -1,5 +1,13 @@
-import { Show, type JSX } from "solid-js"
-import { IconCpu, IconFolder, IconTerminal, IconActivity, IconBookOpen, IconVisual } from "@/atlas/shared/Icon"
+import { createSignal, Show, type JSX } from "solid-js"
+import {
+  IconChevronDown,
+  IconCpu,
+  IconFolder,
+  IconTerminal,
+  IconActivity,
+  IconBookOpen,
+  IconVisual,
+} from "@/atlas/shared/Icon"
 import { preloadTerminal } from "@/components/terminal"
 import type { dict as en } from "@/i18n/en"
 import { publicContextAvailable } from "./public-contexts"
@@ -135,18 +143,28 @@ export function SidebarAction(props: {
 }
 
 export function SessionSidebarActions(props: {
+  rail?: boolean
   context: SessionContext
   contextOpen: boolean
   onContext: (context: SessionContext) => void
   t?: (key: SidebarKey) => string
 }): JSX.Element {
   const text = translate(props.t)
+  const [folded, setFolded] = createSignal(false)
+  const visible = () => props.rail || !folded()
   return (
     <div class="session-sidebar__context-actions">
-      <div class="session-sidebar__group-label" aria-hidden="true">
+      <button
+        class="session-sidebar__group-label"
+        type="button"
+        aria-expanded={visible()}
+        aria-controls="workspace-views"
+        onClick={() => setFolded(!folded())}
+      >
         Workspace
-      </div>
-      <div class="session-sidebar__action-list">
+        <IconChevronDown size={14} />
+      </button>
+      <div id="workspace-views" class="session-sidebar__action-list" hidden={!visible()}>
         <SidebarAction
           label="Files"
           detail="Project files"

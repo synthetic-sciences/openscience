@@ -15,11 +15,35 @@ test("sidebar keeps recent sessions visible without a permanent search field", a
 
     const sidebar = page.locator(".session-sidebar")
     await expect(sidebar).toBeVisible()
-    await expect(sidebar.getByRole("button", { name: "New research" })).toBeVisible()
+    await expect(sidebar.getByRole("button", { name: "New chat" })).toBeVisible()
     await expect(sidebar.getByPlaceholder("Search sessions")).toHaveCount(0)
     await expect(sidebar.getByRole("tablist")).toHaveCount(0)
     await expect(sidebar.getByRole("button", { name: oneTitle, exact: true })).toBeVisible()
     await expect(sidebar.getByRole("button", { name: twoTitle, exact: true })).toBeVisible()
+    const workspace = sidebar.getByRole("button", { name: "Workspace", exact: true })
+    await workspace.click()
+    await expect(sidebar.getByRole("button", { name: "Open project terminal" })).toBeHidden()
+    await expect(sidebar.getByRole("button", { name: "Customize OpenScience" })).toBeVisible()
+    await workspace.click()
+    await expect(sidebar.getByRole("button", { name: "Open project terminal" })).toBeVisible()
+
+    const toggle = sidebar.getByRole("button", { name: "Filter sessions", exact: true })
+    const filter = sidebar.getByRole("searchbox", { name: "Filter sessions by title" })
+    await toggle.click()
+    await expect(filter).toBeFocused()
+    await filter.fill("no matching chat " + stamp)
+    await expect(sidebar.getByRole("status")).toHaveText("No matching sessions")
+    await filter.press("Escape")
+    await expect(toggle).toBeFocused()
+    await toggle.press("Enter")
+    await filter.fill(twoTitle.toUpperCase())
+    await expect(sidebar.getByRole("button", { name: oneTitle, exact: true })).toHaveCount(0)
+    await filter.press("ArrowDown")
+    await expect(sidebar.getByRole("button", { name: twoTitle, exact: true })).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(sidebar.getByRole("button", { name: twoTitle, exact: true })).toHaveAttribute("aria-current", "page")
+    await expect(filter).toHaveCount(0)
+    await expect(sidebar.getByRole("button", { name: oneTitle, exact: true })).toBeVisible()
   } finally {
     await sdk.session.delete({ sessionID: one.id }).catch(() => undefined)
     await sdk.session.delete({ sessionID: two.id }).catch(() => undefined)
@@ -37,7 +61,7 @@ test.describe("mobile workspace", () => {
 
     await page.getByRole("button", { name: "Show sessions" }).click()
     await expect(sidebar).toHaveAttribute("data-mobile-open", "true")
-    await expect(sidebar.getByRole("button", { name: "New research" })).toBeVisible()
+    await expect(sidebar.getByRole("button", { name: "New chat" })).toBeVisible()
 
     // The backdrop button spans the full viewport behind the drawer, so a
     // centered click lands on the drawer that covers it. Dispatch the click on

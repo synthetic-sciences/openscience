@@ -209,7 +209,7 @@ export const dict = {
   "common.attachment": "ไฟล์แนบ",
 
   "prompt.placeholder.shell": "ป้อนคำสั่งเชลล์...",
-  "prompt.placeholder.normal": "อธิบายงานวิจัยที่คุณต้องการทำ…",
+  "prompt.placeholder.normal": "ถามคำถามหรืออธิบายงาน…",
   "prompt.placeholder.summarizeComments": "สรุปความคิดเห็น…",
   "prompt.placeholder.summarizeComment": "สรุปความคิดเห็น…",
   "prompt.mode.shell": "เชลล์",

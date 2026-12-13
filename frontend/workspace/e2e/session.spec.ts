@@ -87,7 +87,7 @@ test("session lifecycle works through the sidebar UI", async ({ page, slug, sdk,
   try {
     await openSession()
 
-    const newResearch = page.getByRole("button", { name: "New research", exact: true })
+    const newResearch = page.getByRole("button", { name: "New chat", exact: true })
     const sidebar = page.getByRole("complementary").filter({ has: newResearch })
     const rows = sidebar.locator(".session-sidebar__session")
     await expect(sidebar).toBeVisible()
@@ -167,7 +167,7 @@ test("opening project Compute from a new route keeps the draft route and surface
   openSession,
 }) => {
   await openSession()
-  await page.getByRole("button", { name: "New research", exact: true }).click()
+  await page.getByRole("button", { name: "New chat", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/${slug}/session/new(?:\\?|#|$)`))
   const before = (await sdk.session.list()).data?.length ?? 0
 

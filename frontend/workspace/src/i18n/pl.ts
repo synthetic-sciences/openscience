@@ -211,7 +211,7 @@ export const dict = {
   "common.attachment": "załącznik",
 
   "prompt.placeholder.shell": "Wpisz polecenie terminala...",
-  "prompt.placeholder.normal": "Opisz zadanie badawcze, nad którym chcesz pracować…",
+  "prompt.placeholder.normal": "Zadaj pytanie lub opisz zadanie…",
   "prompt.placeholder.summarizeComments": "Podsumuj komentarze…",
   "prompt.placeholder.summarizeComment": "Podsumuj komentarz…",
   "prompt.mode.shell": "Terminal",
