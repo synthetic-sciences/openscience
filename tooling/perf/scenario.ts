@@ -133,6 +133,21 @@ function normalize(route: string) {
     .replace(/\/assets\/[^/]+$/, "/assets/:file")
 }
 
+/**
+ * The catalog every run reads: the committed models.dev fixture the tests use.
+ * Without it a source checkout has no catalog snapshot and the server would see
+ * zero providers in CI, or the developer's own cache locally. Base and head get
+ * the same bytes, so both measure the same catalog.
+ */
+const catalogFile = path.join(
+  path.resolve(args.source ?? path.join(import.meta.dir, "../..")),
+  "backend/cli/test/fixture/models-catalog.json.gz",
+)
+const catalog = Bun.gunzipSync(await Bun.file(catalogFile).arrayBuffer())
+
+/** Fewer than this many providers means the catalog did not load. */
+const MIN_PROVIDERS = 50
+
 /** A route this tree does not serve. Only the base tree may lack routes. */
 class RouteMissing extends Error {}
 
@@ -149,12 +164,46 @@ type Call = { scope?: boolean; method?: string; body?: unknown }
  */
 async function run(result: Result, index: number, source: string, tolerateMissing: boolean) {
   const scratch = await mkdtemp(path.join(os.tmpdir(), "openscience-perf-"))
+  // Cleanup wraps everything after mkdtemp, so a failed fixture or config
+  // write does not leave the folder behind.
+  try {
+    await measure(result, index, source, tolerateMissing, scratch)
+  } finally {
+    await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+async function measure(result: Result, index: number, source: string, tolerateMissing: boolean, scratch: string) {
   const home = path.join(scratch, "home")
   const config = path.join(scratch, "config")
   const data = path.join(scratch, "data")
   const project = path.join(scratch, "project")
-  await Promise.all([mkdir(home, { recursive: true }), mkdir(config, { recursive: true }), mkdir(data)])
+  // XDG folders live in the scratch dir so the server never reads the
+  // developer's own cache or config, as backend/cli/test/preload.ts does.
+  const xdg = {
+    XDG_DATA_HOME: path.join(scratch, "share"),
+    XDG_CACHE_HOME: path.join(scratch, "cache"),
+    XDG_CONFIG_HOME: path.join(scratch, "xdg-config"),
+    XDG_STATE_HOME: path.join(scratch, "state"),
+  }
+  const cacheDir = path.join(xdg.XDG_CACHE_HOME, "openscience")
+
+  await Promise.all([
+    mkdir(home, { recursive: true }),
+    mkdir(config, { recursive: true }),
+    mkdir(data),
+    mkdir(cacheDir, { recursive: true }),
+  ])
   await fixtureProject(project)
+  // The version file keeps global/index.ts from wiping the cache dir on start;
+  // it must match that file's CACHE_VERSION in the tree being run.
+  const version = (
+    await Bun.file(path.join(source, "backend/cli/src/global/index.ts"))
+      .text()
+      .catch(() => "")
+  ).match(/const CACHE_VERSION = "([^"]+)"/)?.[1]
+  if (version) await Bun.write(path.join(cacheDir, "version"), version)
+  await Bun.write(path.join(cacheDir, "models.json"), catalog)
   await Bun.write(
     path.join(config, "openscience.json"),
     JSON.stringify({
@@ -186,6 +235,7 @@ async function run(result: Result, index: number, source: string, tolerateMissin
     ...(process.env as Record<string, string>),
     HOME: home,
     USERPROFILE: home,
+    ...xdg,
     OPENSCIENCE_CONFIG_DIR: config,
     OPENSCIENCE_DATA_DIR: data,
     OPENSCIENCE_DISABLE_MODELS_FETCH: "1",
@@ -251,7 +301,8 @@ async function run(result: Result, index: number, source: string, tolerateMissin
     }
     const call = async (route: string, options: Call = {}): Promise<unknown> => {
       const text = await send(route, options)
-      // The app's HTML fallback answers unknown routes with 200 and a page.
+      // Empty bodies carry nothing to parse. Older trees answered unknown
+      // routes with their HTML page and a 200; that is no JSON either.
       return text && !text.startsWith("<") ? JSON.parse(text) : undefined
     }
     const step = async <T>(name: string, action: () => Promise<T>) => {
@@ -285,7 +336,20 @@ async function run(result: Result, index: number, source: string, tolerateMissin
 
     const globalBootstrap = () =>
       Promise.all([call("/path"), call("/global/config"), call("/project"), call("/provider"), call("/provider/auth")])
-    await step("global-bootstrap", globalBootstrap)
+    const bootstrapped = await step("global-bootstrap", globalBootstrap)
+    // Fewer providers than this means the catalog did not load, and every
+    // catalog timing would measure an empty catalog. The first bootstrap
+    // answer is read so the check adds no request of its own.
+    const providers = bootstrapped?.[3]
+    const listed =
+      typeof providers === "object" && providers !== null && "all" in providers && Array.isArray(providers.all)
+        ? providers.all.length
+        : 0
+    if (listed < MIN_PROVIDERS)
+      throw new Error(
+        `/provider listed ${listed} providers, expected at least ${MIN_PROVIDERS}; the model catalog did not load`,
+      )
+    console.error(`catalog: ${listed} providers (${path.basename(source)})`)
     await step("global-bootstrap-warm", globalBootstrap)
 
     await step("project-open", () =>
@@ -376,7 +440,6 @@ async function run(result: Result, index: number, source: string, tolerateMissin
     server.kill()
     await server.exited
     await draining.catch(() => undefined)
-    await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
   }
 
   const durations = lines.flatMap((line) => {

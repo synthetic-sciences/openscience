@@ -66,7 +66,7 @@ lines.push(
   base
     ? `Median of ${base.meta.runs} base and ${head.meta.runs} head runs, alternating, ${head.meta.mode} mode, Bun ${head.meta.bun}. ` +
         `⚠️ marks a step more than ${Math.round(threshold * 100)}% and 20 ms slower than base.`
-    : `**Base not measurable**: the scenario could not run on the base commit, so only the head is shown. ` +
+    : `**No base result**: none was provided (the base was not measured or could not run the scenario), so only the head is shown. ` +
         `Median of ${head.meta.runs} head runs, ${head.meta.mode} mode, Bun ${head.meta.bun}.`,
 )
 lines.push("")

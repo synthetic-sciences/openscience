@@ -35,8 +35,8 @@ jobs:
     env:
       RUNS: "3"
     steps:
-      # The head sits at the workspace root so the repo's own Bun setup applies.
-      - name: Check out the PR head
+      # The PR merge ref (the PR merged into its base) sits at the workspace root so the repo's own Bun setup applies.
+      - name: Check out the PR merge ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -96,7 +96,7 @@ jobs:
     needs: scenario
     # Forks get a read-only token; their tables stay in the job summaries. Runs
     # even when one OS failed, so the other one's table still reaches the PR.
-    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -136,7 +136,7 @@ jobs:
               echo
             done
           } > body.md
-          existing="$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)"
+          existing="$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq "first(.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id)")"
           if [ -n "$existing" ]; then
             gh api --method PATCH "repos/$REPO/issues/comments/$existing" -F body=@body.md > /dev/null
           else
