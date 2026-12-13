@@ -404,7 +404,8 @@ describe("reasoning rows", () => {
       part.text +
         "\n\n**Locating datasets**\n\nThe entire next passage stays visible.\n\n**Gathering dataset for analysis**\n\nThe source is available.\n\n**Clarifying project path**\n\nThe outputs stay in this project.",
     )
-    await ready(() => body.textContent?.includes("The entire next passage stays visible.") === true)
+    // Streamed reasoning is revealed over a few frames; wait for its end.
+    await ready(() => body.textContent?.includes("The outputs stay in this project.") === true)
     expect(row.querySelector('[data-slot="reasoning-part-body"]')).toBe(body)
     expect(body.textContent).not.toContain("Locating datasets")
     expect(body.textContent).not.toContain("Gathering dataset for analysis")

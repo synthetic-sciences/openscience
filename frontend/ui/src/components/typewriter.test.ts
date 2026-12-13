@@ -90,6 +90,17 @@ describe("catch-up", () => {
   })
 })
 
+test("text released from a hold counts from its release, not its arrival", () => {
+  const state = createRevealState(0)
+  noteArrival(state, 10, 0)
+  for (let at = 0; at < 1000; at += FRAME) stepReveal(state, 10, at, FRAME)
+  // A held table row of 300 characters is released after a second.
+  noteArrival(state, 310, 1000)
+  const shown = stepReveal(state, 310, 1000 + FRAME, FRAME)
+  expect(state.catchUp).toBe(false)
+  expect(shown - 10).toBeLessThanOrEqual(25)
+})
+
 describe("revealLimit", () => {
   test("shows everything once the text is complete", () => {
     expect(revealLimit("Some **bold", true)).toBe(11)

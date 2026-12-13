@@ -828,13 +828,14 @@ PART_MAPPING["reasoning"] = function ReasoningPartDisplay(props) {
   const part = props.part as ReasoningPart
   const text = () => reasoningDisplayText(part.text)
   const live = () => !part.time?.end && !completedAt(props.message)
+  const shown = createTypewriter(text, () => !live())
   // A private-only continuation renders nothing; its time still counts in the
   // row label, and the persisted provider text is never shown.
   return (
-    <Show when={text()}>
+    <Show when={shown()}>
       <div data-component="reasoning-part" data-origin="provider-reasoning" data-live={live() ? "true" : undefined}>
         <div data-slot="reasoning-part-body">
-          <Markdown text={text()} cacheKey={part.id} />
+          <Markdown text={shown()} streaming={live() || shown() !== text()} cacheKey={part.id} />
         </div>
       </div>
     </Show>

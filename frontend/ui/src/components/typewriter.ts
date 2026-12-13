@@ -41,7 +41,9 @@ export type RevealState = {
   catchUp: boolean
   calmSince: number | undefined
   leftCatchUpAt: number
-  /** When each length of text first arrived, oldest first. */
+  /** When each length of text first became showable, oldest first. Text
+   * held back as open markup counts from its release, not its arrival, so a
+   * released table row does not look late and trigger catch-up. */
   arrivals: { length: number; at: number }[]
 }
 
@@ -183,7 +185,7 @@ export function createTypewriter(getText: () => string, done: () => boolean = ()
       setShown(target)
       return
     }
-    noteArrival(state, target.length, performance.now())
+    noteArrival(state, limit, performance.now())
     if (instant()) {
       state.position = limit
       setShown(target.slice(0, limit))
