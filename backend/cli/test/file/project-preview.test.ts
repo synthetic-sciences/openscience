@@ -75,6 +75,27 @@ describe("managed project preview authority", () => {
     })
   }
 
+  test("the built-in browser's sign-in storage inside the project is never previewed", async () => {
+    await managed(async (session, directory) => {
+      const saved = process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+      process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = path.join(directory, "shell", "Partitions")
+      try {
+        const cookies = path.join(directory, "shell", "Partitions", "openscience-web", "Cookies")
+        await Bun.write(cookies, "session=abc")
+        expect(await ProjectPreview.resolve(cookies, session.id)).toBeUndefined()
+        await expect(File.rawSource(cookies, { sessionID: session.id })).rejects.toBeInstanceOf(
+          SessionFilesystem.DeniedError,
+        )
+        await expect(File.rawSource(cookies, { sessionID: session.id, projectPreview: true })).rejects.toBeInstanceOf(
+          SessionFilesystem.DeniedError,
+        )
+      } finally {
+        if (saved === undefined) delete process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS
+        else process.env.OPENSCIENCE_DESKTOP_VISUAL_PARTITIONS = saved
+      }
+    })
+  })
+
   test("a receipt for a file the agent wrote under Project files resolves without projectPreview", async () => {
     await managed(async (session, directory) => {
       const report = path.join(directory, "report", "main.pdf")

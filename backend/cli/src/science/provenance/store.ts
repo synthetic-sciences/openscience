@@ -513,6 +513,23 @@ export namespace Provenance {
   }
 
   /** List all recorded nodes. */
+  /** Remove the source nodes a conversation recorded (meta.sessionID), with
+   * their edges: its browser data goes with the conversation. */
+  export async function removeSessionSources(sessionID: string): Promise<number> {
+    if (!(await Bun.file(STORE_PATH).exists())) return 0
+    return mutate((graph) => {
+      const gone = new Set(
+        Object.values(graph.nodes)
+          .filter((node) => node.kind === "source" && node.meta?.sessionID === sessionID)
+          .map((node) => node.id),
+      )
+      if (gone.size === 0) return 0
+      for (const id of gone) delete graph.nodes[id]
+      graph.edges = graph.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to))
+      return gone.size
+    })
+  }
+
   export async function list(): Promise<Node[]> {
     const graph = await load()
     return Object.values(graph.nodes)

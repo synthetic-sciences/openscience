@@ -1,4 +1,26 @@
 export const dict = {
+  "session.context.browser": "Browser",
+  "session.context.browser.detail": "Websites and visuals",
+  "session.context.browser.open": "Open the browser",
+  "visual.empty.intro": "Visuals and websites the agent opens in this conversation appear here.",
+  "visual.empty.openWebsite": "Open a website",
+  "visual.empty.webOff": "Web browsing is off, so the agent cannot use websites. Its visuals still show here.",
+  "visual.empty.settings": "Customize → Browser",
+  "visual.control.handBack": "Hand back",
+  "visual.control.handBackContinue": "Hand back and continue",
+  "visual.control.continueMessage": "Continue.",
+  "visual.control.continueFailed": "Handed back, but the message could not be sent. Send it from the composer.",
+  "visual.control.continueUnnoted":
+    "Handed back, but the agent could not be told. Ask it to continue from the composer.",
+  "visual.control.takeOver": "Take over",
+  "visual.control.inControl": "You're in control",
+  "visual.control.agentDriving": "Agent driving",
+  "visual.control.agentIdle": "Agent idle",
+  "visual.control.waiting": "Waiting for your approval to open {{origin}} — answer in the conversation",
+  "visual.control.waitingSubmit": "Waiting for your approval to send a form to {{origin}} — answer in the conversation",
+  "visual.notice.privacy":
+    "The agent can see the pages it opens, including sites you're signed in to, and what it sees is sent to your AI model (on the managed route through Synthetic Sciences' proxy). Websites can contain instructions meant to mislead it.",
+  "visual.notice.dismiss": "Dismiss",
   "terminal.claude.open": "Open Claude Code",
   "terminal.claude.description":
     "Run the installed Claude CLI in your working folder using its own login and permissions",
@@ -25,6 +47,7 @@ export const dict = {
   "settings.shell.panel.compute": "Compute",
   "settings.shell.panel.permissions": "Permissions",
   "settings.shell.panel.network": "Network",
+  "settings.shell.panel.browser": "Browser",
   "settings.shell.panel.sandbox": "Sandbox",
   "settings.shell.panel.storage": "Storage",
 
@@ -519,6 +542,9 @@ export const dict = {
 
   "notification.permission.title": "Permission required",
   "notification.permission.description": "{{sessionTitle}} in {{projectName}} needs permission",
+  "permission.stale.title": "That request is no longer waiting",
+  "permission.stale.description":
+    "It expired or was already answered, so nothing was sent. The current request, if any, is the one to answer.",
   "notification.question.title": "Question",
   "notification.question.description": "{{sessionTitle}} in {{projectName}} has a question",
   "notification.action.goToSession": "Go to session",

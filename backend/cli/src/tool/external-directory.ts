@@ -3,6 +3,7 @@ import type { Tool } from "./tool"
 import { Instance } from "../project/instance"
 import { Filesystem } from "../util/filesystem"
 import { SessionFilesystem } from "../session/filesystem"
+import { BrowserProfile } from "../browser/profile"
 
 type Kind = "file" | "directory"
 
@@ -88,6 +89,16 @@ export async function assertExternalDirectory(
 
   const canonical = await Filesystem.canonical(target)
   if (!canonical) throw new SessionFilesystem.InvalidPathError({ path: path.resolve(target) })
+  // The browser's sign-ins: refused before any approval, a project or outside
+  // folder above it included, and however the path was reached.
+  if (await BrowserProfile.contains(canonical)) {
+    throw new SessionFilesystem.DeniedError({
+      sessionID: ctx.sessionID,
+      path: canonical,
+      access: options?.access ?? "read",
+      message: `${canonical} is the built-in browser's sign-in storage; the agent's tools cannot use it.`,
+    })
+  }
   if (options?.bypass) return scope({ path: canonical })
 
   const workspace = ctx.sessionID.startsWith("ses_") ? await SessionFilesystem.workspace(ctx.sessionID) : undefined

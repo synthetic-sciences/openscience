@@ -66,4 +66,27 @@ describe("Network Settings writes", () => {
     expect(saving).toBe(false)
     expect(error).toBe("disk is read-only")
   })
+
+  test("sends only the allow-list fields, never the blocked list the server keeps", async () => {
+    let state: NetworkSettingsState = { ...initial, blocked: ["login.uni.edu"] }
+    const bodies: unknown[] = []
+    const result = await commitNetworkState(
+      { ...state, custom: ["example.org"] },
+      {
+        isSaving: () => false,
+        state: () => state,
+        setState: (next) => (state = next),
+        setSaving: () => {},
+        setError: () => {},
+        write: async (body) => {
+          bodies.push(body)
+          return { ...body, blocked: ["login.uni.edu"] }
+        },
+      },
+    )
+
+    expect(result).toEqual({ ok: true })
+    expect(bodies).toEqual([{ allowlistEnabled: false, enabled: [], custom: ["example.org"] }])
+    expect(state.blocked).toEqual(["login.uni.edu"])
+  })
 })

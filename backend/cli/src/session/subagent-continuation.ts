@@ -131,7 +131,7 @@ export namespace SubagentContinuation {
                     await Session.updatePart({ ...part, state: { ...part.state, ...update } })
                   })
                 },
-                async ask(request) {
+                async ask(request, options) {
                   await PermissionNext.ask(
                     {
                       ...request,
@@ -139,7 +139,7 @@ export namespace SubagentContinuation {
                       mode: (await ProjectAccess.status(Instance.project)).mode,
                       ruleset: PermissionNext.merge(agent.permission, parent.permission ?? []),
                     },
-                    abort,
+                    PermissionNext.cancellation(abort, options?.signal),
                   )
                 },
               })

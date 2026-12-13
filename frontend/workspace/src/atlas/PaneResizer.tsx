@@ -4,7 +4,11 @@ import { clampPaneWidth, MIN_PANE_WIDTH } from "./right-pane-layout"
 
 const STEP = 16
 
-/** A captured drag stays above embedded previews without changing the global cursor. */
+/**
+ * A captured drag stays above embedded previews without changing the global
+ * cursor. `data-pane-resizer` marks it: the Browser pane keeps its native page
+ * view off every resize handle.
+ */
 export function PaneResizer(props: {
   owner: string
   controls?: string
@@ -158,6 +162,7 @@ export function PaneResizer(props: {
       aria-hidden={props.disabled ? "true" : undefined}
       hidden={props.disabled}
       data-dragging={state.dragging ? "true" : undefined}
+      data-pane-resizer=""
       class={props.class ?? "research-inspector__resize"}
     />
   )

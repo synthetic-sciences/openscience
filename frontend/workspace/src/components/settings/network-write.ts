@@ -1,8 +1,12 @@
-export type NetworkSettingsState = {
+// The body PUT /settings/network accepts. The server keeps the blocked hosts
+// beside it and refuses a body that carries them.
+export type NetworkSettingsBody = {
   allowlistEnabled: boolean
   enabled: string[]
   custom: string[]
 }
+
+export type NetworkSettingsState = NetworkSettingsBody & { blocked?: string[] }
 
 type NetworkWriteHooks = {
   isSaving: () => boolean
@@ -10,7 +14,7 @@ type NetworkWriteHooks = {
   setState: (state: NetworkSettingsState) => void
   setSaving: (saving: boolean) => void
   setError: (error: string | undefined) => void
-  write: (state: NetworkSettingsState) => Promise<NetworkSettingsState>
+  write: (body: NetworkSettingsBody) => Promise<NetworkSettingsState>
 }
 
 export async function commitNetworkState(
@@ -26,7 +30,9 @@ export async function commitNetworkState(
   hooks.setError(undefined)
   hooks.setState(next)
   try {
-    hooks.setState(await hooks.write(next))
+    hooks.setState(
+      await hooks.write({ allowlistEnabled: next.allowlistEnabled, enabled: next.enabled, custom: next.custom }),
+    )
     return { ok: true }
   } catch (error) {
     hooks.setState(previous)

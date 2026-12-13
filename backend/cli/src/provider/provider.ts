@@ -1950,6 +1950,16 @@ export namespace Provider {
         },
       }
     },
+    perplexity: async () => {
+      return {
+        autoload: false,
+        options: {
+          headers: {
+            "X-Pplx-Integration": "openscience",
+          },
+        },
+      }
+    },
     gitlab: async (input) => {
       const instanceUrl = Env.get("GITLAB_INSTANCE_URL") || "https://gitlab.com"
 

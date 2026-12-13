@@ -5,6 +5,7 @@ import { UsageEvidence } from "./usage-evidence"
 import { Storage } from "@/storage/storage"
 import { Log } from "@/util/log"
 import { SessionHarness } from "./harness"
+import { TraceQueue } from "./trace-queue"
 import z from "zod"
 
 export namespace SessionTraceStore {
@@ -21,7 +22,7 @@ export namespace SessionTraceStore {
         callID: z.string(),
       })
       .optional(),
-    reply: z.enum(["once", "session", "project", "always", "reject"]).optional(),
+    reply: z.enum(["once", "turn", "session", "project", "always", "block", "reject"]).optional(),
     repliedAt: z.number().optional(),
   })
   export type Approval = z.infer<typeof Approval>
@@ -150,7 +151,7 @@ export namespace SessionTraceStore {
   export function approvalReplied(input: {
     sessionID: string
     requestID: string
-    reply: "once" | "session" | "project" | "always" | "reject"
+    reply: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
   }) {
     return update(input.sessionID, (state) => {
       const approval = state.approvals[input.requestID]
@@ -213,11 +214,16 @@ export namespace SessionTraceStore {
    * including internal title/summary calls that do not create message parts. */
   export async function recordModelCall(input: ModelCall) {
     const item = ModelCall.parse(input)
+    // A call in flight when its conversation was deleted recreates nothing.
+    if (TraceQueue.isRemoved(input.sessionID)) return
     const database = await migrate(input.sessionID)
+    if (TraceQueue.isRemoved(input.sessionID)) return
     await database.upsert<ModelCall>(["model_call", input.sessionID, item.id], (previous) => ({ ...previous, ...item }))
   }
 
   export async function remove(sessionID: string) {
+    // First: a model call that lands while (or after) this runs records nothing.
+    TraceQueue.markRemoved(sessionID)
     const database = await migrate(sessionID)
     await database.transaction((db) => {
       db.query("DELETE FROM model_call WHERE session_id=?").run(sessionID)

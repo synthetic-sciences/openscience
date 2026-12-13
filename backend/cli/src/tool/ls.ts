@@ -5,6 +5,7 @@ import * as path from "path"
 import DESCRIPTION from "./ls.txt"
 import { Ripgrep } from "../file/ripgrep"
 import { assertExternalDirectory, isAuthorizedPath, sessionToolDirectory } from "./external-directory"
+import { BrowserProfile } from "../browser/profile"
 
 const IGNORE_PATTERNS = [
   "node_modules/",
@@ -100,9 +101,13 @@ export const ListTool = Tool.define("list", {
 
     searchPath = (await authorized?.revalidate()) ?? searchPath
 
-    const ignoreGlobs = IGNORE_PATTERNS.map((p) => `!${p}*`).concat(params.ignore?.map((p) => `!${p}`) || [])
+    const profile = await BrowserProfile.exclusions(searchPath)
+    const ignoreGlobs = IGNORE_PATTERNS.map((p) => `!${p}*`)
+      .concat(params.ignore?.map((p) => `!${p}`) || [])
+      .concat(profile.globs)
     const files = []
     for await (const file of Ripgrep.files({ cwd: searchPath, glob: ignoreGlobs, signal: ctx.abort })) {
+      if (profile.hides(file)) continue
       files.push(file)
       if (files.length >= LIMIT) break
     }

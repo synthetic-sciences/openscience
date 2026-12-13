@@ -19,7 +19,10 @@ export namespace RuntimeDecisions {
           kind: z.literal("permission"),
           requestID: Identifier.schema("permission"),
           reply: PermissionNext.Reply,
-          message: z.string().max(100_000).optional(),
+          // As PermissionNext.reply takes them: a capped note, and the
+          // patterns a standing reply grants (a site's subdomains).
+          message: z.string().max(2000).optional(),
+          patterns: z.string().array().optional(),
         })
         .strict(),
       z
@@ -95,6 +98,12 @@ export namespace RuntimeDecisions {
     const pending = input.kind === "permission" ? await PermissionNext.list() : await Question.list()
     const request = pending.find((item) => item.id === input.requestID && item.sessionID === input.sessionID)
     if (!request) throw new ExpiredError()
+    // A reply that cannot answer the request is refused before the receipt
+    // is written, so a corrected retry is not taken for a conflict.
+    if (input.kind === "permission") {
+      const problem = await PermissionNext.replyProblem(input)
+      if (problem) throw new AnswerError(problem)
+    }
     if (input.kind === "question" && "questions" in request) {
       if (input.answers.length !== request.questions.length) throw new AnswerError("Answer each question in order")
       for (const [index, question] of request.questions.entries()) {

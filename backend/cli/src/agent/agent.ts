@@ -181,6 +181,8 @@ export namespace Agent {
         question: "deny",
         todowrite: "deny",
         task: "deny",
+        visual: "deny",
+        browser: "deny",
         ...Object.fromEntries((input.tools ?? []).map((tool) => [tool, "allow" as const])),
       })
       return {
@@ -224,6 +226,8 @@ export namespace Agent {
           PermissionNext.fromConfig({
             question: "allow",
             plan_exit: "allow",
+            visual: "deny",
+            browser: "deny",
             external_directory: {
               [path.join(Global.Path.data, "plans", "*")]: "allow",
             },

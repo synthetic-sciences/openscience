@@ -1,16 +1,33 @@
 import { Show, type JSX } from "solid-js"
-import { IconCpu, IconFolder, IconTerminal, IconActivity, IconBookOpen } from "@/atlas/shared/Icon"
+import { IconCpu, IconFolder, IconTerminal, IconActivity, IconBookOpen, IconVisual } from "@/atlas/shared/Icon"
 import { preloadTerminal } from "@/components/terminal"
+import type { dict as en } from "@/i18n/en"
+import { publicContextAvailable } from "./public-contexts"
 import "./session-sidebar.css"
 
 export type SessionContext =
-  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "artifact"
+  "files" | "terminal" | "canvas" | "kernels" | "autoresearch" | "references" | "trace" | "visual" | "artifact"
+
+type SidebarKey = Extract<keyof typeof en, `session.context.browser${string}`>
+const ENGLISH: Record<SidebarKey, string> = {
+  "session.context.browser": "Browser",
+  "session.context.browser.detail": "Websites and visuals",
+  "session.context.browser.open": "Open the browser",
+}
+const translate = (t: ((key: SidebarKey) => string) | undefined) => (key: SidebarKey) => t?.(key) ?? ENGLISH[key]
+
+/** Contexts that need a conversation: from a new one, opening them starts it, as Terminal always has. */
+export function contextNeedsSession(context: SessionContext) {
+  return context === "terminal" || context === "visual"
+}
 
 export function CompactContextActions(props: {
   context: SessionContext
   contextOpen: boolean
   onContext: (context: SessionContext) => void
+  t?: (key: SidebarKey) => string
 }): JSX.Element {
+  const text = translate(props.t)
   return (
     <div class="workspace-header__context-actions" style={{ display: "contents" }}>
       <button
@@ -42,14 +59,29 @@ export function CompactContextActions(props: {
         <IconCpu size={16} strokeWidth={1.5} />
         Compute
       </button>
-      <button
-        type="button"
-        role="menuitem"
-        aria-pressed={props.context === "references" && props.contextOpen}
-        onClick={() => props.onContext("references")}
-      >
-        <IconBookOpen size={16} strokeWidth={1.5} /> Browser references
-      </button>
+      {/* Browser references and the Browser are desktop-app only. */}
+      <Show when={publicContextAvailable("references")}>
+        <button
+          type="button"
+          role="menuitem"
+          aria-pressed={props.context === "references" && props.contextOpen}
+          onClick={() => props.onContext("references")}
+        >
+          <IconBookOpen size={16} strokeWidth={1.5} /> Browser references
+        </button>
+      </Show>
+      {/* The Browser pane needs the desktop shell's visual engine. */}
+      <Show when={publicContextAvailable("visual")}>
+        <button
+          type="button"
+          role="menuitem"
+          aria-pressed={props.context === "visual" && props.contextOpen}
+          onClick={() => props.onContext("visual")}
+        >
+          <IconVisual size={16} strokeWidth={1.5} />
+          {text("session.context.browser")}
+        </button>
+      </Show>
       <button
         type="button"
         role="menuitem"
@@ -106,7 +138,9 @@ export function SessionSidebarActions(props: {
   context: SessionContext
   contextOpen: boolean
   onContext: (context: SessionContext) => void
+  t?: (key: SidebarKey) => string
 }): JSX.Element {
+  const text = translate(props.t)
   return (
     <div class="session-sidebar__context-actions">
       <div class="session-sidebar__group-label" aria-hidden="true">
@@ -142,15 +176,28 @@ export function SessionSidebarActions(props: {
         >
           <IconCpu size={16} strokeWidth={1.5} />
         </SidebarAction>
-        <SidebarAction
-          label="Browser references"
-          detail="Read and save passages"
-          ariaLabel="Open browser references"
-          active={props.context === "references" && props.contextOpen}
-          onClick={() => props.onContext("references")}
-        >
-          <IconBookOpen size={16} strokeWidth={1.5} />
-        </SidebarAction>
+        <Show when={publicContextAvailable("references")}>
+          <SidebarAction
+            label="Browser references"
+            detail="Read and save passages"
+            ariaLabel="Open browser references"
+            active={props.context === "references" && props.contextOpen}
+            onClick={() => props.onContext("references")}
+          >
+            <IconBookOpen size={16} strokeWidth={1.5} />
+          </SidebarAction>
+        </Show>
+        <Show when={publicContextAvailable("visual")}>
+          <SidebarAction
+            label={text("session.context.browser")}
+            detail={text("session.context.browser.detail")}
+            ariaLabel={text("session.context.browser.open")}
+            active={props.context === "visual" && props.contextOpen}
+            onClick={() => props.onContext("visual")}
+          >
+            <IconVisual size={16} strokeWidth={1.5} />
+          </SidebarAction>
+        </Show>
         <SidebarAction
           label="Autoresearch"
           detail="Studies and tracked runs"

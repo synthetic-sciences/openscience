@@ -59,4 +59,46 @@ describe("public workspace contexts", () => {
     expect(state.context()).toBe("files")
     expect(state.open()).toBe(true)
   })
+
+  test("offers the Visual tab only where the desktop visual engine runs", () => {
+    const state = createContextState({ storage: memoryStorage() })
+    state.activateScope("project-a", "session-a")
+    state.openContext("visual")
+    expect(publicContextAvailable("visual")).toBe(false)
+
+    // A layout saved on desktop, restored where there is no engine (web, or the engine off).
+    sanitizePublicContexts(state)
+    expect(state.workTabs().map((tab) => tab.id)).toEqual(["view:files"])
+    expect(state.context()).toBe("files")
+    expect(state.open()).toBe(false)
+
+    window.openscienceDesktop = { openWorkspace: async () => false, visual: {} as never }
+    try {
+      expect(publicContextAvailable("visual")).toBe(true)
+    } finally {
+      delete window.openscienceDesktop
+    }
+  })
+})
+
+describe("desktop-only contexts", () => {
+  test("Browser references show only in the desktop app; a saved layout drops them on web", () => {
+    expect(window.openscienceDesktop).toBeUndefined()
+    expect(publicContextAvailable("references")).toBe(false)
+    const state = createContextState({ storage: memoryStorage() })
+    state.activateScope("project-a", "session-a")
+    state.openContext("references")
+    sanitizePublicContexts(state)
+    expect(state.workTabs().some((tab) => tab.id === "view:references")).toBe(false)
+    expect(state.context()).toBe("files")
+
+    // The desktop app without the visual engine still has them; the Browser needs the engine.
+    window.openscienceDesktop = { openWorkspace: async () => false }
+    try {
+      expect(publicContextAvailable("references")).toBe(true)
+      expect(publicContextAvailable("visual")).toBe(false)
+    } finally {
+      delete window.openscienceDesktop
+    }
+  })
 })

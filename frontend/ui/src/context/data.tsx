@@ -46,7 +46,9 @@ type Data = {
 export type PermissionRespondFn = (input: {
   sessionID: string
   permissionID: string
-  response: "once" | "session" | "project" | "always" | "reject"
+  response: "once" | "turn" | "session" | "project" | "always" | "block" | "reject"
+  /** What an approval grants, when the card offers a choice (a subset of the request's `always`). */
+  patterns?: string[]
 }) => void
 
 export type QuestionReplyFn = (input: { requestID: string; answers: QuestionAnswer[] }) => void

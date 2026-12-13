@@ -129,3 +129,21 @@ test("the actual question tool cancels its pending request with the tool context
     },
   })
 })
+
+test("a question withdrawn by a timed-out signal is published as cancelled", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const event = Promise.withResolvers<unknown>()
+      const unsubscribe = Bus.subscribe(Question.Event.Cancelled, (value) => event.resolve(value.properties))
+      const result = Question.ask({ sessionID: "ses_timeout", questions }, AbortSignal.timeout(20)).catch((e) => e)
+      const [request] = await Question.list()
+      expect((await result).name).toBe("TimeoutError")
+      const published = await Promise.race([event.promise, Bun.sleep(500).then(() => "not published")])
+      expect(published).toEqual({ sessionID: "ses_timeout", requestID: request.id })
+      unsubscribe()
+      await Instance.dispose()
+    },
+  })
+})

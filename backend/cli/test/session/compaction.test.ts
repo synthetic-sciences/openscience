@@ -898,19 +898,37 @@ describe("session.compaction.persistHandoff", () => {
 
   test("an explicit handoff with no path writes the managed per-session file", async () => {
     await using tmp = await tmpdir()
-    const sessionID = await withSession(tmp.path, async (session) => {
+    const dir = path.join(tmp.path, ".openscience", "handoffs")
+    // Asserted while the conversation exists: deleting it removes this file.
+    await withSession(tmp.path, async (session) => {
       await SessionCompaction.persistHandoff({
         root: tmp.path,
         sessionID: session.id,
         summary: "handoff body",
         file: "",
       })
+      expect(await Bun.file(path.join(dir, `${session.id}.md`)).text()).toBe("handoff body\n")
+      expect(await Bun.file(path.join(dir, ".gitignore")).text()).toBe("*\n")
+    })
+  })
+
+  test("deleting the conversation removes its managed handoff file; a file named for /handoff stays", async () => {
+    await using tmp = await tmpdir()
+    const dir = path.join(tmp.path, ".openscience", "handoffs")
+    const sessionID = await withSession(tmp.path, async (session) => {
+      await SessionCompaction.persistHandoff({ root: tmp.path, sessionID: session.id, summary: "managed", file: "" })
+      await SessionCompaction.persistHandoff({
+        root: tmp.path,
+        sessionID: session.id,
+        summary: "named",
+        file: "notes/next.md",
+      })
+      expect(existsSync(path.join(dir, `${session.id}.md`))).toBe(true)
       return session.id
     })
 
-    const dir = path.join(tmp.path, ".openscience", "handoffs")
-    expect(await Bun.file(path.join(dir, `${sessionID}.md`)).text()).toBe("handoff body\n")
-    expect(await Bun.file(path.join(dir, ".gitignore")).text()).toBe("*\n")
+    expect(existsSync(path.join(dir, `${sessionID}.md`))).toBe(false)
+    expect(await Bun.file(path.join(tmp.path, "notes", "next.md")).text()).toBe("named\n")
   })
 
   test("an explicit handoff path writes only the requested project file", async () => {

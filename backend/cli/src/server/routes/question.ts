@@ -58,11 +58,12 @@ export const QuestionRoutes = lazy(() =>
       async (c) => {
         const params = c.req.valid("param")
         const json = c.req.valid("json")
-        await Question.reply({
+        // false: nothing was waiting for this answer (answered, cancelled or expired).
+        const replied = await Question.reply({
           requestID: params.requestID,
           answers: json.answers,
         })
-        return c.json(true)
+        return c.json(replied)
       },
     )
     .post(
@@ -91,8 +92,7 @@ export const QuestionRoutes = lazy(() =>
       ),
       async (c) => {
         const params = c.req.valid("param")
-        await Question.reject(params.requestID)
-        return c.json(true)
+        return c.json(await Question.reject(params.requestID))
       },
     ),
 )

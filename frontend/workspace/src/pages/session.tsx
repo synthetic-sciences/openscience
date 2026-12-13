@@ -43,7 +43,12 @@ import { DialogGitHubPublication } from "@/components/dialog-github-publication"
 import { DialogSettings } from "@/components/dialog-settings"
 import { DialogImportSession, type ImportResult } from "@/components/dialog-import-session"
 import { describeCounts, takeImportFlag } from "@/components/project-import"
-import { SessionSidebarActions, SidebarAction, type SessionContext } from "@/pages/session-sidebar-action"
+import {
+  contextNeedsSession,
+  SessionSidebarActions,
+  SidebarAction,
+  type SessionContext,
+} from "@/pages/session-sidebar-action"
 import { DisconnectedPanel } from "@/atlas/DisconnectedPanel"
 import { CommandPalette } from "@/atlas/CommandPalette"
 import { HelpOverlay } from "@/atlas/HelpOverlay"
@@ -226,7 +231,7 @@ export default function Page(): JSX.Element {
     if (!params.id) return
     if (params.id !== "new") return params.id
     const context = uiStore.context()
-    if (context === "terminal") {
+    if (contextNeedsSession(context as SessionContext)) {
       pending.context = context as SessionContext
     }
     if (pending.value) return pending.value
@@ -258,7 +263,8 @@ export default function Page(): JSX.Element {
   const openContext = (context: SessionContext) => {
     if (!publicContextAvailable(context)) return
     uiStore.openContext(context)
-    if (context !== "terminal") return
+    // A new conversation has no session yet: the Terminal and the Browser start one.
+    if (!contextNeedsSession(context)) return
     void ensureSession()
   }
 
@@ -276,6 +282,8 @@ export default function Page(): JSX.Element {
     const next = sessions().find((s) => s.id !== sessionID)?.id
     try {
       await sync.session.delete(sessionID)
+      // Its visual page and the folders that page could read go with it.
+      void platform.visual?.control(sessionID, "forget").catch(() => undefined)
       const open = sessionTabs.close(sessionID)
       toast.info("Session deleted")
       if (active) {
@@ -808,13 +816,18 @@ export default function Page(): JSX.Element {
         category: "Project",
         onSelect: () => openContext("kernels"),
       },
-      {
-        id: "session.browser-references",
-        title: "Open browser references",
-        description: "Review a public article and save a passage to this conversation",
-        category: "Session",
-        onSelect: () => openContext("references"),
-      },
+      // Desktop app only, like the sidebar's entry.
+      ...(publicContextAvailable("references")
+        ? [
+            {
+              id: "session.browser-references",
+              title: "Open browser references",
+              description: "Review a public article and save a passage to this conversation",
+              category: "Session",
+              onSelect: () => openContext("references"),
+            },
+          ]
+        : []),
       {
         id: "project.autoresearch",
         title: "Open project autoresearch",
@@ -1736,6 +1749,7 @@ function SessionsSidebar(props: {
   onRename: (id: string, title: string) => void
   onPin: (id: string, pinned: boolean) => void
 }): JSX.Element {
+  const language = useLanguage()
   const compact = createMediaQuery("(max-width: 719px)")
   const mobileHidden = () => compact() && !props.mobileOpen
   let sidebar: HTMLElement | undefined
@@ -1869,7 +1883,12 @@ function SessionsSidebar(props: {
           <ProjectTrustControl />
         </div>
 
-        <SessionSidebarActions context={props.context} contextOpen={props.contextOpen} onContext={props.onContext} />
+        <SessionSidebarActions
+          context={props.context}
+          contextOpen={props.contextOpen}
+          onContext={props.onContext}
+          t={language.t}
+        />
       </nav>
 
       <Show when={!props.collapsed && !compact()}>
