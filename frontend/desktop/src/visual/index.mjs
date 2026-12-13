@@ -33,6 +33,7 @@ import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
 import { createPageFind } from "./web-find.mjs"
+import { createPageZoom } from "./web-zoom.mjs"
 import { watchNavigation } from "./web-navigation.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
 import { savedPages, saveable } from "./saved-pages.mjs"
@@ -53,6 +54,7 @@ const WEB_ACTIONS = new Set([
   "open_address",
   "find",
   "stop_find",
+  "zoom",
   "retry",
   "back",
   "forward",
@@ -370,6 +372,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     return false
   }
   const navigation = new WeakMap()
+  const zoom = createPageZoom()
   const webPages = createWebPages({
     web: shared,
     policy: createTabPolicy(),
@@ -388,6 +391,14 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     // A page the person opened in a conversation's tab is approved for its agent.
     onContents: (sessionID, tabId, contents) => {
       personSites.attach(sessionID, tabId, contents)
+      // Electron reports wheel requests before Chromium applies the zoom.
+      // Other sessions may still be using Chromium's normal shared defaults.
+      contents.on("zoom-changed", () => {
+        setImmediate(() => {
+          if (webPages.contents(sessionID, tabId) !== contents) return
+          for (const id of webPages.sessions()) push(id)
+        })
+      })
       navigation.set(
         contents,
         watchNavigation(contents, {
@@ -691,26 +702,28 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   /** sessionID -> the agent command in flight, if any. */
   const busy = new Map()
   const forwarding = new WeakSet()
+  function visibleWebsite(sessionID, tab) {
+    if (!tab || busy.has(sessionID) || viewOf(sessionID) !== "web" || tab !== activeTabs.get(sessionID)) return
+    const window = shownIn(sessionID)
+    if (
+      !window ||
+      window.isDestroyed() ||
+      !window.isVisible() ||
+      window.isMinimized() ||
+      window.webContents.isDestroyed()
+    )
+      return
+    const contents = webPages.contents(sessionID, tab)
+    if (!contents || !webPages.isAttached(sessionID, tab)) return
+    const url = contents.getURL()
+    if (!/^https?:\/\//i.test(url) || refusedURL(url, sidecar())) return
+    const progress = navigation.get(contents)
+    if (progress?.hideAddress() || progress?.status().loading) return
+    return { contents, window }
+  }
+
   const find = createPageFind({
-    target(sessionID, tab) {
-      if (!tab || busy.has(sessionID) || viewOf(sessionID) !== "web" || tab !== activeTabs.get(sessionID)) return
-      const window = shownIn(sessionID)
-      if (
-        !window ||
-        window.isDestroyed() ||
-        !window.isVisible() ||
-        window.isMinimized() ||
-        window.webContents.isDestroyed()
-      )
-        return
-      const contents = webPages.contents(sessionID, tab)
-      if (!contents || !webPages.isAttached(sessionID, tab)) return
-      const url = contents.getURL()
-      if (!/^https?:\/\//i.test(url) || refusedURL(url, sidecar())) return
-      const progress = navigation.get(contents)
-      if (progress?.hideAddress() || progress?.status().loading) return
-      return { contents, window }
-    },
+    target: visibleWebsite,
     notify(sessionID, window, extra) {
       if (window.isDestroyed() || window.webContents.isDestroyed() || reports.get(window)?.sessionID !== sessionID)
         return
@@ -961,6 +974,15 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   // Nothing when the person did not hold it.
   async function handBack(sessionID) {
     if (control.state(sessionID).control !== "person") return
+    // Before granting input or attaching any debugger, return all of this
+    // conversation's adjusted pages (including hidden tabs) to normal scale.
+    try {
+      for (const tab of webPages.list(sessionID)) zoom.restore(webPages.contents(sessionID, tab.id))
+    } catch (error) {
+      // An earlier tab may already be back at normal scale.
+      push(sessionID)
+      throw error
+    }
     find.stop(sessionID)
     reattachWeb(sessionID)
     // The person answered the agent's handover. A password or two-factor
@@ -1050,9 +1072,14 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const progress = navigation.get(contents)
     const status = progress?.status()
     const retry = progress?.retry()
+    const percent =
+      tab.loaded && !progress?.hideAddress() && /^https?:\/\//i.test(tab.url) && !refusedURL(tab.url, sidecar())
+        ? zoom.percent(contents)
+        : undefined
     return {
       ...tab,
       ...status,
+      ...(percent !== undefined ? { zoom: percent } : {}),
       // Chromium may leave an error URL (including an OAuth callback) or
       // the old document in the tab. Neither is a new page to save.
       ...(progress?.hideAddress()
@@ -1490,6 +1517,16 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       }
       if (action === "find") {
         find.search(sessionID, args)
+        return { tab: args.tab }
+      }
+      if (action === "zoom") {
+        const target = visibleWebsite(sessionID, args.tab)
+        if (!target || control.state(sessionID).control !== "person" || waitingFor(sessionID))
+          throw new Error(
+            "Zoom is available on the current visible website while you have control and the page is idle.",
+          )
+        zoom.change(target.contents, args.direction)
+        push(sessionID)
         return { tab: args.tab }
       }
       if (action === "dismiss_link") {

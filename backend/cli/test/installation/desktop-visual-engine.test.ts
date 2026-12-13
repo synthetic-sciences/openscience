@@ -3092,3 +3092,144 @@ test("website find rejects invalid input and masks native search failure details
   expect(page.contents.listenerCount("found-in-page")).toBe(0)
   expect(JSON.stringify(pushed(page.window))).not.toContain("private query")
 })
+
+// A Chromium partition shares default zoom by origin. Only isolated views
+// have their own factor, and that factor survives navigation.
+function nativeZoom(contents: FakeContents, shared = new Map<string, number>()) {
+  let isolated: number | undefined
+  const origin = () => new URL(contents.getURL()).origin
+  const factor = () => isolated ?? shared.get(origin()) ?? 1
+  return Object.assign(contents, {
+    getZoomFactor: factor,
+    getZoomMode: () => (isolated === undefined ? "default" : "isolated"),
+    setZoomMode(mode: string) {
+      if (mode !== "isolated") throw new Error("Expected isolated zoom")
+      isolated = factor()
+    },
+    setZoomFactor(value: number) {
+      if (isolated === undefined) shared.set(origin(), value)
+      else isolated = value
+    },
+  })
+}
+
+test("page zoom reads Chromium's live value, isolates the selected tab, and never changes a peer session", async () => {
+  const page = await findWebsite()
+  const shared = new Map([["https://journal.example", 1.1]])
+  const first = nativeZoom(page.contents, shared)
+  const workspace = nativeZoom(page.window.webContents)
+  const peer = workspaceWindow()
+  const other = "ses_peer"
+  page.engine.report(peer, { ...page.visible, sessionID: other })
+  const { tab } = await page.engine.browse(other, "open_address", { url: "https://journal.example/second" })
+  const second = nativeZoom(page.engine.web.pages.contents(other, tab), shared)
+  await settle(() => !pushed(peer).at(-1)?.web.tabs[0]?.loading)
+  const zoom = (direction: string) => page.engine.browse(page.session, "zoom", { tab: page.tab, direction })
+  const percent = (window: FakeWindow) => pushed(window).at(-1)?.web.tabs[0]?.zoom
+  await page.engine.act(page.session, "take_over")
+  expect(percent(page.window)).toBe(110)
+  expect(first.getZoomMode()).toBe("default")
+  shared.set("https://journal.example", 1.25)
+  second.emit("zoom-changed", {}, "in")
+  await settle(() => percent(page.window) === 125)
+  expect(percent(page.window)).toBe(125)
+  expect(percent(peer)).toBe(125)
+  expect(await zoom("in")).toEqual({ tab: page.tab })
+  expect(first.getZoomMode()).toBe("isolated")
+  expect(percent(page.window)).toBe(150)
+  expect(percent(page.other)).toBe(150)
+  expect(second.getZoomFactor()).toBe(1.25)
+  expect(workspace.getZoomMode()).toBe("default")
+  for (let step = 0; step < 5; step++) await zoom("in")
+  expect(percent(page.window)).toBe(200)
+  for (let step = 0; step < 15; step++) await zoom("out")
+  expect(percent(page.window)).toBe(50)
+  await zoom("reset")
+  expect(percent(page.window)).toBe(100)
+  expect(second.getZoomFactor()).toBe(1.25)
+  expect(page.engine.web.pages.list(page.session)[0]).not.toHaveProperty("zoom")
+})
+
+test("zoom refuses hidden, loading, blank, unowned, and unsupported pages without touching shared zoom", async () => {
+  const page = await findWebsite()
+  const zoom = (direction = "in") => page.engine.browse(page.session, "zoom", { tab: page.tab, direction })
+  const unavailable = () => expect(zoom()).rejects.toThrow("current visible website")
+  await unavailable()
+  await page.engine.act(page.session, "take_over")
+  await expect(zoom()).rejects.toThrow("unavailable")
+  const first = nativeZoom(page.contents)
+  await expect(zoom("200")).rejects.toThrow("in, out or reset")
+  page.window.minimized = true
+  await unavailable()
+  page.window.minimized = false
+  first.emit("did-start-navigation", { isMainFrame: true, url: first.url })
+  await unavailable()
+  first.emit("did-navigate", {}, first.url, 200)
+  const url = first.url
+  for (const invalid of ["about:blank", "file:///paper", "http://127.0.0.1/"]) {
+    first.url = invalid
+    await unavailable()
+  }
+  first.url = url
+  const next = await page.engine.browse(page.session, "new_tab")
+  await unavailable()
+  await expect(page.engine.browse(page.session, "zoom", { tab: next.tab, direction: "in" })).rejects.toThrow()
+  await page.engine.browse(page.session, "switch_tab", { tab: page.tab })
+  first.setZoomMode = () => {}
+  await expect(zoom()).rejects.toThrow("unavailable")
+  expect(first.getZoomMode()).toBe("default")
+  expect(first.getZoomFactor()).toBe(1)
+  page.engine.report(page.other, { ...page.visible, visible: false })
+  page.engine.report(page.window, { ...page.visible, occluded: true })
+  await unavailable()
+})
+
+test("hand-back verifies normal scale on every adjusted tab before admitting agent input", async () => {
+  const page = await findWebsite()
+  await page.engine.act(page.session, "take_over")
+  const first = nativeZoom(page.contents)
+  const zoom = (tab: string) => page.engine.browse(page.session, "zoom", { tab, direction: "in" })
+  await zoom(page.tab)
+  expect(first.getZoomFactor()).toBe(1.1)
+  const { tab } = await page.engine.browse(page.session, "open_address", { url: "https://second.example/paper" })
+  const second = nativeZoom(page.engine.web.pages.contents(page.session, tab))
+  await settle(() => !pushed(page.window).at(-1)?.web.tabs[1]?.loading)
+  await zoom(tab)
+  expect(second.getZoomFactor()).toBe(1.1)
+  const reset = second.setZoomFactor
+  second.setZoomFactor = () => {}
+  await expect(page.engine.act(page.session, "hand_back")).rejects.toThrow("before returning control")
+  expect(pushed(page.window).at(-1)?.control).toBe("person")
+  expect(
+    pushed(page.window)
+      .at(-1)
+      ?.web.tabs.map((item: { zoom: number }) => item.zoom),
+  ).toEqual([100, 110])
+  second.setZoomFactor = reset
+  await page.engine.act(page.session, "hand_back")
+  expect(first.getZoomFactor()).toBe(1)
+  expect(second.getZoomFactor()).toBe(1)
+  expect(pushed(page.window).at(-1)?.control).toBe("agent")
+  expect(
+    pushed(page.window)
+      .at(-1)
+      ?.web.tabs.map((item: { zoom: number }) => item.zoom),
+  ).toEqual([100, 100])
+  await expect(zoom(tab)).rejects.toThrow("current visible website")
+})
+
+test("a zoomed tab keeps its isolated scale across navigation and can be closed before hand-back", async () => {
+  const page = await findWebsite()
+  const shared = new Map([["https://second.example", 1.5]])
+  const first = nativeZoom(page.contents, shared)
+  await page.engine.act(page.session, "take_over")
+  await page.engine.browse(page.session, "zoom", { tab: page.tab, direction: "out" })
+  first.url = "https://second.example/another"
+  first.emit("did-navigate", {}, first.url, 200)
+  expect(pushed(page.window).at(-1)?.web.tabs[0]?.zoom).toBe(90)
+  expect(shared.get("https://second.example")).toBe(1.5)
+  await page.engine.browse(page.session, "close_tab", { tab: page.tab })
+  await page.engine.act(page.session, "hand_back")
+  expect(pushed(page.window).at(-1)?.control).toBe("agent")
+  expect(pushed(page.window).at(-1)?.web.tabs).toEqual([])
+})
