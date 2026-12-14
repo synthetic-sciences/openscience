@@ -1,0 +1,72 @@
+.browser-options-group {
+  border-top: 1px solid var(--settings-border);
+}
+
+.browser-options {
+  border-bottom: 1px solid var(--settings-border);
+}
+
+.browser-options summary {
+  display: flex;
+  align-items: center;
+  gap: var(--settings-space-2);
+  min-height: 46px;
+  padding-block: var(--settings-space-2);
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--settings-type-row);
+}
+
+.browser-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.browser-options summary strong {
+  flex: 1;
+  color: var(--color-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.browser-options summary span {
+  color: var(--color-text-muted);
+  font-size: var(--settings-type-helper);
+  text-align: end;
+  max-width: 48%;
+}
+
+.browser-options summary [data-component="icon"] {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.browser-options summary:hover :is(span, [data-component="icon"]) {
+  color: var(--color-text);
+}
+
+.browser-options summary:focus-visible {
+  outline: 2px solid var(--settings-accent);
+  outline-offset: 1px;
+  border-radius: var(--settings-radius-control);
+}
+
+.browser-options[open] > summary [data-component="icon"] {
+  transform: rotate(90deg);
+}
+
+.browser-options-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--settings-space-3);
+  margin: 0 0 var(--settings-space-4) var(--settings-space-3);
+  padding-inline-start: var(--settings-space-4);
+  border-inline-start: 1px solid var(--settings-border);
+}
+
+.browser-options-body > p,
+.browser-options-body .settings-card-empty {
+  padding: 0;
+  text-align: start;
+  color: var(--color-text-muted);
+  font-size: var(--settings-type-helper);
+  line-height: var(--settings-leading-helper);
+}
