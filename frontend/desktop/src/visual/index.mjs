@@ -7,6 +7,7 @@ import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "n
 import fs from "node:fs/promises"
 import os from "node:os"
 import { browserMode } from "./launch.mjs"
+import { enableFileChecks } from "./descriptor.mjs"
 import path from "node:path"
 import { app, BrowserWindow, ipcMain, Menu, safeStorage, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
@@ -258,15 +259,17 @@ export function visualEngine() {
  *   sidecar: () => string | undefined,
  *   libDir: string,
  *   userData?: string,
+ *   binary?: string,
  * }} options
  * `userData` is the app's user-data folder (Electron's, unless given): website
  * downloads are received in its web-downloads/ and sign-ins kept in web-state/signins.json.
  */
-export async function startVisualEngine({ windows, sidecar, libDir, userData }) {
-  const mode = browserMode(process.platform, app.commandLine.hasSwitch("no-sandbox"), process.env)
-  if (!mode) return undefined
-  const files = mode === "full"
+export async function startVisualEngine({ windows, sidecar, libDir, userData, binary }) {
+  const supported = browserMode(process.platform, app.commandLine.hasSwitch("no-sandbox"), process.env)
+  if (!supported) return undefined
   if (running) throw new Error("The visual engine is already running")
+  const files = supported === "full" || (await enableFileChecks(binary).catch(() => false))
+  const mode = files ? "full" : "web"
   const userDir = userData ?? app.getPath("userData")
   // main.mjs starts the sidecar only after this returns.
   const profile = prepareWebProfile(userDir)

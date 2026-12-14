@@ -20,6 +20,7 @@
 import { randomUUID } from "node:crypto"
 import fs, { constants } from "node:fs"
 import fsp from "node:fs/promises"
+import { fdPath, nativeFileChecks, regularName } from "./descriptor.mjs"
 import path from "node:path"
 import { createDownloadBudget, isPDF, safeDownloadName } from "./downloads.mjs"
 import { outputDir } from "./output.mjs"
@@ -50,7 +51,6 @@ const ERR_ABORTED = -3
 const CREATE = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
 // link() is refused on file systems without hard links: the copy fallback is used there.
 const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK", "ENOSYS"])
-const fdPath = (handle) => fsp.readlink(`/proc/self/fd/${handle.fd}`)
 
 /**
  * @typedef {{ origins: string[], domains: string[], blocked: string[] }} Lists
@@ -158,6 +158,7 @@ async function claim(dir, base, ext, part) {
         throw failure
       }
       try {
+        if ((await fdPath(out)) !== target) throw new Error("The folder moved during the save")
         await copyInto(part, out, Infinity)
         await out.close()
         return target
@@ -240,7 +241,7 @@ async function setFilesByDebugger(contents, selector, file) {
  * which conversation and tab (the pane shows it), except one the pane asked
  * for with `expectPersonDownload`, which answers its caller instead;
  * `commandMs` closes an agent window whose command never closed it;
- * `fdPath` names the file an open descriptor reads (Linux's /proc; null where
+ * `fdPath` names the file an open descriptor reads (Linux's /proc or a native handle; null where
  * there is none, and the name is resolved again).
  */
 export function createGate({
@@ -1156,6 +1157,8 @@ export function createGate({
   async function snapshot(file, directory) {
     if (typeof directory !== "string" || !path.isAbsolute(directory))
       throw new Error("The upload names no project folder; nothing was uploaded")
+    if (process.platform === "win32" && (!/^[a-z]:\\/i.test(file) || !file.slice(3).split(/[\\/]/).every(regularName)))
+      throw new Error("The upload requires a regular local file")
     let source
     try {
       // O_NOFOLLOW is not defined on Windows; the identity check below still holds there.
@@ -1172,8 +1175,10 @@ export function createGate({
       if (!stat.isFile()) throw new Error("The upload file is not a regular file; nothing was uploaded")
       if (stat.size > UPLOAD_MAX_BYTES)
         throw new Error("The upload file is too large to upload (over 512 MiB); nothing was uploaded")
-      const real =
-        (openedPath ? await openedPath(source).catch(() => undefined) : undefined) ?? (await fsp.realpath(file))
+      const opened = openedPath ? await openedPath(source).catch(() => undefined) : undefined
+      if (!opened && nativeFileChecks())
+        throw new Error("The selected file could not be verified; nothing was uploaded")
+      const real = opened ?? (await fsp.realpath(file))
       // The path checked below must name the very file the descriptor reads:
       // resolving the name again (off Linux) could follow a parent link
       // swapped in after the open.

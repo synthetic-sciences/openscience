@@ -1,7 +1,7 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-// The file and export paths verify open descriptors through Linux /proc.
+// On macOS and Windows the engine upgrades web mode only after probing the signed descriptor helper.
 export function browserMode(platform, noSandbox, env) {
   if (noSandbox || env.ELECTRON_DISABLE_SANDBOX !== undefined || env.OPENSCIENCE_VISUAL_ENGINE === "0") return
   if (platform === "linux") return "full"

@@ -1126,7 +1126,8 @@ export function FileView(props: {
                   <Match when={kind() === "html" && !view.source}>
                     <Show when={staticVisual()}>
                       <div class="atlas-file-notice" role="note">
-                        This is a static preview. Interactive visuals require the Linux desktop app.
+                        This is a static preview. Interactive visuals need a desktop connection with verified file
+                        access.
                       </div>
                     </Show>
                     <Show when={visualTarget()}>

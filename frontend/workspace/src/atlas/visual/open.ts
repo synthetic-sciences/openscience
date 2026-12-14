@@ -16,7 +16,7 @@ export async function openInVisual(
   directory: string,
   path: string,
 ): Promise<string | undefined> {
-  if (!fileBridge(bridge)) return "Interactive visuals require the Linux desktop app."
+  if (!fileBridge(bridge)) return "Interactive visuals need a desktop connection with verified file access."
   try {
     await bridge.open(sessionID, directory, projectFile(directory, path))
   } catch (error) {

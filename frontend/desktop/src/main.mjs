@@ -1239,6 +1239,7 @@ app
       state.visual = await startVisualEngine({
         windows: { local: (window) => windows.has(window) && !remoteWindows.has(window) },
         sidecar: () => state.address,
+        binary: binary(),
         libDir: unpackedPath(fileURLToPath(new URL("./visual/lib/", import.meta.url))),
       }).catch((error) => {
         console.warn(`The visual engine did not start: ${error instanceof Error ? error.message : String(error)}`)
