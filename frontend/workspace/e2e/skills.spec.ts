@@ -66,7 +66,7 @@ test("skills can be authored from scratch", async ({ page, gotoSession }) => {
   await add.click()
   await scratch.click()
 
-  await dialog.getByLabel("Name").fill(name)
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name)
   await dialog.getByLabel("Description").fill(description)
   await dialog.getByLabel("Instructions (Markdown)").fill(body)
   for (const panel of ["General", "Network", "Models", "Skills"]) {
