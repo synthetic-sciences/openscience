@@ -1,0 +1,124 @@
+.session-outline-trigger {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  border-radius: var(--atlas-radius-xs);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.session-outline-trigger:is(:hover, [data-expanded]),
+.conversation-outline button:is(:hover, :focus-visible) {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.conversation-outline {
+  box-sizing: border-box;
+  width: min(354px, calc(100vw - 24px));
+  max-height: min(484px, 70dvh);
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+  border-radius: var(--atlas-radius-md);
+  box-shadow: var(--atlas-shadow-float);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-small);
+  overflow: hidden;
+  z-index: 120;
+}
+
+.conversation-outline__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.conversation-outline__bar input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  color: var(--color-text);
+  font-size: var(--font-size-medium);
+}
+
+.conversation-outline__bar:focus-within {
+  border-bottom-color: var(--color-focus);
+}
+
+.conversation-outline__results {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+}
+
+.conversation-outline__results p {
+  text-align: center;
+  color: var(--color-text-muted);
+  padding: 18px;
+}
+
+.conversation-outline__results button {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+  line-height: 19px;
+  padding: 9px;
+  border-radius: var(--atlas-radius-xs);
+  cursor: pointer;
+}
+
+.conversation-outline button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.conversation-outline__results button span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-x-small);
+}
+
+.conversation-outline__results button span:last-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.conversation-outline__results mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--color-focus) 22%, transparent);
+}
+
+.conversation-outline__earlier {
+  padding: 12px;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  border-top: 1px solid var(--color-border);
+}
+
+@media (pointer: coarse) {
+  .session-outline-trigger {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

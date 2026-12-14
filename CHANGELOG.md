@@ -33,6 +33,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Name ChatGPT sign-ins and Anthropic API keys in Models. Switch accounts directly in the model picker. New requests use the active profile without automatic account failover.
 - Launch separate Claude Code profiles in a local Terminal. Each profile keeps its own CLI sign-in across projects on this device.
 
+- Find messages in the conversation outline, bookmark a prompt or reply, edit a prompt in a new branch, and copy answers as Markdown, plain text or LaTeX.
+
 - Choose GPT-6.3 Astra, GPT-6.1 Terra, GPT-6 Luna, and GLM 5.4 on supported connections. Users on ChatGPT and Ace keep the previous model until their account offers its replacement.
 
 - Linux desktop app: a new Browser pane holds the agent's live visuals and real websites as tabs. The agent shows and explains things with visuals you can export or turn into paper figures, and uses websites search can't handle, asking before each new site and before a form, download or upload, and handing over to you to sign in; take over and hand back at any time, and manage sites in Customize → Browser.

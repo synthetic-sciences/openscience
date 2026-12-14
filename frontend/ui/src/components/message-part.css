@@ -171,6 +171,7 @@
   }
 
   [data-slot="user-message-copy-wrapper"] {
+    display: flex;
     flex: 0 0 auto;
     margin-top: 1px;
     opacity: 0;
@@ -182,6 +183,7 @@
 
   [data-slot="user-message-row"]:hover [data-slot="user-message-copy-wrapper"],
   [data-slot="user-message-row"]:focus-within [data-slot="user-message-copy-wrapper"],
+  [data-slot="user-message-copy-wrapper"]:has([aria-pressed="true"]),
   [data-slot="user-message-copy-wrapper"][data-copied="true"] {
     opacity: 1;
   }

@@ -582,6 +582,23 @@
       min-height: 32px;
     }
 
+    .copy-response-format {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-inline-start: -10px;
+      width: 30px;
+      height: 32px;
+      border-radius: var(--radius-xs);
+      color: var(--text-weak);
+      cursor: pointer;
+    }
+
+    .copy-response-format:is(:hover, :focus-visible, [data-expanded]) {
+      background: var(--surface-base-hover);
+      color: var(--text-strong);
+    }
+
     > [data-slot="session-turn-response-copy-wrapper"] [role="status"] {
       font-size: var(--font-size-small);
       line-height: var(--line-height-large);
