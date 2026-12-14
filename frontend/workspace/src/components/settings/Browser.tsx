@@ -1,8 +1,15 @@
-import { For, Show, createSignal, onMount } from "solid-js"
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
 import { Switch } from "@synsci/ui/switch"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { confirmDialog } from "@/atlas/dialogs"
-import { bridgeError, type VisualBridge } from "@/atlas/visual/bridge"
+import {
+  BROWSER_PROFILES,
+  bridgeError,
+  profileLabel,
+  type BrowserProfile,
+  type BrowserProfileID,
+  type VisualBridge,
+} from "@/atlas/visual/bridge"
 import {
   BROWSER_PRIVACY as PRIVACY,
   updateBrowserSettings,
@@ -22,7 +29,7 @@ import "./preference-panels.css"
 type Client = ReturnType<typeof useGlobalSDK>["client"]
 type Services = {
   client: Pick<Client, "settings">
-  bridge?: Pick<VisualBridge, "signOut" | "profile" | "websitesOnly">
+  bridge?: Pick<VisualBridge, "signOut" | "profile" | "selectProfile" | "websitesOnly">
   confirm?: (title: string, message: string, confirmLabel: string) => Promise<boolean>
 }
 
@@ -42,7 +49,10 @@ export default function Browser(props: { services?: Services } = {}) {
   const [blocked, setBlocked] = createSignal<string[]>([])
   const [scholarly, setScholarly] = createSignal<string[]>([])
   const [research, setResearch] = createSignal<{ origin: string; subdomains: boolean }[]>([])
-  const [persistent, setPersistent] = createSignal<boolean>()
+  const [profile, setProfile] = createSignal<BrowserProfile>()
+  const active = () => profile()?.active
+  const next = () => profile()?.next
+  const [profileError, setProfileError] = createSignal<string>()
   const [open, setOpen] = createSignal(false)
   const [loading, setLoading] = createSignal(true)
   const [pending, setPending] = createSignal(0)
@@ -65,10 +75,38 @@ export default function Browser(props: { services?: Services } = {}) {
     } finally {
       setLoading(false)
     }
-    void bridge()
-      ?.profile()
-      .then((profile) => setPersistent(profile.persistent))
-      .catch(() => {})
+    void readProfile()
+  }
+
+  let revision = 0
+  async function readProfile() {
+    const desktop = bridge()
+    if (!desktop || saving()) return
+    const current = ++revision
+    await desktop
+      .profile()
+      .then((value) => {
+        if (current !== revision) return
+        setProfileError(undefined)
+        setProfile(value)
+      })
+      .catch(() => {
+        if (current === revision) setProfileError("Could not read the current browser profile.")
+      })
+  }
+
+  function chooseProfile(target: HTMLSelectElement) {
+    const select = bridge()?.selectProfile
+    const name = target.value as BrowserProfileID
+    target.value = next() ?? ""
+    if (!select || name === next() || !Object.hasOwn(BROWSER_PROFILES, name)) return
+    revision++
+    return serial(async () => {
+      setProfileError(undefined)
+      await select(name)
+        .then(setProfile)
+        .catch((err) => setProfileError(bridgeError(err)))
+    })
   }
 
   let queue: Promise<void> = Promise.resolve()
@@ -118,7 +156,7 @@ export default function Browser(props: { services?: Services } = {}) {
   async function signOut() {
     const ok = await confirm(
       "Sign out of all sites?",
-      "This removes cookies, site data and saved pages from all conversations on this device. You will need to sign in again.",
+      `This removes cookies, site data, project bookmarks, saved tabs and saved pages from all conversations in ${active() ? "the " + profileLabel(active()!) + " profile" : "this browser"} on this device. You will need to sign in again.`,
       "Sign out",
     )
     if (!ok) return
@@ -131,7 +169,12 @@ export default function Browser(props: { services?: Services } = {}) {
     }
   }
 
-  onMount(() => void load())
+  onMount(() => {
+    void load()
+    if (!bridge()?.selectProfile) return
+    window.addEventListener("focus", readProfile)
+    onCleanup(() => window.removeEventListener("focus", readProfile))
+  })
 
   const toggle = (key: "web" | "visuals" | "scholarly") => (on: boolean) =>
     void edit((current) => ({ ...current, [key]: on }))
@@ -161,6 +204,49 @@ export default function Browser(props: { services?: Services } = {}) {
           >
             {(current) => (
               <>
+                <Show when={bridge()?.selectProfile && active()}>
+                  {(currentProfile) => (
+                    <Section
+                      title="Browser profile"
+                      description="Sign-ins and saved pages stay separate. All projects use the active profile."
+                    >
+                      <div class="settings-card settings-preferences-card">
+                        <div class="settings-row settings-preference-row" data-row="browser-profile">
+                          <div class="settings-row-copy">
+                            <strong>{profileLabel(currentProfile())} is active</strong>
+                            <span id="browser-profile-status" role="status">
+                              {next() && next() !== currentProfile()
+                                ? `Quit and reopen OpenScience to use ${profileLabel(next()!)}.`
+                                : currentProfile() === "temporary"
+                                  ? "Could not read your saved choice. This session is temporary. Choose a profile for next time."
+                                  : "Choose the profile to use when you next open the desktop app."}
+                            </span>
+                          </div>
+                          <select
+                            class="settings-preference-action shrink-0"
+                            aria-label="Browser profile on next launch"
+                            aria-describedby="browser-profile-status"
+                            value={next() ?? ""}
+                            disabled={saving()}
+                            onChange={(event) => void chooseProfile(event.currentTarget)}
+                          >
+                            <option value="" disabled hidden>
+                              Choose…
+                            </option>
+                            <For each={Object.entries(BROWSER_PROFILES)}>
+                              {([id, label]) => <option value={id}>{label}</option>}
+                            </For>
+                          </select>
+                        </div>
+                      </div>
+                    </Section>
+                  )}
+                </Show>
+                <Show when={profileError()}>
+                  <div class="settings-alert" data-tone="critical" role="alert">
+                    {profileError()}
+                  </div>
+                </Show>
                 <Section
                   title="Browser"
                   description="Turning web browsing off removes the browser tool from the agent."
@@ -377,9 +463,9 @@ export default function Browser(props: { services?: Services } = {}) {
                 <Show when={bridge()}>
                   <Section title="Sign-ins" description="Sites you signed in to in the Browser pane.">
                     <div class="settings-card settings-preferences-card">
-                      <Show when={persistent() !== undefined}>
+                      <Show when={profile() && active() !== "temporary"}>
                         <p class="settings-card-empty" role="status">
-                          {persistent()
+                          {profile()?.persistent
                             ? KEPT
                             : bridge()?.websitesOnly
                               ? "Secure storage is unavailable. Sign-ins last until OpenScience closes."
@@ -389,6 +475,9 @@ export default function Browser(props: { services?: Services } = {}) {
                       <div class="settings-row settings-preference-row">
                         <div class="settings-row-copy">
                           <strong>Sign out of all sites</strong>
+                          <Show when={active()}>
+                            {(name) => <span>Clears site data and saved pages in {profileLabel(name())} only.</span>}
+                          </Show>
                           <Show when={notice()}>
                             <span role="status">{notice()}</span>
                           </Show>

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 import solid from "vite-plugin-solid"
+import type { BrowserProfileID } from "@/atlas/visual/bridge"
 import { createTestServer } from "../../../test/vite"
 
 const vite = await createTestServer({
@@ -33,7 +34,12 @@ type State = {
 
 async function mount(
   options: {
-    bridge?: { persistent: boolean; websitesOnly?: boolean }
+    bridge?: {
+      persistent: boolean
+      websitesOnly?: boolean
+      profile?: BrowserProfileID | "temporary"
+      refuseProfile?: boolean
+    }
     confirm?: boolean
     refuse?: boolean
     slow?: boolean
@@ -94,11 +100,26 @@ async function mount(
       },
     },
   }
+  const active = options.bridge?.profile
+  const choices: BrowserProfileID[] = []
+  const profile = () => ({
+    persistent: options.bridge!.persistent,
+    backend: "gnome_libsecret",
+    active,
+    next: choices.at(-1) ?? (active === "temporary" ? undefined : active),
+  })
   const bridge = options.bridge
     ? {
         signedOut: 0,
         websitesOnly: options.bridge.websitesOnly,
-        profile: async () => ({ persistent: options.bridge!.persistent, backend: "gnome_libsecret" }),
+        profile: async () => profile(),
+        selectProfile: active
+          ? async (name: BrowserProfileID) => {
+              if (options.bridge?.refuseProfile) throw new Error("Storage unavailable")
+              choices.push(name)
+              return profile()
+            }
+          : undefined,
         signOut: async function () {
           bridge!.signedOut++
         },
@@ -130,7 +151,7 @@ async function mount(
     [...host.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name,
     )
-  return { server, host, bridge, asked, button }
+  return { server, host, bridge, asked, button, choices }
 }
 
 afterAll(() => vite.close())
@@ -226,9 +247,59 @@ describe("Settings > Browser", () => {
     await ready(() => !host.textContent?.includes("https://doi.org"))
   })
 
+  test("a pending profile change is reversible and never signs out the current user", async () => {
+    const form = await mount({ bridge: { persistent: true, profile: "default" }, confirm: false })
+    const select = form.host.querySelector<HTMLSelectElement>('select[aria-label="Browser profile on next launch"]')!
+    expect(select.value).toBe("default")
+    expect([...select.options].filter((option) => !option.hidden).map((option) => option.textContent)).toEqual([
+      "Default",
+      "Personal",
+      "Work",
+      "Institution",
+    ])
+    select.value = "work"
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+    await ready(() => select.value === "work" && !select.disabled)
+    expect(form.host.textContent).toContain("Default is active")
+    expect(form.host.textContent).toContain("Quit and reopen OpenScience to use Work")
+    form.button("Sign out of all sites")!.click()
+    await ready(() => form.asked.length === 1)
+    expect(form.asked[0]).toContain("in the Default profile")
+    select.value = "default"
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+    await ready(() => select.value === "default" && !select.disabled)
+    expect(form.host.textContent).not.toContain("Quit and reopen")
+    expect(form.choices).toEqual(["work", "default"])
+    expect(form.bridge!.signedOut).toBe(0)
+    expect(form.server.writes).toEqual([])
+  })
+
+  test("an unreadable preference opens a temporary identity and lets the person recover", async () => {
+    const form = await mount({ bridge: { persistent: false, profile: "temporary" } })
+    expect(form.host.textContent).toContain("Temporary is active")
+    expect(form.host.textContent).not.toContain("No system keyring")
+    const select = form.host.querySelector<HTMLSelectElement>("select")!
+    select.value = "institution"
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+    await ready(() => form.host.textContent?.includes("Quit and reopen OpenScience to use Institution") === true)
+    expect(form.choices).toEqual(["institution"])
+  })
+
+  test("failed profile saves leave the active and next choice intact", async () => {
+    const form = await mount({ bridge: { persistent: true, profile: "personal", refuseProfile: true } })
+    const select = form.host.querySelector<HTMLSelectElement>("select")!
+    select.value = "institution"
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+    await ready(() => form.host.querySelector("[role=alert]")?.textContent?.includes("Storage unavailable") === true)
+    expect(select.value).toBe("personal")
+    expect(form.host.textContent).toContain("Personal is active")
+    expect(form.choices).toEqual([])
+  })
+
   test("shows the keyring explanation when the web profile is not persistent", async () => {
     const plain = await mount({ bridge: { persistent: false } })
     await ready(() => plain.host.textContent?.includes("No system keyring found") === true)
+    expect(plain.host.querySelector("[data-row=browser-profile]")).toBeNull()
     expect(plain.host.textContent).toContain(
       "No system keyring found, so sign-ins last until OpenScience closes. To keep them, run gnome-keyring, or start KWallet's service and launch OpenScience with `--password-store=kwallet6`.",
     )

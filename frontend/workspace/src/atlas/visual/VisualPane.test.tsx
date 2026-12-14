@@ -109,6 +109,7 @@ function mount(
   active = () => true,
   sites = fakeSites().sites,
   extra: {
+    projectID?: string
     webBrowsing?: () => Promise<boolean>
     openSettings?: () => void
     quote?: (text: string) => boolean
@@ -253,6 +254,21 @@ describe("Visual pane", () => {
     expect(quotes).toEqual([ARXIV.url + " · 2026-12-14\nA passage"])
     expect(sends).toEqual([])
   })
+  test("only non-default profiles add a compact shortcut to Browser settings", () => {
+    const fake = fakeBridge()
+    const actions: string[] = []
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, {
+      openSettings: () => actions.push("customize"),
+    })
+    fake.push(state({ web: { profile: "default", tabs: [] } }))
+    expect(host.querySelector('[aria-label^="Browser profile"]')).toBeNull()
+    fake.push(state({ web: { profile: "work", tabs: [] } }))
+    host.querySelector<HTMLButtonElement>('[aria-label="Browser profile, Work"]')!.click()
+    expect(actions).toEqual(["customize"])
+    fake.push(state({ view: "web", web: { active: ARXIV.id, tabs: [ARXIV], profile: "work" } }))
+    expect(host.querySelector('[aria-label="Browser profile, Work"]')).not.toBeNull()
+  })
+
   test("reports the scaled rect and visibility of the placeholder", async () => {
     const fake = fakeBridge(1.25)
     const [active, setActive] = runtime.createSignal(true)
@@ -873,6 +889,77 @@ describe("Visual pane", () => {
     fake.push(state({ tabs: [], web: { tabs: [] } }))
     expect(host.querySelector('[aria-label="Saved pages"]')).toBeNull()
   })
+  test("projects keep explicitly grouped bookmarks separate from the conversation star", async () => {
+    const fake = fakeBridge()
+    const projectID = "prj_" + "a".repeat(32)
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, { projectID })
+    const library = { projectID, bookmarks: [], tabs: [], tabsLocked: false, projectLocked: false }
+    const entry = { ...ARXIV, saveable: true }
+    const web = { tabs: [entry], active: entry.id, library }
+    fake.push(state({ view: "web", web }))
+    await until(() => last(fake)?.projectID === projectID)
+    expect(last(fake)?.projectID).toBe(projectID)
+    host.querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
+    const group = host.querySelector<HTMLInputElement>('[aria-label="Collection name"]')!
+    group.value = "Review papers"
+    buttonNamed(host, "Save to project")!.click()
+    expect(fake.calls.at(-1)).toEqual([
+      "web",
+      "ses_a",
+      "save_bookmark",
+      { tab: entry.id, url: entry.url, projectID, group: "Review papers" },
+    ])
+    const saved = {
+      ...web,
+      library: {
+        ...library,
+        bookmarks: [{ url: entry.url, group: "Review papers", excerpt: "<b>Untrusted passage</b>" }],
+      },
+    }
+    fake.push(state({ view: "web", web: saved }))
+    expect(host.querySelector(".visual-pane__collection")?.textContent).toContain("Review papers")
+    expect(host.querySelector("blockquote")?.textContent).toBe("<b>Untrusted passage</b>")
+    expect(host.querySelector("blockquote b")).toBeNull()
+    expect(host.querySelector('[aria-label="Save page in this conversation"]')?.getAttribute("aria-pressed")).toBe(
+      "false",
+    )
+    buttonNamed(host, "Chat")!.click()
+    expect(host.querySelector(".visual-pane__collection")).toBeNull()
+    buttonNamed(host, "Project")!.click()
+    fake.push(state({ view: "web", web: saved, busy: "browser_read" }))
+    const reopen = () => host.querySelector<HTMLButtonElement>('[aria-label^="Reopen https"]')!
+    expect(reopen().disabled).toBe(true)
+    fake.push(state({ view: "web", web: saved }))
+    reopen().click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "reopen_bookmark", { projectID, url: entry.url }])
+    host.querySelector<HTMLButtonElement>('[aria-label$="from project bookmarks"]')!.click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "remove_bookmark", { projectID, url: entry.url }])
+  })
+
+  test("a tab set is reviewed before saving and restores from an empty pane on request only", () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const library = { bookmarks: [], tabs: [], tabsLocked: false, projectLocked: false }
+    const safe = { ...ARXIV, saveable: true }
+    fake.push(state({ view: "web", web: { tabs: [safe, BLANK], active: safe.id, library } }))
+    host.querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
+    host.querySelector<HTMLElement>(".visual-pane__saved summary")!.click()
+    expect(host.querySelector(".visual-pane__saved")?.textContent).toContain("arxiv.org")
+    expect(host.querySelector(".visual-pane__saved")?.textContent).not.toContain("about:blank")
+    expect(fake.calls).toEqual([])
+    buttonNamed(host, "Save tabs")!.click()
+    const urls = [safe.url]
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "save_tabs", { urls, previous: [] }])
+    fake.push(state({ tabs: [], web: { tabs: [], library: { ...library, tabs: urls, recent: safe.url } } }))
+    expect(fake.calls).toHaveLength(1)
+    buttonNamed(host, "Restore 1 tab")!.click()
+    expect(structuredClone(fake.calls.at(-1))).toEqual(["web", "ses_a", "restore_tabs", { urls }])
+    host.querySelector<HTMLButtonElement>('[aria-label^="Reopen closed tab"]')!.click()
+    expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "reopen_closed", { url: safe.url }])
+    buttonNamed(host, "Clear saved tabs")!.click()
+    expect(structuredClone(fake.calls.at(-1))).toEqual(["web", "ses_a", "clear_tabs", { urls }])
+  })
+
   test("keyboard navigation crosses visual and website tabs, wraps and stops while locked", () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)

@@ -24,67 +24,113 @@ export function saveable(url) {
   )
 }
 
+// Keep even twenty multilingual excerpts inside the encrypted file size limit.
+export function validExcerpt(text) {
+  return typeof text === "string" && text.length > 0 && text.length <= 400 && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(text)
+}
+
 export function savedPages(directory, encryption) {
-  const memory = new Map()
-  const unreadable = new Set()
-  const file = (id) => path.join(directory, PREFIX + createHash("sha256").update(id).digest("hex"))
-  function list(id) {
-    if (memory.has(id)) return memory.get(id)
-    const links = []
-    if (encryption) {
-      let fd
-      try {
-        fd = fs.openSync(file(id), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
-        const stat = fs.fstatSync(fd)
-        if (!stat.isFile() || stat.size > 65536) throw new Error("Invalid saved pages")
-        const data = JSON.parse(encryption.decryptString(fs.readFileSync(fd)))
-        if (data.sessionID !== id || !Array.isArray(data.links)) throw new Error("Invalid saved pages")
-        for (const url of data.links.slice(0, LIMIT)) if (saveable(url) && !links.includes(url)) links.push(url)
-      } catch (error) {
-        if (error.code !== "ENOENT") unreadable.add(id)
-      } finally {
-        if (fd !== undefined) fs.closeSync(fd)
+  // Keep old conversation files readable. Other scopes have separate filenames
+  // and verify their scope again inside the encrypted envelope.
+  function collection(scope, valid) {
+    const memory = new Map()
+    const unreadable = new Set()
+    const file = (id) => path.join(directory, PREFIX + scope + createHash("sha256").update(id).digest("hex"))
+    function list(id) {
+      if (memory.has(id)) return memory.get(id)
+      const links = []
+      if (encryption) {
+        let fd
+        try {
+          fd = fs.openSync(file(id), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+          const stat = fs.fstatSync(fd)
+          if (!stat.isFile() || stat.size > 65536) throw new Error("Invalid saved pages")
+          const data = JSON.parse(encryption.decryptString(fs.readFileSync(fd)))
+          if ((data.scope ?? "") !== scope || data.sessionID !== id || !Array.isArray(data.links))
+            throw new Error("Invalid saved pages")
+          for (const item of data.links.slice(0, LIMIT)) {
+            if (valid(item) && !links.some((other) => (other.url ?? other) === (item.url ?? item))) links.push(item)
+          }
+        } catch (error) {
+          if (error.code !== "ENOENT") unreadable.add(id)
+        } finally {
+          if (fd !== undefined) fs.closeSync(fd)
+        }
       }
+      memory.set(id, links)
+      return links
     }
-    memory.set(id, links)
-    return links
+
+    function forget(id) {
+      fs.rmSync(file(id), { force: true })
+      unreadable.delete(id)
+      memory.delete(id)
+    }
+
+    function write(id, links) {
+      list(id)
+      if (unreadable.has(id)) throw new Error("Saved pages could not be unlocked. Check your system keyring.")
+      if (links.length > LIMIT || !links.every(valid)) throw new Error("Invalid saved pages")
+      if (encryption) {
+        if (!links.length) return forget(id)
+        const bytes = encryption.encryptString(JSON.stringify({ scope, sessionID: id, links }))
+        const tmp = file(id) + "." + randomUUID()
+        try {
+          fs.writeFileSync(tmp, bytes, { flag: "wx", mode: 0o600 })
+          fs.renameSync(tmp, file(id))
+        } finally {
+          fs.rmSync(tmp, { force: true })
+        }
+      }
+      memory.set(id, links)
+    }
+    return {
+      list,
+      write,
+      forget,
+      locked: (id) => unreadable.has(id),
+      reset() {
+        memory.clear()
+        unreadable.clear()
+      },
+    }
   }
 
-  function forget(id) {
-    fs.rmSync(file(id), { force: true })
-    unreadable.delete(id)
-    memory.delete(id)
-  }
+  const chat = collection("", saveable)
+  const tabs = collection("tabs-", saveable)
+  const project = collection(
+    "project-",
+    (entry) =>
+      saveable(entry?.url) &&
+      typeof entry.group === "string" &&
+      entry.group.length <= 36 &&
+      !/[\p{Cc}\p{Cf}]/u.test(entry.group) &&
+      (entry.excerpt === undefined
+        ? Object.keys(entry).length === 2
+        : validExcerpt(entry.excerpt) && Object.keys(entry).length === 3),
+  )
 
   function change(id, url, save) {
-    const previous = list(id)
-    if (unreadable.has(id)) throw new Error("Saved pages could not be unlocked. Check your system keyring.")
+    const previous = chat.list(id)
     if (!saveable(url)) throw new Error("Only regular HTTPS pages without sign-in details or parameters can be saved.")
     if (previous.includes(url) === save) return
     if (save && previous.length >= LIMIT) throw new Error("Remove a saved page first. Each conversation holds 20.")
-    const links = save ? [url, ...previous] : previous.filter((entry) => entry !== url)
-    if (encryption) {
-      if (!links.length) return forget(id)
-      const bytes = encryption.encryptString(JSON.stringify({ sessionID: id, links }))
-      const tmp = file(id) + "." + randomUUID()
-      try {
-        fs.writeFileSync(tmp, bytes, { flag: "wx", mode: 0o600 })
-        fs.renameSync(tmp, file(id))
-      } finally {
-        fs.rmSync(tmp, { force: true })
-      }
-    }
-    memory.set(id, links)
+    chat.write(id, save ? [url, ...previous] : previous.filter((entry) => entry !== url))
   }
+
   return {
-    list,
+    list: chat.list,
     change,
-    forget,
+    tabs,
+    project,
+    forget(id) {
+      chat.forget(id)
+      tabs.forget(id)
+    },
     persistent: Boolean(encryption),
-    locked: (id) => unreadable.has(id),
+    locked: chat.locked,
     clear() {
-      memory.clear()
-      unreadable.clear()
+      for (const store of [chat, tabs, project]) store.reset()
       for (const name of fs.readdirSync(directory)) {
         if (name.startsWith(PREFIX)) fs.rmSync(path.join(directory, name), { force: true })
       }

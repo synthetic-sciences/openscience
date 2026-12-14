@@ -18,13 +18,13 @@ function storageBackend() {
 }
 
 /**
- * @param {{ sidecar: () => string | undefined, gate: { request(details: unknown): Promise<{ cancel: boolean }>, download(item: unknown, contents: unknown): void } }} options
+ * @param {{ profile: string, sidecar: () => string | undefined, gate: { request(details: unknown): Promise<{ cancel: boolean }>, download(item: unknown, contents: unknown): void } }} options
  * @returns {{ session: import("electron").Session, persistent: boolean, backend: string, upgrades: ReturnType<typeof createUpgrades> }}
  */
-export function webSession({ sidecar, gate }) {
+export function webSession({ profile, sidecar, gate }) {
   if (memo) return memo
   const backend = storageBackend()
-  const { partition, persistent } = webPartition(backend)
+  const { partition, persistent } = webPartition(backend, process.platform, profile)
   const ses = session.fromPartition(partition)
   // Never change the user agent or the client hints of this session. Google
   // refuses sign-in from a browser that poses as another: the same window signs

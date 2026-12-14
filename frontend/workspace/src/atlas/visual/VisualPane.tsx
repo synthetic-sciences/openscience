@@ -9,12 +9,13 @@ import {
   IconDownload,
   IconPlus,
   IconSearch,
-  IconStar,
+  IconFolder,
   IconVisual,
   IconX,
 } from "@/atlas/shared/Icon"
 import {
   bridgeError,
+  profileLabel,
   clearOfHandles,
   resizing,
   atOnce,
@@ -37,6 +38,7 @@ import {
   type WebAction,
 } from "./bridge"
 import { LinkBar, type LinkSites } from "./LinkBar"
+import { BrowserLibrary, hasLibrary } from "./BrowserLibrary"
 import { BROWSER_PRIVACY } from "./browser-settings"
 import { FindBar } from "./FindBar"
 import { WebChrome } from "./WebChrome"
@@ -140,6 +142,7 @@ function downloadLine(download: PersonDownload) {
 export function VisualPane(props: {
   bridge: VisualBridge
   sessionID: string
+  projectID?: string
   directory?: string
   active: boolean
   /** The sites whose links from visuals open without the link bar. */
@@ -210,6 +213,7 @@ export function VisualPane(props: {
   // The trace's payload is built only while the shell's trace is on.
   const tracing = props.bridge.tracing?.() === true
   const report = (value: VisualReport) => {
+    if (props.projectID) value.projectID = props.projectID
     const key = JSON.stringify(value)
     if (key === sent) return
     sent = key
@@ -314,8 +318,8 @@ export function VisualPane(props: {
       { defer: true },
     ),
   )
-  createEffect(on([() => props.active, () => props.sessionID], reading.clear, { defer: true }))
-  createEffect(on([() => props.active, () => props.sessionID, reading.open], schedule))
+  createEffect(on([() => props.active, () => props.sessionID, () => props.projectID], reading.clear, { defer: true }))
+  createEffect(on([() => props.active, () => props.sessionID, () => props.projectID, reading.open], schedule))
   // The turn ended: the agent's cursor, left at its last target, goes.
   createEffect(
     on(
@@ -377,6 +381,7 @@ export function VisualPane(props: {
   const empty = () => !count()
   const saved = () => pane.state?.web.saved ?? []
   const expanded = () => Boolean(pane.showSaved)
+  const savedCount = () => saved().length + (pane.state?.web.library?.bookmarks.length ?? 0)
   let strip: HTMLDivElement | undefined
   // The active page can change outside the pane. Resizing may also change how many tabs fit.
   const reveal = () => {
@@ -466,7 +471,8 @@ export function VisualPane(props: {
     const session = props.sessionID
     web(action, args)
       .then(() => {
-        if (session === props.sessionID && action === "reopen_page") setPane("showSaved", false)
+        if (session === props.sessionID && (action.startsWith("reopen_") || action === "restore_tabs"))
+          setPane("showSaved", false)
       })
       .catch((error) => {
         if (session === props.sessionID) setPane("message", bridgeError(error))
@@ -687,6 +693,20 @@ export function VisualPane(props: {
             <IconPlus size={16} strokeWidth={1.5} />
           </button>
         </Show>
+        <Show when={pane.state?.web.profile !== "default" && pane.state?.web.profile}>
+          {(profile) => (
+            <button
+              type="button"
+              class="visual-pane__button visual-pane__profile"
+              title={profileLabel(profile()) + " profile · Customize → Browser"}
+              aria-label={"Browser profile, " + profileLabel(profile())}
+              onClick={() => props.openSettings?.()}
+            >
+              <span>{profileLabel(profile())}</span>
+              <b aria-hidden="true">{profileLabel(profile())[0]}</b>
+            </button>
+          )}
+        </Show>
         <Show when={count() > 1}>
           <DropdownMenu placement="bottom-end" gutter={6}>
             <DropdownMenu.Trigger
@@ -725,18 +745,18 @@ export function VisualPane(props: {
             </DropdownMenu.Portal>
           </DropdownMenu>
         </Show>
-        <Show when={saved().length > 0}>
+        <Show when={hasLibrary(pane.state?.web)}>
           <button
             type="button"
             class="visual-pane__button visual-pane__saved-toggle"
-            aria-label={text("visual.control.saved") + " (" + saved().length + ")"}
+            aria-label={text("visual.control.saved") + " (" + savedCount() + ")"}
             title={text("visual.control.saved")}
             aria-expanded={expanded()}
             onClick={() => setPane("showSaved", !expanded())}
           >
-            <IconStar size={15} />
+            <IconFolder size={15} />
             <span>
-              {text("visual.control.saved")} {saved().length}
+              {text("visual.control.saved")} {savedCount() || ""}
             </span>
           </button>
         </Show>
@@ -756,42 +776,15 @@ export function VisualPane(props: {
           Saved pages are locked. Check your system keyring.
         </p>
       </Show>
-      <Show when={expanded() && saved().length > 0}>
-        <section class="visual-pane__saved" aria-label="Saved pages">
-          <p>
-            {pane.state?.web.savedPersistent
-              ? "Saved on this device for this conversation"
-              : "Saved until the app closes"}
-          </p>
-          <For each={saved()}>
-            {(url) => (
-              <div>
-                <button
-                  type="button"
-                  title={url}
-                  aria-label={`Reopen ${url}`}
-                  disabled={locked()}
-                  onClick={() => browse("reopen_page", { url })}
-                >
-                  <IconVisual size={16} />
-                  <bdi>
-                    <strong>{url.slice(8).split("/")[0]}</strong>
-                    {url.slice(8).replace(/^[^/]+/, "")}
-                  </bdi>
-                </button>
-                <button
-                  type="button"
-                  class="visual-pane__icon-button"
-                  aria-label={`Remove ${url} from saved pages`}
-                  disabled={locked()}
-                  onClick={() => browse("remove_page", { url })}
-                >
-                  <IconX size={12} strokeWidth={1.5} />
-                </button>
-              </div>
-            )}
-          </For>
-        </section>
+      <Show when={expanded() && hasLibrary(pane.state?.web) && pane.state?.web}>
+        {(web) => (
+          <BrowserLibrary
+            web={web()}
+            current={view() === "web" ? webTab() : undefined}
+            locked={locked()}
+            browse={browse}
+          />
+        )}
       </Show>
       <Show when={pane.state?.link}>
         {(link) => (

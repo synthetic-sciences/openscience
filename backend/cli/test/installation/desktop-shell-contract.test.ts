@@ -307,6 +307,7 @@ test("visual IPC handlers refuse remote windows and subframes", async () => {
   ]
   expect(handlers.map((match) => match[2]).sort()).toEqual([
     "openscience:browser-profile",
+    "openscience:browser-select-profile",
     "openscience:browser-sign-out",
     "openscience:browser-web",
     "openscience:open-workspace",
@@ -389,6 +390,7 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
     "open",
     "profile",
     "report",
+    "selectProfile",
     "signOut",
     "tracing",
     "web",
@@ -407,6 +409,7 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
   await visual.web("ses_a", "navigate", { tab: "w1", url: "https://example.org/" })
   await visual.signOut()
   await visual.profile()
+  await visual.selectProfile("work")
   expect(on.calls).toEqual([
     ["send", "openscience:visual-report", { sessionID: "ses_a", visible: false, occluded: false }],
     ["invoke", "openscience:visual-control", "ses_a", "switch_tab", "/p/visuals/a/index.html"],
@@ -415,6 +418,7 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
     ["invoke", "openscience:browser-web", "ses_a", "navigate", { tab: "w1", url: "https://example.org/" }],
     ["invoke", "openscience:browser-sign-out"],
     ["invoke", "openscience:browser-profile"],
+    ["invoke", "openscience:browser-select-profile", "work"],
   ])
   expect(visual.zoomFactor()).toBe(1.5)
 

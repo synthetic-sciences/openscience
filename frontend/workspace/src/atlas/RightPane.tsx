@@ -337,7 +337,7 @@ export function RightPane(
     createEffect(() => {
       if (visualMounted()) return
       const sessionID = visualSession()
-      visual.report({ ...(sessionID ? { sessionID } : {}), visible: false, occluded: false })
+      visual.report({ ...(sessionID ? { sessionID, projectID: sdk.projectID } : {}), visible: false, occluded: false })
     })
     const stop = visual.onState((state) => {
       if (!state.reveal || state.sessionID !== visualSession()) return
@@ -722,6 +722,7 @@ export function RightPane(
                     }}
                   >
                     <VisualPane
+                      projectID={sdk.projectID}
                       bridge={visual!}
                       quote={quote}
                       sessionID={sessionID}

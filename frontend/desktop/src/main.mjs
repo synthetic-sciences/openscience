@@ -1163,6 +1163,12 @@ ipcMain.handle("openscience:browser-sign-out", async (event) => {
   await state.visual.engine.signOut()
 })
 
+ipcMain.handle("openscience:browser-select-profile", async (event, name) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can choose the browser profile")
+  return state.visual.engine.selectProfile(name)
+})
+
 // Settings > Browser: whether sign-ins outlive the app (a keyring encrypts them).
 ipcMain.handle("openscience:browser-profile", async (event) => {
   const owner = workspaceSender(event)

@@ -7,7 +7,8 @@ export type SettingsDestination = { id: SettingsPanelId; anchor?: string }
 type Choice = SettingsDestination & { label: string; scope: string; terms?: string }
 
 const keywords: Partial<Record<SettingsPanelId, string>> = {
-  browser: "website navigation history sign-ins cookies domains research sites",
+  browser:
+    "website navigation history sign-ins cookies domains research sites browser profiles personal work institution",
   connectors: "MCP integration server",
   permissions: "trust approvals folders tools",
   sandbox: "isolation terminal commands",

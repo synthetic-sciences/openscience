@@ -2,6 +2,22 @@
 // `openscienceDesktop.visual`, present only in a local desktop window whose
 // shell started the engine. It also hosts the conversation's website tabs.
 
+export const BROWSER_PROFILES = { default: "Default", personal: "Personal", work: "Work", institution: "Institution" }
+export type BrowserProfileID = keyof typeof BROWSER_PROFILES
+type ActiveProfile = BrowserProfileID | "temporary"
+
+export function profileLabel(id: ActiveProfile) {
+  return id === "temporary" ? "Temporary" : BROWSER_PROFILES[id]
+}
+
+export type BrowserProfile = {
+  persistent: boolean
+  backend: string
+  /** Older desktop builds only report storage availability. */
+  active?: ActiveProfile
+  next?: BrowserProfileID
+}
+
 export type VisualControl = "agent" | "person"
 /** `turn_end`: the conversation's turn ended, so the agent's cursor goes. */
 export type VisualAction = "take_over" | "hand_back" | "switch_tab" | "close_tab" | "forget" | "turn_end"
@@ -23,6 +39,13 @@ export type WebAction =
   | "mark_signed_in"
   | "remove_page"
   | "reopen_page"
+  | "save_bookmark"
+  | "remove_bookmark"
+  | "reopen_bookmark"
+  | "save_tabs"
+  | "restore_tabs"
+  | "clear_tabs"
+  | "reopen_closed"
   | "switch_tab"
   | "close_tab"
   | "open_link"
@@ -75,6 +98,7 @@ export interface VisualRect {
 /** Where the pane's placeholder is, in window DIPs (CSS px × the workspace zoom factor). */
 export interface VisualReport {
   sessionID?: string
+  projectID?: string
   rect?: VisualRect
   visible: boolean
   occluded: boolean
@@ -131,8 +155,17 @@ export interface VisualState {
   /** What the pane shows: the active visual, or the active website tab. */
   view: "visual" | "web"
   web: {
+    profile?: ActiveProfile
     tabs: WebTab[]
     handover?: boolean
+    library?: {
+      projectID?: string
+      bookmarks: { url: string; group: string; excerpt?: string }[]
+      tabs: string[]
+      recent?: string
+      tabsLocked: boolean
+      projectLocked: boolean
+    }
     saved?: string[]
     savedPersistent?: boolean
     savedLocked?: boolean
@@ -172,7 +205,9 @@ export interface VisualBridge {
   /** Settings > Browser: "Sign out of all sites". */
   signOut(): Promise<void>
   /** Whether sign-ins outlive the app, and the store Chromium chose. */
-  profile(): Promise<{ persistent: boolean; backend: string }>
+  profile(): Promise<BrowserProfile>
+  /** Save only the choice for the next desktop launch. */
+  selectProfile?(name: BrowserProfileID): Promise<BrowserProfile>
   /** The workspace page's zoom factor. */
   zoomFactor(): number
   /** Whether the shell's opt-in trace is on (OPENSCIENCE_VISUAL_TRACE): reports then carry `trace`. */

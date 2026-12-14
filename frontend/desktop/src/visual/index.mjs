@@ -8,7 +8,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import { browserMode } from "./launch.mjs"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, Menu, safeStorage, View, WebContentsView } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
 import { BROWSER, createControl } from "./control.mjs"
@@ -39,6 +39,8 @@ import { createPageZoom } from "./web-zoom.mjs"
 import { watchNavigation } from "./web-navigation.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
 import { savedPages, saveable } from "./saved-pages.mjs"
+import { browserLibrary, libraryActions } from "./browser-library.mjs"
+import { browserProfiles } from "./web-profiles.mjs"
 import { webSession } from "./web-session.mjs"
 import { createTabPolicy } from "./web-tabs.mjs"
 import { FOCUS_KIND, createPersonSites } from "./person-sites.mjs"
@@ -52,6 +54,7 @@ const WEB_EXPORTS = new Set(["capture", "download"])
 /** A load the agent starts may wait for the person's answer to a held request; it is stopped only after that. */
 const WEB_LOAD_MS = HOLD_MS + 30_000
 const WEB_ACTIONS = new Set([
+  ...libraryActions,
   "navigate",
   "open_address",
   "find",
@@ -124,9 +127,10 @@ function stampActivation(contents) {
 // The web session is made once per process (webSession() keeps the first
 // options): it reaches the running engine's gate through these, and cancels
 // every request and download while no engine runs.
-const webHooks = { gate: undefined, sidecar: () => undefined }
+const webHooks = { gate: undefined, sidecar: () => undefined, profile: undefined }
 function sharedWebSession() {
   return webSession({
+    profile: webHooks.profile.active,
     sidecar: () => webHooks.sidecar(),
     gate: {
       request: (details) => (webHooks.gate ? webHooks.gate.request(details) : Promise.resolve({ cancel: true })),
@@ -261,7 +265,7 @@ export function visualEngine() {
  *   userData?: string,
  * }} options
  * `userData` is the app's user-data folder (Electron's, unless given): website
- * downloads are received in its web-downloads/ and sign-ins kept in web-state/signins.json.
+ * downloads are received in its web-downloads/ and profile records kept under web-state/.
  */
 export async function startVisualEngine({ windows, sidecar, libDir, userData }) {
   const mode = browserMode(process.platform, app.commandLine.hasSwitch("no-sandbox"), process.env)
@@ -270,7 +274,11 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   if (running) throw new Error("The visual engine is already running")
   const userDir = userData ?? app.getPath("userData")
   // main.mjs starts the sidecar only after this returns.
-  const profile = prepareWebProfile(userDir)
+  prepareWebProfile(userDir)
+  // Chromium holds the first web session for this entire process. Keep its
+  // sign-in records and saved pages coupled to it across engine restarts.
+  const profile = (webHooks.profile ??= browserProfiles(userDir))
+  if (profile.userData !== userDir) throw new Error("Quit OpenScience before changing browser storage.")
 
   const roots = createRoots()
   const control = createControl()
@@ -774,6 +782,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
             window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, { quote }))
           },
         },
+        ...library.selection({ sessionID, window, current, url, text, dialog }),
       ]
       if (text && reading.length) selection.push({ type: "separator" })
       Menu.buildFromTemplate(text ? selection.concat(reading) : reading).popup({ window })
@@ -1089,8 +1098,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     return directory
   }
 
-  /** window -> the pane its workspace last reported: { sessionID, rect, visible, occluded } */
+  /** window -> the pane its workspace last reported: { sessionID, projectID, rect, visible, occluded } */
   const reports = new Map()
+  const library = browserLibrary({ saved, signedInSite, reports, push, open: openPages })
   /** sessionID -> the file a page reload was tried for, so a failing one is not retried on every report. */
   const restored = new Map()
 
@@ -1106,7 +1116,13 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       r.height >= 1
         ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
         : undefined
-    return { sessionID, rect, visible: value.visible === true, occluded: value.occluded === true }
+    return {
+      sessionID,
+      projectID: value.projectID,
+      rect,
+      visible: value.visible === true,
+      occluded: value.occluded === true,
+    }
   }
 
   // Whether the person's Back and Forward can go anywhere (an unloaded tab: not yet).
@@ -1205,10 +1221,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       ...(reveal ? { reveal: true } : {}),
       view: viewOf(sessionID),
       web: {
+        profile: profile.active,
         ...(handovers.has(sessionID) && current.control === "person" ? { handover: true } : {}),
         saved: saved.list(sessionID),
         savedPersistent: saved.persistent,
         savedLocked: saved.locked(sessionID),
+        library: library.state(sessionID),
         tabs: webPages.list(sessionID).map((tab) => withHistory(sessionID, tab)),
         ...(active !== undefined ? { active } : {}),
         // The first navigation waiting for the person's answer (a site, a form).
@@ -1375,7 +1393,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     control.forget(sessionID)
     if (personKeeps) control.takeOver(sessionID)
     if (!keepWeb) {
+      library.forget(sessionID)
       saved.forget(sessionID)
+      for (const folder of profile.otherDirectories()) savedPages(folder, undefined).forget(sessionID)
       push(sessionID)
     }
   }
@@ -1435,6 +1455,22 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const progress = navigation.get(webPages.contents(sessionID, tab))
     const load = progress?.start(url, typed && saveable(url) && !signedInSite(url) ? url : undefined)
     webPages.load(sessionID, tab, url).then(load?.loaded, (error) => load?.failed(error))
+  }
+
+  function openPages(sessionID, urls) {
+    // Validate the whole request before opening the first tab.
+    const addresses = urls.map((url) => personURL(url, sidecar))
+    const tabs = addresses.map((url) => {
+      const existing = webPages.list(sessionID).find((item) => item.url === url)
+      if (existing) {
+        showWeb(sessionID, existing.id)
+        return existing.id
+      }
+      const { tabId } = webPages.open(sessionID)
+      personLoad(sessionID, tabId, url)
+      return tabId
+    })
+    return { tab: tabs.at(-1) }
   }
 
   const engine = {
@@ -1581,6 +1617,16 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       if (control.state(sessionID).control === "agent" && busy.has(sessionID)) {
         throw new Error("The agent is using the browser: wait until it is done, or take over")
       }
+      if (libraryActions.has(action)) {
+        const tabs = webPages.list(sessionID).map((tab) => withHistory(sessionID, tab))
+        return library.act(
+          sessionID,
+          action,
+          args,
+          tabs,
+          viewOf(sessionID) === "web" ? activeTabs.get(sessionID) : undefined,
+        )
+      }
       if (action === "save_page" || action === "mark_signed_in") {
         const current = webPages.list(sessionID).find((item) => item.id === args.tab)
         if (
@@ -1614,15 +1660,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
           push(sessionID)
           return
         }
-        const url = personURL(args.url, sidecar)
-        const existing = webPages.list(sessionID).find((item) => item.url === url)
-        if (existing) {
-          showWeb(sessionID, existing.id)
-          return { tab: existing.id }
-        }
-        const { tabId } = webPages.open(sessionID)
-        personLoad(sessionID, tabId, url)
-        return { tab: tabId }
+        return openPages(sessionID, [args.url])
       }
       if (action === "navigate" || action === "open_address") {
         // Validate before opening a tab: an invalid address must never evict one.
@@ -1661,6 +1699,8 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       }
       if (action === "close_tab") {
         const tab = webTab(sessionID, args.tab)
+        const closing = webPages.list(sessionID).find((item) => item.id === tab)
+        library.close(sessionID, closing && withHistory(sessionID, closing))
         webPages.close(sessionID, tab)
         if (activeTabs.get(sessionID) === tab || !activeTabs.has(sessionID))
           showWeb(sessionID, webPages.list(sessionID).at(-1)?.id)
@@ -1678,6 +1718,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       shared.session.clearAuthCache?.()
       signIns.clear()
       saved.clear()
+      library.clear()
       // Open pages keep their tokens in memory: each live website tab loads
       // again, signed out (a tab not loaded loads fresh when shown).
       for (const sessionID of webPages.sessions())
@@ -1690,7 +1731,11 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     },
     /** Whether sign-ins outlive the app (a keyring encrypts them), and the store Chromium chose. */
     profile() {
-      return { persistent: shared.persistent, backend: shared.backend }
+      return { persistent: shared.persistent, backend: shared.backend, active: profile.active, next: profile.next }
+    },
+    selectProfile(name) {
+      profile.select(name)
+      return engine.profile()
     },
     /** "Open in Browser": the person opens a project file in the conversation's page. */
     async open(sessionID, directory, file) {

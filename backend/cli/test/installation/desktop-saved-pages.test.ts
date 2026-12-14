@@ -3,6 +3,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { savedPages, saveable } from "../../../../frontend/desktop/src/visual/saved-pages.mjs"
+import { browserProfiles } from "../../../../frontend/desktop/src/visual/web-profiles.mjs"
+import { prepareWebProfile } from "../../../../frontend/desktop/src/visual/web-policy.mjs"
 import { tmpdir } from "../fixture/fixture"
 
 const paper = "https://arxiv.org/abs/2401.00001"
@@ -90,4 +92,82 @@ test("an unreadable file cannot be overwritten and sign-out clears only saved-pa
   restored.clear()
   expect(fs.existsSync(address)).toBe(false)
   expect(fs.readFileSync(other, "utf8")).toBe("preserved")
+})
+
+test("project collections and tab sets survive a restart only in their encrypted scopes", async () => {
+  await using dir = await tmpdir()
+  const library = savedPages(dir.path, encryption)
+  const id = "same-identifier"
+  const entry = { url: paper, group: "Draft sources", excerpt: "The first ten samples had complete records." }
+  library.project.write(id, [entry])
+  library.tabs.write(id, [paper])
+  library.change(id, paper, true)
+  const files = fs.readdirSync(dir.path).filter((name) => name.startsWith("saved-pages-"))
+  expect(files).toHaveLength(3)
+  for (const file of files) {
+    const data = fs.readFileSync(path.join(dir.path, file))
+    expect(data.includes(entry.group)).toBe(false)
+    expect(data.includes(entry.excerpt)).toBe(false)
+    expect(data.includes(entry.url)).toBe(false)
+    expect(data.includes(id)).toBe(false)
+  }
+  const restored = savedPages(dir.path, encryption)
+  expect(restored.project.list(id)).toEqual([entry])
+  expect(restored.project.list("other")).toEqual([])
+  expect(restored.tabs.list(id)).toEqual([paper])
+  expect(restored.tabs.list("other")).toEqual([])
+  restored.forget(id)
+  const later = savedPages(dir.path, encryption)
+  expect(later.list(id)).toEqual([])
+  expect(later.tabs.list(id)).toEqual([])
+  expect(later.project.list(id)).toEqual([entry])
+  later.clear()
+  expect(later.project.list(id)).toEqual([])
+  expect(savedPages(dir.path, encryption).project.list(id)).toEqual([])
+})
+
+test("the tab and project stores refuse sensitive links, wrong scopes, and extra page metadata", async () => {
+  await using dir = await tmpdir()
+  const store = savedPages(dir.path, encryption)
+  const invalid = paper + "?token=abc"
+  expect(() => store.tabs.write("a", [invalid])).toThrow()
+  expect(() => store.project.write("a", [{ url: invalid, group: "Docs" }])).toThrow()
+  expect(() => store.project.write("a", [{ url: paper, group: "A".repeat(37) }])).toThrow()
+  expect(() => store.project.write("a", [{ url: paper, group: "Docs", title: "Page" }])).toThrow()
+  expect(() => store.project.write("a", [{ url: paper, group: "", excerpt: "a".repeat(401) }])).toThrow()
+  expect(() => store.project.write("a", [{ url: paper, group: "", excerpt: "label\u202E" }])).toThrow()
+  store.tabs.write("a", [paper])
+  store.project.write("a", [{ url: paper, group: "Docs" }])
+  const files = fs.readdirSync(dir.path)
+  const source = path.join(
+    dir.path,
+    files.find((name) => name.startsWith("saved-pages-project-"))!,
+  )
+  const target = path.join(
+    dir.path,
+    files.find((name) => name.startsWith("saved-pages-tabs-"))!,
+  )
+  fs.copyFileSync(source, target)
+  const restored = savedPages(dir.path, encryption)
+  expect(() => restored.tabs.write("a", [paper])).toThrow("keyring")
+  expect(restored.tabs.locked("a")).toBe(true)
+  expect(restored.tabs.list("a")).toEqual([])
+})
+
+test("identical conversation IDs keep separate encrypted pages and sign out affects only the active profile", async () => {
+  await using dir = await tmpdir()
+  prepareWebProfile(dir.path)
+  const primary = browserProfiles(dir.path)
+  const pages = (profile: typeof primary) => savedPages(path.dirname(profile.signIns), encryption)
+  pages(primary).change("chat", paper, true)
+  primary.select("institution")
+  const institution = browserProfiles(dir.path)
+  expect(pages(institution).list("chat")).toEqual([])
+  pages(institution).change("chat", paper + "1", true)
+  expect(pages(primary).list("chat")).toEqual([paper])
+  pages(institution).clear()
+  expect(pages(institution).list("chat")).toEqual([])
+  expect(pages(primary).list("chat")).toEqual([paper])
+  for (const directory of institution.otherDirectories()) savedPages(directory, undefined).forget("chat")
+  expect(pages(primary).list("chat")).toEqual([])
 })
