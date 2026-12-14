@@ -62,11 +62,13 @@ test("previews, runs, edits, and saves a local Jupyter notebook", async ({
     await openConnectedFile(page, directory, filename)
 
     const view = page.locator('[data-component="file-view"]:visible')
-    await expect(view).toContainText("Jupyter notebook")
+    const notebook = view.getByRole("article", { name: filename + " notebook", exact: true })
+    await expect(notebook.getByRole("region", { name: "Cell 1", exact: true })).toContainText("Persistent kernel")
+    await expect(notebook.getByRole("button", { name: /^Run cell [23] in Python$/ })).toHaveCount(2)
     await expect(view.getByRole("tab", { name: "Preview", exact: true })).toBeVisible()
     await expect(view.getByRole("tab", { name: "Edit", exact: true })).toBeVisible()
     await expect(view.getByRole("heading", { name: "Experiment", exact: true })).toBeVisible()
-    await expect(view).toContainText("Saved setup output")
+    await expect(notebook.getByRole("region", { name: "Cell 2", exact: true })).toContainText("Saved setup output")
     await expect(view.getByText('"nbformat": 4,', { exact: true })).toHaveCount(0)
     await expect
       .poll(() =>

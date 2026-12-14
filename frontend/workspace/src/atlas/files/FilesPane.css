@@ -273,9 +273,9 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 40px;
+  min-height: 34px;
   margin: 1px 0;
-  padding: 5px 8px;
+  padding: 3px 8px;
   border: 0;
   border-radius: var(--atlas-radius-xs);
   background: none;
@@ -307,8 +307,8 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 40px;
-  padding: 5px 8px;
+  min-height: inherit;
+  padding: 3px 8px;
   border: 0;
   border-radius: inherit;
   background: none;

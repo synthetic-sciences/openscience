@@ -36,14 +36,14 @@ export function BrowserMenu(props: ParentProps<{ scope: string; active?: boolean
             if (acted) event.preventDefault()
           }}
           onClick={(event) => {
-            if (!(event.target instanceof Element) || !event.target.closest("button:enabled")) return
+            if (!(event.target instanceof Element) || !event.target.closest("button:not(:disabled)")) return
             acted = true
             trigger?.focus()
             setOpen(false)
           }}
           onKeyDown={(event) => {
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
-            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"))
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"))
             if (!items.length) return
             const current = items.findIndex((button) => button === document.activeElement)
             const next =

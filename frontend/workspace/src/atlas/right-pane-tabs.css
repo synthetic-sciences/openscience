@@ -283,9 +283,10 @@
 }
 
 .inspector-tab-pair .inspector-tab__close {
+  /* Blur can fire between pointerdown and click. Keep later close targets in place. */
   appearance: none;
-  width: 0;
-  min-width: 0;
+  width: 28px;
+  min-width: 28px;
   min-height: 32px;
   display: inline-grid;
   place-items: center;
@@ -307,8 +308,6 @@
 .inspector-tab-pair:hover .inspector-tab__close,
 .inspector-tab-pair:focus-within .inspector-tab__close,
 .inspector-tab-pair[data-active="true"] .inspector-tab__close {
-  width: 28px;
-  min-width: 28px;
   opacity: 0.72;
 }
 

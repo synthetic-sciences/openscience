@@ -507,9 +507,14 @@ describe("chat project preview resolution", () => {
       ])
       expect(button(host, "Save changes")).toBeNull()
       expect(button(host, "Edit")).toBeNull()
-      expect(button(host, "Save as Result")).toBeNull()
-      expect(button(host, "Copy contents")?.disabled).toBe(false)
-      expect(button(host, "Download file")).not.toBeNull()
+      const actions = button(host, "File actions")
+      expect(actions?.disabled).toBe(false)
+      actions?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      await settle()
+      const menu = document.querySelector('[role="menu"]')
+      expect(menu?.textContent).toContain("Copy contents")
+      expect(menu?.textContent).toContain("Download file")
+      expect(menu?.textContent).not.toContain("Save as Result")
     })
   }
 

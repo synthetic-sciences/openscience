@@ -45,9 +45,9 @@ test("open files become tabs in the right pane", async ({ page, openSession }) =
   // Inactive tabs reveal their close action on hover, matching the user path.
   await fileTab(page, "README.md").hover()
   await page.getByRole("button", { name: "Close README.md", exact: true }).click()
+  await expect(fileTab(page, "README.md")).toHaveCount(0)
   await fileTab(page, "package.json").hover()
   await page.getByRole("button", { name: "Close package.json", exact: true }).click()
-  await expect(fileTab(page, "README.md")).toHaveCount(0)
   await expect(fileTab(page, "package.json")).toHaveCount(0)
   await expect(page.getByRole("tab", { name: "Files", exact: true })).toHaveAttribute("aria-selected", "true")
 })

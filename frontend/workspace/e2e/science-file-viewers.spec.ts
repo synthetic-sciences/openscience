@@ -61,7 +61,9 @@ test("XYZ files open as interactive 3D chemistry with source access", async ({ p
   await expect(summary).toContainText("H 2")
   await expect(summary).toContainText("O 1")
   await expect(view(page).getByRole("tab", { name: "Edit", exact: true })).toBeVisible()
-  await expect(view(page).getByRole("button", { name: "Copy contents", exact: true })).toBeVisible()
+  await view(page).getByRole("button", { name: "File actions" }).click()
+  await expect(page.getByRole("menuitem", { name: "Copy contents", exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
   await expect(view(page).getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0)
 
   const structure = artifact.locator('[data-component="mol-structure"]')

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { uiStore } from "@/atlas/store/ui"
+import { openProjectFile } from "../files/open-project-file"
 import { clearOfHandles, isVisualFile, projectFile, relativeToProject, visualLabel, type VisualBridge } from "./bridge"
 import { COMPOSER_SEND_EVENT, listenComposerSend, sendFromComposer } from "@/components/composer-send"
 import { fileBridge, openInVisual } from "./open"
@@ -57,12 +58,22 @@ describe("Visual pane wiring", () => {
     expect(uiStore.context()).toBe("visual")
   })
 
-  test("a failed Open in Browser is shown where the person clicked", async () => {
-    const files = await read("../FilesPane.tsx")
-    expect(files).toContain("setError(`${file.name} could not open in Browser. ${failed}`)")
-    const preview = await read("../FilePreview.tsx")
-    expect(preview).toContain('<span class="atlas-file-visual-error" role="alert">')
-    expect(preview).toContain('setVisualError(failed ? `Couldn’t open in Browser: ${failed}` : "")')
+  test("a rejected project visual reports the filename to its opener and leaves Files selected", async () => {
+    uiStore.openContext("files")
+    const attempted: string[][] = []
+    const bridge = {
+      open: async (...args: string[]) => {
+        attempted.push(args)
+        throw new Error("Error invoking remote method 'openscience:visual-open': Error: Access denied")
+      },
+    } as unknown as VisualBridge
+    for (const path of ["/work/p/visuals/chart.html", "visuals/chart.html"]) {
+      const error = await new Promise<string>((report) => openProjectFile("/work/p", path, "ses_a", bridge, report))
+      expect(error).toBe("chart.html could not open in Browser. Access denied")
+      expect(attempted.at(-1)).toEqual(["ses_a", "/work/p", "/work/p/visuals/chart.html"])
+      expect(uiStore.context()).toBe("files")
+    }
+    expect(attempted).toHaveLength(2)
   })
 
   test("only a desktop with local visual support can take an HTML preview out of Files", async () => {

@@ -8,7 +8,7 @@ export function FindBar(props: {
   ref: (input: HTMLInputElement) => void
   session: string
   tab: string
-  bridge: VisualBridge
+  web: VisualBridge["web"]
   count?: VisualState["find"]
   clear: () => void
   close: () => void
@@ -23,7 +23,7 @@ export function FindBar(props: {
     if (!direction) props.clear()
     setQuery(text)
     setFailed(false)
-    void props.bridge.web(session, "find", { tab, text, ...(direction ? { direction } : {}) }).catch(() => {
+    void props.web(session, "find", { tab, text, ...(direction ? { direction } : {}) }).catch(() => {
       if (query() === text) setFailed(true)
     })
   }
@@ -31,7 +31,7 @@ export function FindBar(props: {
     if (query()) find(query(), reverse ? "previous" : "next")
   }
   onCleanup(() => {
-    void props.bridge.web(session, "stop_find", { tab }).catch(() => undefined)
+    void props.web(session, "stop_find", { tab }).catch(() => undefined)
   })
   return (
     <div class="visual-pane__find" role="search" aria-label={props.t("visual.control.find")}>

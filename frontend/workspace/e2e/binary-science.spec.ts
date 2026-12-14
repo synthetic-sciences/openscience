@@ -25,7 +25,8 @@ test("inspects and streams scientific binary containers", async ({ page, sdk, op
     await expect(h5ad.getByText("python -m pip install h5py anndata", { exact: true })).toBeVisible()
 
     const download = page.waitForEvent("download")
-    await page.getByRole("button", { name: "Download file", exact: true }).click()
+    await page.getByRole("button", { name: "File actions" }).click()
+    await page.getByRole("menuitem", { name: "Download file", exact: true }).click()
     expect((await download).suggestedFilename()).toBe("cells.h5ad")
 
     await openConnectedFile(page, directory, "sample.cram")
