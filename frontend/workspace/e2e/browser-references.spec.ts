@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 import { test, expect } from "./fixtures"
-import { promptSelector } from "./utils"
+import { createSdk, openFileRow, openFilesSources, openWorkspaceFile, promptSelector } from "./utils"
 import type { VisualBridge, VisualState } from "../src/atlas/visual/bridge"
 
 test("a web workspace does not offer the desktop browser", async ({ page, openSession }) => {
@@ -77,8 +77,8 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
 
 // Native desktop jobs exercise Chromium navigation. This fixture supplies
 // the shell's IPC responses while the workspace and server run normally.
-function desktopBrowser(page: Page) {
-  return page.addInitScript(() => {
+function desktopBrowser(page: Page, openError?: string) {
+  return page.addInitScript((failure) => {
     const listeners = new Set<(state: VisualState) => void>()
     const push = (state: VisualState) => listeners.forEach((listener) => listener(structuredClone(state)))
     const tab = {
@@ -117,7 +117,9 @@ function desktopBrowser(page: Page) {
         push(state)
         return { control: "agent", noted: true }
       },
-      open: async () => {},
+      open: async () => {
+        if (failure) throw new Error(failure)
+      },
       signOut: async () => {},
       profile: async () => ({ persistent: false, backend: "basic_text" }),
       exportAs: async () => ({ ok: false, error: "Unsupported" }),
@@ -157,8 +159,42 @@ function desktopBrowser(page: Page) {
       },
     }
     Object.defineProperty(window, "openscienceDesktop", { value: { openWorkspace: async () => false, visual } })
-  })
+  }, openError)
 }
+
+test("a failed HTML open stays visible in the Files list, document preview and project tree", async ({ page }) => {
+  test.skip(process.env.OPENSCIENCE_E2E_FAKE_MODEL !== "1", "requires the isolated local server")
+  await page.setViewportSize({ width: 1530, height: 900 })
+  await desktopBrowser(page, "Error invoking remote method 'openscience:visual-open': Error: Access denied")
+  const project = (await createSdk().global.project.create({ name: "Rejected visual" })).data!
+  const sdk = createSdk(project.worktree)
+  try {
+    for (const path of ["visuals/chart.html", "report.html"]) {
+      const result = await sdk.file.write({ path, content: "<h1>Sample chart</h1>" })
+      expect(result.error).toBeUndefined()
+    }
+    const session = (await sdk.session.create({ title: "HTML previews" })).data!
+    await page.goto("/" + project.id + "/session/" + session.id)
+    await expect(page.locator(promptSelector)).toBeVisible()
+    await openFilesSources(page)
+    await openFileRow(page, "visuals")
+    await openFileRow(page, "chart.html")
+    const message = "chart.html could not open in Browser. Access denied"
+    await expect(page.getByRole("region", { name: "Files", exact: true }).getByRole("alert")).toHaveText(message)
+    const report = await openWorkspaceFile(page, "report.html")
+    const preview = page.locator('[data-component="file-view"]:visible')
+    await preview.getByRole("button", { name: "Open in Browser" }).click()
+    await expect(preview.getByRole("alert")).toHaveText("Couldn’t open in Browser: Access denied")
+    const tree = page.getByRole("complementary", { name: "Project tree" })
+    await tree.getByRole("treeitem", { name: "visuals" }).click()
+    await tree.getByRole("treeitem", { name: "chart.html" }).click()
+    await expect(tree.getByRole("alert")).toHaveText(message)
+    await expect(report).toHaveAttribute("aria-selected", "true")
+    await expect(preview.frameLocator("iframe").getByRole("heading", { name: "Sample chart" })).toBeVisible()
+  } finally {
+    await sdk.project.update({ projectID: project.id, archived: true })
+  }
+})
 
 test("the workspace opens a search, finds text locally and handles page recovery from the desktop bridge", async ({
   page,
