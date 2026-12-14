@@ -164,7 +164,7 @@ function StudyMonitor(props: { study: Study; close: () => void; expand: () => vo
             </>
           }
         >
-          <span data-status={study().status}>{study().status}</span>
+          <span data-status={study().status}>{study().status.charAt(0).toUpperCase() + study().status.slice(1)}</span>
           <Show when={state.latest} fallback="Updating…">
             {(overview) => (
               <span>

@@ -74,9 +74,6 @@
   text-decoration: underline;
   padding: 0 6px;
 }
-.study-monitor [data-status] {
-  text-transform: capitalize;
-}
 .study-monitor [data-status="running"] {
   color: var(--color-success);
 }
