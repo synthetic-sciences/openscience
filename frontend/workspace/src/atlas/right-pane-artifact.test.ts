@@ -182,6 +182,7 @@ test("treats the mobile pane as a focus-contained modal and restores its opener"
   const inspector = host.querySelector<HTMLElement>('[aria-label="Research inspector"]')
   expect(inspector?.getAttribute("role")).toBe("dialog")
   expect(inspector?.getAttribute("aria-modal")).toBe("true")
+  expect(inspector?.style.width).toBe("100%")
   expect(document.activeElement).toBe(initial)
 
   initial.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }))
@@ -252,7 +253,7 @@ test("fullscreen restores the exact split width and keeps the same editor conten
   setLayout("expanded", true)
   await Promise.resolve()
   await Promise.resolve()
-  expect(inspector.style.width).toBe("100vw")
+  expect(inspector.style.width).toBe("100%")
   expect(inspector.style.position).toBe("fixed")
   expect(inspector.dataset.expanded).toBe("true")
   expect(inspector.getAttribute("role")).toBe("dialog")
