@@ -184,7 +184,7 @@ describe("SessionSidebarActions", () => {
     expect(button(files, "Open Gateway")).toBeNull()
   })
 
-  test("offers Browser and Browser references only in the desktop app (Browser only with the visual engine), and opens the visual context", async () => {
+  test("keeps Browser on the desktop sidebar and Browser references in the compact menu", async () => {
     const subject = await import("./session-sidebar-action")
     const desktop = window as unknown as { openscienceDesktop?: unknown }
     const before = desktop.openscienceDesktop
@@ -213,7 +213,7 @@ describe("SessionSidebarActions", () => {
           onContext={state.openContext}
         />
       ))
-      expect(button(host, "Open browser references")).not.toBeNull()
+      expect(button(host, "Open browser references")).toBeNull()
       button(host, "Open the browser")!.click()
       await Promise.resolve()
       expect(state.context()).toBe("visual")
@@ -230,7 +230,10 @@ describe("SessionSidebarActions", () => {
       Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
         .find((item) => item.textContent?.trim() === "Browser")!
         .click()
-      expect(opened).toEqual(["visual"])
+      Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+        .find((item) => item.textContent?.trim() === "Browser references")!
+        .click()
+      expect(opened).toEqual(["visual", "references"])
 
       // In the person's language.
       const zh = mount(() => (

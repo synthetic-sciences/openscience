@@ -29,6 +29,7 @@ import { WritingMode } from "./file-chrome"
 import { FileView } from "@/atlas/FilePreview"
 import { TerminalSurface } from "@/atlas/TerminalSurface"
 import { VisualPane } from "@/atlas/visual/VisualPane"
+import { browserTabTitle } from "./browser-tab-title"
 import { browserLinkSites } from "@/atlas/visual/LinkBar"
 import { updateBrowserSettings } from "@/atlas/visual/browser-settings"
 import { usePlatform } from "@/context/platform"
@@ -331,6 +332,12 @@ export function RightPane(
     if (context() === "visual") setVisualSeen(true)
   })
   const visualVisible = () => uiStore.rightPaneOpen() && context() === "visual"
+  // A title is transient chrome. Never put website text into the persisted work tabs.
+  const [page, setPage] = createSignal<{ owner: ReturnType<typeof fileOwner>; title: string }>()
+  const pageTitle = createMemo(() => {
+    const current = page()
+    return visualVisible() && current?.owner === fileOwner() ? current.title : undefined
+  })
   if (visual) {
     // Whatever the pane shows, the shell learns which conversation this window has on
     // screen, so the agent's next visual there can bring the Browser tab forward.
@@ -340,7 +347,10 @@ export function RightPane(
       visual.report({ ...(sessionID ? { sessionID, projectID: sdk.projectID } : {}), visible: false, occluded: false })
     })
     const stop = visual.onState((state) => {
-      if (!state.reveal || state.sessionID !== visualSession()) return
+      if (state.sessionID !== visualSession()) return
+      const title = browserTabTitle(state, sdk.projectID)
+      setPage(title ? { owner: fileOwner(), title } : undefined)
+      if (!state.reveal) return
       // A closed pane in a narrow window would open as a modal over the conversation.
       if (narrow() && !uiStore.rightPaneOpen()) return
       uiStore.openContext("visual")
@@ -551,6 +561,7 @@ export function RightPane(
               <WorkTabStrip
                 tabs={uiStore.workTabs()}
                 active={uiStore.activeWorkTab()}
+                browserTitle={pageTitle()}
                 onSelect={(id, focus) => {
                   uiStore.activateWorkTab(id)
                   if (focus && (context() === "visual" || context() === "sidechat")) {
@@ -850,6 +861,7 @@ function workTabIcon(tab: WorkTab): JSX.Element {
 
 function WorkTabStrip(props: {
   tabs: WorkTab[]
+  browserTitle?: string
   active: string | undefined
   onSelect: (id: string, focus?: boolean) => void
   onClose: (id: string) => void
@@ -857,6 +869,14 @@ function WorkTabStrip(props: {
 }): JSX.Element {
   const language = useLanguage()
   const workTabLabel = (tab: WorkTab) => workTabText(tab, language.t)
+  const website = (tab: WorkTab) =>
+    tab.kind === "view" && tab.context === "visual" && props.active === tab.id ? props.browserTitle : undefined
+  const tooltip = (tab: WorkTab) => {
+    if (tab.kind === "file") return tab.file.path
+    if (tab.kind === "saved") return tab.artifact.title
+    const title = website(tab)
+    return title ? workTabLabel(tab) + " · " + title : workTabLabel(tab)
+  }
   let strip: HTMLElement | undefined
 
   const reveal = () => {
@@ -865,9 +885,11 @@ function WorkTabStrip(props: {
       inline: "nearest",
     })
   }
-  createEffect(() => {
-    if (props.active) queueMicrotask(reveal)
-  })
+  createEffect(
+    on([() => props.active, () => props.browserTitle], ([active]) => {
+      if (active) queueMicrotask(reveal)
+    }),
+  )
   onMount(() => {
     if (!strip) return
     const observer = new ResizeObserver(reveal)
@@ -887,7 +909,7 @@ function WorkTabStrip(props: {
         {(tab, index) => (
           <div
             class="inspector-tab-pair"
-            title={tab.kind === "file" ? tab.file.path : tab.kind === "saved" ? tab.artifact.title : workTabLabel(tab)}
+            title={tooltip(tab)}
             data-active={props.active === tab.id ? "true" : undefined}
             data-kind={tab.kind}
             role="presentation"
@@ -949,7 +971,9 @@ function WorkTabStrip(props: {
               <span class="inspector-tab__icon" aria-hidden="true">
                 {workTabIcon(tab)}
               </span>
-              <span class="inspector-tab__name">{workTabLabel(tab)}</span>
+              <span class="inspector-tab__name" dir="auto">
+                {website(tab) ?? workTabLabel(tab)}
+              </span>
             </button>
             <button
               type="button"

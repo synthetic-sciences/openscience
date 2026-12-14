@@ -29,8 +29,14 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
     }),
   )
   await openSession()
-  const open = page.getByRole("button", { name: "Open browser references", exact: true })
-  await open.click()
+  await expect(page.getByRole("button", { name: "Open browser references" })).toHaveCount(0)
+  const open = async () => {
+    const add = page.getByRole("button", { name: "Add side tab" })
+    if (!(await add.isVisible())) await page.getByRole("button", { name: "Open project files", exact: true }).click()
+    await add.click()
+    await page.getByRole("menuitem", { name: /^Browser references/ }).click()
+  }
+  await open()
   const view = page.getByRole("region", { name: "Browser references", exact: true })
   await view.getByLabel("Public article URL").fill(article + "?tracking=fixture#figure")
   await view.getByRole("button", { name: "Start reference review" }).click()
@@ -47,7 +53,7 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   await reader.close()
   await expect(view.getByLabel("Selected passage")).toHaveCount(0)
   await page.reload()
-  if (!(await view.isVisible())) await open.click()
+  if (!(await view.isVisible())) await open()
   await expect(view.getByText("Paused for sign-in")).toBeVisible()
   await view.getByRole("button", { name: "Resume reading" }).click()
   await view.getByLabel("Selected passage").fill(passage)
@@ -55,7 +61,7 @@ test("opens a public article, pauses for manual sign-in and saves a revisitable,
   const saved = view.getByRole("region", { name: "Saved excerpts" })
   await expect(saved.getByText(excerpt)).toBeVisible()
   await page.reload()
-  if (!(await view.isVisible())) await open.click()
+  if (!(await view.isVisible())) await open()
   await expect(saved.getByRole("link", { name: "Revisit source" })).toHaveAttribute("href", article)
   await expect(saved.locator("time")).toHaveAttribute("datetime", /^\d{4}-/)
   await saved.getByRole("button", { name: "Remove excerpt" }).click()
@@ -239,4 +245,34 @@ test("handing back sends just the continuation to the right chat and keeps the p
     })
     .toEqual([["Continue."]])
   await expect(main).toContainText("My unfinished message")
+})
+
+test("the browser side tab shows a transient public title and keeps its keyboard and close names", async ({
+  page,
+  openSession,
+}) => {
+  await desktopBrowser(page)
+  await openSession()
+  await page.getByRole("button", { name: "Open the browser", exact: true }).click()
+  const tabs = page.getByRole("tablist", { name: "Contextual work tabs" })
+  const browser = tabs.getByRole("tab", { name: "Browser", exact: true })
+  await expect(browser).toHaveText("Browser")
+  const field = page.getByRole("textbox", { name: "Search Google or enter a URL" })
+  await field.fill("spectra of distant galaxies")
+  await field.press("Enter")
+  await expect(browser).toHaveText("An example paper")
+  await expect(tabs.locator(".inspector-tab-pair[data-active=true]")).toHaveAttribute(
+    "title",
+    "Browser · An example paper",
+  )
+  const close = tabs.getByRole("button", { name: "Close Browser", exact: true })
+  await expect(close).toBeVisible()
+  const address = page.getByRole("textbox", { name: "Address", exact: true })
+  await address.fill("https://example.org/offline")
+  await address.press("Enter")
+  await expect(browser).toHaveText("Browser")
+  await page.getByRole("button", { name: "Try again", exact: true }).click()
+  await expect(browser).toHaveText("An example paper")
+  await close.click()
+  await expect(browser).toHaveCount(0)
 })

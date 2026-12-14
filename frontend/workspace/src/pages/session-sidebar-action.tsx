@@ -196,17 +196,6 @@ export function SessionSidebarActions(props: {
         >
           <IconCpu size={16} strokeWidth={1.5} />
         </SidebarAction>
-        <Show when={publicContextAvailable("references")}>
-          <SidebarAction
-            label="Browser references"
-            detail="Read and save passages"
-            ariaLabel="Open browser references"
-            active={props.context === "references" && props.contextOpen}
-            onClick={(_event?: Event) => props.onContext("references")}
-          >
-            <IconBookOpen size={16} strokeWidth={1.5} />
-          </SidebarAction>
-        </Show>
         <Show when={publicContextAvailable("visual")}>
           <SidebarAction
             label={text("session.context.browser")}
