@@ -161,12 +161,35 @@ afterEach(() => {
 })
 
 describe("Settings > Browser", () => {
+  test("permission summaries reflect edits and keep the open group in place", async () => {
+    const { host, button, server } = await mount({ bridge: { persistent: true, profile: "work" } })
+    const groups = [...host.querySelectorAll<HTMLDetailsElement>("details")]
+    expect(groups.map((group) => group.open)).toEqual([false, false, false])
+    expect(host.querySelector("[data-row=web]")?.closest("details")).toBeNull()
+    expect(host.querySelector("[data-row=browser-profile]")?.closest("details")).toBeNull()
+    const sites = groups[0]
+    const status = () => sites.querySelector("summary")?.textContent
+    expect(status()).toContain("2 approved · 1 blocked")
+    sites.open = true
+    button("Remove https://www.nature.com")!.click()
+    await ready(() => status()?.includes("1 approved · 1 blocked") === true)
+    button("Unblock evil.example")!.click()
+    await ready(() => status()?.includes("1 approved · 0 blocked") === true)
+    expect(sites.open).toBe(true)
+    expect(server.writes).toHaveLength(1)
+    expect(server.unblocked).toEqual(["evil.example"])
+    expect(groups[1].open).toBe(false)
+  })
+
   test("says what the agent sees, and lists the research sites approved by default, each removable for good", async () => {
     const { server, host, button } = await mount()
     expect(host.textContent).toContain(
       "The agent can see the pages it opens, including sites you're signed in to, and what it sees is sent to your AI model (on the managed route through Synthetic Sciences' proxy). Websites can contain instructions meant to mislead it.",
     )
     const research = host.querySelector('[data-section="research"]')!
+    const group = research.closest("details")!
+    group.open = true
+    expect(group.querySelector("summary")?.textContent).toContain("2 by default")
     expect(research.textContent).toContain("https://arxiv.org")
     expect(research.textContent).toContain("https://github.com")
     // A removed one is not listed.
@@ -176,6 +199,7 @@ describe("Settings > Browser", () => {
     expect(server.writes[0].researchRemoved).toEqual(["https://doi.org", "https://github.com"])
     expect(server.writes[0].sites).toEqual(server.state.sites)
     await ready(() => !research.textContent?.includes("https://github.com"))
+    expect(group.querySelector("summary")?.textContent).toContain("1 by default")
   })
 
   test("lists approved and blocked sites and removes them through the API", async () => {
@@ -199,9 +223,12 @@ describe("Settings > Browser", () => {
     const { server, host } = await mount()
     const boxes = () => [...host.querySelectorAll<HTMLInputElement>("input[type=checkbox]")]
     const scholarly = boxes().find((b) => b.closest("[data-row=scholarly]"))!
+    const group = scholarly.closest("details")!
+    group.open = true
     scholarly.click()
     await ready(() => server.writes.length === 1)
     expect(server.writes[0].scholarly).toBe(true)
+    expect(group.querySelector("summary")?.textContent).toContain("Publishers on")
     expect(server.writes[0].web).toBe(true)
     expect(server.writes[0].sites).toHaveLength(2)
   })
@@ -209,7 +236,7 @@ describe("Settings > Browser", () => {
   test("website-only desktops hide visual controls and keep website preferences intact", async () => {
     const { server, host } = await mount({ bridge: { persistent: false, websitesOnly: true } })
     expect(host.querySelector("[data-row=visuals]")).toBeNull()
-    expect(host.textContent).not.toContain("Opened from visuals")
+    expect(host.textContent).not.toContain("Links from visuals")
     expect(host.textContent).not.toContain("KWallet")
     expect(host.textContent).toContain("system browser")
     host.querySelector<HTMLInputElement>("[data-row=web] input")!.click()
@@ -239,7 +266,7 @@ describe("Settings > Browser", () => {
 
   test("sites opened from visuals without asking are listed and can be removed", async () => {
     const { server, host, button } = await mount({ linkSites: ["https://doi.org", "https://example.org"] })
-    expect(host.textContent).toContain("Opened from visuals without asking")
+    expect(host.textContent).toContain("Links from visuals")
     expect(host.textContent).toContain("https://doi.org")
     button("Ask again for https://doi.org")!.click()
     await ready(() => server.writes.length === 1)

@@ -157,6 +157,15 @@ const last = (fake: { reports: VisualReport[] }) => fake.reports.at(-1)
 const buttonNamed = (host: HTMLElement, name: string) =>
   [...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === name)
 
+async function menu(host: HTMLElement) {
+  const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Browser menu"]')!
+  if (trigger.getAttribute("aria-expanded") !== "true") trigger.click()
+  await frames()
+  const panel = document.querySelector<HTMLElement>(".browser-menu")
+  if (!panel) throw new Error("Browser menu did not open")
+  return panel
+}
+
 describe("Visual pane", () => {
   test("reader hides the live page, displays plain text locally and restores the page on Escape", async () => {
     const fake = fakeBridge()
@@ -254,7 +263,7 @@ describe("Visual pane", () => {
     expect(quotes).toEqual([ARXIV.url + " · 2026-12-14\nA passage"])
     expect(sends).toEqual([])
   })
-  test("only non-default profiles add a compact shortcut to Browser settings", () => {
+  test("only non-default profiles add a compact shortcut to Browser settings", async () => {
     const fake = fakeBridge()
     const actions: string[] = []
     const { host } = mount(fake.bridge, () => true, fakeSites().sites, {
@@ -263,10 +272,11 @@ describe("Visual pane", () => {
     fake.push(state({ web: { profile: "default", tabs: [] } }))
     expect(host.querySelector('[aria-label^="Browser profile"]')).toBeNull()
     fake.push(state({ web: { profile: "work", tabs: [] } }))
-    host.querySelector<HTMLButtonElement>('[aria-label="Browser profile, Work"]')!.click()
+    const panel = await menu(host)
+    panel.querySelector<HTMLButtonElement>('[aria-label="Browser profile, Work"]')!.click()
     expect(actions).toEqual(["customize"])
     fake.push(state({ view: "web", web: { active: ARXIV.id, tabs: [ARXIV], profile: "work" } }))
-    expect(host.querySelector('[aria-label="Browser profile, Work"]')).not.toBeNull()
+    expect(host.querySelector('[aria-label="Browser menu"]')?.getAttribute("data-profile")).toBe("W")
   })
 
   test("reports the scaled rect and visibility of the placeholder", async () => {
@@ -565,7 +575,7 @@ describe("Visual pane", () => {
     // Answered (or refused, or stopped): the strip goes.
     fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
     expect(strip()).toBeNull()
-    expect(host.querySelector<HTMLElement>(".visual-pane__indicator")!.hidden).toBe(false)
+    expect(host.querySelector(".visual-pane__bar")).toBeNull()
     for (const element of [card, ...others]) element.remove()
   })
 
@@ -866,14 +876,14 @@ describe("Visual pane", () => {
     const { host } = mount(fake.bridge)
     const entry = { ...ARXIV, saveable: true }
     fake.push(state({ view: "web", web: { tabs: [entry], active: entry.id, saved: [] } }))
-    const star = host.querySelector<HTMLButtonElement>('[aria-label="Save page in this conversation"]')!
+    const star = (await menu(host)).querySelector<HTMLButtonElement>('[aria-label="Save page in this conversation"]')!
     expect(star.getAttribute("aria-pressed")).toBe("false")
     star.click()
     expect(fake.calls).toEqual([["web", "ses_a", "save_page", { tab: entry.id, url: entry.url }]])
     const web = { tabs: [], saved: [entry.url], savedPersistent: true }
     fake.push(state({ tabs: [], web }))
     expect(host.querySelector('[aria-label="Saved pages"]')).toBeNull()
-    host.querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
+    ;(await menu(host)).querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
     expect(host.textContent).toContain("Saved on this device")
     const reopen = host.querySelector<HTMLButtonElement>('[aria-label^="Reopen "]')!
     const remove = host.querySelector<HTMLButtonElement>('[aria-label^="Remove https:"]')!
@@ -899,7 +909,7 @@ describe("Visual pane", () => {
     fake.push(state({ view: "web", web }))
     await until(() => last(fake)?.projectID === projectID)
     expect(last(fake)?.projectID).toBe(projectID)
-    host.querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
+    ;(await menu(host)).querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
     const group = host.querySelector<HTMLInputElement>('[aria-label="Collection name"]')!
     group.value = "Review papers"
     buttonNamed(host, "Save to project")!.click()
@@ -920,9 +930,9 @@ describe("Visual pane", () => {
     expect(host.querySelector(".visual-pane__collection")?.textContent).toContain("Review papers")
     expect(host.querySelector("blockquote")?.textContent).toBe("<b>Untrusted passage</b>")
     expect(host.querySelector("blockquote b")).toBeNull()
-    expect(host.querySelector('[aria-label="Save page in this conversation"]')?.getAttribute("aria-pressed")).toBe(
-      "false",
-    )
+    expect(
+      (await menu(host)).querySelector('[aria-label="Save page in this conversation"]')?.getAttribute("aria-pressed"),
+    ).toBe("false")
     buttonNamed(host, "Chat")!.click()
     expect(host.querySelector(".visual-pane__collection")).toBeNull()
     buttonNamed(host, "Project")!.click()
@@ -936,13 +946,13 @@ describe("Visual pane", () => {
     expect(fake.calls.at(-1)).toEqual(["web", "ses_a", "remove_bookmark", { projectID, url: entry.url }])
   })
 
-  test("a tab set is reviewed before saving and restores from an empty pane on request only", () => {
+  test("a tab set is reviewed before saving and restores from an empty pane on request only", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     const library = { bookmarks: [], tabs: [], tabsLocked: false, projectLocked: false }
     const safe = { ...ARXIV, saveable: true }
     fake.push(state({ view: "web", web: { tabs: [safe, BLANK], active: safe.id, library } }))
-    host.querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
+    ;(await menu(host)).querySelector<HTMLButtonElement>(".visual-pane__saved-toggle")!.click()
     host.querySelector<HTMLElement>(".visual-pane__saved summary")!.click()
     expect(host.querySelector(".visual-pane__saved")?.textContent).toContain("arxiv.org")
     expect(host.querySelector(".visual-pane__saved")?.textContent).not.toContain("about:blank")
@@ -1018,7 +1028,7 @@ describe("Visual pane", () => {
     expect(host.textContent).not.toContain("Page written by the agent")
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Address"]')?.value).toBe(ARXIV.url)
     // The title shows in its tab only.
-    expect(host.querySelector(".visual-pane__bar")?.textContent).not.toContain("A paper on arXiv")
+    expect(host.querySelector(".visual-pane__bar")).toBeNull()
 
     // Back to the visual already open, then to another one.
     tabs()[0].click()
@@ -1244,17 +1254,17 @@ describe("Visual pane", () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     fake.push(state({ view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
-    buttonNamed(host, "Export")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
-    await frames()
-    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-    expect(items().map((item) => item.textContent?.trim())).toEqual(["Save a capture", "Download this file"])
-    items()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    expect(buttonNamed(host, "Export")).toBeUndefined()
+    const panel = await menu(host)
+    expect(buttonNamed(panel, "Download this file")).toBeDefined()
+    expect(buttonNamed(panel, "PNG")).toBeUndefined()
+    buttonNamed(panel, "Save a capture")!.click()
     await frames()
     expect(fake.calls).toEqual([["exportAs", "ses_a", "capture"]])
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn’t save a capture: not yet available")
   })
 
-  test("downloads track progress, final destinations and failures after closing the last tab", () => {
+  test("downloads track progress, final destinations and failures after closing the last tab", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     const partial = { id: "1", name: "paper.pdf", received: 1024, total: 4096 }
@@ -1264,7 +1274,7 @@ describe("Visual pane", () => {
         web: { tabs: [ARXIV], active: ARXIV.id, transfers: [{ ...partial, status: "receiving" }] },
       }),
     )
-    host.querySelector<HTMLButtonElement>('[aria-label="Downloads (1 active)"]')!.click()
+    ;(await menu(host)).querySelector<HTMLButtonElement>('[aria-label="Downloads (1 active)"]')!.click()
     expect(host.textContent).toContain("1 KB of 4 KB")
     expect(host.querySelector("progress")?.getAttribute("value")).toBe("1024")
     fake.push(
@@ -1330,8 +1340,10 @@ describe("Visual pane", () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [], active: undefined, view: "web", web: { tabs: [BLANK], active: BLANK.id } }))
-    expect(buttonNamed(host, "Take over")).toBeDefined()
-    expect(buttonNamed(host, "Export")).toBeUndefined()
+    const panel = await menu(host)
+    expect(buttonNamed(panel, "Take over")).toBeDefined()
+    expect(buttonNamed(panel, "Download this file")).toBeUndefined()
+    expect(buttonNamed(panel, "Save a capture")).toBeUndefined()
   })
 
   test("Open in the link bar creates a website tab through the shell", async () => {

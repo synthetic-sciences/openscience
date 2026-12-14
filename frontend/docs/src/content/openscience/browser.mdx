@@ -19,7 +19,7 @@ On **macOS, Windows and Linux** you can open websites, switch tabs, save pages, 
 
 When the agent works in the pane, the bar reads **Agent driving** for as long as its turn runs (**Agent idle** once the turn ends), and a cursor moves to each control and names the action before it happens, such as "Setting β = 0.40" or "Searching PubMed for CRISPR off-target".
 
-- **Take over** (or click the page) to use it yourself. The bar reads **You're in control**, and the agent stops acting in the pane at once. It carries on with the rest of its work.
+- Choose **Take over** (in the **Browser menu** when the agent is idle) or click the page to use it yourself. The bar reads **You're in control**, and the agent stops acting in the pane at once. It carries on with the rest of its work.
 - **Hand back** returns the pane to the agent. It is told, and looks again before relying on what the page shows.
 - **Hand back and continue** appears when you have control, the agent's turn has ended and a model is available. It hands back and sends "Continue." for you, so the agent picks up where it stopped. If the agent can't be told within 8 seconds, the pane says so and sends nothing; ask it to continue from the composer.
 
@@ -152,17 +152,17 @@ After the agent reads or sees a page where you are signed in (its text, a pictur
 
 ### Browse yourself
 
-Choose **Browser** in the sidebar and type in the address bar at the top of the pane. Choose **New tab** (+) for another page. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent doesn't see your browsing. A site you open yourself in a conversation's tab is approved for the agent in that conversation (see **Approve sites**). The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
+Choose **Browser** in the sidebar and type in the address bar at the top of the pane. Choose **New tab** (+) for another page. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent doesn't see your browsing. A site you open yourself in a conversation's tab is approved for the agent in that conversation (see **Approve sites**). Open the **Browser menu** (•••) at the end of the address bar for **Save a capture** and **Download this file**. Both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
 
 Type a word or a question in the address bar and press Enter to search Google. A website address opens directly. This sends the terms to Google only when you submit them yourself. The agent’s research search uses its configured service separately.
 
 Press **Ctrl+L** (or **Command+L**) while using the pane to select the current address. A moving line under the address shows when the page is loading. If a connection fails, **Try again** appears only for directly entered addresses that are safe to repeat. For a sign-in, redirected link, or search, review and enter the address again. The site’s own HTTP errors appear beside the page.
 
-To search within a loaded website, choose **Find in page** or press **Ctrl+F** or **Command+F**. Press **Enter** for the next match, **Shift+Enter** for the previous match and **Escape** to close. Find stays on the current page. It clears when you switch tabs or the agent resumes.
+To search within a loaded website, choose **Browser menu → Find in page** or press **Ctrl+F** or **Command+F**. Press **Enter** for the next match, **Shift+Enter** for the previous match and **Escape** to close. Find stays on the current page. It clears when you switch tabs or the agent resumes.
 
 With two or more tabs, choose **All tabs** beside the plus button. The number is the total across websites and visuals. Choose a title from the list or use the arrow keys and press Enter. With a tab focused, use the left and right arrow keys to switch tabs or Home and End to jump to the first or last tab.
 
-While you’re in control of a loaded website, choose the percentage beside its address to zoom in or out, or select **Actual size** to reset. This changes that tab only. Pages you zoom return to 100% when you hand control back. The control appears on desktops with isolated page zoom.
+While you’re in control of a loaded website, choose **Browser menu → Page zoom** to zoom in or out, or select **Actual size** to reset. This changes that tab only. Pages you zoom return to 100% when you hand control back. The control appears on desktops with isolated page zoom.
 
 ### Ask about website text
 
@@ -180,7 +180,7 @@ These actions don't send text or images to chat or save project files.
 
 ### Save a page for later
 
-Use the star beside the address to keep up to 20 links in this conversation. **Saved** lists the addresses. Choose a link to switch to its tab or open it again. Remove a link with the × beside it. Returning to the conversation never loads saved links by itself. Reopening one works like typing its address yourself, including site approval for this conversation.
+Choose **Browser menu → Save page** to keep up to 20 links in this conversation. **Browser menu → Saved** lists the addresses. Choose a link to switch to its tab or open it again. Remove a link with the × beside it. Returning to the conversation never loads saved links by itself. Reopening one works like typing its address yourself, including site approval for this conversation.
 
 **Saved** has three views when project bookmarks are available.
 
@@ -206,6 +206,8 @@ Every page the agent opens, reads or pulls data from is recorded as a source in 
 
 ## Customize → Browser
 
+Expand **Site permissions** to review approved and blocked sites, **Research sites** for publisher access, or **Privacy and sign-ins** for stored sessions and sign-out.
+
 | Setting | What it does |
 | --- | --- |
 | Web browsing | Off removes the agent's browser tool. |
@@ -223,14 +225,14 @@ In the desktop app, go to **Customize → Browser → Browser profile**. **Defau
 
 - **Quit and reopen OpenScience** to switch. Until then, open tabs and new tabs use the current profile. Choose the current profile again before quitting to cancel a switch.
 - Sign in to the sites you use in each profile. OpenScience never copies cookies or saved pages to a new profile. Select **Default** and reopen the app to return to the original one.
-- When a different profile is active, the Browser toolbar shows its name or initial. Click it to open Browser settings.
+- When a different profile is active, the menu button shows its initial. Choose **Browser menu → Browser settings** to see the current profile or change it.
 - All chats and projects use the active profile. Agent access rules, project files, downloads, conversations and model accounts remain shared. The agent can still see the content of pages it opens in that profile.
 
 If the app cannot read the stored choice, it opens a temporary session without access to saved sign-ins. Choose a profile again in **Customize → Browser**, then quit and reopen.
 
 ### Where sign-ins are kept
 
-Open **Customize → Browser → Sign-ins** to see whether this device can keep sign-ins between launches. On macOS and Windows the browser uses native encrypted storage when available. Otherwise the browser keeps the session in memory until you close the app.
+Open **Customize → Browser → Privacy and sign-ins** to see whether this device can keep sign-ins between launches. On macOS and Windows the browser uses native encrypted storage when available. Otherwise the browser keeps the session in memory until you close the app.
 
 On Linux the browser checks for a system keyring.
 
@@ -243,7 +245,7 @@ Known limit: in **Full access** mode with the command sandbox off, a shell comma
 
 ## Where files go
 
-Choose **Downloads** in the Browser tab strip after you start a download or save a capture. The list shows up to 20 recent transfers for this conversation, including progress, failures and the actual destination if a file was renamed. Select a saved path to copy it. The list clears when you quit the app or clear browser data. Your saved files stay on disk.
+Choose **Browser menu → Downloads** after you start a download or save a capture. The list shows up to 20 recent transfers for this conversation, including progress, failures and the actual destination if a file was renamed. Select a saved path to copy it. The list clears when you quit the app or clear browser data. Your saved files stay on disk.
 
 These operations require a desktop connection with verified file access.
 
