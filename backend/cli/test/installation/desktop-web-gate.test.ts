@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { nativeFileChecks } from "../../../../frontend/desktop/src/visual/descriptor.mjs"
 import { DOWNLOAD_MAX_BYTES, createDownloadBudget } from "../../../../frontend/desktop/src/visual/downloads.mjs"
 import { NOT_OPENED_PAGE } from "../../../../frontend/desktop/src/visual/policy.mjs"
 import { UPLOAD_MAX_BYTES, createGate } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
@@ -1355,11 +1356,18 @@ test.skipIf(process.platform === "win32")(
     const other = path.join(project(), "other.csv")
     fs.writeFileSync(file, "a,b\n")
     fs.writeFileSync(other, "x")
-    // No descriptor path (off Linux): the fallback resolves the name again.
+    // A native verifier must refuse a missing handle. The legacy fallback
+    // checks that the resolved name still points to the same file.
     const fallback = make({ fdPath: null })
     fallback.agentWindow("s1", tab, LISTS, [], project())
-    await fallback.upload("s1", tab, "#file", file, LISTS, project())
-    expect(fallback.take("s1")).toHaveLength(1)
+    const checked = fallback.upload("s1", tab, "#file", file, LISTS, project())
+    if (nativeFileChecks()) {
+      await expect(checked).rejects.toThrow("could not be verified")
+      expect(fallback.take("s1")).toEqual([])
+    } else {
+      await checked
+      expect(fallback.take("s1")).toHaveLength(1)
+    }
     // A resolution that lands on another file (a parent link swapped in between) is refused.
     const swapped = make({ fdPath: async () => fs.realpathSync(other) })
     swapped.agentWindow("s2", tab, LISTS, [], project())
@@ -1445,7 +1453,7 @@ test("after a take-over, the person's download of the link the agent expected is
   gate.download(item, tab)
   expect(item.cancelled).toBe(false)
   item.complete("%PDF-1.4 mine")
-  await until(() => fs.readdirSync(path.join(tmp, "Downloads")).length === 1)
+  await until(() => gate.transfers("s1")?.[0]?.status === "saved")
   expect(fs.readdirSync(path.join(tmp, "Downloads"))).toEqual(["report.pdf"])
 })
 
