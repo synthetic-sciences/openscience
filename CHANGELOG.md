@@ -40,6 +40,14 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Linux desktop app: a new Browser pane holds the agent's live visuals and real websites as tabs. The agent shows and explains things with visuals you can export or turn into paper figures, and uses websites search can't handle, asking before each new site and before a form, download or upload, and handing over to you to sign in; take over and hand back at any time, and manage sites in Customize → Browser.
 - Type words in the desktop Browser address bar to search Google or enter a URL to open it directly.
 - Save website links in the desktop Browser per conversation. Open them on demand and keep them across restarts with a system keyring. During a handover, you can confirm a sign-in even when the address stays the same.
+- Customize workspace shortcuts under General. Review any conflicting action before moving its binding.
+
+- Write in a focused, full-window editor for text documents and return to the same workspace without losing your draft.
+
+- Reopen recently closed conversation, file and tool tabs from the side panel menu or with Command/Ctrl+Shift+T.
+
+- Choose compact or comfortable spacing, set project colors in Workspaces and keep an independent sidebar layout in each project.
+
 - Sign in with Google works in the Browser pane: the agent hands over at Google's sign-in page like at any other site. The pane keeps Electron's own user agent, since Google refuses a browser that poses as another; some institutions still block sign-in from apps, and the agent then suggests your email or the institution's own sign-in.
 - Web fetch follows the browser's rules: the sites you block in Customize → Browser are refused by web fetch too, web fetch asks before reaching a site after the agent read a page you are signed in to, and a site you refuse is not fetched again in that conversation. Blocked sites are kept in their own file beside the Network settings, which keep their format, so an older version still reads them.
 - Deployments with a registered xAI device client can offer Grok subscription sign-in separately from xAI API keys.

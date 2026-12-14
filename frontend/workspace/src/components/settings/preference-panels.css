@@ -613,3 +613,51 @@
     flex-wrap: wrap;
   }
 }
+
+.settings-dialog .settings-row.shortcut-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.shortcut-controls select,
+.shortcut-key {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--atlas-radius-xs);
+  background: var(--color-surface-solid);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--settings-type-helper);
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.shortcut-controls select {
+  flex: 1 1 190px;
+}
+.shortcut-key {
+  background: var(--color-bg-subtle);
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--atlas-shadow-xs);
+}
+.shortcut-controls select:focus-visible,
+.shortcut-key:focus-visible,
+.shortcut-key[aria-pressed="true"] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.shortcut-note {
+  margin: 0;
+  padding: 0 16px 14px;
+  color: var(--color-text-muted);
+  font-size: var(--settings-type-helper);
+  line-height: 1.5;
+}
+@media (pointer: coarse) {
+  .shortcut-controls select,
+  .shortcut-key {
+    min-height: 44px;
+  }
+}

@@ -2,6 +2,7 @@ export type ProjectRecord = {
   id: string
   worktree: string
   name?: string
+  icon?: { color?: string }
   origin?: "openscience"
   time: {
     created: number

@@ -10,6 +10,7 @@ import { useGlobalSDK } from "@/context/global-sdk"
 import { useGlobalSync } from "@/context/global-sync"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
+import { projectColor, projectColors, projectInk, type ProjectColor } from "@/atlas/project-color"
 import { FolderPicker } from "@/atlas/FolderPicker"
 import { confirmDialog } from "@/atlas/dialogs"
 import { fileSourceName, parseFilesystemSnapshot, type FilesystemGrant } from "@/atlas/file-sources"
@@ -21,6 +22,51 @@ import { GitHubFiles } from "./GitHubFiles"
 import { DriveSources } from "./DriveSources"
 import { PanelBody, PanelHeader, PanelScroll, Section } from "./_shared"
 import "./workspaces.css"
+
+export function WorkspaceColor(props: { request: ProjectRequest; project: { id: string; icon?: { color?: string } } }) {
+  const [state, set] = createStore({ busy: false, selected: undefined as ProjectColor | undefined, error: "" })
+  const current = () => state.selected ?? projectColor(props.project)
+  const choose = async (color: ProjectColor) => {
+    if (state.busy || color === current()) return
+    set({ busy: true, error: "" })
+    const saved = await props
+      .request("/project/" + encodeURIComponent(props.project.id), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ icon: { color } }),
+      })
+      .then((response) => response.ok)
+      .catch(() => false)
+    if (saved) set("selected", color)
+    set({ busy: false, error: saved ? "" : "Could not save the project color. Try again." })
+  }
+
+  return (
+    <div class="workspace-color">
+      <span>Project color</span>
+      <div role="group" aria-label="Project color" aria-busy={state.busy}>
+        <For each={projectColors}>
+          {(color) => (
+            <button
+              type="button"
+              aria-label={color}
+              title={color}
+              aria-pressed={current() === color}
+              style={{ color: projectInk(color) }}
+              onClick={() => void choose(color)}
+              aria-disabled={state.busy}
+            >
+              <span />
+            </button>
+          )}
+        </For>
+      </div>
+      <Show when={state.error}>
+        <span role="alert">{state.error}</span>
+      </Show>
+    </div>
+  )
+}
 
 export function WorkspaceMemory(props: { request: ProjectRequest; projectID: string; enabled: boolean }) {
   const [state, set] = createStore({ value: undefined as boolean | undefined, busy: false, error: "" })
@@ -370,6 +416,7 @@ const Workspaces: Component = () => {
                     </For>
                   </select>
                 </label>
+                <WorkspaceColor request={request} project={project} />
                 <Section
                   title="Folders"
                   description="Work with your existing files from the first message. Choose a default folder here, or override it for a conversation from the composer."

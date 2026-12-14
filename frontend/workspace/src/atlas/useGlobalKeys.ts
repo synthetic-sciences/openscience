@@ -11,9 +11,9 @@ function isTypingTarget(target: EventTarget | null) {
 export function useGlobalKeys(input: { onNew?: () => void }) {
   const dialog = useDialog()
   const onKeyDown = (event: KeyboardEvent) => {
-    if (dialog.active) return
+    if (dialog.active || event.defaultPrevented || event.isComposing) return
     if (uiStore.paletteOpen() || uiStore.helpOpen()) return
-    const mod = event.metaKey || event.ctrlKey
+    const mod = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
     const key = event.key.toLowerCase()
     if (mod && key === "k") {
       event.preventDefault()

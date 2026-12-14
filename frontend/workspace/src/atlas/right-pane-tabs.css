@@ -396,3 +396,46 @@
     transition: none;
   }
 }
+
+.research-inspector__header[hidden] {
+  display: none;
+}
+
+.session-right-pane[data-writing] .atlas-file-meta,
+.session-right-pane[data-writing] .cm-gutters {
+  display: none;
+}
+.session-right-pane[data-writing] .atlas-file-toolbar {
+  min-height: 44px;
+  padding-inline: clamp(12px, 2vw, 28px);
+  border: none;
+}
+.session-right-pane[data-writing] .atlas-file-scroll.is-editor-scroll {
+  width: min(100%, 760px);
+  margin-inline: auto;
+}
+.session-right-pane[data-writing] .cm-editor .cm-scroller {
+  font-family: var(--font-family-sans);
+  font-size: 17px;
+  line-height: 1.8;
+}
+.session-right-pane[data-writing] .cm-editor .cm-content {
+  padding-block: clamp(20px, 6vh, 76px) 30vh;
+}
+.session-right-pane[data-writing] .cm-editor .cm-activeLine {
+  background: transparent;
+}
+@media (min-width: 640px) {
+  .session-right-pane[data-writing] .atlas-writing-toggle {
+    width: auto;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .session-right-pane[data-writing] .atlas-writing-toggle span {
+    position: static;
+    clip: auto;
+    height: auto;
+    width: auto;
+    margin: 0;
+  }
+}

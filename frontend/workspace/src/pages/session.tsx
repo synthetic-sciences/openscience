@@ -82,11 +82,13 @@ import {
 import { StatusDot } from "@/atlas/shared/StatusDot"
 import { IconTrash } from "@/atlas/shared/Icon"
 import { toast } from "@/atlas/Toast"
+import { closedTabs } from "@/atlas/store/closed-tabs"
 import { createSessionTabs, SessionTabsContext } from "@/atlas/store/sessionTabs"
 import { sideChatTitle } from "@/atlas/side-chat"
 import { terminalEndpointAvailable } from "@/atlas/terminal-endpoint"
 import { productPreferences, type ProductPreferences } from "@/context/product-preferences"
-import { SIDEBAR_WIDTH, clampSidebarWidth } from "@/pages/session-sidebar-size"
+import { projectColor, projectInk, type ProjectColor } from "@/atlas/project-color"
+import { SIDEBAR_WIDTH, clampSidebarWidth, readSidebar, saveSidebar } from "@/pages/session-sidebar-size"
 import { URLS } from "@/config/urls"
 import { workspacePath } from "@/config/base-path"
 import { SessionTabStrip, sessionTabID, type SessionTabItem } from "@/pages/session-tabs"
@@ -121,42 +123,6 @@ function requestError(error: unknown) {
  * the unchanged openscience backend chat (SessionTurn rendering, PromptInput,
  * real SSE streaming, sub-task delegation, tool calls, TODOs, diff cards).
  */
-const sessionSidebarKey = "openscience-session-sidebar-v1"
-const sessionSidebarWidthKey = "openscience-session-sidebar-width-v1"
-
-function readSessionSidebar() {
-  // Reading `localStorage` itself can throw when storage is blocked, so the
-  // existence check has to sit inside the guard too.
-  try {
-    if (typeof localStorage === "undefined") return false
-    return localStorage.getItem(sessionSidebarKey) === "collapsed"
-  } catch {
-    return false
-  }
-}
-
-function writeSessionSidebar(collapsed: boolean) {
-  try {
-    localStorage.setItem(sessionSidebarKey, collapsed ? "collapsed" : "expanded")
-  } catch {}
-}
-
-function readSessionSidebarWidth() {
-  try {
-    if (typeof localStorage === "undefined") return SIDEBAR_WIDTH.initial
-    const value = Number.parseFloat(localStorage.getItem(sessionSidebarWidthKey) ?? "")
-    return Number.isFinite(value) ? clampSidebarWidth(value) : SIDEBAR_WIDTH.initial
-  } catch {
-    return SIDEBAR_WIDTH.initial
-  }
-}
-
-function writeSessionSidebarWidth(width: number) {
-  try {
-    localStorage.setItem(sessionSidebarWidthKey, clampSidebarWidth(width).toString())
-  } catch {}
-}
-
 export default function Page(): JSX.Element {
   const params = useParams()
   const location = useLocation()
@@ -176,8 +142,14 @@ export default function Page(): JSX.Element {
   const [undoOperation, setUndoOperation] = createSignal<
     { type: "confirm" | "undo"; messageID: string } | { type: "restore" } | undefined
   >()
-  const [sessionsCollapsed, setSessionsCollapsed] = createSignal(readSessionSidebar())
-  const [sessionsWidth, setSessionsWidth] = createSignal(readSessionSidebarWidth())
+  const [rail, setRail] = createStore(readSidebar(sdk.scope))
+  createEffect(
+    on(
+      () => sdk.scope,
+      (scope) => setRail(readSidebar(scope)),
+      { defer: true },
+    ),
+  )
   const [sessionListReady, setSessionListReady] = createSignal<string>()
   const sessionTabs = useContext(SessionTabsContext) ?? createSessionTabs()
   const hydration = new Map<string, Promise<void>>()
@@ -428,9 +400,8 @@ export default function Page(): JSX.Element {
   }
 
   function toggleSessions() {
-    const next = !sessionsCollapsed()
-    setSessionsCollapsed(next)
-    writeSessionSidebar(next)
+    setRail("collapsed", !rail.collapsed)
+    saveSidebar(sdk.scope, rail)
   }
 
   // Force-load the session list into the sync store every time we land
@@ -590,7 +561,38 @@ export default function Page(): JSX.Element {
     ]
   })
 
+  const closed = createMemo(() =>
+    closedTabs.next(sdk, (tab) => {
+      if (tab.kind === "session") {
+        if (tab.id === "new") return params.id !== "new"
+        const session = sync.session.get(tab.id)
+        return !!session && !session.time.archived && !sessionTabs.tabs().includes(tab.id)
+      }
+      if (tab.kind === "view" && !publicContextAvailable(tab.context)) return false
+      return !uiStore.workTabs().some((open) => open.id === tab.id)
+    }),
+  )
+
+  const reopen = () => {
+    const tab = closed()
+    if (!tab) return
+    closedTabs.forget(tab)
+    if (tab.kind === "session") {
+      if (tab.id !== "new") {
+        sessionTabs.open(tab.id)
+        sessionTabs.move(tab.id, tab.index)
+      }
+      navigate(`/${params.dir}/session/${tab.id}`)
+      return
+    }
+    if (tab.kind === "file") uiStore.openFile(tab.file.directory, tab.file.path, tab.file)
+    if (tab.kind === "saved") uiStore.openSaved(tab.artifact)
+    if (tab.kind === "view") openContext(tab.context)
+    uiStore.moveWorkTab(tab.id, tab.index)
+  }
+
   const closeSessionTab = (id: string) => {
+    closedTabs.remember(sdk, { kind: "session", id, index: openSessions().findIndex((tab) => tab.id === id) })
     if (id === "new") {
       const target = sessionTabs.active() ?? sessionTabs.tabs().at(-1)
       if (target) navigate(`/${params.dir}/session/${target}`)
@@ -855,6 +857,14 @@ export default function Page(): JSX.Element {
     const list: CommandOption[] = []
     list.push(
       {
+        id: "workspace.reopen",
+        title: "Reopen closed tab",
+        description: "Restore the last closed conversation or side tab in this project",
+        category: "Navigation",
+        disabled: !closed(),
+        onSelect: reopen,
+      },
+      {
         id: "session.new",
         title: "New session",
         description: "Start a chat in this project",
@@ -865,7 +875,6 @@ export default function Page(): JSX.Element {
         id: "project.files",
         title: "Open project files",
         description: "Browse, preview, and edit files in this project",
-        keybind: "mod+shift+f",
         category: "Project",
         onSelect: () => openContext("files"),
       },
@@ -880,7 +889,6 @@ export default function Page(): JSX.Element {
         id: "session.changes",
         title: "Open changes",
         description: "Review files changed in this conversation",
-        keybind: "mod+shift+d",
         category: "Session",
         onSelect: () => openContext("changes"),
       },
@@ -888,7 +896,6 @@ export default function Page(): JSX.Element {
         id: "session.sidechat",
         title: "Open side chat",
         description: "Ask a separate question beside this conversation",
-        keybind: "mod+;",
         category: "Session",
         onSelect: () => openContext("sidechat"),
       },
@@ -906,7 +913,6 @@ export default function Page(): JSX.Element {
               title: language.t("session.context.browser.open"),
               description: language.t("session.context.browser.detail"),
               category: "Session",
-              keybind: "mod+shift+b",
               onSelect: () => openContext("visual"),
             },
           ]
@@ -956,7 +962,6 @@ export default function Page(): JSX.Element {
         title: language.t("command.terminal.toggle"),
         description: "Open or close the project terminal",
         category: language.t("command.category.terminal"),
-        keybind: "ctrl+`",
         onSelect: () => openContext("terminal"),
       },
       {
@@ -964,7 +969,6 @@ export default function Page(): JSX.Element {
         title: language.t("command.terminal.new"),
         description: language.t("command.terminal.new.description"),
         category: language.t("command.category.terminal"),
-        keybind: "ctrl+shift+`",
         disabled: !terminalEndpointAvailable(sdk.url) || !id || id === "new",
         onSelect: () => {
           showTerminal()
@@ -1274,6 +1278,7 @@ export default function Page(): JSX.Element {
         </Show>
         <SessionsSidebar
           projectName={projectName()}
+          color={projectColor(project() ?? { id: sdk.scope })}
           sessions={sessions()}
           activity={(session) => {
             const id = session.id
@@ -1288,8 +1293,8 @@ export default function Page(): JSX.Element {
           activeId={params.id}
           dirParam={params.dir ?? ""}
           creating={creating()}
-          collapsed={sessionsCollapsed()}
-          width={sessionsWidth()}
+          collapsed={rail.collapsed}
+          width={rail.width}
           mobileOpen={mobileSessionsOpen()}
           onCloseMobile={() => setMobileSessionsOpen(false)}
           onNew={() => {
@@ -1300,8 +1305,8 @@ export default function Page(): JSX.Element {
           onCollapse={toggleSessions}
           onResize={(width, done) => {
             const next = clampSidebarWidth(width)
-            setSessionsWidth(next)
-            if (done) writeSessionSidebarWidth(next)
+            setRail("width", next)
+            if (done) saveSidebar(sdk.scope, rail)
           }}
           onSearch={() => {
             setMobileSessionsOpen(false)
@@ -1894,6 +1899,7 @@ function Header(props: {
 
 function SessionsSidebar(props: {
   projectName: string
+  color: ProjectColor
   sessions: SyncSession[]
   activity: (session: SyncSession) => string | undefined
   archivedSessions: SyncSession[]
@@ -1923,6 +1929,8 @@ function SessionsSidebar(props: {
   onPin: (id: string, pinned: boolean) => void
 }): JSX.Element {
   const language = useLanguage()
+  const commands = useCommand()
+  const terminalShortcut = () => commands.keybind("terminal.toggle")
   const compact = createMediaQuery("(max-width: 719px)")
   const mobileHidden = () => compact() && !props.mobileOpen
   const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl "
@@ -2031,7 +2039,9 @@ function SessionsSidebar(props: {
           data-tooltip="Projects"
           onClick={props.onBack}
         >
-          <IconHome size={16} strokeWidth={1.5} />
+          <span class="session-sidebar__project-icon" style={{ color: projectInk(props.color) }}>
+            <IconHome size={16} strokeWidth={1.5} />
+          </span>
           <strong>{props.projectName}</strong>
         </button>
         <button
@@ -2084,6 +2094,7 @@ function SessionsSidebar(props: {
         </div>
 
         <SessionSidebarActions
+          terminalShortcut={terminalShortcut()}
           rail={props.collapsed && !compact()}
           context={props.context}
           contextOpen={props.contextOpen}

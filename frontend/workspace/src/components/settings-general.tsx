@@ -194,6 +194,23 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             </div>
           </SettingsRow>
 
+          <SettingsRow title="Workspace spacing" description="Adjust the space between projects, chats and replies.">
+            <div role="group" aria-label="Workspace spacing" class="settings-segmented-control">
+              <For each={["comfortable", "compact"] as const}>
+                {(density) => (
+                  <button
+                    type="button"
+                    aria-pressed={settings.appearance.density() === density}
+                    class="settings-segmented-control__option"
+                    data-selected={settings.appearance.density() === density ? "true" : undefined}
+                    onClick={() => settings.appearance.setDensity(density)}
+                  >
+                    {density === "compact" ? "Compact" : "Comfortable"}
+                  </button>
+                )}
+              </For>
+            </div>
+          </SettingsRow>
           <SettingsRow
             title={language.t("settings.general.row.language.title")}
             description={language.t("settings.general.row.language.description")}
