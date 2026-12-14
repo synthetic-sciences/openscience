@@ -96,6 +96,7 @@ interface PdfLoadingTask {
 interface PdfLib {
   TextLayer: new (args: { viewport: PdfViewport; container: HTMLElement; textContentSource: ReadableStream }) => {
     render(): Promise<void>
+    update(opts: { viewport: PdfViewport }): void
     cancel(): void
   }
   getDocument(src: Record<string, unknown>): PdfLoadingTask
@@ -155,6 +156,7 @@ export function PdfViewer(props: ArtifactRenderProps & { noteScope?: string }) {
     let renderFrame = 0
     let scrollFrame = 0
     let lastWidth = 0
+    const layers = new Map<number, { node: HTMLDivElement; text: InstanceType<PdfLib["TextLayer"]> }>()
     let pageNodes: HTMLElement[] = []
     let thumbNodes: HTMLButtonElement[] = []
     let tasks: Array<{ cancel(): void }> = []
@@ -192,6 +194,10 @@ export function PdfViewer(props: ArtifactRenderProps & { noteScope?: string }) {
       // can then target a later sheet even while earlier pages are drawing.
       const pages = await Promise.all(Array.from({ length: shown }, (_, index) => source.getPage(index + 1)))
       if (disposed || version !== renderVersion) return
+      if (!viewport.clientWidth) {
+        setView("rendering", false)
+        return
+      }
       const anchor = pageNodes[view.currentPage - 1]
       const style = getComputedStyle(viewport)
       const padding = parseFloat(style.paddingTop)
@@ -234,7 +240,7 @@ export function PdfViewer(props: ArtifactRenderProps & { noteScope?: string }) {
 
         const sheet = document.createElement("div")
         sheet.className = "pdf-viewer-sheet"
-        const layer = document.createElement("div")
+        const layer = layers.get(index)?.node ?? document.createElement("div")
         layer.className = "pdf-viewer-text"
         layer.style.setProperty("--total-scale-factor", String(scale))
         sheet.append(canvas, layer)
@@ -289,13 +295,28 @@ export function PdfViewer(props: ArtifactRenderProps & { noteScope?: string }) {
         if (dpr !== 1) context.scale(dpr, dpr)
         const task = page.render({ canvasContext: context, viewport: size })
         tasks.push(task)
-        const text = new library.TextLayer({
-          container: layer,
-          viewport: size,
-          textContentSource: page.streamTextContent(),
-        })
-        tasks.push(text)
-        await Promise.all([task.promise, thumbTask?.promise, text.render().catch(() => layer.remove())])
+        // A resize changes glyph measurements, but the text on each page stays the same.
+        const typeset = async () => {
+          const cached = layers.get(index)
+          if (cached) return cached.text.update({ viewport: size })
+          const text = new library.TextLayer({
+            container: layer,
+            viewport: size,
+            textContentSource: page.streamTextContent(),
+          })
+          tasks.push(text)
+          await text.render()
+          if (!disposed && version === renderVersion) layers.set(index, { node: layer, text })
+        }
+        await Promise.all([
+          task.promise,
+          thumbTask?.promise,
+          typeset().catch(() => {
+            if (disposed || version !== renderVersion) return
+            layers.delete(index)
+            layer.remove()
+          }),
+        ])
         if (disposed || version !== renderVersion) return
         tasks = []
         setView("pages", { total, shown, rendered: index + 1 })
@@ -307,6 +328,7 @@ export function PdfViewer(props: ArtifactRenderProps & { noteScope?: string }) {
       if (disposed) return
       cancelAnimationFrame(renderFrame)
       renderFrame = requestAnimationFrame(() => {
+        if (!viewport.clientWidth) return
         const version = ++renderVersion
         void renderPages(version).catch((error: unknown) => {
           if (disposed || version !== renderVersion) return
@@ -362,10 +384,10 @@ export function PdfViewer(props: ArtifactRenderProps & { noteScope?: string }) {
         ? undefined
         : new ResizeObserver(([entry]) => {
             const width = Math.floor(entry?.contentRect.width ?? 0)
-            if (!width) return
             if (width === lastWidth) return
+            const revealed = !lastWidth && width > 0
             lastWidth = width
-            if (view.zoom === "fit" || view.thumbnails) requestRender()
+            if (width && (revealed || view.zoom === "fit" || view.thumbnails)) requestRender()
           })
     observer?.observe(shell)
 

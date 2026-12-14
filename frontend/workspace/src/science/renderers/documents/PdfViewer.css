@@ -284,6 +284,7 @@
 
 /* PDF.js supplies the measured glyph height, horizontal stretch and angle. */
 .pdf-viewer-text {
+  content-visibility: auto;
   position: absolute;
   inset: 0;
   overflow: clip;

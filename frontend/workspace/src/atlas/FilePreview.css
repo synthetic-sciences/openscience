@@ -323,6 +323,7 @@
 .atlas-file-scroll.is-editor-scroll {
   display: flex;
   overflow: hidden;
+  scrollbar-gutter: auto;
 }
 
 .atlas-file-loading {

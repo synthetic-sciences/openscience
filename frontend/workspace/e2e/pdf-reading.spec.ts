@@ -21,13 +21,29 @@ test("PDF navigation, optional thumbnails and reading position survive zooming a
   const rail = viewer.getByRole("navigation", { name: "PDF page thumbnails" })
   const body = viewer.getByRole("region", { name: "PDF pages" })
   const first = viewer.locator('[data-slot="pdf-pages"] canvas').first()
+  const pageWidth = () => body.evaluate((view) => view.querySelector("canvas")?.clientWidth ?? 0)
   const loaded = async () => {
     await expect(first).toBeVisible({ timeout: 30_000 })
     await expect(viewer.getByText(/^Rendering/)).toBeHidden({ timeout: 30_000 })
     await expect(viewer.getByRole("alert")).toHaveCount(0)
   }
-  const fit = () =>
-    expect.poll(() => body.evaluate((view) => view.scrollWidth - view.clientWidth)).toBeLessThanOrEqual(1)
+  const fit = async () => {
+    await expect
+      .poll(() =>
+        body.evaluate((view) => {
+          const page = view.querySelector("canvas")
+          const style = getComputedStyle(view)
+          const available = view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+          return (
+            page &&
+            page.clientWidth > 0 &&
+            Math.abs(page.clientWidth - available) <= 1 &&
+            view.scrollWidth <= view.clientWidth + 1
+          )
+        }),
+      )
+      .toBe(true)
+  }
   await loaded()
   await expect(tree.getByRole("treeitem", { selected: true })).toHaveAccessibleName("example_paper.pdf")
   await expect(page.getByRole("button", { name: "File actions" })).toBeVisible()
@@ -38,15 +54,13 @@ test("PDF navigation, optional thumbnails and reading position survive zooming a
   await fit()
   await next.click()
   await expect(number).toHaveValue("2")
-  const width = (await first.boundingBox())!.width
+  const width = await pageWidth()
   await page.getByRole("button", { name: "Hide project tree" }).click()
   await expect(tree).toBeHidden()
-  await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(width)
-  await loaded()
+  await expect.poll(pageWidth).toBeGreaterThan(width)
   await expect(number).toHaveValue("2")
   await page.getByRole("button", { name: "Show project tree" }).click()
-  await expect.poll(async () => (await first.boundingBox())!.width).toBe(width)
-  await loaded()
+  await expect.poll(pageWidth).toBe(width)
   await expect(number).toHaveValue("2")
   await number.fill("5")
   await number.press("Escape")
@@ -62,8 +76,7 @@ test("PDF navigation, optional thumbnails and reading position survive zooming a
   await previous.click()
   await expect(number).toHaveValue("6")
   await page.getByRole("button", { name: "Open inspector full screen" }).click()
-  await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(720)
-  await loaded()
+  await expect.poll(pageWidth).toBeGreaterThan(720)
   await expect(rail).toBeHidden()
   await expect(number).toHaveValue("6")
   await thumbnails.click()
@@ -75,22 +88,21 @@ test("PDF navigation, optional thumbnails and reading position survive zooming a
   await page.emulateMedia({ colorScheme: "light" })
   await page.setViewportSize({ width: 360, height: 732 })
   await expect(tree).toBeHidden()
-  await expect.poll(async () => (await first.boundingBox())!.width).toBeLessThan(295)
-  await loaded()
   await fit()
+  const withThumbnails = await pageWidth()
   await expect(number).toHaveValue("3")
   await thumbnails.click()
   await expect(rail).toBeHidden()
-  await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(320)
   await fit()
+  const fitted = await pageWidth()
+  expect(fitted).toBeGreaterThan(withThumbnails)
   const current = viewer.getByRole("group", { name: "Page 3 of 7" })
   const zoom = tools.getByRole("button", { name: "Zoom in" })
   await expect(zoom).toBeInViewport({ ratio: 1 })
   await expect(thumbnails).toBeInViewport({ ratio: 1 })
   await zoom.click()
   await expect(tools.getByRole("button", { name: "Fit page width" })).toHaveAttribute("aria-pressed", "false")
-  await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(360)
-  await loaded()
+  await expect.poll(pageWidth).toBeGreaterThan(fitted)
   await expect(number).toHaveValue("3")
   await tools.getByRole("button", { name: "Fit page width" }).click()
   await fit()
@@ -100,6 +112,7 @@ test("PDF navigation, optional thumbnails and reading position survive zooming a
     .locator(".pdf-viewer-text span")
     .filter({ hasText: /[A-Za-z]{4}/ })
     .first()
+  await expect(span).toBeInViewport()
   await span.selectText()
   await page.getByRole("button", { name: "Highlight and add note" }).click()
   await expect(viewer.getByRole("group", { name: "Highlight note" })).toBeInViewport()
