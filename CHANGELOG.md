@@ -8,7 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- Keep keyboard focus on the same Home project as its details refresh or you pin and unpin it. If the focused row disappears, focus returns to project search.
+- Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
 
 - Press **Escape** to reset an edited browser address before closing the panel in a compact window.
 

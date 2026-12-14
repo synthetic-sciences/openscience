@@ -61,20 +61,40 @@ export function ProjectsWorkbench(props: {
   let input: HTMLInputElement | undefined
   let list: HTMLUListElement | undefined
   let archived: HTMLUListElement | undefined
+  let view: HTMLDivElement | undefined
 
-  // Capture focus before Solid moves the rows. Moving a DOM node can blur
-  // its button, but a newer focus choice or dialog must always win.
+  // Moving a row and closing a dialog can both drop focus on the page body.
+  // Never override a newer focus choice, another dialog or a route change.
+  const restore = (origin: HTMLElement) => {
+    queueMicrotask(() => {
+      if (!view?.isConnected || props.shortcutsBlocked || document.activeElement !== document.body) return
+      if (view.contains(origin)) origin.focus()
+      else input?.focus()
+    })
+  }
+
   createComputed(
     on(
       [() => props.projects, () => props.archivedProjects],
       () => {
         const button = document.activeElement
-        if (!(button instanceof HTMLButtonElement) || (!list?.contains(button) && !archived?.contains(button))) return
-        queueMicrotask(() => {
-          if (props.shortcutsBlocked || document.activeElement !== document.body) return
-          if (button.isConnected) button.focus()
-          else input?.focus()
-        })
+        if (button instanceof HTMLButtonElement && (list?.contains(button) || archived?.contains(button)))
+          restore(button)
+      },
+      { defer: true },
+    ),
+  )
+
+  createComputed(
+    on(
+      () => props.shortcutsBlocked,
+      (blocked, _, origin?: HTMLElement) => {
+        if (!blocked) {
+          if (origin) restore(origin)
+          return
+        }
+        const active = document.activeElement
+        return active instanceof HTMLElement && view?.contains(active) ? active : origin
       },
       { defer: true },
     ),
@@ -123,7 +143,7 @@ export function ProjectsWorkbench(props: {
   }
 
   return (
-    <div class="science-home__view">
+    <div ref={view} class="science-home__view">
       <AppHeader class="science-home__bar">
         <Wordmark size="sm" />
         <span class="science-home__spacer" />
