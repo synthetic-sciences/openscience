@@ -473,7 +473,16 @@ export function VisualPane(props: {
         : props.bridge.control(props.sessionID, action, file)
     request.catch((error) => setPane("message", bridgeError(error)))
   }
-  const web = (action: WebAction, args: Record<string, unknown> = {}) => props.bridge.web(props.sessionID, action, args)
+  const send: VisualBridge["web"] = (session, action, args) => {
+    // The menu hides the native page. An immediate search or zoom can beat
+    // the next frame, so report the actual bounds before asking the page.
+    if ((action === "find" || action === "zoom") && coveredSince !== undefined) {
+      cancelAnimationFrame(frame)
+      measure()
+    }
+    return props.bridge.web(session, action, args)
+  }
+  const web = (action: WebAction, args: Record<string, unknown> = {}) => send(props.sessionID, action, args)
   const browse = (action: WebAction, args: Record<string, unknown> = {}) => {
     setPane("message", undefined)
     const session = props.sessionID
@@ -930,7 +939,7 @@ export function VisualPane(props: {
                   ref={(input) => (field = input)}
                   session={props.sessionID}
                   tab={id}
-                  bridge={props.bridge}
+                  web={send}
                   count={pane.findCount}
                   clear={() => setPane("findCount", undefined)}
                   close={() => {

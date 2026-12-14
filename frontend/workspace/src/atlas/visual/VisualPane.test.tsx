@@ -1135,6 +1135,39 @@ describe("Visual pane", () => {
     expect(fake.calls).toHaveLength(0)
   })
 
+  test.each(["find", "zoom"])(
+    "%s sees the page as soon as the browser menu closes, before the next frame",
+    async (action) => {
+      const fake = fakeBridge()
+      const visibility: boolean[] = []
+      const send = fake.bridge.web
+      fake.bridge.web = (...args) => {
+        const report = last(fake)
+        if (args[1] === action) visibility.push(!!report?.visible && !report.occluded)
+        return send(...args)
+      }
+      const { host } = mount(fake.bridge)
+      fake.push(state({ control: "person", view: "web", web: { tabs: [{ ...ARXIV, zoom: 100 }], active: ARXIV.id } }))
+      const panel = await menu(host)
+      panel.getBoundingClientRect = rect(180, 64, 204, 236)
+      relayout()
+      await frames()
+      expect(last(fake)?.occluded).toBe(true)
+      const label = action === "find" ? "Find in page" : "Page zoom 100%"
+      panel.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
+      await Promise.resolve()
+      expect(host.querySelector('[aria-label="Browser menu"]')?.getAttribute("aria-expanded")).toBe("false")
+      if (action === "find") {
+        const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!
+        field.value = "Galaxy"
+        field.dispatchEvent(new Event("input", { bubbles: true }))
+      } else {
+        host.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click()
+      }
+      expect(visibility).toEqual([true])
+    },
+  )
+
   test("find stays in the active website and clears on escape, navigation, or a new agent action", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)

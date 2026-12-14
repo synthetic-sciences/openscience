@@ -232,7 +232,7 @@ export function WebChrome(props: {
                 title={props.t?.("visual.control.zoom") ?? "Page zoom"}
                 onClick={() => {
                   setZoomOpen(!zoomOpen())
-                  queueMicrotask(() => zoomRow?.querySelector<HTMLButtonElement>("button:enabled")?.focus())
+                  queueMicrotask(() => zoomRow?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus())
                 }}
               >
                 <IconExpand size={16} />

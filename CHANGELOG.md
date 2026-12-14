@@ -20,6 +20,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
 
+- Use Find or zoom immediately after closing the browser menu, even when the page takes a moment to reappear.
+
 - Jump to a PDF page, show thumbnails when needed, and keep your place as you resize or zoom. Highlight notes stay within reach on later pages.
 
 - Browse project files beside the open document. Filter the tree, jump to a folder from the path, or hide it to make more room. Copy, download, and Save as Result now live in **File actions**.
