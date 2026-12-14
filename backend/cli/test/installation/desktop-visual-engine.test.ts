@@ -3326,7 +3326,7 @@ test("a zoomed tab keeps its isolated scale across navigation and can be closed 
 })
 
 for (const platform of ["darwin", "win32"]) {
-  test(platform + " opens sites by default, without local file commands or queued files", async () => {
+  test(platform + " without a descriptor helper opens sites but refuses local files and transfers", async () => {
     Object.defineProperty(process, "platform", { value: platform })
     delete process.env.OPENSCIENCE_VISUAL_ENGINE
     const started = await start()

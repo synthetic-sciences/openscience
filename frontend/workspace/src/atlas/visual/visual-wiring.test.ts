@@ -8,6 +8,9 @@ const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text()
 
 describe("Visual pane wiring", () => {
   test("only HTML under the project's visuals/ folder counts as a visual", () => {
+    expect(isVisualFile("C:\\Work", "visuals/chart/index.html")).toBe(true)
+    expect(projectFile("C:\\Work", "visuals/a.html")).toBe("C:\\Work\\visuals\\a.html")
+    expect(relativeToProject("C:\\Work", "C:\\Work\\visuals\\a.html")).toBe("visuals/a.html")
     expect(isVisualFile("/work/p", "visuals/sir/index.html")).toBe(true)
     expect(isVisualFile("/work/p", "/work/p/visuals/sir/index.htm")).toBe(true)
     expect(isVisualFile("/work/p/", "visuals/My plot/β sweep.html")).toBe(true)
@@ -74,7 +77,7 @@ describe("Visual pane wiring", () => {
     expect(fileBridge(web)).toBeUndefined()
     expect(fileBridge(bridge)).toBe(bridge)
     uiStore.openContext("files")
-    expect(await openInVisual(web, "ses_a", "/work/p", "visuals/a.html")).toContain("Linux")
+    expect(await openInVisual(web, "ses_a", "/work/p", "visuals/a.html")).toContain("verified file access")
     expect(calls).toHaveLength(0)
     expect(uiStore.context()).toBe("files")
   })

@@ -20,6 +20,8 @@
 import { randomUUID } from "node:crypto"
 import fs, { constants } from "node:fs"
 import fsp from "node:fs/promises"
+import { fdPath, nativeFileChecks, regularName } from "./descriptor.mjs"
+import { checkStage, resetStage } from "./staging.mjs"
 import path from "node:path"
 import { createDownloadBudget, isPDF, safeDownloadName } from "./downloads.mjs"
 import { outputDir } from "./output.mjs"
@@ -50,7 +52,6 @@ const ERR_ABORTED = -3
 const CREATE = constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
 // link() is refused on file systems without hard links: the copy fallback is used there.
 const NO_LINK = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK", "ENOSYS"])
-const fdPath = (handle) => fsp.readlink(`/proc/self/fd/${handle.fd}`)
 
 /**
  * @typedef {{ origins: string[], domains: string[], blocked: string[] }} Lists
@@ -141,7 +142,9 @@ async function copyInto(from, to, max) {
 async function claim(dir, base, ext, part) {
   for (let n = 1; n <= MAX_SUFFIX; n++) {
     const stem = n === 1 ? base : `${base}-${n}`
-    const target = path.join(dir, ext ? `${stem}.${ext}` : stem)
+    const name = ext ? `${stem}.${ext}` : stem
+    if (process.platform === "win32" && !regularName(name)) throw new Error("Invalid download name")
+    const target = path.join(dir, name)
     try {
       await fsp.link(part, target)
       return target
@@ -158,6 +161,7 @@ async function claim(dir, base, ext, part) {
         throw failure
       }
       try {
+        if ((await fdPath(out)) !== target) throw new Error("The folder moved during the save")
         await copyInto(part, out, Infinity)
         await out.close()
         return target
@@ -220,6 +224,7 @@ async function setFilesByDebugger(contents, selector, file) {
  *   budget?: ReturnType<typeof createDownloadBudget>,
  *   setFiles?: (contents: any, selector: string, file: string, opts?: { origin?: string }) => Promise<void>,
  *   sessionOf?: (contents: any) => string | undefined,
+ *   onTransfers?: (sessionID: string) => void,
  *   onPersonDownload?: (outcome: PersonDownload, sessionID: string, contents: any) => void,
  *   commandMs?: number,
  *   fdPath?: ((handle: import("node:fs/promises").FileHandle) => Promise<string>) | null,
@@ -240,7 +245,7 @@ async function setFilesByDebugger(contents, selector, file) {
  * which conversation and tab (the pane shows it), except one the pane asked
  * for with `expectPersonDownload`, which answers its caller instead;
  * `commandMs` closes an agent window whose command never closed it;
- * `fdPath` names the file an open descriptor reads (Linux's /proc; null where
+ * `fdPath` names the file an open descriptor reads (Linux's /proc or a native handle; null where
  * there is none, and the name is resolved again).
  */
 export function createGate({
@@ -259,6 +264,7 @@ export function createGate({
   setFiles = setFilesByDebugger,
   sessionOf = () => undefined,
   onPersonDownload = () => {},
+  onTransfers = () => {},
   commandMs = COMMAND_MS,
   fdPath: openedPath = fdPath,
   onHolds = () => {},
@@ -289,30 +295,12 @@ export function createGate({
   const loaded = new WeakSet()
   const intercepting = new WeakSet()
 
-  // The private folder downloads are received in, emptied now: what a
-  // previous run left there was never allowed or saved.
-  function prepareTemp() {
-    const dir = downloadTemp()
-    fs.rmSync(dir, { recursive: true, force: true })
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.chmodSync(dir, 0o700)
-  }
-  try {
-    prepareTemp()
-  } catch {
-    // Tried again on the first download.
-  }
-  // The same for upload snapshots: what a previous run left is never set again.
-  function prepareUploads() {
-    const dir = uploadTemp()
-    fs.rmSync(dir, { recursive: true, force: true })
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.chmodSync(dir, 0o700)
-  }
-  try {
-    prepareUploads()
-  } catch {
-    // Tried again on the first upload.
+  for (const folder of [downloadTemp, uploadTemp]) {
+    try {
+      resetStage(folder())
+    } catch {
+      // A missing folder is retried before use. A failed privacy check refuses the transfer.
+    }
   }
 
   // --- Windows ---------------------------------------------------------------
@@ -861,9 +849,7 @@ export function createGate({
   // (emptied when the gate started; made again if it went missing).
   function tempFile() {
     const dir = downloadTemp()
-    if (!fs.existsSync(dir)) prepareTemp()
-    const stat = fs.lstatSync(dir)
-    if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700) throw new Error("The download folder is not private")
+    checkStage(dir, "download")
     return path.join(dir, randomUUID())
   }
 
@@ -998,15 +984,57 @@ export function createGate({
    * folder, as their downloads are saved: a new name, never a partial file.
    * @returns {Promise<string>} its path
    */
-  async function savePersonFile(base, ext, data) {
+  async function savePersonFile(base, ext, data, sessionID) {
     const temp = tempFile()
+    const complete = track(sessionID, `${base}.${ext}`, data.length)
     try {
       await fsp.writeFile(temp, data, { flag: "wx", mode: 0o600 })
       const { dir, shown } = await downloadsFolder()
       const target = await place(dir, base, ext, temp, budget.maxBytes)
-      return path.join(shown, path.basename(target))
+      const file = path.join(shown, path.basename(target))
+      complete({ ok: true, path: file })
+      return file
+    } catch (error) {
+      complete({ ok: false })
+      throw error
     } finally {
       removeFile(temp)
+    }
+  }
+
+  // Only the pane sees these. Never include URLs, temporary paths or
+  // downloads requested by the agent in the person's history.
+  const transfers = new Map()
+  function track(sessionID, name, total, item) {
+    if (sessionID === undefined) return () => {}
+    const row = { id: randomUUID(), name, received: 0, ...(total > 0 ? { total } : {}), status: "receiving" }
+    transfers.set(sessionID, [row, ...(transfers.get(sessionID) ?? []).slice(0, 19)])
+    const notify = () => {
+      try {
+        onTransfers(sessionID)
+      } catch {
+        // Losing a pane must not interrupt file delivery.
+      }
+    }
+    notify()
+    const current = () => transfers.get(sessionID)?.includes(row) && row.status === "receiving"
+    let last = -Infinity
+    const progress = () => {
+      if (!current() || now() - last < 200) return
+      last = now()
+      row.received = Math.max(0, Number(item.getReceivedBytes?.()) || 0)
+      notify()
+    }
+    item?.on("updated", progress)
+    return (outcome) => {
+      if (!current()) return
+      if (outcome.ok) {
+        Object.assign(row, { status: "saved", path: outcome.path, name: path.basename(outcome.path) })
+      } else {
+        const error = ["size", "cancelled", "interrupted"].includes(outcome.error) ? outcome.error : "failed"
+        Object.assign(row, { status: "failed", error })
+      }
+      notify()
     }
   }
 
@@ -1055,16 +1083,26 @@ export function createGate({
     if (person) {
       // The person's own download: their Downloads folder, no prompt, size cap only.
       // Told once: to the pane's request that asked for it, else to the pane.
-      const tell = (outcome) => (entry?.person ? entry.resolve(outcome) : personDownload(outcome, sessionID, contents))
+      const complete = track(sessionID, ext ? `${base}.${ext}` : base, total, item)
+      const tell = (outcome) => {
+        complete(outcome)
+        if (entry?.person) entry.resolve(outcome)
+        else personDownload(outcome, sessionID, contents)
+      }
       if (!entry?.person) done()
       if (budget.take(sessionID, total, { person: true }) !== "ok") {
         item.cancel()
         return tell({ ok: false, error: "size" })
       }
-      const job = receive(item, sessionID, true)
-      store(job, downloadsFolder, base, ext).then((outcome) =>
-        tell(outcome.saved ? { ok: true, path: outcome.saved } : { ok: false, error: outcome.error }),
-      )
+      try {
+        const job = receive(item, sessionID, true)
+        store(job, downloadsFolder, base, ext).then((outcome) =>
+          tell(outcome.saved ? { ok: true, path: outcome.saved } : { ok: false, error: outcome.error }),
+        )
+      } catch {
+        tell({ ok: false, error: "The download could not start" })
+        item.cancel()
+      }
       return
     }
     if (!win) {
@@ -1156,6 +1194,11 @@ export function createGate({
   async function snapshot(file, directory) {
     if (typeof directory !== "string" || !path.isAbsolute(directory))
       throw new Error("The upload names no project folder; nothing was uploaded")
+    if (
+      process.platform === "win32" &&
+      (!/^[a-z]:[\\/]/i.test(file) || !file.slice(3).split(/[\\/]/).every(regularName))
+    )
+      throw new Error("The upload requires a regular local file")
     let source
     try {
       // O_NOFOLLOW is not defined on Windows; the identity check below still holds there.
@@ -1172,8 +1215,10 @@ export function createGate({
       if (!stat.isFile()) throw new Error("The upload file is not a regular file; nothing was uploaded")
       if (stat.size > UPLOAD_MAX_BYTES)
         throw new Error("The upload file is too large to upload (over 512 MiB); nothing was uploaded")
-      const real =
-        (openedPath ? await openedPath(source).catch(() => undefined) : undefined) ?? (await fsp.realpath(file))
+      const opened = openedPath ? await openedPath(source).catch(() => undefined) : undefined
+      if (!opened && nativeFileChecks())
+        throw new Error("The selected file could not be verified; nothing was uploaded")
+      const real = opened ?? (await fsp.realpath(file))
       // The path checked below must name the very file the descriptor reads:
       // resolving the name again (off Linux) could follow a parent link
       // swapped in after the open.
@@ -1195,9 +1240,7 @@ export function createGate({
           throw new Error("The upload file is in the browser's private storage; nothing was uploaded")
       }
       const base = uploadTemp()
-      if (!fs.existsSync(base)) prepareUploads()
-      const folder = fs.lstatSync(base)
-      if (!folder.isDirectory() || (folder.mode & 0o777) !== 0o700) throw new Error("The upload folder is not private")
+      checkStage(base, "upload")
       dir = path.join(base, randomUUID())
       await fsp.mkdir(dir, { mode: 0o700 })
       const name = path.basename(real)
@@ -1310,5 +1353,7 @@ export function createGate({
     personInput,
     carry,
     savePersonFile,
+    transfers: (sessionID) => transfers.get(sessionID)?.map((row) => ({ ...row })),
+    clearTransfers: (sessionID) => (sessionID === undefined ? transfers.clear() : transfers.delete(sessionID)),
   }
 }

@@ -65,6 +65,16 @@ export interface PersonDownload {
   tab?: string
 }
 
+export interface Transfer {
+  id: string
+  name: string
+  received: number
+  total?: number
+  status: "receiving" | "saved" | "failed"
+  path?: string
+  error?: "size" | "cancelled" | "interrupted" | "failed"
+}
+
 export interface VisualRect {
   x: number
   y: number
@@ -136,6 +146,7 @@ export interface VisualState {
     saved?: string[]
     savedPersistent?: boolean
     savedLocked?: boolean
+    transfers?: Transfer[]
     active?: string
     /** The first navigation waiting for the person's answer: a new site, or a form. */
     waiting?: { kind: "site" | "submit"; origin: string }
@@ -309,12 +320,17 @@ const absolute = (path: string) => path.startsWith("/") || /^[A-Za-z]:[\\/]/.tes
 /** `path` (relative to the project or absolute) as an absolute path. */
 export function projectFile(directory: string, path: string) {
   if (absolute(path)) return path
+  if (/^[a-z]:[\\/]/i.test(directory))
+    return directory.replace(/[\\/]+$/, "") + "\\" + path.replace(/^\.[\\/]/, "").replaceAll("/", "\\")
   return `${directory.replace(/[\\/]+$/, "")}/${path.replace(/^\.?\//, "")}`
 }
 
 /** `file` relative to the project folder when it is inside it. */
 export function relativeToProject(directory: string | undefined, file: string) {
-  const root = directory?.replace(/[\\/]+$/, "")
+  const windows = directory && /^[a-z]:[\\/]/i.test(directory)
+  const root = (windows ? directory.replaceAll("\\", "/") : directory)?.replace(/[\\/]+$/, "")
+  if (windows && file.replaceAll("\\", "/").startsWith(root + "/"))
+    return file.replaceAll("\\", "/").slice(root!.length + 1)
   if (root && file.startsWith(`${root}/`)) return file.slice(root.length + 1)
   return file
 }

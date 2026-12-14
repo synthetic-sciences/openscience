@@ -15,6 +15,14 @@ import {
   visualURL,
 } from "../../../../frontend/desktop/src/visual/files.mjs"
 
+import { regularName } from "../../../../frontend/desktop/src/visual/descriptor.mjs"
+
+test("Windows visual names cannot select a device, alternate stream or ambiguous path", () => {
+  for (const name of ["CON", "lPt2.txt", "com1 .png", "report.json:stream", "nul.csv", "name.", "file ", "a|b"])
+    expect(regularName(name)).toBe(false)
+  expect(regularName("Δ figure.json")).toBe(true)
+})
+
 let tmp: string
 let project: string
 let outside: string

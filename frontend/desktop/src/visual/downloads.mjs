@@ -20,7 +20,7 @@ const EXECUTABLE = new Set(
 
 // Characters Windows refuses in a file name, and the device names it reserves.
 const WINDOWS_RESERVED_CHARS = /[<>:"|?*]/g
-const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i
+const WINDOWS_DEVICE = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(?=\.|$)/i
 
 // A file named without an extension takes one from its type, for these only.
 const MIME_EXT = {
@@ -82,7 +82,10 @@ export function safeDownloadName(name, mime) {
   base = base.slice(0, room).replace(/[.\s]+$/, "")
   if (!base) base = "download"
   // A reserved device name opens the device on Windows, whatever its extension.
-  if (WINDOWS_DEVICE.test(base)) base = `${base}_`
+  base = base
+    .replace(WINDOWS_DEVICE, "$1_")
+    .slice(0, room)
+    .replace(/[.\s]+$/, "")
   return { base, ext }
 }
 

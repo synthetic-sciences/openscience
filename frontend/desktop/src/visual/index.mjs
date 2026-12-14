@@ -7,6 +7,7 @@ import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "n
 import fs from "node:fs/promises"
 import os from "node:os"
 import { browserMode } from "./launch.mjs"
+import { enableFileChecks } from "./descriptor.mjs"
 import path from "node:path"
 import { app, BrowserWindow, ipcMain, Menu, safeStorage, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
@@ -259,15 +260,17 @@ export function visualEngine() {
  *   sidecar: () => string | undefined,
  *   libDir: string,
  *   userData?: string,
+ *   binary?: string,
  * }} options
  * `userData` is the app's user-data folder (Electron's, unless given): website
  * downloads are received in its web-downloads/ and sign-ins kept in web-state/signins.json.
  */
-export async function startVisualEngine({ windows, sidecar, libDir, userData }) {
-  const mode = browserMode(process.platform, app.commandLine.hasSwitch("no-sandbox"), process.env)
-  if (!mode) return undefined
-  const files = mode === "full"
+export async function startVisualEngine({ windows, sidecar, libDir, userData, binary }) {
+  const supported = browserMode(process.platform, app.commandLine.hasSwitch("no-sandbox"), process.env)
+  if (!supported) return undefined
   if (running) throw new Error("The visual engine is already running")
+  const files = supported === "full" || (await enableFileChecks(binary).catch(() => false))
+  const mode = files ? "full" : "web"
   const userDir = userData ?? app.getPath("userData")
   // main.mjs starts the sidecar only after this returns.
   const profile = prepareWebProfile(userDir)
@@ -333,6 +336,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     setFiles: (contents, selector, file, opts) => webExecutor.setFiles(contents, selector, file, opts),
     sessionOf: (contents) => tabSessions.get(contents),
     // Told to the conversation whose tab downloaded it, naming that tab.
+    onTransfers: (sessionID) => push(sessionID),
     onPersonDownload: (outcome, sessionID, contents) => {
       if (sessionID === undefined) return
       const tab = webPages.list(sessionID).find((entry) => webPages.contents(sessionID, entry.id) === contents)?.id
@@ -1168,7 +1172,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
           .replace(/[^a-z0-9-]+/g, "-")
           .replace(/^-+|-+$/g, "") || "page"
       }`
-      return gate.savePersonFile(stem, "png", image.toPNG())
+      return gate.savePersonFile(stem, "png", image.toPNG(), sessionID)
     }
     const why = refusedURL(url, sidecar())
     if (why) throw new Error(`The browser never downloads this address: ${why}`)
@@ -1195,6 +1199,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     const shown = shownIn(sessionID)
     const active = activeTabs.get(sessionID)
     const waiting = waitingFor(sessionID)
+    const transfers = gate.transfers(sessionID)
     return {
       sessionID,
       tabs: current.tabs,
@@ -1206,6 +1211,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       view: viewOf(sessionID),
       web: {
         ...(handovers.has(sessionID) && current.control === "person" ? { handover: true } : {}),
+        ...(transfers ? { transfers } : {}),
         saved: saved.list(sessionID),
         savedPersistent: saved.persistent,
         savedLocked: saved.locked(sessionID),
@@ -1368,6 +1374,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       personSites.forget(sessionID)
       webPages.forget(sessionID)
       budget.forget(sessionID)
+      gate.clearTransfers(sessionID)
       activeTabs.delete(sessionID)
       views.delete(sessionID)
       detached.delete(sessionID)
@@ -1677,6 +1684,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
       await shared.session.clearCache()
       shared.session.clearAuthCache?.()
       signIns.clear()
+      gate.clearTransfers()
       saved.clear()
       // Open pages keep their tokens in memory: each live website tab loads
       // again, signed out (a tab not loaded loads fresh when shown).

@@ -7,6 +7,7 @@ import { constants, realpathSync, statSync } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Readable } from "node:stream"
+import { fdPath, regularName } from "./descriptor.mjs"
 
 export const VISUAL_SCHEME = "openscience-visual"
 export const VISUAL_CSP = "default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; connect-src 'self'"
@@ -98,10 +99,16 @@ export function assertVisualRoot(dir, home) {
 }
 
 export async function openWithin(rootReal, relative) {
-  if (process.platform !== "linux") throw new VisualFileRefused("unsupported platform")
+  if (process.platform === "win32" && !/^[a-z]:\\/i.test(rootReal)) throw new VisualFileRefused("local drives only")
   const segments = relative.split("/")
   for (const seg of segments) {
-    if (seg === "" || seg.startsWith(".") || seg.includes("\\") || seg.includes("\0")) {
+    if (
+      (process.platform === "win32" && !regularName(seg)) ||
+      seg === "" ||
+      seg.startsWith(".") ||
+      seg.includes("\\") ||
+      seg.includes("\0")
+    ) {
       throw new VisualFileRefused("refused path")
     }
   }
@@ -119,7 +126,7 @@ export async function openWithin(rootReal, relative) {
     throw new VisualFileRefused("cannot open")
   }
   try {
-    const actual = await fs.readlink("/proc/self/fd/" + handle.fd)
+    const actual = await fdPath(handle)
     if (!within(rootReal, actual) || actual === rootReal) throw new VisualFileRefused("outside root")
     if (
       path

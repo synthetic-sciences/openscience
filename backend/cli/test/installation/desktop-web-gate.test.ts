@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { nativeFileChecks } from "../../../../frontend/desktop/src/visual/descriptor.mjs"
 import { DOWNLOAD_MAX_BYTES, createDownloadBudget } from "../../../../frontend/desktop/src/visual/downloads.mjs"
 import { NOT_OPENED_PAGE } from "../../../../frontend/desktop/src/visual/policy.mjs"
 import { UPLOAD_MAX_BYTES, createGate } from "../../../../frontend/desktop/src/visual/web-gate.mjs"
@@ -775,6 +776,50 @@ test("while the agent is idle the person's own download is theirs: Downloads, th
   expect(gate.take("s1").map((p: any) => p.kind)).toEqual(["download"])
 })
 
+test("the download list follows personal transfers without disclosing the URL or another chat", async () => {
+  const changes: string[] = []
+  const tab = new FakeContents()
+  controlled.add("s1")
+  const gate = make({ sessionOf: () => "s1", onTransfers: (id: string) => changes.push(id) })
+  const item = new FakeItem("https://example.org/data?private=abc", "../data.csv", "text/csv", 10)
+  gate.download(item, tab)
+  item.progress("123")
+  expect(gate.transfers("s1")?.[0]).toMatchObject({ name: "data.csv", received: 3, total: 10, status: "receiving" })
+  item.progress("12345")
+  expect(changes).toEqual(["s1", "s1"])
+  expect(gate.transfers("s2")).toBeUndefined()
+  expect(JSON.stringify(gate.transfers("s1"))).not.toContain("private")
+  item.complete("1234567890")
+  await until(() => changes.length === 3)
+  expect(gate.transfers("s1")?.[0]).toMatchObject({ path: path.join(tmp, "Downloads", "data.csv"), status: "saved" })
+  const failed = new FakeItem("https://example.org/report", "report")
+  gate.download(failed, tab)
+  failed.cancel()
+  await until(() => changes.length === 5)
+  expect(gate.transfers("s1")?.[0]).toMatchObject({ status: "failed", error: "cancelled" })
+  const late = new FakeItem("https://example.org/today", "today")
+  gate.download(late, tab)
+  gate.clearTransfers("s1")
+  late.cancel()
+  await clock.advance(500)
+  expect(gate.transfers("s1")).toBeUndefined()
+})
+
+test("the list stays bounded, including rejected downloads and captures", async () => {
+  const tab = new FakeContents()
+  const gate = make({ sessionOf: () => "s1" })
+  controlled.add("s1")
+  for (let i = 0; i < 23; i++) {
+    gate.download(new FakeItem("https://example.org/file", "big-" + i, "image/png", DOWNLOAD_MAX_BYTES + 1), tab)
+  }
+  const file = await gate.savePersonFile("figure", "png", Buffer.from("image"), "s1")
+  expect(gate.transfers("s1")).toHaveLength(20)
+  expect(gate.transfers("s1")?.[0]).toMatchObject({ status: "saved", path: file, name: "figure.png" })
+  expect(gate.transfers("s1")?.[1]).toMatchObject({ status: "failed", error: "size" })
+  gate.clearTransfers()
+  expect(gate.transfers("s1")).toBeUndefined()
+})
+
 test("the pane's Download this file is the person's outside an agent window, and answers its caller only", async () => {
   const told: unknown[] = []
   const gate = make({
@@ -794,6 +839,7 @@ test("the pane's Download this file is the person's outside an agent window, and
   expect(await asked).toEqual({ ok: true, path: path.join(tmp, "Downloads", "paper.pdf") })
   expect(gate.take("s1")).toEqual([])
   expect(gate.report("s1")).toEqual({})
+  expect(gate.transfers("s1")?.[0]).toMatchObject({ status: "saved", name: "paper.pdf" })
   // Told once, to the caller: not also as a download of the person's.
   expect(told).toEqual([])
   // Over the cap: the caller hears why.
@@ -1310,11 +1356,18 @@ test.skipIf(process.platform === "win32")(
     const other = path.join(project(), "other.csv")
     fs.writeFileSync(file, "a,b\n")
     fs.writeFileSync(other, "x")
-    // No descriptor path (off Linux): the fallback resolves the name again.
+    // A native verifier must refuse a missing handle. The legacy fallback
+    // checks that the resolved name still points to the same file.
     const fallback = make({ fdPath: null })
     fallback.agentWindow("s1", tab, LISTS, [], project())
-    await fallback.upload("s1", tab, "#file", file, LISTS, project())
-    expect(fallback.take("s1")).toHaveLength(1)
+    const checked = fallback.upload("s1", tab, "#file", file, LISTS, project())
+    if (nativeFileChecks()) {
+      await expect(checked).rejects.toThrow("could not be verified")
+      expect(fallback.take("s1")).toEqual([])
+    } else {
+      await checked
+      expect(fallback.take("s1")).toHaveLength(1)
+    }
     // A resolution that lands on another file (a parent link swapped in between) is refused.
     const swapped = make({ fdPath: async () => fs.realpathSync(other) })
     swapped.agentWindow("s2", tab, LISTS, [], project())
@@ -1400,7 +1453,7 @@ test("after a take-over, the person's download of the link the agent expected is
   gate.download(item, tab)
   expect(item.cancelled).toBe(false)
   item.complete("%PDF-1.4 mine")
-  await until(() => fs.readdirSync(path.join(tmp, "Downloads")).length === 1)
+  await until(() => gate.transfers("s1")?.[0]?.status === "saved")
   expect(fs.readdirSync(path.join(tmp, "Downloads"))).toEqual(["report.pdf"])
 })
 

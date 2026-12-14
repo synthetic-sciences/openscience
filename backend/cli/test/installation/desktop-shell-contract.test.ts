@@ -166,7 +166,7 @@ test("the visual scheme is registered at load, before the app is ready", async (
   expect(source).toContain('import { registerVisualScheme } from "./visual/session.mjs"')
 })
 
-test("the sandbox is required even for the developer override, and file access stays Linux-only", () => {
+test("the sandbox is required even for the developer override, and native files need a separate probe", () => {
   for (const platform of ["linux", "darwin", "win32", "freebsd"]) {
     expect(browserMode(platform, true, { OPENSCIENCE_VISUAL_ENGINE: "1" })).toBeUndefined()
     expect(browserMode(platform, false, { ELECTRON_DISABLE_SANDBOX: "" })).toBeUndefined()

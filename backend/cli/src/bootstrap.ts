@@ -1,3 +1,12 @@
+// Resolve an inherited descriptor before initializing the CLI or any user configuration.
+if (process.argv[2] === "__openscience_desktop_file_path__") {
+  const { desktopFilePath } = await import("./process/desktop-file-path")
+  const file = desktopFilePath()
+  if (!file) process.exit(1)
+  await Bun.write(Bun.stdout, JSON.stringify(file))
+  process.exit(0)
+}
+
 const updateSwap = "--desktop-update-swap"
 
 // Keep the signed updater exchange independent of normal CLI initialization.

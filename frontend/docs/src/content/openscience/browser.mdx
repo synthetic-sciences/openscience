@@ -7,7 +7,7 @@ Open **Browser** from the sidebar or the **+** menu beside the chat. Type words 
 
 Press **Escape** in the address bar to clear an unfinished search or restore the current address. In a compact window, press it again to return to chat.
 
-On **macOS, Windows and Linux** you can open websites, switch tabs, save pages, search within a page and zoom. You can hand a page to the agent or take control to sign in. On **Linux**, the same pane also opens offline visuals from your project and supports downloads, agent uploads and file exports. On macOS and Windows, use your system browser for downloads. Project HTML opens as a static preview in **Files**.
+On **macOS, Windows and Linux** you can open websites, switch tabs, save pages, search within a page and zoom. You can hand a page to the agent or take control to sign in. The pane also opens offline project visuals and supports downloads, approved agent uploads and file exports. On macOS and Windows the desktop app checks whether it can verify open files at startup. If the check fails, you can still browse websites and preview project HTML in **Files**. Windows also checks folder permissions with Windows PowerShell before staging a capture, download or upload. If it cannot verify that only your account has access, the transfer stops.
 
 ## What you need
 
@@ -29,7 +29,7 @@ While a site or a form waits for your answer, a strip above the page reads **Wai
 
 ## Visuals
 
-Interactive project visuals and their export controls are available on Linux.
+Interactive visuals require verified local file access. On Windows, use an ordinary project folder on a local drive.
 
 ### Ask for a visual
 
@@ -123,7 +123,7 @@ Some sites need no question:
 - **Research sites**, approved by default over https: arxiv.org, biorxiv.org, medrxiv.org, doi.org, semanticscholar.org and wikipedia.org (all languages), with their subdomains, and exactly pubmed.ncbi.nlm.nih.gov, pmc.ncbi.nlm.nih.gov, www.ncbi.nlm.nih.gov, scholar.google.com and github.com. **Customize → Browser** lists them under **Research sites**; remove one to be asked again. A site you removed stays removed, even after an update.
 - **Sites you opened yourself** in a conversation's website tab count as approved for the agent in that conversation, over https: an address you entered, back, forward or reload, and navigations started by your click or Enter/Space, including what the page does in response within a second (following redirects). Only a left click or Enter/Space counts, not other buttons or keys, and never while the agent drives the tab. A page that sends itself to another site without your click or key (a script on load, a refresh, a timer) doesn't count.
 
-Forms and `http://` sites still require approval. The file transfer rules below apply to Linux.
+Forms and `http://` sites still require approval.
 
 The opt-in **Scholarly publishers and university sign-in** group in **Customize → Browser** approves a maintained set of publisher and institutional sign-in sites at once, which cuts the questions of a paper read through a university proxy. It is off by default.
 
@@ -132,8 +132,8 @@ The opt-in **Scholarly publishers and university sign-in** group in **Customize 
 The agent's step pauses, and you choose **Allow** or **Deny**, before it:
 
 - **Sends a form.** The card shows the destination and the values the agent typed. Each field is named by the page's own label in quotes, then its kind and the site, such as “Search terms” text field on journal.example, so the page's words can't pass as the app's. A search form on an approved site without a password or file field doesn't ask.
-- **Downloads a file on Linux.** The card shows the file's name, its size if known, the site it comes from, and that it goes to `sources/`. A PDF from an approved site saves without asking, and the conversation shows it.
-- **Uploads a file on Linux.** The card shows the project file's path, its size and the site. The agent can upload only files inside the project, up to 512 MiB. The file is copied when you're asked, and the copy is what's uploaded, so a later change to the file doesn't change what is sent.
+- **Downloads a file.** The card shows the file's name, its size if known, the site it comes from, and that it goes to `sources/`. A PDF from an approved site saves without asking, and the conversation shows it.
+- **Uploads a file.** The card shows the project file's path, its size and the site. The agent can upload only files inside the project, up to 512 MiB. The file is copied when you're asked, and the copy is what's uploaded, so a later change to the file doesn't change what is sent.
 
 Downloads the agent makes go to the project's `sources/` folder and never overwrite a file. Each conversation allows up to 50 of them, each up to 200 MB.
 
@@ -152,7 +152,7 @@ After the agent reads or sees a page where you are signed in (its text, a pictur
 
 ### Browse yourself
 
-Choose **Browser** in the sidebar and type in the address bar at the top of the pane. Choose **New tab** (+) for another page. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent doesn't see your browsing. A site you open yourself in a conversation's tab is approved for the agent in that conversation (see **Approve sites**). On Linux, the **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
+Choose **Browser** in the sidebar and type in the address bar at the top of the pane. Choose **New tab** (+) for another page. While you have control, or while the agent isn't using the pane, a website tab works like a normal browser: type an address, go back and forward, reload, open a new tab. Nothing asks for approval, and the agent doesn't see your browsing. A site you open yourself in a conversation's tab is approved for the agent in that conversation (see **Approve sites**). The **Export** menu of a website tab has **Save a capture** and **Download this file**; both save to your Downloads folder, as do downloads you start yourself (up to 200 MB). While the agent is idle, in a tab the agent used, a download a page starts counts as yours only after you have clicked or typed there.
 
 Type a word or a question in the address bar and press Enter to search Google. A website address opens directly. This sends the terms to Google only when you submit them yourself. The agent’s research search uses its configured service separately.
 
@@ -201,9 +201,9 @@ Every page the agent opens, reads or pulls data from is recorded as a source in 
 | Setting | What it does |
 | --- | --- |
 | Web browsing | Off removes the agent's browser tool. |
-| Visuals (Linux) | Off removes the agent's visual tool. |
+| Visuals | Off removes the agent's visual tool. |
 | Approved sites | Sites the agent may use without asking. Remove one to be asked again. |
-| Opened from visuals without asking (Linux) | Sites whose links in visuals open without the link bar. Remove one to be asked again. |
+| Opened from visuals without asking | Sites whose links in visuals open without the link bar. Remove one to be asked again. |
 | Blocked sites | Sites refused to the browser and to web fetch. Remove one to unblock it. |
 | Research sites | The research sites approved by default (see **Approve sites**). Remove one to be asked again; it is not added back. |
 | Scholarly publishers and university sign-in | The opt-in group above. |
@@ -224,7 +224,9 @@ Known limit: in **Full access** mode with the command sandbox off, a shell comma
 
 ## Where files go
 
-The following file operations apply to Linux.
+Choose **Downloads** in the Browser tab strip after you start a download or save a capture. The list shows up to 20 recent transfers for this conversation, including progress, failures and the actual destination if a file was renamed. Select a saved path to copy it. The list clears when you quit the app or clear browser data. Your saved files stay on disk.
+
+These operations require a desktop connection with verified file access.
 
 | Path | Contents |
 | --- | --- |

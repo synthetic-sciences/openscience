@@ -18,7 +18,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Keep keyboard focus on the tab you move, retain task briefs when returning to chat on a small screen, and offer browser continuation only when a model is available.
 
-- Browse websites on macOS and Windows in the sandboxed desktop app. Use the same address bar, tabs, page search, zoom and handover as on Linux. Local visuals and browser file transfers remain Linux-only.
+- Browse websites on macOS and Windows in the sandboxed desktop app. Use the same address bar, tabs, page search, zoom and handover as on Linux. Windows checks that temporary transfer folders are private to your account.
 
 - Check remaining ChatGPT subscription limits and Anthropic API rate limits in the account picker and **Customize → Models**.
 
@@ -31,6 +31,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Quote a side-chat reply or a selected passage in the main draft while keeping your existing text and attachments. Side chats display the parent title and clear the unread badge when you reach the reply.
 
 - Open tools beside the conversation from the side panel button or **+**. Switch between file changes, a separate side chat, and running or finished background agents.
+
+- Follow personal downloads and captures in the desktop Browser. Check progress, see why a download failed and select the final saved path in the current conversation.
 
 - Open projects with the keyboard, filter sessions by title and see which chats are working or waiting for you. Collapse Workspace to make room for more chats.
 - Type a website or Google search in the single address bar at the top of the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
@@ -57,6 +59,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Sign in with Google works in the Browser pane: the agent hands over at Google's sign-in page like at any other site. The pane keeps Electron's own user agent, since Google refuses a browser that poses as another; some institutions still block sign-in from apps, and the agent then suggests your email or the institution's own sign-in.
 - Web fetch follows the browser's rules: the sites you block in Customize → Browser are refused by web fetch too, web fetch asks before reaching a site after the agent read a page you are signed in to, and a site you refuse is not fetched again in that conversation. Blocked sites are kept in their own file beside the Network settings, which keep their format, so an older version still reads them.
 - Deployments with a registered xAI device client can offer Grok subscription sign-in separately from xAI API keys.
+- Open interactive visuals, export figures and transfer browser files on macOS and Windows when the desktop app can verify open files. If verification is unavailable, websites remain accessible without file transfers.
+
 - The desktop app now encrypts its stored cookies with the system keyring. This is one-way: after a downgrade to an earlier desktop version, website sign-ins and the workspace sign-in are lost and you sign in again.
 - The model list, opening a project and settings respond faster: choosing default models no longer slows down quadratically as the model catalog grows.
 - Streamed replies and thinking text reveal smoothly, and long replies no longer slow down as they stream.

@@ -1167,6 +1167,40 @@ describe("Visual pane", () => {
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Couldn’t save a capture: not yet available")
   })
 
+  test("downloads track progress, final destinations and failures after closing the last tab", () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const partial = { id: "1", name: "paper.pdf", received: 1024, total: 4096 }
+    fake.push(
+      state({
+        view: "web",
+        web: { tabs: [ARXIV], active: ARXIV.id, transfers: [{ ...partial, status: "receiving" }] },
+      }),
+    )
+    host.querySelector<HTMLButtonElement>('[aria-label="Downloads (1 active)"]')!.click()
+    expect(host.textContent).toContain("1 KB of 4 KB")
+    expect(host.querySelector("progress")?.getAttribute("value")).toBe("1024")
+    fake.push(
+      state({
+        tabs: [],
+        active: undefined,
+        view: "web",
+        web: {
+          tabs: [],
+          transfers: [
+            { ...partial, status: "saved", path: "/Downloads/paper.pdf" },
+            { id: "2", name: "data.csv", received: 0, status: "failed", error: "size" },
+          ],
+        },
+      }),
+    )
+    expect(host.querySelector("progress")).toBeNull()
+    expect(host.textContent).toContain("/Downloads/paper.pdf")
+    expect(host.textContent).toContain("Larger than the 200 MB limit")
+    fake.push(state({ view: "web", web: { tabs: [] } }))
+    expect(host.textContent).not.toContain("paper.pdf")
+  })
+
   test("the person's download shows on the website tab that downloaded it, and its error says why", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)

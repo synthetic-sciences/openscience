@@ -6,6 +6,7 @@
 import { constants } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { fdPath, regularName } from "./descriptor.mjs"
 import { LIB_PREFIX, openWithin } from "./files.mjs"
 import { webmLastTimestamp, withWebmDuration } from "./webm.mjs"
 
@@ -23,7 +24,7 @@ const MB = 1024 * 1024
 
 const within = (parent, child) => child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep)
 const hidden = (relative) => relative.split(path.sep).some((segment) => segment.startsWith("."))
-const fdPath = (handle) => fs.readlink("/proc/self/fd/" + handle.fd)
+
 const code = (error) => (error && typeof error === "object" && "code" in error ? error.code : undefined)
 
 /** Lowercase letters, digits and single dashes, at most 64 characters. */
@@ -78,6 +79,13 @@ async function checkedDir(dirFd, expected, what) {
 
 /** Opens a folder without following a link, and checks it is the one named. */
 async function openDir(dir, what) {
+  // Node cannot open a Windows directory like a file. Check the canonical
+  // parent here, then verify each created file handle before any write.
+  if (process.platform === "win32") {
+    if (!/^[a-z]:\\/i.test(dir) || !(await fs.lstat(dir)).isDirectory() || (await fs.realpath(dir)) !== dir)
+      throw new Error(`The ${what} is a link or lies outside the project; nothing was written`)
+    return
+  }
   let handle
   try {
     handle = await fs.open(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
@@ -95,7 +103,13 @@ async function openDir(dir, what) {
 
 const NAME_PARTS = (parts) => {
   for (const part of parts) {
-    if (typeof part !== "string" || !part || part.startsWith(".") || /[/\\\0]/.test(part))
+    if (
+      typeof part !== "string" ||
+      !part ||
+      (process.platform === "win32" && !regularName(part)) ||
+      part.startsWith(".") ||
+      /[/\\\0]/.test(part)
+    )
       throw new Error(`Not a file name: ${part}`)
   }
 }
@@ -111,7 +125,6 @@ const NAME_PARTS = (parts) => {
  * path (see removeOwn) and such a folder, still empty, is removed too.
  */
 export async function outputDir(dir, root) {
-  if (process.platform !== "linux") throw new Error("Exports are written on Linux only for now")
   const relative = path.relative(path.resolve(root), path.resolve(dir))
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
     throw new Error("The output folder lies outside the project; nothing was written")
@@ -123,6 +136,7 @@ export async function outputDir(dir, root) {
     throw new Error("The project folder does not exist")
   }
   const target = path.join(realRoot, relative)
+  if (process.platform === "win32") NAME_PARTS(relative.split(path.sep))
   const what = `${path.basename(target)} folder`
   // The parent first, so the folder is never made through a link out of the project.
   await openDir(path.dirname(target), `folder of ${path.basename(target)}`)
@@ -162,6 +176,7 @@ async function createSet(target, dir, what, stem, exts) {
   const files = []
   try {
     for (const ext of exts) {
+      if (process.platform === "win32") NAME_PARTS([stem, ext])
       const file = path.join(target, `${stem}.${ext}`)
       files.push({ ext, path: path.join(dir, `${stem}.${ext}`), handle: await fs.open(file, CREATE, 0o644) })
     }

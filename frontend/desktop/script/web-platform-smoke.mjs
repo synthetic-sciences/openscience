@@ -2,7 +2,10 @@
 // website partition's DNS and HTTP responses are fixtures. The workspace,
 // preload, sandbox, navigation gate and website WebContentsView are real.
 import assert from "node:assert/strict"
+import path from "node:path"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
+import { checkStage } from "../src/visual/staging.mjs"
 
 const workspace = createRequire(new URL("../../workspace/package.json", import.meta.url))
 const { expect } = workspace("@playwright/test")
@@ -11,7 +14,7 @@ export async function checkNativeBrowser(app, base, directory) {
   const window = app.windows().find((page) => page.url().startsWith(base + "/"))
   assert(window, "Workspace window missing")
   window.setDefaultTimeout(10_000)
-  assert.equal(await window.evaluate(() => window.openscienceDesktop?.visual?.websitesOnly), true)
+  assert.equal(await window.evaluate(() => window.openscienceDesktop?.visual?.websitesOnly), false)
   const resize = (width, height) =>
     app.evaluate(
       ({ BrowserWindow }, { base, width, height }) => {
@@ -103,7 +106,7 @@ export async function checkNativeBrowser(app, base, directory) {
   const url = "https://journal.smoke.test/paper"
   await expect.poll(inspect, { timeout: 10000 }).toMatchObject([{ url, loading: false, sandbox: true }])
   await expect(address).toHaveValue(url)
-  await expect(button("Export")).toHaveCount(0)
+  await expect(button("Export")).toBeVisible()
   await button("Back").click()
   await expect(address).toHaveValue(search)
   await button("Forward").click()
@@ -139,6 +142,19 @@ export async function checkNativeBrowser(app, base, directory) {
     )
   }, id)
   assert.deepEqual(pageState, { visible: "visible", node: "undefined", bridge: "undefined", text: "Galaxy spectra" })
+  if (process.platform === "win32") {
+    const profile = await app.evaluate(({ app }) => app.getPath("userData"))
+    for (const kind of ["download", "upload"]) {
+      const stage = path.join(profile, "web-" + kind + "s")
+      checkStage(stage, kind)
+      // A plain child inherits the owner ACE but lacks its own protected DACL.
+      const inherited = path.join(stage, "test d’accès")
+      await mkdir(inherited)
+      assert.throws(() => checkStage(inherited, kind), /not private/)
+    }
+  }
+  const capture = await app.evaluate((_, id) => globalThis.__smokeEngine().exportAs(id, "capture"), id)
+  assert.deepEqual((await readFile(capture)).subarray(1, 4).toString(), "PNG")
   // The native view sits above the renderer. It must yield to the menu and other tabs.
   await expect.poll(inspect).toMatchObject([{ url, visible: true }])
   await button("Add side tab").click()
@@ -187,6 +203,25 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect(start).toBeFocused()
   await start.press("Escape")
   await expect(start).toBeHidden()
+
+  const location = path.join(directory, "visuals", "sample")
+  const file = path.join(location, "index.html")
+  await mkdir(location, { recursive: true })
+  await writeFile(file, '<!doctype html><title>Native file check</title><p id="sample">Small chart</p>')
+  await window.evaluate(({ id, directory, file }) => window.openscienceDesktop.visual.open(id, directory, file), {
+    id,
+    directory,
+    file,
+  })
+  await expect
+    .poll(() => app.evaluate((_, id) => globalThis.__smokeEngine().pages.contents(id)?.getTitle(), id))
+    .toBe("Native file check")
+  const output = await app.evaluate((_, id) => globalThis.__smokeEngine().exportAs(id, "offline"), id)
+  assert.equal(path.basename(output), "sample.html")
+  assert.match(await readFile(output, "utf8"), /Small chart/)
+  const again = await app.evaluate((_, id) => globalThis.__smokeEngine().exportAs(id, "offline"), id)
+  assert.equal(path.basename(again), "sample-2.html")
+  console.log("Native project file rendering and exclusive export passed")
   console.log(
     "Native browser passed search, navigation, sandbox, history, find, zoom, tabs and hand-back on " + process.platform,
   )
