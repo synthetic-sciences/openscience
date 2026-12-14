@@ -20,11 +20,10 @@ const server = await createServer({
     resolve: { conditions: ["browser", "production"] },
   },
 })
-const [subject, web, runtime] = await Promise.all([
-  server.ssrLoadModule("/src/pages/home-workbench.tsx") as Promise<typeof import("./home-workbench")>,
-  server.ssrLoadModule("solid-js/web") as Promise<typeof import("solid-js/web")>,
-  server.ssrLoadModule("solid-js") as Promise<typeof import("solid-js")>,
-])
+// Load the signal runtime before rendering so Vite gives both sides the same reactive graph.
+const runtime = (await server.ssrLoadModule("solid-js")) as typeof import("solid-js")
+const web = (await server.ssrLoadModule("solid-js/web")) as typeof import("solid-js/web")
+const subject = (await server.ssrLoadModule("/src/pages/home-workbench.tsx")) as typeof import("./home-workbench")
 
 afterAll(() => server.close())
 
