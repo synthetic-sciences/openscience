@@ -223,8 +223,19 @@ const ipcMain = new EventEmitter()
 /** app.getPath overrides for one test (the Downloads folder). */
 const appPaths: Record<string, string> = {}
 
+const previews: {
+  window: FakeWindow
+  options: { message: string; detail: string; defaultId: number; cancelId: number }
+}[] = []
+const responses: (() => number)[] = []
 let selectionMenu: { label?: string; click?: () => void; enabled?: boolean }[] = []
 mock.module("electron", () => ({
+  dialog: {
+    async showMessageBox(window: FakeWindow, options: (typeof previews)[number]["options"]) {
+      previews.push({ window, options })
+      return { response: responses.shift()?.() ?? 0 }
+    },
+  },
   Menu: {
     buildFromTemplate: (items: typeof selectionMenu) => ({
       popup: () => {
@@ -975,7 +986,14 @@ test("a pane report shows the page at its rect, and takes it out while occluded 
     control: "agent",
     shownElsewhere: false,
     view: "visual",
-    web: { tabs: [], saved: [], savedLocked: false, savedPersistent: false },
+    web: {
+      tabs: [],
+      saved: [],
+      savedLocked: false,
+      savedPersistent: false,
+      profile: "default",
+      library: expect.objectContaining({ bookmarks: [], tabs: [] }),
+    },
     persistent: expect.any(Boolean),
   })
 
@@ -1083,7 +1101,14 @@ test("the agent's open reveals the pane, and an open queued during a take-over r
       shownElsewhere: false,
       reveal: true,
       view: "visual",
-      web: { tabs: [], saved: [], savedLocked: false, savedPersistent: false },
+      web: {
+        tabs: [],
+        saved: [],
+        savedLocked: false,
+        savedPersistent: false,
+        profile: "default",
+        library: expect.objectContaining({ bookmarks: [], tabs: [] }),
+      },
       persistent: expect.any(Boolean),
     })
 
@@ -3374,3 +3399,169 @@ for (const platform of ["darwin", "win32"]) {
     expect(windows).toHaveLength(0)
   })
 }
+
+test("only explicit project bookmarks travel between chats, without opening tabs or authorizing a site", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const projectID = "prj_" + "a".repeat(32)
+  const otherID = "prj_" + "b".repeat(32)
+  const pane = (sessionID: string, projectID: string) => {
+    const window = workspaceWindow()
+    engine.report(window, { sessionID, projectID, rect: RECT, visible: true, occluded: false })
+    return () => pushed(window).at(-1)?.web
+  }
+  const left = pane("ses_a", projectID)
+  const right = pane("ses_b", projectID)
+  const other = pane("ses_c", otherID)
+  const legacy = pane("ses_d", "global")
+  const url = "https://arxiv.org/abs/2401.00001"
+  const { tab } = await engine.browse("ses_a", "open_address", { url })
+  await settle(() => left()?.tabs[0]?.saveable)
+  const args = { projectID, tab, url, group: "  Analysis " }
+  await expect(engine.browse("ses_a", "save_bookmark", { ...args, url: url + "0" })).rejects.toThrow("changed")
+  await expect(engine.browse("ses_a", "save_bookmark", { ...args, projectID: otherID })).rejects.toThrow(
+    "original project",
+  )
+  engine.web.signedIn.add("login.arxiv.org")
+  await expect(engine.browse("ses_a", "save_bookmark", args)).rejects.toThrow("changed")
+  engine.web.signedIn.clear()
+  await engine.browse("ses_a", "save_page", { tab, url })
+  expect(right().saved).toEqual([])
+  expect(right().library.bookmarks).toEqual([])
+  await engine.browse("ses_a", "save_bookmark", args)
+  await engine.browse("ses_a", "save_bookmark", args)
+  expect(left().library.bookmarks).toEqual([{ url, group: "Analysis" }])
+  expect(right().library.bookmarks).toEqual(left().library.bookmarks)
+  expect(other().library.bookmarks).toEqual([])
+  expect(legacy().library.projectID).toBeUndefined()
+  expect(engine.web.pages.list("ses_b")).toEqual([])
+  expect(engine.web.personSites.of("ses_b")).toEqual([])
+  await expect(engine.browse("ses_c", "reopen_bookmark", { projectID, url })).rejects.toThrow("original project")
+  engine.forget("ses_a")
+  expect(right().library.bookmarks).toEqual([{ url, group: "Analysis" }])
+  engine.web.signedIn.add("login.arxiv.org")
+  await expect(engine.browse("ses_b", "reopen_bookmark", { projectID, url })).rejects.toThrow("sign-ins")
+  engine.web.signedIn.clear()
+  await engine.browse("ses_b", "reopen_bookmark", { projectID, url })
+  await settle(() => right().tabs[0]?.url === url)
+  await engine.browse("ses_b", "remove_bookmark", { projectID, url })
+  expect(right().library.bookmarks).toEqual([])
+  expect(left().library.bookmarks).toEqual([])
+})
+
+test("safe tab sets require matching addresses, reopen on demand and cannot evict live tabs", async () => {
+  Object.defineProperty(process, "platform", { value: "linux" })
+  const engine = (await start()).engine
+  const session = "ses_tabs"
+  const window = workspaceWindow()
+  engine.report(window, { sessionID: session, rect: RECT, visible: true, occluded: false })
+  const state = () => pushed(window).at(-1)?.web
+  const urls = ["https://arxiv.org/abs/2401.00001", "https://journal.example/article"]
+  const unsafe = "https://journal.example/search?q=private"
+  for (const url of [...urls, unsafe]) {
+    await engine.browse(session, "open_address", { url })
+    await settle(() => state().tabs.at(-1)?.url === url && !state().tabs.at(-1)?.loading)
+  }
+  expect(state().library.tabs).toEqual([])
+  await expect(engine.browse(session, "save_tabs", { urls: [...urls, unsafe], previous: [] })).rejects.toThrow(
+    "changed",
+  )
+  await engine.browse(session, "save_tabs", { urls, previous: [] })
+  expect(state().library.tabs).toEqual(urls)
+  await expect(engine.browse(session, "clear_tabs", { urls: [] })).rejects.toThrow("changed")
+  const close = async () => engine.browse(session, "close_tab", { tab: state().tabs.at(-1).id })
+  await close()
+  expect(state().library.recent).toBeUndefined()
+  await close()
+  expect(state().library.recent).toBe(urls[1])
+  await expect(engine.browse(session, "reopen_closed", { url: urls[0] })).rejects.toThrow("changed")
+  await engine.browse(session, "reopen_closed", { url: urls[1] })
+  await settle(() => state().tabs.at(-1)?.saveable)
+  expect(state().library.recent).toBeUndefined()
+  expect(state().tabs.map((item: { url: string }) => item.url)).toEqual(urls)
+  await close()
+  await close()
+  expect(state().tabs).toEqual([])
+  await expect(engine.browse("other", "restore_tabs", { urls })).rejects.toThrow("changed")
+  engine.web.signedIn.add("journal.example")
+  await expect(engine.browse(session, "restore_tabs", { urls })).rejects.toThrow("sign-ins")
+  expect(state().tabs).toEqual([])
+  engine.web.signedIn.clear()
+  for (let i = 0; i < 5; i++) await engine.browse(session, "new_tab")
+  await expect(engine.browse(session, "restore_tabs", { urls })).rejects.toThrow("Close a tab")
+  expect(state().tabs).toHaveLength(5)
+  await close()
+  await engine.browse(session, "restore_tabs", { urls })
+  await settle(() => state().tabs.at(-1)?.url === urls[1])
+  expect(state().tabs).toHaveLength(6)
+  await engine.browse(session, "restore_tabs", { urls })
+  expect(state().tabs).toHaveLength(6)
+  await close()
+  await engine.signOut()
+  expect(state().library.tabs).toEqual([])
+  expect(state().library.recent).toBeUndefined()
+})
+
+test("project excerpts require a visible owner, desktop selection and approved native preview", async () => {
+  const page = await findWebsite()
+  const projectID = "prj_" + "1".repeat(32)
+  const url = page.contents.getURL()
+  const menu = (overrides: Record<string, unknown> = {}) => {
+    selectionMenu = []
+    page.contents.emit(
+      "context-menu",
+      {},
+      {
+        selectionText: "Review\nthis passage",
+        pageURL: url,
+        frame: page.contents.mainFrame,
+        isEditable: false,
+        formControlType: "none",
+        ...overrides,
+      },
+    )
+    return selectionMenu.find((item) => item.label === "Save excerpt to project…")
+  }
+  const bookmarks = () => pushed(page.window).at(-1)?.web.library.bookmarks
+  for (const window of [page.window, page.other]) page.engine.report(window, { ...page.visible, projectID })
+  expect(menu()).toBeUndefined()
+  await page.engine.act(page.session, "take_over")
+  expect(menu({ isEditable: true })).toBeUndefined()
+  expect(menu({ frame: {} })).toBeUndefined()
+  expect(menu({ formControlType: "input-password" })).toBeUndefined()
+  expect(menu({ pageURL: url + "?secret=1" })).toBeUndefined()
+  expect(menu({ selectionText: "x".repeat(401) })?.enabled).toBe(false)
+  const choice = menu()
+  expect(choice?.enabled).toBe(true)
+  expect(previews).toHaveLength(0)
+  await choice?.click?.()
+  expect(previews.at(-1)?.window).toBe(page.window)
+  expect(previews.at(-1)?.options).toMatchObject({ cancelId: 0, defaultId: 0 })
+  expect(previews.at(-1)?.options.detail).toContain("Review this passage")
+  expect(previews.at(-1)?.options.detail).toContain(url)
+  expect(bookmarks()).toEqual([])
+  responses.push(() => {
+    page.engine.web.signedIn.add("journal.example")
+    return 1
+  })
+  await menu()?.click?.()
+  expect(bookmarks()).toEqual([])
+  expect(menu()).toBeUndefined()
+  page.engine.web.signedIn.clear()
+  await page.engine.browse(page.session, "save_bookmark", {
+    tab: page.tab,
+    url,
+    group: "Methods",
+    projectID,
+    excerpt: "Injected via IPC",
+  })
+  expect(bookmarks()).toEqual([{ url, group: "Methods" }])
+  responses.push(() => 1)
+  await menu()?.click?.()
+  expect(bookmarks()).toEqual([{ url, group: "Methods", excerpt: "Review this passage" }])
+  expect(pushed(page.window).some((state) => state.quote)).toBe(false)
+  responses.push(() => 1)
+  await menu({ selectionText: "Replacement" })?.click?.()
+  expect(previews.at(-1)?.options.message).toContain("Replace")
+  expect(bookmarks()).toEqual([{ url, group: "Methods", excerpt: "Replacement" }])
+})

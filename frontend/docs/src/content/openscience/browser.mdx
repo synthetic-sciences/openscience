@@ -139,7 +139,7 @@ Downloads the agent makes go to the project's `sources/` folder and never overwr
 
 ### Sign-ins
 
-The browser has its own profile, shared by all projects. It never touches your own Chrome or its passwords.
+All projects and windows on this device use the active desktop [browser profile](#browser-profiles). Your Chrome profile and passwords stay separate.
 
 - The agent may go as far as the sign-in page: it can click "Sign in via institution" and pick your university.
 - At the first visible password or two-factor field, or a captcha, it hands over: the pane switches to you, and the conversation shows a note such as "Please sign in to wiley.com". Sign in, then choose **Hand back**. The agent waits up to 10 minutes, then carries on without that site.
@@ -182,9 +182,17 @@ These actions don't send text or images to chat or save project files.
 
 Use the star beside the address to keep up to 20 links in this conversation. **Saved** lists the addresses. Choose a link to switch to its tab or open it again. Remove a link with the × beside it. Returning to the conversation never loads saved links by itself. Reopening one works like typing its address yourself, including site approval for this conversation.
 
-Only save links you trust. The star skips signed-in tabs, local addresses, non-HTTPS pages, common sign-in paths, URL parameters and fragments. An ordinary path can still contain private information. OpenScience saves the address only. It doesn't save page contents or add the link to the agent's context.
+**Saved** has three views when project bookmarks are available.
 
-When your system keyring is available, the app encrypts the links on this device so they survive a restart. Otherwise, new links last until the app closes. Deleting the conversation removes its saved pages. **Sign out of all sites** removes saved pages across conversations.
+- **Chat** lists links you starred in this conversation.
+- **Project** lets you save the current page for every conversation in the same project on this device. Enter an optional collection name or pick an existing one. Each project holds up to 20 bookmarks. Use the × beside a bookmark to remove it and its excerpt.
+- **Tabs** lets you reopen the last eligible website you closed in this conversation until the app exits. To keep a set, choose **Review** and check the addresses, then **Save tabs**. Open the same chat later and choose **Restore** to load those addresses. Existing tabs stay open. **Clear saved tabs** removes the set without closing any tabs. OpenScience never restores the set automatically.
+
+While you have control, right-click up to 400 characters of selected text on a regular page and choose **Save excerpt to project**. Review the text and source in the confirmation window and choose **Save excerpt**. This creates a bookmark or adds the passage to an existing one. Saving another excerpt for that address offers to replace the previous passage. The menu excludes form fields, frames and sites marked as signed in.
+
+Only save links you trust. All three views skip signed-in tabs, local addresses, non-HTTPS pages, common sign-in paths, URL parameters and fragments. An ordinary path can still contain private information. OpenScience saves the address, any collection name you enter and any excerpt you explicitly confirm. These stay out of the agent’s context.
+
+When your system keyring is available, the app encrypts the links on this device so they survive a restart. Otherwise, new links last until the app closes. Deleting a conversation removes its saved pages and tab set. Project bookmarks stay available to other conversations. **Sign out of all sites** removes all saved pages, project bookmarks and tab sets in the active browser profile.
 
 ### Refusals
 
@@ -207,7 +215,18 @@ Every page the agent opens, reads or pulls data from is recorded as a source in 
 | Blocked sites | Sites refused to the browser and to web fetch. Remove one to unblock it. |
 | Research sites | The research sites approved by default (see **Approve sites**). Remove one to be asked again; it is not added back. |
 | Scholarly publishers and university sign-in | The opt-in group above. |
-| Sign out of all sites | Clears every website's cookies and saved data in the browser, and the list of sites you signed in to, and loads open website tabs again. |
+| Sign out of all sites | Clears cookies, site data, sign-ins and saved pages in the active browser profile, then reloads open website tabs. |
+
+### Browser profiles
+
+In the desktop app, go to **Customize → Browser → Browser profile**. **Default** keeps your existing website sign-ins and saved pages. Select **Personal**, **Work** or **Institution** for a separate set of cookies, site data and saved pages.
+
+- **Quit and reopen OpenScience** to switch. Until then, open tabs and new tabs use the current profile. Choose the current profile again before quitting to cancel a switch.
+- Sign in to the sites you use in each profile. OpenScience never copies cookies or saved pages to a new profile. Select **Default** and reopen the app to return to the original one.
+- When a different profile is active, the Browser toolbar shows its name or initial. Click it to open Browser settings.
+- All chats and projects use the active profile. Agent access rules, project files, downloads, conversations and model accounts remain shared. The agent can still see the content of pages it opens in that profile.
+
+If the app cannot read the stored choice, it opens a temporary session without access to saved sign-ins. Choose a profile again in **Customize → Browser**, then quit and reopen.
 
 ### Where sign-ins are kept
 
@@ -216,7 +235,7 @@ Open **Customize → Browser → Sign-ins** to see whether this device can keep 
 On Linux the browser checks for a system keyring.
 
 - **With a keyring** (gnome-keyring, or KWallet): sign-ins are saved, encrypted by the keyring, and survive restarts.
-- **Without one**: sign-ins last until OpenScience closes, and nothing is saved to disk. **Customize → Browser** says so. To keep them, run gnome-keyring, or start KWallet's service and launch OpenScience with `--password-store=kwallet6`.
+- **Without one**: sign-ins last until OpenScience closes. The app remembers your profile choice. **Customize → Browser** says so. To keep them, run gnome-keyring, or start KWallet's service and launch OpenScience with `--password-store=kwallet6`.
 
 Switching between the two never carries sign-ins over. If the keyring later becomes unavailable, saved cookies can't be read, both the browser's sign-ins and the app's own workspace sign-in, and you sign in again.
 

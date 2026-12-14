@@ -14,6 +14,7 @@ const visual = process.argv.includes("--openscience-visual-engine")
       web: (sessionID, action, args) => ipcRenderer.invoke("openscience:browser-web", sessionID, action, args),
       signOut: () => ipcRenderer.invoke("openscience:browser-sign-out"),
       profile: () => ipcRenderer.invoke("openscience:browser-profile"),
+      selectProfile: (name) => ipcRenderer.invoke("openscience:browser-select-profile", name),
       onState: (callback) => {
         const listener = (_event, state) => callback(state)
         ipcRenderer.on("openscience:visual-state", listener)

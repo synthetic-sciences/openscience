@@ -33,6 +33,7 @@ test("terms used in the workspace find their settings panels", () => {
   expect(locate("spending")[0]?.id).toBe("usage")
   expect(locate("data directory")[0]?.id).toBe("storage")
   expect(locate("research sites")[0]?.id).toBe("browser")
+  expect(locate("browser profile")[0]?.id).toBe("browser")
 })
 
 test("profile queries distinguish ChatGPT sign-in and Anthropic keys from other provider keys", () => {

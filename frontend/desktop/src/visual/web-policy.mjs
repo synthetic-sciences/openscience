@@ -5,20 +5,22 @@
 
 import fs from "node:fs"
 import path from "node:path"
+import { partitionName } from "./web-profiles.mjs"
 
 // The OSCrypt backends that encrypt cookies with a real keyring. Without one
 // (basic_text, unknown) cookies would sit on disk in the clear, so the
 // partition stays in memory and sign-ins end with the app.
 const KEYRINGS = new Set(["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"])
 
-export function webPartition(backend, platform = process.platform) {
+export function webPartition(backend, platform = process.platform, profile = "default") {
   const persistent =
     platform === "linux"
       ? KEYRINGS.has(backend)
       : (platform === "darwin" || platform === "win32") && backend === "native"
-  return persistent
-    ? { partition: "persist:openscience-web", persistent: true }
-    : { partition: "openscience-web", persistent: false }
+  const name = partitionName(profile)
+  return persistent && profile !== "temporary"
+    ? { partition: "persist:" + name, persistent: true }
+    : { partition: name, persistent: false }
 }
 
 // The sidecar's command sandbox hides only folders that exist when it starts,
