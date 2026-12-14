@@ -13,6 +13,8 @@ type FileChrome = {
   setSlot: (element: HTMLElement | undefined) => void
 }
 
+export const WritingMode = createContext<{ active: Accessor<boolean>; toggle: () => void }>()
+
 const Context = createContext<FileChrome>()
 
 export function FileChromeProvider(props: ParentProps) {

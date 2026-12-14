@@ -1,7 +1,7 @@
-import { createMemo, For, Show, type JSX } from "solid-js"
+import { createMemo, For, Show, useContext, type JSX } from "solid-js"
 import { FileIcon } from "@synsci/ui/file-icon"
-import { IconArchive, IconCopy, IconDownload, IconX } from "@/atlas/shared/Icon"
-import { useFileChrome } from "./file-chrome"
+import { IconArchive, IconCollapse, IconEdit, IconCopy, IconDownload, IconX } from "@/atlas/shared/Icon"
+import { useFileChrome, WritingMode } from "./file-chrome"
 import { artifactControl, toolbarControls, type FileDescription } from "./file-viewer"
 
 export interface FileToolbarProps {
@@ -31,6 +31,12 @@ export interface FileToolbarProps {
 
 export function FileToolbar(props: FileToolbarProps): JSX.Element {
   const chrome = useFileChrome()
+  const mode = useContext(WritingMode)
+  const writing = () => mode?.active() ?? false
+  const prose = () =>
+    props.description.source &&
+    props.writable !== false &&
+    /\.(?:md|mdx|markdown|qmd|rmd|txt|tex|latex|rst|org)$/i.test(props.name)
   const controls = createMemo(() =>
     toolbarControls({
       description: props.description,
@@ -87,7 +93,7 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
       />
 
       <div class="atlas-file-controls">
-        <Show when={views().length > 0}>
+        <Show when={!writing() && views().length > 0}>
           <div class="atlas-file-modes" role="tablist" aria-label="File view">
             <For each={views()}>
               {(control) => {
@@ -143,7 +149,27 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
           </div>
         </Show>
 
-        <Show when={artifact()}>
+        <Show when={mode && (prose() || writing())}>
+          <button
+            type="button"
+            class="atlas-file-action atlas-writing-toggle"
+            aria-label={writing() ? "Exit writing mode" : "Writing mode"}
+            aria-pressed={writing()}
+            data-modal-initial-focus={writing() ? true : undefined}
+            title={writing() ? "Exit writing mode (Escape)" : "Writing mode"}
+            disabled={!writing() && props.disabled}
+            onClick={() => {
+              if (!writing()) props.onSource()
+              mode?.toggle()
+            }}
+          >
+            <Show when={writing()} fallback={<IconEdit size={15} />}>
+              <IconCollapse size={15} />
+              <span>Exit writing mode</span>
+            </Show>
+          </button>
+        </Show>
+        <Show when={!writing() && artifact()}>
           {(control) => (
             <button
               type="button"
@@ -158,7 +184,7 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
             </button>
           )}
         </Show>
-        <Show when={controls().some((control) => control.id === "copy")}>
+        <Show when={!writing() && controls().some((control) => control.id === "copy")}>
           <button
             type="button"
             class="atlas-file-action"
@@ -171,7 +197,7 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
             <span>Copy</span>
           </button>
         </Show>
-        <Show when={controls().some((control) => control.id === "download")}>
+        <Show when={!writing() && controls().some((control) => control.id === "download")}>
           <button
             type="button"
             class="atlas-file-action"

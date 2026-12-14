@@ -704,3 +704,7 @@
     transition: none;
   }
 }
+
+:root[data-density="compact"] .session-turn-divider {
+  height: 12px;
+}

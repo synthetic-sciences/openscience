@@ -856,3 +856,19 @@
     transition: none;
   }
 }
+
+@media (pointer: fine) {
+  :root[data-density="compact"] .science-home__project-row {
+    min-height: 48px;
+    padding-block: 1px;
+  }
+
+  :root[data-density="compact"] .science-home__project {
+    min-height: 46px;
+    padding-block: 4px;
+  }
+
+  :root[data-density="compact"] .science-home__project-copy {
+    gap: 1px;
+  }
+}

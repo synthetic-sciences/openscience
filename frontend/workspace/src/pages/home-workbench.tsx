@@ -1,4 +1,5 @@
 import { createComputed, For, Match, Show, Switch, on, onCleanup, onMount, type JSX } from "solid-js"
+import { projectColor, projectInk } from "@/atlas/project-color"
 import { createStore } from "solid-js/store"
 import { DateTime } from "luxon"
 import { AtomLoader } from "@synsci/ui/atom-loader"
@@ -335,7 +336,11 @@ export function ProjectsWorkbench(props: {
                           onFocus={preloadSession}
                           onClick={() => props.onOpen(project())}
                         >
-                          <span class="science-home__project-icon" aria-hidden="true">
+                          <span
+                            class="science-home__project-icon"
+                            aria-hidden="true"
+                            style={{ color: projectInk(projectColor(project())) }}
+                          >
                             <IconFolder size={20} strokeWidth={1.5} />
                           </span>
                           <span class="science-home__project-copy">

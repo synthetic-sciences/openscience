@@ -1,4 +1,5 @@
-import { createEffect, onCleanup, onMount, type JSX } from "solid-js"
+import { createEffect, onCleanup, onMount, useContext, type JSX } from "solid-js"
+import { WritingMode } from "./file-chrome"
 
 export function CodeEditor(props: {
   value: string
@@ -10,6 +11,8 @@ export function CodeEditor(props: {
   label?: string
   location?: { line: number }
 }): JSX.Element {
+  const mode = useContext(WritingMode)
+  const wrap = () => mode?.active() || props.wrap === true
   let host!: HTMLDivElement
   let editor:
     | {
@@ -18,6 +21,7 @@ export function CodeEditor(props: {
         setLabel(label: string): void
         setReadOnly(value: boolean): void
         setWrap(value: boolean): void
+        focus(): void
         destroy(): void
       }
     | undefined
@@ -32,10 +36,11 @@ export function CodeEditor(props: {
         value: props.value,
         language: props.language,
         readOnly: props.readOnly === true,
-        wrap: props.wrap === true,
+        wrap: wrap(),
         onChange: (value) => props.onChange?.(value),
         onSave: props.onSave,
       })
+      if (mode?.active()) editor.focus()
       if (props.location) editor.revealLine(props.location.line)
     })
     onCleanup(() => {
@@ -53,8 +58,12 @@ export function CodeEditor(props: {
     editor?.setReadOnly(readOnly)
   })
   createEffect(() => {
-    const wrap = props.wrap === true
-    editor?.setWrap(wrap)
+    editor?.setWrap(wrap())
+  })
+  createEffect(() => {
+    if (!mode?.active() || !editor) return
+    const frame = requestAnimationFrame(() => editor?.focus())
+    onCleanup(() => cancelAnimationFrame(frame))
   })
 
   createEffect(() => {

@@ -113,3 +113,53 @@
   color: var(--color-text-error);
   font-size: 13px;
 }
+
+.workspace-color,
+.workspace-color [role="group"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.workspace-color {
+  margin: -10px 0 24px;
+  gap: 4px 16px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+.workspace-color button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.workspace-color button span {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.workspace-color button[aria-pressed="true"] span {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.workspace-color button:hover {
+  background: var(--color-hover);
+}
+.workspace-color button:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+.workspace-color [role="alert"] {
+  width: 100%;
+  color: var(--color-text-error);
+}
+@media (pointer: coarse) {
+  .workspace-color button {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -85,6 +85,7 @@ export function mountCodeEditor(input: {
   })
 
   return {
+    focus: () => view.focus(),
     setValue(value: string) {
       if (value === view.state.doc.toString()) return
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })

@@ -144,6 +144,7 @@ export function SidebarAction(props: {
 }
 
 export function SessionSidebarActions(props: {
+  terminalShortcut?: string
   rail?: boolean
   context: SessionContext
   contextOpen: boolean
@@ -179,7 +180,7 @@ export function SessionSidebarActions(props: {
           label="Terminal"
           detail="Project shell"
           ariaLabel="Open project terminal"
-          shortcut="⌃`"
+          shortcut={props.terminalShortcut}
           active={props.context === "terminal" && props.contextOpen}
           onWarm={preloadTerminal}
           onClick={(_event?: Event) => props.onContext("terminal")}

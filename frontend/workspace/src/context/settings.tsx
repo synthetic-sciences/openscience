@@ -29,6 +29,7 @@ export interface Settings {
   appearance: {
     fontSize: number
     font: string
+    density: "comfortable" | "compact"
   }
   keybinds: Record<string, string>
   permissions: {
@@ -50,6 +51,7 @@ const defaultSettings: Settings = {
     startup: true,
   },
   appearance: {
+    density: "comfortable",
     fontSize: 14,
     font: "ibm-plex-mono",
   },
@@ -107,6 +109,7 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
 
     createEffect(() => {
       if (typeof document === "undefined") return
+      document.documentElement.dataset.density = store.appearance?.density === "compact" ? "compact" : "comfortable"
       document.documentElement.style.setProperty("--font-family-mono", monoFontFamily(store.appearance?.font))
     })
 
@@ -132,6 +135,10 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         },
       },
       appearance: {
+        density: createMemo(() => (store.appearance?.density === "compact" ? "compact" : "comfortable")),
+        setDensity(value: Settings["appearance"]["density"]) {
+          setStore("appearance", "density", value)
+        },
         fontSize: createMemo(() => store.appearance?.fontSize ?? defaultSettings.appearance.fontSize),
         setFontSize(value: number) {
           setStore("appearance", "fontSize", value)
