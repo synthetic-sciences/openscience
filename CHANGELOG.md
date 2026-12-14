@@ -28,6 +28,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Open tools beside the conversation from the side panel button or **+**. Switch between file changes, a separate side chat, and running or finished background agents.
 
+- Follow personal downloads and captures in the desktop Browser. Check progress, see why a download failed and select the final saved path in the current conversation.
+
 - Open projects with the keyboard, filter sessions by title and see which chats are working or waiting for you. Collapse Workspace to make room for more chats.
 - Type a website or Google search in the single address bar at the top of the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
 - Search grouped settings with Ctrl+F or Command+F. Narrow windows keep controls reachable. Larger startup and recovery screens offer next steps when loading fails.

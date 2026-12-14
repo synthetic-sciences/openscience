@@ -335,6 +335,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
     setFiles: (contents, selector, file, opts) => webExecutor.setFiles(contents, selector, file, opts),
     sessionOf: (contents) => tabSessions.get(contents),
     // Told to the conversation whose tab downloaded it, naming that tab.
+    onTransfers: (sessionID) => push(sessionID),
     onPersonDownload: (outcome, sessionID, contents) => {
       if (sessionID === undefined) return
       const tab = webPages.list(sessionID).find((entry) => webPages.contents(sessionID, entry.id) === contents)?.id
@@ -1154,7 +1155,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
           .replace(/[^a-z0-9-]+/g, "-")
           .replace(/^-+|-+$/g, "") || "page"
       }`
-      return gate.savePersonFile(stem, "png", image.toPNG())
+      return gate.savePersonFile(stem, "png", image.toPNG(), sessionID)
     }
     const why = refusedURL(url, sidecar())
     if (why) throw new Error(`The browser never downloads this address: ${why}`)
@@ -1181,6 +1182,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
     const shown = shownIn(sessionID)
     const active = activeTabs.get(sessionID)
     const waiting = waitingFor(sessionID)
+    const transfers = gate.transfers(sessionID)
     return {
       sessionID,
       tabs: current.tabs,
@@ -1192,6 +1194,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
       view: viewOf(sessionID),
       web: {
         ...(handovers.has(sessionID) && current.control === "person" ? { handover: true } : {}),
+        ...(transfers ? { transfers } : {}),
         saved: saved.list(sessionID),
         savedPersistent: saved.persistent,
         savedLocked: saved.locked(sessionID),
@@ -1354,6 +1357,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
       personSites.forget(sessionID)
       webPages.forget(sessionID)
       budget.forget(sessionID)
+      gate.clearTransfers(sessionID)
       activeTabs.delete(sessionID)
       views.delete(sessionID)
       detached.delete(sessionID)
@@ -1663,6 +1667,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
       await shared.session.clearCache()
       shared.session.clearAuthCache?.()
       signIns.clear()
+      gate.clearTransfers()
       saved.clear()
       // Open pages keep their tokens in memory: each live website tab loads
       // again, signed out (a tab not loaded loads fresh when shown).

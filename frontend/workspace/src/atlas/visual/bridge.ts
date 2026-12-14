@@ -65,6 +65,16 @@ export interface PersonDownload {
   tab?: string
 }
 
+export interface Transfer {
+  id: string
+  name: string
+  received: number
+  total?: number
+  status: "receiving" | "saved" | "failed"
+  path?: string
+  error?: "size" | "cancelled" | "interrupted" | "failed"
+}
+
 export interface VisualRect {
   x: number
   y: number
@@ -127,6 +137,7 @@ export interface VisualState {
     saved?: string[]
     savedPersistent?: boolean
     savedLocked?: boolean
+    transfers?: Transfer[]
     active?: string
     /** The first navigation waiting for the person's answer: a new site, or a form. */
     waiting?: { kind: "site" | "submit"; origin: string }

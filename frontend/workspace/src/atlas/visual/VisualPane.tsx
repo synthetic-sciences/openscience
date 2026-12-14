@@ -38,6 +38,7 @@ import {
 } from "./bridge"
 import { LinkBar, type LinkSites } from "./LinkBar"
 import { BROWSER_PRIVACY } from "./browser-settings"
+import { BrowserDownloads } from "./BrowserDownloads"
 import { FindBar } from "./FindBar"
 import { WebChrome } from "./WebChrome"
 import type { dict as en } from "@/i18n/en"
@@ -173,6 +174,7 @@ export function VisualPane(props: {
     /** A tab the person just opened: its address bar takes focus. */
     focusTab?: string
     showSaved?: boolean
+    showDownloads?: boolean
     opening?: boolean
     finding?: string
     findCount?: VisualState["find"]
@@ -303,6 +305,7 @@ export function VisualPane(props: {
           download: undefined,
           focusTab: undefined,
           showSaved: undefined,
+          showDownloads: undefined,
           opening: undefined,
           finding: undefined,
           findCount: undefined,
@@ -418,6 +421,8 @@ export function VisualPane(props: {
         : tabs().length > 0
           ? VISUAL_EXPORTS
           : []
+  const transfers = () => pane.state?.web.transfers ?? []
+  const receiving = () => transfers().filter((item) => item.status === "receiving").length
   const download = () => {
     const current = pane.download
     if (!current || (current.tab !== undefined && current.tab !== webTab()?.id)) return undefined
@@ -670,6 +675,19 @@ export function VisualPane(props: {
             }}
           </For>
         </div>
+        <Show when={transfers().length > 0}>
+          <button
+            type="button"
+            class="visual-pane__button"
+            title="Downloads"
+            aria-label={receiving() ? `Downloads (${receiving()} active)` : "Downloads"}
+            aria-expanded={Boolean(pane.showDownloads)}
+            onClick={() => setPane({ showDownloads: !pane.showDownloads, showSaved: false })}
+          >
+            <IconDownload size={15} />
+            <Show when={receiving()}>{receiving()}</Show>
+          </button>
+        </Show>
         <Show when={!empty()}>
           <button
             type="button"
@@ -727,7 +745,7 @@ export function VisualPane(props: {
             aria-label={text("visual.control.saved") + " (" + saved().length + ")"}
             title={text("visual.control.saved")}
             aria-expanded={expanded()}
-            onClick={() => setPane("showSaved", !expanded())}
+            onClick={() => setPane({ showSaved: !expanded(), showDownloads: false })}
           >
             <IconStar size={15} />
             <span>
@@ -736,6 +754,9 @@ export function VisualPane(props: {
           </button>
         </Show>
       </div>
+      <Show when={pane.showDownloads && transfers().length > 0}>
+        <BrowserDownloads items={transfers()} />
+      </Show>
       <Show when={empty() && !pane.state?.shownElsewhere && pane.webOff}>
         <p role="status" class="visual-pane__message">
           {props.bridge.websitesOnly
@@ -850,7 +871,7 @@ export function VisualPane(props: {
                 </button>
               </div>
             </Show>
-            <Show when={download()}>
+            <Show when={!pane.showDownloads && download()}>
               {(line) => (
                 <p class="visual-pane__message" role="status">
                   {line()}
