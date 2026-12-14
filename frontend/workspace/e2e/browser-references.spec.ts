@@ -232,12 +232,20 @@ test("the workspace opens a search, finds text locally and handles page recovery
   const browserMenu = tool("Browser menu")
   const controls = [tool("Back"), tool("Forward"), tool("Reload"), address, tool("New tab"), browserMenu]
   // One page should leave the entire pane below the address row for the article.
-  for (const width of [360, 965]) {
+  for (const width of [320, 360, 965]) {
     await page.setViewportSize({ width, height: 670 })
     await expect(pane.getByRole("button")).toHaveCount(5)
     await expect(pane.getByRole("tab")).toHaveCount(0)
     await expect(pane.getByRole("textbox")).toHaveCount(1)
     await expect(pane.getByText(/^(Agent idle|You're in control|An example paper)$/)).toBeHidden()
+    // A fixed overlay must fit inside the layout viewport even with classic scrollbars.
+    const frame = page.locator(".session-right-pane")
+    await expect
+      .poll(async () => {
+        const box = await frame.boundingBox()
+        return box && box.x >= 0 && box.x + box.width <= width
+      })
+      .toBe(true)
     for (const control of controls) await expect(control).toBeInViewport({ ratio: 0.99 })
     const row = await Promise.all(controls.map(async (control) => (await control.boundingBox())!))
     const centers = row.map((box) => box.y + box.height / 2)

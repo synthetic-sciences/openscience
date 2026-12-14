@@ -235,15 +235,13 @@ export function RightPaneFrame(props: {
         onKeyDown={onKeyDown}
         style={{
           flex: props.modal || props.stacked ? "none" : `0 0 ${props.width}px`,
-          width: props.expanded
-            ? "100vw"
-            : props.mobile
-              ? "100vw"
-              : props.stacked
-                ? "100%"
-                : props.modal
-                  ? "min(520px, calc(100vw - 48px))"
-                  : `${props.width}px`,
+          // The fixed containing block excludes the root's reserved scrollbar gutter.
+          width:
+            props.expanded || props.mobile || props.stacked
+              ? "100%"
+              : props.modal
+                ? "min(520px, calc(100% - 48px))"
+                : `${props.width}px`,
           height: props.expanded ? "100dvh" : props.stacked ? "100%" : undefined,
           "min-width":
             props.expanded || props.mobile || props.stacked ? "0" : props.modal ? "360px" : `${MIN_PANE_WIDTH}px`,
