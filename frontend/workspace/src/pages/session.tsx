@@ -138,6 +138,7 @@ export default function Page(): JSX.Element {
   const dialog = useDialog()
   const [creating, setCreating] = createSignal(false)
   const pending: { value?: Promise<string | undefined>; context?: SessionContext } = {}
+  let sessionsButton: HTMLButtonElement | undefined
   const [mobileSessionsOpen, setMobileSessionsOpen] = createSignal(false)
   const [undoOperation, setUndoOperation] = createSignal<
     { type: "confirm" | "undo"; messageID: string } | { type: "restore" } | undefined
@@ -1342,10 +1343,12 @@ export default function Page(): JSX.Element {
             setMobileSessionsOpen(false)
             dialog.show(() => <DialogSettings />)
           }}
-          onImport={() => {
+          onImport={(trigger) => {
+            const returnFocus = mobileSessionsOpen() ? sessionsButton : trigger
             setMobileSessionsOpen(false)
             dialog.show(() => (
               <DialogImportSession
+                returnFocus={returnFocus}
                 api={{
                   runProject: () => sdk.client.session.importProject({}, { throwOnError: true }).then((r) => r.data),
                   list: (source) =>
@@ -1418,6 +1421,7 @@ export default function Page(): JSX.Element {
               })
             }}
             onBack={() => navigate("/")}
+            sessionsButton={(button) => (sessionsButton = button)}
             onToggleSessions={() => setMobileSessionsOpen((open) => !open)}
           >
             <Show when={params.id && turnMessages().length}>
@@ -1844,6 +1848,7 @@ function Header(props: {
   onRename: (id: string, title: string) => Promise<boolean>
   onWarm: (id: string) => void
   onBack: () => void
+  sessionsButton: (button: HTMLButtonElement) => void
   onToggleSessions: () => void
   context?: ContextSample
 }): JSX.Element {
@@ -1851,6 +1856,7 @@ function Header(props: {
     <AppHeader class="workspace-header">
       <button
         type="button"
+        ref={props.sessionsButton}
         class="session-sidebar-toggle workspace-header__sessions"
         onClick={props.onToggleSessions}
         title="Show sessions"
@@ -1904,7 +1910,7 @@ function SessionsSidebar(props: {
   onResize: (width: number, done: boolean) => void
   onSearch: () => void
   onCustomize: () => void
-  onImport: () => void
+  onImport: (trigger?: HTMLButtonElement) => void
   onContext: (context: SessionContext) => void
   context: SessionContext
   contextOpen: boolean

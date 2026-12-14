@@ -147,13 +147,14 @@ export function SidebarAction(props: {
 
 export function SessionSidebarActions(props: {
   terminalShortcut?: string
-  onImport?: () => void
+  onImport?: (trigger?: HTMLButtonElement) => void
   context: SessionContext
   contextOpen: boolean
   onContext: (context: SessionContext) => void
   t?: (key: SidebarKey) => string
 }): JSX.Element {
   const text = translate(props.t)
+  let trigger: HTMLButtonElement | undefined
   let open: (() => void) | undefined
   const secondary = () => props.contextOpen && (props.context === "kernels" || props.context === "autoresearch")
   return (
@@ -192,6 +193,7 @@ export function SessionSidebarActions(props: {
 
       <DropdownMenu placement="bottom-start" gutter={4}>
         <DropdownMenu.Trigger
+          ref={trigger}
           class="session-sidebar__action"
           aria-label="More workspace tools"
           data-tooltip="More workspace tools"
@@ -233,7 +235,7 @@ export function SessionSidebarActions(props: {
               <DropdownMenu.Separator />
               <DropdownMenu.Item
                 onSelect={() => {
-                  open = props.onImport
+                  open = () => props.onImport?.(trigger)
                 }}
               >
                 <IconDownload size={16} strokeWidth={1.5} />

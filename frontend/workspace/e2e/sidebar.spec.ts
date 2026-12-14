@@ -70,6 +70,14 @@ test("a menu handoff leaves the conversation import dialog in control", async ({
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
   await expect(more).toBeFocused()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const toggle = page.getByRole("button", { name: "Show sessions" })
+  await toggle.click()
+  await more.click()
+  await page.getByRole("menuitem", { name: "Import chat" }).click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(toggle).toBeFocused()
 })
 
 test.describe("mobile workspace", () => {
