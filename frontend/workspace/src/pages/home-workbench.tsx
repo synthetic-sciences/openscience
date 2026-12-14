@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, onCleanup, onMount, type JSX } from "solid-js"
+import { createComputed, For, Match, Show, Switch, on, onCleanup, onMount, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { DateTime } from "luxon"
 import { AtomLoader } from "@synsci/ui/atom-loader"
@@ -22,6 +22,16 @@ import "./home-workbench.css"
 export type HomeProject = PreparedProject & {
   sessions?: number
   working?: boolean
+}
+
+// Live counts, names and badges arrive as fresh objects. Key by project ID
+// so the focused button survives those updates and reads the current record.
+function ProjectRows(props: { items: HomeProject[]; children: (project: () => HomeProject) => JSX.Element }) {
+  return (
+    <For each={props.items.map((project) => project.id)}>
+      {(_, index) => props.children(() => props.items[index()])}
+    </For>
+  )
 }
 
 export function ProjectsWorkbench(props: {
@@ -50,6 +60,26 @@ export function ProjectsWorkbench(props: {
   const [clock, setClock] = createStore({ now: Date.now() })
   let input: HTMLInputElement | undefined
   let list: HTMLUListElement | undefined
+  let archived: HTMLUListElement | undefined
+
+  // Capture focus before Solid moves the rows. Moving a DOM node can blur
+  // its button, but a newer focus choice or dialog must always win.
+  createComputed(
+    on(
+      [() => props.projects, () => props.archivedProjects],
+      () => {
+        const button = document.activeElement
+        if (!(button instanceof HTMLButtonElement) || (!list?.contains(button) && !archived?.contains(button))) return
+        queueMicrotask(() => {
+          if (props.shortcutsBlocked || document.activeElement !== document.body) return
+          if (button.isConnected) button.focus()
+          else input?.focus()
+        })
+      },
+      { defer: true },
+    ),
+  )
+
   onMount(() => {
     const search = (event: KeyboardEvent) => {
       if (!recent() || !input || props.shortcutsBlocked || event.defaultPrevented || event.isComposing) return
@@ -260,14 +290,14 @@ export function ProjectsWorkbench(props: {
                   class="science-home__projects"
                   aria-labelledby="science-home-projects-title"
                 >
-                  <For each={props.projects}>
+                  <ProjectRows items={props.projects}>
                     {(project) => (
-                      <li class="science-home__project-row" data-pinned={project.pinned ? "true" : undefined}>
+                      <li class="science-home__project-row" data-pinned={project().pinned ? "true" : undefined}>
                         <button
                           class="science-home__project"
                           type="button"
-                          data-project={project.id}
-                          title={`Open ${projectName(project)}`}
+                          data-project={project().id}
+                          title={`Open ${projectName(project())}`}
                           onKeyDown={(event) => {
                             if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
                               return
@@ -283,30 +313,32 @@ export function ProjectsWorkbench(props: {
                           }}
                           onPointerEnter={preloadSession}
                           onFocus={preloadSession}
-                          onClick={() => props.onOpen(project)}
+                          onClick={() => props.onOpen(project())}
                         >
                           <span class="science-home__project-icon" aria-hidden="true">
                             <IconFolder size={20} strokeWidth={1.5} />
                           </span>
                           <span class="science-home__project-copy">
-                            <strong>{projectName(project)}</strong>
+                            <strong>{projectName(project())}</strong>
                             <span class="science-home__project-meta">
-                              <Show when={project.sessions !== undefined}>
+                              <Show when={project().sessions !== undefined}>
                                 <span class="science-home__sessions">
-                                  {project.sessions} {project.sessions === 1 ? "session" : "sessions"}
+                                  {project().sessions} {project().sessions === 1 ? "session" : "sessions"}
                                 </span>
                                 <span class="science-home__meta-separator" aria-hidden="true">
                                   ·
                                 </span>
                               </Show>
                               <Show
-                                when={project.working}
+                                when={project().working}
                                 fallback={
                                   <time
-                                    datetime={DateTime.fromMillis(project.updatedAt).toISO() ?? undefined}
-                                    title={DateTime.fromMillis(project.updatedAt).toLocaleString(DateTime.DATETIME_MED)}
+                                    datetime={DateTime.fromMillis(project().updatedAt).toISO() ?? undefined}
+                                    title={DateTime.fromMillis(project().updatedAt).toLocaleString(
+                                      DateTime.DATETIME_MED,
+                                    )}
                                   >
-                                    {activityLabel(project)}
+                                    {activityLabel(project())}
                                   </time>
                                 }
                               >
@@ -319,28 +351,28 @@ export function ProjectsWorkbench(props: {
                           <button
                             class="science-home__project-action science-home__project-pin"
                             type="button"
-                            aria-label={`${project.pinned ? "Unpin" : "Pin"} ${projectName(project)}`}
-                            aria-pressed={project.pinned}
-                            title={project.pinned ? "Unpin project" : "Pin project"}
-                            onClick={() => props.onPin(project)}
+                            aria-label={`${project().pinned ? "Unpin" : "Pin"} ${projectName(project())}`}
+                            aria-pressed={project().pinned}
+                            title={project().pinned ? "Unpin project" : "Pin project"}
+                            onClick={() => props.onPin(project())}
                           >
-                            <Show when={project.pinned} fallback={<IconPin size={16} strokeWidth={1.5} />}>
+                            <Show when={project().pinned} fallback={<IconPin size={16} strokeWidth={1.5} />}>
                               <IconPinFilled size={16} strokeWidth={1.5} />
                             </Show>
                           </button>
                           <button
                             class="science-home__project-action science-home__project-archive"
                             type="button"
-                            aria-label={`Archive ${projectName(project)}`}
+                            aria-label={`Archive ${projectName(project())}`}
                             title="Archive project"
-                            onClick={() => props.onArchive(project)}
+                            onClick={() => props.onArchive(project())}
                           >
                             <IconArchive size={14} strokeWidth={1.5} />
                           </button>
                         </div>
                       </li>
                     )}
-                  </For>
+                  </ProjectRows>
                 </ul>
               </Show>
               <Show when={props.archivedProjects.length > 0}>
@@ -351,21 +383,21 @@ export function ProjectsWorkbench(props: {
                     <span class="science-home__archived-count">{props.archivedProjects.length}</span>
                     <IconChevronRight class="science-home__archived-chevron" size={12} strokeWidth={1.5} />
                   </summary>
-                  <ul aria-label="Archived projects">
-                    <For each={props.archivedProjects}>
+                  <ul ref={archived} aria-label="Archived projects">
+                    <ProjectRows items={props.archivedProjects}>
                       {(project) => (
                         <li>
-                          <span>{projectName(project)}</span>
+                          <span>{projectName(project())}</span>
                           <button
                             type="button"
-                            aria-label={`Restore ${projectName(project)}`}
-                            onClick={() => props.onRestore(project)}
+                            aria-label={`Restore ${projectName(project())}`}
+                            onClick={() => props.onRestore(project())}
                           >
                             Restore
                           </button>
                         </li>
                       )}
-                    </For>
+                    </ProjectRows>
                   </ul>
                 </details>
               </Show>

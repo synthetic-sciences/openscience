@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 import type { JSX } from "solid-js"
+import type { HomeProject } from "./home-workbench"
 import { createTestServer as createServer } from "../../test/vite"
 import solid from "vite-plugin-solid"
 
@@ -19,9 +20,10 @@ const server = await createServer({
     resolve: { conditions: ["browser", "production"] },
   },
 })
-const [subject, web] = await Promise.all([
+const [subject, web, runtime] = await Promise.all([
   server.ssrLoadModule("/src/pages/home-workbench.tsx") as Promise<typeof import("./home-workbench")>,
   server.ssrLoadModule("solid-js/web") as Promise<typeof import("solid-js/web")>,
+  server.ssrLoadModule("solid-js") as Promise<typeof import("solid-js")>,
 ])
 
 afterAll(() => server.close())
@@ -148,6 +150,88 @@ describe("ProjectsWorkbench", () => {
     const wordmark = host.querySelector<HTMLElement>(".atlas-wordmark > span")
     expect(wordmark?.style.fontSize).toBe("14.5px")
     expect(wordmark?.style.fontWeight).toBe("var(--font-weight-emphasis)")
+  })
+
+  test("refreshes project details in place and activates the latest record after a reorder", async () => {
+    const original = props.projects[0]
+    const [projects, update] = runtime.createSignal<HomeProject[]>([original])
+    const opened: HomeProject[] = []
+    const host = mount(() =>
+      subject.ProjectsWorkbench({
+        ...props,
+        get projects() {
+          return projects()
+        },
+        onOpen: (project) => opened.push(project),
+      }),
+    )
+    const button = host.querySelector<HTMLButtonElement>("[data-project]")!
+    button.focus()
+    const revised = { ...original, name: "Updated notes", sessions: 5, working: true }
+    update([revised])
+    expect(button.textContent).toContain("5 sessions")
+    expect(button.textContent).toContain("Working now")
+    expect(document.activeElement === button).toBe(true)
+
+    const other = { ...original, name: "Another study", id: "prj_other" }
+    update([other, { ...revised, working: false }])
+    await Promise.resolve()
+    expect(document.activeElement === button).toBe(true)
+    expect(button.textContent).not.toContain("Working now")
+    button.click()
+    expect(opened.map((project) => [project.id, project.name, project.working])).toEqual([
+      [original.id, revised.name, false],
+    ])
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }))
+    expect(document.activeElement?.getAttribute("data-project")).toBe(other.id)
+  })
+
+  test("recovers a removed row at search without taking focus from a newer selection", async () => {
+    const original = props.projects[0]
+    const other = { ...original, name: "Another study", id: "prj_other" }
+    const [projects, update] = runtime.createSignal([original, other])
+    const host = mount(() =>
+      subject.ProjectsWorkbench({
+        ...props,
+        get projects() {
+          return projects()
+        },
+      }),
+    )
+    host.querySelector<HTMLButtonElement>('[aria-label="Archive Gateway"]')!.focus()
+    update([other])
+    await Promise.resolve()
+    expect(document.activeElement === host.querySelector("input")).toBe(true)
+    host.querySelector<HTMLButtonElement>("[data-project]")!.focus()
+    update([original])
+    const settings = host.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!
+    settings.focus()
+    await Promise.resolve()
+    expect(document.activeElement === settings).toBe(true)
+  })
+
+  test("keeps the archive control for the same project and respects an open dialog", async () => {
+    const original = props.projects[0]
+    const [archived, update] = runtime.createSignal([original])
+    const host = mount(() =>
+      subject.ProjectsWorkbench({
+        ...props,
+        projects: [],
+        get archivedProjects() {
+          return archived()
+        },
+        shortcutsBlocked: true,
+      }),
+    )
+    host.querySelector("details")!.open = true
+    const restore = host.querySelector<HTMLButtonElement>('[aria-label="Restore Gateway"]')!
+    restore.focus()
+    update([{ ...original, name: "Renamed" }])
+    expect(restore.getAttribute("aria-label")).toBe("Restore Renamed")
+    expect(document.activeElement === restore).toBe(true)
+    update([])
+    await Promise.resolve()
+    expect(document.activeElement === host.querySelector("input")).toBe(false)
   })
 
   test("reports work in progress and leaves keyboard input to the active dialog", async () => {

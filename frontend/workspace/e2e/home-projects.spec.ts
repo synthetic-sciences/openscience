@@ -35,6 +35,38 @@ test("home project search filters the recent list and clears back to it", async 
   await expect(page).toHaveURL(new RegExp(`/${current.id}/session`))
 })
 
+test("Home keeps keyboard focus on a project through updates and pinning", async ({ page }) => {
+  const project = await createProject("Keyboard project")
+  const newer = await createProject("Another project")
+  const owner = createSdk(project.worktree)
+  const renamed = "Updated " + project.id
+  try {
+    await page.goto("/")
+    const search = page.getByRole("searchbox", { name: "Search projects" })
+    const card = page.locator(`[data-project="${project.id}"]`)
+    await expect(card).toBeVisible()
+    await search.fill(project.id)
+    await search.press("ArrowDown")
+    await expect(card).toBeFocused()
+    await owner.project.update({ projectID: project.id, name: renamed }, { throwOnError: true })
+    await expect(card).toContainText(renamed)
+    await expect(card).toBeFocused()
+    await page.keyboard.press("ArrowUp")
+    await expect(search).toBeFocused()
+    await search.press("Escape")
+    await expect(page.locator(`[data-project="${newer.id}"]`)).toBeVisible()
+    const pin = page.getByRole("button", { name: "Pin " + renamed, exact: true })
+    await pin.press("Enter")
+    await expect(page.locator("[data-project]").first()).toHaveAttribute("data-project", project.id)
+    await expect(page.getByRole("button", { name: "Unpin " + renamed, exact: true })).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(pin).toBeFocused()
+  } finally {
+    await owner.project.update({ projectID: project.id, archived: true })
+    await createSdk(newer.worktree).project.update({ projectID: newer.id, archived: true })
+  }
+})
+
 test("opening a project resumes its last active session", async ({ page }) => {
   const project = await createProject("Resume project")
   const projectSdk = createSdk(project.worktree)
