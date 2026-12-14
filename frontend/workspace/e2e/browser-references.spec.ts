@@ -100,7 +100,7 @@ function desktopBrowser(page: Page) {
       shownElsewhere: false,
       persistent: false,
       web: {
-        tabs: [tab, { ...tab, id: "web_b", title: "Page two", url: "https://another.example.org/read?token=hidden" }],
+        tabs: [tab],
         active: tab.id,
       },
     }
@@ -124,6 +124,17 @@ function desktopBrowser(page: Page) {
       web: async (sessionID, action, args) => {
         state.sessionID = sessionID
         if (action === "open_address" && args?.url === "spectra of distant galaxies") return push(state)
+        if (action === "new_tab") {
+          const second = { ...tab, id: "web_b", title: "", url: "about:blank", saveable: false, canGoBack: false }
+          state.web.tabs.push(second)
+          state.web.active = second.id
+          push(state)
+          return { tab: second.id }
+        }
+        if (action === "navigate" && args?.tab === "web_b" && args.url === "https://another.example.org/read") {
+          Object.assign(state.web.tabs[1], { title: "Page two", url: args.url + "?token=hidden" })
+          return push(state)
+        }
         if (action === "switch_tab" && typeof args?.tab === "string") {
           state.web.active = args.tab
           return push(state)
@@ -181,6 +192,32 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await address.press("Escape")
   await expect(address).toHaveValue("https://example.org/paper")
   await expect(address).toBeFocused()
+  const tool = (name: string) => pane.getByRole("button", { name, exact: true })
+  const browserMenu = tool("Browser menu")
+  const controls = [tool("Back"), tool("Forward"), tool("Reload"), address, tool("New tab"), browserMenu]
+  // One page should leave the entire pane below the address row for the article.
+  for (const width of [360, 965]) {
+    await page.setViewportSize({ width, height: 670 })
+    await expect(pane.getByRole("button")).toHaveCount(5)
+    await expect(pane.getByRole("tab")).toHaveCount(0)
+    await expect(pane.getByRole("textbox")).toHaveCount(1)
+    await expect(pane.getByText(/^(Agent idle|You're in control|An example paper)$/)).toBeHidden()
+    for (const control of controls) await expect(control).toBeInViewport({ ratio: 0.99 })
+    const row = await Promise.all(controls.map(async (control) => (await control.boundingBox())!))
+    const centers = row.map((box) => box.y + box.height / 2)
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(4)
+    for (let i = 1; i < row.length; i++) expect(row[i]!.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width - 1)
+    const content = await pane.locator('[data-slot="visual-placeholder"]').boundingBox()
+    expect(content!.y - (await pane.boundingBox())!.y).toBeLessThan(60)
+  }
+  await tool("New tab").click()
+  await expect(address).toBeFocused()
+  await expect(address).toHaveValue("")
+  await address.fill("https://another.example.org/read")
+  await address.press("Enter")
+  await expect(address).toHaveValue(/another\.example\.org\/read\?token=/)
+  await pane.getByRole("tab", { name: /An example paper/ }).click()
+  await expect(address).toHaveValue("https://example.org/paper")
   const tabs = page.getByRole("button", { name: "All tabs" })
   await tabs.press("Enter")
   const menu = page.getByRole("menu", { name: "All tabs" })
@@ -192,18 +229,24 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await expect(menu.getByRole("menuitem").last()).toBeFocused()
   await page.keyboard.press("Enter")
   await expect(address).toHaveValue(/another\.example\.org/)
-  await page.getByRole("button", { name: "Page zoom 100%" }).click()
-  await page.getByRole("button", { name: "Zoom in" }).click()
-  await expect(page.getByRole("button", { name: "Page zoom 110%" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Actual size" })).toBeEnabled()
-  await page.getByRole("button", { name: "Actual size" }).click()
-  await expect(page.getByRole("button", { name: "Page zoom 100%" })).toBeVisible()
-  await page.getByRole("button", { name: "Zoom out" }).press("Escape")
-  await expect(page.getByRole("group", { name: "Page zoom" })).toHaveCount(0)
+  await browserMenu.click()
+  await page.getByRole("button", { name: "Page zoom 100%", exact: true }).click()
+  const zoom = pane.getByRole("group", { name: "Page zoom", exact: true })
+  await expect(zoom).toContainText("100%")
+  await expect(page.getByRole("button", { name: "Page zoom 100%", exact: true })).toHaveCount(0)
+  await zoom.getByRole("button", { name: "Zoom in" }).click()
+  await expect(zoom).toContainText("110%")
+  await expect(zoom.getByRole("button", { name: "Actual size" })).toBeEnabled()
+  await zoom.getByRole("button", { name: "Actual size" }).click()
+  await expect(zoom).toContainText("100%")
+  await expect(zoom.getByRole("button", { name: "Close zoom" })).toBeVisible()
+  await zoom.getByRole("button", { name: "Zoom out" }).press("Escape")
+  await expect(zoom).toHaveCount(0)
   await tabs.click()
   await page.getByRole("menuitem", { name: /An example paper/ }).click()
   await expect(address).toHaveValue("https://example.org/paper")
-  await page.getByRole("button", { name: "Find in page" }).click()
+  await browserMenu.click()
+  await page.getByRole("button", { name: "Find in page", exact: true }).click()
   const field = page.getByRole("textbox", { name: "Find in page" })
   await expect(field).toBeFocused()
   await field.fill("redshift")
@@ -234,6 +277,10 @@ test("handing back sends just the continuation to the right chat and keeps the p
   await address.fill("spectra of distant galaxies")
   await address.press("Enter")
   const resume = page.getByRole("button", { name: "Hand back and continue", exact: true })
+  const menu = page.getByRole("button", { name: "Browser menu", exact: true })
+  await expect(menu).toBeVisible()
+  await expect(resume).toHaveCount(0)
+  await menu.click()
   await resume.click()
   await expect(resume).toHaveCount(0)
   await expect
