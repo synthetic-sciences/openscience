@@ -14,6 +14,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Press **Escape** to reset an edited browser address before closing the panel in a compact window.
 
+- Select text and choose **Ask OpenScience** to quote it in your draft. Drag text into chat, annotate project PDFs and quote passages from supported desktop websites.
+
 - Keep keyboard focus on the tab you move, retain task briefs when returning to chat on a small screen, and offer browser continuation only when a model is available.
 
 - Browse websites on macOS and Windows in the sandboxed desktop app. Use the same address bar, tabs, page search, zoom and handover as on Linux. Local visuals and browser file transfers remain Linux-only.

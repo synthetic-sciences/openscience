@@ -3,6 +3,7 @@ import { ViewerControls } from "@/atlas/file-chrome"
 import { createStore } from "solid-js/store"
 import type { ArtifactRenderProps } from "../registry"
 import { ensurePdfWorker } from "./pdfjs-worker"
+import { PdfNotes } from "./PdfNotes"
 import "./PdfViewer.css"
 
 /**
@@ -32,6 +33,8 @@ interface PdfViewState {
   rendering: boolean
   viewportWidth: number
   fitScale: number
+  generation: number
+  fingerprint?: string
   thumbnails: boolean
 }
 
@@ -70,6 +73,7 @@ interface PdfViewport {
   height: number
 }
 interface PdfPage {
+  streamTextContent(): ReadableStream
   getViewport(opts: { scale: number }): PdfViewport
   render(opts: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport }): {
     promise: Promise<void>
@@ -77,6 +81,7 @@ interface PdfPage {
   }
 }
 interface PdfDoc {
+  fingerprints: string[]
   numPages: number
   getPage(n: number): Promise<PdfPage>
 }
@@ -85,11 +90,15 @@ interface PdfLoadingTask {
   destroy(): Promise<void>
 }
 interface PdfLib {
+  TextLayer: new (args: { viewport: PdfViewport; container: HTMLElement; textContentSource: ReadableStream }) => {
+    render(): Promise<void>
+    cancel(): void
+  }
   getDocument(src: Record<string, unknown>): PdfLoadingTask
   GlobalWorkerOptions: { workerSrc: string }
 }
 
-export function PdfViewer(props: ArtifactRenderProps) {
+export function PdfViewer(props: ArtifactRenderProps & { noteScope?: string }) {
   let shell!: HTMLElement
   let viewport!: HTMLDivElement
   let host!: HTMLDivElement
@@ -103,6 +112,7 @@ export function PdfViewer(props: ArtifactRenderProps) {
     rendering: false,
     viewportWidth: 0,
     fitScale: 1,
+    generation: 0,
     thumbnails: false,
   })
 
@@ -125,6 +135,7 @@ export function PdfViewer(props: ArtifactRenderProps) {
   onMount(() => {
     let loadingTask: PdfLoadingTask | undefined
     let doc: PdfDoc | undefined
+    let library: PdfLib
     let disposed = false
     let renderVersion = 0
     let renderFrame = 0
@@ -172,7 +183,7 @@ export function PdfViewer(props: ArtifactRenderProps) {
       const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1
       const thumbnails = view.viewportWidth >= 720 && shown > 1
       const available = Math.max(240, view.viewportWidth - (thumbnails ? 160 : 32))
-      setView({ pages: { total, shown, rendered: 0 }, thumbnails })
+      setView({ pages: { total, shown, rendered: 0 }, thumbnails, generation: version })
 
       for (let n = 1; n <= shown; n++) {
         if (disposed || version !== renderVersion) return
@@ -202,7 +213,13 @@ export function PdfViewer(props: ArtifactRenderProps) {
         label.textContent = `${n}`
         label.setAttribute("aria-hidden", "true")
 
-        frame.append(canvas, label)
+        const sheet = document.createElement("div")
+        sheet.className = "pdf-viewer-sheet"
+        const layer = document.createElement("div")
+        layer.className = "pdf-viewer-text"
+        layer.style.setProperty("--total-scale-factor", String(scale))
+        sheet.append(canvas, layer)
+        frame.append(sheet, label)
         host.appendChild(frame)
         pageNodes.push(frame)
 
@@ -243,7 +260,13 @@ export function PdfViewer(props: ArtifactRenderProps) {
         const task = page.render({ canvasContext: context, viewport: size })
         tasks.push(task)
         try {
-          await Promise.all([task.promise, thumbTask?.promise])
+          const text = new library.TextLayer({
+            container: layer,
+            viewport: size,
+            textContentSource: page.streamTextContent(),
+          })
+          tasks.push(text)
+          await Promise.all([task.promise, thumbTask?.promise, text.render().catch(() => layer.remove())])
         } catch {
           if (disposed || version !== renderVersion) return
         }
@@ -314,6 +337,7 @@ export function PdfViewer(props: ArtifactRenderProps) {
       ;(async () => {
         try {
           const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfLib
+          library = pdfjs
           ensurePdfWorker(pdfjs.GlobalWorkerOptions)
 
           const src: Record<string, unknown> = cfg.url
@@ -328,6 +352,7 @@ export function PdfViewer(props: ArtifactRenderProps) {
           doc = loaded
           setView({
             status: "",
+            fingerprint: loaded.fingerprints.filter(Boolean).join("-"),
             pages: { total: loaded.numPages, shown: Math.min(loaded.numPages, cfg.maxPages), rendered: 0 },
           })
           requestRender()
@@ -359,6 +384,7 @@ export function PdfViewer(props: ArtifactRenderProps) {
       ref={shell}
       class="pdf-viewer"
       data-component="science-pdf"
+      data-annotations={props.noteScope && view.fingerprint ? "" : undefined}
       style={{ height: props.height ? `${props.height}px` : undefined }}
     >
       <ViewerControls
@@ -458,6 +484,16 @@ export function PdfViewer(props: ArtifactRenderProps) {
             )}
           </Show>
           <div ref={host} class="pdf-viewer-pages" data-slot="pdf-pages" />
+          <Show keyed when={props.noteScope && view.fingerprint && JSON.stringify([props.noteScope, view.fingerprint])}>
+            {(storage) => (
+              <PdfNotes
+                host={host}
+                storage={storage}
+                rendered={view.pages?.rendered ?? 0}
+                generation={view.generation}
+              />
+            )}
+          </Show>
           <Show when={view.pages && view.pages.shown < view.pages.total}>
             <div class="pdf-viewer-cap-note">
               <For each={[view.pages!]}>

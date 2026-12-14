@@ -256,8 +256,8 @@ export const { use: usePrompt, provider: PromptProvider } = createSimpleContext(
           if (insert === handler) insert = undefined
         }
       },
-      quote(id: string, text: string) {
-        return id === params.id && !!session().ready() && !!text.trim() && insert?.(text) === true
+      quote(id: string | undefined, text: string) {
+        return (id ?? "new") === (params.id ?? "new") && !!session().ready() && !!text.trim() && insert?.(text) === true
       },
       current: () => session().current(),
       cursor: () => session().cursor(),

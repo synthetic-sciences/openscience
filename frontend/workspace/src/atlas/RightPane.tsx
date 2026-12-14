@@ -34,6 +34,8 @@ import { useLanguage } from "@/context/language"
 import { useDialog } from "@synsci/ui/context/dialog"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { useSDK } from "@/context/sdk"
+import { usePrompt } from "@/context/prompt"
+import { SelectionTools } from "@/components/SelectionTools"
 import { useSync } from "@/context/sync"
 import { useLocal } from "@/context/local"
 import { sendFromComposer } from "@/components/composer-send"
@@ -261,6 +263,7 @@ export function RightPane(
   } = {},
 ): JSX.Element {
   const sdk = useSDK()
+  const prompt = usePrompt()
   const local = useLocal()
   const sync = useSync()
   const language = useLanguage()
@@ -371,6 +374,11 @@ export function RightPane(
   const revealConversation = () => {
     if (narrow()) uiStore.closeContext()
     else setExpanded(false)
+  }
+  const quote = (text: string) => {
+    if (!prompt.quote(props.session, text)) return false
+    revealConversation()
+    return true
   }
   const closePane = async () => {
     const owner = fileOwner()
@@ -502,6 +510,11 @@ export function RightPane(
         onPane={observePane}
       >
         <>
+          <SelectionTools
+            area=".session-right-pane"
+            owner={JSON.stringify([project(), session(), uiStore.activeWorkTab()])}
+            ask={quote}
+          />
           <PaneResizer
             owner={key()}
             controls={paneID}
@@ -690,6 +703,7 @@ export function RightPane(
                   >
                     <VisualPane
                       bridge={visual!}
+                      quote={quote}
                       sessionID={sessionID}
                       directory={sdk.directory}
                       sites={browserLinkSites(() => sdk.client.settings.browser)}

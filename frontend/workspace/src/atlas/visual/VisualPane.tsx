@@ -155,6 +155,7 @@ export function VisualPane(props: {
    * Sends the conversation the person's message `text` through the composer's
    * normal send path; false when it could not. Offers "Hand back and continue".
    */
+  quote?: (text: string) => boolean
   send?: (text: string) => boolean
   /**
    * The privacy notice shown the first time the agent uses the browser:
@@ -260,7 +261,21 @@ export function VisualPane(props: {
 
   const stop = props.bridge.onState((state) => {
     if (state.sessionID !== props.sessionID) return
-    setPane("state", reconcile(state))
+    const { quote, ...rest } = state
+    setPane("state", reconcile(rest))
+    if (
+      quote &&
+      state.control === "person" &&
+      props.active &&
+      !state.shownElsewhere &&
+      !state.busy &&
+      state.view === "web" &&
+      state.web.active === quote.tab &&
+      state.web.tabs.some((tab) => tab.id === quote.tab && tab.url === quote.url && !tab.signedIn && !tab.loading)
+    ) {
+      if (!props.quote?.(quote.url + " · " + quote.date + "\n" + quote.text))
+        setPane("message", "Return to the chat composer before adding a quote.")
+    }
     if (state.focusAddress && props.active && !state.shownElsewhere && state.view === "web")
       setPane("focusTab", state.web.active)
     if (
