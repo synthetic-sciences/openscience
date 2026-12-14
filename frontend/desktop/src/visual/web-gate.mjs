@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto"
 import fs, { constants } from "node:fs"
 import fsp from "node:fs/promises"
 import { fdPath, nativeFileChecks, regularName } from "./descriptor.mjs"
+import { checkStage, resetStage } from "./staging.mjs"
 import path from "node:path"
 import { createDownloadBudget, isPDF, safeDownloadName } from "./downloads.mjs"
 import { outputDir } from "./output.mjs"
@@ -141,7 +142,9 @@ async function copyInto(from, to, max) {
 async function claim(dir, base, ext, part) {
   for (let n = 1; n <= MAX_SUFFIX; n++) {
     const stem = n === 1 ? base : `${base}-${n}`
-    const target = path.join(dir, ext ? `${stem}.${ext}` : stem)
+    const name = ext ? `${stem}.${ext}` : stem
+    if (process.platform === "win32" && !regularName(name)) throw new Error("Invalid download name")
+    const target = path.join(dir, name)
     try {
       await fsp.link(part, target)
       return target
@@ -292,30 +295,12 @@ export function createGate({
   const loaded = new WeakSet()
   const intercepting = new WeakSet()
 
-  // The private folder downloads are received in, emptied now: what a
-  // previous run left there was never allowed or saved.
-  function prepareTemp() {
-    const dir = downloadTemp()
-    fs.rmSync(dir, { recursive: true, force: true })
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.chmodSync(dir, 0o700)
-  }
-  try {
-    prepareTemp()
-  } catch {
-    // Tried again on the first download.
-  }
-  // The same for upload snapshots: what a previous run left is never set again.
-  function prepareUploads() {
-    const dir = uploadTemp()
-    fs.rmSync(dir, { recursive: true, force: true })
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.chmodSync(dir, 0o700)
-  }
-  try {
-    prepareUploads()
-  } catch {
-    // Tried again on the first upload.
+  for (const folder of [downloadTemp, uploadTemp]) {
+    try {
+      resetStage(folder())
+    } catch {
+      // A missing folder is retried before use. A failed privacy check refuses the transfer.
+    }
   }
 
   // --- Windows ---------------------------------------------------------------
@@ -864,9 +849,7 @@ export function createGate({
   // (emptied when the gate started; made again if it went missing).
   function tempFile() {
     const dir = downloadTemp()
-    if (!fs.existsSync(dir)) prepareTemp()
-    const stat = fs.lstatSync(dir)
-    if (!stat.isDirectory() || (stat.mode & 0o777) !== 0o700) throw new Error("The download folder is not private")
+    checkStage(dir, "download")
     return path.join(dir, randomUUID())
   }
 
@@ -1211,7 +1194,10 @@ export function createGate({
   async function snapshot(file, directory) {
     if (typeof directory !== "string" || !path.isAbsolute(directory))
       throw new Error("The upload names no project folder; nothing was uploaded")
-    if (process.platform === "win32" && (!/^[a-z]:\\/i.test(file) || !file.slice(3).split(/[\\/]/).every(regularName)))
+    if (
+      process.platform === "win32" &&
+      (!/^[a-z]:[\\/]/i.test(file) || !file.slice(3).split(/[\\/]/).every(regularName))
+    )
       throw new Error("The upload requires a regular local file")
     let source
     try {
@@ -1254,9 +1240,7 @@ export function createGate({
           throw new Error("The upload file is in the browser's private storage; nothing was uploaded")
       }
       const base = uploadTemp()
-      if (!fs.existsSync(base)) prepareUploads()
-      const folder = fs.lstatSync(base)
-      if (!folder.isDirectory() || (folder.mode & 0o777) !== 0o700) throw new Error("The upload folder is not private")
+      checkStage(base, "upload")
       dir = path.join(base, randomUUID())
       await fsp.mkdir(dir, { mode: 0o700 })
       const name = path.basename(real)

@@ -6,6 +6,7 @@ import vectors from "../browser/fixture/site-match.json"
 import addresses from "../browser/fixture/public-address.json"
 import registrables from "../browser/fixture/registrable.json"
 import { Sites } from "../../src/browser/sites"
+import { checkStage, resetStage } from "../../../../frontend/desktop/src/visual/staging.mjs"
 import {
   createRequestPolicy,
   createUpgrades,
@@ -598,4 +599,33 @@ test("re-review 3: an open of a host the tab fell back to http for tries https a
     ((await check({ id: 2, webContentsId: 7, url: "http://old.example/x", resourceType: "mainFrame" })) as any)
       .redirectURL,
   ).toBe("https://old.example/x")
+})
+
+test("the browser refuses replacement staging folders and checks privacy again before use", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "web-stage-"))
+  try {
+    for (const direction of ["download", "upload"]) {
+      const stage = path.join(tmp, "private fixture " + direction)
+      resetStage(stage)
+      checkStage(stage, direction)
+      if (process.platform === "win32") {
+        const inherited = path.join(stage, "inherited")
+        fs.mkdirSync(inherited)
+        expect(() => checkStage(inherited, direction)).toThrow("not private")
+      } else {
+        fs.chmodSync(stage, 0o755)
+        expect(() => checkStage(stage, direction)).toThrow("not private")
+        fs.chmodSync(stage, 0o700)
+        const linked = path.join(tmp, "linked " + direction)
+        fs.symlinkSync(stage, linked)
+        expect(() => checkStage(linked, direction)).toThrow("not private")
+      }
+      fs.rmSync(stage, { recursive: true })
+      fs.writeFileSync(stage, "preserved")
+      expect(() => checkStage(stage, direction)).toThrow("not private")
+      expect(fs.readFileSync(stage, "utf8")).toBe("preserved")
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
 })

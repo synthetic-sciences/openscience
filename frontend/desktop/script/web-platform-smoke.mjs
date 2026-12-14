@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
+import { checkStage } from "../src/visual/staging.mjs"
 
 const workspace = createRequire(new URL("../../workspace/package.json", import.meta.url))
 const { expect } = workspace("@playwright/test")
@@ -141,6 +142,17 @@ export async function checkNativeBrowser(app, base, directory) {
     )
   }, id)
   assert.deepEqual(pageState, { visible: "visible", node: "undefined", bridge: "undefined", text: "Galaxy spectra" })
+  if (process.platform === "win32") {
+    const profile = await app.evaluate(({ app }) => app.getPath("userData"))
+    for (const kind of ["download", "upload"]) {
+      const stage = path.join(profile, "web-" + kind + "s")
+      checkStage(stage, kind)
+      // A plain child inherits the owner ACE but lacks its own protected DACL.
+      const inherited = path.join(stage, "test d’accès")
+      await mkdir(inherited)
+      assert.throws(() => checkStage(inherited, kind), /not private/)
+    }
+  }
   const capture = await app.evaluate((_, id) => globalThis.__smokeEngine().exportAs(id, "capture"), id)
   assert.deepEqual((await readFile(capture)).subarray(1, 4).toString(), "PNG")
   // The native view sits above the renderer. It must yield to the menu and other tabs.
