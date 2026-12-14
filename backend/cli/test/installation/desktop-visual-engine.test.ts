@@ -223,7 +223,15 @@ const ipcMain = new EventEmitter()
 /** app.getPath overrides for one test (the Downloads folder). */
 const appPaths: Record<string, string> = {}
 
+let selectionMenu: { label?: string; click?: () => void; enabled?: boolean }[] = []
 mock.module("electron", () => ({
+  Menu: {
+    buildFromTemplate: (items: typeof selectionMenu) => ({
+      popup: () => {
+        selectionMenu = items
+      },
+    }),
+  },
   app: {
     commandLine: { hasSwitch: (name: string) => switches.has(name) },
     on() {},
@@ -2928,6 +2936,45 @@ async function findWebsite() {
     )
   return { started, engine, session, window, other, tab, visible, requests, stopped, contents, find, stop, result }
 }
+
+test("only a person can quote a current, non-editable website selection into its visible conversation", async () => {
+  const p = await findWebsite()
+  const url = p.contents.getURL()
+  const menu = (overrides: Record<string, unknown> = {}) => {
+    selectionMenu = []
+    p.contents.emit(
+      "context-menu",
+      {},
+      {
+        selectionText: "A short passage",
+        pageURL: url,
+        frame: p.contents.mainFrame,
+        isEditable: false,
+        formControlType: "none",
+        ...overrides,
+      },
+    )
+    return selectionMenu.find((item) => item.label === "Ask OpenScience")
+  }
+  const excerpts = (window: FakeWindow) => pushed(window).flatMap((state) => (state.quote ? [state.quote] : []))
+  expect(menu()).toBeUndefined()
+  await p.engine.act(p.session, "take_over")
+  expect(menu({ isEditable: true })).toBeUndefined()
+  expect(menu({ formControlType: "input-password" })).toBeUndefined()
+  expect(menu({ frame: {} })).toBeUndefined()
+  expect(menu({ pageURL: url + "?token=private" })).toBeUndefined()
+  expect(menu({ selectionText: "x".repeat(16001) })?.enabled).toBe(false)
+  const choice = menu()
+  expect(choice?.enabled).toBe(true)
+  expect(excerpts(p.window)).toEqual([])
+  choice?.click?.()
+  expect(excerpts(p.window)).toEqual([expect.objectContaining({ url, tab: p.tab, text: "A short passage" })])
+  expect(excerpts(p.other)).toEqual([])
+  const stale = menu()
+  p.contents.url += "2"
+  stale?.click?.()
+  expect(excerpts(p.window)).toHaveLength(1)
+})
 
 test("website find returns only current native counts to the visible workspace, never terms or page data", async () => {
   const page = await findWebsite()

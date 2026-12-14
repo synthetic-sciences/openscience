@@ -111,6 +111,7 @@ function mount(
   extra: {
     webBrowsing?: () => Promise<boolean>
     openSettings?: () => void
+    quote?: (text: string) => boolean
     send?: (text: string) => boolean
     working?: () => boolean
     notice?: { dismissed: () => Promise<boolean>; dismiss: () => Promise<void> }
@@ -156,6 +157,25 @@ const buttonNamed = (host: HTMLElement, name: string) =>
   [...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === name)
 
 describe("Visual pane", () => {
+  test("a website quote goes to the draft once, only in the visible owning conversation", () => {
+    const { bridge, push } = fakeBridge()
+    const quotes: string[] = []
+    const sends: string[] = []
+    mount(bridge, () => true, fakeSites().sites, {
+      quote: (text) => !!quotes.push(text),
+      send: (text) => !!sends.push(text),
+    })
+    const page = state({ control: "person", view: "web", web: { active: ARXIV.id, tabs: [ARXIV] } })
+    const quote = { tab: ARXIV.id, url: ARXIV.url, text: "A passage", date: "2026-12-14" }
+    push({ ...page, quote, sessionID: "ses_b" })
+    push({ ...page, quote, shownElsewhere: true })
+    push({ ...page, quote, control: "agent" })
+    push({ ...page, quote: { ...quote, tab: BLANK.id } })
+    push({ ...page, quote })
+    push(page)
+    expect(quotes).toEqual([ARXIV.url + " · 2026-12-14\nA passage"])
+    expect(sends).toEqual([])
+  })
   test("reports the scaled rect and visibility of the placeholder", async () => {
     const fake = fakeBridge(1.25)
     const [active, setActive] = runtime.createSignal(true)

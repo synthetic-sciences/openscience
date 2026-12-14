@@ -885,7 +885,12 @@ export function FileView(props: {
 
   return (
     <FileChromeProvider>
-      <div class="atlas-file-view" data-component="file-view" data-artifact-id={context().id}>
+      <div
+        class="atlas-file-view"
+        data-component="file-view"
+        data-artifact-id={context().id}
+        data-quote-source={resolvedPath().split(/[\\/]/).pop()}
+      >
         <FileToolbar
           name={name()}
           location={location()}
@@ -1220,11 +1225,35 @@ export function FileView(props: {
                     <div class="atlas-file-pdf">
                       <Switch>
                         <Match when={pdfMode() === "inline"}>
-                          <PdfViewer kind="pdf" data={{ base64: b64(), maxPages: 40 }} />
+                          <PdfViewer
+                            kind="pdf"
+                            noteScope={JSON.stringify([
+                              sdk.url,
+                              production?.scope,
+                              directory(),
+                              resolvedScope(),
+                              resolvedScope() === "session" ? activeSessionID() : null,
+                              resolvedPath(),
+                            ])}
+                            data={{ base64: b64(), maxPages: 40 }}
+                          />
                         </Match>
                         <Match when={pdfMode() === "raw" && pdf.status === "ready"}>
                           <Show when={pdf.bytes}>
-                            {(bytes) => <PdfViewer kind="pdf" data={{ bytes: bytes(), maxPages: 40 }} />}
+                            {(bytes) => (
+                              <PdfViewer
+                                kind="pdf"
+                                noteScope={JSON.stringify([
+                                  sdk.url,
+                                  production?.scope,
+                                  directory(),
+                                  resolvedScope(),
+                                  resolvedScope() === "session" ? activeSessionID() : null,
+                                  resolvedPath(),
+                                ])}
+                                data={{ bytes: bytes(), maxPages: 40 }}
+                              />
+                            )}
                           </Show>
                         </Match>
                         <Match when={pdfMode() === "raw" && pdf.status === "loading"}>

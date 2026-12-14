@@ -1,4 +1,5 @@
 .pdf-viewer {
+  position: relative;
   display: flex;
   width: 100%;
   height: 560px;
@@ -239,6 +240,7 @@
 }
 
 .pdf-viewer-page-number {
+  user-select: none;
   min-width: 24px;
   color: var(--color-text-faint);
   font-size: var(--font-size-x-small);
@@ -344,4 +346,109 @@
   .pdf-viewer-thumbnail {
     transition: none;
   }
+}
+.pdf-viewer-sheet {
+  position: relative;
+  isolation: isolate;
+}
+
+/* PDF.js supplies the measured glyph height, horizontal stretch and angle. */
+.pdf-viewer-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  letter-spacing: normal;
+  text-align: initial;
+  text-size-adjust: none;
+  transform-origin: top left;
+  --min-font-size: 1;
+}
+.pdf-viewer-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: top left;
+  user-select: text;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.pdf-viewer-text .markedContent {
+  display: contents;
+}
+.pdf-viewer-text ::selection {
+  background: rgb(50 135 250 / 32%);
+  color: transparent;
+}
+.pdf-mark {
+  position: absolute;
+  background: rgb(255 196 28 / 32%);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  border-radius: 2px;
+}
+.pdf-note-pin {
+  position: absolute;
+  right: 2px;
+  background: #ffe086;
+  box-shadow: 0 1px 3px #0002;
+  border-radius: 6px;
+  font-size: 12px;
+  width: 20px;
+  height: 20px;
+  color: #433005;
+  cursor: pointer;
+  user-select: none;
+}
+.pdf-note-editor {
+  position: absolute;
+  z-index: 3;
+  inset: auto 10px 10px;
+  margin-inline: auto;
+  max-width: 400px;
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: 0 4px 28px #0002;
+  font-size: var(--font-size-small);
+}
+.pdf-note-editor span {
+  color: var(--color-text-faint);
+}
+.pdf-note-editor blockquote {
+  max-height: 70px;
+  overflow: auto;
+  padding-left: 8px;
+  border-left: 3px solid #ffcd52;
+  margin-block: 8px;
+}
+.pdf-note-editor textarea {
+  padding: 8px;
+  width: 100%;
+  min-height: 60px;
+  background: var(--color-bg-subtle);
+  border-radius: 8px;
+}
+.pdf-note-editor div {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.pdf-note-editor button {
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.pdf-note-editor button:hover {
+  background: var(--color-bg-subtle);
+}
+.pdf-note-editor button:last-child {
+  color: var(--color-surface-solid);
+  background: var(--color-text);
 }

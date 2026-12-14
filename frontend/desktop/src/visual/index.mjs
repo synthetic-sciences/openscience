@@ -8,7 +8,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import { browserMode } from "./launch.mjs"
 import path from "node:path"
-import { app, BrowserWindow, ipcMain, safeStorage, View, WebContentsView } from "electron"
+import { app, BrowserWindow, ipcMain, Menu, safeStorage, View, WebContentsView } from "electron"
 import { createExecutor } from "./cdp.mjs"
 import { createNotePusher, startChannel } from "./channel.mjs"
 import { BROWSER, createControl } from "./control.mjs"
@@ -730,6 +730,37 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
   function forwardShortcuts(sessionID, contents) {
     if (forwarding.has(contents)) return
     forwarding.add(contents)
+    contents.on("context-menu", (_event, params) => {
+      const tab = activeTabs.get(sessionID)
+      const text = params.selectionText?.trim()
+      const url = params.pageURL
+      const current = () => {
+        const target = visibleWebsite(sessionID, tab)
+        if (!target || target.contents !== contents || contents.getURL() !== url || params.frame !== contents.mainFrame)
+          return
+        if (control.state(sessionID).control !== "person" || waitingFor(sessionID) || signedInSite(url)) return
+        if (reports.get(target.window)?.sessionID !== sessionID) return
+        return target.window
+      }
+      if (!text || params.isEditable || params.formControlType !== "none" || !saveable(url)) return
+      const window = current()
+      if (!window) return
+      // Only a native menu click can release selected text. Recheck the owner,
+      // tab and frame because the page can navigate while the menu is open.
+      Menu.buildFromTemplate([
+        { role: "copy" },
+        {
+          label: "Ask OpenScience",
+          enabled: text.length <= 16000,
+          click() {
+            if (current() !== window || text.length > 16000) return
+            window.webContents.focus()
+            const quote = { tab, url, text, date: new Date().toISOString().slice(0, 10) }
+            window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, { quote }))
+          },
+        },
+      ]).popup({ window })
+    })
     contents.on("before-input-event", (event, input) => {
       const window = shownIn(sessionID)
       if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return

@@ -114,6 +114,8 @@ export interface VisualState {
   reveal?: boolean
   /** A person pressed the address shortcut in the focused website. */
   focusAddress?: boolean
+  /** Delivered once after explicit confirmation in the native selection menu. */
+  quote?: { tab: string; url: string; text: string; date: string }
   focusFind?: boolean
   closeFind?: boolean
   find?: { tab: string; active: number; matches: number; final: boolean }

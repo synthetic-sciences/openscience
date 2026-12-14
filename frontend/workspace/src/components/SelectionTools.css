@@ -1,0 +1,30 @@
+.selection-tools {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  color: var(--color-text);
+  background: var(--color-surface-solid);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 3px 14px rgb(0 0 0 / 14%);
+  border-radius: 11px;
+  white-space: nowrap;
+}
+.selection-tools button {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+.selection-tools button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}

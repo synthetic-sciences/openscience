@@ -95,6 +95,7 @@ import { applyHighlight, clearHighlight, slashTokenRanges } from "./prompt-highl
 import { submitComposerPrompt, type ComposerPromptInput } from "./prompt-runtime"
 import { listenComposerSend } from "./composer-send"
 import { appendQuote } from "./composer-quote"
+import { SelectionTools } from "./SelectionTools"
 import { requestFailure, requestStatus } from "@/utils/request-error"
 import {
   slashBlurb,
@@ -766,6 +767,13 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     addPart({ type: "text", content: plainText, start: 0, end: 0 })
   }
 
+  let draggingFromComposer = false
+  const dragStart = (event: DragEvent) => {
+    draggingFromComposer = event.target instanceof Node && editorRef.contains(event.target)
+  }
+  const dragEnd = () => {
+    draggingFromComposer = false
+  }
   const handleGlobalDragOver = (event: DragEvent) => {
     if (dialog.active) return
 
@@ -792,7 +800,19 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     setStore("dragging", false)
 
     const dropped = event.dataTransfer?.files
-    if (!dropped) return
+    if (!dropped?.length) {
+      if (!(event.target instanceof Element) || !event.target.closest(".workspace-composer")) return
+      if (draggingFromComposer) return
+      const text = event.dataTransfer?.getData("text/plain")?.trim()
+      if (!text) return
+      if (text.length > 16000)
+        return showToast({
+          title: "Select a shorter passage",
+          description: "Quotes can contain up to 16,000 characters.",
+        })
+      if (!prompt.quote(params.id, text)) showToast({ title: "Return to the chat composer before adding a quote." })
+      return
+    }
 
     for (const file of Array.from(dropped)) {
       await addAttachment(file)
@@ -800,12 +820,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   }
 
   onMount(() => {
+    document.addEventListener("dragstart", dragStart)
+    document.addEventListener("dragend", dragEnd)
     document.addEventListener("dragover", handleGlobalDragOver)
     document.addEventListener("dragleave", handleGlobalDragLeave)
     document.addEventListener("drop", handleGlobalDrop)
     if (!params.id || params.id === "new") queueMicrotask(() => editorRef.focus())
   })
   onCleanup(() => {
+    document.removeEventListener("dragstart", dragStart)
+    document.removeEventListener("dragend", dragEnd)
     document.removeEventListener("dragover", handleGlobalDragOver)
     document.removeEventListener("dragleave", handleGlobalDragLeave)
     document.removeEventListener("drop", handleGlobalDrop)
@@ -2916,6 +2940,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
           </Switch>
         </div>
       </Show>
+      <SelectionTools area=".session-transcript" owner={sessionKey()} ask={(text) => prompt.quote(params.id, text)} />
       <Show when={store.mode === "normal" && !local.model.current()}>
         <div class="workspace-composer__setup" role="status">
           <span>
