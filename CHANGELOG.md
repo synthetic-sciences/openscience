@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
+
 - Press **Escape** to reset an edited browser address before closing the panel in a compact window.
 
 - Keep keyboard focus on the tab you move, retain task briefs when returning to chat on a small screen, and offer browser continuation only when a model is available.

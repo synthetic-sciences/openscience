@@ -35,6 +35,87 @@ test("home project search filters the recent list and clears back to it", async 
   await expect(page).toHaveURL(new RegExp(`/${current.id}/session`))
 })
 
+test("Home keeps keyboard focus on a project through updates and pinning", async ({ page }) => {
+  const project = await createProject("Keyboard project")
+  const newer = await createProject("Another project")
+  const owner = createSdk(project.worktree)
+  const renamed = "Updated " + project.id
+  try {
+    await page.goto("/")
+    const search = page.getByRole("searchbox", { name: "Search projects" })
+    const card = page.locator(`[data-project="${project.id}"]`)
+    await expect(card).toBeVisible()
+    await search.fill(project.id)
+    await search.press("ArrowDown")
+    await expect(card).toBeFocused()
+    await owner.project.update({ projectID: project.id, name: renamed }, { throwOnError: true })
+    await expect(card).toContainText(renamed)
+    await expect(card).toBeFocused()
+    await page.keyboard.press("ArrowUp")
+    await expect(search).toBeFocused()
+    await search.press("Escape")
+    await expect(page.locator(`[data-project="${newer.id}"]`)).toBeVisible()
+    const pin = page.getByRole("button", { name: "Pin " + renamed, exact: true })
+    await pin.press("Enter")
+    await expect(page.locator("[data-project]").first()).toHaveAttribute("data-project", project.id)
+    await expect(page.getByRole("button", { name: "Unpin " + renamed, exact: true })).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(pin).toBeFocused()
+
+    await page.keyboard.press("Shift+Tab")
+    await expect(card).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(search).toBeFocused()
+    await search.fill(renamed)
+    await search.press("ArrowDown")
+    await expect(card).toBeFocused()
+    await owner.project.update({ projectID: project.id, name: "Outside the filter" }, { throwOnError: true })
+    await expect(card).toHaveCount(0)
+    await expect(search).toBeFocused()
+    await search.press("Escape")
+    await expect(card).toContainText("Outside the filter")
+  } finally {
+    await owner.project.update({ projectID: project.id, archived: true })
+    await createSdk(newer.worktree).project.update({ projectID: newer.id, archived: true })
+  }
+})
+
+test("Home returns focus after cancelling an archive or removing the selected project", async ({ page }) => {
+  const project = await createProject("Keyboard archive")
+  const owner = createSdk(project.worktree)
+  const search = page.getByRole("searchbox", { name: "Search projects" })
+  const archive = page.getByRole("button", { name: "Archive " + project.name, exact: true })
+  const dialog = page.getByRole("dialog", { name: "Archive " + project.name + "?" })
+  const cancel = dialog.getByRole("button", { name: "Cancel" })
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto("/")
+    await expect(archive).toBeVisible()
+    await search.fill(project.id)
+    await archive.press("Enter")
+    await expect(cancel).toBeFocused()
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.keyboard.press("Escape")
+    await expect(archive).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(archive).toBeFocused()
+
+    await page.keyboard.press("Enter")
+    await dialog.getByRole("button", { name: "Archive", exact: true }).press("Enter")
+    await expect(archive).toHaveCount(0)
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue(project.id)
+    await page.locator("summary").filter({ hasText: "Archived" }).press("Enter")
+    await page.getByRole("button", { name: "Restore " + project.name, exact: true }).press("Enter")
+    await expect(archive).toBeVisible()
+    await expect(search).toBeFocused()
+  } finally {
+    await owner.project.update({ projectID: project.id, archived: true })
+  }
+})
+
 test("opening a project resumes its last active session", async ({ page }) => {
   const project = await createProject("Resume project")
   const projectSdk = createSdk(project.worktree)
@@ -60,7 +141,8 @@ test("opening a project resumes its last active session", async ({ page }) => {
 
 test("new projects expose existing source folders in the create flow", async ({ page }) => {
   await page.goto("/")
-  await page.getByRole("button", { name: "New project", exact: true }).click()
+  const launch = page.getByRole("button", { name: "New project", exact: true }).first()
+  await launch.press("Enter")
 
   const create = page.getByRole("dialog")
   await expect(create.getByRole("heading", { name: "Create project", exact: true })).toBeVisible()
@@ -68,4 +150,16 @@ test("new projects expose existing source folders in the create flow", async ({ 
   await expect(page.getByRole("button", { name: "Import existing folder", exact: true })).toHaveCount(0)
   await create.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(create).toHaveCount(0)
+  await expect(launch).toBeFocused()
+})
+
+test("closing Settings from Home returns to its button", async ({ page }) => {
+  await page.goto("/")
+  const settings = page.getByRole("button", { name: "Settings", exact: true })
+  await settings.press("Enter")
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(settings).toBeFocused()
 })
