@@ -2976,6 +2976,47 @@ test("only a person can quote a current, non-editable website selection into its
   expect(excerpts(p.window)).toHaveLength(1)
 })
 
+test("only the owning person can read the visible article or compare an explicit selection", async () => {
+  const p = await findWebsite()
+  const url = p.contents.getURL()
+  const menu = (selectionText = "") => {
+    selectionMenu = []
+    p.contents.emit(
+      "context-menu",
+      {},
+      { selectionText, pageURL: url, frame: p.contents.mainFrame, isEditable: false, formControlType: "none" },
+    )
+    return selectionMenu
+  }
+  const readings = (window: FakeWindow) => pushed(window).flatMap((state) => (state.reading ? [state.reading] : []))
+  expect(menu()).toEqual([])
+  await p.engine.act(p.session, "take_over")
+  expect(menu().map((item) => item.label)).toEqual(["Reader view", "Copy screenshot region…"])
+  expect(menu("a".repeat(16_001)).find((item) => item.label === "Compare selection")?.enabled).toBe(false)
+  const choose = (label: string) =>
+    menu("My selection")
+      .find((item) => item.label === label)
+      ?.click?.()
+  p.contents.isolated = () => ({ title: "Paper", text: "Full article" })
+  await choose("Reader view")
+  await choose("Compare selection")
+  expect(readings(p.window)).toEqual([
+    expect.objectContaining({ kind: "reader", tab: p.tab, url, text: "Full article" }),
+    expect.objectContaining({ kind: "compare", tab: p.tab, url, text: "My selection" }),
+  ])
+  expect(readings(p.other)).toEqual([])
+  expect(pushed(p.window).some((state) => state.quote)).toBe(false)
+  p.contents.isolated = () => undefined
+  await choose("Copy screenshot region…")
+  expect(readings(p.window).at(-1)?.kind).toBe("notice")
+  p.contents.isolated = () => {
+    p.contents.emit("did-start-navigation", { url, isMainFrame: true, isSameDocument: false })
+    return { title: "Paper", text: "Stale content" }
+  }
+  await choose("Reader view")
+  expect(readings(p.window)).toHaveLength(3)
+})
+
 test("website find returns only current native counts to the visible workspace, never terms or page data", async () => {
   const page = await findWebsite()
   const text = "unpublished ΔG"

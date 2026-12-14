@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { GlobalWindow } from "happy-dom"
+import { readingExpression } from "../../../../frontend/desktop/src/visual/web-reading.mjs"
+import { copyRegion } from "../../../../frontend/desktop/src/visual/web-region.mjs"
 import {
   EXTRACT_CAPS,
   PASSWORD_TRACKER,
@@ -30,6 +32,80 @@ afterEach(async () => {
 })
 
 const words = (n: number, word: string) => Array.from({ length: n }, () => word).join(" ")
+
+test("reading tools extract bounded text without links, markup or field content only on request", () => {
+  const { document, run } = page(
+    '<nav>Top bar</nav><article><h2>Abstract</h2><strong>First observation</strong><input type="search" value="private"></article>',
+  )
+  document.title = "The results"
+  expect(run(readingExpression(false))).toEqual({ title: "The results" })
+  expect(run(readingExpression(true))).toEqual({
+    title: "The results",
+    text: "Abstract\nFirst observation",
+    truncated: false,
+  })
+  document.body.textContent = "z".repeat(105_000)
+  const long = run(readingExpression(true))
+  expect(long.truncated).toBe(true)
+  expect(long.text.length).toBe(100_000)
+})
+
+test("reader and region checks fail closed for credentials, hidden forms and embedded frames", () => {
+  for (const source of [
+    "<h1>Sign in</h1>",
+    '<input type="email">',
+    '<input autocomplete="one-time-code" type="search">',
+    "<input type=password hidden>",
+    '<input type="text" autocomplete="cc-number">',
+    "<iframe></iframe>",
+    "<p contenteditable>Draft</p>",
+  ]) {
+    const { run } = page("<p>Private</p>" + source)
+    expect(run(readingExpression(true))).toBeUndefined()
+    expect(run(readingExpression(false))).toBeUndefined()
+  }
+  const { document, run } = page("<article>Private</article>")
+  const shadow = document.querySelector("article")!.attachShadow({ mode: "open" })
+  shadow.innerHTML = "<input type=password>"
+  expect(run(readingExpression(false))).toBeUndefined()
+  shadow.replaceChildren()
+  document.title = "Log In"
+  expect(run(readingExpression(false))).toBeUndefined()
+})
+
+test("the desktop captures only the confirmed rectangle and rechecks page access before copying", async () => {
+  const box = { width: 600, height: 400 }
+  const rect = { x: 10, y: 30, width: 250, height: 120 }
+  const captures: unknown[] = []
+  const copies: unknown[] = []
+  const image = { isEmpty: () => false }
+  const contents = {
+    capturePage: async (region: unknown) => {
+      captures.push(region)
+      return image
+    },
+  }
+  const write = async (value: unknown) => void copies.push(value)
+  for (const invalid of [
+    { x: -1 },
+    { y: 300 },
+    { width: 0 },
+    { height: 1 },
+    { width: 601 },
+    { height: 5.5 },
+    { x: NaN },
+  ]) {
+    expect(await copyRegion(contents, { ...rect, ...invalid }, box, () => true, write)).toBe(false)
+  }
+  expect(await copyRegion(contents, rect, box, () => false, write)).toBe(false)
+  expect(captures).toEqual([])
+  expect(await copyRegion(contents, rect, box, () => captures.length === 0, write)).toBe(false)
+  expect(captures).toEqual([rect])
+  expect(copies).toEqual([])
+  expect(await copyRegion(contents, rect, box, () => true, write)).toBe(true)
+  expect(captures).toEqual([rect, rect])
+  expect(copies).toEqual([image])
+})
 
 test("read puts main content first, drops nav and hidden text, and caps text at 20 000 chars", () => {
   const story = words(40, "mainword")

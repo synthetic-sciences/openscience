@@ -34,6 +34,7 @@ import { WEB_WORLD, createWebExecutor, watchTab } from "./web-cdp.mjs"
 import { AGENT_GRACE_MS, HOLD_MS, createGate } from "./web-gate.mjs"
 import { createWebPages } from "./web-pages.mjs"
 import { createPageFind } from "./web-find.mjs"
+import { readingActions } from "./web-reading.mjs"
 import { createPageZoom } from "./web-zoom.mjs"
 import { watchNavigation } from "./web-navigation.mjs"
 import { prepareWebProfile, refusedURL, registrableDomain } from "./web-policy.mjs"
@@ -732,7 +733,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
     forwarding.add(contents)
     contents.on("context-menu", (_event, params) => {
       const tab = activeTabs.get(sessionID)
-      const text = params.selectionText?.trim()
+      const text = params.selectionText?.trim() ?? ""
       const url = params.pageURL
       const current = () => {
         const target = visibleWebsite(sessionID, tab)
@@ -742,12 +743,26 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
         if (reports.get(target.window)?.sessionID !== sessionID) return
         return target.window
       }
-      if (!text || params.isEditable || params.formControlType !== "none" || !saveable(url)) return
+      if (params.isEditable || params.formControlType !== "none" || !saveable(url)) return
       const window = current()
       if (!window) return
+      const reading = handovers.has(sessionID)
+        ? []
+        : readingActions({
+            contents,
+            window,
+            tab,
+            url,
+            text,
+            world: WEB_WORLD,
+            valid: () => current() === window && !handovers.has(sessionID),
+            bounds: () => reports.get(window)?.rect,
+            send: (reading) => window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, { reading })),
+          })
+      if (!text && !reading.length) return
       // Only a native menu click can release selected text. Recheck the owner,
       // tab and frame because the page can navigate while the menu is open.
-      Menu.buildFromTemplate([
+      const selection = [
         { role: "copy" },
         {
           label: "Ask OpenScience",
@@ -759,7 +774,9 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData }) 
             window.webContents.send(STATE_CHANNEL, stateFor(sessionID, window, false, { quote }))
           },
         },
-      ]).popup({ window })
+      ]
+      if (text && reading.length) selection.push({ type: "separator" })
+      Menu.buildFromTemplate(text ? selection.concat(reading) : reading).popup({ window })
     })
     contents.on("before-input-event", (event, input) => {
       const window = shownIn(sessionID)

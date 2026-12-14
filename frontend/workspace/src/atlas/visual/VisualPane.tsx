@@ -40,6 +40,7 @@ import { LinkBar, type LinkSites } from "./LinkBar"
 import { BROWSER_PRIVACY } from "./browser-settings"
 import { FindBar } from "./FindBar"
 import { WebChrome } from "./WebChrome"
+import { createReading, WebReading } from "./WebReading"
 import type { dict as en } from "@/i18n/en"
 import "./VisualPane.css"
 
@@ -177,6 +178,7 @@ export function VisualPane(props: {
     finding?: string
     findCount?: VisualState["find"]
   }>({})
+  const reading = createReading()
   const text = (key: PaneKey) => props.t?.(key) ?? ENGLISH[key]
   // The privacy notice: asked about once, when the agent first runs a browser command here.
   const [notice, setNotice] = createSignal(false)
@@ -226,7 +228,7 @@ export function VisualPane(props: {
   }
   const measure = () => {
     frame = 0
-    if (!props.active) return hidden("inactive")
+    if (!props.active || reading.open()) return hidden("inactive")
     if (!placeholder?.isConnected) return hidden("disconnected")
     const whole = placeholder.getBoundingClientRect()
     const raw = { x: whole.left, y: whole.top, width: whole.width, height: whole.height }
@@ -261,8 +263,9 @@ export function VisualPane(props: {
 
   const stop = props.bridge.onState((state) => {
     if (state.sessionID !== props.sessionID) return
-    const { quote, ...rest } = state
+    const { quote, reading: excerpt, ...rest } = state
     setPane("state", reconcile(rest))
+    reading.update(rest, props.active, excerpt)
     if (
       quote &&
       state.control === "person" &&
@@ -279,6 +282,7 @@ export function VisualPane(props: {
     if (state.focusAddress && props.active && !state.shownElsewhere && state.view === "web")
       setPane("focusTab", state.web.active)
     if (
+      reading.open() ||
       state.closeFind ||
       state.shownElsewhere ||
       state.view !== "web" ||
@@ -310,7 +314,8 @@ export function VisualPane(props: {
       { defer: true },
     ),
   )
-  createEffect(on([() => props.active, () => props.sessionID], schedule))
+  createEffect(on([() => props.active, () => props.sessionID], reading.clear, { defer: true }))
+  createEffect(on([() => props.active, () => props.sessionID, reading.open], schedule))
   // The turn ended: the agent's cursor, left at its last target, goes.
   createEffect(
     on(
@@ -799,7 +804,7 @@ export function VisualPane(props: {
           />
         )}
       </Show>
-      <Show when={view() === "web" && webTab()}>
+      <Show when={!reading.open() && view() === "web" && webTab()}>
         {(tab) => (
           <>
             <WebChrome
@@ -930,7 +935,7 @@ export function VisualPane(props: {
               {text("visual.control.handBackContinue")}
             </button>
           </Show>
-          <Show when={exports().length > 0}>
+          <Show when={!reading.open() && exports().length > 0}>
             <DropdownMenu placement="bottom-end">
               <DropdownMenu.Trigger class="visual-pane__button">
                 <IconDownload size={16} strokeWidth={1.5} />
@@ -966,12 +971,35 @@ export function VisualPane(props: {
           </p>
         )}
       </Show>
+      <Show when={!reading.open() && reading.pages()[0]}>
+        {(page) => (
+          <div class="web-reading__notice">
+            <span role="status">
+              {page().kind === "compare"
+                ? "First passage ready. Select text on another page and choose Compare selection."
+                : page().text}
+            </span>
+            <button type="button" class="visual-pane__button" onClick={reading.clear}>
+              {page().kind === "compare" ? "Clear" : "Dismiss"}
+            </button>
+          </div>
+        )}
+      </Show>
       <div
         ref={placeholder}
         class="visual-pane__page"
         data-slot="visual-placeholder"
         aria-busy={pane.state?.busy || pane.opening || webTab()?.loading ? "true" : undefined}
       >
+        <Show when={reading.open()}>
+          <WebReading
+            pages={reading.pages()}
+            close={() => {
+              reading.clear()
+              setPane("focusTab", webTab()?.id)
+            }}
+          />
+        </Show>
         <Show when={pane.state?.shownElsewhere}>
           <p>Shown in another window</p>
         </Show>

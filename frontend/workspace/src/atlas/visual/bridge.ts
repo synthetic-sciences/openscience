@@ -116,6 +116,15 @@ export interface VisualState {
   focusAddress?: boolean
   /** Delivered once after explicit confirmation in the native selection menu. */
   quote?: { tab: string; url: string; text: string; date: string }
+  /** One native menu request. Excerpts are local and never auto-quoted. */
+  reading?: {
+    kind: "reader" | "compare" | "notice"
+    tab: string
+    url: string
+    text: string
+    title?: string
+    truncated?: boolean
+  }
   focusFind?: boolean
   closeFind?: boolean
   find?: { tab: string; active: number; matches: number; final: boolean }
