@@ -623,22 +623,24 @@ form.workspace-composer {
   --composer-editor-font-weight: var(--font-weight-regular);
   /* The same 14/21 as the answer and the user's own message above it. */
   --composer-editor-line-height: 21px;
-  --composer-editor-padding-block-start: 12px;
+  --composer-editor-padding-block-start: 14px;
   --composer-editor-padding-block-end: 5px;
-  --composer-editor-padding-inline: 14px;
+  --composer-editor-padding-inline: 16px;
   min-height: 88px;
   border: 1px solid var(--color-border-weak);
   border-radius: var(--radius-xl);
   background: var(--color-surface-solid);
-  box-shadow: none;
+  box-shadow: var(--atlas-shadow-sm);
   transition:
     border-color 150ms var(--ease-standard),
     box-shadow 150ms var(--ease-standard);
 }
 
 form.workspace-composer:focus-within {
-  border-color: var(--color-border);
-  box-shadow: var(--color-focus-lit);
+  border-color: var(--color-border-strong);
+  box-shadow:
+    0 0 0 2px var(--color-border-weak),
+    var(--atlas-shadow-sm);
 }
 
 .workspace-composer__editor {
@@ -661,7 +663,7 @@ form.workspace-composer:focus-within {
 form.workspace-composer :is([data-component="prompt-input"], .workspace-composer__placeholder) {
   box-sizing: border-box;
   width: 100%;
-  min-height: 46px;
+  min-height: 50px;
   padding: var(--composer-editor-padding-block-start) var(--composer-editor-padding-inline)
     var(--composer-editor-padding-block-end);
   font-family: var(--composer-editor-font-family);
@@ -702,7 +704,7 @@ form.workspace-composer .workspace-composer__footer {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
-  padding: 2px 6px 6px;
+  padding: 2px 8px 8px;
 }
 
 form.workspace-composer .workspace-composer__controls,
@@ -808,13 +810,9 @@ form.workspace-composer .workspace-composer__research-tools > summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 0 7px;
+  width: 34px;
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-medium);
-  font-weight: var(--font-weight-regular);
   line-height: 1;
   list-style: none;
   white-space: nowrap;
@@ -823,6 +821,18 @@ form.workspace-composer .workspace-composer__research-tools > summary {
     background-color 150ms var(--ease-standard),
     color 150ms var(--ease-standard),
     transform 120ms var(--ease-standard);
+}
+
+form.workspace-composer .workspace-composer__research-tools > summary:has([data-tools-warning]) {
+  width: auto;
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+form.workspace-composer [data-tools-warning] {
+  color: var(--color-text-warning);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
 }
 
 form.workspace-composer .workspace-composer__research-tools > summary::-webkit-details-marker {
@@ -843,14 +853,6 @@ form.workspace-composer .workspace-composer__research-tools > summary:focus-visi
 
 form.workspace-composer .workspace-composer__research-tools > summary:active {
   transform: scale(0.98);
-}
-
-form.workspace-composer .workspace-composer__research-tools > summary [data-component="icon"] {
-  transition: transform 150ms var(--ease-standard);
-}
-
-form.workspace-composer .workspace-composer__research-tools[open] > summary [data-component="icon"] {
-  transform: rotate(180deg);
 }
 
 form.workspace-composer .workspace-composer__research-tools-menu {
@@ -1319,6 +1321,22 @@ form.workspace-composer .workspace-composer__send[data-composer-action="stop"] [
   }
 }
 
+/* Leave room for a second row only when an extra selection needs it. */
+form.workspace-composer
+  .workspace-composer__footer:has([data-composer-tools]):not(
+    :has(
+      .working-folder,
+      [data-composer-intent],
+      [data-tools-warning],
+      [data-prompt-agent],
+      [data-model-fast-indicator],
+      [data-model-effort-chip]:not([data-compact])
+    )
+  ) {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 4px;
+}
+
 @media (pointer: coarse) {
   .workspace-composer__slash-row {
     min-height: 44px;
@@ -1358,7 +1376,6 @@ form.workspace-composer .workspace-composer__send[data-composer-action="stop"] [
   }
 
   form.workspace-composer .workspace-composer__research-tools > summary,
-  form.workspace-composer .workspace-composer__research-tools > summary [data-component="icon"],
   form.workspace-composer .workspace-composer__research-choice > summary,
   form.workspace-composer .workspace-composer__research-slider button,
   form.workspace-composer .workspace-composer__research-choice-menu > button,

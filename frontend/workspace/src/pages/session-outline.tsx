@@ -3,6 +3,7 @@ import { useParams } from "@solidjs/router"
 import { Icon } from "@synsci/ui/icon"
 import { checksum } from "@synsci/util/encode"
 import { IconButton } from "@synsci/ui/icon-button"
+import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { createEffect, createMemo, For, on, onCleanup, onMount, Show, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useDialog } from "@synsci/ui/context/dialog"
@@ -37,20 +38,30 @@ export function createBookmarks() {
 
 type Bookmarks = ReturnType<typeof createBookmarks>
 
-export function Bookmark(props: { marks: Bookmarks; id: string; role: Entry["role"] }) {
+export function Bookmark(props: { marks: Bookmarks; id: string; role: Entry["role"]; menu?: boolean }) {
   const saved = () => props.marks.has(markKey(props))
   const label = () => (saved() ? "Remove " + props.role + " bookmark" : "Bookmark " + props.role)
+  const toggle = () => props.marks.toggle(markKey(props))
+  if (props.menu)
+    return (
+      <DropdownMenu.Item disabled={!props.marks.ready()} onSelect={toggle}>
+        <Icon name={saved() ? "star-filled" : "star"} size="small" />
+        <DropdownMenu.ItemLabel>{label()}</DropdownMenu.ItemLabel>
+      </DropdownMenu.Item>
+    )
   return (
-    <IconButton
-      variant="ghost"
-      type="button"
-      icon={saved() ? "star-filled" : "star"}
-      title={label()}
-      aria-label={label()}
-      aria-pressed={saved()}
-      disabled={!props.marks.ready()}
-      onClick={() => props.marks.toggle(markKey(props))}
-    />
+    <Show when={saved()}>
+      <IconButton
+        variant="ghost"
+        type="button"
+        icon="star-filled"
+        title={label()}
+        aria-label={label()}
+        aria-pressed={saved()}
+        disabled={!props.marks.ready()}
+        onClick={toggle}
+      />
+    </Show>
   )
 }
 

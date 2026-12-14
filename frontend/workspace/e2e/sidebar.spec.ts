@@ -57,6 +57,21 @@ test("sidebar keeps recent sessions visible without a permanent search field", a
   }
 })
 
+test("a menu handoff leaves the conversation import dialog in control", async ({ page, openSession }) => {
+  await page.route("**/session/import/claude*", (route) => route.fulfill({ json: [] }))
+  await openSession()
+  const more = page.getByRole("button", { name: "More workspace tools" })
+  await more.click()
+  await page.getByRole("menuitem", { name: "Import chat" }).click()
+  const dialog = page.getByRole("dialog", { name: "Import a conversation" })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press("Tab")
+  await expect(dialog.locator(":focus")).toHaveCount(1)
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(more).toBeFocused()
+})
+
 test.describe("mobile workspace", () => {
   test.use({ viewport: { width: 390, height: 844 } })
 

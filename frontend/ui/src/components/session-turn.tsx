@@ -48,6 +48,8 @@ import { Icon } from "./icon"
 import { Card } from "./card"
 import { Dynamic } from "solid-js/web"
 import { Button } from "./button"
+import { IconButton } from "./icon-button"
+import { MessageActions } from "./message-actions"
 import { DropdownMenu } from "./dropdown-menu"
 import { Spinner } from "./spinner"
 import { createStore } from "solid-js/store"
@@ -477,6 +479,7 @@ export function SessionTurn(
     onStepsExpandedToggle?: () => void
     promptActions?: JSX.Element
     responseActions?: JSX.Element
+    responseMenu?: () => JSX.Element
     onUserInteracted?: () => void
     classes?: {
       root?: string
@@ -1059,6 +1062,7 @@ export function SessionTurn(
                 <Switch>
                   <Match when={isShellMode()}>
                     <Part part={shellModePart()!} message={msg()} defaultOpen />
+                    <div data-slot="standalone-message-actions">{props.promptActions}</div>
                   </Match>
                   <Match when={true}>
                     <Show when={attachmentParts().length > 0}>
@@ -1160,38 +1164,41 @@ export function SessionTurn(
                             role="group"
                             aria-label="Response actions"
                           >
-                            <Button
+                            <IconButton
+                              type="button"
                               icon={copy.copied ? "check" : "copy"}
-                              size="small"
                               variant="ghost"
-                              onMouseDown={(event: MouseEvent) => event.preventDefault()}
-                              onClick={(event: MouseEvent) => {
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={(event) => {
                                 event.stopPropagation()
                                 void handleCopy()
                               }}
                               aria-label="Copy response"
-                            >
-                              {copy.copied ? i18n.t("ui.message.copied") : i18n.t("ui.message.copy")}
-                            </Button>
-                            <DropdownMenu placement="bottom-start">
-                              <DropdownMenu.Trigger aria-label="Copy as" title="Copy as" class="copy-response-format">
-                                <Icon name="chevron-down" size="small" />
-                              </DropdownMenu.Trigger>
-                              <DropdownMenu.Portal>
-                                <DropdownMenu.Content>
-                                  <DropdownMenu.Item onSelect={() => void handleCopy("markdown")}>
-                                    Markdown
-                                  </DropdownMenu.Item>
-                                  <DropdownMenu.Item onSelect={() => void handleCopy("plain")}>
-                                    Plain text
-                                  </DropdownMenu.Item>
-                                  <DropdownMenu.Item onSelect={() => void handleCopy("latex")}>LaTeX</DropdownMenu.Item>
-                                </DropdownMenu.Content>
-                              </DropdownMenu.Portal>
-                            </DropdownMenu>
+                              title={copy.copied ? i18n.t("ui.message.copied") : "Copy response"}
+                            />
                             {props.responseActions}
+                            <MessageActions kind="response">
+                              <DropdownMenu.Group>
+                                <DropdownMenu.GroupLabel>Copy as</DropdownMenu.GroupLabel>
+                                <DropdownMenu.Item onSelect={() => void handleCopy("markdown")}>
+                                  Markdown
+                                </DropdownMenu.Item>
+                                <DropdownMenu.Item onSelect={() => void handleCopy("plain")}>
+                                  Plain text
+                                </DropdownMenu.Item>
+                                <DropdownMenu.Item onSelect={() => void handleCopy("latex")}>LaTeX</DropdownMenu.Item>
+                              </DropdownMenu.Group>
+                              <Show when={props.responseMenu}>
+                                <DropdownMenu.Separator />
+                              </Show>
+                              {props.responseMenu?.()}
+                            </MessageActions>
                             <span role="status" aria-live="polite">
-                              {copy.error ? "Could not copy. Select the response text and copy it manually." : ""}
+                              {copy.error
+                                ? "Could not copy. Select the response text and copy it manually."
+                                : copy.copied
+                                  ? i18n.t("ui.message.copied")
+                                  : ""}
                             </span>
                           </div>
                         </Show>

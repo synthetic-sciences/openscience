@@ -18,7 +18,8 @@ import { useLocation, useNavigate, useParams } from "@solidjs/router"
 import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { SessionTurn } from "@synsci/ui/session-turn"
-import { IconButton } from "@synsci/ui/icon-button"
+import { Icon } from "@synsci/ui/icon"
+import { MessageActions } from "@synsci/ui/message-actions"
 import { Bookmark, createBookmarks, SessionOutline } from "./session-outline"
 import { promptText, type Entry } from "./session-reading"
 import { isContinuationCarrier } from "@synsci/ui/session-turn-carrier"
@@ -756,6 +757,32 @@ export default function Page(): JSX.Element {
     const index = turns.findIndex((message) => message.id === messageID)
     return index >= 0 ? turns[index + 1]?.id : undefined
   }
+
+  const messageMenu = (id: string, role: "prompt" | "response") => (
+    <>
+      <Show when={role === "prompt" && !activeSession()?.parentID && promptText(sync.data.part[id])}>
+        <DropdownMenu.Item disabled={fork.busy} onSelect={() => void forkSession(id, promptText(sync.data.part[id]))}>
+          <Icon name="pencil-line" size="small" />
+          <DropdownMenu.ItemLabel>Edit in new branch</DropdownMenu.ItemLabel>
+        </DropdownMenu.Item>
+      </Show>
+      <Bookmark marks={bookmarks} id={id} role={role} menu />
+      <DropdownMenu.Item disabled={fork.busy} onSelect={() => void forkSession(nextTurnID(id))}>
+        <IconSplit size={15} strokeWidth={1.5} />
+        <DropdownMenu.ItemLabel>Fork from here</DropdownMenu.ItemLabel>
+      </DropdownMenu.Item>
+      <Show when={!revertInfo()}>
+        <DropdownMenu.Item
+          disabled={Boolean(undoOperation()) || sessionBusy()}
+          aria-busy={undoing(id)}
+          onSelect={() => void revertTo(id)}
+        >
+          <Icon name="undo" size="small" />
+          <DropdownMenu.ItemLabel>Undo from here</DropdownMenu.ItemLabel>
+        </DropdownMenu.Item>
+      </Show>
+    </>
+  )
 
   const revertTo = async (messageID: string) => {
     const id = params.id
@@ -1646,22 +1673,11 @@ export default function Page(): JSX.Element {
                                   promptActions={
                                     <>
                                       <Bookmark marks={bookmarks} id={message.id} role="prompt" />
-                                      <Show when={!activeSession()?.parentID}>
-                                        <IconButton
-                                          type="button"
-                                          variant="ghost"
-                                          icon="pencil-line"
-                                          aria-label="Edit in new branch"
-                                          title="Edit text in a new branch"
-                                          disabled={fork.busy}
-                                          onClick={() =>
-                                            void forkSession(message.id, promptText(sync.data.part[message.id]))
-                                          }
-                                        />
-                                      </Show>
+                                      <MessageActions kind="prompt">{messageMenu(message.id, "prompt")}</MessageActions>
                                     </>
                                   }
                                   responseActions={<Bookmark marks={bookmarks} id={message.id} role="response" />}
+                                  responseMenu={() => messageMenu(message.id, "response")}
                                   lastUserMessageID={lastUserMessage()?.id}
                                   stepsExpanded={traceExpansion.expanded(message.id)}
                                   onStepsExpandedToggle={() => traceExpansion.toggle(message.id)}
@@ -1671,38 +1687,11 @@ export default function Page(): JSX.Element {
                                     container: "w-full px-4 md:px-5",
                                   }}
                                 />
-                                <div class="session-turn-actions" role="group" aria-label="Turn actions">
-                                  <Show when={!revertInfo()}>
-                                    <button
-                                      type="button"
-                                      class="session-turn-action"
-                                      disabled={Boolean(undoOperation()) || sessionBusy()}
-                                      aria-busy={undoing(message.id)}
-                                      onClick={() => void revertTo(message.id)}
-                                      aria-label="Undo conversation from this turn"
-                                      title="Undo from here"
-                                    >
-                                      <Show
-                                        when={undoing(message.id)}
-                                        fallback={<IconRefresh size={12} strokeWidth={1.5} />}
-                                      >
-                                        <AsciiSpinner size={10} />
-                                      </Show>
-                                      Undo
-                                    </button>
-                                  </Show>
-                                  <button
-                                    type="button"
-                                    class="session-turn-action"
-                                    disabled={fork.busy}
-                                    onClick={() => void forkSession(nextTurnID(message.id))}
-                                    aria-label="Fork session from this turn"
-                                    title="Fork from here"
-                                  >
-                                    <IconSplit size={12} strokeWidth={1.5} />
-                                    Fork
-                                  </button>
-                                </div>
+                                <Show when={undoing(message.id)}>
+                                  <span class="session-undo-bar__copy" role="status">
+                                    <AsciiSpinner size={10} /> Undoing…
+                                  </span>
+                                </Show>
                               </Show>
                               {/* The v1.1.116 between-turns rule — skipped for a
                                   compaction row, which already draws its own "context

@@ -244,7 +244,7 @@ export const SETTINGS_STYLES = `
 .settings-layout {
   position: relative;
   display: grid;
-  grid-template-columns: 235px minmax(0, 1fr);
+  grid-template-columns: clamp(235px, 21vw, 244px) minmax(0, 1fr);
   grid-template-rows: 48px minmax(0, 1fr);
   width: 100%;
   height: 100%;
@@ -328,11 +328,25 @@ export const SETTINGS_STYLES = `
   gap: var(--settings-space-2);
   min-width: 0;
   min-height: 34px;
-  padding-inline: 10px 6px;
-  border: 1px solid var(--settings-border);
+  padding-inline: 10px 8px;
+  border: 1px solid transparent;
   border-radius: 9px;
   color: var(--color-text-muted);
   background: var(--settings-surface-muted);
+}
+.settings-nav__search:hover {
+  border-color: var(--settings-border);
+}
+.settings-nav__search kbd {
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  pointer-events: none;
+}
+@media (pointer: coarse), (max-width: 820px) {
+  .settings-nav__search kbd {
+    display: none;
+  }
 }
 .settings-nav__search:focus-within {
   border-color: var(--settings-accent);
@@ -378,19 +392,10 @@ export const SETTINGS_STYLES = `
   flex-direction: column;
   flex: none;
 }
-.settings-nav__section + .settings-nav__section {
-  margin-top: var(--settings-space-2);
-  padding-top: var(--settings-space-2);
-  border-top: 1px solid var(--settings-border);
-}
-/* Group labels share the project sidebar's type metrics. */
-.settings-nav__label {
-  padding: 0 var(--settings-space-2);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-medium);
-  line-height: 1.35;
-  letter-spacing: 0.02em;
+.settings-nav__section + .settings-nav__section::before {
+  content: "";
+  margin: var(--settings-space-2) 10px;
+  border-block-start: 1px solid var(--settings-border);
 }
 .settings-nav .settings-nav__item {
   min-width: 0;
@@ -410,12 +415,13 @@ export const SETTINGS_STYLES = `
   color: var(--color-text-secondary);
   text-align: start;
 }
-.settings-nav__item:hover {
+.settings-nav__item:hover,
+.settings-nav__item:focus-visible {
   background: var(--settings-surface-hover);
   color: var(--color-text);
 }
 .settings-nav__item[data-active="true"] {
-  background: var(--settings-selection);
+  background: color-mix(in srgb, var(--color-text) 13%, transparent);
   color: var(--color-text);
   font-weight: var(--font-weight-medium);
 }
@@ -425,6 +431,7 @@ export const SETTINGS_STYLES = `
   height: 18px;
 }
 .settings-nav__item:hover [data-component="icon"],
+.settings-nav__item:focus-visible [data-component="icon"],
 .settings-nav__item[data-active="true"] [data-component="icon"] {
   color: var(--color-text);
 }
@@ -436,9 +443,9 @@ export const SETTINGS_STYLES = `
 }
 .settings-nav__matches {
   display: block;
+  font-size: 13px;
   padding: 0 var(--settings-space-2) var(--settings-space-2);
   color: var(--color-text-muted);
-  font-size: var(--settings-type-helper);
 }
 .settings-nav__result span {
   display: grid;
@@ -456,8 +463,8 @@ export const SETTINGS_STYLES = `
   grid-template-columns: 32px minmax(0, 1fr) 16px;
   align-items: center;
   gap: var(--settings-space-2);
-  margin-top: var(--settings-space-2);
-  padding: 8px;
+  margin-top: var(--settings-space-1);
+  padding: 5px 8px;
   border-radius: 9px;
   background: transparent;
   color: var(--color-text-muted);
@@ -628,7 +635,7 @@ export const SETTINGS_STYLES = `
   width: 100%;
   max-width: var(--settings-page-width);
   margin-inline: auto;
-  padding: var(--settings-space-5) var(--settings-space-5) var(--settings-space-3);
+  padding: var(--settings-space-5) clamp(20px, 4cqi, 32px) var(--settings-space-3);
 }
 .settings-page-header__inner {
   display: flex;
@@ -658,7 +665,7 @@ export const SETTINGS_STYLES = `
   flex-direction: column;
   gap: var(--settings-space-5);
   margin-inline: auto;
-  padding: var(--settings-space-3) var(--settings-space-5) var(--settings-space-7);
+  padding: var(--settings-space-3) clamp(20px, 4cqi, 32px) var(--settings-space-7);
 }
 .settings-section {
   display: flex;
@@ -1467,7 +1474,7 @@ export const SETTINGS_STYLES = `
     inset: 48px 0 auto 0;
     z-index: 30;
     display: flex;
-    max-height: min(72dvh, calc(100% - 48px));
+    max-height: min(78dvh, calc(100% - 48px));
     border-inline-end: 0;
     border-bottom: 1px solid var(--settings-border);
     box-shadow: var(--settings-shadow-modal);
@@ -1514,30 +1521,24 @@ export const SETTINGS_STYLES = `
   }
 }
 @media (min-width: 821px) and (pointer: fine) {
-  .settings-nav__sections {
+  .settings-nav__list {
     container: settings-nav / size;
   }
 }
-/* The named groups keep their accessible labels as the available height
-   falls. Keep every destination within reach on smaller laptop displays. */
-@container settings-nav (max-height: 806px) {
-  .settings-nav__section .settings-nav__label {
-    display: none;
+/* Reserve room for the three dividers. Short windows scroll
+   instead of shrinking navigation below a comfortable target. */
+@container settings-nav (min-height: 0px) {
+  .settings-nav__section .settings-nav__item {
+    min-height: clamp(30px, (100cqh - 52px) / var(--settings-panels), 40px);
+    padding-block: 4px;
   }
 }
-@container settings-nav (max-height: 737px) {
-  .settings-nav .settings-nav__item {
-    min-height: 36px;
+@container settings-nav (max-height: 540px) {
+  .settings-nav__section .settings-nav__item {
+    min-height: max(30px, (100cqh - 28px) / var(--settings-panels));
   }
-}
-@container settings-nav (max-height: 673px) {
-  .settings-nav .settings-nav__item {
-    min-height: 32px;
-    padding-block: 5px;
-  }
-  .settings-nav__section + .settings-nav__section {
-    margin-top: var(--settings-space-1);
-    padding-top: var(--settings-space-1);
+  .settings-nav__section + .settings-nav__section::before {
+    margin-block: var(--settings-space-1);
   }
 }
 @media (max-height: 600px) {
@@ -1932,6 +1933,12 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
                 aria-controls="settings-section-menu"
                 data-dialog-escape-scope={navOpen() ? "true" : undefined}
                 onClick={() => setNavOpen((value) => !value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowDown") return
+                  event.preventDefault()
+                  setNavOpen(true)
+                  navSections?.querySelector("input")?.focus()
+                }}
               >
                 <Icon name={current().icon} size="small" />
                 <span>{language.t(`settings.shell.panel.${current().id}`)}</span>
@@ -1977,7 +1984,12 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
             data-mobile-open={navOpen() ? "true" : undefined}
             data-dialog-escape-scope={navOpen() ? "true" : undefined}
           >
-            <div id="settings-section-menu" class="settings-nav__sections" ref={navSections}>
+            <div
+              id="settings-section-menu"
+              class="settings-nav__sections"
+              ref={navSections}
+              style={{ "--settings-panels": SETTINGS_PANELS.length }}
+            >
               <SettingsFinder open={(item) => navigate(item.id, item.anchor, true)}>
                 <For each={SETTINGS_SECTIONS}>
                   {(section) => (
@@ -1986,9 +1998,6 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
                       role="group"
                       aria-label={language.t(`settings.shell.group.${section.id}`)}
                     >
-                      <div class="settings-nav__label" aria-hidden="true">
-                        {language.t(`settings.shell.group.${section.id}`)}
-                      </div>
                       <For each={SETTINGS_PANELS.filter((p) => p.section === section.id)}>
                         {(panel) => (
                           <button

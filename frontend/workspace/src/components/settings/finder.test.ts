@@ -44,3 +44,8 @@ test("profile queries distinguish ChatGPT sign-in and Anthropic keys from other 
   expect(locate("Anthropic endpoint")[0]).toMatchObject({ id: "models", anchor: "anthropic-keys" })
   expect(locate("API keys")[0]).toMatchObject({ id: "models", anchor: "provider-api-keys" })
 })
+
+test("exact section names rank above matching nested controls", () => {
+  expect(locate(" Compute ")[0]).toMatchObject({ id: "compute", label: "Compute" })
+  expect(locate("Compute runtimes")[0]?.anchor).toBe("compute-runtimes")
+})

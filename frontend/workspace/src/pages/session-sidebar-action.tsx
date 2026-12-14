@@ -154,6 +154,7 @@ export function SessionSidebarActions(props: {
   t?: (key: SidebarKey) => string
 }): JSX.Element {
   const text = translate(props.t)
+  let open: (() => void) | undefined
   const secondary = () => props.contextOpen && (props.context === "kernels" || props.context === "autoresearch")
   return (
     <div class="session-sidebar__action-list">
@@ -204,18 +205,37 @@ export function SessionSidebarActions(props: {
           </span>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content class="session-sidebar__tools">
-            <DropdownMenu.Item onSelect={() => props.onContext("kernels")}>
+          <DropdownMenu.Content
+            class="session-sidebar__tools"
+            onCloseAutoFocus={() => {
+              // Let the next panel or dialog own focus after the menu closes.
+              if (open) queueMicrotask(open)
+              open = undefined
+            }}
+          >
+            <DropdownMenu.Item
+              onSelect={() => {
+                open = () => props.onContext("kernels")
+              }}
+            >
               <IconCpu size={16} strokeWidth={1.5} />
               <DropdownMenu.ItemLabel>Compute</DropdownMenu.ItemLabel>
             </DropdownMenu.Item>
-            <DropdownMenu.Item onSelect={() => props.onContext("autoresearch")}>
+            <DropdownMenu.Item
+              onSelect={() => {
+                open = () => props.onContext("autoresearch")
+              }}
+            >
               <IconActivity size={16} strokeWidth={1.5} />
               <DropdownMenu.ItemLabel>Autoresearch</DropdownMenu.ItemLabel>
             </DropdownMenu.Item>
             <Show when={props.onImport}>
               <DropdownMenu.Separator />
-              <DropdownMenu.Item onSelect={() => props.onImport?.()}>
+              <DropdownMenu.Item
+                onSelect={() => {
+                  open = props.onImport
+                }}
+              >
                 <IconDownload size={16} strokeWidth={1.5} />
                 <DropdownMenu.ItemLabel>Import chat…</DropdownMenu.ItemLabel>
               </DropdownMenu.Item>

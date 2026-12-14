@@ -12,6 +12,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Use the **•••** button on Home to pin or archive a project. The sidebar keeps more conversations in view with **Compute**, **Autoresearch** and **Import chat** under **More**.
 
+- Open the **•••** menu beside a message to bookmark, branch, undo or choose a copy format. Copy and saved stars stay in reach, and the composer keeps everyday controls on one row on phones.
+
+- Navigate Customize with the arrow keys, jump to the first or last section with Home or End, and find exact section names first. The sidebar fits more sections on smaller laptop screens.
+
 - Explore a sample project with a fictional dataset, an editable report and a short walkthrough, without connecting folders or a model.
 
 - Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
