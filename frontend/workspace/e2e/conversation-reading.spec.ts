@@ -59,7 +59,10 @@ test("find and bookmark individual messages, including after a reload", async ({
 
   await page.setViewportSize({ width: 360, height: 720 })
   await page.getByRole("button", { name: "Conversation outline", exact: true }).click()
-  await page.getByRole("button", { name: "Bookmarks only" }).click()
+  const bookmarks = page.getByRole("button", { name: "Bookmarks only" })
+  await expect(bookmarks).toHaveAttribute("aria-pressed", "false")
+  await bookmarks.click()
+  await expect(bookmarks).toHaveAttribute("aria-pressed", "true")
   await expect(matches).toHaveCount(2)
   await expect(page.getByRole("dialog", { name: "Conversation outline" })).toBeInViewport({ ratio: 1 })
   await expect(matches.first()).toContainText("Compare drift")
