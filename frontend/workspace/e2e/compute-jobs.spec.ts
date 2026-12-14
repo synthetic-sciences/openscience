@@ -37,7 +37,8 @@ const completedJob = {
 }
 
 async function openCompute(page: Page) {
-  await page.getByRole("button", { name: "Open project compute", exact: true }).click()
+  await page.getByRole("button", { name: "More workspace tools" }).click()
+  await page.getByRole("menuitem", { name: "Compute", exact: true }).click()
   const surface = page.getByRole("region", { name: "Compute", exact: true })
   await expect(surface).toBeVisible()
   return surface

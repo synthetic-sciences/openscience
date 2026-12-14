@@ -183,7 +183,7 @@ export default function Home(): JSX.Element {
         onOpen={openProject}
         onPin={pinProject}
         onArchive={(project) => void archiveProject(project)}
-        onRestore={(project) => void restoreProject(project)}
+        onRestore={restoreProject}
         onCreate={showCreateProject}
         onRetry={() => void server.refresh()}
         onSettings={() => dialog.show(() => <DialogSettings />)}

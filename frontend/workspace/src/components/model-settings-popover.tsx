@@ -495,12 +495,17 @@ export const ModelEffortPopover: Component<ModelEffortPopoverProps> = (props) =>
       })
   }
 
+  const compact = () =>
+    props.options.length > 0 && (props.current === "standard" || props.current === "default") && !props.unavailable
+
   return (
     <Kobalte open={open()} onOpenChange={setOpen} modal={props.modal} placement="top-end" gutter={12}>
       <Kobalte.Trigger
         ref={trigger}
         type="button"
         data-model-effort-chip
+        data-compact={compact() || undefined}
+        title={props.options.length ? `Model options · ${props.value}` : "Model options"}
         aria-label={
           props.options.length > 0
             ? `Reasoning effort: ${props.value}.${props.fast?.active ? " Fast mode on." : ""}${props.unavailable ? " Current rates unavailable." : ""} Reasoning options`
@@ -519,7 +524,7 @@ export const ModelEffortPopover: Component<ModelEffortPopoverProps> = (props) =>
             Fast
           </span>
         </Show>
-        <Icon name="chevron-down" size="small" aria-hidden="true" />
+        <Icon name={compact() ? "sliders" : "chevron-down"} size="small" aria-hidden="true" />
       </Kobalte.Trigger>
       <ModelPopoverSurface
         kind="effort"

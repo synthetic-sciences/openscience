@@ -67,19 +67,6 @@ function styled(css: string[], markup?: string) {
   return host
 }
 
-/** The tracking a selector declares. `em` resolves against the ancestor font
- * size in this harness, so the two rails' computed pixels are not comparable —
- * their declarations are. */
-function tracking(selector: string) {
-  for (const sheet of Array.from(document.styleSheets)) {
-    for (const rule of Array.from(sheet.cssRules)) {
-      const style = (rule as CSSStyleRule).style
-      const selectors = (rule as CSSStyleRule).selectorText?.split(",").map((one) => one.trim())
-      if (selectors?.includes(selector) && style?.letterSpacing) return style.letterSpacing
-    }
-  }
-}
-
 describe("Customize dialog labels and fields", () => {
   test("a field that asks for monospace keeps it inside the dialog", () => {
     const host = styled([dialog.SETTINGS_STYLES, MONO_TOKEN])
@@ -95,24 +82,21 @@ describe("Customize dialog labels and fields", () => {
     expect(getComputedStyle(inputs[1]!).fontFamily).not.toBe("ProbeMono")
   })
 
-  test("the rail names its groups in the project sidebar's own label metrics", () => {
+  test("the settings rail uses the same regular and emphasized weights as project actions", () => {
     const host = styled(
       [dialog.SETTINGS_STYLES, sidebar, theme],
-      `<div class="settings-dialog"><div class="settings-nav__label">Account</div></div>
-       <div class="session-sidebar"><div class="session-sidebar__group-label">Workspace</div></div>`,
+      `<div class="settings-dialog"><nav class="settings-nav">
+        <button class="settings-nav__item">Billing</button>
+        <button class="settings-nav__item" data-active="true">Account</button>
+      </nav></div>
+      <div class="session-sidebar">
+        <span class="session-sidebar__action-copy"><strong>Files</strong></span>
+        <div class="session-sidebar__new"><span class="session-sidebar__action-copy"><strong>New chat</strong></span></div>
+      </div>`,
     )
-
-    const rail = getComputedStyle(host.querySelector<HTMLElement>(".settings-nav__label")!)
-    const project = getComputedStyle(host.querySelector<HTMLElement>(".session-sidebar__group-label")!)
-
-    expect(rail.fontSize).toBe(project.fontSize)
-    expect(rail.fontWeight).toBe(project.fontWeight)
-    expect(rail.lineHeight).toBe(project.lineHeight)
-    expect(rail.paddingTop).toBe(project.paddingTop)
-    expect(rail.paddingBottom).toBe(project.paddingBottom)
-    expect(rail.paddingLeft).toBe(project.paddingLeft)
-    expect(rail.paddingRight).toBe(project.paddingRight)
-    expect(rail.textTransform).toBe(project.textTransform)
-    expect(tracking(".settings-nav__label")).toBe(tracking(".session-sidebar__group-label")!)
+    const weight = (selector: string) => getComputedStyle(host.querySelector<HTMLElement>(selector)!).fontWeight
+    expect(weight(".settings-nav__item")).toBe(weight(".session-sidebar__action-copy strong"))
+    expect(weight(".settings-nav__item[data-active]")).toBe(weight(".session-sidebar__new strong"))
+    expect(weight(".settings-nav__item[data-active]")).not.toBe(weight(".settings-nav__item"))
   })
 })

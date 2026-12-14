@@ -543,7 +543,7 @@ export function UserMessageDisplay(props: { message: UserMessage; parts: PartTyp
           </For>
         </div>
       </Show>
-      <Show when={text()}>
+      <Show when={text()} fallback={<div data-slot="standalone-message-actions">{props.actions}</div>}>
         <div data-slot="user-message-row">
           <div data-slot="user-message-copy-wrapper" data-copied={copied()}>
             {props.actions}

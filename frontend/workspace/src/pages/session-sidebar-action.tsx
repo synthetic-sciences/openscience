@@ -1,6 +1,8 @@
-import { createSignal, Show, type JSX } from "solid-js"
+import { DropdownMenu } from "@synsci/ui/dropdown-menu"
+import { Show, type JSX } from "solid-js"
 import {
-  IconChevronDown,
+  IconMoreH,
+  IconDownload,
   IconCpu,
   IconFolder,
   IconTerminal,
@@ -145,78 +147,104 @@ export function SidebarAction(props: {
 
 export function SessionSidebarActions(props: {
   terminalShortcut?: string
-  rail?: boolean
+  onImport?: (trigger?: HTMLButtonElement) => void
   context: SessionContext
   contextOpen: boolean
   onContext: (context: SessionContext) => void
   t?: (key: SidebarKey) => string
 }): JSX.Element {
   const text = translate(props.t)
-  const [folded, setFolded] = createSignal(false)
-  const visible = () => props.rail || !folded()
+  let trigger: HTMLButtonElement | undefined
+  let open: (() => void) | undefined
+  const secondary = () => props.contextOpen && (props.context === "kernels" || props.context === "autoresearch")
   return (
-    <div class="session-sidebar__context-actions">
-      <button
-        class="session-sidebar__group-label"
-        type="button"
-        aria-expanded={visible()}
-        aria-controls="workspace-views"
-        onClick={() => setFolded(!folded())}
+    <div class="session-sidebar__action-list">
+      <SidebarAction
+        label="Files"
+        detail="Project files"
+        ariaLabel="Open project files"
+        active={props.context === "files" && props.contextOpen}
+        onClick={() => props.onContext("files")}
       >
-        Workspace
-        <IconChevronDown size={14} />
-      </button>
-      <div id="workspace-views" class="session-sidebar__action-list" hidden={!visible()}>
+        <IconFolder size={16} strokeWidth={1.5} />
+      </SidebarAction>
+      <SidebarAction
+        label="Terminal"
+        detail="Project shell"
+        ariaLabel="Open project terminal"
+        shortcut={props.terminalShortcut}
+        active={props.context === "terminal" && props.contextOpen}
+        onWarm={preloadTerminal}
+        onClick={() => props.onContext("terminal")}
+      >
+        <IconTerminal size={16} strokeWidth={1.5} />
+      </SidebarAction>
+      <Show when={publicContextAvailable("visual")}>
         <SidebarAction
-          label="Files"
-          detail="Project files"
-          ariaLabel="Open project files"
-          active={props.context === "files" && props.contextOpen}
-          onClick={(_event?: Event) => props.onContext("files")}
+          label={text("session.context.browser")}
+          detail={text("session.context.browser.detail")}
+          ariaLabel={text("session.context.browser.open")}
+          active={props.context === "visual" && props.contextOpen}
+          onClick={() => props.onContext("visual")}
         >
-          <IconFolder size={16} strokeWidth={1.5} />
+          <IconVisual size={16} strokeWidth={1.5} />
         </SidebarAction>
-        <SidebarAction
-          label="Terminal"
-          detail="Project shell"
-          ariaLabel="Open project terminal"
-          shortcut={props.terminalShortcut}
-          active={props.context === "terminal" && props.contextOpen}
-          onWarm={preloadTerminal}
-          onClick={(_event?: Event) => props.onContext("terminal")}
+      </Show>
+
+      <DropdownMenu placement="bottom-start" gutter={4}>
+        <DropdownMenu.Trigger
+          ref={trigger}
+          class="session-sidebar__action"
+          aria-label="More workspace tools"
+          data-tooltip="More workspace tools"
+          data-selected={secondary() || undefined}
         >
-          <IconTerminal size={16} strokeWidth={1.5} />
-        </SidebarAction>
-        <SidebarAction
-          label="Compute"
-          detail="Runtimes and jobs"
-          ariaLabel="Open project compute"
-          active={props.context === "kernels" && props.contextOpen}
-          onClick={(_event?: Event) => props.onContext("kernels")}
-        >
-          <IconCpu size={16} strokeWidth={1.5} />
-        </SidebarAction>
-        <Show when={publicContextAvailable("visual")}>
-          <SidebarAction
-            label={text("session.context.browser")}
-            detail={text("session.context.browser.detail")}
-            ariaLabel={text("session.context.browser.open")}
-            active={props.context === "visual" && props.contextOpen}
-            onClick={(_event?: Event) => props.onContext("visual")}
+          <span class="session-sidebar__action-icon" aria-hidden="true">
+            <IconMoreH size={17} />
+          </span>
+          <span class="session-sidebar__action-copy">
+            <strong>More</strong>
+          </span>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            class="session-sidebar__tools"
+            onCloseAutoFocus={() => {
+              // Let the next panel or dialog own focus after the menu closes.
+              if (open) queueMicrotask(open)
+              open = undefined
+            }}
           >
-            <IconVisual size={16} strokeWidth={1.5} />
-          </SidebarAction>
-        </Show>
-        <SidebarAction
-          label="Autoresearch"
-          detail="Studies and tracked runs"
-          ariaLabel="Open project autoresearch"
-          active={props.context === "autoresearch" && props.contextOpen}
-          onClick={(_event?: Event) => props.onContext("autoresearch")}
-        >
-          <IconActivity size={16} strokeWidth={1.5} />
-        </SidebarAction>
-      </div>
+            <DropdownMenu.Item
+              onSelect={() => {
+                open = () => props.onContext("kernels")
+              }}
+            >
+              <IconCpu size={16} strokeWidth={1.5} />
+              <DropdownMenu.ItemLabel>Compute</DropdownMenu.ItemLabel>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              onSelect={() => {
+                open = () => props.onContext("autoresearch")
+              }}
+            >
+              <IconActivity size={16} strokeWidth={1.5} />
+              <DropdownMenu.ItemLabel>Autoresearch</DropdownMenu.ItemLabel>
+            </DropdownMenu.Item>
+            <Show when={props.onImport}>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item
+                onSelect={() => {
+                  open = () => props.onImport?.(trigger)
+                }}
+              >
+                <IconDownload size={16} strokeWidth={1.5} />
+                <DropdownMenu.ItemLabel>Import chat…</DropdownMenu.ItemLabel>
+              </DropdownMenu.Item>
+            </Show>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu>
     </div>
   )
 }

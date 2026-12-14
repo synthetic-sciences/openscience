@@ -171,7 +171,8 @@ test("opening project Compute from a new route keeps the draft route and surface
   await expect(page).toHaveURL(new RegExp(`/${slug}/session/new(?:\\?|#|$)`))
   const before = (await sdk.session.list()).data?.length ?? 0
 
-  await page.getByRole("button", { name: "Open project compute", exact: true }).click()
+  await page.getByRole("button", { name: "More workspace tools" }).click()
+  await page.getByRole("menuitem", { name: "Compute", exact: true }).click()
 
   await expect(page).toHaveURL(new RegExp(`/${slug}/session/new(?:\\?|#|$)`))
   await expect(page.getByRole("region", { name: "Compute", exact: true })).toBeVisible()

@@ -85,6 +85,7 @@ function when(value: number) {
 }
 
 export function DialogImportSession(props: {
+  returnFocus?: HTMLElement
   api: ImportApi
   onImported: (result: ImportResult) => void
 }): JSX.Element {
@@ -157,6 +158,7 @@ export function DialogImportSession(props: {
 
   return (
     <Dialog
+      returnFocus={props.returnFocus}
       title="Import a conversation"
       description="Continue a Claude Code or Codex conversation in OpenScience."
       class="import-session-dialog"

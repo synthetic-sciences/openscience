@@ -125,7 +125,7 @@ const snapshot = () => ({
  * chip, and the model and effort popovers. Only the body of Tools stands in for
  * the composer's — it reads the whole session context, while the menu it lives
  * in does not. */
-async function compose() {
+async function compose(warning?: string) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -145,6 +145,7 @@ async function compose() {
       return [
         web.createComponent(tools.ComposerTools, {
           children: action,
+          warning,
           onClose: () => (closed.count += 1),
         }),
         folder.WorkingFolderChip({
@@ -244,6 +245,15 @@ for (const name of ["folder", "tools"] as const) {
     expect(document.activeElement).toBe(menus[name].menu().querySelector(":scope > summary"))
   })
 }
+
+test("elevated access stays visible when the Tools menu is closed", async () => {
+  const menus = await compose("Full access")
+  const summary = menus.tools.menu().querySelector("summary")!
+  expect(menus.tools.isOpen()).toBe(false)
+  expect(summary.textContent).toContain("Full access")
+  expect(summary.getAttribute("aria-description")).toBe("Full access")
+  expect(summary.getAttribute("aria-label")).toBe("Tools")
+})
 
 // The Tools menu contains a `<details>` of its own, so "the summary" is
 // ambiguous unless the binding says which one it means. Escape from inside the

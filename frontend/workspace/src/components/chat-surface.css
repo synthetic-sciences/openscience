@@ -126,10 +126,6 @@
   --user-message-radius: var(--radius-sm);
 }
 
-.session-scroller [data-slot="user-message-row"] {
-  align-items: flex-start;
-}
-
 .session-scroller [data-component="user-message"] [data-slot="user-message-content"] {
   width: fit-content;
   max-width: min(72%, 620px);
@@ -154,19 +150,11 @@
   -webkit-font-smoothing: antialiased;
 }
 
-.session-scroller [data-slot="user-message-copy-wrapper"] {
-  margin-top: 1px;
-}
-
-.session-scroller [data-slot="user-message-copy-wrapper"] [data-component="icon-button"] {
-  width: 32px;
-  height: 32px;
+.session-scroller
+  :is([data-slot="user-message-copy-wrapper"], [data-slot="session-turn-response-copy-wrapper"])
+  button {
   min-width: 32px;
   min-height: 32px;
-  border-radius: var(--radius-xs);
-}
-
-.session-scroller [data-slot="session-turn-response-copy-wrapper"] [data-component="button"] {
   border-radius: var(--radius-xs);
 }
 
@@ -676,6 +664,13 @@
 }
 
 @media (pointer: coarse) {
+  .session-scroller
+    :is([data-slot="user-message-copy-wrapper"], [data-slot="session-turn-response-copy-wrapper"])
+    button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .session-scroller [data-slot="assistant-prose"] [data-slot="markdown-copy-button"] {
     opacity: 1;
   }
