@@ -1,3 +1,4 @@
+import { useStudyMonitor } from "./experiments/StudyMonitor"
 import { StudyFraming } from "./StudyFraming"
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show, type JSX } from "solid-js"
 import type { ExperimentRun, ExperimentSeries, LocalGpu, Study, StudyOverview } from "@synsci/sdk/v2/client"
@@ -7,7 +8,7 @@ import { downloadBlob } from "@/artifacts/bytes"
 import { showToast } from "@synsci/ui/toast"
 import { useSDK } from "@/context/sdk"
 import { uiStore } from "@/atlas/store/ui"
-import { IconActivity } from "@/atlas/shared/Icon"
+import { IconActivity, IconCollapse } from "@/atlas/shared/Icon"
 import { colorFor, formatValue, HillClimbChart, MetricChart, type ClimbPoint } from "./experiments/MetricChart"
 import "./AutoresearchPane.css"
 
@@ -181,6 +182,12 @@ export function AutoresearchPane(): JSX.Element {
     setOpen(undefined)
     setPanel(undefined)
   }
+
+  const monitor = useStudyMonitor()
+  createEffect(() => {
+    const id = monitor?.restore()
+    if (id) pick(id)
+  })
 
   const [keys] = createResource(
     () => `${[...selected()].join(",")}:${version()}`,
@@ -534,6 +541,18 @@ export function AutoresearchPane(): JSX.Element {
                     </span>
                   </div>
                   <div class="ar-score__controls">
+                    <Show when={monitor && (current().status === "running" || current().status === "paused")}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="small"
+                        title="Picture in picture"
+                        aria-label="Picture in picture"
+                        onClick={() => monitor?.pin(current())}
+                      >
+                        <IconCollapse />
+                      </Button>
+                    </Show>
                     <em class="ar-status" data-status={current().status} title={statusTitle(current())}>
                       {STATUS_LABEL[current().status]}
                     </em>

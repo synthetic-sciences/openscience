@@ -1,3 +1,4 @@
+import { StudyMonitorProvider } from "./experiments/StudyMonitor"
 import { RightPane } from "@/atlas/RightPane"
 import { SessionRenderProviders } from "@/pages/session-shell"
 
@@ -7,7 +8,9 @@ import { SessionRenderProviders } from "@/pages/session-shell"
 export default function ProjectRightPane(props: { project: string; session: string }) {
   return (
     <SessionRenderProviders>
-      <RightPane project={props.project} session={props.session} />
+      <StudyMonitorProvider>
+        <RightPane project={props.project} session={props.session} />
+      </StudyMonitorProvider>
     </SessionRenderProviders>
   )
 }

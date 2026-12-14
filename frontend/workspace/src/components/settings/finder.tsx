@@ -28,7 +28,7 @@ const shortcuts: Choice[] = [
     anchor: "notifications",
     label: "System notifications",
     scope: "This device",
-    terms: "alert errors permissions agent",
+    terms: "alert errors permissions agent approvals questions test previews lock screen",
   },
   {
     id: "general",

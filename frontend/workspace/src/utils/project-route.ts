@@ -35,6 +35,17 @@ export function projectHref(project: ProjectRouteRecord, directory = project.wor
   return projectPathname(projectSegment(project, directory), sessionID)
 }
 
+/** A CLI or worktree session can be open before its project appears in the Home catalog. */
+export function notificationHref(
+  project: ProjectRouteRecord | undefined,
+  directory: string,
+  sessionID: string | undefined,
+  child: { projectSegment?: string },
+) {
+  if (project) return projectHref(project, directory, sessionID)
+  return child.projectSegment ? projectPathname(child.projectSegment, sessionID) : "/"
+}
+
 export function projectForDirectory(projects: readonly ProjectRouteRecord[], directory: string) {
   return projects.find((project) => project.worktree === directory || (project.sandboxes ?? []).includes(directory))
 }

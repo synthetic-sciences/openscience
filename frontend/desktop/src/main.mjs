@@ -1170,6 +1170,9 @@ ipcMain.handle("openscience:browser-profile", async (event) => {
   return state.visual.engine.profile()
 })
 
+// Match the Start menu shortcut that Windows uses for notification attribution.
+if (process.platform === "win32") app.setAppUserModelId("ai.syntheticsciences.openscience")
+
 app.on("second-instance", () => {
   void createWindow()
 })

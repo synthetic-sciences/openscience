@@ -1,7 +1,7 @@
 import { createOpenScienceClient, type Event } from "@synsci/sdk/v2/client"
 import { createSimpleContext } from "@synsci/ui/context"
 import { createGlobalEmitter } from "@solid-primitives/event-bus"
-import { batch, onCleanup } from "solid-js"
+import { batch, createSignal, onCleanup } from "solid-js"
 import { usePlatform } from "./platform"
 import { useServer } from "./server"
 import { consumeReconnectingStream } from "./reconnecting-event-stream"
@@ -11,11 +11,10 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
   init: () => {
     const server = useServer()
     const platform = usePlatform()
-    const abort = new AbortController()
+    const [reconnecting, setReconnecting] = createSignal(false)
 
     const eventSdk = createOpenScienceClient({
       baseUrl: server.url,
-      signal: abort.signal,
       fetch: platform.fetch,
     })
     const emitter = createGlobalEmitter<{
@@ -71,35 +70,70 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
     }
 
     let yielded = Date.now()
-    void consumeReconnectingStream({
-      connect: () => eventSdk.global.event(),
-      signal: abort.signal,
-      onEvent: async (event) => {
-        const directory = event.directory ?? "global"
-        const payload = event.payload
-        const k = key(directory, payload)
-        if (k) {
-          const i = coalesced.get(k)
-          if (i !== undefined) {
-            queue[i] = undefined
-          }
-          coalesced.set(k, queue.length)
-        }
-        queue.push({ directory, payload })
-        schedule()
+    let reader: AbortController | undefined
+    let warning: ReturnType<typeof setTimeout> | undefined
+    let lastEvent = Date.now()
+    const interrupted = () => {
+      if (warning || disposed) return
+      warning = setTimeout(() => setReconnecting(true), 1_500)
+    }
 
-        if (Date.now() - yielded < 8) return
-        yielded = Date.now()
-        await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      },
-    }).finally(flush)
+    // The generated client normally retries inside its stream. Let our reconnect
+    // loop own the backoff so failed requests and clean EOF have the same UI.
+    const reconnect = () => {
+      if (disposed) return
+      reader?.abort()
+      const controller = new AbortController()
+      reader = controller
+      lastEvent = Date.now()
+      void consumeReconnectingStream({
+        connect: () => eventSdk.global.event({ signal: controller.signal, sseMaxRetryAttempts: 1 }),
+        signal: controller.signal,
+        onDisconnect: interrupted,
+        onEvent: async (event) => {
+          lastEvent = Date.now()
+          if (warning) {
+            clearTimeout(warning)
+            warning = undefined
+            setReconnecting(false)
+          }
+          const directory = event.directory ?? "global"
+          const payload = event.payload
+          const k = key(directory, payload)
+          if (k) {
+            const i = coalesced.get(k)
+            if (i !== undefined) {
+              queue[i] = undefined
+            }
+            coalesced.set(k, queue.length)
+          }
+          queue.push({ directory, payload })
+          schedule()
+
+          if (Date.now() - yielded < 8) return
+          yielded = Date.now()
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        },
+      }).finally(flush)
+    }
+    reconnect()
+
+    // The server emits a heartbeat every 30s. A dead socket can outlive a
+    // healthy HTTP connection, especially after a laptop wakes up.
+    const watchdog = setInterval(() => {
+      if (Date.now() - lastEvent < 75_000) return
+      interrupted()
+      reconnect()
+    }, 15_000)
 
     // Deliver what is already queued while the owner is still alive; anything
     // that arrives after this point must not be emitted into a disposed tree.
     onCleanup(() => {
       flush()
       disposed = true
-      abort.abort()
+      clearTimeout(warning)
+      clearInterval(watchdog)
+      reader?.abort()
     })
 
     const sdk = createOpenScienceClient({
@@ -108,6 +142,6 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       throwOnError: true,
     })
 
-    return { url: server.url, client: sdk, event: emitter }
+    return { url: server.url, client: sdk, event: emitter, reconnecting, reconnect }
   },
 })

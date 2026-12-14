@@ -1,96 +1,80 @@
-import { Show, type JSX } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show, type JSX } from "solid-js"
 import { Button } from "@synsci/ui/button"
 import { useDialog } from "@synsci/ui/context/dialog"
+import { showToast } from "@synsci/ui/toast"
 import { useServer } from "@/context/server"
+import { useGlobalSDK } from "@/context/global-sdk"
 import { DialogSelectServer } from "@/components/dialog-select-server"
-import { FONT_CODE, FONT_SANS } from "@/styles/tokens"
+import "./DisconnectedPanel.css"
 
-/**
- * Banner shown when the local openscience server is confirmed unreachable
- * (healthy() === false — never on the initial `undefined` checking state, to
- * avoid a flash on first load). The health probe re-polls every 10s, so the
- * banner clears itself on recovery.
- */
 export function DisconnectedPanel(): JSX.Element {
   const server = useServer()
+  const sdk = useGlobalSDK()
   const dialog = useDialog()
+  const [offline, setOffline] = createSignal(navigator.onLine === false)
+  // Losing the internet does not disconnect a server running on this laptop.
+  const unavailable = () => !server.isLocal() && offline()
+  const lost = () => server.healthy() === false || unavailable()
+  const visible = () => lost() || sdk.reconnecting()
+  const retry = () => {
+    if (sdk.reconnecting()) sdk.reconnect()
+    void server.refresh()
+  }
+  const network = () => {
+    setOffline(navigator.onLine === false)
+    if (!offline()) retry()
+  }
+  window.addEventListener("offline", network)
+  window.addEventListener("online", network)
+  onCleanup(() => {
+    window.removeEventListener("offline", network)
+    window.removeEventListener("online", network)
+  })
+  createEffect((shown: boolean) => {
+    const current = visible()
+    if (shown && !current) showToast({ title: "Connection restored", variant: "success" })
+    return current
+  }, false)
+
+  const heading = () => {
+    if (unavailable()) return "You’re offline"
+    if (!lost()) return "Reconnecting live updates"
+    return server.isLocal() ? "Local server unavailable" : "Remote server unavailable"
+  }
+  const detail = () => {
+    if (unavailable()) return "We’ll reconnect when the network returns. Your open work stays here."
+    if (!lost()) return "New replies and task progress may be delayed. You can keep drafting."
+    return server.isLocal()
+      ? "Check that OpenScience is running. We’ll keep trying automatically."
+      : "Check the server or your network. We’ll keep trying automatically."
+  }
 
   return (
-    <Show when={server.healthy() === false}>
+    <Show when={visible()}>
       <div
-        role="alert"
-        aria-label="Server connection lost"
-        style={{
-          display: "flex",
-          "align-items": "center",
-          gap: "12px",
-          padding: "9px 18px",
-          background: "var(--color-error-muted, rgba(239,68,68,0.15))",
-          "border-bottom": "1px solid var(--color-error, #ef4444)",
-          "flex-shrink": 0,
-          "flex-wrap": "wrap",
-        }}
+        class="workspace-connection"
+        role={lost() ? "alert" : "status"}
+        aria-label={lost() ? "Server connection lost" : "Reconnecting live updates"}
       >
-        <span
-          style={{
-            width: "7px",
-            height: "7px",
-            "border-radius": "50%",
-            background: "var(--color-error, #ef4444)",
-            "flex-shrink": 0,
-          }}
-        />
-        <div style={{ flex: "1 1 320px", "min-width": 0 }}>
-          <div
-            style={{
-              "font-family": FONT_SANS,
-              "font-size": "12.5px",
-              "font-weight": "var(--font-weight-medium)",
-              color: "var(--color-text)",
-            }}
-          >
-            Can't reach your local OpenScience server
-          </div>
-          <div
-            style={{
-              "font-family": FONT_SANS,
-              "font-size": "11.5px",
-              color: "var(--color-text-muted)",
-              overflow: "hidden",
-              "text-overflow": "ellipsis",
-              "white-space": "nowrap",
-            }}
-          >
-            {server.name} ·{" "}
-            <Show when={server.isLocal()} fallback="Check the server URL or switch servers">
-              Start it with <code style={{ "font-family": FONT_CODE }}>openscience serve</code>
-            </Show>
-            <Show when={server.failures() > 1}> · {server.failures()} failed checks</Show>
-          </div>
+        <div class="workspace-connection__copy">
+          <strong>{heading()}</strong>
+          <span>{detail()}</span>
         </div>
-        <Button
-          type="button"
-          size="large"
-          variant="primary"
-          disabled={server.checking()}
-          onClick={() => void server.refresh()}
-          style={{
-            "flex-shrink": 0,
-          }}
-        >
-          {server.checking() ? "Checking…" : "Retry Now"}
-        </Button>
-        <Button
-          type="button"
-          size="large"
-          variant="secondary"
-          onClick={() => dialog.show(() => <DialogSelectServer />)}
-          style={{
-            "flex-shrink": 0,
-          }}
-        >
-          Switch Server
-        </Button>
+        <div class="workspace-connection__actions">
+          <Button type="button" size="small" variant="secondary" disabled={server.checking()} onClick={retry}>
+            {server.checking() ? "Checking…" : "Retry now"}
+          </Button>
+          <Show when={lost()}>
+            <Button
+              type="button"
+              size="small"
+              variant="ghost"
+              onClick={() => dialog.show(() => <DialogSelectServer />)}
+            >
+              Switch server
+            </Button>
+          </Show>
+        </div>
       </div>
     </Show>
   )

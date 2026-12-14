@@ -752,8 +752,22 @@ export const dict = {
   "settings.general.notifications.agent.title": "Agent",
   "settings.general.notifications.agent.description":
     "Show a system notification when the agent is complete or needs attention",
-  "settings.general.notifications.permissions.title": "Permissions",
-  "settings.general.notifications.permissions.description": "Show a system notification when a permission is required",
+  "settings.general.notifications.permissions.title": "Approvals and questions",
+  "settings.general.notifications.permissions.description":
+    "Show an alert when OpenScience needs permission or an answer.",
+  "settings.general.notifications.previews.title": "Show names in alerts",
+  "settings.general.notifications.previews.description":
+    "Include conversation and project names in system notifications, including on the lock screen.",
+  "settings.general.notifications.test.title": "Test notification",
+  "settings.general.notifications.test.description": "Check delivery even while this window is active.",
+  "settings.general.notifications.test.action": "Send test",
+  "settings.general.notifications.sample": "This is a test notification.",
+  "settings.general.notifications.sent":
+    "Sent to the system. If no alert appeared, check your notification settings and focus mode.",
+  "settings.general.notifications.denied":
+    "Notifications are blocked. Allow them in system or browser settings and try again.",
+  "settings.general.notifications.unavailable":
+    "Notifications are unavailable here. Try the desktop app or a supported browser.",
   "settings.general.notifications.errors.title": "Errors",
   "settings.general.notifications.errors.description": "Show a system notification when an error occurs",
 

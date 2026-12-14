@@ -44,6 +44,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - Save website links in the desktop Browser per conversation. Open them on demand and keep them across restarts with a system keyring. During a handover, you can confirm a sign-in even when the address stays the same.
 - Sign in with Google works in the Browser pane: the agent hands over at Google's sign-in page like at any other site. The pane keeps Electron's own user agent, since Google refuses a browser that poses as another; some institutions still block sign-in from apps, and the agent then suggests your email or the institution's own sign-in.
 - Web fetch follows the browser's rules: the sites you block in Customize → Browser are refused by web fetch too, web fetch asks before reaching a site after the agent read a page you are signed in to, and a site you refuse is not fetched again in that conversation. Blocked sites are kept in their own file beside the Network settings, which keep their format, so an older version still reads them.
+- Watch an Autoresearch study in picture in picture while switching chats or tools. Move the monitor between corners and return to the study with one click.
+
+- See when live updates reconnect and retry without reloading your draft. Get system alerts for questions and approvals, hide project names by default and check notification delivery in General.
+
 - Deployments with a registered xAI device client can offer Grok subscription sign-in separately from xAI API keys.
 - The desktop app now encrypts its stored cookies with the system keyring. This is one-way: after a downgrade to an earlier desktop version, website sign-ins and the workspace sign-in are lost and you sign in again.
 - The model list, opening a project and settings respond faster: choosing default models no longer slows down quadratically as the model catalog grows.

@@ -11,7 +11,7 @@ import { Binary } from "@synsci/util/binary"
 import { EventSessionError } from "@synsci/sdk/v2"
 import { Persist, persisted } from "@/utils/persist"
 import { playSound, preloadSound, soundSrc } from "@/utils/sound"
-import { projectForDirectory, projectHref, resolveProjectRoute } from "@/utils/project-route"
+import { projectForDirectory, notificationHref, resolveProjectRoute } from "@/utils/project-route"
 
 type NotificationBase = {
   directory?: string
@@ -176,11 +176,11 @@ export const { provider: NotificationProvider } = createSimpleContext({
             session: sessionID,
           })
 
-          const href = project ? projectHref(project, directory, sessionID) : "/"
+          const href = notificationHref(project, directory, sessionID, syncStore)
           if (settings.notifications.agent()) {
             void platform.notify(
               language.t("notification.session.responseReady.title"),
-              session?.title ?? sessionID,
+              settings.notifications.previews() ? session?.title : undefined,
               href,
             )
           }
@@ -208,10 +208,9 @@ export const { provider: NotificationProvider } = createSimpleContext({
             session: sessionID ?? "global",
             error,
           })
-          const description =
-            session?.title ??
-            (typeof error === "string" ? error : language.t("notification.session.error.fallbackDescription"))
-          const href = project ? projectHref(project, directory, sessionID) : "/"
+          // Provider errors may contain paths and prompts. Even with previews, only show the title.
+          const description = settings.notifications.previews() ? session?.title : undefined
+          const href = notificationHref(project, directory, sessionID, syncStore)
           if (settings.notifications.errors()) {
             void platform.notify(language.t("notification.session.error.title"), description, href)
           }

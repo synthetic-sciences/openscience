@@ -98,7 +98,7 @@ import { getFilename } from "@synsci/util/path"
 import { usePlatform } from "./platform"
 import { useLanguage } from "@/context/language"
 import { Persist, persisted } from "@/utils/persist"
-import { projectScope } from "@/utils/project-route"
+import { projectScope, projectSegment } from "@/utils/project-route"
 import { checksum } from "@synsci/util/encode"
 
 type ProjectMeta = {
@@ -134,6 +134,7 @@ type State = {
   command: Command[]
   skill: Skill[]
   project: string
+  projectSegment?: string
   projectMeta: ProjectMeta | undefined
   icon: string | undefined
   provider: ProviderListResponse
@@ -855,13 +856,16 @@ function createGlobalSync() {
       if (!meta) return
       const sdk = sdkFor(directory, projectID)
 
-      setStore("status", "loading")
-
+      // New stores start in loading. Re-entering it on reconnect would unmount
+      // all open project tools and discard their transient state.
       // projectMeta is synced from persisted storage in ensureChild.
       // vcs is seeded from persisted storage in ensureChild.
 
       const blockingRequests = {
-        project: () => sdk.project.current().then((x) => setStore("project", x.data!.id)),
+        project: () =>
+          sdk.project
+            .current()
+            .then((x) => setStore({ project: x.data!.id, projectSegment: projectSegment(x.data!, directory) })),
         provider: () => updateProvider(directory, projectID, (value) => setStore("provider", reconcile(value))),
         agent: () => sdk.app.agents().then((x) => setStore("agent", x.data ?? [])),
         config: () => sdk.config.get().then((x) => setStore("config", x.data!)),

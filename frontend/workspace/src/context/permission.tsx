@@ -11,7 +11,7 @@ import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { useSettings } from "@/context/settings"
 import { playSound, preloadSound, soundSrc } from "@/utils/sound"
-import { projectForDirectory, projectHref, projectScope, resolveProjectRoute } from "@/utils/project-route"
+import { projectForDirectory, notificationHref, projectScope, resolveProjectRoute } from "@/utils/project-route"
 
 type PermissionRespondFn = (input: {
   sessionID: string
@@ -142,27 +142,31 @@ export const { provider: PermissionProvider } = createSimpleContext({
 
     const unsubscribe = globalSDK.event.listen((e) => {
       const event = e.details
-      if (event?.type !== "permission.asked") return
+      if (event?.type !== "permission.asked" && event.type !== "question.asked") return
 
-      const perm = event.properties
-      if (settings.sounds.enabled()) {
+      const question = event.type === "question.asked"
+      const request = event.properties
+      if (!question && settings.sounds.enabled()) {
         playSound(soundSrc(settings.sounds.permissions()), settings.sounds.volume())
       }
 
       if (settings.notifications.permissions()) {
         const project = projectForDirectory(globalSync.data.project, e.name)
         const [syncStore] = globalSync.child(e.name, { bootstrap: false })
-        const session = syncStore.session.find((item) => item.id === perm.sessionID)
-        const projectName =
-          ((project as { name?: string } | undefined)?.name || e.name.split(/[\\/]/).filter(Boolean).at(-1)) ??
-          project?.id ??
-          "OpenScience"
-        const description = language.t("notification.permission.description", {
-          sessionTitle: session?.title ?? perm.sessionID,
-          projectName,
-        })
-        const href = project ? projectHref(project, e.name, perm.sessionID) : "/"
-        void platform.notify(language.t("notification.permission.title"), description, href)
+        const href = notificationHref(project, e.name, request.sessionID, syncStore)
+        const title = language.t(question ? "notification.question.title" : "notification.permission.title")
+        const preview = () => {
+          if (!settings.notifications.previews()) return
+          const session = syncStore.session.find((item) => item.id === request.sessionID)
+          if (!session?.title || !project) return session?.title
+          const projectName = globalSync.data.project.find((item) => item.id === project.id)?.name
+          if (!projectName) return session.title
+          return language.t(question ? "notification.question.description" : "notification.permission.description", {
+            sessionTitle: session.title,
+            projectName,
+          })
+        }
+        void platform.notify(title, preview(), href)
       }
     })
     onCleanup(unsubscribe)
