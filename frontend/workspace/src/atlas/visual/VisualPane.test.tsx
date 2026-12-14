@@ -157,6 +157,83 @@ const buttonNamed = (host: HTMLElement, name: string) =>
   [...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === name)
 
 describe("Visual pane", () => {
+  test("reader hides the live page, displays plain text locally and restores the page on Escape", async () => {
+    const fake = fakeBridge()
+    const drafts: string[] = []
+    const { host } = mount(fake.bridge, () => true, fakeSites().sites, {
+      quote: (value) => !!drafts.push(value),
+      send: (value) => !!drafts.push(value),
+    })
+    const page = state({ control: "person", view: "web", web: { active: ARXIV.id, tabs: [ARXIV] } })
+    const reading = {
+      kind: "reader" as const,
+      tab: ARXIV.id,
+      url: ARXIV.url,
+      title: ARXIV.title,
+      text: "<img src='https://example.org/unsafe'> Findings",
+      truncated: true,
+    }
+    fake.push({ ...page, reading })
+    fake.push(page)
+    await until(() => last(fake)?.visible === false)
+    expect(last(fake)?.visible).toBe(false)
+    const section = host.querySelector<HTMLElement>('[aria-label="Reader view"]')!
+    expect(document.activeElement).toBe(section)
+    expect(section.querySelector("article p")?.textContent).toBe(reading.text)
+    expect(section.querySelector("img,iframe,a")).toBeNull()
+    expect(section.querySelector("small")).not.toBeNull()
+    const size = () => section.querySelector<HTMLElement>("article")?.parentElement?.style.fontSize
+    const before = size()
+    section.querySelector<HTMLButtonElement>('button[aria-label="Increase text size"]')!.click()
+    expect(size()).not.toBe(before)
+    expect(fake.calls).toEqual([])
+    expect(drafts).toEqual([])
+    section.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    await until(() => last(fake)?.visible === true)
+    expect(last(fake)?.visible).toBe(true)
+    expect(host.querySelector("article")).toBeNull()
+  })
+
+  test("compare waits for two different page selections and discards excerpts on dismissal or lost access", () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    const select = (tab: WebTab, text: string) =>
+      state({
+        control: "person",
+        view: "web",
+        web: { active: tab.id, tabs: [ARXIV, UNTITLED] },
+        reading: { kind: "compare", tab: tab.id, url: tab.url, text },
+      })
+    const one = select(ARXIV, "Private passage")
+    const two = select(UNTITLED, "Second")
+    fake.push(one)
+    expect(buttonNamed(host, "Clear")).toBeDefined()
+    expect(host.textContent).not.toContain("Private passage")
+    fake.push(select(ARXIV, "Revised first"))
+    expect(host.querySelector("article")).toBeNull()
+    fake.push({ ...two, reading: undefined })
+    fake.push(two)
+    expect([...host.querySelectorAll("article p")].map((node) => node.textContent)).toEqual(["Revised first", "Second"])
+    expect(fake.calls).toEqual([])
+    buttonNamed(host, "Back to page")!.click()
+    expect(host.querySelector("article")).toBeNull()
+    for (const lost of [
+      { ...one, control: "agent" as const },
+      { ...one, shownElsewhere: true },
+      { ...one, busy: "read" },
+      { ...one, web: { ...one.web, handover: true } },
+      { ...one, web: { ...one.web, tabs: [{ ...ARXIV, signedIn: true }] } },
+    ]) {
+      fake.push(one)
+      fake.push(lost)
+      fake.push(two)
+      expect(host.querySelector("article")).toBeNull()
+      buttonNamed(host, "Clear")!.click()
+    }
+    fake.push({ ...one, reading: { ...one.reading!, tab: UNTITLED.id } })
+    expect(buttonNamed(host, "Clear")).toBeUndefined()
+  })
+
   test("a website quote goes to the draft once, only in the visible owning conversation", () => {
     const { bridge, push } = fakeBridge()
     const quotes: string[] = []

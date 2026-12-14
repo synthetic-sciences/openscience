@@ -22,6 +22,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Check remaining ChatGPT subscription limits and Anthropic API rate limits in the account picker and **Customize → Models**.
 
+- Right-click a public page in the desktop Browser to read article text, compare two selected passages or copy a screenshot region to the clipboard.
+
 - Start a worker directly from **Background tasks** and keep working in the main chat while it runs.
 
 - Quote a side-chat reply or a selected passage in the main draft while keeping your existing text and attachments. Side chats display the parent title and clear the unread badge when you reach the reply.
