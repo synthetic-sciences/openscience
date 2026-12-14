@@ -14,7 +14,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Press **Escape** to reset an edited browser address before closing the panel in a compact window.
 
-- Select text and choose **Ask OpenScience** to quote it in your draft. Drag text into chat, annotate project PDFs and quote passages from supported desktop websites.
+- Select text and choose **Ask OpenScience** to quote it in your draft. The selection toolbar follows the passage as images load or the pane resizes. Drag text into chat, annotate project PDFs and quote passages from supported desktop websites. Notes on the same PDF line remain individually selectable as you zoom.
 
 - Keep keyboard focus on the tab you move, retain task briefs when returning to chat on a small screen, and offer browser continuation only when a model is available.
 

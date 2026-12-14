@@ -19,6 +19,15 @@ function element(node: Node) {
   return node instanceof HTMLElement ? node : node.parentElement
 }
 
+function position(range: Range) {
+  const rect = range.getBoundingClientRect()
+  if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > window.innerHeight) return
+  const below = rect.top < 52
+  const x = Math.max(100, Math.min(window.innerWidth - 100, rect.left + rect.width / 2))
+  const y = below ? Math.min(window.innerHeight - 48, rect.bottom + 7) : rect.top - 7
+  return { x, y, below }
+}
+
 export function excerpt(area: string, selection: Selection | null): Excerpt | undefined {
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return
   const range = selection.getRangeAt(0)
@@ -29,8 +38,8 @@ export function excerpt(area: string, selection: Selection | null): Excerpt | un
   const ignore =
     "input, textarea, select, button, [contenteditable=true]:not(.cm-content), [aria-hidden=true], [hidden], .xterm, .selection-tools"
   if (start.closest(ignore) || end.closest(ignore)) return
-  const rect = range.getBoundingClientRect()
-  if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > window.innerHeight) return
+  const anchor = position(range)
+  if (!anchor) return
   const pdf = start.closest<HTMLElement>(".pdf-viewer-page")
   const last = end.closest<HTMLElement>(".pdf-viewer-page")
   const file = start.closest<HTMLElement>("[data-quote-source]")?.dataset.quoteSource
@@ -39,16 +48,51 @@ export function excerpt(area: string, selection: Selection | null): Excerpt | un
   const label = [file, where].filter(Boolean).join(", ")
   const text = selection.toString().trim()
   if (!text) return
-  const below = rect.top < 52
-  const x = Math.max(100, Math.min(window.innerWidth - 100, rect.left + rect.width / 2))
-  const y = below ? Math.min(window.innerHeight - 48, rect.bottom + 7) : rect.top - 7
-  return { text: label ? label + "\n" + text : text, range: range.cloneRange(), pane, page, x, y, below }
+  return { text: label ? label + "\n" + text : text, range: range.cloneRange(), pane, page, ...anchor }
 }
 
 export function SelectionTools(props: { area: string; owner: string; ask: (text: string) => boolean }) {
   const [state, set] = createStore<{ picked?: Excerpt }>({})
   const clear = () => set("picked", undefined)
   createEffect(on(() => props.owner, clear))
+  // Images, new lines of streamed text and font changes can move a range
+  // without a selectionchange. Only observe layout while the tools are open.
+  createEffect(
+    on(
+      () => state.picked?.range,
+      (range) => {
+        const pane = state.picked?.pane
+        if (!range || !pane) return
+        const refresh = () => {
+          if (state.picked?.range !== range) return
+          if (!pane.isConnected || !pane.contains(range.commonAncestorContainer)) return clear()
+          const anchor = position(range)
+          if (!anchor) return clear()
+          set("picked", anchor)
+        }
+        const sizes = typeof ResizeObserver !== "undefined" ? new ResizeObserver(refresh) : undefined
+        for (
+          let node = element(range.commonAncestorContainer);
+          node && pane.contains(node);
+          node = node.parentElement
+        ) {
+          sizes?.observe(node)
+        }
+        const shifts = window.PerformanceObserver?.supportedEntryTypes?.includes("layout-shift")
+          ? new PerformanceObserver(refresh)
+          : undefined
+        shifts?.observe({ type: "layout-shift" })
+        pane.addEventListener("load", refresh, true)
+        window.addEventListener("resize", refresh)
+        onCleanup(() => {
+          sizes?.disconnect()
+          shifts?.disconnect()
+          pane.removeEventListener("load", refresh, true)
+          window.removeEventListener("resize", refresh)
+        })
+      },
+    ),
+  )
   onMount(() => {
     let frame = 0
     const update = () => {
@@ -71,13 +115,11 @@ export function SelectionTools(props: { area: string; owner: string; ask: (text:
     document.addEventListener("selectionchange", update)
     document.addEventListener("keydown", key, true)
     document.addEventListener("scroll", dismiss, true)
-    window.addEventListener("resize", dismiss)
     onCleanup(() => {
       cancelAnimationFrame(frame)
       document.removeEventListener("selectionchange", update)
       document.removeEventListener("keydown", key, true)
       document.removeEventListener("scroll", dismiss, true)
-      window.removeEventListener("resize", dismiss)
     })
   })
   function use(pick: Excerpt, note = false) {

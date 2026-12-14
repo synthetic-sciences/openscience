@@ -85,12 +85,34 @@ test("a real selected document passage dropped into the conversation quotes its 
   const editor = page.locator(promptSelector)
   await editor.fill("My draft")
   await drop(page, editor, ["manuscript.md"])
+  // Load the image above the paragraph late, as on a slow project connection.
+  const image = Promise.withResolvers<void>()
+  await page.route(/\/file\/raw\?.*wordmark\.svg\b/i, async (route) => {
+    await image.promise
+    await route.continue()
+  })
   await openWorkspaceFile(page, "README.md")
   const view = page.locator('[data-component="file-view"]:visible')
   const text = "The open-source AI workbench for scientific research."
   const paragraph = view.getByText(text, { exact: true })
-  await paragraph.selectText()
-  await expect(page.getByRole("button", { name: "Ask OpenScience", exact: true })).toBeVisible()
+  const logo = view.getByRole("img", { name: "OpenScience", exact: true })
+  const tools = page.getByRole("group", { name: "Selected text", exact: true })
+  const aligned = () =>
+    tools.evaluate((node) => {
+      const gap =
+        document.getSelection()!.getRangeAt(0).getBoundingClientRect().top - node.getBoundingClientRect().bottom
+      return gap >= 0 && gap < 16
+    })
+  try {
+    await paragraph.selectText()
+    await expect(page.getByRole("button", { name: "Ask OpenScience", exact: true })).toBeVisible()
+    await expect(logo).toHaveJSProperty("complete", false)
+    await expect.poll(aligned).toBe(true)
+  } finally {
+    image.resolve()
+  }
+  await logo.evaluate((node) => (node as HTMLImageElement).decode())
+  await expect.poll(aligned).toBe(true)
   const range = await paragraph.evaluate(() => {
     const rect = document.getSelection()!.getRangeAt(0).getClientRects()[0]!
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }

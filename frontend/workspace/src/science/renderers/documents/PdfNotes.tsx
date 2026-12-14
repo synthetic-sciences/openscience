@@ -1,4 +1,4 @@
-import { For, onCleanup, onMount, Show } from "solid-js"
+import { createMemo, For, onCleanup, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Portal } from "solid-js/web"
 import { showToast } from "@synsci/ui/toast"
@@ -16,6 +16,7 @@ function load(key: string): Highlight[] {
         typeof item.text === "string" &&
         typeof item.note === "string" &&
         Array.isArray(item.boxes) &&
+        item.boxes.length > 0 &&
         item.boxes.every((box: Box) => box && [box.left, box.top, box.width, box.height].every(Number.isFinite)),
     )
   } catch {
@@ -66,6 +67,37 @@ export function PdfNotes(props: { host: HTMLElement; storage: string; rendered: 
     if (!props.generation || page > props.rendered) return
     return props.host.querySelector<HTMLElement>('[data-page="' + page + '"] .pdf-viewer-sheet')
   }
+  // Highlights on the same line can share their text position, but each
+  // note needs a separate target. Reserve room below for the remaining pins.
+  const pins = createMemo(() => {
+    const pages = new Map<number, number[]>()
+    const positions = new Map<number, { top: string; right: string }>()
+    const top = (index: number) => state.items[index].boxes[0].top
+    state.items.forEach((item, index) => {
+      const group = pages.get(item.page)
+      if (group) group.push(index)
+      else pages.set(item.page, [index])
+    })
+    for (const [page, indices] of pages) {
+      const canvas = sheet(page)?.querySelector("canvas")
+      if (!canvas) continue
+      const height = parseFloat(canvas.style.height) || canvas.clientHeight
+      const step = 22
+      const rows = Math.max(1, Math.floor(height / step))
+      indices.sort((a, b) => top(a) - top(b))
+      let next = 0
+      indices.forEach((index, order) => {
+        const row = order % rows
+        const column = Math.floor(order / rows)
+        const remaining = Math.min(rows - row, indices.length - order)
+        const desired = Math.min((top(index) / 100) * height, height - remaining * step)
+        const y = Math.max(row === 0 ? 0 : next, desired)
+        positions.set(index, { top: y + "px", right: 2 + column * step + "px" })
+        next = y + step
+      })
+    }
+    return positions
+  })
   return (
     <>
       <For each={state.items}>
@@ -89,9 +121,9 @@ export function PdfNotes(props: { host: HTMLElement; storage: string; rendered: 
                 <button
                   class="pdf-note-pin"
                   type="button"
-                  aria-label={"Edit highlight on page " + item.page}
+                  aria-label={`Edit highlight on page ${item.page}, note ${index() + 1}`}
                   title={item.note || item.text}
-                  style={{ top: item.boxes[0]?.top + "%" }}
+                  style={pins().get(index())}
                   onClick={() => edit(item, index())}
                 >
                   {index() + 1}

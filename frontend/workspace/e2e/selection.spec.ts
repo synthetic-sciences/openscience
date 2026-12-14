@@ -66,7 +66,24 @@ test("PDF highlights attach to a page, survive zoom and allow editing, quoting a
   await viewer.getByRole("button", { name: "Save highlight" }).click()
   const pin = viewer.getByRole("button", { name: "Edit highlight on page 1" })
   await expect(pin).toHaveAttribute("title", "Check this")
+  await target.selectText()
+  await page.getByRole("button", { name: "Highlight and add note" }).click()
+  await viewer.getByLabel("Note", { exact: true }).fill("Compare with figure 2")
+  await viewer.getByRole("button", { name: "Save highlight" }).click()
+  await expect(pin).toHaveCount(2)
+  const separate = () =>
+    pin.evaluateAll((items) => {
+      if (items.length !== 2) return false
+      const [first, second] = items.map((item) => item.getBoundingClientRect())
+      return first.bottom <= second.top || second.bottom <= first.top
+    })
+  await expect.poll(separate).toBe(true)
   await page.getByRole("button", { name: "Zoom in", exact: true }).click()
+  await expect.poll(separate).toBe(true)
+  await pin.last().click()
+  await expect(viewer.getByLabel("Note", { exact: true })).toHaveValue("Compare with figure 2")
+  await viewer.getByRole("button", { name: "Remove", exact: true }).click()
+  await expect(pin).toHaveCount(1)
   await pin.click()
   await expect(viewer.getByLabel("Note", { exact: true })).toHaveValue("Check this")
   await viewer.getByRole("button", { name: "Remove", exact: true }).click()
