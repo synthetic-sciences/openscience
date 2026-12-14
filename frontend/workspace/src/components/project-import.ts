@@ -4,7 +4,7 @@ const FLAG = "import=conversations"
 
 /** POST /global/project validates strictly, so the import choice never travels in the body. */
 export function projectCreateBody(input: ProjectCreateInput): Omit<ProjectCreateInput, "importConversations"> {
-  return { name: input.name, sources: input.sources }
+  return { name: input.name, sources: input.sources, ...(input.example ? { example: input.example } : {}) }
 }
 
 /** The new project's URL, marked to import its Claude Code and Codex conversations once. */

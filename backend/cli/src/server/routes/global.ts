@@ -12,6 +12,7 @@ import { lazy } from "@synsci/util/lazy"
 import { Config } from "../../config/config"
 import { errors } from "../error"
 import { Project } from "@/project/project"
+import { seedExample } from "@/project/example"
 import { ManagedProject } from "@/project/managed"
 import { SessionFilesystem } from "@/session/filesystem"
 import { ServerIdentity } from "../identity"
@@ -59,13 +60,15 @@ const ProjectCreate = z
     name: ProjectName,
     sources: ProjectSource.array().max(10).default([]),
     operation_id: z.string().uuid().optional(),
+    example: z.literal("shade").optional(),
   })
   .strict()
+  .refine((input) => !input.example || !input.sources.length, "Example projects cannot connect source folders")
 
 function projectFingerprint(input: z.infer<typeof ProjectCreate>) {
   return crypto
     .createHash("sha256")
-    .update(JSON.stringify({ name: input.name, sources: input.sources }))
+    .update(JSON.stringify({ name: input.name, sources: input.sources, example: input.example }))
     .digest("hex")
 }
 
@@ -132,6 +135,7 @@ export const GlobalRoutes = lazy(() =>
       async (c) => {
         const input = c.req.valid("json")
         const checkpoint = async (created: Project.Info) => {
+          if (input.example) await seedExample(created.worktree)
           await Instance.provide({
             directory: created.worktree,
             projectID: created.id,

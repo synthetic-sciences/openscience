@@ -43,6 +43,7 @@ const mount = (view: () => JSX.Element) => {
 }
 
 function Harness(props: {
+  allowExample?: boolean
   onCreate: (input: ProjectCreateInput) => Promise<void>
   onChooseSources: () => void
   sources?: string[]
@@ -56,6 +57,7 @@ function Harness(props: {
     dialog.show(() =>
       subject.DialogCreateProject({
         onCreate: props.onCreate,
+        allowExample: props.allowExample,
         onChooseSources: props.onChooseSources,
         sources: props.sources,
         os: props.os,
@@ -83,6 +85,7 @@ describe("DialogCreateProject", () => {
 
     host.querySelector<HTMLButtonElement>("button")?.click()
     expect(document.body.textContent).toContain("optionally connect folders")
+    expect(document.body.querySelector('input[name="example"]')).toBeNull()
     const input = document.body.querySelector<HTMLInputElement>('input[name="name"]')
     if (input) {
       input.value = "Cell atlas"
@@ -95,6 +98,38 @@ describe("DialogCreateProject", () => {
     await Promise.resolve()
 
     expect(inputs).toEqual([{ name: "Cell atlas", sources: [] }])
+  })
+
+  test("the sample is opt-in, respects a custom name and keeps the project isolated", async () => {
+    const inputs: ProjectCreateInput[] = []
+    const host = mount(() =>
+      dialogs.DialogProvider({
+        get children() {
+          return Harness({
+            allowExample: true,
+            onCreate: async (input) => {
+              inputs.push(input)
+            },
+            onChooseSources: () => {},
+          })
+        },
+      }),
+    )
+    host.querySelector<HTMLButtonElement>("button")?.click()
+    const input = document.body.querySelector<HTMLInputElement>('input[name="name"]')!
+    input.value = "Test project"
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    const sample = document.body.querySelector<HTMLInputElement>('input[name="example"]')!
+    expect(sample.checked).toBe(false)
+    sample.click()
+    expect(input.value).toBe("Test project")
+    expect(document.body.textContent).not.toContain("Add source folders")
+    sample.click()
+    expect(document.body.textContent).toContain("Add source folders")
+    sample.click()
+    document.body.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+    await Promise.resolve()
+    expect(inputs).toEqual([{ name: "Test project", example: "shade", sources: [] }])
   })
 
   test("opens the source-folder chooser from the primary source area", () => {

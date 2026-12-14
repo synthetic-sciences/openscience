@@ -13,7 +13,7 @@ import { DialogCreateProject, type ProjectCreateInput } from "./dialog-create-pr
 import { projectCreateBody } from "./project-import"
 
 export function useCreateProjectDialog(
-  created: (project: Project, importConversations: boolean) => void,
+  created: (project: Project, importConversations: boolean, example: boolean) => void,
   options?: { inSettings: boolean },
 ) {
   const sdk = useGlobalSDK()
@@ -27,7 +27,7 @@ export function useCreateProjectDialog(
     if (!project) throw new Error("The server did not return the created project.")
     sync.project.remember(project)
     setDraft({ name: "", sources: [] })
-    created(project, input.importConversations === true)
+    created(project, input.importConversations === true, !!input.example)
   }
 
   const mergeSources = (result: string | string[] | null) => {
@@ -64,6 +64,7 @@ export function useCreateProjectDialog(
   function createDialog() {
     return (
       <DialogCreateProject
+        allowExample={server.isLocal() && !options?.inSettings}
         allowConversationImport={!options?.inSettings}
         name={draft().name}
         sources={draft().sources}
