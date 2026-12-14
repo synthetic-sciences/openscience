@@ -15,8 +15,12 @@ import {
   type JSX,
 } from "solid-js"
 import { useLocation, useNavigate, useParams } from "@solidjs/router"
+import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { SessionTurn } from "@synsci/ui/session-turn"
+import { IconButton } from "@synsci/ui/icon-button"
+import { Bookmark, createBookmarks, SessionOutline } from "./session-outline"
+import { promptText, type Entry } from "./session-reading"
 import { isContinuationCarrier } from "@synsci/ui/session-turn-carrier"
 import { createAutoScroll } from "@synsci/ui/hooks"
 import { useSync } from "@/context/sync"
@@ -379,19 +383,47 @@ export default function Page(): JSX.Element {
     }
   }
 
-  async function forkSession(messageID?: string) {
+  const bookmarks = createBookmarks()
+  const [fork, setFork] = createStore<{ draft?: { scope: string; id: string; text: string }; busy: boolean }>({
+    busy: false,
+  })
+  createEffect(() => {
+    const draft = fork.draft
+    if (!draft || draft.scope !== sdk.scope || draft.id !== params.id || !prompt.ready()) return
+    setFork("draft", undefined)
+    if (prompt.dirty()) return
+    prompt.set([{ type: "text", content: draft.text, start: 0, end: draft.text.length }], draft.text.length)
+    requestAnimationFrame(() => {
+      if (draft.scope !== sdk.scope || draft.id !== params.id) return
+      conversationPanelElement?.querySelector<HTMLElement>('[data-component="prompt-input"]')?.focus()
+    })
+  })
+
+  async function forkSession(messageID?: string, edit?: string) {
     const sessionID = params.id
-    if (!sessionID || sessionID === "new") return
+    const scope = sdk.scope
+    if (!sessionID || sessionID === "new" || fork.busy) return
+    setFork("busy", true)
     try {
       const forked = await sdk.client.session.fork({ sessionID, messageID }).then((response) => response.data)
       if (!forked?.id) throw new Error("The new session was not returned by the server.")
+      if (sdk.scope !== scope) return
       await sync.session.fetch(1)
+      if (sdk.scope !== scope || sessionID !== params.id) return
+      if (edit) setFork("draft", { id: forked.id, scope, text: edit })
       sessionTabs.open(forked.id)
       navigate(`/${params.dir}/session/${forked.id}`)
-      toast.success("Session forked", "Continue independently from the selected turn.")
+      toast.success(
+        "Session forked",
+        edit
+          ? "Edit your message before sending. Reattach any files you need."
+          : "Continue independently from the selected turn.",
+      )
     } catch (error: unknown) {
       console.error("session.fork failed", error)
       toast.error("Could not fork session", error instanceof Error ? error.message : String(error))
+    } finally {
+      setFork("busy", false)
     }
   }
 
@@ -1087,6 +1119,38 @@ export default function Page(): JSX.Element {
     historyVersion++
   }
 
+  const jump = (entry: Entry, query: string) => {
+    const row = chatElement?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(entry.id)}"]`)
+    if (!row || !chatElement) return
+    cancelRestoration()
+    chatScroll.pause()
+    const text = query.toLowerCase()
+    const selector = entry.role === "prompt" ? '[data-slot="user-message-text"]' : '[data-component="text-part"]'
+    const parts = [...row.querySelectorAll<HTMLElement>(selector)]
+    const part = parts.find((item) => item.textContent?.toLowerCase().includes(text)) ?? parts.at(-1)
+    const block =
+      query && part
+        ? [...part.querySelectorAll<HTMLElement>("p, li, pre, tr, h1, h2, h3")].find((el) =>
+            el.textContent?.toLowerCase().includes(text),
+          )
+        : undefined
+    const target = block ?? part ?? row
+    const box = chatElement.getBoundingClientRect()
+    const from = entry.role === "prompt" ? row : target
+    chatElement.scrollTop +=
+      from.getBoundingClientRect().top - box.top - (entry.role === "prompt" ? 12 : box.height / 3)
+    chatScroll.handleScroll()
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      target.animate(
+        [
+          { backgroundColor: "color-mix(in srgb, var(--color-focus) 20%, transparent)" },
+          { backgroundColor: "transparent" },
+        ],
+        { duration: 1050 },
+      )
+    }
+  }
+
   const followLatest = () => {
     cancelRestoration()
     chatScroll.forceScrollToBottom()
@@ -1324,7 +1388,17 @@ export default function Page(): JSX.Element {
             }}
             onBack={() => navigate("/")}
             onToggleSessions={() => setMobileSessionsOpen((open) => !open)}
-          />
+          >
+            <Show when={params.id && turnMessages().length}>
+              <SessionOutline
+                marks={bookmarks}
+                id={params.id!}
+                reverted={revertInfo()?.messageID}
+                onJump={jump}
+                onMore={loadOlderMessages}
+              />
+            </Show>
+          </Header>
           <div
             style={{
               flex: 1,
@@ -1565,6 +1639,25 @@ export default function Page(): JSX.Element {
                                 <SessionTurn
                                   sessionID={params.id!}
                                   messageID={message.id}
+                                  promptActions={
+                                    <>
+                                      <Bookmark marks={bookmarks} id={message.id} role="prompt" />
+                                      <Show when={!activeSession()?.parentID}>
+                                        <IconButton
+                                          type="button"
+                                          variant="ghost"
+                                          icon="pencil-line"
+                                          aria-label="Edit in new branch"
+                                          title="Edit text in a new branch"
+                                          disabled={fork.busy}
+                                          onClick={() =>
+                                            void forkSession(message.id, promptText(sync.data.part[message.id]))
+                                          }
+                                        />
+                                      </Show>
+                                    </>
+                                  }
+                                  responseActions={<Bookmark marks={bookmarks} id={message.id} role="response" />}
                                   lastUserMessageID={lastUserMessage()?.id}
                                   stepsExpanded={traceExpansion.expanded(message.id)}
                                   onStepsExpandedToggle={() => traceExpansion.toggle(message.id)}
@@ -1597,6 +1690,7 @@ export default function Page(): JSX.Element {
                                   <button
                                     type="button"
                                     class="session-turn-action"
+                                    disabled={fork.busy}
                                     onClick={() => void forkSession(nextTurnID(message.id))}
                                     aria-label="Fork session from this turn"
                                     title="Fork from here"
@@ -1747,6 +1841,7 @@ function CompactionBoundary(props: {
 }
 
 function Header(props: {
+  children?: JSX.Element
   title: string
   tabs: SessionTabItem[]
   active: string
@@ -1788,6 +1883,7 @@ function Header(props: {
         onRename={props.onRename}
         onWarm={props.onWarm}
       />
+      {props.children}
       <SessionContextUsage variant="header" sample={props.context} />
       <Show when={!uiStore.rightPaneOpen()}>
         <WorkMenu sessionID={props.active === "new" ? undefined : props.active} launcher />

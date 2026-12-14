@@ -48,6 +48,7 @@ import { Icon } from "./icon"
 import { Card } from "./card"
 import { Dynamic } from "solid-js/web"
 import { Button } from "./button"
+import { DropdownMenu } from "./dropdown-menu"
 import { Spinner } from "./spinner"
 import { createStore } from "solid-js/store"
 import { createAutoScroll } from "../hooks"
@@ -474,6 +475,8 @@ export function SessionTurn(
     lastUserMessageID?: string
     stepsExpanded?: boolean
     onStepsExpandedToggle?: () => void
+    promptActions?: JSX.Element
+    responseActions?: JSX.Element
     onUserInteracted?: () => void
     classes?: {
       root?: string
@@ -826,7 +829,7 @@ export function SessionTurn(
   const copyTimer = { current: undefined as ReturnType<typeof setTimeout> | undefined }
   onCleanup(() => clearTimeout(copyTimer.current))
 
-  const handleCopy = async () => {
+  const handleCopy = async (format: "markdown" | "plain" | "latex" = "markdown") => {
     const content = response()
     if (!content) return
     clearTimeout(copyTimer.current)
@@ -835,13 +838,19 @@ export function SessionTurn(
       setCopy("error", true)
       return
     }
-    await navigator.clipboard.writeText(content).then(
-      () => {
-        setCopy("copied", true)
-        copyTimer.current = setTimeout(() => setCopy("copied", false), 2000)
-      },
-      () => setCopy("error", true),
-    )
+    const result =
+      format === "markdown"
+        ? Promise.resolve(content)
+        : import("./copy-response").then(({ formatResponse }) => formatResponse(content, format))
+    await result
+      .then((text) => navigator.clipboard.writeText(text))
+      .then(
+        () => {
+          setCopy("copied", true)
+          copyTimer.current = setTimeout(() => setCopy("copied", false), 2000)
+        },
+        () => setCopy("error", true),
+      )
   }
 
   const [rootRef, setRootRef] = createSignal<HTMLDivElement | undefined>()
@@ -1060,7 +1069,7 @@ export function SessionTurn(
                     <div data-slot="session-turn-sticky" ref={setStickyRef}>
                       {/* User Message */}
                       <div data-slot="session-turn-message-content" aria-live="off">
-                        <Message message={msg()} parts={stickyParts()} />
+                        <Message message={msg()} parts={stickyParts()} actions={props.promptActions} />
                       </div>
                     </div>
                     {/* One disclosure owns this turn's trace, never the whole
@@ -1164,6 +1173,23 @@ export function SessionTurn(
                             >
                               {copy.copied ? i18n.t("ui.message.copied") : i18n.t("ui.message.copy")}
                             </Button>
+                            <DropdownMenu placement="bottom-start">
+                              <DropdownMenu.Trigger aria-label="Copy as" title="Copy as" class="copy-response-format">
+                                <Icon name="chevron-down" size="small" />
+                              </DropdownMenu.Trigger>
+                              <DropdownMenu.Portal>
+                                <DropdownMenu.Content>
+                                  <DropdownMenu.Item onSelect={() => void handleCopy("markdown")}>
+                                    Markdown
+                                  </DropdownMenu.Item>
+                                  <DropdownMenu.Item onSelect={() => void handleCopy("plain")}>
+                                    Plain text
+                                  </DropdownMenu.Item>
+                                  <DropdownMenu.Item onSelect={() => void handleCopy("latex")}>LaTeX</DropdownMenu.Item>
+                                </DropdownMenu.Content>
+                              </DropdownMenu.Portal>
+                            </DropdownMenu>
+                            {props.responseActions}
                             <span role="status" aria-live="polite">
                               {copy.error ? "Could not copy. Select the response text and copy it manually." : ""}
                             </span>

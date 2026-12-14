@@ -60,7 +60,13 @@ export function guardedDollarMath(extension: MarkedExtension): MarkedExtension {
           if (this.lexer.state.inRawBlock) return
           const token = original.call(this, src, tokens)
           if (!token) return token
-          if (/^\$[+-]?(?:\d|\.\d)/.test(token.raw) && /^[+-]?(?:\d|\.\d)/.test(src.slice(token.raw.length))) return
+          // "$5 and $20. $x$" must leave the second price intact too.
+          if (
+            /^\$[+-]?(?:\d|\.\d)/.test(token.raw) &&
+            (/^[+-]?(?:\d|\.\d)/.test(src.slice(token.raw.length)) ||
+              /\s\$\S/.test(src.slice(token.raw.length - 2, token.raw.length + 1)))
+          )
+            return
           return token
         },
       } satisfies TokenizerAndRendererExtension
