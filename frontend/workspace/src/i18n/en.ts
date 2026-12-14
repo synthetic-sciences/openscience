@@ -354,6 +354,8 @@ export const dict = {
   "prompt.popover.searching": "Searching…",
   "prompt.popover.emptyCommands": "No matching commands",
   "prompt.dropzone.label": "Drop files to attach",
+  "prompt.dropzone.quote": "Drop text to quote",
+  "prompt.dropzone.quoteHint": "Adds to your draft without sending",
   "prompt.dropzone.hint": "Images, PDFs, text, code, and data · up to 20 MB each",
   "prompt.slash.badge.custom": "Custom",
   "prompt.context.active": "Active",

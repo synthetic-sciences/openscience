@@ -24,6 +24,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Start a worker directly from **Background tasks** and keep working in the main chat while it runs.
 
+- Drop files or a selected document passage onto a chat to append them to its unsent draft. Slow file reads stay out of other conversations.
+
 - Quote a side-chat reply or a selected passage in the main draft while keeping your existing text and attachments. Side chats display the parent title and clear the unread badge when you reach the reply.
 
 - Open tools beside the conversation from the side panel button or **+**. Switch between file changes, a separate side chat, and running or finished background agents.

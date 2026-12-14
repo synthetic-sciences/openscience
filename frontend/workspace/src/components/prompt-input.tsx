@@ -95,7 +95,7 @@ import { applyHighlight, clearHighlight, slashTokenRanges } from "./prompt-highl
 import { submitComposerPrompt, type ComposerPromptInput } from "./prompt-runtime"
 import { listenComposerSend } from "./composer-send"
 import { appendQuote } from "./composer-quote"
-import { SelectionTools } from "./SelectionTools"
+import { excerpt, SelectionTools } from "./SelectionTools"
 import { requestFailure, requestStatus } from "@/utils/request-error"
 import {
   slashBlurb,
@@ -552,7 +552,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     popover: "at" | "conversation" | "slash" | null
     historyIndex: number
     savedPrompt: Prompt | null
-    dragging: boolean
+    dragging: "files" | "quote" | false
     mode: "normal" | "shell"
     intent: SlashMode | null
     slashInline: boolean
@@ -679,7 +679,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const [composing, setComposing] = createSignal(false)
   const isImeComposing = (event: KeyboardEvent) => event.isComposing || composing() || event.keyCode === 229
 
-  const addAttachment = async (file: File) => {
+  const readAttachment = async (file: File): Promise<ImageAttachmentPart | undefined> => {
     const mime = attachmentMime(file)
     if (!mime) {
       showToast({
@@ -716,7 +716,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     )
     if (!dataUrl) return
 
-    const attachment: ImageAttachmentPart = {
+    return {
       type: "image",
       id: crypto.randomUUID(),
       filename: file.name,
@@ -724,8 +724,20 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       dataUrl,
       size: file.size,
     }
-    const cursorPosition = prompt.cursor() ?? getCursorPosition(editorRef)
-    prompt.set([...prompt.current(), attachment], cursorPosition)
+  }
+
+  // FileReader can finish after a send or a conversation switch. Hold the
+  // original draft's identity, but keep edits made while the files are read.
+  let revision = 0
+  const addAttachments = async (files: File[]) => {
+    const owner = revision
+    for (const file of files) {
+      const attachment = await readAttachment(file)
+      if (owner !== revision || !editorRef?.isConnected) return
+      if (!attachment) continue
+      const cursorPosition = prompt.cursor() ?? getCursorPosition(editorRef)
+      prompt.set([...prompt.current(), attachment], cursorPosition)
+    }
   }
 
   const removeImageAttachment = (id: string) => {
@@ -749,10 +761,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       return file && attachmentMime(file) ? [file] : []
     })
 
-    if (files.length > 0) {
-      for (const file of files) await addAttachment(file)
-      return
-    }
+    if (files.length > 0) return addAttachments(files)
 
     if (fileItems.length > 0) {
       showToast({
@@ -767,56 +776,90 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     addPart({ type: "text", content: plainText, start: 0, end: 0 })
   }
 
-  let draggingFromComposer = false
+  let internal = false
+  let selected: { plain: string; source: string } | undefined
   const dragStart = (event: DragEvent) => {
-    draggingFromComposer = event.target instanceof Node && editorRef.contains(event.target)
+    internal = event.target instanceof Node && !!editorRef.closest(".workspace-composer")?.contains(event.target)
+    const selection = document.getSelection()
+    const passage =
+      !internal && event.target instanceof Node && selection?.containsNode(event.target, true)
+        ? excerpt("[data-quote-source]", selection)
+        : undefined
+    selected = passage && selection ? { plain: selection.toString().trim(), source: passage.text } : undefined
   }
   const dragEnd = () => {
-    draggingFromComposer = false
+    internal = false
+    selected = undefined
+    setStore("dragging", false)
+  }
+  createEffect(
+    on(
+      [sessionKey, () => sdk.scope, submitting, () => store.mode],
+      () => {
+        revision++
+        dragEnd()
+      },
+      { defer: true },
+    ),
+  )
+
+  const dropTarget = (event: DragEvent) => {
+    if (
+      dialog.active ||
+      event.defaultPrevented ||
+      internal ||
+      !prompt.ready() ||
+      submitting() ||
+      composing() ||
+      store.mode !== "normal"
+    )
+      return false
+    const panel =
+      editorRef.closest('[data-component="conversation-center"]') ?? editorRef.closest(".workspace-composer")
+    if (!(event.target instanceof Element) || !panel?.contains(event.target)) return false
+    const input = event.target.closest("input,textarea,select,[contenteditable]")
+    return !input || input === editorRef
   }
   const handleGlobalDragOver = (event: DragEvent) => {
-    if (dialog.active) return
-
+    const data = event.dataTransfer
+    if (!data) return
+    const files = data.types.includes("Files")
+    const target = dropTarget(event)
+    const kind = target && (files ? "files" : data.types.includes("text/plain") && "quote")
+    setStore("dragging", kind)
+    if (event.defaultPrevented || (!kind && !files)) return
     event.preventDefault()
-    const hasFiles = event.dataTransfer?.types.includes("Files")
-    if (hasFiles) {
-      setStore("dragging", true)
-    }
+    data.dropEffect = kind ? "copy" : "none"
   }
-
   const handleGlobalDragLeave = (event: DragEvent) => {
-    if (dialog.active) return
-
-    // relatedTarget is null when leaving the document window
-    if (!event.relatedTarget) {
-      setStore("dragging", false)
-    }
+    if (!event.relatedTarget) setStore("dragging", false)
   }
-
-  const handleGlobalDrop = async (event: DragEvent) => {
-    if (dialog.active) return
-
-    event.preventDefault()
-    setStore("dragging", false)
-
-    const dropped = event.dataTransfer?.files
-    if (!dropped?.length) {
-      if (!(event.target instanceof Element) || !event.target.closest(".workspace-composer")) return
-      if (draggingFromComposer) return
-      const text = event.dataTransfer?.getData("text/plain")?.trim()
-      if (!text) return
-      if (text.length > 16000)
-        return showToast({
-          title: "Select a shorter passage",
-          description: "Quotes can contain up to 16,000 characters.",
-        })
-      if (!prompt.quote(params.id, text)) showToast({ title: "Return to the chat composer before adding a quote." })
+  const handleGlobalDrop = (event: DragEvent) => {
+    const target = dropTarget(event)
+    const data = event.dataTransfer
+    const files = Array.from(data?.files ?? [])
+    const passage = selected
+    dragEnd()
+    if (files.length || data?.types.includes("Files")) {
+      event.preventDefault()
+      if (target) void addAttachments(files)
       return
     }
-
-    for (const file of Array.from(dropped)) {
-      await addAttachment(file)
+    if (!target) {
+      // Do not let native contenteditable insertion bypass draft checks.
+      if (event.target instanceof Node && editorRef.contains(event.target)) event.preventDefault()
+      return
     }
+    event.preventDefault()
+    const plain = data?.getData("text/plain")?.replace(/\r\n?/g, "\n").trim()
+    if (!plain) return
+    const text = passage?.plain === plain ? passage.source : plain
+    if (text.length > 16000)
+      return showToast({
+        title: "Select a shorter passage",
+        description: "Quotes can contain up to 16,000 characters.",
+      })
+    if (!prompt.quote(params.id, text)) showToast({ title: "Return to the chat composer before adding a quote." })
   }
 
   onMount(() => {
@@ -828,6 +871,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     if (!params.id || params.id === "new") queueMicrotask(() => editorRef.focus())
   })
   onCleanup(() => {
+    revision++
     document.removeEventListener("dragstart", dragStart)
     document.removeEventListener("dragend", dragEnd)
     document.removeEventListener("dragover", handleGlobalDragOver)
@@ -2969,16 +3013,22 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
           "group/prompt-input": true,
           "workspace-composer": true,
           "relative overflow-visible": true,
-          "border-icon-info-active border-dashed": store.dragging,
+          "border-icon-info-active border-dashed": !!store.dragging,
           [props.class ?? ""]: !!props.class,
         }}
       >
         <Show when={store.dragging}>
           <div class="workspace-composer__dropzone absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
             <div class="workspace-composer__dropzone-copy">
-              <Icon name="paperclip" class="size-6" />
-              <strong>{language.t("prompt.dropzone.label")}</strong>
-              <span>{language.t("prompt.dropzone.hint")}</span>
+              <Icon name={store.dragging === "quote" ? "comment" : "paperclip"} class="size-6" />
+              <strong>
+                {store.dragging === "quote" ? language.t("prompt.dropzone.quote") : language.t("prompt.dropzone.label")}
+              </strong>
+              <span>
+                {store.dragging === "quote"
+                  ? language.t("prompt.dropzone.quoteHint")
+                  : language.t("prompt.dropzone.hint")}
+              </span>
             </div>
           </div>
         </Show>
@@ -3176,7 +3226,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               class="hidden"
               onChange={(e) => {
                 const selected = Array.from(e.currentTarget.files ?? [])
-                for (const file of selected) void addAttachment(file)
+                void addAttachments(selected)
                 e.currentTarget.value = ""
               }}
             />
