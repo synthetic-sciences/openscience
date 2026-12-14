@@ -13,6 +13,14 @@ The **Working files** list under **More** shows the folders you connected or app
 
 To end a folder's access, open **More** and choose **Revoke** on its row. The confirmation names the folder, the access it removes, and how far ending it reaches: this session, this project, or every project — the scope **Customize → Permissions** shows for the same folder. A folder inherited from the conversation that delegated this one has no **Revoke**: it is browsed here, and ended where it was granted. Revoking drops the grant everywhere it applied and stops any kernel that had the folder mounted; the folder and its files are left untouched, and Files moves to another location. **Customize → Permissions** lists the same connected folders with the same action.
 
+## Browse beside a document
+
+Open a file from **Project files**. Its folder tree appears on the right when there’s room. Select a folder in the path above the document to reveal it in the tree. **Hide project tree** gives the document the full width. In narrow panes, **Show project tree** opens the tree over the document.
+
+**Filter files** searches across the project. Press **Down** to focus a match and **Enter** to open it in a tab. With the filter empty, use **Left** and **Right** to collapse and expand folders. **Escape** clears a filter first, then hides the tree. Open another file without losing unsaved edits in your current tab.
+
+The tree stays within the project. Use **Files** to switch to session files, connected folders, or Results. In a document’s three-dot **File actions** menu, choose **Copy contents**, **Download file**, or **Save as Result** when available.
+
 ## Search a large folder
 
 File search starts when you enter a query or open the file picker. Large folders stream matches from disk, so a search can take longer on a network or VM mount. Searches for a dependency or cache folder by name include those files.
@@ -65,7 +73,7 @@ Grouped activity adds those operation counts; the file summary below the respons
 for the turn. Expand a row to inspect its details. Older activity without recorded counts leaves them
 blank. WebFetch reads BibTeX and RIS citation exports inline; request a download explicitly to save them.
 
-Use **Source** when the preview offers it. Edit the document, choose **Save file**, and check the saved content. **Discard** abandons the current unsaved edit. Some chat-linked previews are read-only; open the intended project file through Files when you need an editable copy.
+Choose **Edit** to work with a writable file. A read-only preview may offer **Source** instead. Edit the document, choose **Save file**, and check the saved content. **Discard** abandons the current unsaved edit. Some chat-linked previews are read-only; open the intended project file through Files when you need an editable copy.
 
 For a writable Markdown, text or LaTeX document, choose **Writing mode** in the file toolbar. The editor fills the window with a centered writing column. **Save file** still saves to the original file. Press **Escape** or choose **Exit writing mode** to return to the same layout with your unsaved draft intact.
 

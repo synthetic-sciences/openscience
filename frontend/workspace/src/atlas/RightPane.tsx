@@ -24,6 +24,7 @@ import { ComputeSurface } from "@/atlas/ComputeSurface"
 import { BrowserReferences } from "@/atlas/BrowserReferences"
 import { AutoresearchPane } from "@/atlas/AutoresearchPane"
 import { ExternalFileAccess } from "@/atlas/FileExplorer"
+import { FileWorkspace } from "./files/FileWorkspace"
 import { FilesPane } from "@/atlas/FilesPane"
 import { WritingMode } from "./file-chrome"
 import { FileView } from "@/atlas/FilePreview"
@@ -286,12 +287,14 @@ export function RightPane(
   ])
   const initial = () => {
     try {
-      return readPaneWidth(key(), localStorage, legacy())
+      const saved = readPaneWidth(key(), localStorage, legacy())
+      return localStorage.getItem(key()) === null ? undefined : saved
     } catch {
-      return DEFAULT_PANE_WIDTH
+      return undefined
     }
   }
-  const [width, setWidth] = createSignal(initial())
+  const [preferred, setWidth] = createSignal(initial())
+  const width = () => preferred() ?? (context() === "files" ? 720 : DEFAULT_PANE_WIDTH)
   const [expanded, setExpanded] = createSignal(false)
   const [writingID, setWritingID] = createSignal<string>()
   const writing = () => !!writingID() && writingID() === uiStore.activeWorkTab() && uiStore.rightPaneOpen()
@@ -635,55 +638,61 @@ export function RightPane(
             </div>
           </div>
           <Suspense fallback={<InspectorLoading label={labels[context()]} />}>
-            <For each={fileTabs()}>
-              {(tab) => (
-                <div
-                  aria-hidden={visibleFile(tab) ? undefined : "true"}
-                  hidden={!visibleFile(tab)}
-                  style={{
-                    flex: 1,
-                    "min-height": 0,
-                    "min-width": 0,
-                    display: visibleFile(tab) ? "flex" : "none",
-                    "flex-direction": "column",
-                  }}
-                >
-                  <WritingMode.Provider
-                    value={{
-                      active: () => writing() && writingID() === tab.id,
-                      toggle: () => setWritingID(writing() ? undefined : tab.id),
+            <FileWorkspace
+              file={context() === "files" && uiStore.rightPaneOpen() ? uiStore.file() : undefined}
+              writing={writing()}
+              session={session() === "new" ? undefined : session()}
+            >
+              <For each={fileTabs()}>
+                {(tab) => (
+                  <div
+                    aria-hidden={visibleFile(tab) ? undefined : "true"}
+                    hidden={!visibleFile(tab)}
+                    style={{
+                      flex: 1,
+                      "min-height": 0,
+                      "min-width": 0,
+                      display: visibleFile(tab) ? "flex" : "none",
+                      "flex-direction": "column",
                     }}
                   >
-                    <Show
-                      when={!tab.file.external}
-                      fallback={
-                        <ExternalFileAccess
-                          file={tab.file}
-                          active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
-                          onClose={() => void closeWorkTab(tab.id)}
-                        />
-                      }
+                    <WritingMode.Provider
+                      value={{
+                        active: () => writing() && writingID() === tab.id,
+                        toggle: () => setWritingID(writing() ? undefined : tab.id),
+                      }}
                     >
-                      <FileView
-                        directory={tab.file.directory}
-                        path={tab.file.path}
-                        scope={tab.file.scope ?? "project"}
-                        sessionID={tab.file.sessionID ?? (session() === "new" ? undefined : session())}
-                        subtitle={
-                          tab.file.scope === "auto"
-                            ? undefined
-                            : tab.file.scope === "session" || tab.file.external
-                              ? "Session files"
-                              : "Project files"
+                      <Show
+                        when={!tab.file.external}
+                        fallback={
+                          <ExternalFileAccess
+                            file={tab.file}
+                            active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
+                            onClose={() => void closeWorkTab(tab.id)}
+                          />
                         }
-                        active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
-                        onDirtyChange={(dirty) => markDirty(tab.id, dirty)}
-                      />
-                    </Show>
-                  </WritingMode.Provider>
-                </div>
-              )}
-            </For>
+                      >
+                        <FileView
+                          directory={tab.file.directory}
+                          path={tab.file.path}
+                          scope={tab.file.scope ?? "project"}
+                          sessionID={tab.file.sessionID ?? (session() === "new" ? undefined : session())}
+                          subtitle={
+                            tab.file.scope === "auto"
+                              ? undefined
+                              : tab.file.scope === "session" || tab.file.external
+                                ? "Session files"
+                                : "Project files"
+                          }
+                          active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
+                          onDirtyChange={(dirty) => markDirty(tab.id, dirty)}
+                        />
+                      </Show>
+                    </WritingMode.Provider>
+                  </div>
+                )}
+              </For>
+            </FileWorkspace>
             <Show when={seen()}>
               <div
                 data-component="files-context"

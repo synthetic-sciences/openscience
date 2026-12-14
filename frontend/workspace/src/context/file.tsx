@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createRoot, onCleanup, untrack } from "solid-js"
-import { createStore, produce } from "solid-js/store"
+import { createStore, produce, reconcile } from "solid-js/store"
 import { createSimpleContext } from "@synsci/ui/context"
 import type { FileContent, FileNode } from "@synsci/sdk/v2"
 import { showToast } from "@synsci/ui/toast"
@@ -10,7 +10,7 @@ import { useSync } from "./sync"
 import { useLanguage } from "@/context/language"
 import { Persist, persisted } from "@/utils/persist"
 import { createDebouncedSearch } from "./file-search"
-import { relativeLocalPath } from "@/utils/local-path"
+import { joinLocalPath, normalizeLocalPath, relativeLocalPath } from "@/utils/local-path"
 import { fileRequestKey, isFileRequestCancellation } from "@/atlas/file-viewer"
 
 export type FileSelection = {
@@ -329,7 +329,7 @@ export const { use: useFile, provider: FileProvider } = createSimpleContext({
       dir: Record<string, DirectoryState>
     }>({
       node: {},
-      dir: { "": { expanded: true } },
+      dir: { "/": { expanded: true } },
     })
 
     const evictContent = (keep?: Set<string>) => {
@@ -370,8 +370,7 @@ export const { use: useFile, provider: FileProvider } = createSimpleContext({
       treeInflight.clear()
       contentLru.clear()
       setStore("file", {})
-      setTree("node", {})
-      setTree("dir", { "": { expanded: true } })
+      setTree(reconcile({ node: {}, dir: { "/": { expanded: true } } }))
     })
 
     const viewCache = new Map<string, ViewCacheEntry>()
@@ -509,7 +508,9 @@ export const { use: useFile, provider: FileProvider } = createSimpleContext({
     }
 
     function normalizeDir(input: string) {
-      return normalize(input).replace(/\/+$/, "")
+      // Paths come from the file API, not URLs. Keep literal # and ? in names.
+      // Prefix store keys so folders named "constructor" or "__proto__" work too.
+      return "/" + normalizeLocalPath(input).replace(/^\/+/, "")
     }
 
     function ensureDir(path: string) {
@@ -547,12 +548,13 @@ export const { use: useFile, provider: FileProvider } = createSimpleContext({
       )
 
       const promise = sdk.client.file
-        .list({ path: dir, sessionID: session })
+        // Like FilesPane, project listings must not resolve against session scratch.
+        .list({ path: joinLocalPath(activeDirectory, dir.slice(1)) })
         .then((x) => {
           if (requestGeneration !== generation || requestScope() !== owner) return
-          const nodes = x.data ?? []
+          const nodes = (x.data ?? []).map((node) => ({ ...node, path: normalizeLocalPath(node.path) }))
           const prevChildren = tree.dir[dir]?.children ?? []
-          const nextChildren = nodes.map((node) => node.path)
+          const nextChildren = nodes.map((node) => normalizeDir(node.path))
           const nextSet = new Set(nextChildren)
 
           setTree(
@@ -579,7 +581,7 @@ export const { use: useFile, provider: FileProvider } = createSimpleContext({
               }
 
               for (const node of nodes) {
-                draft[node.path] = node
+                draft[normalizeDir(node.path)] = node
               }
             }),
           )
@@ -633,7 +635,7 @@ export const { use: useFile, provider: FileProvider } = createSimpleContext({
       const dir = normalizeDir(input)
       ensureDir(dir)
       setTree("dir", dir, "expanded", true)
-      void listDir(dir)
+      void listDir(input)
     }
 
     function collapseDir(input: string) {
@@ -674,19 +676,19 @@ export const { use: useFile, provider: FileProvider } = createSimpleContext({
       if (kind === "change") {
         const dir = (() => {
           if (path === "") return ""
-          const node = tree.node[path]
+          const node = tree.node[normalizeDir(path)]
           if (node?.type !== "directory") return
           return path
         })()
         if (dir === undefined) return
-        if (!tree.dir[dir]?.loaded) return
+        if (!dirState(dir)?.loaded) return
         listDir(dir, { force: true })
         return
       }
       if (kind !== "add" && kind !== "unlink") return
 
       const parent = path.split("/").slice(0, -1).join("/")
-      if (!tree.dir[parent]?.loaded) return
+      if (!dirState(parent)?.loaded) return
 
       listDir(parent, { force: true })
     })

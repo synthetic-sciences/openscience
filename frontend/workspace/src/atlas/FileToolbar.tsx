@@ -1,11 +1,23 @@
 import { createMemo, For, Show, useContext, type JSX } from "solid-js"
+import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { FileIcon } from "@synsci/ui/file-icon"
-import { IconArchive, IconCollapse, IconEdit, IconCopy, IconDownload, IconX } from "@/atlas/shared/Icon"
-import { useFileChrome, WritingMode } from "./file-chrome"
+import {
+  IconArchive,
+  IconChevronRight,
+  IconFolderTree,
+  IconMoreH,
+  IconCollapse,
+  IconEdit,
+  IconCopy,
+  IconDownload,
+  IconX,
+} from "@/atlas/shared/Icon"
+import { FileTree, useFileChrome, WritingMode } from "./file-chrome"
 import { artifactControl, toolbarControls, type FileDescription } from "./file-viewer"
 
 export interface FileToolbarProps {
   name: string
+  path?: string
   location?: string
   description: FileDescription
   source: boolean
@@ -31,6 +43,12 @@ export interface FileToolbarProps {
 
 export function FileToolbar(props: FileToolbarProps): JSX.Element {
   const chrome = useFileChrome()
+  const tree = useContext(FileTree)
+  const project = () => props.path && props.path === tree?.path()
+  const folders = createMemo(() => {
+    const parts = props.path?.split("/").slice(0, -1) ?? []
+    return parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join("/") })).slice(-3)
+  })
   const mode = useContext(WritingMode)
   const writing = () => mode?.active() ?? false
   const prose = () =>
@@ -61,29 +79,44 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
     return props.onDownload()
   }
 
-  // One line: the file, then the viewer's own controls, then the actions.
-  // The kind and location ride beside the name in faint text rather than on
-  // a second line, so the header costs the reader one row, not two.
   return (
     <header class="atlas-file-toolbar" data-slot="file-toolbar">
-      <div class="atlas-file-identity">
-        <span class="atlas-file-kind-icon" aria-hidden="true">
-          <FileIcon node={{ path: props.name, type: "file" }} class="atlas-file-type-glyph" />
-        </span>
-        <div class="atlas-file-name" title={props.location ? `${props.name} · ${props.location}` : props.name}>
-          {props.name}
-        </div>
-        <div class="atlas-file-meta">
-          <span class="atlas-file-type">{props.description.label}</span>
-          <Show when={props.location}>
-            <span class="atlas-file-meta-separator" aria-hidden="true">
-              ·
+      <div
+        class="atlas-file-identity"
+        title={[props.path ?? props.name, props.description.label, props.location].filter(Boolean).join(" · ")}
+      >
+        <Show
+          when={project() && folders().length}
+          fallback={
+            <span class="atlas-file-kind-icon" aria-hidden="true">
+              <FileIcon node={{ path: props.name, type: "file" }} class="atlas-file-type-glyph" />
             </span>
-            <span class="atlas-file-location" title={props.location}>
-              {props.location}
-            </span>
-          </Show>
-        </div>
+          }
+        >
+          <nav class="atlas-file-folders" aria-label="File path">
+            <For each={folders()}>
+              {(folder) => (
+                <span>
+                  <button
+                    type="button"
+                    title={folder.path}
+                    aria-label={"Show folder " + folder.path}
+                    onClick={() => tree?.reveal(folder.path)}
+                  >
+                    {folder.name}
+                  </button>
+                  <IconChevronRight size={11} />
+                </span>
+              )}
+            </For>
+          </nav>
+        </Show>
+        <div class="atlas-file-name">{props.name}</div>
+        <Show when={!project() && props.location}>
+          <span class="atlas-file-location" title={props.location}>
+            {props.location}
+          </span>
+        </Show>
       </div>
 
       <div
@@ -169,45 +202,53 @@ export function FileToolbar(props: FileToolbarProps): JSX.Element {
             </Show>
           </button>
         </Show>
-        <Show when={!writing() && artifact()}>
-          {(control) => (
-            <button
-              type="button"
+        <Show when={!writing() && (artifact() || props.description.copy || props.description.download)}>
+          <DropdownMenu placement="bottom-end" gutter={4}>
+            <DropdownMenu.Trigger
               class="atlas-file-action"
-              aria-label={control().label}
-              title={control().label}
-              disabled={props.disabled || control().disabled}
-              onClick={() => props.onArtifact?.()}
+              aria-label="File actions"
+              title="File actions"
+              disabled={props.disabled}
             >
-              <IconArchive size={14} strokeWidth={1.5} />
-              <span>{control().label}</span>
-            </button>
-          )}
+              <IconMoreH size={16} />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content aria-label="File actions">
+                <Show when={props.description.copy}>
+                  <DropdownMenu.Item onSelect={props.onCopy}>
+                    <IconCopy size={15} />
+                    <DropdownMenu.ItemLabel>Copy contents</DropdownMenu.ItemLabel>
+                  </DropdownMenu.Item>
+                </Show>
+                <Show when={props.description.download}>
+                  <DropdownMenu.Item onSelect={props.onDownload}>
+                    <IconDownload size={15} />
+                    <DropdownMenu.ItemLabel>Download file</DropdownMenu.ItemLabel>
+                  </DropdownMenu.Item>
+                </Show>
+                <Show when={artifact()}>
+                  {(control) => (
+                    <DropdownMenu.Item disabled={control().disabled} onSelect={props.onArtifact}>
+                      <IconArchive size={15} />
+                      <DropdownMenu.ItemLabel>{control().label}</DropdownMenu.ItemLabel>
+                    </DropdownMenu.Item>
+                  )}
+                </Show>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu>
         </Show>
-        <Show when={!writing() && controls().some((control) => control.id === "copy")}>
+        <Show when={project()}>
           <button
             type="button"
-            class="atlas-file-action"
-            aria-label="Copy contents"
-            title="Copy contents"
-            disabled={props.disabled}
-            onClick={props.onCopy}
+            class="atlas-file-action atlas-tree-toggle"
+            aria-label={tree?.open() ? "Hide project tree" : "Show project tree"}
+            title={tree?.open() ? "Hide project tree" : "Show project tree"}
+            aria-expanded={tree?.open()}
+            aria-controls={tree?.open() ? tree.id : undefined}
+            onClick={tree?.toggle}
           >
-            <IconCopy size={14} strokeWidth={1.5} />
-            <span>Copy</span>
-          </button>
-        </Show>
-        <Show when={!writing() && controls().some((control) => control.id === "download")}>
-          <button
-            type="button"
-            class="atlas-file-action"
-            aria-label="Download file"
-            title="Download file"
-            disabled={props.disabled}
-            onClick={props.onDownload}
-          >
-            <IconDownload size={14} strokeWidth={1.5} />
-            <span>Download</span>
+            <IconFolderTree size={16} />
           </button>
         </Show>
       </div>

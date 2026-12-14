@@ -13,121 +13,97 @@
   container: pdf-viewer / inline-size;
 }
 
-/* When the viewer has no file header to fill, its own bar is that header:
-   the same height, hairline, type and control sizes. */
-.pdf-viewer-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  min-height: 36px;
-  flex: none;
+/* File previews move these same controls into the file header. */
+.pdf-viewer-toolbar,
+.pdf-tools {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 6px 3px 10px;
+  justify-content: center;
+  flex: none;
+  font-size: var(--font-size-x-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pdf-viewer-toolbar {
+  min-height: 36px;
+  padding: 3px 4px;
+  gap: 4px;
   border-bottom: 1px solid var(--color-border-weak);
   background: var(--color-surface-solid);
 }
 
-.pdf-viewer-title {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 7px;
-  color: var(--color-text-faint);
-  font-size: var(--font-size-x-small);
-}
-
-.pdf-viewer-title strong {
-  flex: none;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: 0.02em;
-}
-
-.pdf-viewer-title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pdf-viewer-page-controls,
-.pdf-viewer-zoom {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 1px;
-  border: 0;
-  border-radius: var(--atlas-radius-sm);
-  background: var(--color-bg-subtle);
-}
-
-.pdf-viewer-page-controls {
-  justify-self: center;
-}
-
-.pdf-viewer-zoom {
-  justify-self: end;
-}
-
-.pdf-viewer-page-controls button,
-.pdf-viewer-zoom button {
+.pdf-tool {
   display: inline-grid;
-  min-width: 26px;
-  min-height: 26px;
   place-items: center;
-  padding: 0 6px;
+  width: 27px;
+  height: 28px;
+  flex: none;
+  padding: 0;
   border: 0;
   border-radius: var(--atlas-radius-xs);
   background: transparent;
   color: var(--color-text-muted);
   font: inherit;
-  font-size: var(--font-size-small);
   cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    opacity 140ms ease;
 }
 
-.pdf-viewer-page-controls button:hover:not(:disabled),
-.pdf-viewer-zoom button:hover:not(:disabled) {
-  background: var(--color-bg-elevated);
-  color: var(--color-text);
-}
-
-.pdf-viewer-zoom button.is-active {
-  background: var(--color-surface-solid);
-  box-shadow: var(--atlas-shadow-xs);
-  color: var(--color-text);
-}
-
-.pdf-viewer-page-controls button:focus-visible,
-.pdf-viewer-zoom button:focus-visible {
-  outline: 1px solid var(--color-text);
-  outline-offset: -2px;
-}
-
-.pdf-viewer-page-controls button:disabled,
-.pdf-viewer-zoom button:disabled {
+.pdf-tool:disabled {
   cursor: default;
-  opacity: 0.35;
+  opacity: 0.38;
 }
 
-.pdf-viewer-page-status {
-  min-width: 76px;
-  color: var(--color-text-faint);
-  font-size: var(--font-size-x-small);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  white-space: nowrap;
+.pdf-tool:is(:hover:not(:disabled), [aria-expanded="true"], [aria-pressed="true"]) {
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
 }
 
-.pdf-viewer-page-status strong {
+.pdf-fit {
+  width: 40px;
   color: var(--color-text);
   font-weight: var(--font-weight-medium);
 }
 
+.pdf-divider {
+  height: 15px;
+  margin: 0 5px;
+  border-left: 1px solid var(--color-border);
+}
+
+.pdf-page-count {
+  padding-inline: 6px 2px;
+  color: var(--color-text-muted);
+}
+
+.pdf-tools .pdf-page-number {
+  appearance: textfield;
+  box-sizing: border-box;
+  width: 30px;
+  height: 23px;
+  padding: 0 2px;
+  text-align: center;
+  font: inherit;
+  color: var(--color-text);
+  border-radius: 5px;
+  border: 1px solid var(--color-border-weak);
+  background: var(--color-bg-subtle);
+}
+
+.pdf-page-number::-webkit-inner-spin-button,
+.pdf-page-number::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.pdf-tool:focus-visible,
+.pdf-page-number:focus-visible,
+.pdf-viewer-body:focus-visible {
+  outline: 2px solid var(--color-text-interactive);
+  outline-offset: -2px;
+}
+
 .pdf-viewer-workspace {
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -137,13 +113,14 @@
 
 .pdf-viewer-thumbnails {
   display: none;
-  width: 118px;
+  position: relative;
+  width: clamp(72px, 20cqi, 108px);
   min-height: 0;
   flex: none;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 10px 8px 16px;
+  padding: 10px 4px 16px;
   overflow-x: hidden;
   overflow-y: auto;
   border-right: 1px solid var(--color-border-weak);
@@ -161,7 +138,7 @@
   flex: none;
   place-items: center;
   gap: 4px;
-  padding: 6px 4px 5px;
+  padding: 4px 2px;
   border: 1px solid transparent;
   border-radius: var(--atlas-radius-xs);
   background: transparent;
@@ -181,7 +158,7 @@
   color: var(--color-text-muted);
 }
 
-.pdf-viewer-thumbnail.is-active {
+.pdf-viewer-thumbnail[aria-current="page"] {
   border-color: var(--color-border);
   background: var(--color-surface-solid);
   color: var(--color-text);
@@ -194,7 +171,7 @@
 
 .pdf-viewer-thumbnail canvas {
   display: block;
-  max-width: 88px;
+  max-width: 100%;
   border-radius: 1px;
   background: #fff;
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 14%, transparent);
@@ -206,7 +183,7 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 12px;
+  padding: clamp(6px, 1.6cqi, 14px);
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   text-align: center;
@@ -217,35 +194,23 @@
   width: max-content;
   min-width: min-content;
   justify-content: center;
-  gap: 12px;
+  gap: clamp(10px, 1.8cqi, 16px);
   margin-inline: auto;
 }
 
 .pdf-viewer-page {
   display: grid;
   justify-items: center;
-  gap: 6px;
-  scroll-margin-top: 12px;
 }
-
 .pdf-viewer-page canvas {
   display: block;
   max-width: none;
   border: 0;
-  border-radius: 2px;
+  border-radius: 1px;
   background: #fff;
   box-shadow:
-    0 1px 2px color-mix(in srgb, var(--color-text) 10%, transparent),
-    0 8px 26px color-mix(in srgb, var(--color-text) 8%, transparent);
-}
-
-.pdf-viewer-page-number {
-  user-select: none;
-  min-width: 24px;
-  color: var(--color-text-faint);
-  font-size: var(--font-size-x-small);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
+    0 0 0 1px var(--color-border-weak),
+    0 1px 4px rgb(0 0 0 / 10%);
 }
 
 .pdf-viewer-message,
@@ -274,19 +239,13 @@
 }
 
 .pdf-viewer-rendering {
-  position: sticky;
-  top: 0;
+  position: absolute;
   z-index: 2;
-  width: max-content;
-  padding: 5px 8px;
-  margin: 0 auto 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-surface-solid) 90%, transparent);
-  box-shadow: var(--atlas-shadow-xs);
-  color: var(--color-text-faint);
-  font-size: var(--font-size-x-small);
-  font-variant-numeric: tabular-nums;
-  backdrop-filter: blur(8px);
+  top: 0;
+  left: 0;
+  height: 2px;
+  background: var(--color-text-interactive);
+  pointer-events: none;
 }
 
 .pdf-viewer-cap-note {
@@ -296,57 +255,28 @@
   font-variant-numeric: tabular-nums;
 }
 
-@container pdf-viewer (max-width: 520px) {
-  .pdf-viewer-toolbar {
-    grid-template-columns: auto 1fr auto;
-    padding-inline: 8px;
+@container pdf-viewer (max-width: 300px) {
+  .pdf-tool:not(.pdf-fit) {
+    width: 23px;
   }
-
-  .pdf-viewer-title {
-    display: none;
-  }
-
-  .pdf-viewer-page-controls {
-    grid-column: 1 / span 2;
-    justify-self: start;
-  }
-
-  .pdf-viewer-page-label {
-    display: none;
-  }
-
-  .pdf-viewer-page-status {
-    min-width: 54px;
-  }
-
-  .pdf-viewer-body {
-    padding: 10px;
-  }
-}
-
-@container pdf-viewer (max-width: 360px) {
-  .pdf-viewer-page-controls button,
-  .pdf-viewer-zoom button {
-    min-width: 30px;
-    padding-inline: 6px;
+  .pdf-divider {
+    margin-inline: 2px;
   }
 }
 
 @media (pointer: coarse) {
-  .pdf-viewer-page-controls button,
-  .pdf-viewer-zoom button {
-    min-width: 44px;
-    min-height: 44px;
+  .pdf-tool:not(.pdf-fit) {
+    width: 32px;
+    height: 34px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pdf-viewer-page-controls button,
-  .pdf-viewer-zoom button,
   .pdf-viewer-thumbnail {
     transition: none;
   }
 }
+
 .pdf-viewer-sheet {
   position: relative;
   isolation: isolate;

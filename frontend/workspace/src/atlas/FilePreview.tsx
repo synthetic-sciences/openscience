@@ -893,6 +893,7 @@ export function FileView(props: {
       >
         <FileToolbar
           name={name()}
+          path={props.scope === "project" ? props.path : undefined}
           location={location()}
           description={description()}
           source={view.source}

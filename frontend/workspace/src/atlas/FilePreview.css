@@ -30,8 +30,6 @@
   background: var(--color-surface-solid);
 }
 
-/* One line: glyph, name, then the kind and location in faint text. The name
-   yields first when the pane is narrow; the meta ellipsizes after it. */
 .atlas-file-identity {
   grid-area: identity;
   display: flex;
@@ -62,7 +60,7 @@
 
 .atlas-file-name {
   overflow: hidden;
-  min-width: 64px;
+  min-width: min(84px, 100%);
   flex: 0 1 auto;
   color: var(--color-text);
   font-size: var(--font-size-small);
@@ -73,33 +71,54 @@
   white-space: nowrap;
 }
 
-/* The kind and location give way before the name does: they shrink first,
-   and the glyph still says what the file is once they are gone. */
-.atlas-file-meta {
+.atlas-file-folders,
+.atlas-file-folders span {
   display: flex;
+  flex: 0 1 auto;
   min-width: 0;
-  flex: 1 100 auto;
   align-items: center;
-  gap: 4px;
-  overflow: hidden;
+  gap: 2px;
   color: var(--color-text-faint);
-  font-size: var(--font-size-x-small);
-  line-height: 1.3;
+  font-size: var(--font-size-small);
+}
+
+.atlas-file-folders {
+  overflow: hidden;
+  flex-shrink: 4;
+}
+
+.atlas-file-folders button {
+  min-width: 0;
+  overflow: hidden;
+  padding: 5px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--atlas-radius-xs);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.atlas-file-type {
-  overflow: hidden;
-  min-width: 0;
-  flex: 0 1 auto;
-  text-overflow: ellipsis;
+.atlas-file-folders button:hover {
+  color: var(--color-text);
+  background: var(--color-bg-subtle);
 }
 
-.atlas-file-meta-separator {
-  color: var(--color-border-strong);
+.atlas-file-folders svg {
+  flex: none;
+}
+
+.atlas-tree-toggle[aria-expanded="true"],
+.atlas-file-action[aria-expanded="true"] {
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
 }
 
 .atlas-file-location {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-x-small);
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
@@ -119,28 +138,6 @@
 }
 
 .atlas-file-viewer-controls:empty {
-  display: none;
-}
-
-.atlas-file-viewer-controls .pdf-viewer-page-controls,
-.atlas-file-viewer-controls .pdf-viewer-zoom {
-  padding: 1px;
-}
-
-.atlas-file-viewer-controls .pdf-viewer-page-controls button,
-.atlas-file-viewer-controls .pdf-viewer-zoom button {
-  min-width: 26px;
-  min-height: 26px;
-  padding: 0 6px;
-  font-size: var(--font-size-small);
-}
-
-.atlas-file-viewer-controls .pdf-viewer-page-status {
-  min-width: 0;
-  padding: 0 2px;
-}
-
-.atlas-file-viewer-controls .pdf-viewer-page-label {
   display: none;
 }
 
@@ -928,7 +925,7 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 100%;
-  padding: 17px 19px 40px;
+  padding: 0 0 40px;
   color: var(--color-text);
   font-family: var(--font-code);
   font-size: var(--font-size-medium);
@@ -999,51 +996,70 @@
 .atlas-file-code .atlas-md pre,
 .atlas-file-code .atlas-md pre.atlas-code-block {
   margin: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  border: none;
 }
 
-@container atlas-file-view (max-width: 760px) {
-  .atlas-file-meta-separator,
-  .atlas-file-location {
+@container atlas-file-view (max-width: 650px) {
+  .atlas-file-folders span:nth-last-child(n + 3) {
     display: none;
   }
-}
 
-@container atlas-file-view (max-width: 480px) {
-  .atlas-file-meta {
-    display: none;
-  }
-}
-
-@container atlas-file-view (max-width: 380px) {
-  /* Two rows in a narrow pane: the file and its close button, then the
-     viewer's controls at the left and the actions at the right. */
-  .atlas-file-toolbar {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "identity close" "viewer controls";
-    gap: 4px 8px;
-  }
-
-  .atlas-file-meta {
-    display: none;
+  .atlas-file-toolbar:has(.atlas-file-viewer-controls:not(:empty)) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "identity controls close" "viewer viewer viewer";
+    gap: 3px;
   }
 
   .atlas-file-viewer-controls {
-    min-width: 0;
-    justify-self: start;
-  }
-
-  .atlas-file-viewer-controls:empty {
-    display: block;
+    justify-self: center;
+    max-width: 100%;
+    overflow-x: auto;
   }
 
   .atlas-file-controls {
     min-width: 0;
     flex-wrap: wrap;
-    justify-self: end;
+    justify-content: flex-end;
+  }
+}
+
+@container atlas-file-view (max-width: 520px) {
+  .atlas-file-folders span:not(:last-child) {
+    display: none;
+  }
+
+  .atlas-file-toolbar:has(.atlas-file-changes) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity close" "controls controls";
+    gap: 3px;
+  }
+
+  .atlas-file-toolbar:has(.atlas-file-changes):has(.atlas-file-viewer-controls:not(:empty)) {
+    grid-template-areas: "identity close" "viewer viewer" "controls controls";
   }
 
   .atlas-file-modes {
     margin-right: auto;
+  }
+}
+
+@container atlas-file-view (max-width: 380px) {
+  .atlas-file-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity close" "controls controls";
+    gap: 3px;
+  }
+
+  .atlas-file-toolbar:has(.atlas-file-viewer-controls:not(:empty)) {
+    grid-template-areas: "identity close" "viewer viewer" "controls controls";
+  }
+
+  .atlas-file-toolbar:has(.atlas-file-viewer-controls:not(:empty)):not(:has(.atlas-file-modes, .atlas-file-changes)) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "identity controls close" "viewer viewer viewer";
   }
 
   .atlas-file-loading,

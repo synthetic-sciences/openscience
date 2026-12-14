@@ -1,0 +1,149 @@
+.file-workspace,
+.file-workspace-document {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.file-workspace[hidden] {
+  display: none;
+}
+
+.project-tree {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(184px, 26%, 270px);
+  min-width: 0;
+  border-left: 1px solid var(--color-border-weak);
+  background: var(--color-surface-solid);
+  color: var(--color-text-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-small);
+}
+
+.file-workspace-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: rgb(0 0 0 / 12%);
+}
+
+.file-workspace[data-overlay] .project-tree {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 5;
+  width: min(85%, 292px);
+  box-shadow: var(--atlas-shadow-md);
+}
+
+.project-tree-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: 36px;
+  padding: 3px 6px 3px 12px;
+  gap: 6px;
+  border-bottom: 1px solid var(--color-border-weak);
+  color: var(--color-text-faint);
+}
+
+.project-tree-head:focus-within {
+  border-color: var(--color-focus);
+  color: var(--color-text);
+}
+
+.project-tree-head input {
+  min-width: 0;
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.project-tree-head input::placeholder {
+  color: var(--color-text-faint);
+}
+
+.project-tree button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  min-width: 26px;
+  padding: 0 6px;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--atlas-radius-xs);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.project-tree button:hover,
+.project-tree [aria-selected="true"] {
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+}
+
+.project-tree button:focus-visible,
+.atlas-file-folders button:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: -1px;
+}
+
+.project-tree-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  flex: 1;
+  min-height: 0;
+}
+
+.project-tree-list [role="treeitem"] {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  padding-block: 4px;
+}
+
+.project-tree-list svg {
+  flex: none;
+}
+
+.project-tree-list span,
+.project-tree-list small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-tree-list small {
+  font-size: var(--font-size-x-small);
+  color: var(--color-text-faint);
+}
+
+.project-tree-file {
+  width: 15px;
+  height: 15px;
+  margin-left: 17px;
+}
+
+.project-tree [role="alert"],
+.project-tree [role="status"] {
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .project-tree button {
+    min-height: 38px;
+    min-width: 38px;
+  }
+}

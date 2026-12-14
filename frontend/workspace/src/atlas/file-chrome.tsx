@@ -38,3 +38,11 @@ export function ViewerControls(props: { children: JSX.Element; fallback?: (child
     </Show>
   )
 }
+
+export const FileTree = createContext<{
+  id: string
+  path: Accessor<string | undefined>
+  open: Accessor<boolean>
+  toggle: () => void
+  reveal: (folder: string) => void
+}>()
