@@ -3251,6 +3251,13 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                   </Button>
                 </Tooltip>
                 <ComposerTools
+                  warning={
+                    researchAccess.error
+                      ? "Check access"
+                      : selectedResearchAccess() === "full"
+                        ? researchAccessLabel()
+                        : undefined
+                  }
                   ref={(element) => {
                     researchToolsRef = element
                   }}

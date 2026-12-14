@@ -1,7 +1,9 @@
 [data-component="dropdown-menu-content"],
 [data-component="dropdown-menu-sub-content"] {
   min-width: 8rem;
-  overflow: hidden;
+  max-height: min(var(--kb-popper-content-available-height, 80dvh), calc(100dvh - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-weak-base);
   background-clip: padding-box;
@@ -32,15 +34,19 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 8px;
+    min-height: 32px;
+    padding: 5px 10px;
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
     border-radius: var(--radius-sm);
     cursor: default;
     user-select: none;
     outline: none;
 
     font-family: var(--font-family-sans);
-    font-size: var(--font-size-small);
-    font-weight: var(--font-weight-medium);
+    font-size: var(--font-size-medium);
+    font-weight: var(--font-weight-regular, 400);
     line-height: var(--line-height-large);
     letter-spacing: var(--letter-spacing-normal);
     color: var(--text-strong);

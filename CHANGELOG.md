@@ -10,6 +10,12 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Browse from a single address bar. Find, zoom, saved pages, downloads and browser settings live in the **•••** menu. The tab list appears when you open a second page, and active requests for control stay visible.
 
+- Use the **•••** button on Home to pin or archive a project. The sidebar keeps more conversations in view with **Compute**, **Autoresearch** and **Import chat** under **More**.
+
+- Open the **•••** menu beside a message to bookmark, branch, undo or choose a copy format. Copy and saved stars stay in reach, and the composer keeps everyday controls on one row on phones.
+
+- Navigate Customize with the arrow keys, jump to the first or last section with Home or End, and find exact section names first. The sidebar fits more sections on smaller laptop screens.
+
 - Explore a sample project with a fictional dataset, an editable report and a short walkthrough, without connecting folders or a model.
 
 - Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
@@ -36,7 +42,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Follow personal downloads and captures in the desktop Browser. Check progress, see why a download failed and select the final saved path in the current conversation.
 
-- Open projects with the keyboard, filter sessions by title and see which chats are working or waiting for you. Collapse Workspace to make room for more chats.
+- Open projects with the keyboard, filter sessions by title and see which chats are working or waiting for you.
 - Type a website or Google search in the single address bar at the top of the Browser pane. Select the address with Ctrl+L or Command+L, track page loads and retry eligible connections.
 - Search grouped settings with Ctrl+F or Command+F. Narrow windows keep controls reachable. Larger startup and recovery screens offer next steps when loading fails.
 - Keep page links and selected excerpts in project bookmarks, review and restore a set of browser tabs after restarting, and reopen a recently closed website from **Saved**.

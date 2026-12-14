@@ -572,31 +572,10 @@
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 4px;
+      gap: 2px;
+      margin-top: 6px;
       color: var(--text-weak);
       opacity: 1;
-    }
-
-    > [data-slot="session-turn-response-copy-wrapper"] [data-component="button"] {
-      min-height: 32px;
-    }
-
-    .copy-response-format {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      margin-inline-start: -10px;
-      width: 30px;
-      height: 32px;
-      border-radius: var(--radius-xs);
-      color: var(--text-weak);
-      cursor: pointer;
-    }
-
-    .copy-response-format:is(:hover, :focus-visible, [data-expanded]) {
-      background: var(--surface-base-hover);
-      color: var(--text-strong);
     }
 
     > [data-slot="session-turn-response-copy-wrapper"] [role="status"] {
@@ -1250,5 +1229,66 @@
 @media (pointer: coarse) {
   [data-slot="session-turn-response-copy-wrapper"] {
     opacity: 1;
+  }
+}
+
+[data-slot="standalone-message-actions"]:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+[data-slot="standalone-message-actions"]:empty {
+  display: none;
+}
+
+.message-actions-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-weak);
+}
+.message-actions-trigger:is(:hover, :focus-visible, [data-expanded]) {
+  background: var(--surface-base-hover);
+  color: var(--text-strong);
+}
+.message-actions-trigger:focus-visible {
+  outline: 2px solid var(--border-focus-base, var(--text-interactive-base));
+  outline-offset: -2px;
+}
+.message-actions-menu[data-component="dropdown-menu-content"] {
+  min-width: 198px;
+  max-height: min(350px, calc(100dvh - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+}
+.message-actions-menu [data-slot="dropdown-menu-item"] {
+  min-height: 32px;
+  cursor: pointer;
+  font-weight: var(--font-weight-regular);
+}
+.message-actions-menu [data-slot="dropdown-menu-group-label"] {
+  display: block;
+  padding: 5px 8px;
+  color: var(--text-weak);
+  font-size: var(--font-size-small);
+}
+[data-slot="session-turn-response-copy-wrapper"] button[aria-pressed="true"],
+[data-slot="user-message-copy-wrapper"] button[aria-pressed="true"] {
+  color: var(--text-interactive-base);
+}
+@media (pointer: coarse) {
+  .message-actions-trigger,
+  .message-actions-menu [data-slot="dropdown-menu-item"] {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

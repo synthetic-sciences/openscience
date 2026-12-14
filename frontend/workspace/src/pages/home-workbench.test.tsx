@@ -197,7 +197,7 @@ describe("ProjectsWorkbench", () => {
         },
       }),
     )
-    host.querySelector<HTMLButtonElement>('[aria-label="Archive Gateway"]')!.focus()
+    host.querySelector<HTMLButtonElement>('[aria-label="Project actions for Gateway"]')!.focus()
     update([other])
     await Promise.resolve()
     expect(document.activeElement === host.querySelector("input")).toBe(true)
@@ -273,8 +273,27 @@ describe("ProjectsWorkbench", () => {
       }),
     )
 
-    host.querySelector<HTMLButtonElement>('button[aria-label="Unpin Gateway"]')?.click()
-    host.querySelector<HTMLButtonElement>('button[aria-label="Archive Gateway"]')?.click()
+    // happy-dom has no animation timeline to finish a closing menu.
+    const styles = document.createElement("style")
+    styles.textContent = '[role="menu"] { animation-name: none; }'
+    host.append(styles)
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Project actions for Gateway"]')!
+    const choose = async (label: string) => {
+      trigger.focus()
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      await Bun.sleep(0)
+      const action = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+        (item) => item.textContent?.trim() === label,
+      )
+      expect(action).toBeDefined()
+      action!.focus()
+      action!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+      for (let i = 0; i < 20 && (action!.isConnected || document.activeElement !== trigger); i++) await Bun.sleep(5)
+      expect(action!.isConnected).toBe(false)
+    }
+    await choose("Unpin project")
+    await choose("Archive project…")
+    for (let i = 0; i < 20 && calls.length < 2; i++) await Bun.sleep(5)
 
     expect(host.querySelector('[data-pinned="true"]')).toBeTruthy()
     expect(calls).toEqual(["pin:prj_atlas", "archive:prj_atlas"])
@@ -294,7 +313,9 @@ describe("ProjectsWorkbench", () => {
             time: { created: 1, archived: 2 },
           },
         ],
-        onRestore: (project) => restored.push(project.id),
+        onRestore: (project) => {
+          restored.push(project.id)
+        },
       }),
     )
 

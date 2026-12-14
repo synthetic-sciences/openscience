@@ -2,12 +2,14 @@ import { createComputed, For, Match, Show, Switch, on, onCleanup, onMount, type 
 import { projectColor, projectInk } from "@/atlas/project-color"
 import { createStore } from "solid-js/store"
 import { DateTime } from "luxon"
+import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import { AtomLoader } from "@synsci/ui/atom-loader"
 import { AppHeader } from "@/atlas/AppHeader"
 import {
   IconArchive,
   IconChevronRight,
   IconFolder,
+  IconMoreH,
   IconPin,
   IconPinFilled,
   IconPlus,
@@ -23,6 +25,51 @@ import "./home-workbench.css"
 export type HomeProject = PreparedProject & {
   sessions?: number
   working?: boolean
+}
+
+function ProjectActions(props: {
+  project: HomeProject
+  onPin: (project: HomeProject) => void
+  onArchive: (project: HomeProject) => void
+}) {
+  let archive = false
+  return (
+    <DropdownMenu placement="bottom-end" gutter={4}>
+      <DropdownMenu.Trigger
+        class="science-home__project-action"
+        aria-label={`Project actions for ${projectName(props.project)}`}
+        title="Project actions"
+      >
+        <IconMoreH size={18} strokeWidth={1.5} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          class="science-home__project-menu"
+          onCloseAutoFocus={() => {
+            if (!archive) return
+            archive = false
+            // Let the menu return focus to its button before the confirmation takes it.
+            queueMicrotask(() => props.onArchive(props.project))
+          }}
+        >
+          <DropdownMenu.Item onSelect={() => props.onPin(props.project)}>
+            <Show when={props.project.pinned} fallback={<IconPin size={16} strokeWidth={1.5} />}>
+              <IconPinFilled size={16} />
+            </Show>
+            <DropdownMenu.ItemLabel>{props.project.pinned ? "Unpin project" : "Pin project"}</DropdownMenu.ItemLabel>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            onSelect={() => {
+              archive = true
+            }}
+          >
+            <IconArchive size={16} strokeWidth={1.5} />
+            <DropdownMenu.ItemLabel>Archive project…</DropdownMenu.ItemLabel>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
+  )
 }
 
 // Live counts, names and badges arrive as fresh objects. Key by project ID
@@ -51,7 +98,7 @@ export function ProjectsWorkbench(props: {
   onOpen: (project: HomeProject) => void
   onPin: (project: HomeProject) => void
   onArchive: (project: HomeProject) => void
-  onRestore: (project: HomeProject) => void
+  onRestore: (project: HomeProject) => void | Promise<void>
   onCreate: () => void
   onRetry: () => void
   onSettings: () => void
@@ -107,7 +154,7 @@ export function ProjectsWorkbench(props: {
       if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
       if (
         event.target instanceof HTMLElement &&
-        (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=dialog]"))
+        (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=dialog], [role=menu]"))
       )
         return
       event.preventDefault()
@@ -344,7 +391,14 @@ export function ProjectsWorkbench(props: {
                             <IconFolder size={20} strokeWidth={1.5} />
                           </span>
                           <span class="science-home__project-copy">
-                            <strong>{projectName(project())}</strong>
+                            <span class="science-home__project-name">
+                              <strong>{projectName(project())}</strong>
+                              <Show when={project().pinned}>
+                                <span class="science-home__pinned" aria-label="Pinned" role="img">
+                                  <IconPinFilled size={13} />
+                                </span>
+                              </Show>
+                            </span>
                             <span class="science-home__project-meta">
                               <Show when={project().sessions !== undefined}>
                                 <span class="science-home__sessions">
@@ -373,27 +427,7 @@ export function ProjectsWorkbench(props: {
                           </span>
                         </button>
                         <div class="science-home__project-actions">
-                          <button
-                            class="science-home__project-action science-home__project-pin"
-                            type="button"
-                            aria-label={`${project().pinned ? "Unpin" : "Pin"} ${projectName(project())}`}
-                            aria-pressed={project().pinned}
-                            title={project().pinned ? "Unpin project" : "Pin project"}
-                            onClick={() => props.onPin(project())}
-                          >
-                            <Show when={project().pinned} fallback={<IconPin size={16} strokeWidth={1.5} />}>
-                              <IconPinFilled size={16} strokeWidth={1.5} />
-                            </Show>
-                          </button>
-                          <button
-                            class="science-home__project-action science-home__project-archive"
-                            type="button"
-                            aria-label={`Archive ${projectName(project())}`}
-                            title="Archive project"
-                            onClick={() => props.onArchive(project())}
-                          >
-                            <IconArchive size={14} strokeWidth={1.5} />
-                          </button>
+                          <ProjectActions project={project()} onPin={props.onPin} onArchive={props.onArchive} />
                         </div>
                       </li>
                     )}
@@ -416,7 +450,11 @@ export function ProjectsWorkbench(props: {
                           <button
                             type="button"
                             aria-label={`Restore ${projectName(project())}`}
-                            onClick={() => props.onRestore(project())}
+                            onClick={async (event) => {
+                              const button = event.currentTarget
+                              await props.onRestore(project())
+                              if (!button.isConnected) restore(button)
+                            }}
                           >
                             Restore
                           </button>

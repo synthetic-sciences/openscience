@@ -105,26 +105,17 @@
 .session-sidebar__actions {
   flex: 0 0 auto;
   display: grid;
-  gap: 10px;
+  gap: 2px;
   padding: 5px var(--sidebar-space-2) 4px;
 }
 
 .session-sidebar__action-list,
-.session-sidebar__primary-actions,
-.session-sidebar__context-actions .session-sidebar__action-list {
+.session-sidebar__primary-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
-.session-sidebar__context-actions {
-  display: grid;
-  gap: var(--sidebar-space-1);
-  padding-top: 2px;
-  border: 0;
-}
-
-.session-sidebar__group-label,
 .session-sidebar__label {
   color: var(--color-text-muted);
   font-family: var(--font-family-sans);
@@ -134,22 +125,10 @@
   letter-spacing: 0.02em;
 }
 
-.session-sidebar__group-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 28px;
-  padding: 0 var(--sidebar-space-2);
-  border: 0;
-  background: none;
-  cursor: pointer;
+.session-sidebar__tools {
+  min-width: 196px;
 }
-.session-sidebar__group-label[aria-expanded="false"] > :last-child {
-  transform: rotate(-90deg);
-}
-.session-sidebar__context-actions .session-sidebar__action-list[hidden] {
-  display: none;
-}
+
 .session-sidebar__footer {
   display: grid;
   flex: none;
@@ -161,14 +140,12 @@
   color: var(--color-text);
   font-size: 14px;
 }
-.session-sidebar__group-label:hover,
 .session-sidebar__label button:hover {
   color: var(--color-text);
 }
 
 .session-sidebar__action,
-.session-sidebar__primary-actions .session-sidebar__action:not(.session-sidebar__new),
-.session-sidebar__context-actions .session-sidebar__action {
+.session-sidebar__primary-actions .session-sidebar__action:not(.session-sidebar__new) {
   box-sizing: border-box;
   position: relative;
   width: 100%;
@@ -209,6 +186,7 @@
   opacity: 0.64;
 }
 
+.session-sidebar__action[aria-expanded="true"],
 .session-sidebar__action[data-selected="true"] {
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
   color: var(--color-text);
@@ -223,8 +201,7 @@
   background: color-mix(in srgb, var(--color-text) 7%, transparent);
 }
 
-.session-sidebar__action-icon,
-.session-sidebar__context-actions .session-sidebar__action-icon {
+.session-sidebar__action-icon {
   width: 20px;
   height: 20px;
   display: grid;
@@ -266,8 +243,7 @@
 .session-sidebar__label {
   flex: 0 0 auto;
   padding: 6px 9px 4px 16px;
-  margin-top: 6px;
-  border-top: 1px solid var(--color-border-weak);
+  margin-top: 8px;
   min-height: 38px;
   display: flex;
   justify-content: space-between;
@@ -302,12 +278,7 @@
 }
 .session-sidebar__filter:focus-visible,
 .session-sidebar
-  :is(
-    .session-sidebar__session-main,
-    .session-sidebar__action,
-    .session-sidebar__group-label,
-    .session-sidebar__label button
-  ):focus-visible {
+  :is(.session-sidebar__session-main, .session-sidebar__action, .session-sidebar__label button):focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: -1px;
   border-radius: var(--atlas-radius-xs);
@@ -570,7 +541,6 @@
 
   .session-sidebar[data-collapsed="true"] .session-sidebar__actions {
     justify-items: center;
-    gap: var(--sidebar-space-2);
     padding: var(--sidebar-space-1) 10px var(--sidebar-space-2);
   }
 
@@ -579,7 +549,6 @@
     .session-sidebar__action
     .session-sidebar__action-copy,
   .session-sidebar[data-collapsed="true"] .session-sidebar__action-copy,
-  .session-sidebar[data-collapsed="true"] .session-sidebar__group-label,
   .session-sidebar[data-collapsed="true"] .session-sidebar__label,
   .session-sidebar[data-collapsed="true"] .session-sidebar__session-title,
   .session-sidebar[data-collapsed="true"] .session-sidebar__empty {
@@ -594,10 +563,6 @@
     grid-template-columns: 1fr;
     justify-items: center;
     justify-content: center;
-  }
-
-  .session-sidebar[data-collapsed="true"] .session-sidebar__context-actions {
-    padding-top: 6px;
   }
 
   .session-sidebar[data-collapsed="true"] .session-sidebar__footer {
@@ -781,7 +746,6 @@
   }
 }
 @media (pointer: coarse) {
-  .session-sidebar__group-label,
   .session-sidebar__label button {
     min-height: 40px;
   }
@@ -790,9 +754,6 @@
 @media (pointer: fine) and (min-width: 720px) {
   :root[data-density="compact"] .session-sidebar {
     --sidebar-control-size: 30px;
-  }
-  :root[data-density="compact"] .session-sidebar__actions {
-    gap: 4px;
   }
   :root[data-density="compact"] :is(.session-sidebar__session, .session-sidebar__session-main) {
     min-height: 28px;

@@ -12,6 +12,7 @@ import "./prompt-input.css"
  */
 export function ComposerTools(props: {
   children: JSX.Element
+  warning?: string
   /** The menu element, for the composer's own reach into its open sub-menus. */
   ref?: (element: HTMLDetailsElement) => void
   /** Called when the menu closes, whoever closed it. */
@@ -30,9 +31,13 @@ export function ComposerTools(props: {
         props.onClose?.()
       }}
     >
-      <summary aria-label="Tools">
-        <span class="workspace-composer__research-tools-label">Tools</span>
-        <Icon name="chevron-down" size="small" />
+      <summary
+        aria-label="Tools"
+        aria-description={props.warning}
+        title={props.warning ? "Tools · " + props.warning : "Tools"}
+      >
+        <Icon name="more-horizontal" aria-hidden="true" />
+        {props.warning && <span data-tools-warning>{props.warning}</span>}
       </summary>
       <div class="workspace-composer__research-tools-menu" role="group" aria-label="Tools">
         {props.children}

@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal, type ParentComponent } from "solid-js"
 import { Icon } from "@synsci/ui/icon"
+import { formatKeybind } from "@/context/command"
 import { useLanguage } from "@/context/language"
 import { SETTINGS_PANELS, findPanel, type SettingsPanelId } from "./registry"
 
@@ -126,14 +127,14 @@ const shortcuts: Choice[] = [
     id: "compute",
     anchor: "compute-runtimes",
     label: "Compute runtimes",
-    scope: "Compute",
+    scope: "",
     terms: "runtime local python R",
   },
   {
     id: "compute",
     anchor: "compute-gpu",
     label: "GPU credentials",
-    scope: "Compute",
+    scope: "",
     terms: "GPU provider accelerator",
   },
 ]
@@ -141,6 +142,7 @@ const shortcuts: Choice[] = [
 export function findSettings(query: string, panelLabel: (id: SettingsPanelId) => string, webSearch?: string): Choice[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
+  const exact = words.join(" ")
   const panels = SETTINGS_PANELS.map((panel) => ({
     id: panel.id,
     label: panelLabel(panel.id),
@@ -153,7 +155,7 @@ export function findSettings(query: string, panelLabel: (id: SettingsPanelId) =>
         webSearch && "anchor" in item && item.anchor === "research-search" ? { ...item, label: webSearch } : item
       const title = choice.label.toLowerCase()
       const text = [title, choice.terms, panelLabel(choice.id)].join(" ").toLowerCase()
-      const rank = words.every((word) => title.includes(word)) ? 0 : 1
+      const rank = title === exact ? -1 : words.every((word) => title.includes(word)) ? 0 : 1
       return { choice, rank: words.every((word) => text.includes(word)) ? rank : 2 }
     })
     .filter(({ rank }) => rank < 2)
@@ -173,19 +175,25 @@ export const SettingsFinder: ParentComponent<{ open: (destination: SettingsDesti
   const clear = () => {
     setQuery("")
     input?.focus()
+    list?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" })
   }
 
   const keydown = (event: KeyboardEvent) => {
-    if (event.isComposing || !query().trim()) return
+    if (event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (!["ArrowDown", "ArrowUp", "Home", "End", "Enter", "Escape"].includes(event.key)) return
     const buttons = Array.from(list?.querySelectorAll("button") ?? [])
     const index = buttons.indexOf(event.target as HTMLButtonElement)
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && query()) {
       clear()
     } else if (event.key === "ArrowDown") {
       buttons[Math.min(index + 1, buttons.length - 1)]?.focus()
     } else if (event.key === "ArrowUp") {
       if (index <= 0) input?.focus()
       else buttons[index - 1]?.focus()
+    } else if (event.key === "Home" && index >= 0) {
+      buttons[0]?.focus()
+    } else if (event.key === "End" && index >= 0) {
+      buttons.at(-1)?.focus()
     } else if (event.key === "Enter" && event.target === input && results()[0]) {
       props.open(results()[0]!)
     } else return
@@ -194,11 +202,7 @@ export const SettingsFinder: ParentComponent<{ open: (destination: SettingsDesti
   }
 
   return (
-    <div
-      class="settings-nav__finder"
-      on:keydown={keydown}
-      data-dialog-escape-scope={query().trim() ? "true" : undefined}
-    >
+    <div class="settings-nav__finder" on:keydown={keydown} data-dialog-escape-scope={query() ? "true" : undefined}>
       <div class="settings-nav__search" data-focus-frame>
         <Icon name="magnifying-glass" size="small" />
         <input
@@ -210,14 +214,14 @@ export const SettingsFinder: ParentComponent<{ open: (destination: SettingsDesti
           value={query()}
           onInput={(event) => setQuery(event.currentTarget.value)}
         />
-        <Show when={query()}>
+        <Show when={query()} fallback={<kbd aria-hidden="true">{formatKeybind("mod+f")}</kbd>}>
           <button class="settings-nav__clear" type="button" aria-label="Clear search" onClick={clear}>
             <Icon name="close" size="small" />
           </button>
         </Show>
       </div>
-      <Show when={query().trim()} fallback={<div class="settings-nav__list">{props.children}</div>}>
-        <div ref={list} class="settings-nav__list">
+      <div ref={list} class="settings-nav__list">
+        <Show when={query().trim()} fallback={props.children}>
           <span class="settings-nav__matches" role="status">
             {results().length === 1
               ? "1 matching setting"
@@ -233,15 +237,16 @@ export const SettingsFinder: ParentComponent<{ open: (destination: SettingsDesti
                   {item.label}
                   <Show when={item.anchor}>
                     <small>
-                      {language.t(`settings.shell.panel.${item.id}`)} · {item.scope}
+                      {language.t(`settings.shell.panel.${item.id}`)}
+                      {item.scope && ` · ${item.scope}`}
                     </small>
                   </Show>
                 </span>
               </button>
             )}
           </For>
-        </div>
-      </Show>
+        </Show>
+      </div>
     </div>
   )
 }
