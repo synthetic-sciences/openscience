@@ -10,7 +10,7 @@ import { Persist, persisted, removePersisted } from "@/utils/persist"
 import { same } from "@/utils/same"
 import { createScrollPersistence, type SessionScroll } from "./layout-scroll"
 
-const AVATAR_COLOR_KEYS = ["pink", "mint", "orange", "purple", "cyan", "lime"] as const
+import { projectColors as AVATAR_COLOR_KEYS } from "@/atlas/project-color"
 export type AvatarColorKey = (typeof AVATAR_COLOR_KEYS)[number]
 
 type SessionTabs = {

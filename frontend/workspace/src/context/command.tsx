@@ -133,7 +133,7 @@ export function matchKeybind(keybinds: Keybind[], event: KeyboardEvent): boolean
   return false
 }
 
-function formatKeybind(config: string): string {
+export function formatKeybind(config: string): string {
   if (!config || config === "none") return ""
 
   const keybinds = parseKeybind(config)
@@ -163,6 +163,60 @@ function formatKeybind(config: string): string {
   }
 
   return IS_MAC ? parts.join("") : parts.join("+")
+}
+
+// Availability changes by route and platform. Include inactive actions in
+// conflict checks so a shortcut assigned on Home also works inside a project.
+export const workspaceShortcuts: Record<string, Pick<CommandCatalogItem, "title" | "keybind">> = {
+  "project.files": { title: "Open project files", keybind: "mod+shift+f" },
+  "project.compute": { title: "Open project compute" },
+  "project.autoresearch": { title: "Open project autoresearch" },
+  "session.changes": { title: "Open changes", keybind: "mod+shift+d" },
+  "session.sidechat": { title: "Open side chat", keybind: "mod+;" },
+  "session.tasks": { title: "Open background tasks" },
+  "session.browser": { title: "Open browser", keybind: "mod+shift+b" },
+  "settings.open": { title: "Open settings" },
+  "project.home": { title: "Back to projects" },
+  "terminal.toggle": { title: "Toggle terminal", keybind: "ctrl+`" },
+  "terminal.new": { title: "New terminal", keybind: "ctrl+shift+`" },
+  "workspace.reopen": { title: "Reopen closed tab", keybind: "mod+shift+t" },
+}
+
+export function recordShortcut(event: KeyboardEvent) {
+  const key = eventKey(event)
+  if (
+    !(event.metaKey || event.ctrlKey) ||
+    event.isComposing ||
+    event.getModifierState?.("AltGraph") ||
+    !/^(?:[a-z0-9]|f(?:[1-9]|1[0-2])|comma|plus|space|[;./'=\-`])$/u.test(key)
+  )
+    return
+  if (
+    !event.shiftKey &&
+    !event.altKey &&
+    ["a", "c", "f", "k", "l", "n", "q", "r", "s", "v", "w", "x", "y", "z"].includes(key)
+  )
+    return
+  if (event.shiftKey && !event.altKey && ["c", "v", "z"].includes(key)) return
+  return [event.ctrlKey && "ctrl", event.metaKey && "meta", event.shiftKey && "shift", event.altKey && "alt", key]
+    .filter(Boolean)
+    .join("+")
+}
+
+export function shortcutConflicts(action: string, value: string, custom: (id: string) => string | undefined) {
+  const keys = (config: string) =>
+    parseKeybind(config).map((kb) => signature(kb.key, kb.ctrl, kb.meta, kb.shift, kb.alt))
+  const requested = new Set(keys(value))
+  return Object.entries(workspaceShortcuts).flatMap(([id, option]) => {
+    if (id === action) return []
+    const current = custom(id) ?? option.keybind
+    if (!current) return []
+    const remaining = current
+      .split(",")
+      .filter((part) => !keys(part).some((key) => requested.has(key)))
+      .join(",")
+    return remaining === current ? [] : [{ id, title: option.title, remaining: remaining || "none" }]
+  })
 }
 
 export const { use: useCommand, provider: CommandProvider } = createSimpleContext({
@@ -196,7 +250,7 @@ export const { use: useCommand, provider: CommandProvider } = createSimpleContex
         for (const opt of reg()) {
           if (seen.has(opt.id)) continue
           seen.add(opt.id)
-          all.push(opt)
+          all.push({ ...opt, keybind: opt.keybind ?? workspaceShortcuts[opt.id]?.keybind })
         }
       }
 
@@ -268,7 +322,7 @@ export const { use: useCommand, provider: CommandProvider } = createSimpleContex
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (suspended() || dialog.active) return
+      if (suspended() || dialog.active || event.defaultPrevented || event.isComposing) return
 
       const sig = signatureFromEvent(event)
       const option = keymap().get(sig)

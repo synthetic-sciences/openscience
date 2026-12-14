@@ -1776,6 +1776,7 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
       if (!nav?.contains(event.target) && !navTrigger?.contains(event.target)) dismiss()
     }
     const keydown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("[data-recording-shortcut]")) return
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault()
         event.stopPropagation()

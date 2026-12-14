@@ -14,6 +14,7 @@ import {
   type JSX,
 } from "solid-js"
 import { uiStore, type ContextTab, type WorkTab } from "@/atlas/store/ui"
+import { closedTabs } from "./store/closed-tabs"
 import { SideChat } from "./SideChat"
 import { ChangesPane } from "./ChangesPane"
 import { BackgroundTasks } from "./BackgroundTasks"
@@ -24,6 +25,7 @@ import { BrowserReferences } from "@/atlas/BrowserReferences"
 import { AutoresearchPane } from "@/atlas/AutoresearchPane"
 import { ExternalFileAccess } from "@/atlas/FileExplorer"
 import { FilesPane } from "@/atlas/FilesPane"
+import { WritingMode } from "./file-chrome"
 import { FileView } from "@/atlas/FilePreview"
 import { TerminalSurface } from "@/atlas/TerminalSurface"
 import { VisualPane } from "@/atlas/visual/VisualPane"
@@ -121,6 +123,7 @@ export function RightPaneFrame(props: {
   mobile: boolean
   stacked: boolean
   expanded?: boolean
+  writing?: boolean
   width: number
   onClose: () => void
   onPane?: (element: HTMLElement) => void
@@ -226,6 +229,7 @@ export function RightPaneFrame(props: {
         data-mobile={props.mobile ? "true" : "false"}
         data-stacked={props.stacked ? "true" : "false"}
         data-expanded={props.expanded ? "true" : "false"}
+        data-writing={props.writing ? "true" : undefined}
         onKeyDown={onKeyDown}
         style={{
           flex: props.modal || props.stacked ? "none" : `0 0 ${props.width}px`,
@@ -288,6 +292,12 @@ export function RightPane(
   }
   const [width, setWidth] = createSignal(initial())
   const [expanded, setExpanded] = createSignal(false)
+  const [writingID, setWritingID] = createSignal<string>()
+  const writing = () => !!writingID() && writingID() === uiStore.activeWorkTab() && uiStore.rightPaneOpen()
+  const fullScreen = () => expanded() || writing()
+  createEffect(() => {
+    if (!writing()) setWritingID(undefined)
+  })
   const [dirtyFiles, setDirtyFiles] = createSignal<string[]>([])
   const dialog = useDialog()
   const [workspace, setWorkspace] = createSignal(typeof window === "undefined" ? 1200 : window.innerWidth)
@@ -369,9 +379,11 @@ export function RightPane(
     }
     if (target?.kind === "file")
       discardFileDraft(target.file.directory, target.file.path, target.file.scope, target.file.sessionID, owner.server)
+    if (target) closedTabs.remember(sdk, { ...target, index: uiStore.workTabs().indexOf(target) })
     uiStore.closeWorkTab(target?.id ?? id)
   }
   const revealConversation = () => {
+    setWritingID(undefined)
     if (narrow()) uiStore.closeContext()
     else setExpanded(false)
   }
@@ -501,12 +513,13 @@ export function RightPane(
     <RightPaneGate>
       <RightPaneFrame
         id={paneID}
-        modal={uiStore.rightPaneOpen() && (narrow() || expanded())}
+        modal={uiStore.rightPaneOpen() && (narrow() || fullScreen())}
         mobile={uiStore.rightPaneOpen() && narrow()}
         stacked={false}
-        expanded={expanded()}
+        expanded={fullScreen()}
+        writing={writing()}
         width={paneWidth()}
-        onClose={() => (expanded() ? setExpanded(false) : void closePane())}
+        onClose={() => (writing() ? setWritingID(undefined) : expanded() ? setExpanded(false) : void closePane())}
         onPane={observePane}
       >
         <>
@@ -518,7 +531,7 @@ export function RightPane(
           <PaneResizer
             owner={key()}
             controls={paneID}
-            disabled={narrow() || expanded() || !uiStore.rightPaneOpen()}
+            disabled={narrow() || fullScreen() || !uiStore.rightPaneOpen()}
             width={paneWidth()}
             preferredWidth={width()}
             max={limit()}
@@ -526,7 +539,7 @@ export function RightPane(
             onCommit={(next) => savePaneWidth(key(), next)}
             onReset={splitEvenly}
           />
-          <div class="research-inspector__header">
+          <div class="research-inspector__header" hidden={writing()} inert={writing()}>
             <Show
               when={uiStore.workTabs().length > 0}
               fallback={
@@ -602,7 +615,7 @@ export function RightPane(
                 onClick={() => (narrow() ? void closePane() : void closeWorkTab())}
                 title={narrow() ? "Back to conversation" : "Close context"}
                 aria-label={narrow() ? "Back to conversation" : "Close context"}
-                data-modal-initial-focus
+                data-modal-initial-focus={writing() ? undefined : true}
               >
                 <Show when={narrow()} fallback={<IconX size={16} strokeWidth={1.5} />}>
                   <IconChevronLeft size={16} strokeWidth={1.5} />
@@ -624,32 +637,39 @@ export function RightPane(
                     "flex-direction": "column",
                   }}
                 >
-                  <Show
-                    when={!tab.file.external}
-                    fallback={
-                      <ExternalFileAccess
-                        file={tab.file}
-                        active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
-                        onClose={() => void closeWorkTab(tab.id)}
-                      />
-                    }
+                  <WritingMode.Provider
+                    value={{
+                      active: () => writing() && writingID() === tab.id,
+                      toggle: () => setWritingID(writing() ? undefined : tab.id),
+                    }}
                   >
-                    <FileView
-                      directory={tab.file.directory}
-                      path={tab.file.path}
-                      scope={tab.file.scope ?? "project"}
-                      sessionID={tab.file.sessionID ?? (session() === "new" ? undefined : session())}
-                      subtitle={
-                        tab.file.scope === "auto"
-                          ? undefined
-                          : tab.file.scope === "session" || tab.file.external
-                            ? "Session files"
-                            : "Project files"
+                    <Show
+                      when={!tab.file.external}
+                      fallback={
+                        <ExternalFileAccess
+                          file={tab.file}
+                          active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
+                          onClose={() => void closeWorkTab(tab.id)}
+                        />
                       }
-                      active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
-                      onDirtyChange={(dirty) => markDirty(tab.id, dirty)}
-                    />
-                  </Show>
+                    >
+                      <FileView
+                        directory={tab.file.directory}
+                        path={tab.file.path}
+                        scope={tab.file.scope ?? "project"}
+                        sessionID={tab.file.sessionID ?? (session() === "new" ? undefined : session())}
+                        subtitle={
+                          tab.file.scope === "auto"
+                            ? undefined
+                            : tab.file.scope === "session" || tab.file.external
+                              ? "Session files"
+                              : "Project files"
+                        }
+                        active={selectedFile(tab) && (context() === "files" || context() === "artifact")}
+                        onDirtyChange={(dirty) => markDirty(tab.id, dirty)}
+                      />
+                    </Show>
+                  </WritingMode.Provider>
                 </div>
               )}
             </For>

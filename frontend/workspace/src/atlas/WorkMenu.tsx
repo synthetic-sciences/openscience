@@ -112,6 +112,14 @@ export function WorkMenu(props: { launcher?: boolean; sessionID?: string }) {
               )
             }}
           </For>
+          <Show when={commands.options.some((option) => option.id === "workspace.reopen" && !option.disabled)}>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onSelect={() => commands.trigger("workspace.reopen")}>
+              <IconClock size={18} strokeWidth={1.5} />
+              <DropdownMenu.ItemLabel>Reopen closed tab</DropdownMenu.ItemLabel>
+              <Show when={commands.keybind("workspace.reopen")}>{(keys) => <kbd>{keys()}</kbd>}</Show>
+            </DropdownMenu.Item>
+          </Show>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu>

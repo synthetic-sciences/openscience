@@ -18,10 +18,17 @@ const keywords: Partial<Record<SettingsPanelId, string>> = {
 const shortcuts: Choice[] = [
   {
     id: "general",
+    anchor: "keyboard-shortcuts",
+    label: "Keyboard shortcuts",
+    scope: "This device",
+    terms: "keybind keyboard customize keys conflicts hotkeys",
+  },
+  {
+    id: "general",
     anchor: "appearance",
     label: "Appearance",
     scope: "This device",
-    terms: "theme color scheme light dark mode language",
+    terms: "theme color scheme light dark mode language compact comfortable workspace density spacing",
   },
   {
     id: "general",
@@ -112,7 +119,7 @@ const shortcuts: Choice[] = [
     anchor: "project-folders",
     label: "Working folders",
     scope: "Selected project",
-    terms: "working folder file access",
+    terms: "working folder file access project color icon",
   },
   {
     id: "compute",
