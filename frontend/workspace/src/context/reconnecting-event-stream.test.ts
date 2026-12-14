@@ -5,6 +5,7 @@ describe("global event reconnection", () => {
   test("reconnects after a failed stream and consumes the replacement", async () => {
     const abort = new AbortController()
     const received: string[] = []
+    const interruptions: number[] = []
     const delays: number[] = []
     let connections = 0
 
@@ -19,6 +20,7 @@ describe("global event reconnection", () => {
           })(),
         }
       },
+      onDisconnect: () => interruptions.push(connections),
       onEvent(event) {
         received.push(event)
         abort.abort()
@@ -30,6 +32,7 @@ describe("global event reconnection", () => {
     })
 
     expect(connections).toBe(2)
+    expect(interruptions).toEqual([1])
     expect(delays).toEqual([250])
     expect(received).toEqual(["server.connected"])
   })

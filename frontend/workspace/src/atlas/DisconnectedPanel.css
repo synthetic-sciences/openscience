@@ -1,0 +1,50 @@
+.workspace-connection {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.workspace-connection__copy {
+  display: grid;
+  flex: 1 1 290px;
+  gap: 2px;
+  font-family: var(--font-family-sans);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.workspace-connection__copy strong {
+  font-weight: var(--font-weight-emphasis);
+}
+
+.workspace-connection__copy strong::before {
+  display: inline-block;
+  margin-right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-muted);
+  content: "";
+}
+
+.workspace-connection[role="alert"] strong::before {
+  background: var(--color-text-danger);
+}
+
+.workspace-connection__copy span {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.workspace-connection__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}

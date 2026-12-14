@@ -23,6 +23,7 @@ test("intent searches resolve to the control and its owner", () => {
 test("appearance, audio and release queries locate the corresponding General sections", () => {
   expect(locate("dark mode")[0]).toMatchObject({ id: "general", anchor: "appearance" })
   expect(locate("language")[0]).toMatchObject({ id: "general", anchor: "appearance" })
+  expect(locate("lock screen")[0]).toMatchObject({ id: "general", anchor: "notifications" })
   expect(locate("notifications")[0]).toMatchObject({ id: "general", anchor: "notifications" })
   expect(locate("volume")[0]).toMatchObject({ id: "general", anchor: "sounds" })
   expect(locate("release notes")[0]).toMatchObject({ id: "general", anchor: "updates" })

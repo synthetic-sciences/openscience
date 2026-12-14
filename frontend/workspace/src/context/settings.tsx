@@ -4,6 +4,7 @@ import { createSimpleContext } from "@synsci/ui/context"
 import { persisted } from "@/utils/persist"
 
 interface NotificationSettings {
+  previews: boolean
   agent: boolean
   permissions: boolean
   errors: boolean
@@ -59,6 +60,7 @@ const defaultSettings: Settings = {
     autoApprove: false,
   },
   notifications: {
+    previews: false,
     agent: true,
     permissions: true,
     errors: false,
@@ -165,6 +167,10 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         },
       },
       notifications: {
+        previews: createMemo(() => store.notifications?.previews ?? defaultSettings.notifications.previews),
+        setPreviews(value: boolean) {
+          setStore("notifications", "previews", value)
+        },
         agent: createMemo(() => store.notifications?.agent ?? defaultSettings.notifications.agent),
         setAgent(value: boolean) {
           setStore("notifications", "agent", value)

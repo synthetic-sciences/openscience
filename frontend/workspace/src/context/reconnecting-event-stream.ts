@@ -21,6 +21,7 @@ export async function consumeReconnectingStream<T>(options: {
   connect: () => Promise<{ stream: AsyncIterable<T> }>
   onEvent: (event: T) => void | Promise<void>
   signal: AbortSignal
+  onDisconnect?: () => void
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   now?: () => number
   stable?: number
@@ -52,6 +53,7 @@ export async function consumeReconnectingStream<T>(options: {
       .catch(() => false)
 
     if (options.signal.aborted) return
+    options.onDisconnect?.()
     failures = connected ? 0 : failures + 1
     await (options.sleep ?? pause)(reconnectDelay(failures), options.signal)
   }

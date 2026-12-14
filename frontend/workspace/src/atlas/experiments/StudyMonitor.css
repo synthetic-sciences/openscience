@@ -1,0 +1,85 @@
+.study-monitor {
+  position: fixed;
+  z-index: 16;
+  width: min(268px, calc(100vw - 32px));
+  max-height: calc(100dvh - 88px);
+  overflow: auto;
+  padding: 8px 10px 12px 14px;
+  border: 1px solid var(--color-border-weak);
+  border-radius: 16px;
+  background: var(--color-surface-solid);
+  box-shadow: 0 6px 24px color-mix(in srgb, var(--color-text) 10%, transparent);
+  color: var(--color-text);
+  font-size: var(--font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+.study-monitor[data-corner^="top"] {
+  top: 64px;
+}
+.study-monitor[data-corner^="bottom"] {
+  bottom: 20px;
+}
+.study-monitor[data-corner$="left"] {
+  left: 16px;
+}
+.study-monitor[data-corner$="right"] {
+  right: 16px;
+}
+.study-monitor header,
+.study-monitor__score,
+.study-monitor footer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.study-monitor strong {
+  flex: 1;
+  font-weight: var(--font-weight-medium);
+}
+.study-monitor strong,
+.study-monitor__score span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.study-monitor button {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 7px;
+  color: var(--color-text-muted);
+}
+.study-monitor button:is(:hover, :focus-visible) {
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+}
+.study-monitor__score,
+.study-monitor footer {
+  justify-content: space-between;
+  gap: 10px;
+  margin: 5px 4px 0 0;
+  color: var(--color-text-muted);
+}
+.study-monitor__score b {
+  color: var(--color-text);
+  font-size: 22px;
+  font-weight: var(--font-weight-medium);
+  letter-spacing: -0.02em;
+}
+.study-monitor footer {
+  font-size: var(--font-size-x-small);
+}
+.study-monitor footer button {
+  text-decoration: underline;
+  padding: 0 6px;
+}
+.study-monitor [data-status="running"] {
+  color: var(--color-success);
+}
+.study-monitor [data-status="paused"] {
+  color: var(--color-warning);
+}
+.study-monitor [data-status="halted"] {
+  color: var(--color-error);
+}

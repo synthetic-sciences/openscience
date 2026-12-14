@@ -62,6 +62,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Sign in with Google works in the Browser pane: the agent hands over at Google's sign-in page like at any other site. The pane keeps Electron's own user agent, since Google refuses a browser that poses as another; some institutions still block sign-in from apps, and the agent then suggests your email or the institution's own sign-in.
 - Web fetch follows the browser's rules: the sites you block in Customize → Browser are refused by web fetch too, web fetch asks before reaching a site after the agent read a page you are signed in to, and a site you refuse is not fetched again in that conversation. Blocked sites are kept in their own file beside the Network settings, which keep their format, so an older version still reads them.
+- Watch an Autoresearch study in picture in picture while switching chats or tools. Move the monitor between corners and return to the study with one click.
+
+- See when live updates reconnect and retry without reloading your draft. Get system alerts for questions and approvals, hide project names by default and check notification delivery in General.
+
 - Deployments with a registered xAI device client can offer Grok subscription sign-in separately from xAI API keys.
 - Open interactive visuals, export figures and transfer browser files on macOS and Windows when the desktop app can verify open files. If verification is unavailable, websites remain accessible without file transfers.
 

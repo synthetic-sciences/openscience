@@ -4,6 +4,7 @@ import { AppBaseProviders, AppInterface } from "@/app"
 import { Platform, PlatformProvider, type DesktopUpdateState } from "@/context/platform"
 import { dict as en } from "@/i18n/en"
 import { dict as zh } from "@/i18n/zh"
+import { systemNotification } from "@/utils/system-notification"
 import { openscienceFetch } from "@/utils/openscience-fetch"
 import { basePath, storageKey } from "@/config/base-path"
 import { URLS } from "@/config/urls"
@@ -106,27 +107,7 @@ const platform: Platform = {
     window.location.reload()
   },
   notify: async (title, description, href) => {
-    if (!("Notification" in window)) return
-    const permission =
-      Notification.permission === "default"
-        ? await Notification.requestPermission().catch(() => "denied")
-        : Notification.permission
-    if (permission !== "granted") return
-    const inView = document.visibilityState === "visible" && document.hasFocus()
-    if (inView) return
-    await Promise.resolve()
-      .then(() => {
-        const notification = new Notification(title, { body: description ?? "" })
-        notification.onclick = () => {
-          window.focus()
-          if (href) {
-            window.history.pushState(null, "", basePath + href)
-            window.dispatchEvent(new PopStateEvent("popstate"))
-          }
-          notification.close()
-        }
-      })
-      .catch(() => undefined)
+    await systemNotification(title, description, href)
   },
   openDirectoryPickerDialog: remote ? undefined : (options) => openNativeDirectoryPicker(options, openscienceFetch),
   checkUpdate: async (options) => {

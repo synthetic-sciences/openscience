@@ -9,6 +9,7 @@ import { useGlobalSDK } from "@/context/global-sdk"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { useSettings } from "@/context/settings"
+import { systemNotification } from "@/utils/system-notification"
 import { playSound, SOUND_OPTIONS } from "@/utils/sound"
 import { URLS } from "@/config/urls"
 import { updateController } from "./settings/update-controller"
@@ -61,7 +62,30 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
   const updates = updateController(platform)
   const [store, setStore] = createStore<{
     releases: Array<{ version: string; name: string; notes: string; publishedAt?: string; url: string }>
-  }>({ releases: [] })
+    testing: boolean
+    feedback: string
+  }>({ releases: [], testing: false, feedback: "" })
+
+  const testNotification = async () => {
+    if (store.testing) return
+    setStore({ testing: true, feedback: "" })
+    const result = await systemNotification(
+      "OpenScience",
+      language.t("settings.general.notifications.sample"),
+      undefined,
+      true,
+    )
+    setStore({
+      testing: false,
+      feedback: language.t(
+        result === "sent"
+          ? "settings.general.notifications.sent"
+          : result === "denied"
+            ? "settings.general.notifications.denied"
+            : "settings.general.notifications.unavailable",
+      ),
+    })
+  }
 
   onMount(() => {
     updates.start()
@@ -269,6 +293,36 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             >
               {language.t("settings.general.notifications.errors.title")}
             </Switch>
+          </SettingsRow>
+          <SettingsRow
+            title={language.t("settings.general.notifications.previews.title")}
+            description={language.t("settings.general.notifications.previews.description")}
+          >
+            <Switch
+              hideLabel
+              checked={settings.notifications.previews()}
+              onChange={(checked) => settings.notifications.setPreviews(checked)}
+            >
+              {language.t("settings.general.notifications.previews.title")}
+            </Switch>
+          </SettingsRow>
+          <SettingsRow
+            title={language.t("settings.general.notifications.test.title")}
+            description={
+              <span role="status">
+                {store.feedback || language.t("settings.general.notifications.test.description")}
+              </span>
+            }
+          >
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={store.testing}
+              onClick={() => void testNotification()}
+            >
+              {language.t("settings.general.notifications.test.action")}
+            </Button>
           </SettingsRow>
         </div>
       </SettingsSection>

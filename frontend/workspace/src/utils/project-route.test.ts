@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test"
 import { base64Encode } from "@synsci/util/encode"
 import {
   looksLikeProjectSegment,
+  notificationHref,
   projectAliasID,
   projectHref,
   projectScope,
+  projectSegment,
   resolveProjectAlias,
   resolveProjectRoute,
 } from "./project-route"
@@ -22,6 +24,16 @@ const beta = {
 const projects = [alpha, beta]
 
 describe("project routes", () => {
+  test("notifications resolve open CLI projects and worktrees before the Home catalog loads", () => {
+    const child = { projectSegment: projectSegment(alpha, sandbox) }
+    expect(notificationHref(undefined, alpha.worktree, "ses_a", { projectSegment: alpha.id })).toBe(
+      "/prj_alpha/session/ses_a",
+    )
+    expect(notificationHref(undefined, sandbox, "ses_b", child)).toBe(projectHref(alpha, sandbox, "ses_b"))
+    expect(notificationHref(beta, beta.worktree, "ses_c", child)).toBe("/prj_beta/session/ses_c")
+    expect(notificationHref(undefined, sandbox, "ses_d", {})).toBe("/")
+  })
+
   test("uses opaque project IDs for main-worktree URLs", () => {
     expect(projectHref(alpha, alpha.worktree, "session-1")).toBe("/prj_alpha/session/session-1")
     expect(projectHref(alpha)).not.toContain("Users")
