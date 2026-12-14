@@ -66,7 +66,6 @@ import {
   IconChevronRight,
   IconHome,
   IconPlus,
-  IconDownload,
   IconSearch,
   IconSettings,
   IconMessageSquare,
@@ -2095,7 +2094,7 @@ function SessionsSidebar(props: {
 
         <SessionSidebarActions
           terminalShortcut={terminalShortcut()}
-          rail={props.collapsed && !compact()}
+          onImport={props.onImport}
           context={props.context}
           contextOpen={props.contextOpen}
           onContext={props.onContext}
@@ -2200,14 +2199,6 @@ function SessionsSidebar(props: {
         </details>
       </Show>
       <div class="session-sidebar__footer">
-        <SidebarAction
-          label="Import chat"
-          detail="From Claude Code or Codex"
-          ariaLabel="Import a Claude Code or Codex conversation"
-          onClick={props.onImport}
-        >
-          <IconDownload size={16} strokeWidth={1.5} />
-        </SidebarAction>
         <SidebarAction
           label="Customize"
           detail="Open settings"

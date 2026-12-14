@@ -10,6 +10,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Browse from a single address bar. Find, zoom, saved pages, downloads and browser settings live in the **•••** menu. The tab list appears when you open a second page, and active requests for control stay visible.
 
+- Use the **•••** button on Home to pin or archive a project. The sidebar keeps more conversations in view with **Compute**, **Autoresearch** and **Import chat** under **More**.
+
 - Explore a sample project with a fictional dataset, an editable report and a short walkthrough, without connecting folders or a model.
 
 - Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
