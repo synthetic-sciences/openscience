@@ -623,6 +623,7 @@ export class Project extends HeyApiClient {
         access?: "read" | "write"
       }>
       operation_id?: string
+      example?: "shade"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -634,6 +635,7 @@ export class Project extends HeyApiClient {
             { in: "body", key: "name" },
             { in: "body", key: "sources" },
             { in: "body", key: "operation_id" },
+            { in: "body", key: "example" },
           ],
         },
       ],

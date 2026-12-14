@@ -352,3 +352,29 @@
   font-size: 0.8125rem;
   cursor: pointer;
 }
+
+.project-create__example {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.project-create__example input {
+  margin: 0.2rem 0 0;
+  accent-color: var(--color-accent);
+}
+
+.project-create__example strong {
+  display: block;
+  color: var(--color-text);
+  font-weight: var(--font-weight-emphasis);
+}
+
+.project-create__example span span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}

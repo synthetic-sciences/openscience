@@ -123,7 +123,13 @@ export default function Home(): JSX.Element {
     }
   }
 
-  const showCreateProject = useCreateProjectDialog(openProject)
+  const showCreateProject = useCreateProjectDialog((project, imported, example) => {
+    if (example) {
+      uiStore.activateScope(project.id, "new")
+      uiStore.openFile(project.worktree, "README.md", { scope: "project" })
+    }
+    openProject(project, imported)
+  })
 
   commands.register(() => [
     {

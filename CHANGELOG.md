@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Explore a sample project with a fictional dataset, an editable report and a short walkthrough, without connecting folders or a model.
+
 - Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
 
 - Press **Escape** to reset an edited browser address before closing the panel in a compact window.

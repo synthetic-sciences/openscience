@@ -3916,6 +3916,7 @@ export type GlobalProjectCreateData = {
       access?: "read" | "write"
     }>
     operation_id?: string
+    example?: "shade"
   }
   path?: never
   query?: never

@@ -61,6 +61,36 @@ describe("global.project.create", () => {
     })
   })
 
+  test("the optional example is a self-contained, editable project and a retry preserves edits", async () => {
+    const operationID = crypto.randomUUID()
+    operations.push(operationID)
+    const body = { name: "My week", example: "shade", operation_id: operationID }
+    const response = await create(body)
+    expect(response.status).toBe(201)
+    const project = Project.Info.parse(await response.json())
+    created.push(project)
+    const files = await fs.readdir(project.worktree)
+    expect(files).toEqual(expect.arrayContaining(["README.md", "temperatures.csv", "compare.py", "findings.md"]))
+    const read = (name: string) => Bun.file(path.join(project.worktree, name)).text()
+    const rows = (await read("temperatures.csv")).trim().split("\n").slice(1)
+    const delta = rows.map((line) => {
+      const [, sun, shade] = line.split(",")
+      return Number(sun) - Number(shade)
+    })
+    const mean = delta.reduce((sum, value) => sum + value, 0) / delta.length
+    expect(delta).toHaveLength(7)
+    expect(await read("findings.md")).toContain(`${mean} °C cooler on average`)
+    await Bun.write(path.join(project.worktree, "findings.md"), "Edited")
+    expect((await create(body)).status).toBe(200)
+    expect(await read("findings.md")).toBe("Edited")
+    expect((await create({ name: body.name, operation_id: operationID })).status).toBe(409)
+  })
+
+  test("examples decline personal source grants and unknown templates", async () => {
+    expect((await create({ name: "Sample", example: "shade", sources: [{ path: process.cwd() }] })).status).toBe(400)
+    expect((await create({ name: "Sample", example: "other" })).status).toBe(400)
+  })
+
   test("keeps repeated display names as distinct projects", async () => {
     const first = Project.Info.parse(await (await create({ name: "Cell atlas" })).json())
     const second = Project.Info.parse(await (await create({ name: "Cell atlas" })).json())
