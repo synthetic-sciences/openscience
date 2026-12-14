@@ -22,7 +22,7 @@
   padding: 0 8px;
   border-radius: 8px;
   font-size: var(--font-size-small);
-  font-weight: 500;
+  font-weight: var(--font-weight-emphasis);
   cursor: pointer;
 }
 .selection-tools button:is(:hover, :focus-visible) {
