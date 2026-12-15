@@ -37,3 +37,20 @@ test("preserves visible images after leading comments and indented closing delim
     ["two.png", "![Two](two.png)"],
   ])
 })
+
+test("an unmatched backtick run is literal text and does not hide a later figure", () => {
+  expect(markdownImages("The ` key opens it. ![Shown](figure.png)").map((image) => image.target)).toEqual([
+    "figure.png",
+  ])
+  expect(markdownImages("Use `` for spans. ![Shown](figure.png)").map((image) => image.target)).toEqual(["figure.png"])
+})
+
+test("a closed inline code span still hides the figure inside it", () => {
+  const text = "Keep `![Hidden](a.png)` hidden and show ![Visible](b.png)"
+  expect(markdownImages(text).map((image) => image.target)).toEqual(["b.png"])
+})
+
+test("an inline code span closes only on a backtick run of the same length", () => {
+  expect(markdownImages("`a ``` ![Hidden](a.png) b` ![Visible](b.png)").map((image) => image.target)).toEqual(["b.png"])
+  expect(markdownImages("``a ` ![Hidden](a.png)`` ![Visible](b.png)").map((image) => image.target)).toEqual(["b.png"])
+})
