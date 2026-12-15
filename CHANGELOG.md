@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Figures after a lone backtick in a Markdown line are no longer skipped. A stray ` used to hide every image after it from figure checks and previews.
+
 - Formulas in chat and Markdown previews show square roots, labelled arrows, wide accents, braces and strikes. They used to be left out, so `\sqrt{a/b}` read as a/b.
 
 - Browse from a single address bar. Find, zoom, saved pages, downloads and browser settings live in the **•••** menu. The tab list appears when you open a second page, and active requests for control stay visible.
