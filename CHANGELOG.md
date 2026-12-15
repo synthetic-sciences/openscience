@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Formulas in chat and Markdown previews show square roots, labelled arrows, wide accents, braces and strikes. They used to be left out, so `\sqrt{a/b}` read as a/b.
+
 - Browse from a single address bar. Find, zoom, saved pages, downloads and browser settings live in the **•••** menu. The tab list appears when you open a second page, and active requests for control stay visible.
 
 - Use the **•••** button on Home to pin or archive a project. The sidebar keeps more conversations in view with **Compute**, **Autoresearch** and **Import chat** under **More**.
