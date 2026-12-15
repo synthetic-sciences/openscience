@@ -4,7 +4,7 @@ import type { Provider } from "./provider"
 import { GlobalBus } from "@/bus/global"
 import { managedApiBase } from "@/endpoints"
 import { OpenScience, type FundingSnapshot } from "@/openscience"
-import { hasModelUpgrade } from "@synsci/util/model-successors"
+import { ACE_MODEL_SUCCESSORS, hasModelUpgrade } from "@synsci/util/model-successors"
 import { MANAGED_OPENROUTER_MODEL_SET, managedModelDetails } from "./managed-catalog"
 
 const Rate = z.number().finite().nonnegative().max(100_000)
@@ -153,8 +153,7 @@ export namespace ManagedPricing {
       const fast = model.fast_mode_details
       const transport = fast?.transport
       const premium = fast?.pricing?.tiers.find((tier) => (tier.min_input_tokens ?? 1) === 1)
-      // Priority is served by OpenRouter's reviewed endpoints, OpenAI's own API
-      // beside an Azure-hosted standard tier, or xAI's priority processing.
+      // Priority can use OpenAI's own API even when Standard runs on Azure.
       // Gemini and Bedrock hosts have no such tier, so their models never
       // gain the body flag whatever the catalog says.
       const fastPricing = fast?.pricing && metadata(fast.pricing, fast.hosting_provider, model.upstream_provider)
@@ -163,7 +162,8 @@ export namespace ManagedPricing {
         model.upstream_provider === "openrouter" &&
         fastHost &&
         ["openrouter", "openai", "xai"].includes(fastHost) &&
-        /^(?:openai\/gpt-6-(?:astra|sol|luna)|x-ai\/grok-4\.7)$/.test(model.id) &&
+        (/^(?:openai\/gpt-6-(?:astra|sol|luna)|x-ai\/grok-4\.7)$/.test(model.id) ||
+          (fastHost === "openai" && /^openai\/gpt-6\.(?:3-astra|2-sol|1-terra)$/.test(model.id))) &&
         transport &&
         "service_tier" in transport
           ? { service_tier: "priority" }
@@ -240,7 +240,8 @@ export namespace ManagedPricing {
     // Not `=== true`: a conflicting duplicate row reads false, so it fails closed.
     if (priced.length > 0) return priced.filter((id) => catalog.availability[id] !== false)
     return [...MANAGED_OPENROUTER_MODEL_SET].filter((id) => {
-      if (hasModelUpgrade(id, (candidate) => catalog.availability[candidate] === true)) return false
+      if (hasModelUpgrade(id, (candidate) => catalog.availability[candidate] === true, ACE_MODEL_SUCCESSORS))
+        return false
       if (catalog.availability[id] === false) return false
       return !managedModelDetails(id)?.requiresApproval || catalog.availability[id] === true
     })

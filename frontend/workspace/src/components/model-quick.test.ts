@@ -24,7 +24,7 @@ describe("curated composer models", () => {
       choice("openai/gpt-6-luna"),
       choice("anthropic/claude-opus-5-5"),
       choice("moonshotai/kimi-k3-1-pro"),
-      choice("deepseek/deepseek-v4-1-flash"),
+      choice("deepseek/deepseek-v4-1-flash-1214"),
       choice("google/gemini-3-6-flash"),
     ])
 
@@ -37,9 +37,13 @@ describe("curated composer models", () => {
       "anthropic/claude-fable-5-2",
       "anthropic/claude-sonnet-5-5",
       "anthropic/claude-haiku-5-5",
+      "google/gemini-4-carbon",
+      "google/gemini-4-neon",
+      "google/gemini-4-hydrogen",
       "moonshotai/kimi-k3-1-pro",
       "zai/glm-5-4",
-      "deepseek/deepseek-v4-1-flash",
+      "qwen/qwen4-max",
+      "deepseek/deepseek-v4-1-flash-1214",
       "xai/grok-4-7",
       "google/gemini-3-6-flash",
     ])
@@ -49,7 +53,7 @@ describe("curated composer models", () => {
       "openai/gpt-6-luna",
       "anthropic/claude-opus-5-5",
       "moonshotai/kimi-k3-1-pro",
-      "deepseek/deepseek-v4-1-flash",
+      "deepseek/deepseek-v4-1-flash-1214",
       "google/gemini-3-6-flash",
     ])
   })

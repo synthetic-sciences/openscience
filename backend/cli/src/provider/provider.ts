@@ -14,7 +14,7 @@ import { Plugin } from "../plugin"
 import { GROK_ENDPOINT, GROK_PROVIDER, grokClientID } from "../plugin/grok"
 import { ModelsDev } from "./models"
 import { NamedError } from "@synsci/util/error"
-import { hasModelUpgrade, modelCatalogID } from "@synsci/util/model-successors"
+import { hasModelSuccessor, hasModelUpgrade, modelCatalogID } from "@synsci/util/model-successors"
 import { Auth } from "../auth"
 import { ProfileUsage } from "../auth/profile-usage"
 import { Env } from "../env"
@@ -27,7 +27,7 @@ import { isAtlasProxyURL, managedOpenRouterBaseURL } from "../openscience/synced
 import { CredentialLifecycle } from "../credentials/lifecycle"
 import { ProviderTokenCommand } from "./token-command"
 import { AsyncLocalStorage } from "node:async_hooks"
-import { MODEL_SUCCESSORS, managedModelDetails } from "./managed-catalog"
+import { managedModelDetails } from "./managed-catalog"
 import { managedModelRoute } from "./managed-routing"
 import { ManagedPricing } from "./managed-pricing"
 import { CallLink } from "./call-link"
@@ -3343,7 +3343,7 @@ export namespace Provider {
       )
       if (spelled) return spelled
     }
-    if (MODEL_SUCCESSORS.has(modelCatalogID(providerID, modelID))) return undefined
+    if (hasModelSuccessor(providerID, modelID)) return undefined
     return resolveOpenRouterAlias(s, providerID, modelID)
   }
 
@@ -3922,7 +3922,7 @@ export namespace Provider {
       const parsed = parseModel(cfg.model)
       const resolved = resolveAvailableModel(await state(), parsed.providerID, parsed.modelID)
       if (resolved) return { providerID: resolved.providerID, modelID: resolved.id }
-      if (MODEL_SUCCESSORS.has(modelCatalogID(parsed.providerID, parsed.modelID)))
+      if (hasModelSuccessor(parsed.providerID, parsed.modelID))
         throw new Error(
           `Configured model ${cfg.model} is unavailable on this connection. Run openscience models --flat to list available models.`,
         )

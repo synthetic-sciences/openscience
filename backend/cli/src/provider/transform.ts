@@ -466,9 +466,9 @@ export namespace ProviderTransform {
     return msgs
   }
 
-  // Gemini 3.6/3.7 Flash take no sampling overrides; every other model's come
-  // from its family (provider/family.ts).
-  const unsampled = (model: Provider.Model) => /gemini-3[.-][67]-flash/.test(model.api.id.toLowerCase())
+  const unsampled = (model: Provider.Model) =>
+    /gemini-3[.-][67]-flash/.test(model.api.id.toLowerCase()) ||
+    (model.pricing?.hosting_provider === "gemini" && model.api.id.startsWith("google/gemini-4-"))
 
   export function temperature(model: Provider.Model) {
     if (unsampled(model)) return undefined
@@ -1216,6 +1216,9 @@ export namespace ProviderTransform {
     // silently ignores `reasoningEffort`, so without this a small OR call (title
     // / summary / compaction) would still reason and bill. Small = skip it.
     if (model.api.npm === "@openrouter/ai-sdk-provider") {
+      // Ace's native Gemini models require thinking even for a short title.
+      if (model.pricing?.hosting_provider === "gemini" && catalogEfforts(model)?.includes("low"))
+        return { reasoning: { effort: "low" } }
       return { reasoning: { enabled: false } }
     }
     if (model.providerID === "openai" || apiID.includes("gpt-5")) {
