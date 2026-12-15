@@ -140,6 +140,14 @@ describe("sanitize (KaTeX drawings)", () => {
     expect(sanitize('<path d="M0 0h1v1z"></path><line x1="0"></line>text')).toBe("text")
   })
 
+  test("a forged formula cannot carry SVG links, which skip the anchor hardening", () => {
+    const safe = sanitize(
+      '<span class="katex"><svg viewBox="0 0 1 1"><a href="https://evil.test" target="named">' +
+        '<path d="M0 0h1v1z"></path></a><title>x</title></svg></span>',
+    )
+    expect(safe).not.toMatch(/<a|<title|evil\.test|target/i)
+  })
+
   test("a forged formula cannot carry active SVG", () => {
     const safe = sanitize(
       '<span class="katex"><svg onload="alert(1)"><path d="M0 0" onclick="alert(2)"></path>' +

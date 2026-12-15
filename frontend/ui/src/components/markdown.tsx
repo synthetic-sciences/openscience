@@ -31,13 +31,17 @@ const max = 200
 const cache = new Map<string, Entry>()
 
 // KaTeX draws radicals, stretchy arrows, braces and strikes with these three
-// elements. They are allowed only inside a rendered formula.
+// elements. They are allowed only inside a rendered formula, and no other SVG
+// is: an SVG <a> would pass the HTML allowlist and skip the anchor hook below.
 const formulaShapes = new Set(["svg", "path", "line"])
+const svgNamespace = "http://www.w3.org/2000/svg"
 
 if (typeof window !== "undefined" && DOMPurify.isSupported) {
   DOMPurify.addHook("uponSanitizeElement", (node, data) => {
-    if (!formulaShapes.has(data.tagName) || !(node instanceof Element)) return
-    if (!node.closest(".katex")) node.remove()
+    if (!(node instanceof Element)) return
+    const shape = formulaShapes.has(data.tagName)
+    if (!shape && node.namespaceURI !== svgNamespace) return
+    if (!shape || !node.closest(".katex")) node.remove()
   })
   // Also cover images, raw HTML and native Markdown parsers. Normalize only
   // validated local URLs before URI sanitization; never allow arbitrary schemes.
