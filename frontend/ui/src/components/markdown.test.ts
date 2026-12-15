@@ -92,6 +92,74 @@ describe("sanitize (KaTeX MathML annotation)", () => {
   })
 })
 
+describe("sanitize (KaTeX drawings)", () => {
+  // KaTeX draws these symbols as inline SVG. Dropping it changes what the
+  // formula says: \sqrt{a/b} reads as a/b.
+  const drawings = (html: string) => {
+    const root = document.createElement("div")
+    root.innerHTML = html
+    return [...root.querySelectorAll("svg")].map((svg) => ({
+      namespace: svg.namespaceURI,
+      viewBox: svg.getAttribute("viewBox"),
+      ratio: svg.getAttribute("preserveAspectRatio"),
+      size: [svg.getAttribute("width"), svg.getAttribute("height")],
+      shapes: [...svg.children].map((shape) => [
+        shape.tagName.toLowerCase(),
+        ...["d", "x1", "y1", "x2", "y2", "stroke-width"].map((name) => shape.getAttribute(name)),
+      ]),
+    }))
+  }
+
+  for (const [name, source] of [
+    ["a square root", "\\sqrt{\\frac{a}{b}}"],
+    ["a cube root", "\\sqrt[3]{x}"],
+    ["a labelled arrow", "A \\xrightarrow{k_{cat}} B"],
+    ["equilibrium arrows", "A \\xrightleftharpoons[k_{-1}]{k_1} B"],
+    ["a vector arrow", "\\overrightarrow{AB}"],
+    ["a wide hat", "\\widehat{xyz}"],
+    ["a brace", "\\underbrace{a+b}_{n}"],
+    ["a tall delimiter", "\\left\\{\\begin{matrix}a\\\\b\\\\c\\\\d\\\\e\\end{matrix}\\right."],
+    ["a cancelled term", "\\cancel{x}"],
+  ] as const) {
+    test(`keeps ${name}`, () => {
+      const html = katex.renderToString(source, { throwOnError: true })
+      const expected = drawings(html)
+      expect(expected.length).toBeGreaterThan(0)
+      expect(drawings(sanitize(html))).toEqual(expected)
+    })
+  }
+
+  test("a square root survives the whole Markdown pipeline", async () => {
+    const safe = sanitize(await parseMarkdown("The error is $\\sqrt{s^2/n}$."))
+    expect(drawings(safe)).toHaveLength(1)
+  })
+
+  test("still drops SVG that is not part of a formula", () => {
+    const safe = sanitize('<p>before</p><svg viewBox="0 0 1 1"><path d="M0 0h1v1z"></path></svg><p>after</p>')
+    expect(safe).toBe("<p>before</p><p>after</p>")
+    expect(sanitize('<path d="M0 0h1v1z"></path><line x1="0"></line>text')).toBe("text")
+  })
+
+  test("a forged formula cannot carry SVG links, which skip the anchor hardening", () => {
+    const safe = sanitize(
+      '<span class="katex"><svg viewBox="0 0 1 1"><a href="https://evil.test" target="named">' +
+        '<path d="M0 0h1v1z"></path></a><title>x</title></svg></span>',
+    )
+    expect(safe).not.toMatch(/<a|<title|evil\.test|target/i)
+  })
+
+  test("a forged formula cannot carry active SVG", () => {
+    const safe = sanitize(
+      '<span class="katex"><svg onload="alert(1)"><path d="M0 0" onclick="alert(2)"></path>' +
+        '<script>alert(3)</script><use href="data:image/svg+xml,x"></use><animate attributeName="href"></animate>' +
+        '<a xlink:href="javascript:alert(4)">x</a><foreignObject><iframe src="https://evil.test"></iframe></foreignObject>' +
+        "</svg></span>",
+    )
+    expect(safe).not.toMatch(/onload|onclick|script|<use|<animate|javascript|foreignObject|<iframe|evil\.test/i)
+    expect(drawings(safe)).toHaveLength(1)
+  })
+})
+
 describe("resolveImages (relative image rewriting)", () => {
   const resolve = (src: string) =>
     /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\/)/i.test(src)
