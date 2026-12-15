@@ -27,6 +27,7 @@ const reviewed = [
   "z-ai/glm-5.4",
   "z-ai/glm-5.3",
   "z-ai/glm-5.3-flash",
+  "deepseek/deepseek-v4-pro-0813",
   "deepseek/deepseek-v4-pro",
   "deepseek/deepseek-v4.1-flash-1214",
   "deepseek/deepseek-v4.1-flash",
@@ -256,6 +257,13 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedMod
     context: 1_048_576,
     output: 131_072,
     input: ["text", "image", "video"],
+  },
+  "deepseek/deepseek-v4-pro-0813": {
+    name: "DeepSeek V4 Pro",
+    context: 1_048_576,
+    output: 384_000,
+    input: ["text"],
+    requiresApproval: true,
   },
   "deepseek/deepseek-v4-pro": { name: "DeepSeek V4 Pro", context: 1_048_576, output: 384_000, input: ["text"] },
   "deepseek/deepseek-v4.1-flash-1214": {

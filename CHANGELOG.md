@@ -8,7 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- The Ace picker now shows Gemini 4 Carbon, Neon and Hydrogen, Qwen4 Max and the latest DeepSeek V4.1 Flash when available. GPT-6.3 Astra, GPT-6.2 Sol and GPT-6.1 Terra offer Fast mode when Ace confirms priority pricing.
+- The Ace picker now shows Gemini 4 Carbon, Neon and Hydrogen, Qwen4 Max and the latest DeepSeek V4 Pro and V4.1 Flash revisions when available. GPT-6.3 Astra, GPT-6.2 Sol and GPT-6.1 Terra offer Fast mode when Ace confirms priority pricing.
 
 - Browse from a single address bar. Find, zoom, saved pages, downloads and browser settings live in the **•••** menu. The tab list appears when you open a second page, and active requests for control stay visible.
 

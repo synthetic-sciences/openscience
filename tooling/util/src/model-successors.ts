@@ -22,6 +22,7 @@ export const ACE_MODEL_SUCCESSORS: ReadonlyMap<string, string> = new Map([
   ["google/gemini-3.1-pro-preview", "google/gemini-4-carbon"],
   ["google/gemini-4-argon", "google/gemini-4-neon"],
   ["google/gemini-3.8-flash", "google/gemini-4-hydrogen"],
+  ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-pro-0813"],
   ["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash-1214"],
   ["qwen/qwen3.8-max", "qwen/qwen4-max"],
   ["moonshotai/kimi-k2.7-code", "moonshotai/kimi-k3.1-pro"],

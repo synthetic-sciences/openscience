@@ -149,6 +149,21 @@ describe("frontier model canonicalization", () => {
     expect(labels([])).toEqual(["Fable 5.2"])
   })
 
+  test("DeepSeek V4 Pro on Ace shows the dated route without redirecting a saved model or a personal key", () => {
+    const old = { providerID: "openrouter", modelID: "deepseek/deepseek-v4-pro" }
+    const current = { ...old, modelID: "deepseek/deepseek-v4-pro-0813" }
+    expect(isFrontier(current)).toBe(true)
+    expect(
+      restoreModelChoice(
+        [old],
+        (route) => route.modelID === current.modelID,
+        () => current,
+      ),
+    ).toBeUndefined()
+    const direct = { providerID: "deepseek", modelID: "deepseek-v4-pro" }
+    expect(routableModelKey(direct, (route) => route.providerID === "deepseek")).toEqual(direct)
+  })
+
   test("Wallet predecessors fill their own slots in order and never rewrite a saved route", () => {
     const wallet = (id: string) => ({ id, provider: { id: "openrouter", source: "managed" } })
     const old = [

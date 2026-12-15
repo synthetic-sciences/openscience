@@ -159,8 +159,18 @@ const { ProviderTransform } = await import("../../src/provider/transform")
 const { Instance } = await import("../../src/project/instance")
 
 test("Ace retirements survive the offline fallback without granting a replacement", () => {
-  const old = ["google/gemini-3.1-pro-preview", "google/gemini-4-argon", "google/gemini-3.8-flash"]
-  const latest = ["google/gemini-4-carbon", "google/gemini-4-neon", "google/gemini-4-hydrogen"]
+  const old = [
+    "google/gemini-3.1-pro-preview",
+    "google/gemini-4-argon",
+    "google/gemini-3.8-flash",
+    "deepseek/deepseek-v4-pro",
+  ]
+  const latest = [
+    "google/gemini-4-carbon",
+    "google/gemini-4-neon",
+    "google/gemini-4-hydrogen",
+    "deepseek/deepseek-v4-pro-0813",
+  ]
   const availability = ManagedPricing.availability({ models: old.map((id) => ({ id, available: false })) })
   const disabled = ManagedPricing.admitted({ prices: {}, availability })
   for (const id of [...old, ...latest]) expect(disabled).not.toContain(id)
