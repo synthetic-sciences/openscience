@@ -227,11 +227,13 @@ export namespace ModalAdapter {
     return `'${value.replaceAll("'", `'\"'\"'`)}'`
   }
 
-  export function script(command: string, root = ROOT) {
+  export function script(command: string, root = ROOT, signal: "file" | "stdin" = "file") {
     const log = path.posix.join(root, ".openscience-run.log")
     const code = path.posix.join(root, ".openscience-exit-code")
     return [
-      `while [ ! -f ${quote(path.posix.join(root, ".openscience-ready"))} ]; do sleep 0.1; done`,
+      signal === "stdin"
+        ? 'IFS= read -r ready && [ "$ready" = approved ] || exit 1'
+        : `while [ ! -f ${quote(path.posix.join(root, ".openscience-ready"))} ]; do sleep 0.1; done`,
       `: > ${quote(log)}`,
       `bash -lc ${quote(command)} 2>&1 | tee -a ${quote(log)}`,
       "code=${PIPESTATUS[0]}",
@@ -449,6 +451,10 @@ export namespace ModalAdapter {
     await fs.mkdir(spec.staging, { recursive: true, mode: 0o700 })
     const base = await Filesystem.canonical(spec.staging)
     if (!base) throw new Error(`Modal input staging directory is unavailable: ${spec.staging}`)
+    // The volume is already mounted at ROOT. Without inputs, signal readiness
+    // over stdin after registration and preflight. A filesystem exec against
+    // a newly created sandbox can fail before its command router is reachable.
+    if (approved.length === 0) return sandbox.stdin.writeText("approved\n")
     const staging = await fs.mkdtemp(path.join(base, ".inputs-"))
     await fs.chmod(staging, 0o700)
     try {
@@ -546,7 +552,7 @@ export namespace ModalAdapter {
       const secrets =
         spec.secrets && Object.keys(spec.secrets).length ? [await modal.secrets.fromObject(spec.secrets)] : undefined
       const sandbox = await modal.sandboxes.create(app, ready, {
-        command: ["bash", "-lc", script(spec.command)],
+        command: ["bash", "-lc", script(spec.command, ROOT, spec.uploads.length ? "file" : "stdin")],
         workdir: ROOT,
         gpu: gpu === "none" ? undefined : gpu,
         cpu: spec.cpus,
