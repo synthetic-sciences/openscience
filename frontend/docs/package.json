@@ -2,7 +2,7 @@
   "name": "@synsci/docs",
   "private": true,
   "type": "module",
-  "version": "2.0.155",
+  "version": "2.0.156",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",

@@ -1,7 +1,7 @@
 {
   "name": "openscience-landing",
   "private": true,
-  "version": "2.0.155",
+  "version": "2.0.156",
   "type": "module",
   "scripts": {
     "dev": "vite",
