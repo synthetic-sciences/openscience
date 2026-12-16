@@ -8,13 +8,12 @@ import { usePlatform } from "@/context/platform"
 import { settingsApi } from "./api"
 import { customCredentialIdentity } from "./custom-credential"
 import { invalidateCredentials, loadCredentials, type Service } from "./credential-loader"
-import { invalidateScientificTools } from "./scientific-tools-loader"
 import { ProviderLogo } from "./ProviderLogo"
 
 export const CredentialServices: Component<{
   category: "compute" | "integration"
   title: string
-  description: string
+  description?: string
   custom?: boolean
 }> = (props) => {
   const sdk = useGlobalSDK()
@@ -61,7 +60,6 @@ export const CredentialServices: Component<{
     setSaving(false)
     if (!result) return
     invalidateCredentials(sdk.url)
-    invalidateScientificTools(sdk.url)
     setServices(result.services)
   }
   const category = (service: Service) => {
@@ -134,7 +132,6 @@ export const CredentialServices: Component<{
     setSaving(false)
     if (!result) return false
     invalidateCredentials(sdk.url)
-    invalidateScientificTools(sdk.url)
     setServices(result.services)
     setEditing(undefined)
     setValues({})
@@ -164,7 +161,6 @@ export const CredentialServices: Component<{
       })
       if (result) {
         invalidateCredentials(sdk.url)
-        invalidateScientificTools(sdk.url)
         setServices(result.services)
         if (editing() === service.id) setEditing(undefined)
       }
@@ -193,10 +189,12 @@ export const CredentialServices: Component<{
       <div class="settings-section-heading">
         <div>
           <h3>{props.title}</h3>
-          <p>
-            {props.description}
-            <Show when={!loading()}> {count() === 0 ? "Nothing saved yet." : `${count()} saved.`}</Show>
-          </p>
+          <Show when={props.description || (!loading() && count() > 0)}>
+            <p>
+              {props.description}
+              <Show when={!loading() && count() > 0}> {count()} saved.</Show>
+            </p>
+          </Show>
         </div>
       </div>
 

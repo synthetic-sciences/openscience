@@ -6,6 +6,12 @@ import { Storage } from "../../src/storage/storage"
 import { tmpdir } from "../fixture/fixture"
 import { ShellRisk } from "../../src/permission/shell-risk"
 
+test("denied tool calls identify the restriction and where to review permissions", () => {
+  const error = new PermissionNext.DeniedError([], { permission: "edit", patterns: ["report.md"] })
+  expect(error.message).toContain(`edit on "report.md" is denied by this session's rules`)
+  expect(error.message).toContain("Settings → Permissions")
+})
+
 // fromConfig tests
 
 test("fromConfig - string value becomes wildcard rule", () => {

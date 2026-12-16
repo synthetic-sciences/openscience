@@ -106,10 +106,14 @@ export function hostedOnly(record: ScientificCapabilityRecord) {
   return Boolean(record.runtime?.targets?.includes("local") && record.current_availability.local === "unavailable")
 }
 
+export function hostedToolDescription(records: ScientificCapabilityRecord[]) {
+  if (!records.some((record) => scientificCapabilityTarget(record) === "nvidia")) return undefined
+  return "NVIDIA tools share one API key in Credentials. Runs use your NVIDIA account without spending Ace funds."
+}
+
 /** The sentence a row adds to its description when its local route is missing. */
 export function capabilityNote(record: ScientificCapabilityRecord) {
-  if (hostedOnly(record))
-    return "No packaged local environment for this device; runs on Modal once Compute is connected."
+  if (hostedOnly(record)) return "No packaged local environment for this device. Runs on Modal via Compute."
   return undefined
 }
 
