@@ -220,13 +220,13 @@ export default function Ace() {
   const email = () => {
     if (!account()) return error() ? "Account unavailable" : "Checking…"
     if (!account()!.session) return "Not connected"
-    return account()!.user?.email || "Connected"
+    return account()!.user?.email || "Connected on this device"
   }
 
   return (
     <PanelScroll>
       <div class="settings-preferences-panel settings-preferences-panel--ace settings-models-panel">
-        <PanelHeader title="Ace" description="Your Synthetic Sciences account, Wallet, and how models are funded." />
+        <PanelHeader title="Ace" />
         <PanelBody>
           <Show when={error()}>
             <div class="settings-alert" data-tone="critical" role="alert">
@@ -242,9 +242,9 @@ export default function Ace() {
               >
                 <div class="settings-row-copy">
                   <strong>{email()}</strong>
-                  <span>
-                    {account()?.session ? "Connected on this device" : "Sign in for Ace or workspace credentials"}
-                  </span>
+                  <Show when={account() && !account()?.session}>
+                    <span>Sign in for Ace or workspace credentials.</span>
+                  </Show>
                 </div>
                 <div class="settings-preference-row__actions">
                   <Show

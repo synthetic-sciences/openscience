@@ -158,7 +158,7 @@ export namespace Onboarding {
       message: current?.aceEnabled ? "Add funds for Ace?" : "Turn on Ace?",
       options: funded
         ? [
-            { value: "skip", label: "Continue with your Wallet", hint: "turn on Ace later in Customize → Models" },
+            { value: "skip", label: "Continue with your Wallet", hint: "turn on Ace later in Settings → Ace" },
             { value: "on", label: "Turn on Ace", hint: "opens your billing page" },
           ]
         : [
@@ -167,7 +167,7 @@ export namespace Onboarding {
               label: current?.aceEnabled ? "Add funds for Ace" : "Turn on Ace",
               hint: "recommended · opens your billing page",
             },
-            { value: "skip", label: "Skip for now", hint: "use your own keys; turn on later in Customize → Models" },
+            { value: "skip", label: "Skip for now", hint: "use your own keys and manage Ace later in Settings → Ace" },
           ],
     })
     if (prompts.isCancel(choice) || choice === "skip") return funded
@@ -191,7 +191,7 @@ export namespace Onboarding {
       return true
     }
     spinner.stop("Ace is not ready to use yet. Check access and available credit in Wallet.", 1)
-    prompts.log.info("Finish in your browser whenever you like; the Models panel picks it up.")
+    prompts.log.info("Finish in your browser whenever you like. Check your status in Settings → Ace.")
     return funded
   }
 
@@ -215,7 +215,7 @@ export namespace Onboarding {
     prompts.log.message(
       aceOn
         ? "Anything you connect here is used alongside Ace."
-        : "Bring a ChatGPT subscription, provider keys, or a local model. You can also do this later in Customize → Models.",
+        : "Connect ChatGPT or provider keys later in Settings → Models. For a local model, use Settings → Local models.",
     )
     const connected = new Set(await modelProviders())
     while (true) {

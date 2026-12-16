@@ -23,6 +23,12 @@ test("intent searches resolve to the control and its owner", () => {
 test("appearance, audio and release queries locate the corresponding General sections", () => {
   expect(locate("dark mode")[0]).toMatchObject({ id: "general", anchor: "appearance" })
   expect(locate("language")[0]).toMatchObject({ id: "general", anchor: "appearance" })
+  expect(locate("Response ready")[0]?.anchor).toBe("notifications")
+  expect(locate("Show names in alerts")[0]?.anchor).toBe("notifications")
+  expect(locate("Approvals and questions")[0]?.anchor).toBe("notifications")
+  expect(locate("Permission requests")[0]?.anchor).toBe("sounds")
+  expect(locate("Subagents")[0]?.anchor).toBe("subagent-defaults")
+  expect(locate("Cloud sandboxes")[0]).toMatchObject({ id: "compute", anchor: "compute-sandboxes" })
   expect(locate("lock screen")[0]).toMatchObject({ id: "general", anchor: "notifications" })
   expect(locate("notifications")[0]).toMatchObject({ id: "general", anchor: "notifications" })
   expect(locate("volume")[0]).toMatchObject({ id: "general", anchor: "sounds" })

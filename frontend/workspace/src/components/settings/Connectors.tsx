@@ -692,7 +692,6 @@ export default function Connectors() {
                 <div class="settings-section-heading">
                   <div>
                     <h3>{language.t("settings.connectors.section.yours")}</h3>
-                    <p>{language.t("settings.connectors.section.yours.description")}</p>
                   </div>
                   <span>{entries().length}</span>
                 </div>
@@ -1036,7 +1035,6 @@ export default function Connectors() {
                 <div class="settings-section-heading">
                   <div>
                     <h3>{language.t("settings.connectors.section.manual")}</h3>
-                    <p>{language.t("settings.connectors.section.manual.description")}</p>
                   </div>
                 </div>
                 <div class="settings-card connectors-manual__list" role="list">
@@ -1051,7 +1049,7 @@ export default function Connectors() {
                             <strong>{entry.name}</strong>
                           </div>
                           <p>
-                            {language.t("settings.connectors.tag.manual")} · {entry.summary}{" "}
+                            {entry.summary}{" "}
                             <button
                               type="button"
                               class="settings-inline-link"

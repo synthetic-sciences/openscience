@@ -41,9 +41,9 @@ export const SETTINGS_STYLES = `
   --settings-space-2: 8px;
   --settings-space-3: 12px;
   --settings-space-4: 16px;
-  --settings-space-5: 24px;
-  --settings-space-6: 32px;
-  --settings-space-7: 48px;
+  --settings-space-5: 20px;
+  --settings-space-6: 24px;
+  --settings-space-7: 32px;
   --settings-radius-control: 8px;
   --settings-radius-card: 8px;
   --settings-radius-modal: var(--radius-lg, 16px);
@@ -68,16 +68,18 @@ export const SETTINGS_STYLES = `
   --settings-toggle-active: var(--color-brand);
   --settings-shadow-modal: var(--atlas-shadow-md, var(--shadow-lg));
   --settings-shadow-card: none;
-  --settings-type-title: 20px;
+  --settings-type-title: 17px;
   --settings-type-heading: 16px;
-  --settings-type-body: 14px;
-  --settings-type-row: 15px;
-  --settings-type-helper: 14px;
-  --settings-leading-title: 27px;
-  --settings-leading-body: 22px;
-  --settings-leading-helper: 20px;
+  --settings-type-body: var(--font-size-base);
+  --settings-type-row: var(--font-size-base);
+  --settings-type-helper: var(--font-size-medium);
+  --settings-leading-title: 24px;
+  --settings-leading-body: 20px;
+  --settings-leading-helper: 18px;
   --settings-page-width: 904px;
-  --settings-row-padding: 13px 0;
+  --settings-row-padding: 9px 0;
+  --settings-rail-width: clamp(210px, 21vw, 232px);
+  --settings-gutter: 24px;
 }
 [data-color-scheme="dark"] .settings-dialog {
   --settings-canvas: var(--color-bg-subtle);
@@ -244,7 +246,7 @@ export const SETTINGS_STYLES = `
 .settings-layout {
   position: relative;
   display: grid;
-  grid-template-columns: clamp(235px, 21vw, 244px) minmax(0, 1fr);
+  grid-template-columns: var(--settings-rail-width) minmax(0, 1fr);
   grid-template-rows: 48px minmax(0, 1fr);
   width: 100%;
   height: 100%;
@@ -269,13 +271,34 @@ export const SETTINGS_STYLES = `
   line-height: 22px;
   letter-spacing: -0.015em;
 }
+/* The active heading stays aligned with the panel as its content scrolls. */
 .settings-main__context {
   min-width: 0;
+  margin: 0;
   display: flex;
   align-items: center;
-  gap: var(--settings-space-2);
-  color: var(--color-text-muted);
-  font-size: var(--settings-type-body);
+  color: var(--color-text);
+  font-size: var(--settings-type-title);
+  font-weight: var(--font-weight-semibold, 600);
+  line-height: var(--settings-leading-title);
+}
+@media (min-width: 821px) {
+  .settings-main__header {
+    padding-inline-start: 0;
+    gap: 0;
+  }
+  .settings-nav__title {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    flex: 0 0 var(--settings-rail-width);
+    padding-inline: var(--settings-space-4);
+    border-inline-end: 1px solid var(--settings-border);
+    background: var(--settings-rail);
+  }
+  .settings-main__context {
+    padding-inline-start: calc(var(--settings-gutter) + max(0px, (100% - var(--settings-rail-width) - var(--settings-page-width) + var(--settings-space-3)) / 2));
+  }
 }
 .settings-main__context span,
 .settings-nav__mobile-trigger span {
@@ -394,24 +417,26 @@ export const SETTINGS_STYLES = `
 }
 .settings-nav__section + .settings-nav__section::before {
   content: "";
-  margin: var(--settings-space-2) 10px;
+  margin: 6px 8px;
   border-block-start: 1px solid var(--settings-border);
 }
 .settings-nav .settings-nav__item {
   min-width: 0;
-  min-height: 40px;
+  min-height: 35px;
   flex: none;
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
+  gap: var(--settings-space-2);
+  padding: 5px var(--settings-space-2);
   border: 0;
   border-radius: 9px;
   background: transparent;
-  font-size: var(--settings-type-row);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-base);
   font-weight: var(--font-weight-regular);
-  line-height: 21px;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   color: var(--color-text-secondary);
   text-align: start;
 }
@@ -427,8 +452,9 @@ export const SETTINGS_STYLES = `
 }
 .settings-nav__item [data-component="icon"] {
   color: var(--color-text-muted);
-  width: 18px;
-  height: 18px;
+  justify-self: center;
+  width: 16px;
+  height: 16px;
 }
 .settings-nav__item:hover [data-component="icon"],
 .settings-nav__item:focus-visible [data-component="icon"],
@@ -635,7 +661,7 @@ export const SETTINGS_STYLES = `
   width: 100%;
   max-width: var(--settings-page-width);
   margin-inline: auto;
-  padding: var(--settings-space-5) clamp(20px, 4cqi, 32px) var(--settings-space-3);
+  padding: var(--settings-space-4) var(--settings-gutter) 0;
 }
 .settings-page-header__inner {
   display: flex;
@@ -652,8 +678,9 @@ export const SETTINGS_STYLES = `
   letter-spacing: -0.015em;
 }
 .settings-page-header p {
-  max-width: 700px;
-  color: var(--color-text-muted);
+  margin: 0;
+  max-width: 74ch;
+  color: var(--color-text-secondary);
   font-size: var(--settings-type-helper);
   font-weight: var(--font-weight-regular);
   line-height: var(--settings-leading-helper);
@@ -665,7 +692,7 @@ export const SETTINGS_STYLES = `
   flex-direction: column;
   gap: var(--settings-space-5);
   margin-inline: auto;
-  padding: var(--settings-space-3) clamp(20px, 4cqi, 32px) var(--settings-space-7);
+  padding: var(--settings-space-4) var(--settings-gutter) var(--settings-space-7);
 }
 .settings-section {
   display: flex;
@@ -693,8 +720,8 @@ export const SETTINGS_STYLES = `
   scroll-margin-block: var(--settings-space-4);
 }
 .settings-section-heading p {
-  max-width: 640px;
-  margin: var(--settings-space-1) 0 0;
+  max-width: 74ch;
+  margin: 2px 0 0;
   color: var(--color-text-muted);
   font-size: var(--settings-type-helper);
   line-height: var(--settings-leading-helper);
@@ -729,7 +756,7 @@ export const SETTINGS_STYLES = `
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   overflow-wrap: anywhere;
 }
 .settings-list-copy strong {
@@ -1487,11 +1514,8 @@ export const SETTINGS_STYLES = `
   .settings-nav__footer {
     display: none;
   }
-  .settings-page-header {
-    padding: 20px 18px 14px;
-  }
-  .settings-page-body {
-    padding: 12px 18px 36px;
+  .settings-layout {
+    --settings-gutter: 16px;
   }
   .credential-form-grid {
     grid-template-columns: 1fr;
@@ -1513,6 +1537,7 @@ export const SETTINGS_STYLES = `
   .settings-main__actions {
     gap: 0;
   }
+  .settings-main__context,
   .settings-nav__mobile-trigger {
     flex: auto;
   }
@@ -1529,7 +1554,7 @@ export const SETTINGS_STYLES = `
    instead of shrinking navigation below a comfortable target. */
 @container settings-nav (min-height: 0px) {
   .settings-nav__section .settings-nav__item {
-    min-height: clamp(30px, (100cqh - 52px) / var(--settings-panels), 40px);
+    min-height: clamp(30px, (100cqh - 40px) / var(--settings-panels), 35px);
     padding-block: 4px;
   }
 }
@@ -1543,11 +1568,11 @@ export const SETTINGS_STYLES = `
 }
 @media (max-height: 600px) {
   .settings-page-header {
-    padding-block: 14px 8px;
+    padding-block: 12px 0;
   }
   .settings-page-body {
-    gap: 20px;
-    padding-block: 8px 28px;
+    gap: 16px;
+    padding-block: 12px 24px;
   }
 }
 [data-component="dialog"]:has([data-slot="dialog-content"].settings-expanded) [data-slot="dialog-container"] {
@@ -1727,7 +1752,9 @@ const SettingsAccountFooter: Component<{ version?: string; onOpen: () => void }>
         {initial()}
       </span>
       <span class="settings-nav__identity">
-        <span class="settings-nav__identity-name">{identity()}</span>
+        <span class="settings-nav__identity-name" title={identity()}>
+          {identity()}
+        </span>
         <span class="settings-nav__identity-meta">OpenScience{props.version ? ` v${props.version}` : ""}</span>
       </span>
       <Icon name="chevron-right" size="small" />
@@ -1755,6 +1782,14 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
   const [navOpen, setNavOpen] = createSignal(false)
   const mobile = createMediaQuery("(max-width: 820px)")
   const [focusTarget, setFocusTarget] = createSignal<SettingsDestination>()
+  // A search can jump within the current panel. Remember each history
+  // entry separately so Back restores the view from before that jump.
+  const offsets = new WeakMap<SettingsDestination, number>()
+  const rememberScroll = () => {
+    const entry = history()[cursor()]
+    const pane = viewport?.querySelector<HTMLElement>("[data-settings-panel]:not([hidden]) [data-settings-scroll]")
+    if (entry && pane) offsets.set(entry, pane.scrollTop)
+  }
   let viewport: HTMLDivElement | undefined
   let layout: HTMLDivElement | undefined
   let nav: HTMLElement | undefined
@@ -1842,9 +1877,14 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
       const slot = viewport?.querySelector<HTMLElement>(`[data-settings-panel="${target.id}"]:not([hidden])`)
       const node = target.anchor ? slot?.querySelector<HTMLElement>(`[id="${CSS.escape(target.anchor)}"]`) : slot
       if (!node) return false
+      if (!target.anchor) {
+        const pane = slot?.querySelector<HTMLElement>("[data-settings-scroll]")
+        if (!pane) return false
+        pane.scrollTop = offsets.get(target) ?? 0
+      }
       if (node.tabIndex < 0) node.tabIndex = -1
       node.focus({ preventScroll: true })
-      node.scrollIntoView({ block: "nearest" })
+      if (target.anchor) node.scrollIntoView({ block: "start" })
       return true
     }
     // Lazy panels and credential rows can arrive after the history changes.
@@ -1858,8 +1898,10 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
 
   const navigate = (id: SettingsPanelId, anchor?: string, focus = Boolean(anchor)) => {
     const destination = { id, anchor }
+    const sameEntry = history()[cursor()]?.id === id && history()[cursor()]?.anchor === anchor
+    if (!sameEntry) rememberScroll()
     setFocusTarget(focus ? destination : undefined)
-    if (history()[cursor()]?.id === id && history()[cursor()]?.anchor === anchor) {
+    if (sameEntry) {
       if (navOpen() && !focus) queueMicrotask(() => navTrigger?.focus())
       setNavOpen(false)
       return
@@ -1889,11 +1931,12 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
       })
   }
   const moveHistory = (next: number) => {
+    rememberScroll()
     navigationRequest += 1
     batch(() => {
       const destination = history()[next]!
       const panel = findPanel(destination.id)
-      setFocusTarget(destination.anchor ? destination : undefined)
+      setFocusTarget(destination)
       setMounted((panels) => [...panels.filter((item) => item.id !== panel.id), panel].slice(-3))
       setPending(undefined)
       setCursor(next)
@@ -1916,35 +1959,29 @@ export const DialogSettings: Component<{ initial?: SettingsPanelId; returnFocus?
         <div ref={layout} class="settings-layout">
           <header class="settings-main__header">
             <div class="settings-nav__title">{language.t("settings.shell.title")}</div>
-            <Show
-              when={mobile()}
-              fallback={
-                <div class="settings-main__context" aria-live="polite">
-                  <Icon name="chevron-right" size="small" />
+            <h2 class="settings-main__context" aria-live="polite">
+              <Show when={mobile()} fallback={<span>{language.t(`settings.shell.panel.${current().id}`)}</span>}>
+                <button
+                  type="button"
+                  ref={navTrigger}
+                  class="settings-nav__mobile-trigger"
+                  aria-expanded={navOpen()}
+                  aria-controls="settings-section-menu"
+                  data-dialog-escape-scope={navOpen() ? "true" : undefined}
+                  onClick={() => setNavOpen((value) => !value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowDown") return
+                    event.preventDefault()
+                    setNavOpen(true)
+                    navSections?.querySelector("input")?.focus()
+                  }}
+                >
+                  <Icon name={current().icon} size="small" />
                   <span>{language.t(`settings.shell.panel.${current().id}`)}</span>
-                </div>
-              }
-            >
-              <button
-                type="button"
-                ref={navTrigger}
-                class="settings-nav__mobile-trigger"
-                aria-expanded={navOpen()}
-                aria-controls="settings-section-menu"
-                data-dialog-escape-scope={navOpen() ? "true" : undefined}
-                onClick={() => setNavOpen((value) => !value)}
-                onKeyDown={(event) => {
-                  if (event.key !== "ArrowDown") return
-                  event.preventDefault()
-                  setNavOpen(true)
-                  navSections?.querySelector("input")?.focus()
-                }}
-              >
-                <Icon name={current().icon} size="small" />
-                <span>{language.t(`settings.shell.panel.${current().id}`)}</span>
-                <Icon name="chevron-down" size="small" classList={{ "rotate-180": navOpen() }} />
-              </button>
-            </Show>
+                  <Icon name="chevron-down" size="small" classList={{ "rotate-180": navOpen() }} />
+                </button>
+              </Show>
+            </h2>
             <div class="settings-main__actions">
               <div class="settings-main__history">
                 <IconButton

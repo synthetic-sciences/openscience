@@ -1,5 +1,5 @@
 import { Button } from "@synsci/ui/button"
-import { For, Show, createMemo, createSignal, onMount } from "solid-js"
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { EmptyState, PanelBody, PanelHeader, PanelScroll, RowCopy, Section } from "./_shared"
@@ -8,7 +8,7 @@ import {
   actionableScientificCapabilities,
   capabilityNote,
   capabilityState,
-  hostedOnly,
+  hostedToolDescription,
   scientificCapabilityTarget,
   type ScientificCapabilityRecord,
   type ScientificToolsResponse,
@@ -27,17 +27,22 @@ export default function ScientificTools() {
   const [loading, setLoading] = createSignal(true)
   const [installing, setInstalling] = createSignal<string>()
   const fetchFn = () => platform.fetch ?? fetch
+  let revision = 0
 
   async function load(refresh = false) {
+    const request = ++revision
     setLoading(true)
     if (!refresh) setProblem("")
     try {
-      setState(await loadScientificTools(server.url, fetchFn(), refresh))
+      const result = await loadScientificTools(server.url, fetchFn(), refresh)
+      if (request !== revision) return
+      setState(result)
       setProblem("")
     } catch (error) {
+      if (request !== revision) return
       setProblem(error instanceof Error ? error.message : String(error))
     } finally {
-      setLoading(false)
+      if (request === revision) setLoading(false)
     }
   }
 
@@ -48,7 +53,7 @@ export default function ScientificTools() {
     try {
       await setupScientificTool(server.url, fetchFn(), record.id)
       await load(true)
-      setNotice(`${record.name} is ready. The packaged environment is shared by all five local tools.`)
+      setNotice(`${record.name} is ready.`)
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error))
     } finally {
@@ -56,7 +61,16 @@ export default function ScientificTools() {
     }
   }
 
-  onMount(() => void load())
+  onMount(() => {
+    // Settings keeps Tools mounted while the user edits a credential in another panel.
+    const refresh = () => void load()
+    window.addEventListener("openscience:credentials-changed", refresh)
+    onCleanup(() => {
+      revision++
+      window.removeEventListener("openscience:credentials-changed", refresh)
+    })
+    void load()
+  })
 
   const records = createMemo(() => actionableScientificCapabilities(state()?.capabilities ?? []))
   const local = createMemo(() => records().filter((record) => scientificCapabilityTarget(record) === "local"))
@@ -66,24 +80,11 @@ export default function ScientificTools() {
       return target === "nvidia" || target === "modal"
     }),
   )
-  // Packaged tools this device cannot install, listed here because Modal is
-  // their only route; the header says so before the rows repeat it.
-  const modalOnly = createMemo(() => hosted().filter(hostedOnly).length)
-  const hostedDescription = () =>
-    [
-      `${hosted().length} hosted tools.`,
-      modalOnly() > 0
-        ? `${modalOnly()} have no packaged environment for this device and run on Modal once Compute is connected.`
-        : "",
-      "NVIDIA tools share one API key in Credentials; runs use your NVIDIA account, not your Ace balance.",
-    ]
-      .filter(Boolean)
-      .join(" ")
 
   return (
     <PanelScroll>
       <div class="scientific-tools-panel">
-        <PanelHeader title="Tools" description="Scientific tools you can run here or connect with your own account." />
+        <PanelHeader title="Tools" />
         <PanelBody>
           <Show when={problem()}>
             <div class="settings-alert" data-tone="critical" role="alert">
@@ -119,19 +120,13 @@ export default function ScientificTools() {
           <Show when={state()}>
             <Show
               when={records().length > 0}
-              fallback={
-                <EmptyState
-                  icon="flask"
-                  title="No runnable tools for this device"
-                  hint="OpenScience only lists tools with a real packaged runtime or a supported connection path."
-                />
-              }
+              fallback={<EmptyState title="No local runtime or supported connection is available on this device." />}
             >
               <Show when={local().length > 0}>
                 <Section
                   id="scientific-tools-local"
                   title="Local science"
-                  description={`${local().length} tools share one exact Python environment on this device. Install it once.`}
+                  description="All local tools share one Python environment."
                 >
                   <div class="settings-card scientific-tools-list" role="list">
                     <For each={local()}>
@@ -150,7 +145,11 @@ export default function ScientificTools() {
               </Show>
 
               <Show when={hosted().length > 0}>
-                <Section id="scientific-tools-connected" title="Connected science" description={hostedDescription()}>
+                <Section
+                  id="scientific-tools-connected"
+                  title="Connected science"
+                  description={hostedToolDescription(hosted())}
+                >
                   <div class="settings-card scientific-tools-list" role="list">
                     <For each={hosted()}>
                       {(record) => {
@@ -170,10 +169,6 @@ export default function ScientificTools() {
                 </Section>
               </Show>
             </Show>
-
-            <p class="scientific-tools-footnote">
-              Only executable adapters are listed. Runs use this device or a service you connect directly.
-            </p>
           </Show>
         </PanelBody>
       </div>

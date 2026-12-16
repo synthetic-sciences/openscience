@@ -777,7 +777,7 @@ export namespace BioNemoHosted {
     const secret = fields?.api_key?.trim()
     if (!secret)
       throw new Error(
-        `No NVIDIA API key is connected, so the hosted ${id} NIM cannot be called. Add one under Customize → Connectors → NVIDIA API (an nvapi-… key from build.nvidia.com); requests are billed to that NVIDIA account.`,
+        `No NVIDIA API key is connected, so the hosted ${id} NIM cannot be called. Add an nvapi-… key from build.nvidia.com in Settings → Credentials → NVIDIA API. Requests are billed to that NVIDIA account.`,
       )
     let dispatch = await BioNemoHostedDispatch.begin({ preview, sessionID, legacyApprovalSha256 })
     if (dispatch.existing?.status === "retryable") {

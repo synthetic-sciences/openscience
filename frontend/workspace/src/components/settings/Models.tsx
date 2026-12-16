@@ -242,11 +242,7 @@ export default function Models() {
               {error()}
             </div>
           </Show>
-          <Section
-            id="model-connections"
-            title={language.t("settings.models.connections")}
-            description={language.t("settings.models.connectionsDescription")}
-          >
+          <Section id="model-connections" title={language.t("settings.models.connections")}>
             <div class="settings-card models-connections-card">
               <CodexConnection />
               <ProviderProfiles providerID="anthropic" />
@@ -261,10 +257,7 @@ export default function Models() {
           <Section id="model-preferences" title={language.t("settings.models.preferences")}>
             <div class="settings-card settings-defaults-card models-preferences-card">
               <div class="settings-row models-preference-row">
-                <RowCopy
-                  title={language.t("settings.models.worker")}
-                  description="Choose the model in Settings → General → Subagents. The selection applies to new assignments."
-                />
+                <RowCopy title={language.t("settings.models.worker")} description="Changes apply to new assignments." />
                 <Button
                   class="settings-panel-action models-secondary-action"
                   size="small"

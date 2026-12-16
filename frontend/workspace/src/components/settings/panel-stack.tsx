@@ -1,6 +1,10 @@
 import { Dynamic } from "solid-js/web"
-import { For, Suspense, createEffect, onCleanup, type Accessor, type Component } from "solid-js"
+import { For, Suspense, createContext, createEffect, onCleanup, type Accessor, type Component } from "solid-js"
 import { AtomLoader } from "@synsci/ui/atom-loader"
+import type { SubagentDraft } from "./subagents"
+
+// One draft owner per open Settings dialog, independent of panel eviction.
+export const SettingsDraftsContext = createContext<{ subagents?: SubagentDraft }>()
 
 export interface SettingsPanelStackItem<Id extends string = string> {
   id: Id
@@ -36,31 +40,33 @@ export function SettingsPanelStack<Id extends string>(props: {
   })
 
   return (
-    <For each={props.panels()}>
-      {(panel) => (
-        <section
-          ref={(element) => {
-            slots.set(panel.id, element)
-            onCleanup(() => slots.delete(panel.id))
-          }}
-          class="settings-panel-slot"
-          data-settings-panel={panel.id}
-          hidden={props.active() !== panel.id}
-          aria-hidden={props.active() !== panel.id ? "true" : undefined}
-          inert={props.active() !== panel.id}
-          tabIndex={-1}
-        >
-          <Suspense
-            fallback={
-              <div class="settings-panel-loading" role="status" aria-label="Loading settings">
-                <AtomLoader size={144} caption="Loading settings" />
-              </div>
-            }
+    <SettingsDraftsContext.Provider value={{}}>
+      <For each={props.panels()}>
+        {(panel) => (
+          <section
+            ref={(element) => {
+              slots.set(panel.id, element)
+              onCleanup(() => slots.delete(panel.id))
+            }}
+            class="settings-panel-slot"
+            data-settings-panel={panel.id}
+            hidden={props.active() !== panel.id}
+            aria-hidden={props.active() !== panel.id ? "true" : undefined}
+            inert={props.active() !== panel.id}
+            tabIndex={-1}
           >
-            <Dynamic component={panel.component} />
-          </Suspense>
-        </section>
-      )}
-    </For>
+            <Suspense
+              fallback={
+                <div class="settings-panel-loading" role="status" aria-label="Loading settings">
+                  <AtomLoader size={144} caption="Loading settings" />
+                </div>
+              }
+            >
+              <Dynamic component={panel.component} />
+            </Suspense>
+          </section>
+        )}
+      </For>
+    </SettingsDraftsContext.Provider>
   )
 }

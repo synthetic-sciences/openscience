@@ -209,7 +209,7 @@ const Permissions: Component = () => {
   return (
     <PanelScroll>
       <div class="settings-preferences-panel settings-preferences-panel--permissions">
-        <PanelHeader title="Permissions" description="Control project trust, approvals, and tool behavior." />
+        <PanelHeader title="Permissions" />
         <PanelBody>
           <Show when={route()}>
             <Section
@@ -272,7 +272,7 @@ const Permissions: Component = () => {
           <Show when={route()}>
             <Section
               title="Connected folders"
-              description="Review folder access for this project. Add folders, change access, and choose where work happens in Workspaces."
+              description="Use Workspaces to add folders, change access or set the working folder."
             >
               <div class="settings-card settings-preferences-card">
                 <Show
@@ -344,10 +344,7 @@ const Permissions: Component = () => {
 
           {/* ── Standing approvals ── */}
           <Show when={route()}>
-            <Section
-              title="Standing approvals"
-              description="Approvals granted for this project or every project. Revoke one to ask again next time."
-            >
+            <Section title="Standing approvals" description="Revoke an approval to be asked again next time.">
               <div class="settings-card settings-preferences-card">
                 <Show
                   when={!standing.loading}

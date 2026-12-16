@@ -21,9 +21,15 @@ test("skills can be searched and disabled", async ({ page, gotoSession }) => {
   // Exercise search against the catalog the runtime actually returned. Skill
   // bundles can differ across source, packaged, and signed-in installations.
   const firstSkill = dialog.getByRole("listitem").first()
-  // The slug also renders in the row's purpose line; read the durable text.
+  const details = firstSkill.getByRole("button", { name: /^Details for / })
+  await expect(firstSkill.locator("code")).toBeHidden()
+  await details.press("Enter")
+  await expect(details).toHaveAttribute("aria-expanded", "true")
+  await expect(firstSkill.locator("code")).toBeVisible()
   const slug = ((await firstSkill.locator("code").textContent()) ?? "").trim()
   expect(slug).toMatch(/^\/[a-z0-9-]+$/)
+  await details.press("Space")
+  await expect(firstSkill.locator("code")).toBeHidden()
   const knownSkill = slug.slice(1)
   await search.fill(knownSkill)
   const skill = dialog.getByRole("listitem").filter({ hasText: `/${knownSkill}` })
@@ -40,6 +46,57 @@ test("skills can be searched and disabled", async ({ page, gotoSession }) => {
   // (and their instance disposals) have completed before this browser context
   // closes, otherwise the next spec can bootstrap against an in-flight reset.
   await expect(skill).not.toHaveAttribute("aria-busy", "true", { timeout: 15_000 })
+  await search.clear()
+  const sources = dialog.getByRole("button", { name: /^Sources \d+ folders?/ })
+  await expect(sources).toHaveAttribute("aria-expanded", "false")
+  await sources.press("Enter")
+  await expect(sources).toHaveAttribute("aria-expanded", "true")
+  await sources.press("Space")
+  await expect(sources).toHaveAttribute("aria-expanded", "false")
+})
+
+test("long skill descriptions, policy and duplicate paths stay readable at phone width", async ({
+  page,
+  gotoSession,
+}) => {
+  const name = "long-personal-skill-name"
+  const path = `/projects/${"catalog".repeat(30)}`
+  const location = `${path}/${name}/SKILL.md`
+  const description = `Read a **report**. Details follow at ${location}`
+  await page.route(
+    (url) => url.pathname === "/skill",
+    (route) => route.fulfill({ json: [{ name, description, location, origin: "user", permission_action: "deny" }] }),
+  )
+  await page.route(
+    (url) => url.pathname === "/settings/skills/paths",
+    (route) =>
+      route.fulfill({
+        json: {
+          roots: [{ path, kind: "runtime", skills: 1, shadowed: 1 }],
+          shadowed: [{ name, location: `/other/${name}/SKILL.md`, by: location }],
+        },
+      }),
+  )
+  await gotoSession()
+  const dialog = await openSkills(page)
+  const skill = dialog.getByRole("listitem").filter({ hasText: "Long personal skill name" })
+  const details = skill.getByRole("button", { name: /^Details for / })
+  await expect(details).toContainText("Read a report")
+  await details.click()
+  await dialog.getByRole("button", { name: /^Sources \d+ folders?/ }).click()
+  await dialog.getByRole("button", { name: "Duplicate skills" }).click()
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(skill.getByText("Blocked by policy")).toBeVisible()
+    await expect(skill.getByText(description)).toBeVisible()
+    await expect(skill.getByRole("switch")).toBeDisabled()
+    await expect(dialog.getByRole("button", { name: `Remove ${path}` })).toBeVisible()
+    const duplicates = dialog.getByRole("list", { name: "Duplicate skills" })
+    await expect(duplicates.getByText(location, { exact: true })).toBeVisible()
+    for (const item of [skill, duplicates, dialog.getByRole("listitem").filter({ hasText: "Registered" })]) {
+      expect(await item.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+    }
+  }
 })
 
 test("skills can be authored from scratch", async ({ page, gotoSession }) => {

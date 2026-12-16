@@ -36,10 +36,7 @@ export function GitHubFiles(props: { projectID: string; request: ProjectRequest 
     }
   }
   return (
-    <Section
-      title="GitHub code files"
-      description="Connect an individual source file and track the branch or commit you choose."
-    >
+    <Section title="GitHub code files" description="Track a file on a branch or pin it to a commit.">
       <details ref={form}>
         <summary class="cursor-pointer py-1 text-text-strong">Add a GitHub file</summary>
         <form

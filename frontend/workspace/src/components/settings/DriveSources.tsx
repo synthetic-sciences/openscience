@@ -30,10 +30,7 @@ export function DriveSources(props: { request: ProjectRequest; projectID: string
     }
   }
   return (
-    <Section
-      title="Google Drive"
-      description="Select a shared file for this project. OpenScience checks Drive access each time it reads the file."
-    >
+    <Section title="Google Drive" description="OpenScience checks Drive access each time it reads a shared file.">
       <form
         class="flex flex-wrap gap-2 items-end"
         onSubmit={(event) => {

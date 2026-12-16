@@ -166,7 +166,7 @@ export default function Network() {
         class="settings-preferences-panel settings-preferences-panel--network"
         aria-busy={saving() ? "true" : undefined}
       >
-        <PanelHeader title="Network" description="Choose which online services research tools can reach." />
+        <PanelHeader title="Network" />
         <PanelBody>
           <Show when={error()}>
             <div class="settings-alert" data-tone="critical" role="alert">
@@ -227,7 +227,7 @@ export default function Network() {
               </div>
             </Section>
 
-            <Section title="Service groups" description="Use maintained domain sets for common research services.">
+            <Section title="Service groups" description="Maintained domain lists for research services.">
               <Show
                 when={!loading()}
                 fallback={
@@ -296,7 +296,7 @@ export default function Network() {
               </Show>
             </Section>
 
-            <Section title="Allowed domains" description="Add domains that are specific to your work.">
+            <Section title="Allowed domains">
               <Show
                 when={!loading()}
                 fallback={
@@ -337,11 +337,9 @@ export default function Network() {
                   </For>
                   <div class="settings-row settings-preference-row settings-network-add-row">
                     <div class="settings-row-copy">
-                      <strong>Add a domain</strong>
-                      <span>
-                        For example example.org.
-                        <Show when={state().custom.length > 0}>
-                          {" "}
+                      <strong>Custom domain</strong>
+                      <Show when={state().custom.length > 0}>
+                        <span>
                           <button
                             type="button"
                             class="settings-inline-link"
@@ -350,8 +348,8 @@ export default function Network() {
                           >
                             Clear all
                           </button>
-                        </Show>
-                      </span>
+                        </span>
+                      </Show>
                     </div>
                     <div class="ml-auto flex max-w-full shrink-0 items-center gap-2">
                       <input

@@ -387,10 +387,6 @@ export function ManagedInference(props: {
     return where && !wallet.workspace?.personal ? where : undefined
   }
 
-  const walletDescription = () => {
-    if (state.wallet && !state.wallet.signedIn) return "Sign in to see the purchased balance."
-    return "Purchased funds for Ace models."
-  }
   const signedOut = () => Boolean(state.wallet && !state.wallet.signedIn)
   // A summary re-read passes through "loading" often; the row keeps its
   // button and state through it rather than flickering.
@@ -430,7 +426,9 @@ export function ManagedInference(props: {
       <dl class="settings-row settings-preference-row models-routing__wallet">
         <div class="settings-row-copy">
           <dt>Wallet</dt>
-          <span>{walletDescription()}</span>
+          <Show when={!signedOut()}>
+            <span>Purchased funds for Ace models.</span>
+          </Show>
           <Show when={heldLabel()}>
             {(held) => <span class="models-routing__held">{held()} held for turns in flight</span>}
           </Show>

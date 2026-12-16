@@ -8,6 +8,12 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Customize uses the same typography as the sidebar, keeps the current section title in view and removes repeated instructions. Skills now shows short summaries. Select a skill to see its full description and slash command.
+
+- Settings search finds more controls by their displayed names. Back restores the previous position, and unsaved subagent defaults survive switching sections while Settings stays open.
+
+- Quickly reopening Create project keeps Workspaces open. Tools refreshes when credentials change, and setup guidance now points to the current settings sections.
+
 - Modal jobs with no files to upload can start even when the sandbox file service is still starting up.
 
 - Renaming a session while it opens keeps the new name in the tab and sidebar when older requests finish.

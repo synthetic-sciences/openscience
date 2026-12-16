@@ -13,7 +13,7 @@ export default function General() {
   return (
     <PanelScroll>
       <div class="settings-preferences-panel settings-preferences-panel--general">
-        <PanelHeader title="General" description="How OpenScience looks and behaves on this device." />
+        <PanelHeader title="General" />
         <PanelBody>
           <AppearanceSections />
           <Shortcuts />

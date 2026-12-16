@@ -1,4 +1,5 @@
 import { settingsApi } from "./api"
+import { invalidateScientificTools } from "./scientific-tools-loader"
 
 type CredentialField = {
   name: string
@@ -56,5 +57,6 @@ export function loadCredentials(url: string, fetcher: typeof fetch, refresh = fa
 /** Any credential write invalidates both saved and in-flight snapshots. */
 export function invalidateCredentials(url: string) {
   cache.delete(url)
+  invalidateScientificTools(url)
   window.dispatchEvent(new Event("openscience:credentials-changed"))
 }

@@ -1090,7 +1090,7 @@ export namespace PermissionNext {
         ? `${detail.permission}${detail.patterns?.length ? ` on ${detail.patterns.map((item) => `"${item}"`).join(", ")}` : ""}`
         : "this tool call"
       super(
-        `Not allowed here: ${what} is denied by this session's rules. Work within the allowed scope; if the user wants this, they can widen access in Customize → Access.`,
+        `Not allowed here: ${what} is denied by this session's rules. Work within the allowed scope. The user can review tool permissions in Settings → Permissions.`,
       )
     }
   }

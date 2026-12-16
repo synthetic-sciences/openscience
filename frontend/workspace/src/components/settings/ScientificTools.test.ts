@@ -4,6 +4,7 @@ import {
   capabilityNote,
   capabilityState,
   hostedOnly,
+  hostedToolDescription,
   scientificCapabilityTarget,
   type ScientificCapabilityRecord,
 } from "./scientific-tools-state"
@@ -66,6 +67,8 @@ describe("scientific tools settings state", () => {
     expect(scientificCapabilityTarget(records[1])).toBe("nvidia")
     expect(scientificCapabilityTarget(records[2])).toBeUndefined()
     expect(scientificCapabilityTarget(records[3])).toBeUndefined()
+    expect(hostedToolDescription(records)).toContain("NVIDIA")
+    expect(hostedToolDescription(records)).toContain("Ace funds")
   })
 
   test("summarizes executable availability and its real setup action", () => {
@@ -94,6 +97,7 @@ describe("scientific tools settings state", () => {
     expect(hostedOnly(windows)).toBe(true)
     expect(capabilityState(windows)).toMatchObject({ label: "Hosted only", tone: "neutral", action: "compute" })
     expect(capabilityNote(windows)).toContain("No packaged local environment for this device")
+    expect(hostedToolDescription([windows])).toBeUndefined()
     // Stored Modal credentials are a connection, not a verified run.
     expect(
       capabilityState({ ...windows, current_availability: { local: "unavailable", hosted: "configured" } }),

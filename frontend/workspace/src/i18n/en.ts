@@ -683,7 +683,7 @@ export const dict = {
   "settings.general.layout.showChanges.description": "Show the changes tab in the file tree panel",
 
   "settings.general.row.releaseNotes.title": "Release notes",
-  "settings.general.row.releaseNotes.description": "Show what's new popups after updates",
+  "settings.general.row.releaseNotes.description": "Show what’s new after each update.",
 
   "settings.updates.row.startup.title": "Check for updates on startup",
   "settings.updates.row.startup.description": "Automatically check for updates when OpenScience launches",
@@ -759,7 +759,7 @@ export const dict = {
     "Show an alert when OpenScience needs permission or an answer.",
   "settings.general.notifications.previews.title": "Show names in alerts",
   "settings.general.notifications.previews.description":
-    "Include conversation and project names in system notifications, including on the lock screen.",
+    "Include conversation and project names, even on the lock screen.",
   "settings.general.notifications.test.title": "Test notification",
   "settings.general.notifications.test.description": "Check delivery even while this window is active.",
   "settings.general.notifications.test.action": "Send test",
@@ -778,8 +778,8 @@ export const dict = {
   "settings.general.sounds.enabled.title": "Play sound effects",
   "settings.general.sounds.enabled.description": "Use subtle audio cues for important work and errors",
   "settings.general.sounds.volume.title": "Sound volume",
-  "settings.general.sounds.volume.description": "Set audio feedback independently from system volume",
-  "settings.general.sounds.permissions.title": "Permissions",
+  "settings.general.sounds.volume.description": "Independent of system volume.",
+  "settings.general.sounds.permissions.title": "Permission requests",
   "settings.general.sounds.permissions.description": "Play a sound when a permission is required",
   "settings.general.sounds.errors.title": "Errors",
   "settings.general.sounds.errors.description": "Play a sound when an error occurs",
@@ -830,7 +830,7 @@ export const dict = {
   "settings.providerKeys.remove": "Remove",
   "settings.providerKeys.empty": "No provider API keys connected.",
   "settings.providerKeys.aceKey":
-    "That is an Ace API key. Add it under Model access → Use an API key; it selects the Wallet it is billed to.",
+    "Add this Ace API key under Ace → Model access. Charges go to the key’s workspace Wallet.",
   "settings.providerKeys.saved.reloadFailed":
     "Key saved, but the model list could not be reloaded ({{reason}}). It will catch up on the next refresh.",
   "settings.providerKeys.removed.reloadFailed":
@@ -858,7 +858,7 @@ export const dict = {
     "API key synced from your signed-in workspace; manage it on the dashboard",
   "settings.providerKeys.source.managed.label": "Ace",
   "settings.providerKeys.source.managed.note": "managed through your Ace account",
-  "settings.providerKeys.source.managed.title": "Ace model access; manage it in the Ace section above",
+  "settings.providerKeys.source.managed.title": "Manage model access in Ace settings",
   "settings.providerKeys.source.external": "configured externally",
 
   "settings.connectors.title": "Connectors",

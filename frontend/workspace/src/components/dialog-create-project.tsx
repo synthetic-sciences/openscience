@@ -51,6 +51,7 @@ export function DialogCreateProject(props: {
       return
     }
 
+    const submitted = dialog.active
     setState({ busy: true, error: "" })
     await props
       .onCreate({
@@ -60,7 +61,10 @@ export function DialogCreateProject(props: {
         ...(state.importConversations && (props.sources ?? []).length > 0 ? { importConversations: true } : {}),
       })
       .then(
-        () => dialog.close(),
+        () => {
+          // A slow save can finish after the user has dismissed this form.
+          if (dialog.active === submitted) dialog.close()
+        },
         (error) => setState("error", error instanceof Error ? error.message : String(error)),
       )
     setState("busy", false)

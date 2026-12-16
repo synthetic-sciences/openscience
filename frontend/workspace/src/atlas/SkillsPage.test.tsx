@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 import { createTestServer as createServer } from "../../test/vite"
 import solid from "vite-plugin-solid"
-import type { SkillsPageServices, SkillRoot } from "./SkillsPage"
+import type { Skill, SkillsPageServices, SkillRoot } from "./SkillsPage"
 import { skillSelection } from "./skill-selection"
 
 const vite = await createServer({
@@ -49,7 +49,7 @@ function fixture(
   disabled: string[] = [],
   projectDisabled = false,
   hold?: Promise<void>,
-  catalog: typeof fixtures = fixtures,
+  catalog: (Skill & { action: NonNullable<Skill["permission_action"]> })[] = fixtures,
   scope?: string,
 ) {
   const [config, setConfig] = stores.createStore({ disabled })
@@ -68,7 +68,8 @@ function fixture(
       await hold
       return catalog.map((skill) => ({
         name: skill.name,
-        description: `${skill.name} research workflow. More detail follows.`,
+        description: skill.description ?? `${skill.name} research workflow. More detail follows.`,
+        summary: skill.summary,
         location: skill.location,
         category: skill.category,
         origin: skill.origin,
@@ -250,16 +251,127 @@ test("personal skills can be edited and deleted; sources list every root and the
   }
   expect(removed).toEqual(["my-notes"])
 
-  expect(host.textContent).toContain("Sources")
+  const sources = button(host, "Sources")
+  expect(sources.textContent).toContain("3 folders · 1 duplicate")
+  expect(sources.getAttribute("aria-expanded")).toBe("false")
+  expect(host.textContent).not.toContain("/data/team-skills")
+  sources.click()
+  expect(sources.getAttribute("aria-expanded")).toBe("true")
   expect(host.textContent).toContain("Registered")
-  expect(host.textContent).toContain("3 skills · 1 shadowed")
+  expect(host.textContent).toContain("3 skills · 1 skipped")
   expect(host.querySelector('[aria-label="Remove /data/team-skills"]')).not.toBeNull()
   expect(host.querySelector('[aria-label="Remove /app/skills"]')).toBeNull()
-  expect(host.textContent).toContain("loses to")
+  expect(host.textContent).not.toContain("/skills/biology/biology/SKILL.md")
+  button(host, "Duplicate skills").click()
+  const duplicates = host.querySelector('ul[aria-label="Duplicate skills"]')!
+  expect(duplicates.textContent).toContain("/biology")
+  expect(duplicates.textContent).toContain("Used/skills/biology/biology/SKILL.md")
+  expect(duplicates.textContent).toContain("Skipped/data/team-skills/biology/SKILL.md")
+  sources.click()
+  expect(host.textContent).not.toContain("/data/team-skills")
 
   // The Add menu is a portal exercised by the browser suite; the folder form
   // itself is reached there too.
   expect(added).toEqual([])
+})
+
+test("skill previews keep prose, skip metadata and avoid broken words in long instructions", () => {
+  expect(subject.blurb({ summary: "  **Plot**   results. More steps.", description: "Full text." })).toBe(
+    "Plot results",
+  )
+  expect(
+    subject.blurb({ summary: "tags: [ml]", description: "### Build [models](https://example.org) with `R`." }),
+  ).toBe("Build models with R")
+  expect(subject.blurb({ description: "---\nname: charts\ntags: [ml]\n---\nDraw a chart." })).toBe("Draw a chart")
+  expect(subject.blurb({ description: "description: |\n  Review\n  results." })).toBe("Review results")
+  expect(subject.blurb({ description: '{"generated":true}' })).toBe("")
+  expect(subject.blurb({ description: "x".repeat(10_000) })).toBe("")
+  expect(subject.blurb({ description: "Read a source " + "carefully ".repeat(500) })).toMatch(
+    /^Read a source( carefully)+…$/,
+  )
+})
+
+test("full imported descriptions and commands are disclosed on demand and searchable", async () => {
+  const description = "Read the **data**. " + "Additional details. ".repeat(100) + "Trace provenance."
+  const { host, calls } = fixture("http://skills-test:4107", [], false, undefined, [
+    { name: "data-qa", origin: "installed", location: "/skills/data-qa/SKILL.md", action: "allow", description },
+  ])
+  await settle()
+  const row = rows(host)[0]!
+  const details = button(host, "Data QA")
+  expect(details.textContent).toContain("Read the data")
+  expect(row.textContent).not.toContain("Trace provenance")
+  expect(row.querySelector("code")?.closest("[hidden]")).toBeTruthy()
+  expect(row.querySelector('[aria-label="Edit data-qa"]')).toBeNull()
+  details.click()
+  expect(details.getAttribute("aria-expanded")).toBe("true")
+  expect(row.querySelector("code")?.closest("[hidden]")).toBeNull()
+  expect(row.querySelector("code")?.textContent).toBe("/data-qa")
+  expect(row.textContent).toContain("Installed")
+  expect(row.textContent).toContain(description)
+  row.querySelector<HTMLButtonElement>('[aria-label="Pin data-qa"]')!.click()
+  expect(details.isConnected).toBe(true)
+  expect(details.getAttribute("aria-expanded")).toBe("true")
+  expect(row.querySelector('[aria-label="Unpin data-qa"]')).not.toBeNull()
+  details.click()
+  expect(row.textContent).not.toContain("Trace provenance")
+  expect(calls).toHaveLength(0)
+  const search = host.querySelector<HTMLInputElement>('[aria-label="Search skills"]')!
+  for (const query of ["provenance", "data QA", "/data-qa"]) {
+    search.value = query
+    search.dispatchEvent(new Event("input", { bubbles: true }))
+    expect(names(host)).toEqual(["/data-qa"])
+  }
+})
+
+test("the bundled purpose is searchable without overriding a same-named local skill", async () => {
+  const { host } = fixture("http://skills-test:4109", [], false, undefined, [
+    { name: "figures", category: "core", location: "/skills/core/figures/SKILL.md", action: "allow" },
+    {
+      name: "citations",
+      origin: "project",
+      category: "core",
+      location: "/team/citations/SKILL.md",
+      summary: "Review our lab bibliography.",
+      action: "allow",
+    },
+  ])
+  await settle()
+  expect(button(host, "Citations").textContent).toContain("Review our lab bibliography")
+  const search = host.querySelector<HTMLInputElement>('[aria-label="Search skills"]')!
+  search.value = "uncertainty"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  expect(names(host)).toEqual(["/figures"])
+  button(host, "Figures").click()
+  expect(rows(host)[0]?.textContent).toContain("figures research workflow. More detail follows.")
+})
+
+test("large sections expand independently and regular views and search include the entire catalog", async () => {
+  const catalog = Array.from({ length: 20 }, (_, index) => ({
+    name: `workflow-${index}`,
+    category: index < 10 ? "core" : "writing",
+    origin: index < 10 ? ("default" as const) : ("user" as const),
+    location: `/skills/workflow-${index}/SKILL.md`,
+    action: "allow" as const,
+  }))
+  const { host } = fixture("http://skills-test:4108", [], false, undefined, catalog)
+  await settle()
+  expect(rows(host)).toHaveLength(12)
+  const more = host.querySelector<HTMLButtonElement>('[aria-label="Show all 10 core skills"]')!
+  more.click()
+  expect(names(host)).toContain("/workflow-9")
+  expect(names(host)).not.toContain("/workflow-19")
+  more.click()
+  expect(names(host)).not.toContain("/workflow-9")
+  button(host, "Core").click()
+  expect(rows(host)).toHaveLength(10)
+  button(host, "Personal").click()
+  expect(names(host)).toContain("/workflow-19")
+  button(host, "All").click()
+  const search = host.querySelector<HTMLInputElement>('[aria-label="Search skills"]')!
+  search.value = "workflow"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  expect(rows(host)).toHaveLength(20)
 })
 
 test("skill labels keep acronym casing instead of sentence-casing it", async () => {
@@ -275,6 +387,25 @@ test("skill labels keep acronym casing instead of sentence-casing it", async () 
       .map((row) => row.querySelector(".skills-workspace__identity strong")?.textContent)
       .sort()
   expect(labels()).toEqual(["API", "LLM judge", "MCP"])
+})
+
+test("a selection beyond the initial page keeps the other search results open", async () => {
+  const catalog = Array.from({ length: 121 }, (_, index) => ({
+    name: `workflow-${String(index).padStart(3, "0")}`,
+    category: "writing",
+    location: `/skills/workflow-${index}/SKILL.md`,
+    action: "allow" as const,
+  }))
+  const { host } = fixture("http://skills-test:4110", [], false, undefined, catalog)
+  await settle()
+  const search = host.querySelector<HTMLInputElement>('[aria-label="Search skills"]')!
+  search.value = "workflow"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  expect(names(host)).not.toContain("/workflow-120")
+  button(host, "Show more skills").click()
+  toggleOf(host, "workflow-120")!.click()
+  await settle()
+  expect(toggleOf(host, "workflow-120")?.checked).toBe(false)
 })
 
 test("a dirty personal skill survives remount and stays with its server and project", async () => {

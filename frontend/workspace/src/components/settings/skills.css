@@ -19,39 +19,31 @@
 /* Same page geometry as PanelHeader / PanelBody so switching to Skills does
    not shift the title or indent the content. */
 .settings-skills .skills-workspace__header {
-  padding: var(--settings-space-5) var(--settings-space-6) var(--settings-space-3);
+  padding: var(--settings-space-4) var(--settings-gutter) var(--settings-space-2);
   border-bottom: 0;
   background: var(--settings-canvas);
 }
 
 .settings-skills .skills-workspace__body {
-  padding: var(--settings-space-3) var(--settings-space-6) var(--settings-space-7);
+  padding: var(--settings-space-2) var(--settings-gutter) var(--settings-space-7);
 }
 
 .settings-skills .skills-workspace__heading,
 .settings-skills .skills-workspace__toolbar,
 .settings-skills .skills-workspace__content {
   width: 100%;
-  max-width: 836px;
+  max-width: calc(var(--settings-page-width) - 2 * var(--settings-gutter));
   margin-inline: auto;
-}
-
-.settings-skills .skills-workspace__heading h2 {
-  font-size: var(--settings-type-title);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--settings-leading-title);
-  letter-spacing: -0.015em;
 }
 
 .settings-skills .skills-workspace__heading p {
   max-width: 700px;
-  margin-top: 4px;
+  margin-top: 0;
   font-size: var(--settings-type-body);
   line-height: var(--settings-leading-body);
 }
 
-/* The header keeps the one quiet line every panel has; the tallies live in
-   the view control's labels. */
+/* Counts are already visible on the filters. */
 .settings-skills .skills-workspace__summary {
   display: none;
 }
@@ -68,7 +60,7 @@
   letter-spacing: 0;
 }
 
-/* Group headings are section labels: muted, 12px, one line beneath. */
+/* Section labels match the other settings panels. */
 .settings-skills .skills-workspace__group-heading {
   padding-inline: 2px;
 }
@@ -80,8 +72,6 @@
   letter-spacing: 0;
 }
 
-.settings-skills .skills-workspace__group-heading p,
-.settings-skills .skills-workspace__details,
 .settings-skills .skills-workspace__form-heading p,
 .settings-skills .skills-workspace__form-fields > label > span,
 .settings-skills .skills-workspace__form-fields input,
@@ -105,7 +95,7 @@
   line-height: var(--settings-leading-helper);
 }
 
-.settings-skills .skills-workspace .settings-toolbar > label input {
+.settings-skills .skills-workspace .settings-control--search input {
   font-size: var(--settings-type-helper);
   font-weight: var(--font-weight-regular);
   line-height: var(--settings-leading-helper);
@@ -173,6 +163,7 @@
   background: var(--settings-surface);
   box-shadow: none;
 }
+.settings-skills .skills-workspace__rows > .skills-workspace__source + .skills-workspace__source,
 .settings-skills .skills-workspace__rows > .skills-workspace__row + .skills-workspace__row {
   border-top: 1px solid var(--settings-border);
 }
@@ -243,17 +234,15 @@
   box-shadow: none;
 }
 
-@container skills-workspace (max-width: 960px) {
-  .settings-skills .skills-workspace__header {
-    padding: 20px 20px 16px;
-  }
-
-  .settings-skills .skills-workspace__body {
-    padding: 16px 20px 36px;
-  }
-}
-
 @container skills-workspace (max-width: 480px) {
+  .settings-skills .skills-workspace__details {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
   .settings-skills .skills-workspace__views button {
     flex: 1 0 auto;
     flex-direction: column;
@@ -261,65 +250,23 @@
     gap: 2px;
     padding: 5px 3px;
   }
+}
 
-  .settings-skills .skills-workspace__shelf-toggle strong {
-    white-space: normal;
-    overflow-wrap: anywhere;
+.settings-skills .skills-workspace__row,
+.settings-skills .skills-workspace__source {
+  min-height: 48px;
+  padding: 8px var(--settings-space-3);
+}
+
+@container skills-workspace (min-width: 561px) {
+  .settings-skills .skills-workspace__row,
+  .settings-skills .skills-workspace__source {
+    grid-template-columns: 20px minmax(0, 1fr) auto auto;
   }
 }
 
-/* One row grammar: the title, the slug and purpose on one line beneath it,
-   and the controls at the right. No glyph column, no third column. */
-.settings-skills .skills-workspace__row {
-  min-height: 48px;
-  grid-template-columns: 20px minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "glyph identity state actions"
-    "glyph details state actions";
-  gap: 2px var(--settings-space-3);
-  padding: 8px var(--settings-space-3);
-}
-.settings-skills .skills-workspace__row .skills-workspace__skill-icon {
-  grid-area: glyph;
-  align-self: center;
-}
-.settings-skills .skills-workspace__identity {
-  grid-area: identity;
-}
-.settings-skills .skills-workspace__identity strong {
-  white-space: normal;
-}
-.settings-skills .skills-workspace__identity > span {
-  display: none;
-}
-.settings-skills .skills-workspace__details {
-  grid-area: details;
-  display: block;
-  overflow: hidden;
-  color: var(--color-text-muted);
-  font-size: var(--settings-type-helper);
-  line-height: var(--settings-leading-helper);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.settings-skills .skills-workspace__details-slug {
-  display: inline;
-  color: var(--color-text-muted);
-}
-.settings-skills .skills-workspace__details-slug::after {
-  content: " · ";
-}
 .settings-skills .skills-workspace__state {
-  grid-area: state;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-muted);
   font-size: var(--settings-type-helper);
-  font-weight: var(--font-weight-regular);
-}
-.settings-skills .skills-workspace__actions {
-  grid-area: actions;
 }
 
 /* Rows, sources and shelf heads share one flat 20px glyph, muted, no tile. */

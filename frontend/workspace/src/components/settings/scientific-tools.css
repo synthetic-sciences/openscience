@@ -24,11 +24,3 @@
   line-height: var(--settings-leading-helper);
   text-wrap: pretty;
 }
-
-.scientific-tools-footnote {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--settings-type-helper);
-  line-height: var(--settings-leading-helper);
-  text-wrap: pretty;
-}
