@@ -50,7 +50,7 @@ test("the web session never changes the user agent or rewrites headers", () => {
 
 test("local schemes, local names and the sidecar are refused", () => {
   for (const u of [
-    "file:///etc/passwd",
+    "file:///etc/hosts",
     "openscience-visual://" + "a".repeat(32) + "/x.html",
     "devtools://devtools/x",
     "chrome://gpu",
@@ -149,7 +149,7 @@ test("hostless URLs (data:, blob:, about:blank) pass the request policy without 
 
 test("a refused URL is cancelled before any resolution or gate", async () => {
   const { check, resolved, gated } = policy({ localhost: ["93.184.215.14"] })
-  for (const url of ["file:///etc/passwd", "http://localhost/", "http://127.0.0.1:4096/session"])
+  for (const url of ["file:///etc/hosts", "http://localhost/", "http://127.0.0.1:4096/session"])
     expect(await check({ url, resourceType: "mainFrame" })).toEqual({ cancel: true })
   expect(resolved).toEqual([])
   expect(gated).toEqual([])
