@@ -58,7 +58,11 @@ test("find and bookmark individual messages, including after a reload", async ({
   await expect(rows.first()).toBeInViewport()
 
   await page.setViewportSize({ width: 360, height: 720 })
-  await page.getByRole("button", { name: "Conversation outline", exact: true }).click()
+  // During the mobile transition, the sidebar can still expose the session with the same name.
+  await page
+    .locator("header.workspace-header")
+    .getByRole("button", { name: "Conversation outline", exact: true })
+    .click()
   const bookmarks = page.getByRole("button", { name: "Bookmarks only" })
   await expect(bookmarks).toHaveAttribute("aria-pressed", "false")
   await bookmarks.click()
