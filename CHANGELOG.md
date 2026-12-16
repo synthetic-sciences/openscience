@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Renaming a session while it opens keeps the new name in the tab and sidebar when older requests finish.
+
 - The Ace picker now shows Gemini 4 Carbon, Neon and Hydrogen, Qwen4 Max and the latest DeepSeek V4 Pro and V4.1 Flash revisions when available. GPT-6.3 Astra, GPT-6.2 Sol and GPT-6.1 Terra offer Fast mode when Ace confirms priority pricing.
 
 - Formulas in chat and Markdown previews show square roots, labelled arrows, wide accents, braces and strikes. They used to be left out, so `\sqrt{a/b}` read as a/b.

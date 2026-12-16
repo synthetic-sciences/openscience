@@ -60,7 +60,7 @@ const text = (value: string) => ({ id: "prt_1", sessionID, messageID: "msg_1", t
 
 /** The server, with `GET /session/{id}/message` held open so a sync is in
  * flight while the test pushes an event. */
-function createFakeServer() {
+function createFakeServer(session?: (request: Request) => Promise<Response>) {
   const encoder = new TextEncoder()
   const events = { controller: undefined as ReadableStreamDefaultController<Uint8Array> | undefined }
   const pending = {
@@ -74,6 +74,7 @@ function createFakeServer() {
   const fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = input instanceof Request ? input : new Request(input, init)
     const url = new URL(request.url)
+    if (session && (url.pathname === "/session" || url.pathname === `/session/${sessionID}`)) return session(request)
     switch (url.pathname) {
       case "/global/health":
         return json({ healthy: true, version: "test", sourceSha: null, sourceWorktreeHash: null, runId: "run" })
@@ -206,6 +207,44 @@ function mount(fake: ReturnType<typeof createFakeServer>) {
   cleanups.push(web.render(tree, host))
   return { sync: () => captured, store: () => store?.() }
 }
+
+test("a saved rename survives late session details and lists without hiding newer server changes", async () => {
+  const original = { id: sessionID, title: "Before", time: { created: 1, updated: 1 } }
+  const detail = Promise.withResolvers<Response>()
+  const list = Promise.withResolvers<Response>()
+  const bootstrap = Promise.withResolvers<Response>()
+  const lists = [bootstrap, list]
+  const fake = createFakeServer(async (request) => {
+    if (request.method === "PATCH") return Response.json({ ...original, ...(await request.json()) })
+    if (new URL(request.url).pathname !== "/session") return detail.promise
+    return lists.shift()?.promise ?? Response.json([{ ...original, title: "Later" }])
+  })
+  const view = mount(fake)
+  await until(() => view.sync()?.status === "partial" && lists.length === 1)
+  const sessions = view.sync()!.session
+  const entering = sessions.sync(sessionID)
+  const fetching = sessions.fetch()
+  await until(() => fake.pending.requested > 0 && lists.length === 0)
+
+  // A second source makes the session editable before the route's reads settle.
+  fake.push({ type: "session.created", properties: { info: original } })
+  await until(() => sessions.get(sessionID)?.title === original.title)
+  await sessions.rename(sessionID, "After")
+  fake.release([])
+  detail.resolve(Response.json({ ...original, slug: "detail" }))
+  await entering
+  expect(sessions.get(sessionID)).toMatchObject({ title: "After", slug: "detail" })
+
+  list.resolve(Response.json([{ ...original, slug: "list" }]))
+  await fetching
+  expect(sessions.get(sessionID)).toMatchObject({ title: "After", slug: "list" })
+
+  bootstrap.resolve(Response.json([{ ...original, slug: "bootstrap" }]))
+  await until(() => view.sync()?.status === "complete")
+  expect(sessions.get(sessionID)).toMatchObject({ title: "After", slug: "bootstrap" })
+  await sessions.fetch()
+  expect(sessions.get(sessionID)?.title).toBe("Later")
+})
 
 test("a snapshot that predates a streamed part does not roll the transcript back", async () => {
   const fake = createFakeServer()

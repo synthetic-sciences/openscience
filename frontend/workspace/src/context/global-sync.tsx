@@ -461,6 +461,29 @@ function createGlobalSync() {
   const transcriptMutations = new Map<string, TranscriptMutations>()
   const reconnectGenerations = createReconnectGenerationGuard()
   const transcriptKey = (directory: string, sessionID: string) => `${directory}\0${sessionID}`
+
+  // Renaming leaves time.updated unchanged. A detail or list response that
+  // overlaps the PATCH must keep the live title, even after the PATCH settles.
+  const renames = new Map<string, { settled?: number }>()
+  let renameRevision = 0
+  function beginRename(directory: string, sessionID: string) {
+    const edit: { settled?: number } = {}
+    renames.set(transcriptKey(directory, sessionID), edit)
+    return () => {
+      edit.settled = ++renameRevision
+    }
+  }
+
+  function sessionSnapshot(directory: string) {
+    const started = renameRevision
+    return (session: Session) => {
+      const edit = renames.get(transcriptKey(directory, session.id))
+      if (!edit || (edit.settled !== undefined && edit.settled <= started)) return session
+      const current = children[directory]?.[0].session.find((item) => item.id === session.id)
+      return current ? { ...session, title: current.title } : session
+    }
+  }
+
   const transcriptState = (directory: string, sessionID: string) => {
     const key = transcriptKey(directory, sessionID)
     const existing = transcriptMutations.get(key)
@@ -769,6 +792,7 @@ function createGlobalSync() {
       return
     }
 
+    const snapshot = sessionSnapshot(directory)
     const promise = sdkFor(directory, projectID)
       .session.list()
       .then((x) => {
@@ -786,7 +810,7 @@ function createGlobalSync() {
 
         // Store total session count (used for "load more" pagination)
         setStore("sessionTotal", nonArchived.length)
-        setStore("session", reconcile(sessions, { key: "id" }))
+        setStore("session", reconcile(sessions.map(snapshot), { key: "id" }))
         sessionMeta.set(key, { limit })
       })
       .catch((err) => {
@@ -1150,6 +1174,7 @@ function createGlobalSync() {
       if (!sessionID) return
       const key = transcriptKey(directory, sessionID)
       transcriptMutations.delete(key)
+      renames.delete(key)
       reconnectGenerations.invalidate(key)
 
       const hasAny =
@@ -1594,6 +1619,8 @@ function createGlobalSync() {
     refreshProviders,
     onProvidersRefreshed: providerRefresh.add,
     onAccountRefreshed: accountRefresh.add,
+    beginRename,
+    sessionSnapshot,
     /** Which transcript entities SSE changed since a snapshot request began,
      * so a slower response never rolls a live message or part backwards. */
     transcript: {
