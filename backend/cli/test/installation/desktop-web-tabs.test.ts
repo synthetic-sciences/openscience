@@ -291,6 +291,98 @@ test("an unloaded tab still counts toward the six", () => {
 
 // --- Website tabs ------------------------------------------------------------
 
+test("warming the first website view loads only about:blank and installs the guards before browsing", async () => {
+  const attached: string[] = []
+  const { pages, changes } = setup({ onContents: (sessionID, tab) => attached.push(sessionID + ":" + tab) })
+  await pages.warm()
+  pages.warm()
+  expect(views).toHaveLength(1)
+  const first = views[0]
+  const contents = first.webContents
+  expect(first.options.webPreferences).toMatchObject({ sandbox: true, nodeIntegration: false, session: webSession })
+  expect(contents.loads).toEqual(["about:blank"])
+  expect(contents.openHandler!({ url: "https://example.org" }).action).toBe("deny")
+  expect(pages.sessions()).toEqual([])
+  expect(changes).toEqual([])
+  expect(attached).toEqual([])
+
+  const { tabId } = pages.open("s")
+  expect(contentsOf(pages, "s", tabId)).toBe(contents)
+  expect(attached).toEqual(["s:w1"])
+  expect(contents.rtcPolicy).toBe("disable_non_proxied_udp")
+  expect(contents.openHandler!({ url: "http://localhost" }).action).toBe("deny")
+  await pages.load("s", tabId, "https://example.org/")
+  expect(contents.loads).toEqual(["about:blank", "https://example.org/"])
+  pages.warm()
+  expect(views).toHaveLength(1)
+  const next = pages.open("t")
+  expect(contentsOf(pages, "t", next.tabId)).not.toBe(contents)
+})
+
+test("a warmed tab removes just the initial blank entry and keeps the first website in Back history", async () => {
+  const { pages } = setup()
+  await pages.warm()
+  const { tabId } = pages.open("s")
+  const contents = contentsOf(pages, "s", tabId)
+  const entries = [...contents.loads]
+  const history = {
+    canGoBack: () => entries.length > 1,
+    getEntryAtIndex: (index: number) => ({ url: entries[index] }),
+    removeEntryAtIndex: (index: number) => entries.splice(index, 1),
+  }
+  Object.assign(contents, { navigationHistory: history })
+  const commit = contents.onLoad
+  contents.onLoad = (url) => {
+    entries.push(url)
+    return commit(url)
+  }
+  await pages.load("s", tabId, "https://example.org/first")
+  expect(history.canGoBack()).toBe(false)
+  await pages.load("s", tabId, "https://example.org/next")
+  expect(entries).toEqual(["https://example.org/first", "https://example.org/next"])
+})
+
+test("history with only back and forward capability still publishes the first website", async () => {
+  const { pages } = setup()
+  await pages.warm()
+  const { tabId } = pages.open("s")
+  Object.assign(contentsOf(pages, "s", tabId), {
+    navigationHistory: { canGoBack: () => true, canGoForward: () => false },
+  })
+  await pages.load("s", tabId, "https://example.org/")
+  expect(pages.list("s")[0]?.url).toBe("https://example.org/")
+})
+
+test("an immediate navigation never waits for or reuses a still-loading warm-up document", async () => {
+  const { pages } = setup()
+  const pending = Promise.withResolvers<void>()
+  holdNextLoad = pending.promise
+  const warming = pages.warm()
+  const spare = views[0].webContents
+  const { tabId } = pages.open("s")
+  const contents = contentsOf(pages, "s", tabId)
+  expect(contents).not.toBe(spare)
+  expect(spare.isDestroyed()).toBe(true)
+  await pages.load("s", tabId, "https://example.org/")
+  pending.resolve()
+  await warming
+  expect(contents.loads).toEqual(["https://example.org/"])
+})
+
+test("unused website views expire on the idle sweep or shutdown and destroyed views are never reused", () => {
+  const { pages } = setup()
+  pages.warm()
+  views[0].webContents.close()
+  pages.warm()
+  const spare = views[1].webContents
+  pages.sweep()
+  expect(spare.isDestroyed()).toBe(true)
+  pages.warm()
+  const last = views[2].webContents
+  pages.stop()
+  expect(last.isDestroyed()).toBe(true)
+})
+
 test("a seventh tab in one conversation evicts its least recently used off-screen tab", () => {
   const { pages, clock: c } = setup()
   const window = new FakeWindow()

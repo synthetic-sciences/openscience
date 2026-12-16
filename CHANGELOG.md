@@ -28,7 +28,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
 
-- Use Find or zoom immediately after closing the browser menu, even when the page takes a moment to reappear.
+- Opening the **•••** menu keeps your page visible below the address bar. Browser prepares an empty tab while you type to reduce the work needed on the first visit.
 
 - Jump to a PDF page, show thumbnails when needed, and keep your place as you resize or zoom. Highlight notes stay within reach on later pages.
 

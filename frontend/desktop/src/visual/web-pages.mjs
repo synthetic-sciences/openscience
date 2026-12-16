@@ -243,7 +243,7 @@ export function createWebPages({
   }
 
   // What every website webContents gets, pop-ups included.
-  function prepare(tab, contents) {
+  function prepare(tab, contents, warmed) {
     // WebRTC never sends UDP outside a proxy, so a page can't learn local addresses.
     contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp")
     // Electron's default picks the first device; a website tab picks none.
@@ -258,9 +258,19 @@ export function createWebPages({
     contents.on("will-frame-navigate", guard)
     contents.on("will-redirect", guard)
     upgradeFallback(contents)
+    // Chromium records the warm-up document in this view's history. Drop just
+    // that entry as soon as the first real page (or its error page) commits.
+    const clearBlank = () => {
+      if (!warmed || contents.isDestroyed()) return
+      const history = contents.navigationHistory
+      if (!history?.canGoBack?.()) return
+      if (history.getEntryAtIndex?.(0)?.url === "about:blank") history.removeEntryAtIndex?.(0)
+      warmed = false
+    }
     // The address and title the tab list shows, kept for when the tab unloads.
     const committed = () => {
       if (tab.contents !== contents || contents.isDestroyed()) return
+      clearBlank()
       // The plain page for a refused first page: the tab keeps the address it had.
       if (contents.getURL() === NOT_OPENED_PAGE) return
       tab.url = contents.getURL()
@@ -283,6 +293,7 @@ export function createWebPages({
     // -20) does.
     let placing = false
     const notOpened = () => {
+      clearBlank()
       if (shown || placing || !refused(contents)) return
       placing = true
       setTimeout(() => {
@@ -323,13 +334,45 @@ export function createWebPages({
     })
   }
 
+  // Creating a view alone doesn't start Chromium's renderer. A local blank
+  // document does, without sending a query, resolving a host or owning a tab.
+  const blankView = () => new WebContentsView({ webPreferences: webTabPreferences(web.session) })
+  let spare
+  function warm() {
+    if (spare || counters.size) return
+    const view = blankView()
+    const pending = { view, ready: false }
+    spare = pending
+    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+    view.webContents.once("destroyed", () => {
+      if (spare === pending) spare = undefined
+    })
+    return view.webContents.loadURL("about:blank").then(
+      () => {
+        pending.ready = true
+      },
+      () => {
+        if (spare === pending) releaseSpare()
+      },
+    )
+  }
+  function releaseSpare() {
+    const view = spare?.view
+    spare = undefined
+    view?.webContents.close()
+  }
+
   // A pop-up's contents come made (with popupPreferences); a new tab's are made here.
   function host(tab, webContents) {
-    tab.view = new WebContentsView(webContents ? { webContents } : { webPreferences: webTabPreferences(web.session) })
+    // An immediate submission must never wait on or race the warm-up load.
+    const warmed = !webContents && spare?.ready
+    tab.view = webContents ? new WebContentsView({ webContents }) : warmed ? spare.view : blankView()
+    if (warmed) spare = undefined
+    else if (!webContents) releaseSpare()
     traceView(tab.view, `web ${tab.id}`)
     // Kept here as well: the view drops its webContents once they are destroyed.
     tab.contents = tab.view.webContents
-    prepare(tab, tab.contents)
+    prepare(tab, tab.contents, warmed)
     // A pristine tab follows the workspace theme. Restore Chromium's white
     // canvas before the first real page renders, including transparent sites.
     tab.blank = !webContents && !tab.url
@@ -588,6 +631,7 @@ export function createWebPages({
 
   // One idle pass; the timer runs it every minute.
   function sweep() {
+    releaseSpare()
     for (const { sessionID, tabId } of policy.unloads()) unload(sessionID, tabId)
   }
 
@@ -596,11 +640,13 @@ export function createWebPages({
 
   function stop() {
     clearInterval(timer)
+    releaseSpare()
     for (const sessionID of [...conversations.keys()]) forget(sessionID)
     dispose()
   }
 
   return {
+    warm,
     open,
     adopt,
     /** The conversations that have website tabs. */

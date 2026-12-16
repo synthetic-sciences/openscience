@@ -1296,6 +1296,12 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
         // The website tab shown before leaves the window; the visual comes back from its file.
         webPages.detach(sessionID)
         restore(sessionID)
+        // A visible, empty Browser pane is the first indication that the person
+        // may want a website. Prepare both native views before the first Enter.
+        if (!overlays.has(window) && !control.state(sessionID).file) {
+          overlayFor(window)
+          void webPages.warm()
+        }
       }
     }
     push(sessionID)

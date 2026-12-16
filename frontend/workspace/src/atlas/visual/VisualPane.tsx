@@ -474,8 +474,7 @@ export function VisualPane(props: {
     request.catch((error) => setPane("message", bridgeError(error)))
   }
   const send: VisualBridge["web"] = (session, action, args) => {
-    // The menu hides the native page. An immediate search or zoom can beat
-    // the next frame, so report the actual bounds before asking the page.
+    // A search or zoom can beat the first frame after a covering dialog closes.
     if ((action === "find" || action === "zoom") && coveredSince !== undefined) {
       cancelAnimationFrame(frame)
       measure()

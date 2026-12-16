@@ -727,25 +727,26 @@ button.visual-pane__link {
   height: 6px;
   background: var(--color-focus);
 }
+:is(.visual-pane__web-row, .visual-pane__tabs):has(> .browser-menu) {
+  flex-wrap: wrap;
+}
 .browser-menu {
-  width: min(240px, calc(100vw - 16px));
-  max-height: min(76vh, var(--kb-popper-content-available-height, 420px));
+  flex: 0 0 100%;
+  min-width: 0;
+  max-height: min(36dvh, 232px);
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--color-surface-solid);
   color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: 13px;
-  box-shadow:
-    0 6px 24px #0002,
-    0 1px 3px #0001;
-  padding: 5px;
+  border-top: 1px solid var(--color-border-weak);
+  margin-top: 3px;
+  padding-top: 4px;
   outline: none;
   font-size: var(--font-size-small);
-  z-index: 100;
 }
-.browser-menu-group:empty {
-  display: none;
+.browser-menu-group:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  column-gap: 4px;
 }
 .browser-menu-group:not(:empty) ~ .browser-menu-group:not(:empty) {
   border-top: 1px solid var(--color-border-weak);
@@ -766,6 +767,8 @@ button.visual-pane__link {
   font: inherit;
   cursor: pointer;
   text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .browser-menu-group button svg {
   flex: none;
