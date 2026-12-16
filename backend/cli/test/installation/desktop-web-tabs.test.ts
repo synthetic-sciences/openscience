@@ -319,6 +319,40 @@ test("warming the first website view loads only about:blank and installs the gua
   expect(contentsOf(pages, "t", next.tabId)).not.toBe(contents)
 })
 
+test("a warmed tab removes just the initial blank entry and keeps the first website in Back history", async () => {
+  const { pages } = setup()
+  await pages.warm()
+  const { tabId } = pages.open("s")
+  const contents = contentsOf(pages, "s", tabId)
+  const entries = [...contents.loads]
+  const history = {
+    canGoBack: () => entries.length > 1,
+    getEntryAtIndex: (index: number) => ({ url: entries[index] }),
+    removeEntryAtIndex: (index: number) => entries.splice(index, 1),
+  }
+  Object.assign(contents, { navigationHistory: history })
+  const commit = contents.onLoad
+  contents.onLoad = (url) => {
+    entries.push(url)
+    return commit(url)
+  }
+  await pages.load("s", tabId, "https://example.org/first")
+  expect(history.canGoBack()).toBe(false)
+  await pages.load("s", tabId, "https://example.org/next")
+  expect(entries).toEqual(["https://example.org/first", "https://example.org/next"])
+})
+
+test("history with only back and forward capability still publishes the first website", async () => {
+  const { pages } = setup()
+  await pages.warm()
+  const { tabId } = pages.open("s")
+  Object.assign(contentsOf(pages, "s", tabId), {
+    navigationHistory: { canGoBack: () => true, canGoForward: () => false },
+  })
+  await pages.load("s", tabId, "https://example.org/")
+  expect(pages.list("s")[0]?.url).toBe("https://example.org/")
+})
+
 test("an immediate navigation never waits for or reuses a still-loading warm-up document", async () => {
   const { pages } = setup()
   const pending = Promise.withResolvers<void>()

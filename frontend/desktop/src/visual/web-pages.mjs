@@ -263,8 +263,8 @@ export function createWebPages({
     const clearBlank = () => {
       if (!warmed || contents.isDestroyed()) return
       const history = contents.navigationHistory
-      if (!history?.canGoBack()) return
-      if (history.getEntryAtIndex(0)?.url === "about:blank") history.removeEntryAtIndex(0)
+      if (!history?.canGoBack?.()) return
+      if (history.getEntryAtIndex?.(0)?.url === "about:blank") history.removeEntryAtIndex?.(0)
       warmed = false
     }
     // The address and title the tab list shows, kept for when the tab unloads.
