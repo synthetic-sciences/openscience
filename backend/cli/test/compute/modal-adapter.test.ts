@@ -211,6 +211,33 @@ describe("ModalAdapter sandbox lifecycle", () => {
     await fs.rm(root, { recursive: true, force: true })
   })
 
+  test.each(["", "rejected\n", "approved", "approved\n"])(
+    "jobs without uploads require an explicit ready line on stdin (%j)",
+    async (signal) => {
+      const root = await fs.mkdtemp(path.join(process.env.TMPDIR ?? "/tmp", "openscience-modal-"))
+      try {
+        // A stale file on a reused volume must never unlock this command.
+        await Bun.write(path.join(root, ".openscience-ready"), "approved\n")
+        const child = Bun.spawn(["bash", "-lc", ModalAdapter.script("printf done > result.txt", root, "stdin")], {
+          cwd: root,
+          stdin: "pipe",
+          stdout: "ignore",
+          stderr: "ignore",
+        })
+        const timeout = setTimeout(() => child.kill(), 5_000)
+        child.stdin.write(signal)
+        child.stdin.end()
+        const code = await child.exited.finally(() => clearTimeout(timeout))
+        const approved = signal === "approved\n"
+        expect(code).toBe(approved ? 0 : 1)
+        expect(await Bun.file(path.join(root, "result.txt")).exists()).toBe(approved)
+        expect(await Bun.file(path.join(root, ".openscience-exit-code")).exists()).toBe(approved)
+      } finally {
+        await fs.rm(root, { recursive: true, force: true })
+      }
+    },
+  )
+
   test("uses the sandbox timeout result when the terminated command records a different code", () => {
     expect(ModalAdapter.reconcile(124, { code: 120, outputs: [] })).toEqual({
       code: 124,

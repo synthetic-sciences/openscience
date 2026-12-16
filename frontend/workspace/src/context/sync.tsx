@@ -178,11 +178,12 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
           const pending = inflight.get(key)
           if (pending) return pending
 
+          const snapshot = globalSync.sessionSnapshot(sdk.directory)
           const sessionReq = hasSession
             ? Promise.resolve()
             : retry(() => client.session.get({ sessionID })).then((session) => {
-                const data = session.data
-                if (!data) return
+                if (!session.data) return
+                const data = snapshot(session.data)
                 setStore(
                   "session",
                   produce((draft) => {
@@ -345,13 +346,14 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
         fetch: async (count = 10) => {
           const client = sdk.client
           const [store, setStore] = child()
+          const snapshot = globalSync.sessionSnapshot(sdk.directory)
           setStore("limit", (x) => x + count)
           await client.session.list().then((x) => {
             const sessions = (x.data ?? [])
               .filter((s) => !!s?.id)
               .sort((a, b) => a.id.localeCompare(b.id))
               .slice(0, store.limit)
-            setStore("session", reconcile(sessions, { key: "id" }))
+            setStore("session", reconcile(sessions.map(snapshot), { key: "id" }))
           })
         },
         more: createMemo(() => current()[0].session.length >= current()[0].limit),
@@ -392,6 +394,7 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
         rename: async (sessionID: string, title: string) => {
           const client = sdk.client
           const [, setStore] = child()
+          const finish = globalSync.beginRename(sdk.directory, sessionID)
           // Optimistically retitle in place so the row renames instantly; if the
           // backend rejects it we roll the title back so the UI stays honest.
           let prev: string | undefined
@@ -414,6 +417,8 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
               }),
             )
             throw e
+          } finally {
+            finish()
           }
         },
         delete: async (sessionID: string) => {
