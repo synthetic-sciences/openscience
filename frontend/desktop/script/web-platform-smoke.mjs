@@ -74,9 +74,9 @@ export async function checkNativeBrowser(app, base, directory) {
   const button = (name) => window.getByRole("button", { name, exact: true })
   const pane = window.locator('[data-component="visual-pane"]')
   const menu = button("Browser menu")
-  const inspect = () =>
-    app.evaluate(
-      ({ BrowserWindow }, { base, id }) => {
+  const views = await app.evaluateHandle(
+    ({ BrowserWindow }, { base, id }) =>
+      () => {
         const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().startsWith(base + "/"))
         const sites = globalThis.__smokeEngine().web.pages
         return sites.list(id).map((tab) => {
@@ -92,8 +92,9 @@ export async function checkNativeBrowser(app, base, directory) {
           }
         })
       },
-      { base, id },
-    )
+    { base, id },
+  )
+  const inspect = () => views.evaluate((read) => read())
   await button("Open the browser").click()
   const start = pane.getByRole("textbox", { name: "Search Google or enter a URL" })
   await expect(start).toBeFocused()
@@ -123,43 +124,56 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect.poll(inspect).toMatchObject([{ url, visible: true, loading: false }])
   // Playwright cannot click OS menu rows. Observe the real popup and invoke
   // the enabled MenuItem's own handler while the website is still underneath.
-  const showing = () => app.evaluate(() => Boolean(globalThis.__smokeMenu))
-  const popup = async (label) => {
-    await app.evaluate(({ Menu }) => {
-      const original = Menu.prototype.popup
-      Menu.prototype.popup = function (options) {
-        Menu.prototype.popup = original
-        this.once("menu-will-show", () => {
-          globalThis.__smokeMenu = { menu: this, owner: options.window }
-        })
-        this.once("menu-will-close", () => {
-          delete globalThis.__smokeMenu
-        })
-        return original.call(this, options)
-      }
+  const popup = async (label, retry = true) => {
+    // Closing Find or an address error changes the website's top edge on the next frame.
+    const bounds = await pane.locator('[data-slot="visual-placeholder"]').evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const zoom = window.openscienceDesktop.visual.zoomFactor()
+      return { y: Math.round(box.top * zoom), height: Math.round(box.height * zoom) }
     })
-    const before = await inspect()
+    await expect.poll(inspect).toMatchObject([{ url, visible: true, loading: false, bounds }])
+    const sample = await app.evaluateHandle(
+      ({ Menu }, { label, read }) => {
+        const state = { before: read() }
+        const original = Menu.prototype.popup
+        Menu.prototype.popup = function (options) {
+          Menu.prototype.popup = original
+          this.once("menu-will-show", () => {
+            state.opened = read()
+            const items = this.items.filter((item) => item.visible)
+            state.labels = items.map((item) => (item.type === "separator" ? null : item.label))
+            setImmediate(() => {
+              if (state.closed) return
+              state.during = read()
+              const choice = items.find((item) => item.label === label && item.enabled)
+              state.selected = choice?.label
+              choice?.click(choice, options.window, {})
+              this.closePopup(options.window)
+            })
+          })
+          this.once("menu-will-close", () => {
+            if (!state.during) state.atClose = read()
+            state.closed = true
+          })
+          return original.call(this, options)
+        }
+        return state
+      },
+      { label, read: views },
+    )
     await menu.click()
-    await expect.poll(showing).toBe(true)
-    await expect(menu).toHaveAttribute("aria-expanded", "true")
-    const during = await inspect()
-    const result = await app.evaluate((_, label) => {
-      const { menu, owner } = globalThis.__smokeMenu
-      const items = menu.items.filter((item) => item.visible)
-      const choice = items.find((item) => item.label === label && item.enabled)
-      choice?.click(choice, owner, {})
-      menu.closePopup(owner)
-      return {
-        selected: choice?.label,
-        labels: items.map((item) => (item.type === "separator" ? null : item.label)),
-      }
-    }, label)
-    await expect.poll(showing).toBe(false)
-    expect(before).toMatchObject([{ url, visible: true, loading: false }])
-    assert.deepEqual(during, before, "Opening the native menu moved or replaced the website")
+    await expect.poll(() => sample.evaluate((state) => state.closed), { intervals: [10, 20, 40] }).toBe(true)
+    const result = await sample.jsonValue()
+    await sample.dispose()
+    assert.deepEqual(result.opened, result.before, "Opening the native menu moved or replaced the website")
+    assert.deepEqual(result.during ?? result.atClose, result.before, "The website changed underneath the native menu")
+    if (result.selected !== "Close tab") await expect(menu).toHaveAttribute("aria-expanded", "false")
+    if (!result.selected)
+      assert.deepEqual(await inspect(), result.before, "Dismissing the native menu changed the website")
+    // The OS can dismiss a background window's menu before the next tick.
+    // Retry only that unsolicited dismissal, never a failed or missing action.
+    if (label && result.atClose && retry) return popup(label, false)
     assert.equal(result.selected, label, "Unavailable menu action: " + label + " in " + result.labels.join(", "))
-    if (label !== "Close tab") await expect(menu).toHaveAttribute("aria-expanded", "false")
-    if (!label) assert.deepEqual(await inspect(), before, "Dismissing the native menu changed the website")
     return result.labels
   }
   const initial = await popup()
@@ -258,6 +272,7 @@ export async function checkNativeBrowser(app, base, directory) {
   await popup("Close tab")
   await expect(start).toBeVisible()
   await expect.poll(inspect).toHaveLength(0)
+  await views.dispose()
   console.log("Native dropdown preserved website visibility, bounds, identity and URL at both window sizes")
   await start.fill("unfinished search")
   await start.press("Escape")
