@@ -30,7 +30,19 @@ type Entry = {
 const max = 200
 const cache = new Map<string, Entry>()
 
+// KaTeX draws radicals, stretchy arrows, braces and strikes with these three
+// elements. They are allowed only inside a rendered formula, and no other SVG
+// is: an SVG <a> would pass the HTML allowlist and skip the anchor hook below.
+const formulaShapes = new Set(["svg", "path", "line"])
+const svgNamespace = "http://www.w3.org/2000/svg"
+
 if (typeof window !== "undefined" && DOMPurify.isSupported) {
+  DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+    if (!(node instanceof Element)) return
+    const shape = formulaShapes.has(data.tagName)
+    if (!shape && node.namespaceURI !== svgNamespace) return
+    if (!shape || !node.closest(".katex")) node.remove()
+  })
   // Also cover images, raw HTML and native Markdown parsers. Normalize only
   // validated local URLs before URI sanitization; never allow arbitrary schemes.
   DOMPurify.addHook("uponSanitizeAttribute", (node, attribute) => {
@@ -71,8 +83,8 @@ const config = {
   FORBID_TAGS: ["style"],
   FORBID_CONTENTS: ["style", "script"],
   FORBID_ATTR: ["data-file-link", "data-file-path"],
-  ADD_TAGS: ["semantics", "annotation", "annotation-xml"],
-  ADD_ATTR: ["encoding", "target"],
+  ADD_TAGS: ["semantics", "annotation", "annotation-xml", ...formulaShapes],
+  ADD_ATTR: ["encoding", "target", "viewBox", "preserveAspectRatio", "d", "x1", "x2", "y1", "y2", "stroke-width"],
 }
 
 const iconPaths = {
