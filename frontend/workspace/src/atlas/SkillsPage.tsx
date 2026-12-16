@@ -30,6 +30,7 @@ import {
   skillCatalogSnapshot,
   skillAction,
   skillPreferences,
+  visibleSkills,
   SKILL_PREFERENCES_EVENT,
 } from "./skill-permissions"
 import "./skills-page.css"
@@ -79,6 +80,7 @@ export interface SkillRoots {
 const memorySkillCache = new Map<string, Skill[]>()
 const skillCatalogRequests = new Map<string, Promise<Skill[]>>()
 const FLAT_ROWS = 120
+const PREVIEW_ROWS = 6
 
 function cachedSkills(key: string) {
   if (memorySkillCache.has(key)) return memorySkillCache.get(key)!
@@ -158,12 +160,15 @@ function protectDrafts(event: BeforeUnloadEvent) {
 
 export function displayLabel(value: string) {
   const words = value.replace(/[-_]+/g, " ").trim()
-  if (/^(ml|llm|ai)\b/i.test(words)) return words.replace(/^(ml|llm|ai)\b/i, (m) => m.toUpperCase())
-  return words ? words[0]!.toUpperCase() + words.slice(1) : value
+  if (!words) return value
+  return (words[0]!.toUpperCase() + words.slice(1)).replace(
+    /\b(ml|llm|ai|cli|api|mcp|pdf|pptx|xlsx|docx|rl|qa|gpu|sql|hud)\b/gi,
+    (m) => m.toUpperCase(),
+  )
 }
 
 const SOURCE_LABEL: Record<SkillSource, string> = {
-  default: "Default",
+  default: "Built-in",
   installed: "Installed",
   user: "Personal",
   project: "Project",
@@ -178,12 +183,62 @@ const ROOT_LABEL: Record<SkillRoot["kind"], string> = {
   runtime: "Registered",
 }
 
-/** One line under a title: the summary when the author wrote one, otherwise
- * the first sentence of the description. */
+// The bundled summaries are routing instructions for the agent. Give the
+// settings list a short purpose, without changing the text the agent gets.
+const CORE_PURPOSE = new Map([
+  ["research-lookup", "Answer a focused question with links to sources"],
+  ["literature-review", "Find and compare papers on a research question"],
+  ["brainstorming", "Identify research gaps and shortlist promising ideas"],
+  ["hypotheses", "Turn an idea into predictions and design a test"],
+  ["reproduce", "Repeat an experiment and compare the results"],
+  ["autoresearch", "Run a series of experiments to improve a chosen metric"],
+  ["compute", "Compare costs and run jobs locally or on a remote machine"],
+  ["delegation", "Assign independent tasks to specialist agents"],
+  ["figures", "Plot data with uncertainty for papers and reports"],
+  ["schematics", "Draw diagrams of methods, workflows and systems"],
+  ["paper-writing", "Draft or revise manuscripts, reports and theses"],
+  ["ml-paper-writing", "Prepare a machine learning paper for a conference"],
+  ["citations", "Verify references and format a bibliography"],
+  ["peer-review", "Review methods, evidence and conclusions"],
+  ["sources", "Check claims against the passages that support them"],
+  ["acceptance-checks", "Turn requirements into tests and run them"],
+  ["analysis-report", "Document data, methods, results and limitations"],
+  ["execution-hygiene", "Save progress and make long computations reproducible"],
+  ["generate-image", "Create or edit illustrations and graphical abstracts"],
+  ["scientific-visualization", "Check figures for accessibility and journal requirements"],
+  ["statistical-conventions", "Choose statistical tests and report uncertainty"],
+  ["submitted-code", "Check that submitted code runs in a clean environment"],
+  ["visual-engine", "Build interactive charts, simulations and models"],
+  ["web-browsing", "Work with websites in the Browser pane"],
+])
+
+function corePurpose(skill: Skill) {
+  if (coreSkill(skill) && skillSource(skill) === "default") return CORE_PURPOSE.get(skill.name)
+}
+
+// Imported descriptions can contain markdown, YAML and long agent instructions.
+// Keep the original text for search and disclosure, and bound preview work.
+function preview(value?: string) {
+  const text = value
+    ?.trim()
+    .slice(0, 512)
+    .replace(/^---\s*\n[\s\S]*?\n---(?:\s|$)/, "")
+    .replace(/^```[\s\S]*?(?:\n```|$)/, "")
+    .replace(/^(?:---|(?:name|metadata|tags|version|allowed-tools|license|triggers?)\s*:).*$/gim, "")
+    .replace(/^\s*(?:(?:description|summary):\s*)?[>|+-]?\s*(?:#{1,6}\s+)?/i, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`+|\*\*|__/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (!text || /^(?:[\[{]|https?:\/\/|data:)/i.test(text)) return ""
+  const first = text.split(/(?<=[.!?])\s+|;\s+/, 1)[0]!.replace(/[.!]$/, "")
+  if (first.length <= 84) return first
+  const end = first.lastIndexOf(" ", 83)
+  return end < 1 ? "" : first.slice(0, end).replace(/[,.:\s]+$/, "") + "…"
+}
+
 export function blurb(skill: Pick<Skill, "summary" | "description">) {
-  const text = (skill.summary || skill.description || "").trim()
-  const first = text.split(/(?<=[.!?])\s+/)[0] ?? ""
-  return first.replace(/[.!]$/, "")
+  return preview(skill.summary) || preview(skill.description)
 }
 
 export type SkillsPageServices = {
@@ -286,6 +341,11 @@ export default function SkillsPage(props: {
   function leave() {
     const current = form()
     setDiscard(false)
+    if (current.kind === "edit" && preferences.view === "all" && !query()) {
+      // A restored draft may belong to a row beyond the initial preview.
+      if (personal().findIndex((skill) => skill.name === current.name) >= PREVIEW_ROWS) setExpanded("personal", true)
+      if (core().findIndex((skill) => skill.name === current.name) >= PREVIEW_ROWS) setExpanded("core", true)
+    }
     setForm({ kind: "list" })
     const label = current.kind === "edit" ? `Edit ${current.name}` : "Add skill"
     queueMicrotask(() =>
@@ -318,6 +378,10 @@ export default function SkillsPage(props: {
   })
   const [busy, setBusy] = createSignal(false)
   const [flatRows, setFlatRows] = createSignal(FLAT_ROWS)
+  const [expanded, setExpanded] = createStore({ core: false, personal: false })
+  const [details, setDetails] = createSignal<string>()
+  const [sourcesOpen, setSourcesOpen] = createSignal(false)
+  const [duplicatesOpen, setDuplicatesOpen] = createSignal(false)
   const [openShelves, setOpenShelves] = createSignal<ReadonlySet<string>>(new Set())
   const storage = (() => {
     try {
@@ -338,10 +402,12 @@ export default function SkillsPage(props: {
   let permissionWrites = Promise.resolve()
   let fileInput: HTMLInputElement | undefined
 
+  // Keep row identities stable across pin and permission changes.
+  const all = createMemo(() => visibleSkills(skills() ?? initialSkills, []))
   // Selection never changes permission or re-enables a security-blocked skill.
   const catalog = createMemo(() =>
     skillCatalogSnapshot(
-      (skills() ?? initialSkills).map((skill) => ({
+      all().map((skill) => ({
         ...skill,
         enabled:
           skill.disabled_by === "project"
@@ -349,7 +415,6 @@ export default function SkillsPage(props: {
             : (preferences.changes[skill.name]?.enabled ?? skill.enabled ?? !service.disabled().includes(skill.name)),
         permission_action: skill.permission_action ?? skillAction(service.permission(), skill.name),
       })),
-      { pinned: pinned() },
     ),
   )
   const activeNames = createMemo(() => new Set(catalog().allowed.map((skill) => skill.name)))
@@ -412,7 +477,6 @@ export default function SkillsPage(props: {
     permissionWrites = permissionWrites.then(persist, persist)
   }
 
-  const all = createMemo(() => catalog().library)
   const enabledCount = createMemo(() => catalog().allowed.length)
   const pinnedNames = createMemo(() => new Set(pinned()))
   const query = createMemo(() => search().trim().toLowerCase())
@@ -420,9 +484,15 @@ export default function SkillsPage(props: {
   const matches = (skill: Skill) => {
     const q = query()
     if (!q) return true
-    return [skill.name, skill.description ?? "", skill.summary ?? "", skill.category ?? "", ...(skill.tags ?? [])].some(
-      (value) => value.toLowerCase().includes(q),
-    )
+    return [
+      `/${skill.name}`,
+      displayLabel(skill.name),
+      corePurpose(skill) ?? "",
+      skill.description ?? "",
+      skill.summary ?? "",
+      skill.category ?? "",
+      ...(skill.tags ?? []),
+    ].some((value) => value.toLowerCase().includes(q))
   }
   const filtered = createMemo(() =>
     selectedSkills(all(), { view: preferences.view, active: activeNames() })
@@ -466,10 +536,11 @@ export default function SkillsPage(props: {
     })
 
   createEffect(() => {
-    all().length
     query()
     preferences.view
     setFlatRows(FLAT_ROWS)
+    const body = container?.querySelector(".skills-workspace__body")
+    if (body) body.scrollTop = 0
   })
 
   onMount(() => {
@@ -481,13 +552,15 @@ export default function SkillsPage(props: {
   const row = (skill: Skill, subject?: boolean) => (
     <SkillRow
       skill={skill}
+      expanded={details() === skill.name}
+      onExpand={() => setDetails((current) => (current === skill.name ? undefined : skill.name))}
       on={enabled(skill.name)}
       pinned={pinnedNames().has(skill.name)}
       saving={Boolean(permissionPending()[skill.name])}
       action={catalog().action(skill.name)}
       quietAsk={asksEverywhere()}
       disabled={skills.loading || !!skills.error}
-      subject={subject && !coreSkill(skill) ? displayLabel(skill.category ?? "other") : undefined}
+      subject={subject && !coreSkill(skill) && skill.category ? displayLabel(skill.category) : undefined}
       onToggle={(value) => toggle([skill.name], value)}
       onPin={(value) => {
         setSkillPinned(skill.name, value, storage)
@@ -497,6 +570,35 @@ export default function SkillsPage(props: {
       onDelete={skillSource(skill) === "user" ? () => void removeSkill(skill.name) : undefined}
     />
   )
+
+  const group = (id: "core" | "personal", items: () => Skill[]) => {
+    const compact = () => preferences.view === "all" && items().length > PREVIEW_ROWS
+    const rows = createMemo(() => (compact() && !expanded[id] ? items().slice(0, PREVIEW_ROWS) : items()))
+    return (
+      <Show when={items().length > 0}>
+        <section class="skills-workspace__group" aria-labelledby={`skills-group-${id}`}>
+          <div class="skills-workspace__group-heading">
+            <h3 id={`skills-group-${id}`}>{displayLabel(id)}</h3>
+            <Show when={compact()}>
+              <button
+                type="button"
+                class="skills-workspace__expand-group"
+                aria-expanded={expanded[id]}
+                aria-label={expanded[id] ? `Show fewer ${id} skills` : `Show all ${items().length} ${id} skills`}
+                onClick={() => setExpanded(id, !expanded[id])}
+              >
+                {expanded[id] ? "Show fewer" : `Show all ${items().length}`}
+                <Icon name="chevron-down" size="small" classList={{ "rotate-180": expanded[id] }} />
+              </button>
+            </Show>
+          </div>
+          <ul class="skills-workspace__rows">
+            <For each={rows()}>{(skill) => row(skill)}</For>
+          </ul>
+        </section>
+      </Show>
+    )
+  }
 
   const activatable = (items: Skill[]) =>
     items
@@ -520,10 +622,10 @@ export default function SkillsPage(props: {
       <div class="skills-workspace__header">
         <div class="skills-workspace__heading">
           <div class="skills-workspace__heading-copy">
-            <Show when={!props.embedded} fallback={<h2>Skills</h2>}>
+            <Show when={!props.embedded}>
               <h1>Skills</h1>
             </Show>
-            <p>Playbooks the agent loads on demand. Core is always in the / menu; the library is one search away.</p>
+            <p>Choose which skills the agent can use. Pin favorites to the / menu.</p>
           </div>
           <div class="skills-workspace__summary" aria-live="polite">
             <span>{enabledCount()} active</span>
@@ -615,7 +717,7 @@ export default function SkillsPage(props: {
         }}
       />
 
-      <div class="atlas-scroll skills-workspace__body">
+      <div data-settings-scroll={props.embedded ? "" : undefined} class="atlas-scroll skills-workspace__body">
         <div class="skills-workspace__content">
           <Show when={discard()}>
             <div class="settings-card" role="alertdialog" aria-label="Discard unsaved skill changes?">
@@ -777,37 +879,13 @@ export default function SkillsPage(props: {
                       }
                     >
                       <div class="skills-workspace__list">
-                        <Show when={core().length > 0}>
-                          <section class="skills-workspace__group" aria-labelledby="skills-group-core">
-                            <div class="skills-workspace__group-heading">
-                              <h3 id="skills-group-core">Core</h3>
-                              <p>The research toolkit, always in the / menu and the agent's index.</p>
-                            </div>
-                            <ul class="skills-workspace__rows">
-                              <For each={core()}>{(skill) => row(skill)}</For>
-                            </ul>
-                          </section>
-                        </Show>
-
-                        <Show when={personal().length > 0}>
-                          <section class="skills-workspace__group" aria-labelledby="skills-group-personal">
-                            <div class="skills-workspace__group-heading">
-                              <h3 id="skills-group-personal">Personal</h3>
-                              <p>Skills you wrote, installed, or keep in this project.</p>
-                            </div>
-                            <ul class="skills-workspace__rows">
-                              <For each={personal()}>{(skill) => row(skill)}</For>
-                            </ul>
-                          </section>
-                        </Show>
+                        {group("core", core)}
+                        {group("personal", personal)}
 
                         <Show when={shelves().length > 0}>
                           <section class="skills-workspace__group" aria-labelledby="skills-group-library">
                             <div class="skills-workspace__group-heading">
                               <h3 id="skills-group-library">Library</h3>
-                              <p>
-                                By subject. The agent finds these by search or exact name; open a shelf to curate it.
-                              </p>
                             </div>
                             <div class="skills-workspace__shelves">
                               <For each={shelves()}>
@@ -879,60 +957,88 @@ export default function SkillsPage(props: {
                 </Show>
               </Show>
 
-              <Show when={!flat() && preferences.view === "all" && roots()}>
+              <Show when={!flat() && preferences.view === "all" && !!roots()?.roots.length && roots()}>
                 {(sources) => (
                   <section
                     class="skills-workspace__group skills-workspace__sources"
                     aria-labelledby="skills-group-sources"
                   >
-                    <div class="skills-workspace__group-heading">
-                      <h3 id="skills-group-sources">Sources</h3>
-                      <p>
-                        Where the catalog comes from. A later source wins a name collision; the loser is listed here.
-                      </p>
-                    </div>
-                    <ul class="skills-workspace__rows">
-                      <For each={sources().roots}>
-                        {(root) => (
-                          <li class="skills-workspace__source" data-kind={root.kind}>
-                            <span class="skills-workspace__skill-icon" aria-hidden="true">
-                              <Icon name={root.kind === "bundled" ? "archive" : "folder"} size="small" />
-                            </span>
-                            <div class="skills-workspace__source-copy">
-                              <strong>{ROOT_LABEL[root.kind]}</strong>
-                              <code title={root.path}>{shortPath(root.path)}</code>
-                            </div>
-                            <span class="skills-workspace__source-count">
-                              {root.skills} skill{root.skills === 1 ? "" : "s"}
-                              <Show when={root.shadowed > 0}>{` · ${root.shadowed} shadowed`}</Show>
-                            </span>
-                            <Show when={root.kind === "runtime" || root.kind === "config"}>
-                              <button
-                                type="button"
-                                class="skills-workspace__source-remove"
-                                aria-label={`Remove ${root.path}`}
-                                title="Remove this folder from the catalog"
-                                onClick={() => void removeRoot(root)}
-                              >
-                                <Icon name="trash" size="small" />
-                              </button>
-                            </Show>
-                          </li>
-                        )}
-                      </For>
-                    </ul>
-                    <Show when={sources().shadowed.length > 0}>
-                      <ul class="skills-workspace__shadowed" aria-label="Shadowed skills">
-                        <For each={sources().shadowed}>
-                          {(entry) => (
-                            <li>
-                              <code>/{entry.name}</code> at{" "}
-                              <code title={entry.location}>{shortPath(entry.location)}</code> loses to{" "}
-                              <code title={entry.by}>{shortPath(entry.by)}</code>
+                    <h3 id="skills-group-sources">
+                      <button
+                        type="button"
+                        class="skills-workspace__shelf-toggle"
+                        aria-expanded={sourcesOpen()}
+                        onClick={() => setSourcesOpen((open) => !open)}
+                      >
+                        <Icon name="chevron-right" size="small" />
+                        <strong>Sources</strong>
+                        <span>
+                          {sources().roots.length} folder{sources().roots.length === 1 ? "" : "s"}
+                          <Show when={sources().shadowed.length}>
+                            {` · ${sources().shadowed.length} duplicate${sources().shadowed.length === 1 ? "" : "s"}`}
+                          </Show>
+                        </span>
+                      </button>
+                    </h3>
+                    <Show when={sourcesOpen()}>
+                      <ul class="skills-workspace__rows">
+                        <For each={sources().roots}>
+                          {(root) => (
+                            <li class="skills-workspace__source" data-kind={root.kind}>
+                              <span class="skills-workspace__skill-icon" aria-hidden="true">
+                                <Icon name={root.kind === "bundled" ? "archive" : "folder"} size="small" />
+                              </span>
+                              <div class="skills-workspace__source-copy">
+                                <strong>{ROOT_LABEL[root.kind]}</strong>
+                                <span>{root.path}</span>
+                              </div>
+                              <span class="skills-workspace__source-count">
+                                {root.skills} skill{root.skills === 1 ? "" : "s"}
+                                <Show when={root.shadowed > 0}>{` · ${root.shadowed} skipped`}</Show>
+                              </span>
+                              <Show when={root.kind === "runtime" || root.kind === "config"}>
+                                <button
+                                  type="button"
+                                  class="skills-workspace__source-remove"
+                                  aria-label={`Remove ${root.path}`}
+                                  title="Remove this folder from the catalog"
+                                  onClick={() => void removeRoot(root)}
+                                >
+                                  <Icon name="trash" size="small" />
+                                </button>
+                              </Show>
                             </li>
                           )}
                         </For>
                       </ul>
+                      <Show when={sources().shadowed.length > 0}>
+                        <button
+                          type="button"
+                          class="skills-workspace__shelf-toggle"
+                          aria-expanded={duplicatesOpen()}
+                          onClick={() => setDuplicatesOpen((open) => !open)}
+                        >
+                          <Icon name="chevron-right" size="small" />
+                          <strong>Duplicate skills</strong>
+                        </button>
+                        <Show when={duplicatesOpen()}>
+                          <ul class="skills-workspace__shadowed" aria-label="Duplicate skills">
+                            <For each={sources().shadowed}>
+                              {(entry) => (
+                                <li>
+                                  <strong>/{entry.name}</strong>
+                                  <dl>
+                                    <dt>Used</dt>
+                                    <dd>{entry.by}</dd>
+                                    <dt>Skipped</dt>
+                                    <dd>{entry.location}</dd>
+                                  </dl>
+                                </li>
+                              )}
+                            </For>
+                          </ul>
+                        </Show>
+                      </Show>
                     </Show>
                   </section>
                 )}
@@ -1002,6 +1108,8 @@ export default function SkillsPage(props: {
 
 function SkillRow(props: {
   skill: Skill
+  expanded: boolean
+  onExpand: () => void
   on: boolean
   pinned: boolean
   saving: boolean
@@ -1015,11 +1123,13 @@ function SkillRow(props: {
   onDelete?: () => void
 }): JSX.Element {
   const source = () => skillSource(props.skill)
+  const description = () => props.skill.description?.trim() || props.skill.summary?.trim()
+  const purpose = createMemo(() => corePurpose(props.skill) ?? blurb(props.skill))
   const blocked = () => props.skill.catalog_status === "blocked" || props.action === "deny"
   const state = () => {
     if (props.skill.disabled_by === "project") return "Off in this project"
     if (blocked()) return "Blocked by policy"
-    if (props.on && props.action === "ask" && !props.quietAsk) return "Ask first"
+    if (props.on && props.action === "ask" && (!props.quietAsk || props.expanded)) return "Ask first"
     return undefined
   }
   return (
@@ -1033,24 +1143,24 @@ function SkillRow(props: {
       <span class="skills-workspace__skill-icon" aria-hidden="true">
         <Icon name={skillIconFor(props.skill)} size="small" />
       </span>
-      <div class="skills-workspace__identity">
-        <strong title={props.skill.name}>{displayLabel(props.skill.name)}</strong>
-        <span>
-          <code>/{props.skill.name}</code>
-          <Show when={source() !== "default"}>
-            <span aria-hidden="true">·</span>
-            {SOURCE_LABEL[source()]}
-          </Show>
-          <Show when={props.subject}>
-            <span aria-hidden="true">·</span>
-            {props.subject}
-          </Show>
+      <button
+        type="button"
+        class="skills-workspace__identity"
+        aria-expanded={props.expanded}
+        aria-label={`Details for ${displayLabel(props.skill.name)}`}
+        aria-description={purpose() || undefined}
+        title={`/${props.skill.name}`}
+        onClick={props.onExpand}
+      >
+        <span class="skills-workspace__title">
+          <strong>{displayLabel(props.skill.name)}</strong>
+          <Show when={!props.expanded && props.subject}>{(subject) => <small>{subject()}</small>}</Show>
+          <Icon name="chevron-right" size="small" />
         </span>
-      </div>
-      <div class="skills-workspace__details" title={props.skill.description}>
-        <span class="skills-workspace__details-slug">/{props.skill.name}</span>
-        {blurb(props.skill) || "No description provided."}
-      </div>
+        <Show when={!props.expanded && purpose()}>
+          <span class="skills-workspace__details">{purpose()}</span>
+        </Show>
+      </button>
       <Show when={state()}>
         {(value) => (
           <span
@@ -1099,6 +1209,16 @@ function SkillRow(props: {
         >
           {props.on ? `Turn off ${props.skill.name}` : `Activate ${props.skill.name}`}
         </Switch>
+      </div>
+      <div class="skills-workspace__info" hidden={!props.expanded}>
+        <div class="skills-workspace__meta">
+          <code>/{props.skill.name}</code>
+          <span>{SOURCE_LABEL[source()]}</span>
+          <Show when={!coreSkill(props.skill) && props.skill.category}>
+            {(category) => <span>{displayLabel(category())}</span>}
+          </Show>
+        </div>
+        <Show when={props.expanded && description()}>{(value) => <p>{value()}</p>}</Show>
       </div>
     </li>
   )
