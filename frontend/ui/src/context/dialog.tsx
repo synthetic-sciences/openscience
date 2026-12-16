@@ -56,6 +56,8 @@ function init() {
     if (!current || lock.value) return
     lock.value = true
     current.onClose?.()
+    // The close callback may have already opened a replacement.
+    if (active() !== current) return
     current.setClosing(true)
 
     const id = current.id
@@ -89,11 +91,14 @@ function init() {
   })
 
   const show = (element: DialogElement, owner: Owner, onClose?: () => void, options?: { stack?: boolean }) => {
-    // A dialog still animating shut cannot be stacked on; finish closing it.
-    const stacked = options?.stack === true && active() !== undefined && !lock.value
-    if (!stacked) {
+    if (!options?.stack) {
       for (const item of stack()) item.dispose()
       setStack([])
+    } else if (lock.value) {
+      // Reopening a child during its exit animation replaces just that
+      // child. The dialogs underneath still own their state and focus.
+      active()?.dispose()
+      setStack((items) => items.slice(0, -1))
     }
 
     if (timer.current !== undefined) {

@@ -131,6 +131,41 @@ describe("dialog stacking", () => {
     expect(dialog.active).toBeUndefined()
   })
 
+  test("reopening a stacked form during its exit keeps the original parent mounted", async () => {
+    let dialog!: DialogHandle
+    mount(fixture.createDialogFixture((handle) => (dialog = handle)))
+    dialog.show(fixture.panel("settings"))
+    const settings = dialog.active
+    let closed = 0
+    dialog.show(fixture.panel("first form"), { stack: true, onClose: () => closed++ })
+    await settle()
+    dialog.close()
+    dialog.show(fixture.panel("second form"), { stack: true })
+    await settle(150)
+    expect(closed).toBe(1)
+    expect(panels()).toEqual(["settings", "second form"])
+    dialog.close()
+    await settle(150)
+    expect(dialog.active).toBe(settings)
+    expect(panels()).toEqual(["settings"])
+  })
+
+  test("a close callback can replace its form without locking the replacement", async () => {
+    let dialog!: DialogHandle
+    mount(fixture.createDialogFixture((handle) => (dialog = handle)))
+    dialog.show(fixture.panel("settings"))
+    dialog.show(fixture.panel("first"), {
+      stack: true,
+      onClose: () => dialog.show(fixture.panel("next"), { stack: true }),
+    })
+    dialog.close()
+    await settle()
+    expect(panels()).toEqual(["settings", "next"])
+    dialog.close()
+    await settle(150)
+    expect(panels()).toEqual(["settings"])
+  })
+
   test("an unstacked dialog still replaces everything that was open", async () => {
     let dialog!: DialogHandle
     mount(fixture.createDialogFixture((handle) => (dialog = handle)))
