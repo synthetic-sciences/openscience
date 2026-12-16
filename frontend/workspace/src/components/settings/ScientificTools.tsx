@@ -159,7 +159,11 @@ export default function ScientificTools() {
                             record={record}
                             busy={false}
                             active={false}
-                            onAction={() => navigate(target() === "modal" ? "compute" : "credentials")}
+                            onAction={() =>
+                              target() === "modal"
+                                ? navigate("compute", "compute-sandboxes")
+                                : navigate("credentials", "nvidia-credential")
+                            }
                             onOpenSource={() => platform.openLink(record.source.reference)}
                           />
                         )

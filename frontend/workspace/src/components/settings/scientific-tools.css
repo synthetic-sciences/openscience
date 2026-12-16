@@ -17,6 +17,32 @@
   min-width: 62px;
 }
 
+@container settings-main (max-width: 520px) {
+  /* Keep the status and action together below the description. */
+  .scientific-tools-panel .scientific-tool-row {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .scientific-tool-row .settings-row-logo {
+    align-self: start;
+  }
+
+  .scientific-tool-row .settings-list-copy {
+    grid-column: 2 / -1;
+  }
+
+  .scientific-tool-row .settings-row-status {
+    grid-column: 2;
+    margin-inline-start: 0;
+  }
+
+  .scientific-tool-row .settings-row-status:last-child {
+    grid-column-end: -1;
+  }
+}
+
 .scientific-tools-notice {
   margin: 0;
   color: var(--color-text-muted);

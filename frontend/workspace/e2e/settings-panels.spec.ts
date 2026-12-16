@@ -65,6 +65,18 @@ test("phone settings keep model labels, skill filters and network controls acces
     await expect(menu).toHaveAccessibleName(name)
   }
 
+  await open("Models")
+  const worker = dialog.locator(".models-preference-row").filter({ hasText: "Configure subagents" })
+  const copyHeight = await worker.locator(".settings-list-copy").evaluate((el) => el.getBoundingClientRect().height)
+  expect(copyHeight).toBeLessThan(80)
+
+  await open("Tools")
+  const tool = dialog.locator(".scientific-tool-row").filter({ hasText: "Biopython" })
+  const toolCopy = tool.locator(".settings-list-copy")
+  await expect(toolCopy).toBeVisible()
+  expect(await toolCopy.evaluate((el) => el.clientWidth)).toBeGreaterThan(260)
+  await expect(tool.getByRole("button", { name: "Install", exact: true })).toBeVisible()
+
   await open("Local models")
   const pull = dialog.getByRole("region", { name: "Pull a model" })
   const label = pull.locator("strong").filter({ hasText: "Ollama model name" })

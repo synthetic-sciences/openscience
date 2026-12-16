@@ -98,6 +98,13 @@ const shortcuts: Choice[] = [
   },
   {
     id: "credentials",
+    anchor: "nvidia-credential",
+    label: "NVIDIA API",
+    scope: "This device",
+    terms: "NVIDIA key NIM",
+  },
+  {
+    id: "credentials",
     anchor: "firecrawl-credential",
     label: "Firecrawl credential",
     scope: "This device",
