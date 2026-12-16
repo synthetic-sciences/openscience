@@ -91,7 +91,7 @@ export function WorkspaceMemory(props: { request: ProjectRequest; projectID: str
   return (
     <Section
       title="Project memory"
-      description="Include matching excerpts from completed conversations in the first message sent to the model for a new task. You can inspect the excerpts and their sources in the task."
+      description="Send relevant excerpts from completed conversations to the model with the first message. Review excerpts and sources in the task."
     >
       <Switch checked={state.value ?? props.enabled} disabled={state.busy} onChange={update}>
         Use project memory in new tasks
@@ -201,14 +201,7 @@ export function WorkspaceFolders(props: {
       >
         <Show when={snapshot.latest} fallback={<p role="status">Loading folders…</p>}>
           <div class="workspace-folders__list">
-            <For
-              each={folders()}
-              fallback={
-                <p class="workspace-folders__empty">
-                  No folders connected. Add one to work with files on your computer.
-                </p>
-              }
-            >
+            <For each={folders()} fallback={<p class="workspace-folders__empty">No folders connected.</p>}>
               {(folder) => (
                 <div class="workspace-folders__item">
                   <Icon name="folder" size="normal" />
@@ -377,10 +370,7 @@ const Workspaces: Component = () => {
   }
   return (
     <PanelScroll>
-      <PanelHeader
-        title="Workspaces"
-        description="Set a working folder, connect research sources, and manage project memory."
-      />
+      <PanelHeader title="Workspaces" />
       <PanelBody>
         <Show
           when={selected()}
@@ -419,7 +409,7 @@ const Workspaces: Component = () => {
                 <WorkspaceColor request={request} project={project} />
                 <Section
                   title="Folders"
-                  description="Work with your existing files from the first message. Choose a default folder here, or override it for a conversation from the composer."
+                  description="Choose a default working folder. You can override it per conversation in the composer."
                 >
                   <WorkspaceFolders
                     request={request}
@@ -443,7 +433,6 @@ const Workspaces: Component = () => {
                   />
                 </Section>
                 <div role="group" aria-label="Project sources" class="grid min-w-0 gap-6">
-                  <div class="text-14-medium text-text-strong">Project sources</div>
                   <GitHubFiles request={request} projectID={project.id} />
                   <DriveSources request={request} projectID={project.id} />
                   <ZoteroSources request={request} projectID={project.id} />

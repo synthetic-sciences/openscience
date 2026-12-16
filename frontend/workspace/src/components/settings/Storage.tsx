@@ -266,7 +266,7 @@ export const Storage: Component = () => {
   return (
     <PanelScroll>
       <div class="settings-preferences-panel settings-preferences-panel--storage">
-        <PanelHeader title="Storage" description="Manage local data and review its disk usage." />
+        <PanelHeader title="Storage" />
         <PanelBody>
           <Show when={error()}>
             <div class="settings-alert whitespace-pre-wrap" data-tone="critical" role="alert">
@@ -479,11 +479,11 @@ export const Storage: Component = () => {
               </div>
             </Section>
 
-            <Section title="Local cache" description="Downloaded runtime packages and metadata. Recreated when needed.">
+            <Section title="Local cache" description="OpenScience restores cleared files as needed.">
               <div class="settings-card settings-preferences-card">
                 <div class="settings-storage-cache settings-row settings-preference-row">
                   <div class="settings-row-copy">
-                    <strong>OpenScience cache</strong>
+                    <strong>Runtime packages and metadata</strong>
                     <span class="min-w-0 truncate" title={usage()?.cache_dir}>
                       {usage()?.cache_dir}
                     </span>

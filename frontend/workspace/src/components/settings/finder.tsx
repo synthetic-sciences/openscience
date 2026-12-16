@@ -37,14 +37,15 @@ const shortcuts: Choice[] = [
     anchor: "notifications",
     label: "System notifications",
     scope: "This device",
-    terms: "alert errors permissions agent approvals questions test previews lock screen",
+    terms:
+      "response ready alert errors permissions agent approvals and questions test notification previews show names in alerts lock screen",
   },
   {
     id: "general",
     anchor: "sounds",
     label: "Sound effects",
     scope: "This device",
-    terms: "sound volume audio mute",
+    terms: "play sound volume audio mute permission requests",
   },
   {
     id: "general",
@@ -58,7 +59,7 @@ const shortcuts: Choice[] = [
     anchor: "subagent-defaults",
     label: "Subagent defaults",
     scope: "This device",
-    terms: "worker model allowance deadline",
+    terms: "subagents worker model allowance deadline",
   },
   {
     id: "ace",
@@ -129,6 +130,13 @@ const shortcuts: Choice[] = [
     label: "Compute runtimes",
     scope: "",
     terms: "runtime local python R",
+  },
+  {
+    id: "compute",
+    anchor: "compute-sandboxes",
+    label: "Cloud sandboxes",
+    scope: "",
+    terms: "modal",
   },
   {
     id: "compute",

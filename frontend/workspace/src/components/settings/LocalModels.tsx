@@ -43,6 +43,7 @@ interface Runtime {
 type Source = Pick<Detected, "id" | "name" | "baseURL" | "models">
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const modelCount = (count: number) => `${count} ${count === 1 ? "model" : "models"}`
 
 const LocalModels: Component = () => {
   const sdk = useGlobalSDK()
@@ -189,8 +190,8 @@ const LocalModels: Component = () => {
         variant: "success",
         title: models.length === 1 ? "Model added" : "Models added",
         description: result.tuned
-          ? `${models.length} model(s) are now available in the model picker.`
-          : `${models.length} model(s) are now available in the model picker. Restart the local server to enable custom Ollama context tuning.`,
+          ? `${modelCount(models.length)} added to the model picker.`
+          : `${modelCount(models.length)} added to the model picker. Restart the local server to enable custom Ollama context tuning.`,
       })
       setChoice(undefined)
       setChosen(new Set<string>())
@@ -301,7 +302,7 @@ const LocalModels: Component = () => {
       showToast({
         variant: "success",
         title: "SSH models connected",
-        description: `${result.models.length} model(s) are now available in the model picker through the encrypted tunnel.`,
+        description: `${modelCount(result.models.length)} added to the model picker through the encrypted tunnel.`,
       })
     }, "Couldn't connect the SSH model host")
 
@@ -335,7 +336,7 @@ const LocalModels: Component = () => {
       showToast({
         variant: "success",
         title: models.length === 1 ? "Model added" : "Models added",
-        description: `${models.length} model(s) are now available in the model picker.`,
+        description: `${modelCount(models.length)} added to the model picker.`,
       })
       setUrl("")
       setKey("")
@@ -346,7 +347,7 @@ const LocalModels: Component = () => {
 
   const runtimeDetail = (rt: Runtime) => {
     if (!rt.installed) return `Not installed · ${rt.serveHint}`
-    if (rt.running) return `Running · ${rt.models.length} ${rt.models.length === 1 ? "model" : "models"}`
+    if (rt.running) return `Running · ${modelCount(rt.models.length)}`
     return "Installed · not running"
   }
 
@@ -374,15 +375,12 @@ const LocalModels: Component = () => {
           )}
         </Show>
 
-        <Section
-          title="Catalog"
-          description="Models you add here appear in the model picker alongside your connected providers."
-        >
+        <Section title="Catalog">
           <Card>
             <div class="settings-row">
               <RowCopy
-                title="Show local models in Models"
-                description="Hide locally hosted models from the catalog without removing them."
+                title="Show local models"
+                description="Turning this off hides them in Settings → Models without removing them."
               />
               <Switch
                 hideLabel
@@ -390,14 +388,14 @@ const LocalModels: Component = () => {
                 disabled={visibilityBusy() || preferences.loading}
                 onChange={setVisibility}
               >
-                Show local models in Models
+                Show local models
               </Switch>
             </div>
           </Card>
         </Section>
 
         {/* ── Run locally (host it for the user) ── */}
-        <Section title="Run a model locally" description="OpenScience starts and hosts a runtime for you.">
+        <Section title="Local runtimes">
           <Card>
             <Show
               when={!status.loading}
@@ -467,17 +465,14 @@ const LocalModels: Component = () => {
         </Section>
 
         {/* ── Pull a model (Ollama) ── */}
-        <Section title="Pull a model" description="Copy an ollama pull command, then run it in your terminal.">
+        <Section title="Pull a model" description="Copy an ollama pull command and run it in your terminal.">
           <Card>
             <div class="settings-row">
-              <RowCopy
-                title="Pull a model"
-                description="Type a name from the Ollama library, such as llama3.1, qwen2.5-coder or phi3."
-              />
+              <RowCopy title="Ollama model name" />
               <div class="ml-auto flex max-w-full shrink-0 items-center gap-2">
                 <input
                   class="settings-field w-44 min-w-0"
-                  aria-label="Model to pull with Ollama"
+                  aria-label="Ollama model name"
                   placeholder="llama3.1"
                   value={pullName()}
                   onInput={(e) => setPullName(e.currentTarget.value)}
@@ -487,6 +482,7 @@ const LocalModels: Component = () => {
                   size="small"
                   variant="secondary"
                   class="settings-panel-action shrink-0"
+                  aria-label="Copy ollama pull command"
                   disabled={!pullName().trim()}
                   onClick={pull}
                 >
@@ -495,10 +491,7 @@ const LocalModels: Component = () => {
               </div>
             </div>
             <div class="settings-row">
-              <RowCopy
-                title="Start Ollama"
-                description="Copies ollama serve. Run it first if the server isn't up yet."
-              />
+              <RowCopy title="Start Ollama" description="Run ollama serve first if the server is offline." />
               <Button
                 size="small"
                 variant="secondary"
@@ -513,12 +506,12 @@ const LocalModels: Component = () => {
         </Section>
 
         {/* ── Detected runtimes ── */}
-        <Section title="Detected on this machine" description="Servers already running here that OpenScience can use.">
+        <Section title="Server discovery">
           <Card>
             <div class="settings-row">
               <RowCopy
-                title="Scan for servers"
-                description="Looks for Ollama, LM Studio and other OpenAI-compatible servers on this machine."
+                title="Scan this machine"
+                description="Find Ollama, LM Studio and other OpenAI-compatible servers."
               />
               <Button
                 size="small"
@@ -543,13 +536,13 @@ const LocalModels: Component = () => {
                 each={discoveries()}
                 fallback={
                   <p class="settings-card-empty" role="status">
-                    Nothing running yet. Start a server such as ollama serve, then rescan or add an endpoint below.
+                    No additional servers found. Start one and rescan, or add an endpoint below.
                   </p>
                 }
               >
                 {(d) => (
                   <div class="settings-row">
-                    <RowCopy title={d.name} description={`${d.baseURL} · ${d.models.length} model(s)`} />
+                    <RowCopy title={d.name} description={`${d.baseURL} · ${modelCount(d.models.length)}`} />
                     <Button
                       size="small"
                       variant="primary"
@@ -568,10 +561,7 @@ const LocalModels: Component = () => {
 
         <Show when={choice()}>
           {(source) => (
-            <Section
-              title={`Choose ${source().name} models`}
-              description="Only the models you select appear in Models."
-            >
+            <Section title={`Choose ${source().name} models`}>
               <div class="settings-card settings-form-card" aria-label={`Choose ${source().name} models`}>
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-12-regular text-text-weak">
@@ -641,20 +631,18 @@ const LocalModels: Component = () => {
           )}
         </Show>
 
-        <Section
-          title="Connect over SSH"
-          description="Open an encrypted local-forward to a model server on a remote GPU. The host must already work with your SSH config and keys."
-        >
+        <Section title="Other connections">
           <Card>
             <div class="settings-row">
               <RowCopy
                 title="Remote GPU over SSH"
-                description="Tunnel a model server on a host from your SSH config into this machine."
+                description="Open an encrypted tunnel to a model server. Your SSH config and keys must already work with the host."
               />
               <Button
                 size="small"
                 variant="secondary"
                 class="settings-panel-action ml-auto shrink-0"
+                aria-label={sshOpen() ? "Cancel SSH connection" : "Connect over SSH"}
                 aria-expanded={sshOpen()}
                 onClick={() => setSshOpen((value) => !value)}
               >
@@ -702,7 +690,7 @@ const LocalModels: Component = () => {
               <ContextField
                 value={context()}
                 onInput={setContext}
-                description="How much context OpenScience may send to the remote models. Match the server's configured window."
+                description="Match the remote server’s context limit."
               />
               <div class="flex justify-end">
                 <Button
@@ -717,23 +705,17 @@ const LocalModels: Component = () => {
               </div>
             </div>
           </Show>
-        </Section>
-
-        {/* ── Custom endpoint ── */}
-        <Section
-          title="Direct endpoint"
-          description="Connect a local, LAN, VPN, or HTTPS OpenAI-compatible endpoint directly."
-        >
           <Card>
             <div class="settings-row">
               <RowCopy
-                title="OpenAI-compatible endpoint"
-                description="A URL on this machine, your LAN or VPN, or over HTTPS."
+                title="Direct endpoint"
+                description="Use an OpenAI-compatible URL on this machine, your LAN or VPN, or over HTTPS."
               />
               <Button
                 size="small"
                 variant="secondary"
                 class="settings-panel-action ml-auto shrink-0"
+                aria-label={directOpen() ? "Cancel direct connection" : "Connect to a direct endpoint"}
                 aria-expanded={directOpen()}
                 onClick={() => setDirectOpen((value) => !value)}
               >
@@ -810,11 +792,11 @@ const LocalModels: Component = () => {
 
         {/* ── Configured ── */}
         <Section
-          title="Configured"
+          title="Configured providers"
           description={
             configured()?.length
-              ? `${configured()?.length} local or self-hosted provider${configured()?.length === 1 ? "" : "s"} in the catalog.`
-              : "Local and self-hosted providers you have added."
+              ? `${configured()?.length} local or self-hosted provider${configured()?.length === 1 ? "" : "s"}.`
+              : undefined
           }
         >
           <Card>
@@ -838,7 +820,7 @@ const LocalModels: Component = () => {
                   <div class="settings-row">
                     <RowCopy
                       title={p.id}
-                      description={`${p.baseURL} · ${p.models.length} model(s)${p.runtime?.startsWith("ssh:") ? " · SSH tunnel" : ""}`}
+                      description={`${p.baseURL} · ${modelCount(p.models.length)}${p.runtime?.startsWith("ssh:") ? " · SSH tunnel" : ""}`}
                     />
                     <Button
                       size="small"

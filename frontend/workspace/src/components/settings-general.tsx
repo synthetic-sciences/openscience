@@ -128,7 +128,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
   const notice = createMemo(() => updateNotice(updates.state, platform.stageUpdate ? "download" : "installer"))
   const updateDescription = createMemo(() => {
     const current = notice()
-    return current ? updateNoticeLine(current) : language.t("settings.updates.row.check.description")
+    return current ? updateNoticeLine(current) : undefined
   })
 
   const updateAction = () => {
@@ -179,9 +179,9 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
     <>
       <SettingsSection id="appearance" title={language.t("settings.general.section.appearance")}>
         <div class="settings-card">
-          <SettingsRow title="Theme" description="Choose a complete color system for the workspace.">
+          <SettingsRow title={language.t("settings.general.row.theme.title")}>
             <Select
-              aria-label="Theme"
+              aria-label={language.t("settings.general.row.theme.title")}
               options={themeOptions()}
               current={themeOptions().find((option) => option.value === theme.themeId())}
               value={(option) => option.value}
@@ -193,15 +193,8 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             />
           </SettingsRow>
 
-          <SettingsRow
-            title={language.t("settings.general.row.appearance.title")}
-            description={language.t("settings.general.row.appearance.description")}
-          >
-            <div
-              role="group"
-              aria-label={language.t("settings.general.row.appearance.title")}
-              class="settings-segmented-control"
-            >
+          <SettingsRow title={language.t("toast.scheme.title")}>
+            <div role="group" aria-label={language.t("toast.scheme.title")} class="settings-segmented-control">
               <For each={colorSchemeOptions()}>
                 {(option) => (
                   <button
@@ -218,7 +211,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             </div>
           </SettingsRow>
 
-          <SettingsRow title="Workspace spacing" description="Adjust the space between projects, chats and replies.">
+          <SettingsRow title="Workspace spacing">
             <div role="group" aria-label="Workspace spacing" class="settings-segmented-control">
               <For each={["comfortable", "compact"] as const}>
                 {(density) => (
@@ -235,10 +228,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
               </For>
             </div>
           </SettingsRow>
-          <SettingsRow
-            title={language.t("settings.general.row.language.title")}
-            description={language.t("settings.general.row.language.description")}
-          >
+          <SettingsRow title={language.t("settings.general.row.language.title")}>
             <Select
               aria-label={language.t("settings.general.row.language.title")}
               options={languageOptions()}
@@ -256,23 +246,17 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
 
       <SettingsSection id="notifications" title={language.t("settings.general.section.notifications")}>
         <div class="settings-card">
-          <SettingsRow
-            title={language.t("settings.general.notifications.agent.title")}
-            description={language.t("settings.general.notifications.agent.description")}
-          >
+          <SettingsRow title={language.t("notification.session.responseReady.title")}>
             <Switch
               hideLabel
               checked={settings.notifications.agent()}
               onChange={(checked) => settings.notifications.setAgent(checked)}
             >
-              {language.t("settings.general.notifications.agent.title")}
+              {language.t("notification.session.responseReady.title")}
             </Switch>
           </SettingsRow>
 
-          <SettingsRow
-            title={language.t("settings.general.notifications.permissions.title")}
-            description={language.t("settings.general.notifications.permissions.description")}
-          >
+          <SettingsRow title={language.t("settings.general.notifications.permissions.title")}>
             <Switch
               hideLabel
               checked={settings.notifications.permissions()}
@@ -282,10 +266,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             </Switch>
           </SettingsRow>
 
-          <SettingsRow
-            title={language.t("settings.general.notifications.errors.title")}
-            description={language.t("settings.general.notifications.errors.description")}
-          >
+          <SettingsRow title={language.t("settings.general.notifications.errors.title")}>
             <Switch
               hideLabel
               checked={settings.notifications.errors()}
@@ -329,10 +310,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
 
       <SettingsSection id="sounds" title={language.t("settings.general.section.sounds")}>
         <div class="settings-card">
-          <SettingsRow
-            title={language.t("settings.general.sounds.enabled.title")}
-            description={language.t("settings.general.sounds.enabled.description")}
-          >
+          <SettingsRow title={language.t("settings.general.sounds.enabled.title")}>
             <Switch
               hideLabel
               checked={settings.sounds.enabled()}
@@ -362,12 +340,9 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             </label>
           </SettingsRow>
 
-          <SettingsRow
-            title={language.t("settings.general.sounds.agent.title")}
-            description={language.t("settings.general.sounds.agent.description")}
-          >
+          <SettingsRow title={language.t("notification.session.responseReady.title")}>
             <Select
-              aria-label={language.t("settings.general.sounds.agent.title")}
+              aria-label={language.t("notification.session.responseReady.title")}
               disabled={!settings.sounds.enabled()}
               options={soundOptions}
               current={soundOptions.find((o) => o.id === settings.sounds.agent())}
@@ -384,10 +359,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             />
           </SettingsRow>
 
-          <SettingsRow
-            title={language.t("settings.general.sounds.permissions.title")}
-            description={language.t("settings.general.sounds.permissions.description")}
-          >
+          <SettingsRow title={language.t("settings.general.sounds.permissions.title")}>
             <Select
               aria-label={language.t("settings.general.sounds.permissions.title")}
               disabled={!settings.sounds.enabled()}
@@ -406,10 +378,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
             />
           </SettingsRow>
 
-          <SettingsRow
-            title={language.t("settings.general.sounds.errors.title")}
-            description={language.t("settings.general.sounds.errors.description")}
-          >
+          <SettingsRow title={language.t("settings.general.sounds.errors.title")}>
             <Select
               aria-label={language.t("settings.general.sounds.errors.title")}
               disabled={!settings.sounds.enabled()}
@@ -432,10 +401,7 @@ export const AppearanceSections: Component<{ services?: CommandLineServices }> =
 
       <SettingsSection id="updates" title={language.t("settings.general.section.updates")}>
         <div class="settings-card">
-          <SettingsRow
-            title={language.t("settings.updates.row.startup.title")}
-            description={language.t("settings.updates.row.startup.description")}
-          >
+          <SettingsRow title={language.t("settings.updates.row.startup.title")}>
             <Switch
               hideLabel
               checked={settings.updates.startup()}

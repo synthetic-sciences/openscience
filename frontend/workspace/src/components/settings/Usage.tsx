@@ -177,7 +177,6 @@ export default function Usage(props: { services?: Services } = {}) {
       <div class="settings-preferences-panel settings-usage">
         <PanelHeader
           title="Usage"
-          description="Review spend and model activity by funding source."
           toolbar={
             <Button
               size="small"
@@ -490,10 +489,7 @@ export default function Usage(props: { services?: Services } = {}) {
           <footer class="usage-export">
             <div>
               <strong>Export usage</strong>
-              <p>
-                Daily totals by model for the selected source, dates, and model. Includes token details and costs in
-                USD.
-              </p>
+              <p>Daily requests, token counts and costs in USD by model for the current filters.</p>
             </div>
             <Button
               size="small"

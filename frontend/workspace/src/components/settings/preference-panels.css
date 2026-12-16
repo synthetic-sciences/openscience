@@ -4,26 +4,8 @@
   min-height: 100%;
 }
 
-.settings-preferences-panel .settings-page-header {
-  padding-bottom: var(--settings-space-3);
-  border-bottom: 0;
-}
-
-.settings-preferences-panel .settings-page-header h2 {
-  text-wrap: balance;
-}
-
 .settings-preferences-panel :where(.settings-page-header p, .settings-section-heading p, .settings-row-copy span) {
   text-wrap: pretty;
-}
-
-.settings-preferences-panel .settings-page-body {
-  gap: var(--settings-space-5);
-  padding-top: var(--settings-space-3);
-}
-
-.settings-preferences-panel .settings-section {
-  gap: var(--settings-space-2);
 }
 
 .settings-preferences-panel .settings-list-item + .settings-list-item {

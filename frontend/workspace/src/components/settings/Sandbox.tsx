@@ -196,7 +196,7 @@ const Sandbox: Component = () => {
         class="settings-preferences-panel settings-preferences-panel--sandbox"
         aria-busy={saving() ? "true" : undefined}
       >
-        <PanelHeader title="Sandbox" description="Isolate local terminals, kernels, and shell commands." />
+        <PanelHeader title="Sandbox" />
         <PanelBody>
           <Show when={data.error}>
             <div class="settings-alert" data-tone="critical" role="alert">
@@ -228,7 +228,7 @@ const Sandbox: Component = () => {
               title="Protection"
               description={
                 <>
-                  Permissions approve a command; the sandbox limits what it can reach.
+                  Permissions control which commands can run. The sandbox limits what they can access.
                   <span class="settings-sandbox-save-state" role="status" aria-live="polite">
                     {saving() ? " Saving…" : ""}
                   </span>
@@ -335,10 +335,7 @@ const Sandbox: Component = () => {
             </Section>
 
             <Show when={config().enabled !== false}>
-              <Section
-                title="Policy"
-                description="Choose the default autonomy and containment policy for local commands."
-              >
+              <Section title="Local command policy">
                 <div class="settings-card settings-preferences-card">
                   <div class="settings-row settings-sandbox-control-row">
                     <div class="settings-row-copy">
@@ -417,8 +414,7 @@ const Sandbox: Component = () => {
                     fallback={
                       <div class="settings-row settings-sandbox-control-row settings-sandbox-empty-paths">
                         <div class="settings-row-copy">
-                          <strong>Workspace only</strong>
-                          <span>No extra writable paths are approved.</span>
+                          <strong>No extra paths approved</strong>
                         </div>
                         <button
                           type="button"
@@ -478,17 +474,12 @@ const Sandbox: Component = () => {
                 </div>
               </Section>
 
-              <Section
-                title="Containment test"
-                description="Run real sandboxed commands to verify the boundaries this backend claims to enforce."
-              >
+              <Section title="Containment test">
                 <div class="settings-card settings-preferences-card">
                   <div class="settings-row settings-sandbox-control-row settings-sandbox-test-row">
                     <div class="settings-row-copy">
-                      <strong>Verify containment</strong>
-                      <span>
-                        Tests read and write boundaries plus effective network isolation with real sandboxed commands.
-                      </span>
+                      <strong>File and network isolation</strong>
+                      <span>Run sandboxed commands to check read, write and network restrictions.</span>
                     </div>
                     <Button
                       size="small"

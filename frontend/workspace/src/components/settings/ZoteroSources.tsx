@@ -94,10 +94,7 @@ export function ZoteroSources(props: { request: ProjectRequest; projectID: strin
     setNotice("Reference disconnected.")
   }
   return (
-    <Section
-      title="Zotero references"
-      description="Choose a CSL JSON export in this project, then save the individual records you want to use."
-    >
+    <Section title="Zotero references" description="Save selected records from a CSL JSON export in this project.">
       <form
         class="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {

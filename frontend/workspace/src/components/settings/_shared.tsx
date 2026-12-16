@@ -3,12 +3,14 @@ import {
   Show,
   createSignal,
   createUniqueId,
+  useContext,
   onMount,
   type JSX,
   type ParentComponent,
   type Component,
   type Resource,
 } from "solid-js"
+import { SettingsNavContext } from "./nav"
 import { Icon } from "@synsci/ui/icon"
 import type { IconProps } from "@synsci/ui/icon"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
@@ -57,20 +59,35 @@ export function steady<T, A>(value: [Resource<T>, A]): [Resource<T>, A] {
 // each; this module is pure presentational infrastructure they compose.
 
 export const PanelScroll: ParentComponent = (props) => (
-  <div class="flex min-h-0 min-w-0 flex-col h-full overflow-y-auto no-scrollbar">{props.children}</div>
-)
-
-export const PanelHeader: Component<{ title: string; description: string; toolbar?: JSX.Element }> = (props) => (
-  <div class="settings-page-header">
-    <div class="settings-page-header__inner min-w-0">
-      <div class="flex min-w-0 flex-col gap-1">
-        <h2 class="text-16-medium text-text-strong">{props.title}</h2>
-        <p class="text-13-regular text-text-weak">{props.description}</p>
-      </div>
-      <Show when={props.toolbar}>{props.toolbar}</Show>
-    </div>
+  <div data-settings-scroll class="flex min-h-0 min-w-0 flex-col h-full overflow-y-auto no-scrollbar">
+    {props.children}
   </div>
 )
+
+// The dialog owns the persistent, localized heading. Panels opened on their
+// own still need their title. A panel without guidance or actions has no spacer.
+export const PanelHeader: Component<{ title: string; description?: string; toolbar?: JSX.Element }> = (props) => {
+  const standalone = !useContext(SettingsNavContext)
+  return (
+    <Show when={standalone || props.description || props.toolbar}>
+      <div class="settings-page-header">
+        <div class="settings-page-header__inner min-w-0">
+          <Show when={standalone || props.description}>
+            <div class="flex min-w-0 flex-col gap-1">
+              <Show when={standalone}>
+                <h2 class="text-16-medium text-text-strong">{props.title}</h2>
+              </Show>
+              <Show when={props.description}>
+                <p>{props.description}</p>
+              </Show>
+            </div>
+          </Show>
+          <Show when={props.toolbar}>{props.toolbar}</Show>
+        </div>
+      </div>
+    </Show>
+  )
+}
 
 export const PanelBody: ParentComponent = (props) => <div class="settings-page-body min-w-0">{props.children}</div>
 
@@ -102,7 +119,7 @@ export const Section: ParentComponent<{
   )
 }
 
-/** The copy of every row: a 14px medium title and a 12px muted line under
+/** The copy of every row: a 14px medium title and a 13px muted line under
  * it, in the one type stack. `mono` is accepted and not drawn: a path or a
  * command reads as text here, like everything else on the page. */
 export const RowCopy: Component<{ title: string; description?: JSX.Element; mono?: boolean }> = (props) => (

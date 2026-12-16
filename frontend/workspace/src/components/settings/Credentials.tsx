@@ -9,12 +9,7 @@ const Credentials: Component = () => (
       description="Add service credentials once and make them available to the tools that need them."
     />
     <PanelBody>
-      <CredentialServices
-        category="integration"
-        title="Integrations"
-        description="NVIDIA, GitHub, OpenAlex, Hugging Face, and other research services."
-        custom
-      />
+      <CredentialServices category="integration" title="Integrations" custom />
     </PanelBody>
   </PanelScroll>
 )

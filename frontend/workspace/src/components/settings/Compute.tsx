@@ -674,12 +674,12 @@ const Compute: Component = () => {
   return (
     <PanelScroll>
       <div class="settings-preferences-panel settings-preferences-panel--compute">
-        <PanelHeader title="Compute" description="Choose where agent-managed Python, R, shell, and batch work runs." />
+        <PanelHeader title="Compute" />
         <PanelBody>
           <Section
             id="compute-runtimes"
             title="Local runtimes"
-            description="OpenScience owns shared, reproducible starter environments and keeps your system Python, R, and shell untouched."
+            description="Shared starter environments leave your system Python, R and shell untouched."
           >
             <Card>
               <div class="settings-row settings-compute-summary-row">
@@ -696,7 +696,7 @@ const Compute: Component = () => {
               <div class="settings-row settings-compute-summary-row">
                 <RowCopy
                   title="R starter"
-                  description="R with tidyverse, ggplot2, and jsonlite. It is isolated from your system R libraries."
+                  description="Includes tidyverse, ggplot2 and jsonlite in an isolated R library."
                 />
                 <div class="settings-compute-summary-action">
                   <Badge tone={environment("r")?.ready ? "ready" : "muted"}>
@@ -730,7 +730,11 @@ const Compute: Component = () => {
             </Card>
           </Section>
 
-          <Section title="Modal" description="Connect Modal for approved jobs in isolated cloud sandboxes.">
+          <Section
+            id="compute-sandboxes"
+            title="Cloud sandboxes"
+            description="Credentials stay local. Each job requires approval."
+          >
             <Card>
               <div class="settings-compute-card" aria-busy={modalBusy() ? "true" : undefined}>
                 <div class="settings-compute-provider-row">
@@ -862,9 +866,6 @@ const Compute: Component = () => {
                       {isBusy("modal:save") ? "Saving…" : "Save defaults"}
                     </Button>
                   </div>
-                  <p class="text-12-regular text-text-weak">
-                    Credentials stay local. Every dispatch still requires approval.
-                  </p>
                 </Show>
               </div>
             </Card>
@@ -873,7 +874,7 @@ const Compute: Component = () => {
           <Section
             id="compute-gpu"
             title="GPU provider credentials"
-            description="Encrypted credentials for reviewed read-only agent operations. They never enter agent shells, and paid or mutating actions stay unavailable."
+            description="Only reviewed, read-only operations can use these encrypted credentials. They stay out of agent shells. Paid actions and changes are blocked."
           >
             <Card>
               <For each={cliProviders()}>
@@ -1015,7 +1016,7 @@ const Compute: Component = () => {
 
           <Section
             title="Remote hosts"
-            description="Pin a host key, then dispatch staged jobs through your active SSH agent. A selected identity file and data-only ProxyJump are optional."
+            description="Pin a host key to run staged jobs through your SSH agent. Identity files and data-only ProxyJump are optional."
           >
             <div class="settings-compute-remote" aria-busy={hasBusyPrefix("ssh:") ? "true" : undefined}>
               <Show
@@ -1036,7 +1037,7 @@ const Compute: Component = () => {
                       <div class="settings-row settings-compute-summary-row">
                         <RowCopy
                           title="No remote hosts connected"
-                          description="Add a plain SSH, Slurm, or PBS host, then run a real connection check."
+                          description="Add an SSH, Slurm or PBS host, then test the connection."
                         />
                         <div class="settings-compute-summary-action">
                           <Button
@@ -1336,7 +1337,7 @@ const Compute: Component = () => {
           <CredentialServices
             category="compute"
             title="Cloud credentials"
-            description="Credential-only access for reviewed CLI, SDK, and hosted-model skills. Saving a credential does not add a first-party compute backend or verify the service."
+            description="For reviewed CLI, SDK and hosted-model skills. Saving credentials does not add a compute backend or verify the service."
           />
         </PanelBody>
       </div>

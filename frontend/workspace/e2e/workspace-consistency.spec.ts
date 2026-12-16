@@ -4,6 +4,17 @@ import { expect, test } from "./fixtures"
 test("keeps Files and Customize labels visually consistent", async ({ page, gotoSession }, testInfo) => {
   await gotoSession()
 
+  const typography = (el: Element) => {
+    const { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing } = getComputedStyle(el)
+    return { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing }
+  }
+  const sidebar = page.locator(".session-sidebar__action-copy")
+  const primary = await sidebar.getByText("New chat", { exact: true }).evaluate(typography)
+  const regular = await sidebar.getByText("Files", { exact: true }).evaluate(typography)
+  for (const label of ["Search", "Terminal", "Customize"]) {
+    expect(await sidebar.getByText(label, { exact: true }).evaluate(typography)).toEqual(regular)
+  }
+
   await page.getByRole("button", { name: "Open project files" }).click()
   const inspector = page.getByRole("complementary", { name: "Research inspector" })
   await expect(inspector).toBeVisible()
@@ -13,6 +24,12 @@ test("keeps Files and Customize labels visually consistent", async ({ page, goto
   await page.getByRole("button", { name: "Customize OpenScience" }).click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toBeVisible()
+
+  const nav = dialog.getByRole("navigation")
+  for (const label of ["General", "Workspaces", "Ace", "Usage"]) {
+    const item = nav.getByRole("button", { name: label, exact: true }).locator("span.truncate")
+    expect(await item.evaluate(typography)).toEqual(label === "General" ? primary : regular)
+  }
 
   const panels = [
     ["Models"],

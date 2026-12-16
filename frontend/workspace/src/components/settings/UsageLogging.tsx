@@ -53,7 +53,7 @@ export function UsageLogging(props: { services?: Services } = {}) {
   onCleanup(() => window.removeEventListener("openscience:account-changed", accountChanged))
 
   return (
-    <Section id="trace-sharing" title="Data & privacy" description="Control session trace sharing from this device.">
+    <Section id="trace-sharing" title="Data & privacy">
       <Card>
         <Row>
           <RowCopy
@@ -134,7 +134,7 @@ export function UsageLogging(props: { services?: Services } = {}) {
               <Row>
                 <RowCopy
                   title="What this checks"
-                  description="These counts describe trace delivery from this device. Acknowledgement does not verify complete model usage or agreement with Ace charges. Check server reads stored evidence separately; it cannot see records still queued or rejected on this device, or requests rejected before a receipt. Refresh reads device status; it does not retry uploads."
+                  description="Refresh checks this device without retrying uploads. Acknowledgement does not verify complete model usage or agreement with Ace charges. The server report excludes locally queued or rejected records and requests rejected before a receipt."
                 />
               </Row>
             </>

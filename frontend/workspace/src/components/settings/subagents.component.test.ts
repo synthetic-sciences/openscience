@@ -17,6 +17,8 @@ const vite = await createTestServer({
   ssr: { noExternal: true, resolve: { conditions: ["browser", "production"] } },
 })
 const web = (await vite.ssrLoadModule("solid-js/web")) as typeof import("solid-js/web")
+const solidJS = (await vite.ssrLoadModule("solid-js")) as typeof import("solid-js")
+const stack = (await vite.ssrLoadModule("/src/components/settings/panel-stack.tsx")) as typeof import("./panel-stack")
 const subject = (await vite.ssrLoadModule("/src/components/settings/subagents.tsx")) as typeof import("./subagents")
 const cleanups: Array<() => void> = []
 
@@ -43,6 +45,7 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
     status: { roles: [] } as unknown,
     statusFails: false,
     saveNewer: false,
+    saveGate: undefined as Promise<void> | undefined,
     refresh: () => refreshed.forEach((callback) => callback()),
     reject: false,
     readError: false,
@@ -93,6 +96,7 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
       for await (const chunk of request) chunks.push(chunk)
       const body: unknown = JSON.parse(Buffer.concat(chunks).toString())
       state.writes.push(body)
+      await state.saveGate
       if (state.saveNewer)
         return json(
           {
@@ -118,8 +122,10 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
   const host = document.createElement("div")
   document.body.append(host)
   const client = createOpenScienceClient({ baseUrl: `http://127.0.0.1:${address.port}`, throwOnError: true })
-  const dispose = web.render(
-    () =>
+  const [active, navigate] = solidJS.createSignal("general")
+  const general = {
+    id: "general",
+    component: () =>
       subject.Subagents({
         services: {
           client,
@@ -131,8 +137,20 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
           },
         },
       }),
-    host,
-  )
+  }
+  // Only the active panel is mounted, forcing an eviction on each visit.
+  const other = { id: "network", component: () => null }
+  const open = () =>
+    web.render(
+      () => stack.SettingsPanelStack({ active, panels: () => [active() === general.id ? general : other] }),
+      host,
+    )
+  let dispose = open()
+  const reopen = () => {
+    dispose()
+    navigate("general")
+    dispose = open()
+  }
   cleanups.push(() => {
     dispose()
     server.closeAllConnections()
@@ -157,7 +175,7 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
     await ready(() => box() !== null)
     box()!.click()
   }
-  return { state, host, field, toggle, fill, save, button, lists, tick }
+  return { state, host, field, toggle, fill, save, button, lists, tick, navigate, reopen, refreshed }
 }
 
 afterAll(() => vite.close())
@@ -185,6 +203,22 @@ test("fresh defaults leave bounded runs off with recommended values and no singl
   expect(app.host.textContent).toContain("model inference only")
   expect(app.host.textContent).toContain("main agent")
   expect(app.host.textContent).toContain("existing conversations keep their saved mode and limits")
+})
+
+test("the deadline shows its default when customized and restores it after a blank save", async () => {
+  const app = await mount({ enabled: true, deadlineMs: 900000 })
+  const label = "Assignment deadline (minutes)"
+  const input = app.field(label)
+  const hint = () => document.getElementById(input.getAttribute("aria-describedby")!)!.textContent
+  expect(input.value).toBe("15")
+  expect(hint()).toContain("Defaults to 10")
+  app.fill(label, "10")
+  expect(hint()).not.toContain("Default")
+  app.fill(label, "")
+  expect(input.placeholder).toBe("10")
+  app.save()
+  await ready(() => input.value === "10")
+  expect(app.state.settings.deadlineMs).toBe(600000)
 })
 
 test("saving converts minutes and writes only user-global subagent defaults", async () => {
@@ -269,6 +303,69 @@ test.each([
 
 const defaults = { usd: 5, tokens: 1000000, deadlineMs: 600000, usdIncrease: 1, tokenIncrease: 250000 }
 const byok = { providerID: "fixture", modelID: "model", route: "byok" }
+
+test("leaving General releases its subscriptions but keeps pending limits and worker lists in this dialog", async () => {
+  const app = await mount({ fast: [byok] })
+  app.toggle().click()
+  const paid = "Paid allowance (USD)"
+  const deadline = "Assignment deadline (minutes)"
+  app.fill(paid, "7.50")
+  app.fill(deadline, "")
+  await app.tick("deep", "Test model")
+  app.lists("fast").querySelector<HTMLButtonElement>('button[aria-label^="Remove"]')!.click()
+  app.navigate("network")
+  expect(app.host.querySelector("[data-worker-list]")).toBeNull()
+  expect(app.refreshed.size).toBe(0)
+  expect(app.state.writes).toHaveLength(0)
+
+  app.navigate("general")
+  await ready(() => app.lists("deep").textContent?.includes("Test model") === true)
+  expect(app.refreshed.size).toBe(1)
+  expect(app.toggle().checked).toBe(true)
+  expect(app.field(paid).value).toBe("7.50")
+  expect(app.field(deadline).value).toBe("")
+  expect(app.lists("fast").querySelector("[data-worker-row]")).toBeNull()
+  expect(app.host.querySelector("[data-unsaved]")).not.toBeNull()
+  app.save()
+  await ready(() => app.host.querySelector('[role="status"]') !== null)
+  expect(app.state.settings).toMatchObject({ usd: 7.5, deep: [byok], fast: [] })
+
+  app.navigate("network")
+  app.state.settings.usd = 9
+  app.navigate("general")
+  await ready(() => app.field(paid).value === "9")
+  expect(app.host.querySelector("[data-unsaved]")).toBeNull()
+  app.fill(paid, "11")
+  app.navigate("network")
+  app.reopen()
+  await ready(() => app.field(paid).value === "9")
+  expect(app.host.querySelector("[data-unsaved]")).toBeNull()
+  expect(app.state.writes).toHaveLength(1)
+})
+
+test("a save spanning an eviction stays pending and preserves edits when the server refuses it", async () => {
+  const app = await mount({ enabled: true })
+  const gate = Promise.withResolvers<void>()
+  app.state.saveGate = gate.promise
+  app.state.reject = true
+  const paid = "Paid allowance (USD)"
+  app.fill(paid, "6")
+  app.save()
+  await ready(() => app.state.writes.length === 1)
+  app.navigate("network")
+  app.navigate("general")
+  expect(app.field(paid).disabled).toBe(true)
+  expect(app.button("Saving…").disabled).toBe(true)
+  gate.resolve()
+  await ready(() => app.host.querySelector('[role="alert"]') !== null)
+  expect(app.field(paid).value).toBe("6")
+  expect(app.host.querySelector("[data-unsaved]")).not.toBeNull()
+  app.state.reject = false
+  app.save()
+  await ready(() => app.host.querySelector('[role="status"]') !== null)
+  expect(app.state.settings.usd).toBe(6)
+  expect(app.state.writes).toHaveLength(2)
+})
 
 test("blank numeric fields reset to recommended values while disabling preserves the lists", async () => {
   const app = await mount({

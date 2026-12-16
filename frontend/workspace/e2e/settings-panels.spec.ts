@@ -27,9 +27,19 @@ test("every settings panel loads inside the fixed dialog shell", async ({ page, 
   await gotoSession()
   const dialog = await openSettings(page)
 
+  const appearance = dialog.getByRole("region", { name: "Appearance", exact: true })
+  await expect(appearance.getByRole("button", { name: /^Theme\b/ })).toBeVisible()
+  const scheme = appearance.getByRole("group", { name: "Color scheme" })
+  await expect(scheme.getByRole("button", { pressed: true })).toHaveCount(1)
+  await expect(dialog.getByRole("switch", { name: "Response ready", exact: true })).toBeVisible()
+
   for (const panel of panels) {
     await dialog.getByRole("button", { name: panel, exact: true }).click()
-    await expect(dialog.locator("header").getByText(panel, { exact: true })).toBeVisible()
+    const heading = dialog.getByRole("heading", { name: panel, level: 2, exact: true })
+    await expect(heading).toBeVisible()
+    await expect(dialog.locator("header")).toContainText(panel)
+    const viewport = dialog.locator(".settings-main__viewport")
+    expect(await viewport.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     await expect(dialog.getByText("Loading…", { exact: true })).toHaveCount(0)
   }
 
@@ -57,9 +67,14 @@ test("phone settings keep model labels, skill filters and network controls acces
 
   await open("Local models")
   const pull = dialog.getByRole("region", { name: "Pull a model" })
-  const label = pull.locator("strong").filter({ hasText: "Pull a model" })
+  const label = pull.locator("strong").filter({ hasText: "Ollama model name" })
   await expect(label).toBeVisible()
   expect(await label.evaluate((el) => el.clientWidth)).toBeGreaterThan(100)
+  const copy = pull.getByRole("button", { name: "Copy ollama pull command" })
+  await expect(copy).toBeDisabled()
+  await pull.getByRole("textbox", { name: "Ollama model name" }).fill("llama3.1")
+  await expect(copy).toBeEnabled()
+  await expect(pull.getByRole("button", { name: "Copy ollama serve command" })).toBeEnabled()
 
   await open("Skills")
   const filters = dialog.getByRole("group", { name: "Skill library views" }).getByRole("button")
