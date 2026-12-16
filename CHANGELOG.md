@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- **Connect** in Tools opens the matching NVIDIA or Modal setting. On narrow screens, model preferences and science tools keep controls close to their descriptions.
+
 - Customize uses the same typography as the sidebar, keeps the current section title in view and removes repeated instructions. Skills now shows short summaries. Select a skill to see its full description and slash command.
 
 - Settings search finds more controls by their displayed names. Back restores the previous position, and unsaved subagent defaults survive switching sections while Settings stays open.

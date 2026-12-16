@@ -375,7 +375,7 @@ const Workspaces: Component = () => {
         <Show
           when={selected()}
           fallback={
-            <div class="settings-card settings-card-empty">
+            <div class="settings-card-empty flex flex-col items-center gap-3">
               <p>Create a project to connect its folders.</p>
               <Button id="project-folders" onClick={createProject} variant="secondary" size="small">
                 Create project

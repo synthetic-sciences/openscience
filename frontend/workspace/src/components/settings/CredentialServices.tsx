@@ -238,8 +238,8 @@ export const CredentialServices: Component<{
               {(service) => (
                 <div
                   class="settings-list-item"
-                  id={["exa", "firecrawl"].includes(service.id) ? `${service.id}-credential` : undefined}
-                  tabIndex={["exa", "firecrawl"].includes(service.id) ? -1 : undefined}
+                  id={["exa", "firecrawl", "nvidia"].includes(service.id) ? `${service.id}-credential` : undefined}
+                  tabIndex={["exa", "firecrawl", "nvidia"].includes(service.id) ? -1 : undefined}
                 >
                   <div class="settings-list-row">
                     <span class="settings-row-logo" aria-hidden="true">

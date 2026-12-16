@@ -517,6 +517,11 @@
     margin-inline-start: auto;
   }
 
+  /* In a column the shared 140px horizontal basis would reserve height. */
+  .settings-models-panel .models-preference-row > .settings-list-copy {
+    flex: none;
+  }
+
   .models-provider-note,
   .models-preference-row > :last-child {
     width: 100%;
