@@ -37,7 +37,10 @@ const seed = async () => {
 
   await Instance.provide({
     directory: dir,
-    init: InstanceBootstrap,
+    // The server already owns the artifact's session. Bootstrapping this
+    // one-shot writer can start file watchers while snapshot GC is running
+    // and keep it alive after the part has been persisted.
+    init: fixture ? undefined : InstanceBootstrap,
     fn: async () => {
       if (fixture) {
         const message = await MessageV2.get({ sessionID: fixture.sessionID, messageID: fixture.messageID })
