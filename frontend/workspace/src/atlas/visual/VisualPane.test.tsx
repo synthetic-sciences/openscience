@@ -166,6 +166,30 @@ async function menu(host: HTMLElement) {
   return panel
 }
 
+function nativeMenu(bridge: VisualBridge) {
+  type Request = NonNullable<Parameters<NonNullable<VisualBridge["browserMenu"]>>[0]>
+  const menus: { request: Request; choose: (label?: string) => void }[] = []
+  let dismissals = 0
+  bridge.browserMenu = async (request) => {
+    if (!request) {
+      dismissals++
+      return null
+    }
+    return new Promise((resolve) => {
+      menus.push({
+        request,
+        choose(label) {
+          if (!label) return resolve(null)
+          const index = request.groups.flat().findIndex((item) => item.label === label)
+          if (index === -1) throw new Error(`Missing browser action ${label}`)
+          resolve(index)
+        },
+      })
+    })
+  }
+  return { menus, dismissals: () => dismissals }
+}
+
 describe("Visual pane", () => {
   test("reader hides the live page, displays plain text locally and restores the page on Escape", async () => {
     const fake = fakeBridge()
@@ -1135,11 +1159,12 @@ describe("Visual pane", () => {
     expect(fake.calls).toHaveLength(0)
   })
 
-  test("Escape closes just the inline browser menu and returns focus to its trigger", async () => {
+  test("Escape closes just the browser dropdown and returns focus to its trigger", async () => {
     const fake = fakeBridge()
     const { host } = mount(fake.bridge)
     fake.push(state({ tabs: [], view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
     const panel = await menu(host)
+    expect(host.contains(panel)).toBe(false)
     // Happy DOM returns "" for the initial animation name, so Kobalte waits for animationend.
     panel.style.animationName = "none"
     const key = (name: string) => new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })
@@ -1156,7 +1181,7 @@ describe("Visual pane", () => {
   })
 
   test.each(["find", "zoom"])(
-    "%s keeps the live page attached while the inline browser menu opens and closes",
+    "%s keeps the live page attached while the native browser menu opens and closes",
     async (action) => {
       const fake = fakeBridge()
       const visibility: boolean[] = []
@@ -1166,18 +1191,21 @@ describe("Visual pane", () => {
         if (args[1] === action) visibility.push(!!report?.visible && !report.occluded)
         return send(...args)
       }
-      const { host, placeholder } = mount(fake.bridge)
+      const { menus } = nativeMenu(fake.bridge)
+      const { host } = mount(fake.bridge)
       fake.push(state({ control: "person", view: "web", web: { tabs: [{ ...ARXIV, zoom: 100 }], active: ARXIV.id } }))
-      const panel = await menu(host)
-      expect(panel.parentElement).toBe(host.querySelector('[aria-label="Address bar"]'))
-      panel.getBoundingClientRect = rect(100, 40, 400, 120)
-      placeholder.getBoundingClientRect = rect(100, 160, 400, 180)
+      await frames()
+      const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Browser menu"]')!
+      trigger.getBoundingClientRect = rect(472, 6, 28, 28)
+      trigger.click()
+      expect(trigger.getAttribute("aria-expanded")).toBe("true")
+      expect(menus[0]!.request).toMatchObject({ x: 300, y: 39 })
+      expect(document.querySelector(".browser-menu")).toBeNull()
       relayout()
       await frames()
-      expect(last(fake)).toMatchObject({ visible: true, occluded: false, rect: { y: 160, height: 180 } })
-      const label = action === "find" ? "Find in page" : "Page zoom 100%"
-      panel.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
-      await Promise.resolve()
+      expect(last(fake)).toMatchObject({ visible: true, occluded: false, rect: { y: 40, height: 300 } })
+      menus[0]!.choose(action === "find" ? "Find in page" : "Page zoom 100%")
+      await frames()
       expect(host.querySelector('[aria-label="Browser menu"]')?.getAttribute("aria-expanded")).toBe("false")
       if (action === "find") {
         const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!
@@ -1190,6 +1218,62 @@ describe("Visual pane", () => {
       expect(fake.reports.every((report) => report.visible && !report.occluded)).toBe(true)
     },
   )
+
+  test("a dismissed dropdown or a late selection after switching tabs cannot act on the page", async () => {
+    const fake = fakeBridge()
+    const { menus, dismissals } = nativeMenu(fake.bridge)
+    const { host } = mount(fake.bridge)
+    const show = (active: string) =>
+      fake.push(
+        state({
+          tabs: [],
+          view: "web",
+          control: "person",
+          web: { tabs: [ARXIV, UNTITLED], active },
+        }),
+      )
+    show(ARXIV.id)
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Browser menu"]')!
+    trigger.click()
+    menus[0]!.choose()
+    await frames()
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    trigger.click()
+    show(UNTITLED.id)
+    expect(dismissals()).toBe(1)
+    menus[1]!.choose("Save a capture")
+    await frames()
+    expect(fake.calls).toEqual([])
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Address"]')?.value).toBe(UNTITLED.url)
+    expect(fake.reports.every((report) => report.visible && !report.occluded)).toBe(true)
+  })
+
+  test("a browser menu selection is rechecked if the action becomes disabled or changes", async () => {
+    const fake = fakeBridge()
+    const { menus } = nativeMenu(fake.bridge)
+    const { host } = mount(fake.bridge)
+    const show = (loading: boolean) =>
+      fake.push(
+        state({
+          tabs: [],
+          view: "web",
+          control: "person",
+          web: { tabs: [{ ...ARXIV, loading }], active: ARXIV.id },
+        }),
+      )
+    show(false)
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Browser menu"]')!
+    trigger.click()
+    show(true)
+    menus[0]!.choose("Save a capture")
+    await frames()
+    trigger.click()
+    expect(menus[1]!.request.groups.flat()).toContainEqual({ label: "Save a capture", enabled: false })
+    show(false)
+    menus[1]!.choose("Save a capture")
+    await frames()
+    expect(fake.calls).toEqual([])
+  })
 
   test("find stays in the active website and clears on escape, navigation, or a new agent action", async () => {
     const fake = fakeBridge()

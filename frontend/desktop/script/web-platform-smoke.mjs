@@ -74,10 +74,6 @@ export async function checkNativeBrowser(app, base, directory) {
   const button = (name) => window.getByRole("button", { name, exact: true })
   const pane = window.locator('[data-component="visual-pane"]')
   const menu = button("Browser menu")
-  const openMenu = async () => {
-    await menu.click()
-    await expect(button("Find in page")).toBeVisible()
-  }
   const inspect = () =>
     app.evaluate(
       ({ BrowserWindow }, { base, id }) => {
@@ -88,7 +84,8 @@ export async function checkNativeBrowser(app, base, directory) {
           const view = window.contentView.children.find((item) => item.webContents === contents)
           return {
             visible: Boolean(view?.getVisible() && view.getBounds().width > 0 && view.getBounds().height > 0),
-            top: view?.getBounds().y,
+            bounds: view?.getBounds(),
+            contents: contents.id,
             url: contents.getURL(),
             loading: contents.isLoadingMainFrame(),
             sandbox: contents.getLastWebPreferences().sandbox,
@@ -123,38 +120,65 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect(address).toHaveValue(url)
   await expect.poll(inspect).toMatchObject([{ url, loading: false }])
   await button("Reload").click()
-  await expect.poll(inspect).toMatchObject([{ url, loading: false }])
-  const bookmark = button("Save page in this conversation")
-  await openMenu()
-  await expect(button("Export")).toHaveCount(0)
-  await expect(button("Save a capture")).toBeVisible()
-  await expect(button("Download this file")).toBeVisible()
-  await expect(bookmark).toHaveAttribute("aria-pressed", "false")
-  const menuBottom = await pane
-    .getByRole("dialog", { name: "Browser menu" })
-    .evaluate((el) => Math.round(el.getBoundingClientRect().bottom * window.openscienceDesktop.visual.zoomFactor()))
-  await expect.poll(async () => (await inspect())[0]?.top ?? 0).toBeGreaterThanOrEqual(menuBottom)
-  await expect.poll(inspect).toMatchObject([{ url, visible: true }])
-  await bookmark.click()
-  await expect(bookmark).toHaveCount(0)
-  await expect.poll(inspect).toMatchObject([{ url, visible: true }])
-  await openMenu()
-  await expect(bookmark).toHaveAttribute("aria-pressed", "true")
-  await bookmark.click()
-  await expect(bookmark).toHaveCount(0)
-  await openMenu()
-  await expect(bookmark).toHaveAttribute("aria-pressed", "false")
-  await button("Find in page").click()
+  await expect.poll(inspect).toMatchObject([{ url, visible: true, loading: false }])
+  // Playwright cannot click OS menu rows. Observe the real popup and invoke
+  // the enabled MenuItem's own handler while the website is still underneath.
+  const showing = () => app.evaluate(() => Boolean(globalThis.__smokeMenu))
+  const popup = async (label) => {
+    await app.evaluate(({ Menu }) => {
+      const original = Menu.prototype.popup
+      Menu.prototype.popup = function (options) {
+        Menu.prototype.popup = original
+        this.once("menu-will-show", () => {
+          globalThis.__smokeMenu = { menu: this, owner: options.window }
+        })
+        this.once("menu-will-close", () => {
+          delete globalThis.__smokeMenu
+        })
+        return original.call(this, options)
+      }
+    })
+    const before = await inspect()
+    await menu.click()
+    await expect.poll(showing).toBe(true)
+    await expect(menu).toHaveAttribute("aria-expanded", "true")
+    const during = await inspect()
+    const result = await app.evaluate((_, label) => {
+      const { menu, owner } = globalThis.__smokeMenu
+      const items = menu.items.filter((item) => item.visible)
+      const choice = items.find((item) => item.label === label && item.enabled)
+      choice?.click(choice, owner, {})
+      menu.closePopup(owner)
+      return {
+        selected: choice?.label,
+        labels: items.map((item) => (item.type === "separator" ? null : item.label)),
+      }
+    }, label)
+    await expect.poll(showing).toBe(false)
+    expect(before).toMatchObject([{ url, visible: true, loading: false }])
+    assert.deepEqual(during, before, "Opening the native menu moved or replaced the website")
+    assert.equal(result.selected, label, "Unavailable menu action: " + label + " in " + result.labels.join(", "))
+    if (label !== "Close tab") await expect(menu).toHaveAttribute("aria-expanded", "false")
+    if (!label) assert.deepEqual(await inspect(), before, "Dismissing the native menu changed the website")
+    return result.labels
+  }
+  const initial = await popup()
+  expect(initial).toEqual(
+    expect.arrayContaining(["Save page", "Find in page", null, "Save a capture", "Download this file"]),
+  )
+  expect(initial).not.toContain("Export")
+  expect(initial).not.toContain("Page zoom 100%")
+  await popup("Save page")
+  expect(await popup("Remove saved page")).toContain("Saved 1")
+  expect(await popup("Find in page")).toContain("Save page")
   const field = pane.getByRole("textbox", { name: "Find in page" })
   await field.fill("Galaxy")
   await expect(pane.getByRole("search", { name: "Find in page" })).toContainText("1 / 1")
   await field.press("Escape")
   await expect(address).toBeFocused()
-  await openMenu()
-  await expect(button("Page zoom 100%")).toHaveCount(0)
-  await button("Take over").click()
-  await openMenu()
-  await button("Page zoom 100%").click()
+  await popup("Take over")
+  await expect(pane).toHaveAttribute("data-control", "person")
+  await popup("Page zoom 100%")
   const zoom = pane.getByRole("group", { name: "Page zoom", exact: true })
   await expect(zoom).toContainText("100%")
   await button("Zoom in").click()
@@ -186,7 +210,7 @@ export async function checkNativeBrowser(app, base, directory) {
   }
   const capture = await app.evaluate((_, id) => globalThis.__smokeEngine().exportAs(id, "capture"), id)
   assert.deepEqual((await readFile(capture)).subarray(1, 4).toString(), "PNG")
-  // The native view sits above the renderer. It must yield to the menu and other tabs.
+  // The native view must still yield to workspace menus and other tabs.
   await expect.poll(inspect).toMatchObject([{ url, visible: true }])
   await button("Add side tab").click()
   const tasks = window.getByRole("menuitem", { name: /^Background tasks/ })
@@ -210,17 +234,14 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect(address).toHaveValue(url)
   await button("Close Search results").click()
   await expect.poll(inspect).toMatchObject([{ url }])
-  await openMenu()
-  await button("Hand back").click()
-  await openMenu()
-  await expect(button("Take over")).toBeEnabled()
-  await button("Take over").click()
-  await openMenu()
-  await expect(button("Hand back")).toBeEnabled()
+  await popup("Hand back")
+  await expect(pane).toHaveAttribute("data-control", "agent")
+  await popup("Take over")
+  await expect(pane).toHaveAttribute("data-control", "person")
+  const active = await popup()
+  expect(active).toContain("Hand back")
   // This isolated profile can browse without a model. It cannot send a continuation.
-  await expect(button("Hand back and continue")).toHaveCount(0)
-  await button("Hand back").press("Escape")
-  await expect(button("Hand back")).toHaveCount(0)
+  expect(active).not.toContain("Hand back and continue")
   await resize(970, 668)
   await expect(button("Back to conversation")).toBeVisible()
   await expect(pane.getByRole("button")).toHaveCount(5)
@@ -233,10 +254,11 @@ export async function checkNativeBrowser(app, base, directory) {
   await address.press("Escape")
   await expect(address).toHaveValue(url)
   await expect(pane.getByRole("alert")).toHaveCount(0)
-  await openMenu()
-  await button("Close Sample journal").click()
+  expect(await popup()).toContain("Close tab")
+  await popup("Close tab")
   await expect(start).toBeVisible()
   await expect.poll(inspect).toHaveLength(0)
+  console.log("Native dropdown preserved website visibility, bounds, identity and URL at both window sizes")
   await start.fill("unfinished search")
   await start.press("Escape")
   await expect(start).toHaveValue("")

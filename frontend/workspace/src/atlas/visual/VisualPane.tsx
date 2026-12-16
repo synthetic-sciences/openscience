@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js"
+import { createEffect, createSignal, For, Index, on, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { DropdownMenu } from "@synsci/ui/dropdown-menu"
 import {
@@ -40,7 +40,7 @@ import {
   type WebAction,
 } from "./bridge"
 import { LinkBar, type LinkSites } from "./LinkBar"
-import { BrowserMenu } from "./BrowserMenu"
+import { BrowserMenu, type BrowserItem } from "./BrowserMenu"
 import { BrowserLibrary, hasLibrary } from "./BrowserLibrary"
 import { BROWSER_PRIVACY } from "./browser-settings"
 import { BrowserDownloads } from "./BrowserDownloads"
@@ -600,109 +600,91 @@ export function VisualPane(props: {
       <IconPlus size={16} strokeWidth={1.5} />
     </button>
   )
-  const Control = () => (
-    <>
-      {" "}
-      <button
-        type="button"
-        class="visual-pane__button"
-        disabled={continuing()}
-        onClick={() => act(control() === "agent" ? "take_over" : "hand_back")}
-      >
-        <Show when={!controlBar()}>
-          <IconActivity size={16} />
-        </Show>
-        {control() === "agent" ? text("visual.control.takeOver") : text("visual.control.handBack")}
-      </button>
-      <Show when={continuable()}>
-        <button type="button" class="visual-pane__button" disabled={continuing()} onClick={handBackAndContinue}>
-          <Show when={!controlBar()}>
-            <IconArrowRight size={16} />
-          </Show>
-          {text("visual.control.handBackContinue")}
-        </button>
-      </Show>
-    </>
-  )
-  const More = () => (
-    <>
-      <div class="browser-menu-group">
-        <Show when={hasLibrary(pane.state?.web)}>
-          <button
-            type="button"
-            class="visual-pane__saved-toggle"
-            aria-label={text("visual.control.saved") + " (" + savedCount() + ")"}
-            title={text("visual.control.saved")}
-            aria-expanded={expanded()}
-            onClick={() => setPane({ showSaved: !expanded(), showDownloads: false })}
-          >
-            <IconFolder size={15} />
-            {text("visual.control.saved")}
-            <span>{savedCount() || ""}</span>
-          </button>
-        </Show>
-
-        <Show when={transfers().length > 0}>
-          <button
-            type="button"
-
-            title="Downloads"
-            aria-label={receiving() ? `Downloads (${receiving()} active)` : "Downloads"}
-            aria-expanded={Boolean(pane.showDownloads)}
-            onClick={() => setPane({ showDownloads: !pane.showDownloads, showSaved: false })}
-          >
-            <IconDownload size={15} />
-            Downloads<span>{receiving() || ""}</span>
-          </button>
-        </Show>
-
-        <Show when={view() === "web"}>
-          <For each={exports()}>
-            {(item) => (
-              <button
-                type="button"
-                disabled={locked() || !!webTab()?.loading || !!webTab()?.loadError}
-                onClick={() => void exportAs(item)}
-              >
-                <Show when={item.kind === "capture"} fallback={<IconDownload size={16} />}>
-                  <IconArtifact size={16} />
-                </Show>
-                {item.label}
-              </button>
-            )}
-          </For>
-        </Show>
-      </div>
-      <div class="browser-menu-group">
-        <Show when={!controlBar()}>
-          <Control />
-        </Show>
-        <Show when={props.openSettings}>
-          <button
-            type="button"
-            onClick={() => props.openSettings?.()}
-            aria-label={profile() ? "Browser profile, " + profile() : "Browser settings"}
-          >
-            <IconSettings size={16} />
-            Browser settings<span>{profile()}</span>
-          </button>
-        </Show>
-        <Show when={single() && webTab()}>
-          {(tab) => (
-            <button
-              type="button"
-              aria-label={"Close " + webLabel(tab())}
-              disabled={locked()}
-              onClick={() => browse("close_tab", { tab: tab().id })}
-            >
-              <IconX size={16} />
-              Close tab
-            </button>
-          )}
-        </Show>
-      </div>
-    </>
-  )
+  const controls = () => {
+    const take = control() === "agent"
+    const id = take ? "take_over" : "hand_back"
+    const items: BrowserItem[] = [
+      {
+        id,
+        label: take ? text("visual.control.takeOver") : text("visual.control.handBack"),
+        icon: IconActivity,
+        disabled: continuing(),
+        select: () => act(id),
+      },
+    ]
+    if (continuable()) {
+      items.push({
+        id: "continue",
+        label: text("visual.control.handBackContinue"),
+        icon: IconArrowRight,
+        disabled: continuing(),
+        select: handBackAndContinue,
+      })
+    }
+    return items
+  }
+  const more = () => {
+    const library: BrowserItem[] = []
+    if (hasLibrary(pane.state?.web)) {
+      const label = text("visual.control.saved")
+      library.push({
+        id: "saved",
+        label,
+        detail: savedCount() ? String(savedCount()) : undefined,
+        icon: IconFolder,
+        ariaLabel: label + " (" + savedCount() + ")",
+        title: label,
+        expanded: expanded(),
+        select: () => setPane({ showSaved: !expanded(), showDownloads: false }),
+      })
+    }
+    if (transfers().length) {
+      library.push({
+        id: "downloads",
+        label: "Downloads",
+        detail: receiving() ? String(receiving()) : undefined,
+        icon: IconDownload,
+        title: "Downloads",
+        ariaLabel: receiving() ? `Downloads (${receiving()} active)` : "Downloads",
+        expanded: Boolean(pane.showDownloads),
+        select: () => setPane({ showDownloads: !pane.showDownloads, showSaved: false }),
+      })
+    }
+    if (view() === "web") {
+      for (const item of exports()) {
+        library.push({
+          id: item.kind,
+          label: item.label,
+          icon: item.kind === "capture" ? IconArtifact : IconDownload,
+          disabled: locked() || !!webTab()?.loading || !!webTab()?.loadError,
+          select: () => void exportAs(item),
+        })
+      }
+    }
+    const actions = controlBar() ? [] : controls()
+    if (props.openSettings) {
+      actions.push({
+        id: "settings",
+        label: "Browser settings",
+        detail: profile(),
+        icon: IconSettings,
+        ariaLabel: profile() ? "Browser profile, " + profile() : "Browser settings",
+        select: props.openSettings,
+      })
+    }
+    const tab = webTab()
+    if (single() && tab) {
+      actions.push({
+        id: "close_tab",
+        label: "Close tab",
+        icon: IconX,
+        ariaLabel: "Close " + webLabel(tab),
+        disabled: locked(),
+        select: () => browse("close_tab", { tab: tab.id }),
+      })
+    }
+    return [library, actions]
+  }
   return (
     <div class="visual-pane" data-component="visual-pane" data-control={control()} onKeyDown={shortcut}>
       <div class="visual-pane__tabs" hidden={single()} data-empty={empty() || undefined}>
@@ -873,9 +855,14 @@ export function VisualPane(props: {
           </DropdownMenu>
         </Show>
         <Show when={view() !== "web" && (hasLibrary(pane.state?.web) || transfers().length || props.openSettings)}>
-          <BrowserMenu scope={props.sessionID} active={props.active} profile={profile()} busy={Boolean(receiving())}>
-            <More />
-          </BrowserMenu>
+          <BrowserMenu
+            scope={props.sessionID}
+            active={props.active}
+            profile={profile()}
+            busy={Boolean(receiving())}
+            popup={props.bridge.browserMenu}
+            groups={more()}
+          />
         </Show>
       </div>
       <Show when={empty() && !pane.state?.shownElsewhere && pane.webOff}>
@@ -921,7 +908,9 @@ export function VisualPane(props: {
                   <NewTab />
                 </Show>
               }
-              menu={<More />}
+              sessionID={props.sessionID}
+              popup={props.bridge.browserMenu}
+              menu={more()}
               canZoom={control() === "person" && !pane.state?.busy}
               web={web}
               focus={tab().id === pane.focusTab}
@@ -1057,7 +1046,18 @@ export function VisualPane(props: {
                 ? text("visual.control.agentDriving")
                 : text("visual.control.agentIdle")}
           </span>
-          <Control />
+          <Index each={controls()}>
+            {(item) => (
+              <button
+                type="button"
+                class="visual-pane__button"
+                disabled={item().disabled}
+                onClick={() => item().select()}
+              >
+                {item().label}
+              </button>
+            )}
+          </Index>
           <Show when={view() !== "web" && !reading.open() && exports().length > 0}>
             <DropdownMenu placement="bottom-end">
               <DropdownMenu.Trigger class="visual-pane__button">

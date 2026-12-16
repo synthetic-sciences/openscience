@@ -306,6 +306,7 @@ test("visual IPC handlers refuse remote windows and subframes", async () => {
     ),
   ]
   expect(handlers.map((match) => match[2]).sort()).toEqual([
+    "openscience:browser-menu",
     "openscience:browser-profile",
     "openscience:browser-select-profile",
     "openscience:browser-sign-out",
@@ -384,6 +385,7 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
   const on = loadPreload(source, ["electron", "--openscience-visual-engine"])
   const visual = on.exposed.openscienceDesktop.visual
   expect(Object.keys(visual).sort()).toEqual([
+    "browserMenu",
     "control",
     "exportAs",
     "onState",
@@ -407,6 +409,9 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
   await visual.open("ses_a", "/p", "/p/visuals/a/index.html")
   await visual.exportAs("ses_a", "png")
   await visual.web("ses_a", "navigate", { tab: "w1", url: "https://example.org/" })
+  const menu = { x: 140, y: 36, groups: [[{ label: "Find in page", enabled: true }]] }
+  expect(await visual.browserMenu(menu)).toBe("answer")
+  await visual.browserMenu(null)
   await visual.signOut()
   await visual.profile()
   await visual.selectProfile("work")
@@ -416,6 +421,8 @@ test("the workspace preload exposes the visual bridge only when the engine runs"
     ["invoke", "openscience:visual-open", "ses_a", "/p", "/p/visuals/a/index.html"],
     ["invoke", "openscience:visual-export", "ses_a", "png", undefined],
     ["invoke", "openscience:browser-web", "ses_a", "navigate", { tab: "w1", url: "https://example.org/" }],
+    ["invoke", "openscience:browser-menu", menu],
+    ["invoke", "openscience:browser-menu", null],
     ["invoke", "openscience:browser-sign-out"],
     ["invoke", "openscience:browser-profile"],
     ["invoke", "openscience:browser-select-profile", "work"],

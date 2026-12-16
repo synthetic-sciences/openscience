@@ -230,6 +230,8 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await expect(address).toBeFocused()
   const tool = (name: string) => pane.getByRole("button", { name, exact: true })
   const browserMenu = tool("Browser menu")
+  const dropdown = page.getByRole("dialog", { name: "Browser menu", exact: true })
+  const placeholder = pane.locator('[data-slot="visual-placeholder"]')
   const controls = [tool("Back"), tool("Forward"), tool("Reload"), address, tool("New tab"), browserMenu]
   // One page should leave the entire pane below the address row for the article.
   for (const width of [320, 360, 965]) {
@@ -251,8 +253,37 @@ test("the workspace opens a search, finds text locally and handles page recovery
     const centers = row.map((box) => box.y + box.height / 2)
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(4)
     for (let i = 1; i < row.length; i++) expect(row[i]!.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width - 1)
-    const content = await pane.locator('[data-slot="visual-placeholder"]').boundingBox()
+    const content = await placeholder.boundingBox()
     expect(content!.y - (await pane.boundingBox())!.y).toBeLessThan(60)
+
+    // Without the native menu bridge, the dropdown must float over the page without resizing it.
+    await browserMenu.click()
+    await expect(dropdown).toBeInViewport({ ratio: 1 })
+    await expect(pane.getByRole("dialog", { name: "Browser menu" })).toHaveCount(0)
+    const trigger = row.at(-1)!
+    const panel = (await dropdown.boundingBox())!
+    expect(Math.abs(panel.y - (trigger.y + trigger.height + 5))).toBeLessThanOrEqual(1)
+    // At the window edge the popover can shift inward to preserve its viewport padding.
+    expect(Math.abs(panel.x + panel.width - (trigger.x + trigger.width))).toBeLessThanOrEqual(8)
+    const overflow = await dropdown.evaluate((node) => ({
+      x: node.scrollWidth - node.clientWidth,
+      y: node.scrollHeight - node.clientHeight,
+    }))
+    expect(overflow).toEqual({ x: 0, y: 0 })
+    expect(await placeholder.boundingBox()).toEqual(content)
+
+    const actions = dropdown.getByRole("button")
+    const tops = await actions.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top))
+    for (let i = 1; i < tops.length; i++) expect(tops[i]!).toBeGreaterThan(tops[i - 1]!)
+    await expect(actions.first()).toBeFocused()
+    await page.keyboard.press("ArrowDown")
+    await expect(actions.nth(1)).toBeFocused()
+    await page.keyboard.press("ArrowUp")
+    await expect(actions.first()).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(dropdown).toBeHidden()
+    await expect(browserMenu).toBeFocused()
+    expect(await placeholder.boundingBox()).toEqual(content)
   }
   await tool("New tab").click()
   await expect(address).toBeFocused()
@@ -274,7 +305,7 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await page.keyboard.press("Enter")
   await expect(address).toHaveValue(/another\.example\.org/)
   await browserMenu.click()
-  await page.getByRole("button", { name: "Page zoom 100%", exact: true }).click()
+  await dropdown.getByRole("button", { name: "Page zoom 100%", exact: true }).click()
   const zoom = pane.getByRole("group", { name: "Page zoom", exact: true })
   await expect(zoom).toContainText("100%")
   await expect(page.getByRole("button", { name: "Page zoom 100%", exact: true })).toHaveCount(0)
@@ -290,7 +321,7 @@ test("the workspace opens a search, finds text locally and handles page recovery
   await page.getByRole("menuitem", { name: /An example paper/ }).click()
   await expect(address).toHaveValue("https://example.org/paper")
   await browserMenu.click()
-  await page.getByRole("button", { name: "Find in page", exact: true }).click()
+  await dropdown.getByRole("button", { name: "Find in page", exact: true }).click()
   const field = page.getByRole("textbox", { name: "Find in page" })
   await expect(field).toBeFocused()
   await field.fill("redshift")

@@ -13,9 +13,9 @@ import {
   IconPlus,
   IconX,
 } from "@/atlas/shared/Icon"
-import { BrowserMenu } from "./BrowserMenu"
+import { BrowserMenu, type BrowserItem } from "./BrowserMenu"
 import type { PaneKey } from "./VisualPane"
-import { bridgeError, type WebAction, type WebTab } from "./bridge"
+import { bridgeError, type VisualBridge, type WebAction, type WebTab } from "./bridge"
 
 /**
  * A website tab's address bar: back, forward, reload, the address and the
@@ -40,7 +40,9 @@ export function WebChrome(props: {
   profile?: string
   receiving?: boolean
   newTab?: JSX.Element
-  menu?: JSX.Element
+  sessionID?: string
+  popup?: VisualBridge["browserMenu"]
+  menu?: BrowserItem[][]
 }): JSX.Element {
   let address: HTMLInputElement | undefined
   createEffect(() => {
@@ -93,6 +95,62 @@ export function WebChrome(props: {
   }
   const secure = () =>
     !props.tab.loadError && !props.tab.loading && chrome.draft === props.tab.url && /^https:/i.test(props.tab.url)
+
+  const actions = () => {
+    const items: BrowserItem[] = []
+    const tab = props.tab
+    const unavailable = props.locked || !!tab.loading || !!tab.loadError
+    if (tab.saveable !== undefined && display()) {
+      const id = props.saved ? "remove_page" : "save_page"
+      items.push({
+        id,
+        label: props.saved ? "Remove saved page" : "Save page",
+        icon: props.saved ? IconStarFilled : IconStar,
+        ariaLabel: "Save page in this conversation",
+        pressed: Boolean(props.saved),
+        disabled: unavailable || chrome.draft !== tab.url || (!tab.saveable && !props.saved),
+        title: props.saved
+          ? "Remove saved page"
+          : !tab.saveable
+            ? "Use an HTTPS page without sign-in details or URL parameters"
+            : props.savedPersistent
+              ? "Save in this conversation on this device"
+              : "Save until the app closes",
+        select: () => send(id, { url: tab.url }),
+      })
+    }
+    if (props.onFind) {
+      const label = props.t?.("visual.control.find") ?? "Find in page"
+      items.push({
+        id: "find",
+        label,
+        icon: IconSearch,
+        ariaLabel: label,
+        title: label,
+        expanded: Boolean(props.finding),
+        shortcuts: "Control+F Meta+F",
+        disabled: unavailable || !tab.loaded || !display(),
+        select: props.onFind,
+      })
+    }
+    if (zoomable()) {
+      const label = props.t?.("visual.control.zoom") ?? "Page zoom"
+      items.push({
+        id: "zoom",
+        label,
+        detail: tab.zoom + "%",
+        icon: IconExpand,
+        expanded: zoomOpen(),
+        ariaLabel: label + " " + tab.zoom + "%",
+        title: label,
+        select: () => {
+          setZoomOpen(!zoomOpen())
+          queueMicrotask(() => zoomRow?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus())
+        },
+      })
+    }
+    return items
+  }
 
   return (
     <div class="visual-pane__web" data-component="web-chrome" aria-busy={Boolean(props.tab.loading)}>
@@ -174,75 +232,14 @@ export function WebChrome(props: {
           </span>
         </Show>
         {props.newTab}
-        <BrowserMenu scope={props.tab.id} active={props.active} profile={props.profile} busy={props.receiving}>
-          <div class="browser-menu-group">
-            <Show when={props.tab.saveable !== undefined && props.tab.url && props.tab.url !== "about:blank"}>
-              <button
-                type="button"
-
-                aria-label="Save page in this conversation"
-                aria-pressed={Boolean(props.saved)}
-                disabled={
-                  props.locked ||
-                  !!props.tab.loading ||
-                  !!props.tab.loadError ||
-                  chrome.draft !== props.tab.url ||
-                  (!props.tab.saveable && !props.saved)
-                }
-                title={
-                  props.saved
-                    ? "Remove saved page"
-                    : !props.tab.saveable
-                      ? "Use an HTTPS page without sign-in details or URL parameters"
-                      : props.savedPersistent
-                        ? "Save in this conversation on this device"
-                        : "Save until the app closes"
-                }
-                onClick={() => send(props.saved ? "remove_page" : "save_page", { url: props.tab.url })}
-              >
-                <Show when={props.saved} fallback={<IconStar size={16} strokeWidth={1.5} />}>
-                  <IconStarFilled size={16} strokeWidth={1.5} />
-                </Show>
-                {props.saved ? "Remove saved page" : "Save page"}
-              </button>
-            </Show>
-            <Show when={props.onFind}>
-              <button
-                type="button"
-
-                aria-label={props.t?.("visual.control.find") ?? "Find in page"}
-                title={props.t?.("visual.control.find") ?? "Find in page"}
-                aria-expanded={Boolean(props.finding)}
-                aria-keyshortcuts="Control+F Meta+F"
-                disabled={
-                  props.locked || !props.tab.loaded || !display() || !!props.tab.loading || !!props.tab.loadError
-                }
-                onClick={() => props.onFind?.()}
-              >
-                <IconSearch size={16} />
-                {props.t?.("visual.control.find") ?? "Find in page"}
-              </button>
-            </Show>
-            <Show when={zoomable()}>
-              <button
-                type="button"
-
-                aria-expanded={zoomOpen()}
-                aria-label={(props.t?.("visual.control.zoom") ?? "Page zoom") + " " + props.tab.zoom + "%"}
-                title={props.t?.("visual.control.zoom") ?? "Page zoom"}
-                onClick={() => {
-                  setZoomOpen(!zoomOpen())
-                  queueMicrotask(() => zoomRow?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus())
-                }}
-              >
-                <IconExpand size={16} />
-                {props.t?.("visual.control.zoom") ?? "Page zoom"}
-                <span>{props.tab.zoom}%</span>
-              </button>
-            </Show>
-          </div>
-          {props.menu}
-        </BrowserMenu>
+        <BrowserMenu
+          scope={JSON.stringify([props.sessionID, props.tab.id, props.tab.url])}
+          active={props.active}
+          profile={props.profile}
+          busy={props.receiving}
+          popup={props.popup}
+          groups={[actions(), ...(props.menu ?? [])]}
+        />
       </div>
       {/* Keep the native view attached. An overlapping menu would hide the page being resized. */}
       <Show when={zoomOpen() && zoomable()}>
