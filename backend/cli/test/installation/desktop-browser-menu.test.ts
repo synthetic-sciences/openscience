@@ -13,7 +13,7 @@ function window() {
   })
 }
 
-function fixture(reopenDelay = 0) {
+function fixture(showTimeout = 0) {
   const opened: (Popup & { items: Item[]; click(index: number): void })[] = []
   const closed: EventEmitter[] = []
   const menus: EventEmitter[] = []
@@ -40,7 +40,7 @@ function fixture(reopenDelay = 0) {
         }
       },
     },
-    reopenDelay,
+    showTimeout,
   )
   return { show, opened, closed, menus }
 }
@@ -109,22 +109,32 @@ test("replacement, explicit cancellation and window closure discard stale clicks
   expect(owner.listenerCount("closed")).toBe(0)
 })
 
-test("a rapid reopen waits for the previous native fade and can be cancelled before it appears", async () => {
-  const menus = fixture(40)
+test("a missed native open retries once, while a visible menu can stay open indefinitely", async () => {
+  const menus = fixture(20)
   const owner = window()
-  const first = menus.show(owner, request)
-  menus.menus[0].emit("menu-will-close")
-  menus.opened[0].callback()
-  await first
+  const pending = menus.show(owner, request)
+  expect(menus.opened).toHaveLength(1)
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  expect(menus.opened).toHaveLength(2)
+  menus.menus[0].emit("menu-will-show")
+  await new Promise((resolve) => setTimeout(resolve, 40))
+  menus.opened[1].click(0)
+  expect(await pending).toBe(0)
+  expect(menus.closed).toHaveLength(0)
+})
+
+test("cancelling or dismissing a menu prevents retry, and a silent window cannot leave the trigger stuck", async () => {
+  const menus = fixture(15)
+  const owner = window()
   const cancelled = menus.show(owner, request)
   await menus.show(owner, null)
-  const retry = menus.show(owner, request)
-  expect(menus.opened).toHaveLength(1)
   expect(await cancelled).toBeNull()
-  await new Promise((resolve) => setTimeout(resolve, 60))
-  expect(menus.opened).toHaveLength(2)
-  menus.opened[1].click(0)
-  expect(await retry).toBe(0)
+  const dismissed = menus.show(owner, request)
+  menus.opened[1].callback()
+  expect(await dismissed).toBeNull()
+  expect(await menus.show(owner, request)).toBeNull()
+  expect(menus.opened).toHaveLength(4)
+  expect(menus.closed).toHaveLength(2)
 })
 
 test("browser menu bounds the anchor and never delegates roles, accelerators or submenus from IPC", async () => {

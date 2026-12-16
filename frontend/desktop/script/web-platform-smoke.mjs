@@ -142,14 +142,15 @@ export async function checkNativeBrowser(app, base, directory) {
             state.opened = read()
             const items = this.items.filter((item) => item.visible)
             state.labels = items.map((item) => (item.type === "separator" ? null : item.label))
-            setImmediate(() => {
+            // Allow time for the popup to paint and the workspace to report any occlusion.
+            setTimeout(() => {
               if (state.closed) return
               state.during = read()
               const choice = items.find((item) => item.label === label && item.enabled)
               state.selected = choice?.label
               choice?.click(choice, options.window, {})
               this.closePopup(options.window)
-            })
+            }, 100)
           })
           this.once("menu-will-close", () => {
             if (!state.during) state.atClose = read()
@@ -170,7 +171,7 @@ export async function checkNativeBrowser(app, base, directory) {
     if (result.selected !== "Close tab") await expect(menu).toHaveAttribute("aria-expanded", "false")
     if (!result.selected)
       assert.deepEqual(await inspect(), result.before, "Dismissing the native menu changed the website")
-    // The OS can dismiss a background window's menu before the next tick.
+    // The OS can dismiss a background window's menu before selection.
     // Retry only that unsolicited dismissal, never a failed or missing action.
     if (label && result.atClose && retry) return popup(label, false)
     assert.equal(result.selected, label, "Unavailable menu action: " + label + " in " + result.labels.join(", "))

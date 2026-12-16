@@ -26,8 +26,7 @@ function template(groups, select) {
 }
 
 /** A native popup over the website leaves its WebContentsView attached at the same bounds. */
-export function createBrowserMenu(Menu, reopenDelay = process.platform === "darwin" ? 300 : 0) {
-  const readyAt = new WeakMap()
+export function createBrowserMenu(Menu, showTimeout = process.platform === "darwin" ? 500 : 0) {
   const active = new WeakMap()
   return async function browserMenu(owner, request) {
     if (request === null) {
@@ -39,37 +38,50 @@ export function createBrowserMenu(Menu, reopenDelay = process.platform === "darw
     const items = template(request.groups, result.resolve)
     if (!items?.length) return null
 
-    let menu
+    const menu = Menu.buildFromTemplate(items)
     const closed = () => result.resolve(null)
     const dismiss = () => {
-      active.delete(owner)
       closed()
-      if (!owner.isDestroyed()) menu?.closePopup(owner)
+      if (!owner.isDestroyed()) menu.closePopup(owner)
     }
     active.get(owner)?.()
     active.set(owner, dismiss)
     owner.once("closed", closed)
     try {
-      // AppKit can silently drop another popup during the previous menu's
-      // dismissal animation. Only a rapid reopen in this window needs to wait.
-      const delay = (readyAt.get(owner) ?? 0) - performance.now()
-      if (delay > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delay))
-        if (active.get(owner) !== dismiss || owner.isDestroyed()) return null
-      }
       const zoom = owner.webContents.getZoomFactor()
       const [width, height] = owner.getContentSize()
       const position = (value, size) => Math.max(0, Math.min(size - 1, Math.round(value * zoom)))
-      menu = Menu.buildFromTemplate(items)
-      if (reopenDelay) menu.once("menu-will-close", () => readyAt.set(owner, performance.now() + reopenDelay))
-      menu.popup({
+      const shown = Promise.withResolvers()
+      if (showTimeout) menu.once("menu-will-show", () => shown.resolve(true))
+      const options = {
         window: owner,
         x: position(request.x, width),
         y: position(request.y, height),
         // The close notification can precede an item's click. Let that
         // command win before treating a close as Escape or an outside click.
         callback: () => setImmediate(closed),
-      })
+      }
+      // AppKit can drop a popup during a preceding dismissal animation
+      // without emitting either event. Open immediately, retry only a missing
+      // acknowledgement, and never reopen after a selection or dismissal.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        menu.popup(options)
+        if (!showTimeout) break
+        let timer
+        const received = await Promise.race([
+          shown.promise,
+          result.promise.then(() => true),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve(false), showTimeout)
+          }),
+        ])
+        clearTimeout(timer)
+        if (received) break
+        if (attempt === 1 || owner.isDestroyed()) {
+          dismiss()
+          break
+        }
+      }
       return await result.promise
     } finally {
       owner.removeListener("closed", closed)
