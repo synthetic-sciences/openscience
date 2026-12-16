@@ -1135,8 +1135,28 @@ describe("Visual pane", () => {
     expect(fake.calls).toHaveLength(0)
   })
 
+  test("Escape closes just the inline browser menu and returns focus to its trigger", async () => {
+    const fake = fakeBridge()
+    const { host } = mount(fake.bridge)
+    fake.push(state({ tabs: [], view: "web", web: { tabs: [ARXIV], active: ARXIV.id } }))
+    const panel = await menu(host)
+    // Happy DOM returns "" for the initial animation name, so Kobalte waits for animationend.
+    panel.style.animationName = "none"
+    const key = (name: string) => new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })
+    panel.dispatchEvent(key("End"))
+    const close = panel.querySelector<HTMLButtonElement>(`[aria-label="Close ${ARXIV.title}"]`)!
+    expect(document.activeElement).toBe(close)
+    const escape = key("Escape")
+    close.dispatchEvent(escape)
+    expect(escape.defaultPrevented).toBe(true)
+    await frames()
+    expect(panel.isConnected).toBe(false)
+    expect(document.activeElement).toBe(host.querySelector('[aria-label="Browser menu"]'))
+    expect(fake.calls).toEqual([])
+  })
+
   test.each(["find", "zoom"])(
-    "%s sees the page as soon as the browser menu closes, before the next frame",
+    "%s keeps the live page attached while the inline browser menu opens and closes",
     async (action) => {
       const fake = fakeBridge()
       const visibility: boolean[] = []
@@ -1146,13 +1166,15 @@ describe("Visual pane", () => {
         if (args[1] === action) visibility.push(!!report?.visible && !report.occluded)
         return send(...args)
       }
-      const { host } = mount(fake.bridge)
+      const { host, placeholder } = mount(fake.bridge)
       fake.push(state({ control: "person", view: "web", web: { tabs: [{ ...ARXIV, zoom: 100 }], active: ARXIV.id } }))
       const panel = await menu(host)
-      panel.getBoundingClientRect = rect(180, 64, 204, 236)
+      expect(panel.parentElement).toBe(host.querySelector('[aria-label="Address bar"]'))
+      panel.getBoundingClientRect = rect(100, 40, 400, 120)
+      placeholder.getBoundingClientRect = rect(100, 160, 400, 180)
       relayout()
       await frames()
-      expect(last(fake)?.occluded).toBe(true)
+      expect(last(fake)).toMatchObject({ visible: true, occluded: false, rect: { y: 160, height: 180 } })
       const label = action === "find" ? "Find in page" : "Page zoom 100%"
       panel.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
       await Promise.resolve()
@@ -1165,6 +1187,7 @@ describe("Visual pane", () => {
         host.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click()
       }
       expect(visibility).toEqual([true])
+      expect(fake.reports.every((report) => report.visible && !report.occluded)).toBe(true)
     },
   )
 

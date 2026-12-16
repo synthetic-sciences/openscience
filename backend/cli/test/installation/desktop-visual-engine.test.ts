@@ -971,6 +971,34 @@ async function command(started: any, body: unknown) {
   return { status: response.status, body: (await response.json()) as any }
 }
 
+test("the first visible empty browser prepares its views without attaching or navigating them", async () => {
+  const engine = (await start()).engine
+  const window = workspaceWindow()
+  const shown = { sessionID: "ses_a", rect: RECT, visible: true, occluded: false }
+  engine.report(window, { ...shown, visible: false })
+  engine.report(window, { ...shown, occluded: true })
+  expect(views).toHaveLength(0)
+  engine.report(window, shown)
+  engine.report(window, shown)
+  expect(views).toHaveLength(2)
+  const overlay = views.find(isOverlay)!
+  const page = views.find((view) => view.webContents.web)!
+  expect(page.webContents.getURL()).toBe("")
+  expect(overlay.webContents.files).toHaveLength(1)
+  expect(window.children).toEqual([])
+  expect(pushed(window).at(-1).web.tabs).toEqual([])
+
+  await engine.browse("ses_a", "open_address", { url: "example.org" })
+  expect(window.children[0]).toBe(page)
+  expect(window.children[1]).toBe(overlay)
+  expect(page.webContents.getURL()).toBe("https://example.org/")
+  const rect = { ...RECT, y: RECT.y + 120, height: RECT.height - 120 }
+  engine.report(window, { ...shown, rect })
+  expect(page.bounds).toEqual(rect)
+  expect(overlay.bounds).toEqual(rect)
+  expect(page.webContents.throttling.some((step) => step.allowed)).toBe(false)
+})
+
 test("a pane report shows the page at its rect, and takes it out while occluded or hidden", async () => {
   Object.defineProperty(process, "platform", { value: "linux" })
   const engine = (await start()).engine

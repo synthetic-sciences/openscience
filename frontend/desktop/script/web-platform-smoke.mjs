@@ -88,6 +88,7 @@ export async function checkNativeBrowser(app, base, directory) {
           const view = window.contentView.children.find((item) => item.webContents === contents)
           return {
             visible: Boolean(view?.getVisible() && view.getBounds().width > 0 && view.getBounds().height > 0),
+            top: view?.getBounds().y,
             url: contents.getURL(),
             loading: contents.isLoadingMainFrame(),
             sandbox: contents.getLastWebPreferences().sandbox,
@@ -128,7 +129,11 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect(button("Save a capture")).toBeVisible()
   await expect(button("Download this file")).toBeVisible()
   await expect(bookmark).toHaveAttribute("aria-pressed", "false")
-  await expect.poll(inspect).toMatchObject([{ url, visible: false }])
+  const menuBottom = await pane
+    .getByRole("dialog", { name: "Browser menu" })
+    .evaluate((el) => Math.round(el.getBoundingClientRect().bottom * window.openscienceDesktop.visual.zoomFactor()))
+  await expect.poll(async () => (await inspect())[0]?.top ?? 0).toBeGreaterThanOrEqual(menuBottom)
+  await expect.poll(inspect).toMatchObject([{ url, visible: true }])
   await bookmark.click()
   await expect(bookmark).toHaveCount(0)
   await expect.poll(inspect).toMatchObject([{ url, visible: true }])

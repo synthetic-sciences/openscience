@@ -323,9 +323,29 @@ export function createWebPages({
     })
   }
 
+  // Allocate the first sandboxed view while the person types. It has never
+  // navigated, has no owner and isn't a tab until host installs all the guards.
+  const blankView = () => new WebContentsView({ webPreferences: webTabPreferences(web.session) })
+  let spare
+  function warm() {
+    if (spare || counters.size) return
+    const view = blankView()
+    spare = view
+    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+    view.webContents.once("destroyed", () => {
+      if (spare === view) spare = undefined
+    })
+  }
+  function releaseSpare() {
+    const view = spare
+    spare = undefined
+    view?.webContents.close()
+  }
+
   // A pop-up's contents come made (with popupPreferences); a new tab's are made here.
   function host(tab, webContents) {
-    tab.view = new WebContentsView(webContents ? { webContents } : { webPreferences: webTabPreferences(web.session) })
+    tab.view = webContents ? new WebContentsView({ webContents }) : (spare ?? blankView())
+    if (tab.view === spare) spare = undefined
     traceView(tab.view, `web ${tab.id}`)
     // Kept here as well: the view drops its webContents once they are destroyed.
     tab.contents = tab.view.webContents
@@ -588,6 +608,7 @@ export function createWebPages({
 
   // One idle pass; the timer runs it every minute.
   function sweep() {
+    releaseSpare()
     for (const { sessionID, tabId } of policy.unloads()) unload(sessionID, tabId)
   }
 
@@ -596,11 +617,13 @@ export function createWebPages({
 
   function stop() {
     clearInterval(timer)
+    releaseSpare()
     for (const sessionID of [...conversations.keys()]) forget(sessionID)
     dispose()
   }
 
   return {
+    warm,
     open,
     adopt,
     /** The conversations that have website tabs. */
