@@ -1300,7 +1300,7 @@ export async function startVisualEngine({ windows, sidecar, libDir, userData, bi
         // may want a website. Prepare both native views before the first Enter.
         if (!overlays.has(window) && !control.state(sessionID).file) {
           overlayFor(window)
-          webPages.warm()
+          void webPages.warm()
         }
       }
     }

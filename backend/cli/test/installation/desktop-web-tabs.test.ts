@@ -291,16 +291,16 @@ test("an unloaded tab still counts toward the six", () => {
 
 // --- Website tabs ------------------------------------------------------------
 
-test("warming the first website view creates no tab, loads nothing and installs the guards on use", async () => {
+test("warming the first website view loads only about:blank and installs the guards before browsing", async () => {
   const attached: string[] = []
   const { pages, changes } = setup({ onContents: (sessionID, tab) => attached.push(sessionID + ":" + tab) })
-  pages.warm()
+  await pages.warm()
   pages.warm()
   expect(views).toHaveLength(1)
   const first = views[0]
   const contents = first.webContents
   expect(first.options.webPreferences).toMatchObject({ sandbox: true, nodeIntegration: false, session: webSession })
-  expect(contents.loads).toEqual([])
+  expect(contents.loads).toEqual(["about:blank"])
   expect(contents.openHandler!({ url: "https://example.org" }).action).toBe("deny")
   expect(pages.sessions()).toEqual([])
   expect(changes).toEqual([])
@@ -312,11 +312,27 @@ test("warming the first website view creates no tab, loads nothing and installs 
   expect(contents.rtcPolicy).toBe("disable_non_proxied_udp")
   expect(contents.openHandler!({ url: "http://localhost" }).action).toBe("deny")
   await pages.load("s", tabId, "https://example.org/")
-  expect(contents.loads).toEqual(["https://example.org/"])
+  expect(contents.loads).toEqual(["about:blank", "https://example.org/"])
   pages.warm()
   expect(views).toHaveLength(1)
   const next = pages.open("t")
   expect(contentsOf(pages, "t", next.tabId)).not.toBe(contents)
+})
+
+test("an immediate navigation never waits for or reuses a still-loading warm-up document", async () => {
+  const { pages } = setup()
+  const pending = Promise.withResolvers<void>()
+  holdNextLoad = pending.promise
+  const warming = pages.warm()
+  const spare = views[0].webContents
+  const { tabId } = pages.open("s")
+  const contents = contentsOf(pages, "s", tabId)
+  expect(contents).not.toBe(spare)
+  expect(spare.isDestroyed()).toBe(true)
+  await pages.load("s", tabId, "https://example.org/")
+  pending.resolve()
+  await warming
+  expect(contents.loads).toEqual(["https://example.org/"])
 })
 
 test("unused website views expire on the idle sweep or shutdown and destroyed views are never reused", () => {

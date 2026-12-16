@@ -107,6 +107,7 @@ export async function checkNativeBrowser(app, base, directory) {
   await expect.poll(inspect, { timeout: 10000 }).toMatchObject([{ url: search, loading: false, sandbox: true }])
   const address = pane.getByRole("textbox", { name: "Address", exact: true })
   await expect(address).toHaveValue(search)
+  await expect(button("Back")).toBeDisabled()
   await address.fill("journal.smoke.test/paper")
   await address.press("Enter")
   const url = "https://journal.smoke.test/paper"

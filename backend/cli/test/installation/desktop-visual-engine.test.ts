@@ -971,7 +971,7 @@ async function command(started: any, body: unknown) {
   return { status: response.status, body: (await response.json()) as any }
 }
 
-test("the first visible empty browser prepares its views without attaching or navigating them", async () => {
+test("the first visible empty browser prepares its views without attaching or visiting a site", async () => {
   const engine = (await start()).engine
   const window = workspaceWindow()
   const shown = { sessionID: "ses_a", rect: RECT, visible: true, occluded: false }
@@ -983,7 +983,8 @@ test("the first visible empty browser prepares its views without attaching or na
   expect(views).toHaveLength(2)
   const overlay = views.find(isOverlay)!
   const page = views.find((view) => view.webContents.web)!
-  expect(page.webContents.getURL()).toBe("")
+  await Promise.resolve()
+  expect(page.webContents.getURL()).toBe("about:blank")
   expect(overlay.webContents.files).toHaveLength(1)
   expect(window.children).toEqual([])
   expect(pushed(window).at(-1).web.tabs).toEqual([])
