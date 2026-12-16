@@ -111,6 +111,11 @@ describe("frontier model canonicalization", () => {
     ["openai", "gpt-6.2-sol", "openai/gpt-6.2-sol", "6.2 Sol"],
     ["anthropic", "claude-fable-5-2", "anthropic/claude-fable-5.2", "Fable 5.2"],
     ["moonshotai", "kimi-k3.1-pro", "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro"],
+    ["google", "gemini-4-carbon", "google/gemini-4-carbon", "Gemini 4 Carbon"],
+    ["google", "gemini-4-neon", "google/gemini-4-neon", "Gemini 4 Neon"],
+    ["google", "gemini-4-hydrogen", "google/gemini-4-hydrogen", "Gemini 4 Hydrogen"],
+    ["qwen", "qwen4-max", "qwen/qwen4-max", "Qwen4 Max"],
+    ["deepseek", "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash"],
   ])("%s/%s groups with its matching OpenRouter route", (providerID, modelID, routedID, label) => {
     const direct = { providerID, modelID }
     const models = [
@@ -142,6 +147,69 @@ describe("frontier model canonicalization", () => {
     expect(labels([previous], "byok")).toEqual(["Fable 5.2"])
     expect(labels([model(previous.id, "api")])).toEqual(["Fable 5.2"])
     expect(labels([])).toEqual(["Fable 5.2"])
+  })
+
+  test("DeepSeek V4 Pro on Ace shows the dated route without redirecting a saved model or a personal key", () => {
+    const old = { providerID: "openrouter", modelID: "deepseek/deepseek-v4-pro" }
+    const current = { ...old, modelID: "deepseek/deepseek-v4-pro-0813" }
+    expect(isFrontier(current)).toBe(true)
+    expect(
+      restoreModelChoice(
+        [old],
+        (route) => route.modelID === current.modelID,
+        () => current,
+      ),
+    ).toBeUndefined()
+    const direct = { providerID: "deepseek", modelID: "deepseek-v4-pro" }
+    expect(routableModelKey(direct, (route) => route.providerID === "deepseek")).toEqual(direct)
+  })
+
+  test("Wallet predecessors fill their own slots in order and never rewrite a saved route", () => {
+    const wallet = (id: string) => ({ id, provider: { id: "openrouter", source: "managed" } })
+    const old = [
+      "google/gemini-3.1-pro-preview",
+      "google/gemini-4-argon",
+      "google/gemini-3.8-flash",
+      "moonshotai/kimi-k2.7-code",
+      "qwen/qwen3.8-max",
+      "deepseek/deepseek-v4.1-flash",
+    ]
+    const current = [
+      "google/gemini-4-carbon",
+      "google/gemini-4-neon",
+      "google/gemini-4-hydrogen",
+      "moonshotai/kimi-k3.1-pro",
+      "qwen/qwen4-max",
+      "deepseek/deepseek-v4.1-flash-1214",
+    ]
+    const keys = (ids: string[]) => composerModelRoster(ids.map(wallet), "managed").map((slot) => slot.key)
+    const before = keys(old)
+    const after = keys([...old, ...current])
+    for (const id of old) {
+      const key = logicalModelKey("openrouter", id)
+      expect(before).toContain(key)
+      expect(after).not.toContain(key)
+      const saved = { providerID: "openrouter", modelID: id }
+      expect(
+        restoreModelChoice(
+          [saved],
+          () => false,
+          () => ({ ...saved, modelID: current[0]! }),
+        ),
+      ).toBeUndefined()
+      expect(
+        restoreModelChoice(
+          [saved],
+          () => true,
+          () => undefined,
+        ),
+      ).toEqual(saved)
+    }
+    for (const id of current) expect(after).toContain(logicalModelKey("openrouter", id))
+    expect(keys([...old, "moonshotai/kimi-k3"])).toContain("moonshotai/kimi-k3")
+    expect(modelDisplayName("", "openrouter", "deepseek/deepseek-v4.1-flash")).toBe("DeepSeek V4.1 Flash")
+    expect(isFrontier({ providerID: "openrouter", modelID: "qwen/qwen3.8-flash" })).toBe(true)
+    expect(isFrontier({ providerID: "openrouter", modelID: "z-ai/glm-5.3-flash" })).toBe(true)
   })
 
   test("the Astra slot follows each account through two generations of upgrades", () => {
@@ -375,8 +443,12 @@ describe("frontier model canonicalization", () => {
       "Fable 5.2",
       "Sonnet 5.5",
       "Haiku 5.5",
+      "Gemini 4 Carbon",
+      "Gemini 4 Neon",
+      "Gemini 4 Hydrogen",
       "Kimi K3.1 Pro",
       "GLM 5.4",
+      "Qwen4 Max",
       "DeepSeek V4.1 Flash",
       "Grok 4.7",
     ])

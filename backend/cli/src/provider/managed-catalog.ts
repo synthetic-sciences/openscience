@@ -1,14 +1,12 @@
-import { MODEL_SUCCESSORS } from "../../../../tooling/util/src/model-successors"
-
-export { MODEL_SUCCESSORS }
+import { ACE_MODEL_SUCCESSORS } from "../../../../tooling/util/src/model-successors"
 
 // Includes reviewed predecessors for workspaces whose gateway has not rolled
 // out the successor. A replacement mapping alone never admits an Ace route.
 const reviewed = [
   "openai/gpt-6.3-astra",
+  "openai/gpt-6.2-sol",
   "openai/gpt-6.1-terra",
   "openai/gpt-6.2-astra",
-  "openai/gpt-6.2-sol",
   "openai/gpt-6-astra",
   "openai/gpt-6-sol",
   "openai/gpt-6-luna",
@@ -19,6 +17,9 @@ const reviewed = [
   "anthropic/claude-sonnet-5",
   "anthropic/claude-haiku-5.5",
   "anthropic/claude-haiku-4.5",
+  "google/gemini-4-carbon",
+  "google/gemini-4-neon",
+  "google/gemini-4-hydrogen",
   "google/gemini-3.1-pro-preview",
   "google/gemini-3.8-flash",
   "google/gemini-4-argon",
@@ -26,8 +27,11 @@ const reviewed = [
   "z-ai/glm-5.4",
   "z-ai/glm-5.3",
   "z-ai/glm-5.3-flash",
+  "deepseek/deepseek-v4-pro-0813",
   "deepseek/deepseek-v4-pro",
+  "deepseek/deepseek-v4.1-flash-1214",
   "deepseek/deepseek-v4.1-flash",
+  "qwen/qwen4-max",
   "qwen/qwen3.8-max",
   "qwen/qwen3.8-flash",
   "moonshotai/kimi-k3.1-pro",
@@ -39,7 +43,7 @@ const reviewed = [
   "nvidia/nemotron-3-ultra-550b-a55b",
 ] as const
 
-export const MANAGED_OPENROUTER_MODELS = Object.freeze(reviewed.filter((id) => !MODEL_SUCCESSORS.has(id)))
+export const MANAGED_OPENROUTER_MODELS = Object.freeze(reviewed.filter((id) => !ACE_MODEL_SUCCESSORS.has(id)))
 export const MANAGED_OPENROUTER_MODEL_SET = new Set<string>(reviewed)
 
 type ManagedModel = {
@@ -54,9 +58,17 @@ type ManagedModel = {
   temperature?: boolean
 }
 
-// Verified against https://openrouter.ai/api/v1/models and the per-model
-// endpoints (https://openrouter.ai/api/v1/models/{id}/endpoints, which report
-// max_prompt_tokens).
+// Ace uses the synchronous Gemini limits, including thinking tokens.
+const gemini = {
+  context: 1_048_576,
+  output: 65_536,
+  input: ["text", "image", "video", "audio", "pdf"],
+  temperature: false,
+  efforts: ["low", "medium", "high", "xhigh"],
+  defaultEffort: "high",
+  requiresApproval: true,
+} as const
+
 // Runtime metadata supplies prices for the actual upstream route; this fallback
 // only keeps model identity and token budgeting usable when models.dev lags.
 export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedModel> = {
@@ -97,6 +109,7 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedMod
     input: ["text", "image", "pdf"],
     temperature: false,
     requiresApproval: true,
+    efforts: ["low", "medium", "high", "xhigh", "max"],
   },
   "openai/gpt-6-astra": {
     name: "GPT-6 Astra",
@@ -187,6 +200,15 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedMod
     output: 64_000,
     input: ["text", "image", "pdf"],
   },
+  "google/gemini-4-carbon": {
+    ...gemini,
+    name: "Gemini 4 Carbon",
+    output: 32_768,
+    efforts: ["low", "medium", "high"],
+    defaultEffort: "medium",
+  },
+  "google/gemini-4-neon": { ...gemini, name: "Gemini 4 Neon" },
+  "google/gemini-4-hydrogen": { ...gemini, name: "Gemini 4 Hydrogen" },
   "google/gemini-3.1-pro-preview": {
     name: "Gemini 3.1 Pro Preview",
     context: 1_048_576,
@@ -232,22 +254,44 @@ export const MANAGED_MODEL_DETAILS: Record<(typeof reviewed)[number], ManagedMod
   "z-ai/glm-5.3": { name: "GLM 5.3", context: 1_310_720, output: 131_072, input: ["text"] },
   "z-ai/glm-5.3-flash": {
     name: "GLM 5.3 Flash",
-    context: 1_310_720,
+    context: 1_048_576,
     output: 131_072,
     input: ["text", "image", "video"],
   },
+  "deepseek/deepseek-v4-pro-0813": {
+    name: "DeepSeek V4 Pro",
+    context: 1_048_576,
+    output: 384_000,
+    input: ["text"],
+    requiresApproval: true,
+  },
   "deepseek/deepseek-v4-pro": { name: "DeepSeek V4 Pro", context: 1_048_576, output: 384_000, input: ["text"] },
+  "deepseek/deepseek-v4.1-flash-1214": {
+    name: "DeepSeek V4.1 Flash",
+    context: 1_048_576,
+    output: 384_000,
+    input: ["text", "image"],
+    requiresApproval: true,
+  },
   "deepseek/deepseek-v4.1-flash": {
     name: "DeepSeek V4.1 Flash",
     context: 1_048_576,
     output: 384_000,
     input: ["text", "image"],
   },
+  "qwen/qwen4-max": {
+    name: "Qwen4 Max",
+    context: 1_000_000,
+    output: 131_072,
+    input: ["text", "image", "video"],
+    requiresApproval: true,
+  },
   "qwen/qwen3.8-max": { name: "Qwen 3.8 Max", context: 1_000_000, output: 131_072, input: ["text", "image", "video"] },
   // Official Flash-Next production API: https://qwen.ai/blog?id=qwen3.8-flash-next
   "qwen/qwen3.8-flash": {
     name: "Qwen 3.8 Flash Next",
     context: 1_000_000,
+    maxInput: 983_616,
     output: 131_072,
     input: ["text", "image", "video"],
   },

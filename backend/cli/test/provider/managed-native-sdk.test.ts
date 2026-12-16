@@ -3,6 +3,7 @@ import { generateText } from "ai"
 import { createXai } from "@ai-sdk/xai"
 import { GlobalBus } from "../../src/bus/global"
 import { MANAGED_MODEL_DETAILS, MANAGED_OPENROUTER_MODELS } from "../../src/provider/managed-catalog"
+import { ManagedPricing } from "../../src/provider/managed-pricing"
 
 const key = "osk_fixture_native_sdk"
 const organization = "org_native_sdk"
@@ -17,7 +18,9 @@ const catalog = MANAGED_OPENROUTER_MODELS.map((id) => {
     : id.startsWith("google/")
       ? "gemini"
       : id.startsWith("openai/")
-        ? "azure"
+        ? id === "openai/gpt-6-luna"
+          ? "azure"
+          : "openai"
         : "openrouter"
   return {
     id,
@@ -40,7 +43,7 @@ const catalog = MANAGED_OPENROUTER_MODELS.map((id) => {
       billing_basis: hosting === "openrouter" ? "provider_reported_cost" : `${hosting}_token_usage`,
       tiers: [{ input: 2, output: 6 }],
     },
-    ...(id === "openai/gpt-6-luna"
+    ...(id.startsWith("openai/")
       ? {
           fast_mode: true,
           fast_mode_details: {
@@ -76,6 +79,14 @@ const catalog = MANAGED_OPENROUTER_MODELS.map((id) => {
       : {}),
     ...(id === "anthropic/claude-haiku-5.5"
       ? { capabilities: { reasoning_efforts: ["low", "medium", "high"], reasoning_default: "medium" } }
+      : {}),
+    ...(hosting === "gemini"
+      ? {
+          capabilities: {
+            reasoning_efforts: MANAGED_MODEL_DETAILS[id].efforts,
+            reasoning_default: MANAGED_MODEL_DETAILS[id].defaultEffort,
+          },
+        }
       : {}),
     ...(id === "x-ai/grok-4.7"
       ? {
@@ -147,6 +158,27 @@ const { Provider } = await import("../../src/provider/provider")
 const { ProviderTransform } = await import("../../src/provider/transform")
 const { Instance } = await import("../../src/project/instance")
 
+test("Ace retirements survive the offline fallback without granting a replacement", () => {
+  const old = [
+    "google/gemini-3.1-pro-preview",
+    "google/gemini-4-argon",
+    "google/gemini-3.8-flash",
+    "deepseek/deepseek-v4-pro",
+  ]
+  const latest = [
+    "google/gemini-4-carbon",
+    "google/gemini-4-neon",
+    "google/gemini-4-hydrogen",
+    "deepseek/deepseek-v4-pro-0813",
+  ]
+  const availability = ManagedPricing.availability({ models: old.map((id) => ({ id, available: false })) })
+  const disabled = ManagedPricing.admitted({ prices: {}, availability })
+  for (const id of [...old, ...latest]) expect(disabled).not.toContain(id)
+  const partial = ManagedPricing.admitted({ prices: {}, availability: { "moonshotai/kimi-k3.1-pro": true } })
+  expect(partial).not.toContain("moonshotai/kimi-k2.7-code")
+  expect(partial).not.toContain("moonshotai/kimi-k3")
+})
+
 test("Ace keeps every explicitly approved curated model on the scoped OpenRouter transport", async () => {
   calls.length = 0
   const originalFetch = globalThis.fetch
@@ -204,6 +236,19 @@ test("Ace keeps every explicitly approved curated model on the scoped OpenRouter
           expect(result.text).toBe("ok")
           expect(calls.at(-1)?.url).toBe("/api/llm/proxy/openrouter/v1/chat/completions")
           expect(calls.at(-1)?.body.model).toBe(id)
+          if (id.startsWith("google/")) {
+            const carbon = id === "google/gemini-4-carbon"
+            expect(Object.keys(model.variants ?? {})).toEqual(
+              carbon ? ["low", "medium", "high"] : ["low", "medium", "high", "xhigh"],
+            )
+            expect(calls.at(-1)?.body.reasoning).toEqual({ effort: carbon ? "medium" : "high" })
+            expect(calls.at(-1)?.body.top_p).toBeUndefined()
+            expect(calls.at(-1)?.body.top_k).toBeUndefined()
+            expect(ProviderTransform.smallOptions(model)).toEqual({ reasoning: { effort: "low" } })
+            expect(ProviderTransform.smallOptions({ ...model, pricing: undefined })).toEqual({
+              reasoning: { enabled: false },
+            })
+          }
         }
         expect(provider.models["anthropic/claude-fable-5.2"].modes).toEqual({})
         expect(provider.models["x-ai/grok-4.7"].modes).toEqual({})
@@ -243,22 +288,28 @@ test("Ace keeps every explicitly approved curated model on the scoped OpenRouter
         expect(calls.at(-2)?.body.reasoning).toEqual({ effort: "low" })
         expect(calls.at(-1)?.body.reasoning).toEqual({ effort: "high" })
 
-        const luna = provider.models["openai/gpt-6-luna"]
-        expect(luna.pricing).toMatchObject({ hosting_provider: "azure", funding_fee_bps: 0 })
-        expect(luna.modes?.fast?.pricing).toMatchObject({ hosting_provider: "openai", funding_fee_bps: 0 })
-        const fast = ProviderTransform.tier(luna, "fast").options
-        const result = await generateText({
-          model: await Provider.getLanguage(luna),
-          prompt: "Hi",
-          providerOptions: ProviderTransform.providerOptions(luna, fast),
-          maxRetries: 0,
-        })
-        expect(result.text).toBe("ok")
-        expect(calls.at(-1)?.body.service_tier).toBe("priority")
+        for (const id of ["openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "openai/gpt-6.1-terra", "openai/gpt-6-luna"]) {
+          const model = provider.models[id]
+          expect(model.pricing).toMatchObject({
+            hosting_provider: id === "openai/gpt-6-luna" ? "azure" : "openai",
+            funding_fee_bps: 0,
+          })
+          expect(model.modes?.fast?.pricing).toMatchObject({ hosting_provider: "openai", funding_fee_bps: 0 })
+          const fast = ProviderTransform.tier(model, "fast").options
+          const result = await generateText({
+            model: await Provider.getLanguage(model),
+            prompt: "Hi",
+            providerOptions: ProviderTransform.providerOptions(model, fast),
+            maxRetries: 0,
+          })
+          expect(result.text).toBe("ok")
+          expect(calls.at(-1)?.body.model).toBe(id)
+          expect(calls.at(-1)?.body.service_tier).toBe("priority")
+        }
       },
     })
-    expect(calls).toHaveLength(MANAGED_OPENROUTER_MODELS.length + 7)
-    for (const call of calls) {
+    expect(calls).toHaveLength(MANAGED_OPENROUTER_MODELS.length + 10)
+    for (const [index, call] of calls.entries()) {
       expect(call.headers.get("X-Organization-ID")).toBe(organization)
       expect(call.headers.get("OpenScience-Funding-Protocol")).toBe("1")
       expect(call.headers.get("authorization")).toBe(`Bearer ${key}`)
@@ -266,7 +317,7 @@ test("Ace keeps every explicitly approved curated model on the scoped OpenRouter
       expect(call.headers.has("x-goog-api-key")).toBe(false)
       expect(call.headers.has("anthropic-beta")).toBe(false)
       expect(call.body.speed).toBeUndefined()
-      if (call !== calls.at(-1)) expect(call.body.service_tier).toBeUndefined()
+      if (index < calls.length - 4) expect(call.body.service_tier).toBeUndefined()
       expect(call.body.reasoning_effort).toBeUndefined()
       expect(call.url).toBe("/api/llm/proxy/openrouter/v1/chat/completions")
     }

@@ -16,9 +16,28 @@ export const MODEL_SUCCESSORS: ReadonlyMap<string, string> = new Map([
   ["z-ai/glm-5.3", "z-ai/glm-5.4"],
 ])
 
+// A retirement on Ace does not remove a working model from a user's own key.
+export const ACE_MODEL_SUCCESSORS: ReadonlyMap<string, string> = new Map([
+  ...MODEL_SUCCESSORS,
+  ["google/gemini-3.1-pro-preview", "google/gemini-4-carbon"],
+  ["google/gemini-4-argon", "google/gemini-4-neon"],
+  ["google/gemini-3.8-flash", "google/gemini-4-hydrogen"],
+  ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-pro-0813"],
+  ["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash-1214"],
+  ["qwen/qwen3.8-max", "qwen/qwen4-max"],
+  ["moonshotai/kimi-k2.7-code", "moonshotai/kimi-k3.1-pro"],
+])
+
+/** A missing saved Wallet route must not silently switch models or providers. */
+export function hasModelSuccessor(providerID: string, modelID: string) {
+  return (providerID === "openrouter" ? ACE_MODEL_SUCCESSORS : MODEL_SUCCESSORS).has(
+    modelCatalogID(providerID, modelID),
+  )
+}
+
 /** A gateway may skip an intermediate release during rollout. */
-export function hasModelUpgrade(id: string, available: (candidate: string) => boolean) {
-  for (let next = MODEL_SUCCESSORS.get(id); next; next = MODEL_SUCCESSORS.get(next)) {
+export function hasModelUpgrade(id: string, available: (candidate: string) => boolean, successors = MODEL_SUCCESSORS) {
+  for (let next = successors.get(id); next; next = successors.get(next)) {
     if (available(next)) return true
   }
   return false

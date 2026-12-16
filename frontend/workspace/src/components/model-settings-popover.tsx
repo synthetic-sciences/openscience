@@ -104,8 +104,10 @@ const providerIcon = (id: string) => {
 export const providerLabels: Record<string, string> = {
   anthropic: "Anthropic",
   deepseek: "DeepSeek",
+  google: "Google",
   moonshotai: "Moonshot AI",
   openai: "OpenAI",
+  qwen: "Qwen",
   xai: "xAI",
   zai: "Z.AI",
 }

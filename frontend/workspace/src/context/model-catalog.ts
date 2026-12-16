@@ -1,4 +1,4 @@
-import { MODEL_SUCCESSORS, modelCatalogID } from "@synsci/util/model-successors"
+import { hasModelSuccessor, modelCatalogID } from "@synsci/util/model-successors"
 
 export type ModelKey = { providerID: string; modelID: string }
 export type ModelProviderDisplay = { id: string; name: string }
@@ -73,9 +73,33 @@ export const COMPOSER_MODEL_ROSTER: readonly ComposerModel[] = [
     provider: "anthropic",
     previous: ["anthropic/claude-haiku-4.5"],
   },
-  { key: "moonshotai/kimi-k3-1-pro", label: "Kimi K3.1 Pro", provider: "moonshotai", previous: ["moonshotai/kimi-k3"] },
+  {
+    key: "google/gemini-4-carbon",
+    label: "Gemini 4 Carbon",
+    provider: "google",
+    previous: ["google/gemini-3.1-pro-preview"],
+  },
+  { key: "google/gemini-4-neon", label: "Gemini 4 Neon", provider: "google", previous: ["google/gemini-4-argon"] },
+  {
+    key: "google/gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
+    provider: "google",
+    previous: ["google/gemini-3.8-flash"],
+  },
+  {
+    key: "moonshotai/kimi-k3-1-pro",
+    label: "Kimi K3.1 Pro",
+    provider: "moonshotai",
+    previous: ["moonshotai/kimi-k3", "moonshotai/kimi-k2.7-code"],
+  },
   { key: "zai/glm-5-4", label: "GLM 5.4", provider: "zai", previous: ["z-ai/glm-5.3"] },
-  { key: "deepseek/deepseek-v4-1-flash", label: "DeepSeek V4.1 Flash", provider: "deepseek" },
+  { key: "qwen/qwen4-max", label: "Qwen4 Max", provider: "qwen", previous: ["qwen/qwen3.8-max"] },
+  {
+    key: "deepseek/deepseek-v4-1-flash-1214",
+    label: "DeepSeek V4.1 Flash",
+    provider: "deepseek",
+    previous: ["deepseek/deepseek-v4.1-flash"],
+  },
   { key: "xai/grok-4-7", label: "Grok 4.7", provider: "xai" },
 ]
 
@@ -140,6 +164,9 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "anthropic/claude-fable-5-2",
   "anthropic/claude-haiku-5-5",
   "anthropic/claude-opus-4-8",
+  "google/gemini-4-carbon",
+  "google/gemini-4-neon",
+  "google/gemini-4-hydrogen",
   "google/gemini-3-6-flash",
   "google/gemini-3-7-flash",
   "google/gemini-3-8-flash",
@@ -147,6 +174,7 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "zai/glm-5-2",
   "zai/glm-5-4",
   "zai/glm-5-3-flash",
+  "qwen/qwen4-max",
   "qwen/qwen3-8-max",
   "qwen/qwen3-8-flash",
   "minimax/minimax-m3",
@@ -155,8 +183,10 @@ export const FRONTIER_MODELS: ReadonlySet<string> = new Set([
   "moonshotai/kimi-k3-1-pro",
   "xiaomi/mimo-v2-6-pro",
   "deepseek/deepseek-v4-pro",
+  "deepseek/deepseek-v4-pro-0813",
   "deepseek/deepseek-v4-flash",
   "deepseek/deepseek-v4-1-flash",
+  "deepseek/deepseek-v4-1-flash-1214",
 ])
 
 function openrouterModelAlias(providerID: string, modelID: string): ModelKey | undefined {
@@ -170,7 +200,7 @@ function openrouterModelAlias(providerID: string, modelID: string): ModelKey | u
 }
 
 function superseded(model: ModelKey) {
-  return MODEL_SUCCESSORS.has(modelCatalogID(model.providerID, model.modelID))
+  return hasModelSuccessor(model.providerID, model.modelID)
 }
 
 export function routableModelKey(model: ModelKey, hasModel: (model: ModelKey) => boolean): ModelKey {
@@ -331,12 +361,18 @@ const RETIRED_LABELS: Record<string, string> = {
   "anthropic/claude-fable-5-1": "Fable 5.1",
   "anthropic/claude-sonnet-5": "Sonnet 5",
   "anthropic/claude-haiku-4-5": "Haiku 4.5",
+  "google/gemini-3-1-pro-preview": "Gemini 3.1 Pro Preview",
+  "google/gemini-4-argon": "Gemini 4 Argon",
+  "google/gemini-3-8-flash": "Gemini 3.8 Flash",
+  "qwen/qwen3-8-max": "Qwen 3.8 Max",
   "moonshotai/kimi-k3": "Kimi K3",
+  "moonshotai/kimi-k2-7-code": "Kimi K2.7 Code",
   "openai/gpt-5-6-sol": "5.6 Sol",
   "openai/gpt-5-6-terra": "5.6 Terra",
   "anthropic/claude-opus-5": "Opus 5",
   "anthropic/claude-fable-5": "Fable 5",
   "deepseek/deepseek-v4-flash": "DeepSeek V4 Flash",
+  "deepseek/deepseek-v4-1-flash": "DeepSeek V4.1 Flash",
   "xai/grok-4-6": "Grok 4.6",
 }
 
