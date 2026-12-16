@@ -36,7 +36,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Keep keyboard focus on the same Home project through refreshes, pinning and dialog dismissal. If the row disappears, focus returns to project search.
 
-- Opening the **•••** menu keeps your page visible below the address bar. Browser prepares an empty tab while you type to reduce the work needed on the first visit.
+- The browser’s **•••** dropdown keeps the page visible and in place while you choose an action. Browser prepares an empty tab while you type to reduce the work needed on the first visit.
 
 - Jump to a PDF page, show thumbnails when needed, and keep your place as you resize or zoom. Highlight notes stay within reach on later pages.
 

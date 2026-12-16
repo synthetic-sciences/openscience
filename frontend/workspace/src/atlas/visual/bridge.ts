@@ -219,6 +219,15 @@ export interface VisualBridge {
   profile(): Promise<BrowserProfile>
   /** Save only the choice for the next desktop launch. */
   selectProfile?(name: BrowserProfileID): Promise<BrowserProfile>
+  /** Open the desktop dropdown in workspace CSS pixels, or dismiss it with null.
+   * The result is the selected index across all groups, excluding separators. */
+  browserMenu?(
+    request: {
+      x: number
+      y: number
+      groups: { label: string; enabled: boolean }[][]
+    } | null,
+  ): Promise<number | null>
   /** The workspace page's zoom factor. */
   zoomFactor(): number
   /** Whether the shell's opt-in trace is on (OPENSCIENCE_VISUAL_TRACE): reports then carry `trace`. */

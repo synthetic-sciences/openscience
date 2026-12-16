@@ -33,6 +33,7 @@ import { readAppearance, resolveAppearance, saveAppearance, splashQuery, sweepAp
 
 import { workspaceOrigin, workspaceHealth, workspaceNavigation } from "./remote-workspace.mjs"
 import { localWorkspaceSender } from "./local-sender.mjs"
+import { createBrowserMenu } from "./visual/browser-menu.mjs"
 import { unpackedPath } from "./visual/files.mjs"
 import { startVisualEngine } from "./visual/index.mjs"
 import { visualEnvironment, workspaceBridge } from "./visual/launch.mjs"
@@ -1154,6 +1155,13 @@ ipcMain.handle("openscience:browser-web", async (event, sessionID, action, args)
   const owner = workspaceSender(event)
   if (!owner || !state.visual) throw new Error("Only the local workspace can use the browser")
   return state.visual.engine.browse(sessionID, action, args ?? {})
+})
+
+const browserMenu = createBrowserMenu(Menu)
+ipcMain.handle("openscience:browser-menu", async (event, request) => {
+  const owner = workspaceSender(event)
+  if (!owner || !state.visual) throw new Error("Only the local workspace can show the browser menu")
+  return browserMenu(owner, request)
 })
 
 // Settings > Browser: "Sign out of all sites".
