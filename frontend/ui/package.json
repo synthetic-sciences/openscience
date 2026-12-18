@@ -29,7 +29,7 @@
     "@tsconfig/node22": "catalog:",
     "@types/bun": "catalog:",
     "@types/jsdom": "28.0.3",
-    "@types/katex": "0.16.7",
+    "@types/katex": "0.16.8",
     "@typescript/native-preview": "catalog:",
     "global-jsdom": "29.0.0",
     "jsdom": "29.1.1",
