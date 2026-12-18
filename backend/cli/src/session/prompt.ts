@@ -181,14 +181,14 @@ export namespace SessionPrompt {
     const limit = Math.max(hard, Math.floor(window * CONTEXT_PREFLIGHT_MARGIN))
     const tools = await toolTokens(input.tools)
     const extra = input.extra ? Token.estimate(input.extra) : 0
-    const base = MessageV2.composition(input.messages, { system: input.system })
+    const base = MessageV2.composition(input.messages, { system: input.system, model: input.model })
     const current = SessionCompaction.protectedContext(input.messages, input.current.id)
     const fixed = tools + extra
     const composition = { ...base, definitions: tools, text: base.text + extra, total: base.total + fixed }
     // Attachments are part of the composition, with documents estimated the
     // way providers bill them (MessageV2.documentTokens) rather than by bytes.
     const total = composition.total
-    const newest = MessageV2.composition(current, { system: input.system }).total + fixed
+    const newest = MessageV2.composition(current, { system: input.system, model: input.model }).total + fixed
     return {
       total,
       newest,

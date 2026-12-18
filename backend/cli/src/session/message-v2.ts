@@ -790,7 +790,7 @@ export namespace MessageV2 {
    * coarse fallback the request transform applies to user attachments. */
   function viewable(model: Provider.Model, mime: string): boolean {
     if (mime.startsWith("image/")) return model.capabilities.input.image || model.capabilities.attachment
-    if (mime === "application/pdf") return model.capabilities.input.pdf || model.capabilities.attachment
+    if (mime === "application/pdf") return ProviderTransform.acceptsPdf(model)
     return false
   }
 
@@ -859,6 +859,10 @@ export namespace MessageV2 {
       if (mime === "application/pdf" && url.startsWith("data:")) {
         const pages = pdfPages(url)
         if (pages > PDF_MAX_PAGES) return oversizedPdfNote(pages, filename)
+        if (!ProviderTransform.acceptsPdf(model)) return undefined
+        const id = mediaIdentity(url)
+        if (emitted.has(id)) return DUPLICATE_PDF
+        emitted.add(id)
         return undefined
       }
       if (!isImage(mime)) return undefined
@@ -1207,6 +1211,8 @@ export namespace MessageV2 {
   export const DUPLICATE_IMAGE =
     "[Duplicate image omitted — byte-for-byte identical image content was already provided in this request.]"
 
+  export const DUPLICATE_PDF = "[Duplicate PDF omitted: the identical document was already provided in this request.]"
+
   export function mediaIdentity(url: string) {
     const comma = url.indexOf(",")
     return comma === -1 ? url : url.slice(comma + 1)
@@ -1230,6 +1236,10 @@ export namespace MessageV2 {
   // Page objects hidden inside compressed object streams are not visible to
   // this scan, so the count is a floor of one page.
   export const PDF_PAGE_TOKENS = 3_000
+  /** OpenAI bills a page's text plus a small page image. A dense 33-page paper
+   * cost about 600 tokens a page on GPT-6 Luna, so this keeps room for figures
+   * and scans. */
+  export const PDF_PAGE_TOKENS_OPENAI = 1_500
   /** The most pages a provider accepts in one PDF attachment (OpenAI: 100).
    * A 376-page scanned thesis attached whole is refused as a deterministic
    * invalid request, and the identical request would be refused again on
@@ -1254,6 +1264,9 @@ export namespace MessageV2 {
     return count
   }
 
+  /** Sized like the notes the request transform writes for a PDF the route cannot carry. */
+  const PDF_NOT_SENT = "[Attached PDF cannot be sent to this model as a document.]".padEnd(300)
+
   /** The note that stands in for a PDF too long to attach. */
   export function oversizedPdfNote(pages: number, filename?: string) {
     return `[PDF not attached${filename ? `: ${filename}` : ""}: ${pages} pages, over the ${PDF_MAX_PAGES}-page limit a provider accepts per attachment. Read its text with an extractor (pdftotext from poppler, or PyMuPDF via \`pip install pymupdf\`) and page ranges with \`literature read\`; do not attach it again]`
@@ -1261,8 +1274,9 @@ export namespace MessageV2 {
 
   /** Estimate a non-image attachment the way the provider will bill it. Files
    * without a per-page contract keep the character heuristic of their bytes. */
-  export function documentTokens(mime: string, url: string) {
-    if (mime === "application/pdf") return pdfPages(url) * PDF_PAGE_TOKENS
+  export function documentTokens(mime: string, url: string, model?: Provider.Model) {
+    if (mime === "application/pdf")
+      return pdfPages(url) * (model?.api.npm === "@ai-sdk/openai" ? PDF_PAGE_TOKENS_OPENAI : PDF_PAGE_TOKENS)
     return Token.estimate(url)
   }
 
@@ -1480,7 +1494,11 @@ export namespace MessageV2 {
   // (`time.compacted`) tool part counts its cleared placeholder with attachments dropped
   // — so a prune visibly shrinks the breakdown. `system` covers the prompt strings that
   // are not part of the message log. Powers P0 context-composition telemetry.
-  export function composition(input: WithParts[], options?: { system?: string[] }): Composition {
+  // With `model`, documents are counted as that route carries them.
+  export function composition(
+    input: WithParts[],
+    options?: { system?: string[]; model?: Provider.Model },
+  ): Composition {
     const out: Composition = {
       system: 0,
       text: 0,
@@ -1505,6 +1523,20 @@ export namespace MessageV2 {
       return true
     }
 
+    const pdfs = new Set<string>()
+    /** Count a document, or return the note that travels in its place. */
+    const addDocument = (mime: string, url: string, filename?: string): string | undefined => {
+      if (mime === "application/pdf" && url.startsWith("data:")) {
+        const pages = pdfPages(url)
+        if (pages > PDF_MAX_PAGES) return oversizedPdfNote(pages, filename)
+        if (options?.model && !ProviderTransform.acceptsPdf(options.model)) return PDF_NOT_SENT
+        const id = mediaIdentity(url)
+        if (pdfs.has(id)) return DUPLICATE_PDF
+        pdfs.add(id)
+      }
+      out.document += documentTokens(mime, url, options?.model)
+    }
+
     for (const msg of input)
       for (const part of msg.parts) {
         if (part.type === "text") {
@@ -1527,7 +1559,8 @@ export namespace MessageV2 {
             else if (!addImage(part.url)) out.text += Token.estimate(DUPLICATE_IMAGE)
           }
           // text/plain and directory files travel as text parts and are counted there.
-          if (inlineDocument(part.mime)) out.document += documentTokens(part.mime, part.url)
+          if (inlineDocument(part.mime))
+            out.text += Token.estimate(addDocument(part.mime, part.url, part.filename) ?? "")
           continue
         }
         if (part.type === "tool") {
@@ -1553,7 +1586,7 @@ export namespace MessageV2 {
                   else if (!addImage(a.url)) out[bucket] += Token.estimate(DUPLICATE_IMAGE)
                   continue
                 }
-                if (inlineDocument(a.mime)) out.document += documentTokens(a.mime, a.url)
+                if (inlineDocument(a.mime)) out[bucket] += Token.estimate(addDocument(a.mime, a.url, a.filename) ?? "")
               }
           }
           if (part.state.status === "error") out[bucket] += Token.estimate(part.state.error)
