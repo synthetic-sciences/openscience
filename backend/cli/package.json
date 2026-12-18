@@ -40,7 +40,7 @@
     "@typescript/native-preview": "catalog:",
     "happy-dom": "20.9.0",
     "typescript": "catalog:",
-    "vscode-languageserver-types": "3.18.4"
+    "vscode-languageserver-types": "3.18.6"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "0.29.0",
