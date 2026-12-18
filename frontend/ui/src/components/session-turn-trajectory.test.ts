@@ -1693,6 +1693,74 @@ describe("execution inspection", () => {
   })
 })
 
+describe("recovered request size", () => {
+  const tooLarge: NonNullable<AssistantMessage["error"]> = {
+    name: "MessageContextWindowError",
+    data: { message: "This message cannot fit in the context window. OpenScience is compacting earlier history." },
+  }
+  const rejected = { ...assistant(3), error: tooLarge }
+  const carrier: UserMessage = { ...user, id: "msg_0003", internal: { type: "compaction", auto: true } } as UserMessage
+  const summary = (fields: Partial<AssistantMessage>): AssistantMessage => ({
+    ...assistant(),
+    id: "msg_0004",
+    parentID: carrier.id,
+    summary: true,
+    ...fields,
+  })
+  const show = (messages: Store["message"][string], status: Store["session_status"][string]) => {
+    const [store] = reactive.createStore<Store>({
+      ...empty(),
+      session_status: { [sessionID]: status },
+      message: { [sessionID]: messages },
+      part: {
+        [user.id]: [],
+        [rejected.id]: [],
+        [carrier.id]: [{ id: "prt_c", sessionID, messageID: carrier.id, type: "compaction", auto: true }],
+        msg_0004: [],
+        msg_0005: [],
+      },
+    })
+    return mount(() => turn.SessionTurn({ sessionID, messageID: user.id }), store, { resendTurn: () => undefined })
+  }
+  const card = (host: HTMLElement) => host.querySelector(".session-state-card")
+
+  test("shows compaction in progress instead of a failed turn", async () => {
+    const host = show([user, rejected, carrier, summary({})], { type: "compacting" } as Store["session_status"][string])
+    await ready(() => host.textContent?.includes("Compacting context") ?? false)
+    expect(card(host)).toBeNull()
+  })
+
+  test("drops the card once the turn carries on", async () => {
+    const next: AssistantMessage = { ...assistant(6), id: "msg_0005", parentID: carrier.id, finish: "stop" }
+    const host = show([user, rejected, carrier, summary({ time: { created: 4, completed: 5 } }), next], {
+      type: "idle",
+    })
+    await ready(() => host.querySelector('[data-component="session-turn"]') !== null)
+    await settle()
+    expect(card(host)).toBeNull()
+  })
+
+  test("shows why compaction failed, not the size error before it", async () => {
+    const failed = summary({
+      time: { created: 4, completed: 5 },
+      error: {
+        name: "APIError",
+        data: { message: "Bad Request: fixture reason", statusCode: 400, isRetryable: false },
+      },
+    })
+    const host = show([user, rejected, carrier, failed], { type: "idle" })
+    await ready(() => card(host) !== null)
+    expect(card(host)?.textContent).toContain("Bad Request: fixture reason")
+    expect(card(host)?.textContent).not.toContain("cannot fit")
+  })
+
+  test("keeps the card when the session stopped before recovering", async () => {
+    const host = show([user, rejected], { type: "idle" })
+    await ready(() => card(host) !== null)
+    expect(card(host)?.textContent).toContain("cannot fit")
+  })
+})
+
 describe("timeout recovery", () => {
   const timeout: NonNullable<AssistantMessage["error"]> = {
     name: "APIError",
