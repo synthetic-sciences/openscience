@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url"
 import { DarwinResponsibilityLauncher } from "./darwin-responsibility-launcher"
 import { ProcessIdentity } from "./process-identity"
 import { LinuxSubreaper } from "./linux-subreaper"
+import { isSourceRuntime } from "./source-runtime"
 
 export const WINDOWS_JOB_LAUNCHER_ARG = "__openscience_windows_job_launcher__"
 
@@ -77,13 +78,11 @@ export namespace WindowsJobLauncher {
     }
     const release = path.join(os.tmpdir(), `openscience-job-release-${process.pid}-${crypto.randomUUID()}`)
     if (process.platform === "linux" && input.linuxOwner) pendingLinuxLaunches.add(release)
-    const executable = path.basename(process.execPath).toLowerCase()
-    const sourceRuntime = executable === "bun" || executable === "bun.exe"
     const entry = fileURLToPath(new URL("../bootstrap.ts", import.meta.url))
     return {
       file: process.execPath,
       args: [
-        ...(sourceRuntime ? [entry] : []),
+        ...(isSourceRuntime() ? [entry] : []),
         WINDOWS_JOB_LAUNCHER_ARG,
         release,
         ...(input.linuxOwner ? ["linux", String(input.linuxOwner.pid), input.linuxOwner.identity] : []),
