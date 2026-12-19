@@ -309,6 +309,31 @@ describe("Deliverables.detect", () => {
   })
 })
 
+describe("Deliverables.detect when the person says to hold off", () => {
+  const table = "The table goes to results/final_v5.csv with columns run,macro_f1. "
+  test.each([
+    "Do not create any files until I ask.",
+    "Don't write anything yet.",
+    "Please don’t create the file until I tell you.",
+    "Do not save any output files for now.",
+    "Wait for my go-ahead before writing it.",
+    "Hold off on creating files until I confirm.",
+  ])("owes nothing after: %s", (hold) => {
+    expect(Deliverables.detect(table + hold)).toEqual([])
+    expect(Deliverables.detect(`${hold}\n\n${table}`)).toEqual([])
+  })
+
+  test.each([
+    "Write results/final_v5.csv. Do not create any other files.",
+    "Write results/final_v5.csv. Do not write the file until every test passes.",
+    "Write results/final_v5.csv. Do not modify the inputs.",
+    "Write results/final_v5.csv. Don't wait for me to ask.",
+    "Write results/final_v5.csv. Do not create files outside results/.",
+  ])("still owes the file after: %s", (text) => {
+    expect(Deliverables.detect(text)).toEqual(["results/final_v5.csv"])
+  })
+})
+
 describe("Deliverables.check", () => {
   test("flags missing, empty, malformed, placeholder, NaN and duplicate-id outputs", async () => {
     await using tmp = await tmpdir()
