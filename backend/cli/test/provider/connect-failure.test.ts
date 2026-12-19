@@ -30,9 +30,12 @@ describe("connection-phase transport failures", () => {
     const timings: Provider.RequestTiming[] = []
     const error = await attempt(`http://127.0.0.1:${port}/v1/chat/completions`, timings)
     expect(error).toBeInstanceOf(Provider.TransportError)
-    expect(error).toMatchObject({ phase: "connect", code: "ConnectionRefused" })
+    expect(error).toMatchObject({ phase: "connect" })
+    const code = (error as Provider.TransportError).code
+    // Bun 1.3 names it ConnectionRefused, Bun 1.4 ECONNREFUSED.
+    expect(["ConnectionRefused", "ECONNREFUSED"]).toContain(code)
     expect(Provider.isRequestTimeoutError(error)).toBe(false)
-    expect(Provider.transportCode((error as Error).cause)).toBe("ConnectionRefused")
+    expect(Provider.transportCode((error as Error).cause)).toBe(code)
     expect(timings).toMatchObject([{ outcome: "error", connectTimeoutMs: 5_000 }])
   })
 

@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
+import fs from "fs/promises"
 import { Auth } from "../../src/auth"
 import { WorkerSettings } from "../../src/config/worker-settings"
 import { OpenScience } from "../../src/openscience"
@@ -49,6 +50,8 @@ async function inProject(fn: () => Promise<void>) {
 const cooled: string[] = []
 afterEach(async () => {
   for (const key of cooled.splice(0)) await RouteState.clear(key)
+  // Saved lists are global: left behind, they offer worker_status to every later test.
+  await fs.rm(WorkerSettings.file(), { force: true })
 })
 
 test("fast with a configured list never falls through to deep", async () => {
