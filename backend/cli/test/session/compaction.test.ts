@@ -1732,11 +1732,25 @@ describe("session.compaction pinned root instruction", () => {
     })
   })
 
+  test("the handoff carries what the person said earlier, related to the newest request or not", () => {
+    for (const prompt of [
+      SessionCompaction.buildHandoffPrompt({ requests: ["Reply with the reading."] }),
+      SessionCompaction.buildHandoffPrompt({ previousSummary: "PRIOR", requests: ["Reply with the reading."] }),
+    ]) {
+      expect(prompt).toContain("## User's facts & standing rules")
+      expect(prompt).toContain("even when unrelated to the Objective")
+    }
+    expect(SessionCompaction.buildHandoffPrompt({ previousSummary: "PRIOR" })).toContain(
+      "Never drop an item from User's facts & standing rules",
+    )
+  })
+
   test("the handoff template keeps deliverables verbatim and findings with numbers, in order", () => {
     const prompt = SessionCompaction.buildHandoffPrompt({})
     const order = [
       "## Objective",
       "## Deliverables (verbatim)",
+      "## User's facts & standing rules",
       "## Constraints & Decisions",
       "## Findings so far",
       "## Work State",

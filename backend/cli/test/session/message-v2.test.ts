@@ -561,11 +561,16 @@ describe("session.message-v2.toModelMessage", () => {
             filename: "img.png",
             data: "https://example.com/img.png",
           },
-          { type: "text", text: "What did we do so far?" },
+          { type: "text", text: MessageV2.COMPACTION_INTRO },
           { type: "text", text: "The following tool was executed by the user" },
         ],
       },
     ])
+  })
+
+  test("a compaction tells the model that the record replaces the conversation", () => {
+    expect(MessageV2.COMPACTION_INTRO).toContain("replaced")
+    expect(MessageV2.COMPACTION_INTRO).toContain("the person told you")
   })
 
   test("converts assistant tool completion into tool-call + tool-result messages with attachments", () => {

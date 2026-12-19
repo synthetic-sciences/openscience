@@ -280,6 +280,7 @@ export namespace SessionLoopState {
           if (!related) return state
           const summary = message.info.summary === true
           const finished = !!message.info.finish
+          const progressed = progress(message.info)
           const stepped = !message.info.error || message.parts.length > 0 || summary
           return {
             ...state,
@@ -294,6 +295,7 @@ export namespace SessionLoopState {
                 : finished
                   ? 0
                   : state.overflowCompactions,
+            preflightRecoveries: progressed ? 0 : state.preflightRecoveries,
           }
         }
         const kind = messageKind(message.info)
@@ -390,9 +392,15 @@ export namespace SessionLoopState {
     return "compact"
   }
 
-  /** Find the single preflight rejection that crashed before its durable
-   * continuation was written. Any existing recovery in the epoch proves the
-   * bounded attempt was already consumed, even if a later rejection followed. */
+  /** A provider step the turn really took. A summary is not one: compacting
+   * again and again without a step in between gets nowhere. */
+  export function progress(info: MessageV2.Assistant) {
+    return !!info.finish && info.finish !== "compact" && info.summary !== true && !info.error
+  }
+
+  /** Find the preflight rejection that crashed before its durable continuation
+   * was written. A recovery in the epoch consumed the bounded attempt unless
+   * the turn has taken a step since. */
   export function pendingPreflight(messages: MessageV2.WithParts[]) {
     const error = messages.findLast(
       (message): message is MessageV2.WithParts & { info: MessageV2.Assistant } =>
@@ -407,14 +415,23 @@ export namespace SessionLoopState {
     const epoch = source.info.internal?.epoch ?? source.info.id
     const after = messages.slice(messages.findIndex((message) => message.info.id === source.info.id) + 1)
     if (after.some((message) => external(message))) return
-    const recovered = after.some(
+    const recovery = after.findLast(
       (message) =>
         message.info.role === "user" &&
         messageKind(message.info) === "context" &&
         message.info.internal?.type === "continuation" &&
         message.info.internal.epoch === epoch,
     )
-    if (recovered) return
+    const stepped =
+      !!recovery &&
+      after.some(
+        (message) =>
+          message.info.role === "assistant" &&
+          message.info.id > recovery.info.id &&
+          message.info.id < error.info.id &&
+          progress(message.info),
+      )
+    if (recovery && !stepped) return
     return { user: source.info, epoch }
   }
 
@@ -433,7 +450,9 @@ export namespace SessionLoopState {
   }
 
   /** One synthetic continuation may close an oversized active turn and make
-   * it reducible. More retries in the same epoch cannot create new room. */
+   * it reducible. Another before the turn takes a step cannot create new room;
+   * a step (`progress`) clears the count, so long work compacts as often as it
+   * fills the window. */
   export function preflightRecovery(input: { attempts: number }) {
     return input.attempts === 0
   }

@@ -465,6 +465,9 @@ export namespace SessionCompaction {
 ## Deliverables (verbatim)
 - [every output the request or its specification names, copied exactly: paths, formats, columns/keys, units, rounding, naming, exclusions, method constraints; mark each done / pending / blocked. Write "(none specified)" if the request names no outputs]
 
+## User's facts & standing rules
+- [every fact, name, value, preference and lasting instruction the user stated in any earlier message, in their words, even when unrelated to the Objective: the user will expect it to be remembered. A rule about every reply stays in force until the user withdraws it. Leave out what applied to one finished request only]
+
 ## Constraints & Decisions
 - [rules/preferences that must hold, decisions made and WHY, key assumptions — the things a fresh agent would otherwise get wrong]
 
@@ -511,12 +514,12 @@ export namespace SessionCompaction {
     const head = opts.previousSummary
       ? `You are UPDATING an existing handoff, not writing a new one. New conversation turns have happened since it was written; fold them in.
 
-Update the handoff below. PRESERVE still-true items verbatim; move \`In progress\` items to \`Done (verified)\` once completed; move resolved blockers out of \`Blocked / open\`; drop stale detail; append genuinely new facts. Keep the Objective bound to the user's EXPLICIT request — do not broaden it. Re-emit the exact same Markdown structure below (keep every section; write "(none)" when empty).
+Update the handoff below. PRESERVE still-true items verbatim; move \`In progress\` items to \`Done (verified)\` once completed; move resolved blockers out of \`Blocked / open\`; drop stale detail; append genuinely new facts. Never drop an item from User's facts & standing rules unless the user withdrew or corrected it. Keep the Objective bound to the user's EXPLICIT request — do not broaden it. Re-emit the exact same Markdown structure below (keep every section; write "(none)" when empty).
 
 <previous-summary>
 ${opts.previousSummary}
 </previous-summary>`
-      : `Write a self-contained handoff so another agent can continue this work WITHOUT re-reading the files or re-deriving state. This handoff is the ONLY context that agent will have — capture everything needed to act, and nothing more.
+      : `Write a self-contained handoff so another agent can continue this work WITHOUT re-reading the files or re-deriving state. This handoff is the ONLY context that agent will have — capture everything needed to act and everything the user asked or expects to be remembered, and nothing more.
 
 Output exactly this Markdown structure, keeping every section (write "(none)" when a section is empty).`
     return `${head}${request}\n\n${HANDOFF_STRUCTURE}\n\n${HANDOFF_RULES}${focus}`
@@ -650,8 +653,15 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
       if (index > current || message.info.role !== "user") return false
       return answered.has(message.info.id) || compacted(message)
     })
+    // The continuation after a size rejection closes the span it rejected. The
+    // rejection itself hangs off the person's request, so a later span, opened
+    // by a compaction's own continuation, has no other record of being closed.
+    const recovery = messages.findLastIndex(
+      (message, index) =>
+        index <= current && message.info.role === "user" && SessionLoopState.messageKind(message.info) === "context",
+    )
     const start = messages.findIndex(
-      (message, index) => index > boundary && index <= current && message.info.role === "user",
+      (message, index) => index > boundary && index >= recovery && index <= current && message.info.role === "user",
     )
     if (start < 0) return []
     return messages.slice(start)

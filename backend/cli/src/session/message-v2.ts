@@ -982,7 +982,7 @@ export namespace MessageV2 {
           if (part.type === "compaction") {
             userMessage.parts.push({
               type: "text",
-              text: "What did we do so far?",
+              text: COMPACTION_INTRO,
             })
           }
           if (part.type === "subtask") {
@@ -1204,6 +1204,11 @@ export namespace MessageV2 {
   // allowance here; the independent byte-size guard below still blocks media that a
   // provider cannot accept.
   export const IMAGE_TOKENS = 1600
+  /** Precedes every compaction summary. Without it some models
+   * take the summary for an ordinary reply and deny knowing what it records. */
+  export const COMPACTION_INTRO =
+    "The record below replaced our earlier conversation. It is your memory of what the person told you; its standing rules still hold."
+
   export const DUPLICATE_IMAGE =
     "[Duplicate image omitted — byte-for-byte identical image content was already provided in this request.]"
 

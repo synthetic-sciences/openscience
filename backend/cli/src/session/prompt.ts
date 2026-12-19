@@ -984,7 +984,8 @@ export namespace SessionPrompt {
     let overflowCompactions = recovered.overflowCompactions
     // A preflight rejection gets one durable synthetic continuation. It turns
     // the rejected active span into reducible history without requiring a
-    // person to notice the stalled session and type "resume".
+    // person to notice the stalled session and type "resume". Each step taken
+    // since earns the next one.
     let preflightRecoveries = recovered.preflightRecoveries
     // Compact once, then don't compact again until context drops back under the
     // threshold. Prevents an infinite compaction loop when fixed system+tool+
@@ -2204,6 +2205,7 @@ export namespace SessionPrompt {
         continue
       }
       overflowCompactions = 0
+      if (SessionLoopState.progress(processor.message)) preflightRecoveries = 0
       if (result === "compact") await armedCompact()
       continue
     }

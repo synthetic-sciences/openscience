@@ -502,6 +502,43 @@ describe("session loop restart state", () => {
     expect(SessionLoopState.restore(reloaded)).toMatchObject({ preflightRecoveries: 1 })
   })
 
+  test("a step finished after a recovery earns the next one", () => {
+    const source = user("001", [text("001", "read every file")])
+    const recovery = (id: string) => {
+      const message = user(id, [text(id, "continue", { synthetic: true, kind: "context" })], "context")
+      if (message.info.role !== "user" || message.info.internal?.type !== "continuation") throw new Error("bad fixture")
+      message.info.internal.epoch = "001"
+      return message
+    }
+    const rejected = (id: string) => {
+      const message = assistant(id, "001", "")
+      if (message.info.role !== "assistant") throw new Error("bad fixture")
+      message.info.error = new MessageV2.ContextWindowError({ message: "request did not fit" }).toObject()
+      return message
+    }
+    const before = [source, rejected("002"), recovery("003")]
+    const summary = assistant("004", "003", "stop", true)
+    const step = assistant("005", "003", "tool-calls")
+
+    // The summary alone is not progress: a request that is itself too big
+    // would otherwise compact forever.
+    expect(SessionLoopState.restore([...before, summary]).preflightRecoveries).toBe(1)
+    expect(SessionLoopState.restore([...before, summary, step]).preflightRecoveries).toBe(0)
+    expect(SessionLoopState.restore([...before, summary, step, rejected("006"), recovery("007")])).toMatchObject({
+      preflightRecoveries: 1,
+    })
+
+    // A crash between the later rejection and its continuation is repaired too.
+    expect(SessionLoopState.pendingPreflight([...before, summary, rejected("006")])).toBeUndefined()
+    expect(SessionLoopState.pendingPreflight([...before, summary, step, rejected("006")])).toEqual({
+      user: source.info as MessageV2.User,
+      epoch: "001",
+    })
+    expect(
+      SessionLoopState.pendingPreflight([...before, summary, step, rejected("006"), recovery("007")]),
+    ).toBeUndefined()
+  })
+
   test("repairs only a preflight error that crashed before its continuation", () => {
     const source = user("001", [text("001", "run the genome pipeline")])
     const error = assistant("002", "001", "")

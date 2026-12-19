@@ -1124,3 +1124,77 @@ describe("compaction edge cases", () => {
     }
   }, 30_000)
 })
+
+describe("a task longer than its window", () => {
+  const WINDOW = 100_000
+  const files = (count: number) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [
+        `run${index + 1}.txt`,
+        `VALUE_${index + 1}\n${"sample voltage ridge carbon\n".repeat(1_600)}`,
+      ]),
+    )
+  const run = async (input: { count: number; system?: string }) => {
+    let next = 0
+    let folder = ""
+    const provider = fixture(({ kind }) => {
+      if (kind === "summary")
+        return reply(`## Objective\n- Read every file.\n\n## Next Move\n1. Read file ${next + 1}.`)
+      if (next >= input.count) return reply("ALL_FILES_READ")
+      next++
+      return toolCall("read", { filePath: path.join(folder, `run${next}.txt`) }, `call_read_${next}`)
+    })
+    try {
+      return await withProject({
+        config: { ...stressProviderConfig(provider.url), compaction: { prune: false } },
+        files: files(input.count),
+        fn: async (root) => {
+          folder = root
+          const session = await Session.create({ title: "Long task" })
+          const result = await SessionPrompt.prompt({
+            sessionID: session.id,
+            model: MODEL,
+            agent: "research",
+            context: WINDOW,
+            system: input.system,
+            parts: [{ type: "text", text: `Read run1.txt to run${input.count}.txt in ${root}, one per step.` }],
+          })
+          const requests = provider.requests.length
+          const replay = await SessionPrompt.loop(session.id)
+          return {
+            result,
+            replay,
+            replayed: provider.requests.length - requests,
+            summaries: provider.summaries().length,
+            mains: provider.mains(),
+            history: await Session.messages({ sessionID: session.id }),
+          }
+        },
+      })
+    } finally {
+      provider.stop()
+    }
+  }
+
+  test("compacts every time the work fills the window and finishes", async () => {
+    const done = await run({ count: 14 })
+    if (done.result.info.role !== "assistant") throw new Error("expected an assistant reply")
+    expect(done.result.info.error).toBeUndefined()
+    expect(text(done.result)).toContain("ALL_FILES_READ")
+    expect(done.summaries).toBeGreaterThanOrEqual(2)
+    expect(done.mains).toHaveLength(15)
+    // The request itself survives every compaction verbatim.
+    expect(done.mains.at(-1)!.body).toContain("Read run1.txt to run14.txt")
+    expect(done.replay.info.id).toBe(done.result.info.id)
+    expect(done.replayed).toBe(0)
+  }, 60_000)
+
+  test("stops after one attempt when the request cannot fit however much is compacted", async () => {
+    const done = await run({ count: 1, system: "fixed instruction ".repeat(20_000) })
+    if (done.result.info.role !== "assistant") throw new Error("expected an assistant reply")
+    expect(done.result.info.error?.data.message).toContain("cannot fit")
+    expect(done.mains).toHaveLength(0)
+    expect(done.summaries).toBeLessThanOrEqual(1)
+    expect(done.replayed).toBe(0)
+  }, 60_000)
+})

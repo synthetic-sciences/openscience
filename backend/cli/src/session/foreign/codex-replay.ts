@@ -4,13 +4,11 @@
 // Other routes never see the encrypted item; they get the summary text.
 import { Instance } from "../../project/instance"
 import { Storage } from "../../storage/storage"
+import { MessageV2 } from "../message-v2"
 
 export namespace CodexReplay {
   type Stored = { item: Record<string, unknown>; summaryText: string; keptUserMessages: string[] }
   type Item = Record<string, unknown>
-
-  // The question OpenScience puts before every compaction summary (MessageV2.toModelMessages).
-  const CARRIER_QUESTION = "What did we do so far?"
 
   function text(item: Item): string | undefined {
     const content = item.content
@@ -51,7 +49,9 @@ export namespace CodexReplay {
         content: [{ type: "input_text", text: value }],
       }))
       const start =
-        index > 0 && input[index - 1].role === "user" && text(input[index - 1]) === CARRIER_QUESTION ? index - 1 : index
+        index > 0 && input[index - 1].role === "user" && text(input[index - 1]) === MessageV2.COMPACTION_INTRO
+          ? index - 1
+          : index
       input.splice(start, index - start + 1, ...kept, record.item)
       // Only the newest compaction is ever in view (filterCompacted drops older history).
       changed = true
