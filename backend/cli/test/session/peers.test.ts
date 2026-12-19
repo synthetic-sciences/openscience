@@ -3,13 +3,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { Storage } from "../../src/storage/storage"
 import { tmpdir } from "../fixture/fixture"
-
-/** Store a session as another folder of the same project would have. */
-async function move(session: Session.Info, directory: string, updated = session.time.updated) {
-  const moved = { ...session, directory, time: { ...session.time, updated } }
-  await Storage.write(["session", Instance.project.id, session.id], moved)
-  return moved
-}
+import { move } from "../fixture/recall"
 
 test("peer reads a session from another folder without allowing writes to it", async () => {
   await using tmp = await tmpdir({ git: true })

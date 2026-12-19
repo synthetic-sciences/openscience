@@ -7,18 +7,8 @@ import { Storage } from "../../src/storage/storage"
 import { recallProject } from "../../src/tool/recall-project"
 import { RecallTool } from "../../src/tool/recall"
 import { tmpdir } from "../fixture/fixture"
+import { context, exchange } from "../fixture/recall"
 
-function context(sessionID: string) {
-  return {
-    sessionID,
-    messageID: "msg_now",
-    agent: "research",
-    abort: new AbortController().signal,
-    messages: [] as MessageV2.WithParts[],
-    metadata: () => {},
-    ask: async () => {},
-  }
-}
 async function search(sessionID: string, pattern = ".+", limit = 100) {
   const tool = await RecallTool.init()
   return tool.execute({ scope: "project", pattern, limit }, context(sessionID))
@@ -829,46 +819,3 @@ test.each(["OPENSCIENCE_DISABLE_PROJECT_MEMORY", "OPENSCIENCE_DISABLE_PROJECT_CO
     })
   },
 )
-async function exchange(sessionID: string, user: string, answer: string, options: Partial<MessageV2.Assistant> = {}) {
-  const prompt: MessageV2.User = {
-    id: Identifier.ascending("message"),
-    sessionID,
-    role: "user",
-    time: { created: Date.now() },
-    agent: "research",
-    model: { providerID: "test", modelID: "test" },
-    effort: "normal",
-  }
-  await Session.updateMessage(prompt)
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID,
-    messageID: prompt.id,
-    type: "text",
-    text: user,
-  })
-  const assistant = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID,
-    role: "assistant",
-    parentID: prompt.id,
-    time: { created: Date.now(), completed: Date.now() },
-    mode: "research",
-    agent: "research",
-    modelID: "test",
-    providerID: "test",
-    path: { cwd: Instance.directory, root: Instance.worktree },
-    cost: 0,
-    tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
-    finish: "stop",
-    ...options,
-  })
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID,
-    messageID: assistant.id,
-    type: "text",
-    text: answer,
-  })
-  return { prompt, assistant }
-}
