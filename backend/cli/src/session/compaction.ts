@@ -146,6 +146,16 @@ export namespace SessionCompaction {
     return { context, usable }
   }
 
+  /** Room a turn keeps beside its PDFs, for instructions, tools and the work. */
+  const DOCUMENT_ROOM = 40_000
+
+  /** The PDFs a request replaces with a note. One that filled the window was
+   * dropped by the compaction it caused and opened again after it, without end. */
+  export function withheldDocuments(messages: MessageV2.WithParts[], model: Provider.Model, usable: number) {
+    const hard = Math.floor(usable * SessionPrompt.CONTEXT_PREFLIGHT_MARGIN)
+    return MessageV2.withheldDocuments(messages, model, Math.max(hard - DOCUMENT_ROOM, Math.floor(hard / 4)))
+  }
+
   export async function isOverflow(input: {
     tokens: MessageV2.Assistant["tokens"]
     model: Provider.Model
@@ -652,7 +662,11 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
   // silently 0 — a huge PDF turn must not look tiny to the tail budget. (Superseded/dedupe
   // is cross-message state selectTail doesn't have; the tail is recent, where a part is the
   // kept first copy, not a later duplicate — so ignoring it only rarely over-counts.)
-  export function messageTokens(msg: MessageV2.WithParts): number {
+  export function messageTokens(msg: MessageV2.WithParts, withheld?: ReadonlySet<string>): number {
+    const document = (file: { mime: string; url: string; filename?: string }) =>
+      withheld?.has(MessageV2.mediaIdentity(file.url))
+        ? Token.estimate(MessageV2.withheldPdfNote(MessageV2.pdfPages(file.url), file.filename))
+        : MessageV2.documentTokens(file.mime, file.url)
     let total = 0
     for (const part of msg.parts) {
       if (part.type === "text") {
@@ -666,9 +680,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
       if (part.type === "file") {
         // text/plain + directory files are folded into text upstream, not shipped as files.
         if (part.mime === "text/plain" || part.mime === "application/x-directory") continue
-        total += part.mime.startsWith("image/")
-          ? MessageV2.imageTokens(part.url)
-          : MessageV2.documentTokens(part.mime, part.url)
+        total += part.mime.startsWith("image/") ? MessageV2.imageTokens(part.url) : document(part)
         continue
       }
       if (part.type === "tool") {
@@ -680,9 +692,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
           total += Token.estimate(compacted ? MessageV2.toolSummary(part.tool, part.state) : part.state.output)
           if (!compacted)
             for (const a of part.state.attachments ?? [])
-              total += a.mime.startsWith("image/")
-                ? MessageV2.imageTokens(a.url)
-                : MessageV2.documentTokens(a.mime, a.url)
+              total += a.mime.startsWith("image/") ? MessageV2.imageTokens(a.url) : document(a)
         }
         if (part.state.status === "error") total += Token.estimate(part.state.error)
       }
@@ -752,7 +762,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
   // when the tail would cover everything or there is nothing older to summarize.
   export function selectTail(
     messages: MessageV2.WithParts[],
-    opts: { tailTurns: number; tailTokens: number },
+    opts: { tailTurns: number; tailTokens: number; withheld?: ReadonlySet<string> },
   ): { tailStartId?: string } {
     // A turn begins where the person typed. Harness continuations, worker
     // wake-ups and the compaction carrier extend the turn before them: two
@@ -766,7 +776,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     if (turnStarts.length < 2) return {}
     const turnSize = (start: number, end: number) => {
       let sum = 0
-      for (let i = start; i < end; i++) sum += messageTokens(messages[i])
+      for (let i = start; i < end; i++) sum += messageTokens(messages[i], opts.withheld)
       return sum
     }
     let tokens = 0
@@ -927,15 +937,16 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     const tailTurns = cfg.compaction?.tailTurns ?? TAIL_TURNS
     const tailTokens =
       cfg.compaction?.tailTokens ?? Math.min(TAIL_TOKENS_MAX, Math.max(TAIL_TOKENS_MIN, Math.floor(usable * 0.2)))
-    const { tailStartId } = selectTail(input.messages, { tailTurns, tailTokens })
+    const withheld = withheldDocuments(input.messages, convModel, usable)
+    const { tailStartId } = selectTail(input.messages, { tailTurns, tailTokens, withheld })
     const tailIdx = tailStartId ? input.messages.findIndex((m) => m.info.id === tailStartId) : -1
     const head = tailIdx > 0 ? input.messages.slice(0, tailIdx) : input.messages
     // The newest request lies in the tail when the head ends before it; the
     // summarizer is told about it, or it would hand off the previous request.
     const live = tailIdx > 0 ? tailRequests(input.messages, tailStartId) : []
     if (userMessage.internal?.type === "compaction") {
-      userMessage.internal.before = MessageV2.composition(input.messages, { model: convModel }).total
-      userMessage.internal.headTokens = MessageV2.composition(head, { model: convModel }).total
+      userMessage.internal.before = MessageV2.composition(input.messages, { model: convModel, withheld }).total
+      userMessage.internal.headTokens = MessageV2.composition(head, { model: convModel, withheld }).total
       await Session.updateMessage(userMessage)
     }
     const carrier = input.messages
@@ -1077,10 +1088,12 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
                     keepRecentImages: recentImages(config),
                     imageBytes: imageBytes(route),
                     conversation: input.messages,
+                    withheld,
                   }
                 : {
                     stripMedia: true,
                     conversation: input.messages,
+                    withheld,
                     ...(reduced ? { toolOutputMaxChars: REDUCED_TOOL_OUTPUT_CHARS } : {}),
                   },
             ),
@@ -1106,7 +1119,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     // A head whose own estimate already exceeds the window cannot ride the
     // cached prefix; that request would only come back as an overflow, so it
     // starts at reduced fidelity.
-    const headTokens = MessageV2.composition(head, { model }).total
+    const headTokens = MessageV2.composition(head, { model, withheld }).total
     const full = headTokens > usable ? undefined : await summarize(false)
     // The summarization request itself exceeded the context window: no summary
     // was produced. Try once more with every tool result capped and media

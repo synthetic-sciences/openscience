@@ -822,6 +822,8 @@ export namespace MessageV2 {
        * on its own is byte-identical to the same span inside the conversation
        * and rides the provider's cached prefix instead of re-reading it. */
       conversation?: WithParts[]
+      /** PDFs a note stands in for, from `withheldDocuments`. */
+      withheld?: ReadonlySet<string>
     },
   ): ModelMessage[] {
     const result: UIMessage[] = []
@@ -867,6 +869,7 @@ export namespace MessageV2 {
         if (pages > PDF_MAX_PAGES) return oversizedPdfNote(pages, filename)
         if (!ProviderTransform.acceptsPdf(model)) return undefined
         const id = mediaIdentity(url)
+        if (options?.withheld?.has(id)) return withheldPdfNote(pages, filename)
         if (emitted.has(id)) return DUPLICATE_PDF
         emitted.add(id)
         return undefined
@@ -1300,6 +1303,46 @@ export namespace MessageV2 {
     return `[PDF not attached${filename ? `: ${filename}` : ""}: ${pages} pages, over the ${PDF_MAX_PAGES}-page limit a provider accepts per attachment. Read its text with an extractor (pdftotext from poppler, or PyMuPDF via \`pip install pymupdf\`) and page ranges with \`literature read\`; do not attach it again]`
   }
 
+  /** The note that stands in for a PDF the context window has no room for. */
+  export function withheldPdfNote(pages: number, filename?: string) {
+    return `[PDF not attached${filename ? `: ${filename}` : ""}: its ${pages} page${pages === 1 ? "" : "s"} would leave too little of this context window to work in. Work from its text: \`read\` on the file returns the opening, and \`literature read\` with the file's path and \`pages\` or \`query\` returns the rest. Note findings in a file as you go]`
+  }
+
+  /** The PDFs, by payload, that do not fit in `budget` tokens. They are taken
+   * in transcript order, so a later message never changes an earlier one that
+   * the provider holds in its cache. */
+  export function withheldDocuments(input: WithParts[], model: Provider.Model, budget: number): Set<string> {
+    const withheld = new Set<string>()
+    if (!ProviderTransform.acceptsPdf(model)) return withheld
+    const superseded = supersededOutputs(input)
+    const sent = new Set<string>()
+    let used = 0
+    const add = (file: { mime: string; url: string }) => {
+      if (file.mime !== "application/pdf" || !file.url.startsWith("data:")) return
+      const id = mediaIdentity(file.url)
+      if (sent.has(id) || withheld.has(id) || pdfPages(file.url) > PDF_MAX_PAGES) return
+      const cost = documentTokens(file.mime, file.url, model)
+      if (used + cost > budget) {
+        withheld.add(id)
+        return
+      }
+      sent.add(id)
+      used += cost
+    }
+    for (const msg of input)
+      for (const part of msg.parts) {
+        if (part.type === "file") add(part)
+        if (
+          part.type === "tool" &&
+          part.state.status === "completed" &&
+          !part.state.time.compacted &&
+          !superseded.has(part.id)
+        )
+          part.state.attachments?.forEach(add)
+      }
+    return withheld
+  }
+
   /** Estimate a non-image attachment the way the provider will bill it. Files
    * without a per-page contract keep the character heuristic of their bytes. */
   export function documentTokens(mime: string, url: string, model?: Provider.Model) {
@@ -1525,7 +1568,7 @@ export namespace MessageV2 {
   // With `model`, documents are counted as that route carries them.
   export function composition(
     input: WithParts[],
-    options?: { system?: string[]; model?: Provider.Model },
+    options?: { system?: string[]; model?: Provider.Model; withheld?: ReadonlySet<string> },
   ): Composition {
     const out: Composition = {
       system: 0,
@@ -1559,6 +1602,7 @@ export namespace MessageV2 {
         if (pages > PDF_MAX_PAGES) return oversizedPdfNote(pages, filename)
         if (options?.model && !ProviderTransform.acceptsPdf(options.model)) return PDF_NOT_SENT
         const id = mediaIdentity(url)
+        if (options?.withheld?.has(id)) return withheldPdfNote(pages, filename)
         if (pdfs.has(id)) return DUPLICATE_PDF
         pdfs.add(id)
       }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { Provider } from "../../src/provider/provider"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionPrompt } from "../../src/session/prompt"
+import { SessionCompaction } from "../../src/session/compaction"
 import { managedOpenRouterBaseURL } from "../../src/openscience/synced-env-policy"
 import { Instance } from "../../src/project/instance"
 import { tmpdir } from "../fixture/fixture"
@@ -152,5 +153,80 @@ describe("a PDF in the request", () => {
         expect(result.newest).toBeLessThan(result.hard / 2)
       },
     })
+  })
+})
+
+// At a 100K window the same paper took the request over its budget each time it
+// was opened. Compaction dropped it, the model opened it again, and so on.
+describe("a PDF that leaves no room to work", () => {
+  const usable = (context: number) => context - 32_000
+  const held = (messages: MessageV2.WithParts[], context: number, target = model()) =>
+    SessionCompaction.withheldDocuments(messages, target, usable(context))
+
+  test("travels as a note, with the text the read tool extracted", () => {
+    const messages = transcript(paper, paper)
+    const withheld = held(messages, 100_000)
+    const sent = JSON.stringify(MessageV2.toModelMessages(messages, model(), { withheld }))
+    expect(sent).not.toContain(payload(paper))
+    expect(sent).toContain("PDF not attached: paper.pdf")
+    expect(sent).toContain("literature read")
+    expect(sent).toContain("PDF read successfully: 33 pages")
+  })
+
+  test("is counted as the note", () => {
+    const messages = transcript(paper, paper)
+    const counted = MessageV2.composition(messages, { model: model(), withheld: held(messages, 100_000) })
+    expect(counted.document).toBe(0)
+    expect(counted.total).toBeLessThan(1_000)
+  })
+
+  test("is still attached when the window has room", () => {
+    expect(held(transcript(paper, paper), 272_000).size).toBe(0)
+    const longest = pdfDataURL(MessageV2.PDF_MAX_PAGES)
+    expect(held(transcript(longest, longest), 272_000).size).toBe(0)
+  })
+
+  test("does not hold back a short one opened beside it", () => {
+    const short = pdfDataURL(2)
+    const messages = transcript(paper, short)
+    const withheld = held(messages, 100_000)
+    const sent = JSON.stringify(MessageV2.toModelMessages(messages, model(), { withheld }))
+    expect(sent).toContain(payload(short))
+    expect(sent).not.toContain(payload(paper))
+  })
+
+  test("holds back the one that no longer fits beside those already sent", () => {
+    const first = pdfDataURL(10, 10)
+    const second = pdfDataURL(10, 20)
+    const withheld = held(transcript(first, second), 100_000)
+    expect([...withheld]).toEqual([payload(second)])
+  })
+
+  test("does not take the turn over a 100K budget when it is opened", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const messages = transcript(paper, paper)
+        const current = { ...(messages[0].info as MessageV2.User), context: 100_000 }
+        const result = await SessionPrompt.contextPreflight({
+          messages,
+          current,
+          system: ["s".repeat(80_000)],
+          tools: {},
+          model: model(),
+        })
+        expect(result.newest).toBeLessThan(result.hard)
+        expect(result.total).toBeLessThan(result.hard)
+        expect([...result.withheld]).toEqual([payload(paper)])
+      },
+    })
+  })
+
+  test("does not push the turn that opened it out of the kept tail", () => {
+    const messages = transcript(paper, paper)
+    const withheld = held(messages, 100_000)
+    const size = messages.reduce((sum, message) => sum + SessionCompaction.messageTokens(message, withheld), 0)
+    expect(size).toBeLessThan(1_000)
   })
 })

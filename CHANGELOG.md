@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- A PDF that would fill a small context window no longer makes the agent compact and open it again in a loop. The agent works from its text instead.
+
 - Compacting a conversation keeps your own earlier messages word for word next to the summary, so a rule you changed later is no longer lost. Very long pastes are shortened in the middle.
 
 - Asking the agent not to create files until you say so is respected. It is no longer reminded that the named file is missing.

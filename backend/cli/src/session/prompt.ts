@@ -181,14 +181,15 @@ export namespace SessionPrompt {
     const limit = Math.max(hard, Math.floor(window * CONTEXT_PREFLIGHT_MARGIN))
     const tools = await toolTokens(input.tools)
     const extra = input.extra ? Token.estimate(input.extra) : 0
-    const base = MessageV2.composition(input.messages, { system: input.system, model: input.model })
+    const withheld = SessionCompaction.withheldDocuments(input.messages, input.model, usable)
+    const base = MessageV2.composition(input.messages, { system: input.system, model: input.model, withheld })
     const current = SessionCompaction.protectedContext(input.messages, input.current.id)
     const fixed = tools + extra
     const composition = { ...base, definitions: tools, text: base.text + extra, total: base.total + fixed }
     // Attachments are part of the composition, with documents estimated the
     // way providers bill them (MessageV2.documentTokens) rather than by bytes.
     const total = composition.total
-    const newest = MessageV2.composition(current, { system: input.system, model: input.model }).total + fixed
+    const newest = MessageV2.composition(current, { system: input.system, model: input.model, withheld }).total + fixed
     return {
       total,
       newest,
@@ -200,6 +201,7 @@ export namespace SessionPrompt {
       hard,
       limit,
       composition,
+      withheld,
     }
   }
 
@@ -2130,6 +2132,7 @@ export namespace SessionPrompt {
               keepRecentImages: SessionCompaction.recentImages(config),
               imageBytes: SessionCompaction.imageBytes(await resolveAccessRoute(model.providerID, model.id)),
               reduceInputs: config.compaction?.pruneInputs === true,
+              withheld: preflight.withheld,
             }),
             sessionContext,
           ),
