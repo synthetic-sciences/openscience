@@ -58,8 +58,8 @@ start a new search for newly created sessions. An invalid cursor errors instead 
 silently restarting. There is no automatic pagination or alternate matching mode.
 
 Listing, opening and project search ask for the `recall` permission with the pattern
-`project`, the rule automatic memory checks. Excerpts are cut from
-text that is already redacted, and automatic memory skips one that held a secret.
+`project`, the rule automatic memory checks. Secrets are blanked in each
+excerpt, found by reading well past its edges, and automatic memory skips one that held a secret.
 
 A fresh search reads current state. Results already delivered to a conversation
 are not removed when the source changes.

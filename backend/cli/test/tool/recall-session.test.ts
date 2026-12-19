@@ -452,6 +452,30 @@ test("a subagent cannot reach the conversation it came from through a fork", asy
   })
 })
 
+test("search never shows key material next to, between or around a match", async () => {
+  await inProject(async () => {
+    // Assembled here so the source holds nothing a secret scanner takes for a key.
+    const marker = (side: string) => `-----${side} ${["PRIVATE", "KEY"].join(" ")}-----`
+    const body = (mark: string, lines: number) => Array(lines).fill(mark.repeat(8)).join("\n")
+    const pem = (mark: string, lines: number) => `${marker("BEGIN")}\n${body(mark, lines)}\n${marker("END")}`
+    const source = await Session.create({})
+    for (const text of [
+      // Two keys with a match between them, and each key longer than any small margin.
+      `${pem("KEYAAAAA", 90)} NEEDLE ${pem("KEYBBBBB", 90)}`,
+      `${pem("KEYCCCCC", 2)}\n${"w ".repeat(30)}NEEDLE${" w".repeat(30)}\n${pem("KEYDDDDD", 2)}`,
+      // A match inside a key, and keys whose other end was never pasted.
+      `${marker("BEGIN")}\n${body("KEYEEEEE", 60)}NEEDLE${body("KEYFFFFF", 60)}\n${marker("END")}`,
+      `NEEDLE ${marker("BEGIN")}\n${body("KEYGGGGG", 4)}`,
+      `${body("KEYHHHHH", 4)}\n${marker("END")} NEEDLE`,
+    ])
+      await exchange(source.id, text, "ok")
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { scope: "project", pattern: "NEEDLE" })
+    expect(rows(output)).toHaveLength(5)
+    expect(output).not.toMatch(/KEY[A-H]{5}/)
+  })
+})
+
 test("search keeps text that only looks like a secret assignment", async () => {
   await inProject(async () => {
     const source = await Session.create({})

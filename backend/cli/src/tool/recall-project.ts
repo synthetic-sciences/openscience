@@ -15,7 +15,8 @@ const BUDGET_MS = 2000
 const BOOKMARK_TTL = 5 * 60_000
 const IDLE_BOOKMARKS = 8
 // Text read on each side of an excerpt, so a secret cut by its edge is still recognised.
-const SECRET_MARGIN = 4096
+// Longer than the largest private keys in use.
+const SECRET_MARGIN = 16 * 1024
 // Reserved for the final coverage line (fixed labels, numeric counts, ISO date).
 const FOOTER_BYTES = 480
 
@@ -202,16 +203,18 @@ async function* matches(
           .slice(0, 240)
           .join("")
         const edge = Math.max(0, from - SECRET_MARGIN)
-        const wide = text.slice(edge, from + snippet.length + SECRET_MARGIN)
-        const clean = OpenScience.redactSecrets(wide)
-        const secret = !clean.includes(snippet)
-        // Cut from the redacted text, never the original. Where the excerpt lies in it is an
-        // estimate, since redaction changes lengths; that moves the window, not the safety.
-        const left = OpenScience.redactSecrets(wide.slice(0, from - edge)).length
-        const right = clean.length - OpenScience.redactSecrets(wide.slice(from - edge + snippet.length)).length
-        const shown = secret
-          ? clean.slice(left, Math.max(right, left + Math.min(snippet.length, 240))).toWellFormed()
-          : snippet
+        const spans = OpenScience.secretSpans(text.slice(edge, from + snippet.length + SECRET_MARGIN))
+        let shown = ""
+        let cursor = 0
+        for (const span of spans) {
+          const start = Math.max(cursor, span.start + edge - from)
+          const stop = Math.min(snippet.length, span.end + edge - from)
+          if (stop <= start) continue
+          shown += `${snippet.slice(cursor, start)}[REDACTED]`
+          cursor = stop
+        }
+        const secret = cursor > 0
+        shown += snippet.slice(cursor)
         yield {
           sessionID,
           messageID: entry.messageID,
