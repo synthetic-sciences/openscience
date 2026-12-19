@@ -378,7 +378,8 @@ describe("visual tool offers", () => {
       spyOn(Provider, "getModel").mockResolvedValue({ capabilities: { input: { image: input.image } } } as any),
     )
     await using tmp = await tmpdir({ git: true })
-    return Instance.provide({
+    // Awaited here: otherwise the folder is deleted while the tools are still being listed.
+    return await Instance.provide({
       directory: tmp.path,
       fn: async () => {
         const agent = await Agent.get(name)
