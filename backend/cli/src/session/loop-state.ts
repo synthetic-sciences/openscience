@@ -175,6 +175,25 @@ export namespace SessionLoopState {
     return value as Record<string, unknown>
   }
 
+  /** The transaction a loop marker belongs to, which its part id derives from. */
+  export function markerTransaction(part: MessageV2.Part) {
+    const value = metadata(part)?.transaction
+    return typeof value === "string" ? value : undefined
+  }
+
+  /** A loop marker with the message ids it names replaced, for a copied transcript. */
+  export function remapMarker<T extends MessageV2.Part>(part: T, remap: (id: string) => string): T {
+    const value = metadata(part)
+    if (part.type !== "text" || !value) return part
+    const ids = Object.fromEntries(
+      ["transaction", "summaryID"].flatMap((name) => {
+        const id = value[name]
+        return typeof id === "string" ? [[name, remap(id)]] : []
+      }),
+    )
+    return { ...part, metadata: { ...part.metadata, [key]: { ...value, ...ids } } }
+  }
+
   function legacy(part: MessageV2.Part): Continuation | undefined {
     if (part.type !== "text" || !part.synthetic) return
     if (part.text.startsWith("Your previous response reached the output limit")) return "output"

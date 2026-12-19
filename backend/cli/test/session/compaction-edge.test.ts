@@ -1224,6 +1224,11 @@ describe("a task longer than its window", () => {
         const fork = await Session.fork({ sessionID })
         expect((await calls(sessionID)).length).toBeGreaterThan(0)
         expect(await calls(fork.id)).toEqual(await calls(sessionID))
+        const words = async (id: string) =>
+          (await MessageV2.filterCompacted(MessageV2.stream(id))).map((message) => [message.info.role, text(message)])
+        expect(await words(fork.id)).toEqual(await words(sessionID))
+        // The finished compaction is not finished again, nor the task continued.
+        expect(SessionLoopState.pendingCompaction(await Session.messages({ sessionID: fork.id }))).toBeUndefined()
         await Session.remove(fork.id)
 
         const messages = await Session.messages({ sessionID })
