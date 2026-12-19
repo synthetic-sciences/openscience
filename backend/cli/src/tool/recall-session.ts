@@ -121,6 +121,8 @@ function asked(message: MessageV2.WithParts) {
     if (part.type === "subtask") text.push(`[command: ${snippet(part.command ?? part.description)}]`)
   }
   if (text.length) return text.join("\n")
+  // The runtime reporting a background result: it continues the turn before it.
+  if (message.parts.some((part) => part.type === "text" && part.metadata?.["openscience.wake"])) return
   if (internal?.type === "prompt") return "[command or event without visible text]"
 }
 

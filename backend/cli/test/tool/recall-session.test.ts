@@ -4,7 +4,9 @@ import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Auth } from "../../src/auth"
 import { Session } from "../../src/session"
+import { SessionCompaction } from "../../src/session/compaction"
 import { MessageV2 } from "../../src/session/message-v2"
+import { SessionWake } from "../../src/session/wake"
 import { RecallTool } from "../../src/tool/recall"
 import { tmpdir } from "../fixture/fixture"
 import { context, exchange, move } from "../fixture/recall"
@@ -137,7 +139,7 @@ async function reply(
 async function request(
   sessionID: string,
   part:
-    | { type: "text"; text: string; synthetic?: true; ignored?: true }
+    | { type: "text"; text: string; synthetic?: true; ignored?: true; metadata?: Record<string, unknown> }
     | { type: "file"; mime: string; filename: string; url: string },
   internal?: MessageV2.User["internal"],
 ) {
@@ -217,6 +219,80 @@ test("a reply after a continuation belongs to the original request", async () =>
     expect(output).toContain("Turn 1 (completed)")
     expect(output).toContain("Assistant: final result")
     expect(output).not.toContain("Turn 2")
+  })
+})
+
+test("a background result continues the turn before it and is not shown as a request", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    await exchange(source.id, "start the sweep", "sweep started")
+    const wake = await request(
+      source.id,
+      {
+        type: "text",
+        text: "TASK RESULT",
+        synthetic: true,
+        metadata: SessionWake.marker("worker", "sweep finished"),
+      },
+      { type: "prompt", epoch: Identifier.ascending("message") },
+    )
+    await reply(source.id, wake, [{ type: "text", text: "the sweep found 0.3" }])
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { session: source.id })
+    expect(output).toContain("User: start the sweep")
+    expect(output).toContain("Assistant: the sweep found 0.3")
+    expect(output).not.toContain("Turn 2")
+    expect(output).not.toContain("TASK RESULT")
+  })
+})
+
+test("a session compacted twice still opens and searches as the person wrote it", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    const compact = async (summary: string) => {
+      await SessionCompaction.create({
+        sessionID: source.id,
+        agent: "research",
+        model: { providerID: "test", modelID: "test" },
+        auto: true,
+      })
+      const marker = (await Session.messages({ sessionID: source.id })).findLast((item) => item.info.role === "user")
+      if (marker?.info.role !== "user") throw new Error("expected a compaction marker")
+      await reply(source.id, marker.info.id, [{ type: "text", text: summary }], { summary: true })
+      const next = await SessionCompaction.continueAfter(marker.info)
+      if (!next) throw new Error("expected a continuation")
+      await reply(source.id, next.id, [{ type: "text", text: `carried on after ${summary}` }])
+    }
+    await exchange(source.id, "report p-values to 3 decimals", "will use 3 decimals")
+    await compact("SUMMARY_ONE")
+    const { prompt } = await exchange(source.id, "correction: p-values to 2 decimals", "now using 2 decimals")
+    await Session.updatePart({
+      id: Identifier.ascending("part"),
+      sessionID: source.id,
+      messageID: prompt.id,
+      type: "text",
+      text: "HARNESS NOTE",
+      synthetic: true,
+    })
+    await compact("SUMMARY_TWO")
+
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { session: source.id, from_turn: 1, to_turn: 2 })
+    expect(output.split("\n").filter((line) => line.startsWith("User: "))).toEqual([
+      "User: report p-values to 3 decimals",
+      "User: correction: p-values to 2 decimals",
+    ])
+    expect(output).toContain("will use 3 decimals")
+    expect(output).toContain("carried on after SUMMARY_TWO")
+    expect(output).not.toMatch(/^Assistant: SUMMARY/m)
+    expect(output).not.toContain("HARNESS NOTE")
+    expect(output).not.toContain("Next Move")
+    await expect(recall(current.id, { session: source.id, from_turn: 3 })).rejects.toThrow("has 2 turns")
+
+    const search = async (pattern: string) => (await recall(current.id, { scope: "project", pattern })).output
+    expect(await search("to 3 decimals")).toContain(source.id)
+    expect(await search("to 2 decimals")).toContain(source.id)
+    expect(await search("^SUMMARY_(ONE|TWO)")).not.toContain(source.id)
   })
 })
 
