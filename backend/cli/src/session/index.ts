@@ -436,7 +436,11 @@ export namespace Session {
       workspace: result.workspace,
       workingRoot: input.workingRoot,
     }).catch(async (error) => {
-      await SessionFilesystem.remove(result.id).catch(() => undefined)
+      // Nothing can hold authority for a session nobody was given, so its removal
+      // is complete here. Left unsettled, every project opened later replays it.
+      await SessionFilesystem.remove(result.id)
+        .then((signal) => AuthoritySignal.settle(signal.revision))
+        .catch(() => undefined)
       await Storage.remove(["session", Instance.project.id, result.id])
       throw error
     })
@@ -593,6 +597,14 @@ export namespace Session {
           info: session,
         })
         await AuthoritySignal.settle(signal.revision)
+        // An earlier attempt that failed left the same event unfinished. Its work is
+        // now done too; left there, every project opened later would replay it.
+        for (
+          let earlier = await AuthoritySignal.pending(signal.event);
+          earlier !== undefined;
+          earlier = await AuthoritySignal.pending(signal.event)
+        )
+          await AuthoritySignal.settle(earlier)
 
         // User data is erased only after every runtime reaper acknowledges the
         // deletion. A crash during this phase leaves the tombstone last, so the
