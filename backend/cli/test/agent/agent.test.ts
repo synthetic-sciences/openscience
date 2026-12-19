@@ -46,6 +46,16 @@ function generatedModel() {
   } as Provider.Model
 }
 
+test("explore may look up past sessions", async () => {
+  await using tmp = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      expect(evalPerm(await Agent.get("explore"), "recall")).toBe("allow")
+    },
+  })
+})
+
 test("returns default native agents when no config", async () => {
   await using tmp = await tmpdir()
   await Instance.provide({

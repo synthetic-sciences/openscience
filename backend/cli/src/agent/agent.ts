@@ -253,6 +253,7 @@ export namespace Agent {
             glob: "allow",
             list: "allow",
             read: "allow",
+            recall: "allow",
             // A read-only scout may still need a file outside the project (a
             // dataset in ~/data, a paper in Downloads): the wildcard deny
             // above would refuse it outright, so external paths ask instead.
