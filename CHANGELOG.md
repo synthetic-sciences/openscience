@@ -8,6 +8,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Compacting a conversation keeps your own earlier messages word for word next to the summary, so a rule you changed later is no longer lost. Very long pastes are shortened in the middle.
+
+- Asking the agent not to create files until you say so is respected. It is no longer reminded that the named file is missing.
+
 - **Connect** in Tools opens the matching NVIDIA or Modal setting. On narrow screens, model preferences and science tools keep controls close to their descriptions.
 
 - Customize uses the same typography as the sidebar, keeps the current section title in view and removes repeated instructions. Skills now shows short summaries. Select a skill to see its full description and slash command.
