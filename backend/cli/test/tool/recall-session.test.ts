@@ -101,6 +101,153 @@ test("labels unfinished and failed turns", async () => {
   })
 })
 
+/** An assistant message that answers `parentID`, with the given parts. */
+async function reply(
+  sessionID: string,
+  parentID: string,
+  parts: ({ type: "text"; text: string; synthetic?: true; ignored?: true } | { type: "tool"; title: string })[],
+  options: Partial<MessageV2.Assistant> = {},
+) {
+  const { prompt, assistant } = await exchange(sessionID, "", "", options)
+  if (assistant.role !== "assistant") throw new Error("expected an assistant message")
+  await Session.removeMessage({ sessionID, messageID: prompt.id })
+  await Session.updateMessage({ ...assistant, parentID })
+  for (const part of parts) {
+    const base = { id: Identifier.ascending("part"), sessionID, messageID: assistant.id }
+    if (part.type === "text") await Session.updatePart({ ...base, ...part })
+    else
+      await Session.updatePart({
+        ...base,
+        type: "tool",
+        tool: "bash",
+        callID: base.id,
+        state: {
+          status: "completed",
+          input: {},
+          title: part.title,
+          output: "",
+          metadata: {},
+          time: { start: 1, end: 2 },
+        },
+      })
+  }
+}
+
+/** A user message made only of the given parts. */
+async function request(
+  sessionID: string,
+  part:
+    | { type: "text"; text: string; synthetic?: true; ignored?: true }
+    | { type: "file"; mime: string; filename: string; url: string },
+  internal?: MessageV2.User["internal"],
+) {
+  const { prompt, assistant } = await exchange(sessionID, "", "")
+  await Session.removeMessage({ sessionID, messageID: assistant.id })
+  if (internal) await Session.updateMessage({ ...prompt, internal })
+  await Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID: prompt.id, ...part })
+  return prompt.id
+}
+
+test("a command notice or a shell command does not change the status of the turn before it", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    await exchange(source.id, "breaks", "partial", {
+      error: new MessageV2.AbortedError({ message: "aborted" }).toObject(),
+    })
+    const stop = await request(source.id, { type: "text", text: "/stop", ignored: true })
+    await reply(source.id, stop, [{ type: "text", text: "Stopped: active turn.", synthetic: true, ignored: true }])
+    await exchange(source.id, "works", "finished")
+    const shell = await request(source.id, {
+      type: "text",
+      text: "The following tool was executed by the user",
+      synthetic: true,
+    })
+    await reply(source.id, shell, [{ type: "tool", title: "ls" }], { finish: undefined })
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { session: source.id })
+    expect(output).toContain("Turn 1 (failed)")
+    expect(output).toContain("Turn 2 (completed)")
+    expect(output).not.toContain("Turn 3")
+    expect((await recall(current.id, { session: source.id, from_turn: 2 })).output).toContain("- tool bash: ls")
+  })
+})
+
+test("a request without text is its own turn, and keeps its own reply", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    const pdf = await request(source.id, {
+      type: "file",
+      mime: "application/pdf",
+      filename: "paper.pdf",
+      url: "file:///paper.pdf",
+    })
+    await reply(source.id, pdf, [{ type: "text", text: "about the paper" }])
+    await exchange(source.id, "text question", "text answer")
+    const command = Identifier.ascending("message")
+    const init = await request(
+      source.id,
+      { type: "text", text: "COMMAND TEMPLATE", synthetic: true },
+      { type: "prompt", epoch: command },
+    )
+    await reply(source.id, init, [{ type: "text", text: "command answer" }])
+    const current = await Session.create({})
+    const read = async (turn: number) =>
+      (await recall(current.id, { session: source.id, from_turn: turn, to_turn: turn })).output
+    expect(await read(1)).toContain("[attachment: paper.pdf]")
+    expect(await read(1)).toContain("about the paper")
+    expect(await read(2)).toContain("text answer")
+    expect(await read(2)).not.toContain("command answer")
+    expect(await read(3)).toContain("command answer")
+    expect(await read(3)).not.toContain("COMMAND TEMPLATE")
+  })
+})
+
+test("a reply after a continuation belongs to the original request", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    const { prompt } = await exchange(source.id, "long job", "working", { finish: "tool-calls" })
+    const next = await request(
+      source.id,
+      { type: "text", text: "CONTINUE", synthetic: true },
+      { type: "continuation", kind: "task", text: "CONTINUE", epoch: prompt.id, transaction: "t" },
+    )
+    await reply(source.id, next, [{ type: "text", text: "final result" }])
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { session: source.id })
+    expect(output).toContain("Turn 1 (completed)")
+    expect(output).toContain("Assistant: final result")
+    expect(output).not.toContain("Turn 2")
+  })
+})
+
+test("a long turn with many steps keeps its request and its whole final answer", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    const { prompt } = await exchange(source.id, "LONG_REQUEST", "starting", { finish: "tool-calls" })
+    for (let i = 0; i < 30; i++)
+      await reply(
+        source.id,
+        prompt.id,
+        [
+          { type: "text", text: `step ${i} ${"n".repeat(1500)}` },
+          { type: "tool", title: `run ${i}` },
+        ],
+        { finish: "tool-calls" },
+      )
+    const answer = `ANSWER ${"r".repeat(6000)} END_OF_ANSWER`
+    await reply(source.id, prompt.id, [{ type: "text", text: answer }])
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { session: source.id, from_turn: 1 })
+    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(33 * 1024)
+    expect(output).toContain("LONG_REQUEST")
+    expect(output).toContain(answer)
+    // The newest steps are kept, since they led to the answer.
+    expect(output).toContain("run 29")
+    expect(output).not.toContain("run 0 ")
+    expect(output).toMatch(/\[\d+ tool calls and \d+ messages omitted\]/)
+  })
+})
+
 test("shows tool calls but never their output, reasoning or hidden text", async () => {
   await inProject(async () => {
     const source = await Session.create({})
@@ -282,6 +429,36 @@ test("a subagent can look up past sessions but not the conversation it came from
     expect(rows(list.output).map((row) => row.sessionID)).toEqual([past.id])
     expect((await recall(grandchild.id, { session: past.id })).output).toContain("past answer")
     await expect(recall(grandchild.id, { session: root.id })).rejects.toThrow(NOT_FOUND)
+  })
+})
+
+test("a subagent cannot reach the conversation it came from through a fork", async () => {
+  await inProject(async () => {
+    const unrelated = await Session.create({})
+    await exchange(unrelated.id, "unrelated", "unrelated answer")
+    const root = await Session.create({})
+    await exchange(root.id, "PARENT_QUESTION", "PARENT_ANSWER")
+    const fork = await Session.fork({ sessionID: root.id })
+    const child = await Session.create({ parentID: root.id })
+    const ofFork = await Session.create({ parentID: fork.id })
+    for (const caller of [child, ofFork]) {
+      const list = await recall(caller.id, { scope: "project" })
+      expect(rows(list.output).map((row) => row.sessionID)).toEqual([unrelated.id])
+      expect((await recall(caller.id, { scope: "project", pattern: "PARENT" })).metadata.count).toBe(0)
+      for (const session of [root.id, fork.id]) await expect(recall(caller.id, { session })).rejects.toThrow(NOT_FOUND)
+    }
+    // The person's own sessions still see each other.
+    expect((await recall(root.id, { session: fork.id })).output).toContain("PARENT_ANSWER")
+  })
+})
+
+test("search keeps text that only looks like a secret assignment", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    await exchange(source.id, "We set pad_token = eos_token and lr 3e-4 for the NEEDLE run", "ok")
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { scope: "project", pattern: "NEEDLE" })
+    expect(output).toContain("lr 3e-4 for the NEEDLE run")
   })
 })
 

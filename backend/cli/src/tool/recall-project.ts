@@ -16,7 +16,6 @@ const BOOKMARK_TTL = 5 * 60_000
 const IDLE_BOOKMARKS = 8
 // Text read on each side of an excerpt, so a secret cut by its edge is still recognised.
 const SECRET_MARGIN = 4096
-const WITHHELD = "[excerpt contains a secret; open the session to read it redacted]"
 // Reserved for the final coverage line (fixed labels, numeric counts, ISO date).
 const FOOTER_BYTES = 480
 
@@ -202,8 +201,17 @@ async function* matches(
         const snippet = Array.from(text.slice(from, Math.min(end, from + 480)))
           .slice(0, 240)
           .join("")
-        const wide = text.slice(Math.max(0, from - SECRET_MARGIN), from + snippet.length + SECRET_MARGIN)
-        const secret = !OpenScience.redactSecrets(wide).includes(snippet)
+        const edge = Math.max(0, from - SECRET_MARGIN)
+        const wide = text.slice(edge, from + snippet.length + SECRET_MARGIN)
+        const clean = OpenScience.redactSecrets(wide)
+        const secret = !clean.includes(snippet)
+        // Cut from the redacted text, never the original. Where the excerpt lies in it is an
+        // estimate, since redaction changes lengths; that moves the window, not the safety.
+        const left = OpenScience.redactSecrets(wide.slice(0, from - edge)).length
+        const right = clean.length - OpenScience.redactSecrets(wide.slice(from - edge + snippet.length)).length
+        const shown = secret
+          ? clean.slice(left, Math.max(right, left + Math.min(snippet.length, 240))).toWellFormed()
+          : snippet
         yield {
           sessionID,
           messageID: entry.messageID,
@@ -211,9 +219,7 @@ async function* matches(
           completed: entry.completed,
           offset: at,
           secret,
-          excerpt: secret
-            ? WITHHELD
-            : `${from ? "…" : ""}${snippet.replace(/\s+/g, " ")}${from + snippet.length < end ? "…" : ""}`,
+          excerpt: `${from ? "…" : ""}${shown.replace(/\s+/g, " ")}${from + snippet.length < end ? "…" : ""}`,
         }
       }
       if (next > end) break

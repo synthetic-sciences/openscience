@@ -12,7 +12,8 @@ from main; only the static recall tool description/schema gains the new capabili
 archived and reverted ones. `Session.peer()` reads one. Both are read-only: they do
 not mark a session as validated for this folder, so writes keep the folder check.
 Project recall also excludes the current session and every session it descends
-from, so a subagent can search but cannot read the conversation it came from.
+from, so a subagent can search but cannot read the conversation it came from. Forks of
+that conversation are excluded too, matched by their first message's time and text.
 Automatic project memory still uses the current folder only. Candidates are sorted by update time
 (newest first, ID as a tie-breaker). Messages stream newest first; completed,
 successful replies resolve their user parent directly, including the original
@@ -57,8 +58,8 @@ start a new search for newly created sessions. An invalid cursor errors instead 
 silently restarting. There is no automatic pagination or alternate matching mode.
 
 Listing, opening and project search ask for the `recall` permission with the pattern
-`project`, the rule automatic memory checks. An excerpt whose surrounding text holds a
-secret is replaced by a notice, and automatic memory skips it.
+`project`, the rule automatic memory checks. Excerpts are cut from
+text that is already redacted, and automatic memory skips one that held a secret.
 
 A fresh search reads current state. Results already delivered to a conversation
 are not removed when the source changes.
@@ -72,7 +73,8 @@ follow it. Unlike search, opening shows failed and unfinished turns, labelled, b
 resuming work needs them. Tool calls appear by name, title and status, never their
 output. Secrets are redacted before any text is shortened. The overview is bounded at
 16 KiB and exact turns at 32 KiB; the output names the turns it left out. A message
-too long to show keeps its start and end. Unknown, archived, reverted, subagent and
+too long to show keeps its start and end. A turn with too many steps keeps its request,
+its final answer and the newest steps, and says how many it left out. Unknown, archived, reverted, subagent and
 other-project sessions all give the same "not found" error.
 
 ## Verification
