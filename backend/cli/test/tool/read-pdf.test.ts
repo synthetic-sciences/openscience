@@ -4,7 +4,8 @@ import path from "path"
 import { Instance } from "../../src/project/instance"
 import { ReadTool } from "../../src/tool/read"
 import { tmpdir } from "../fixture/fixture"
-import { textPdf } from "../fixture/pdf"
+import { readImageDimensions } from "../../src/util/image"
+import { noisePdf, textPdf } from "../fixture/pdf"
 
 const ctx = {
   sessionID: "test",
@@ -20,10 +21,14 @@ const ctx = {
 const page = (number: number, lines: number) =>
   Array.from({ length: lines }, (_, index) => `page ${number} line ${index + 1} of text`)
 
-async function opened<T>(pages: string[][], run: (read: (args?: object) => Promise<any>) => Promise<T>, extra = {}) {
+async function opened<T>(
+  pages: string[][] | string,
+  run: (read: (args?: object) => Promise<any>) => Promise<T>,
+  extra = {},
+) {
   await using tmp = await tmpdir({
     init: async (dir) => {
-      await fs.writeFile(path.join(dir, "paper.pdf"), textPdf(pages), "latin1")
+      await fs.writeFile(path.join(dir, "paper.pdf"), typeof pages === "string" ? pages : textPdf(pages), "latin1")
     },
   })
   return await Instance.provide({
@@ -120,13 +125,70 @@ describe("reading a PDF", () => {
       const { output } = await read()
       expect(output).toContain("5 pages")
       expect(output).toContain("No text on pages 2, 4-5")
-      expect(output).toContain("pdftoppm")
+      expect(output).toContain("page=2")
     }))
 
-  test("attaches a PDF that has no text at all, since there are no lines to read", () =>
-    opened([[], []], async (read) => {
+  test("points to the pages of a PDF with no text, and attaches nothing", () =>
+    opened([[], [], []], async (read) => {
       const result = await read()
-      expect(result.attachments?.[0].mime).toBe("application/pdf")
+      expect(result.attachments ?? []).toEqual([])
+      expect(result.output).toContain("3 pages")
       expect(result.output).toContain("No text could be extracted")
+      expect(result.output).toContain("page=1")
     }))
+})
+
+describe("looking at a PDF page", () => {
+  const image = (result: any) => {
+    expect(result.attachments).toHaveLength(1)
+    expect(result.attachments[0].mime).toBe("image/png")
+    const bytes = Buffer.from(result.attachments[0].url.split(",")[1], "base64")
+    return { bytes, ...readImageDimensions(bytes)! }
+  }
+
+  test("returns that page as an image", () =>
+    opened([page(1, 2), [], page(3, 30)], async (read) => {
+      const result = await read({ page: 3 })
+      const shown = image(result)
+      expect([shown.width, shown.height]).toEqual([1275, 1650])
+      expect(result.output).toContain("Page 3 of 3")
+      // A page with writing on it holds more than a blank one.
+      expect(shown.bytes.length).toBeGreaterThan(image(await read({ page: 2 })).bytes.length * 2)
+    }))
+
+  test("says how many pages there are when asked for one past the end", () =>
+    opened([page(1, 2), page(2, 2)], async (read) => {
+      await expect(read({ page: 9 })).rejects.toThrow("has 2 pages")
+    }))
+
+  test("keeps a poster within the size providers accept", () =>
+    opened(textPdf([page(1, 5)], [2384, 3370]), async (read) => {
+      const shown = image(await read({ page: 1 }))
+      expect(Math.max(shown.width, shown.height)).toBeLessThanOrEqual(2_000)
+      expect(Math.max(shown.width, shown.height)).toBeGreaterThan(1_900)
+    }))
+
+  test("keeps a colour scan small enough for every route", () =>
+    opened(noisePdf(), async (read) => {
+      const shown = image(await read({ page: 1 }))
+      expect(shown.bytes.length).toBeLessThanOrEqual(1024 * 1024)
+      expect(shown.width).toBeGreaterThan(300)
+    }))
+
+  test("reports a file that is not a readable PDF", () =>
+    opened("%PDF-1.4\nnothing here", async (read) => {
+      await expect(read({ page: 1 })).rejects.toThrow("could not be opened")
+    }))
+
+  test("is refused for a file that has no pages", async () => {
+    await using tmp = await tmpdir({ init: (dir) => fs.writeFile(path.join(dir, "notes.txt"), "hello") })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const tool = await ReadTool.init()
+        const read = tool.execute({ filePath: path.join(tmp.path, "notes.txt"), page: 1 }, ctx as any)
+        await expect(read).rejects.toThrow("only to a PDF")
+      },
+    })
+  })
 })

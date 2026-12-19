@@ -8,7 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- The agent reads a PDF as text, a section at a time, and can continue from where a section ended. A large PDF no longer fills a small context window over and over. Pages without text are listed.
+- The agent reads a PDF as text, a section at a time, and can continue from where a section ended. A large PDF no longer fills a small context window over and over. Pages without text are listed, and the agent can look at any page as an image, with nothing to install.
 
 - Compacting a conversation keeps your own earlier messages word for word next to the summary, so a rule you changed later is no longer lost. Very long pastes are shortened in the middle.
 

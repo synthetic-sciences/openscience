@@ -15,6 +15,7 @@ import { MessageV2 } from "../session/message-v2"
 import { readImageDimensions } from "../util/image"
 import { SafeFileIO } from "@/file/safe-io"
 import { Literature } from "../research/literature"
+import { PdfPage } from "../util/pdf-page"
 
 // A PDF is read a section at a time, whatever the context window: the whole
 // document in one request once filled a small one over and over.
@@ -49,11 +50,15 @@ function pageRanges(pages: number[]) {
   return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ")
 }
 
-/** One section of a PDF's text, or nothing when it has no text layer or
- * extraction fails. Lines are counted over the text with its page marks. */
+/** One section of a PDF's text, or nothing when extraction fails. Lines are counted over the text with its page marks. */
 async function pdfSection(filepath: string, offset: number, limit: number, max: number, signal?: AbortSignal) {
   const extracted = await Literature.extract(filepath, signal).catch(() => undefined)
-  if (!extracted || !extracted.pages.length) return undefined
+  if (!extracted) return undefined
+  const count = `PDF: ${extracted.total} page${extracted.total === 1 ? "" : "s"}`
+  if (!extracted.pages.length) {
+    const about = `${count}. No text could be extracted: the pages are scans or figures. Call read again with page=1 to see the first one, and so on for the pages you need.`
+    return { pages: extracted.total, about, truncated: false, output: about }
+  }
   const lines = extracted.pages.flatMap((text, index) => [
     { page: index + 1, mark: true, text: `--- page ${index + 1} ---` },
     ...(text ? pdfLines(text) : ["(no text on this page)"]).map((line) => ({
@@ -76,15 +81,16 @@ async function pdfSection(filepath: string, offset: number, limit: number, max: 
   const next = offset + taken.length
   const truncated = next < lines.length && taken.length > 0
   const about = [
-    `PDF: ${extracted.total} page${extracted.total === 1 ? "" : "s"}, ${lines.length.toLocaleString("en-US")} lines of text extracted with ${extracted.tool}.`,
+    `${count}, ${lines.length.toLocaleString("en-US")} lines of text extracted with ${extracted.tool}.`,
     first
       ? `This section: lines ${offset + 1}-${next}, page${first.page === lines[next - 1].page ? ` ${first.page}` : `s ${first.page}-${lines[next - 1].page}`}.`
       : `Offset ${offset} is past the end.`,
     ...(blank.length
       ? [
-          `No text on page${blank.length === 1 ? "" : "s"} ${pageRanges(blank)}: scans or figures. To see one you need, render that page alone to an image (pdftoppm -png -r 150 -f ${blank[0]} -l ${blank[0]}) and read the image.`,
+          `No text on page${blank.length === 1 ? "" : "s"} ${pageRanges(blank)}: scans or figures. Call read with page=${blank[0]} to see ${blank.length === 1 ? "it" : "the first, and so on for those you need"}.`,
         ]
       : []),
+    "Figures and layout are not in the text: call read with page=N to see page N.",
   ].join(" ")
   const body = first && !first.mark ? [`--- page ${first.page} (continued) ---`, ...taken] : taken
   return {
@@ -233,6 +239,14 @@ async function textWindow(filepath: string, offset: number, limit: number) {
   }
 }
 
+interface Metadata {
+  preview: string
+  truncated: boolean
+  pages?: number
+  image?: { mime: string; bytes: number; width?: number; height?: number }
+  loaded?: string[]
+}
+
 export const ReadTool = Tool.define("read", {
   description: DESCRIPTION,
   parameters: z.object({
@@ -249,6 +263,12 @@ export const ReadTool = Tool.define("read", {
       .nonnegative()
       .max(10_000)
       .describe("The number of lines to read (defaults to 2000)")
+      .optional(),
+    page: z.coerce
+      .number()
+      .int()
+      .positive()
+      .describe("PDF only: return this page (from 1) as an image instead of text")
       .optional(),
   }),
   async execute(params, ctx) {
@@ -284,6 +304,7 @@ export const ReadTool = Tool.define("read", {
     const isImage =
       file.type.startsWith("image/") && file.type !== "image/svg+xml" && file.type !== "image/vnd.fastbidsheet"
     const isPdf = file.type === "application/pdf"
+    if (params.page !== undefined && !isPdf) throw new Error("`page` applies only to a PDF.")
     if (isImage || isPdf) {
       const kind = isImage ? "Image" : "PDF"
       const snapshot = await SafeFileIO.optional(filepath, { maxBytes: MAX_ATTACHMENT_BYTES }).catch(
@@ -316,6 +337,31 @@ export const ReadTool = Tool.define("read", {
           )
         }
       }
+      if (isPdf && params.page !== undefined) {
+        const shown = await PdfPage.render(fileBytes, params.page)
+        const msg = `Page ${params.page} of ${shown.pages}, as an image (${shown.width}×${shown.height}).`
+        return {
+          title,
+          output: msg,
+          metadata: {
+            preview: msg,
+            truncated: false,
+            pages: shown.pages,
+            image: { mime: "image/png", bytes: shown.png.byteLength, width: shown.width, height: shown.height },
+          } as Metadata,
+          attachments: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: ctx.sessionID,
+              messageID: ctx.messageID,
+              type: "file",
+              mime: "image/png",
+              filename: `${path.basename(filepath, path.extname(filepath))}-page-${params.page}.png`,
+              url: `data:image/png;base64,${shown.png.toString("base64")}`,
+            },
+          ],
+        }
+      }
       const section = isPdf
         ? await pdfSection(
             filepath,
@@ -325,16 +371,8 @@ export const ReadTool = Tool.define("read", {
             ctx.abort,
           )
         : undefined
-      // Only a PDF with no text is attached: there are no lines to read. One
-      // longer than a provider accepts is not attached either, since the
-      // request carrying it would be refused, identically, on every retry.
-      const pdfPages = isPdf ? MessageV2.pdfPagesOf(Buffer.from(fileBytes).toString("latin1")) : 0
-      const attachable = !section && (!isPdf || pdfPages <= MessageV2.PDF_MAX_PAGES)
       const msg = isPdf
-        ? (section?.about ??
-          (attachable
-            ? "PDF attached. No text could be extracted; it may be scanned pages with no text layer."
-            : `No text could be extracted; it may be scanned pages with no text layer. ${MessageV2.oversizedPdfNote(pdfPages)}`))
+        ? (section?.about ?? "The PDF's text could not be extracted. Call read with page=1 to see its first page.")
         : dims
           ? `Image read successfully: ${dims.width}×${dims.height} ${mime.replace("image/", "").toUpperCase()}, ${Math.max(1, Math.round(fileBytes.byteLength / 1024))} KB.`
           : `${kind} read successfully`
@@ -358,7 +396,7 @@ export const ReadTool = Tool.define("read", {
             : {}),
           ...(instructions.length > 0 && { loaded: instructions.map((i) => i.filepath) }),
         },
-        attachments: attachable
+        attachments: isImage
           ? [
               {
                 id: Identifier.ascending("part"),

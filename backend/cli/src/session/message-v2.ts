@@ -1309,12 +1309,12 @@ export namespace MessageV2 {
   /** The note that travels for a PDF the person attached. The message beside it
    * says where the file is. */
   export function attachedPdfNote(filename?: string) {
-    return `[PDF attached${filename ? `: ${filename}` : ""}. Its contents are not in this message. Open the file with the read tool, which returns its text a section at a time.]`
+    return `[PDF attached${filename ? `: ${filename}` : ""}. Its contents are not in this message. Open the file with the read tool, which returns its text a section at a time, or one page as an image with its page option.]`
   }
 
   /** The note that stands in for a PDF the context window has no room for. */
   export function withheldPdfNote(pages: number, filename?: string) {
-    return `[PDF not attached${filename ? `: ${filename}` : ""}: its ${pages} page${pages === 1 ? "" : "s"} would leave too little of this context window to work in. Render only the pages you need to images and read those, and note findings in a file as you go]`
+    return `[PDF not attached${filename ? `: ${filename}` : ""}: its ${pages} page${pages === 1 ? "" : "s"} would leave too little of this context window to work in. Open it with the read tool: its text comes a section at a time, and its page option shows one page as an image]`
   }
 
   /** The PDFs, by payload, that do not fit in `budget` tokens. They are taken
