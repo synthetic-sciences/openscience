@@ -972,7 +972,10 @@ export namespace MessageV2 {
             })
           // text/plain and directory files are converted into text parts, ignore them
           if (part.type === "file" && part.mime !== "text/plain" && part.mime !== "application/x-directory") {
-            const dropped = dropImage(part.mime, part.url, part.filename)
+            const dropped =
+              part.mime === "application/pdf"
+                ? attachedPdfNote(part.filename)
+                : dropImage(part.mime, part.url, part.filename)
             if (dropped) {
               userMessage.parts.push({ type: "text", text: dropped })
             } else {
@@ -1303,9 +1306,15 @@ export namespace MessageV2 {
     return `[PDF not attached${filename ? `: ${filename}` : ""}: ${pages} pages, over the ${PDF_MAX_PAGES}-page limit a provider accepts per attachment. Read its text with an extractor (pdftotext from poppler, or PyMuPDF via \`pip install pymupdf\`) and page ranges with \`literature read\`; do not attach it again]`
   }
 
+  /** The note that travels for a PDF the person attached. The message beside it
+   * says where the file is. */
+  export function attachedPdfNote(filename?: string) {
+    return `[PDF attached${filename ? `: ${filename}` : ""}. Its contents are not in this message. Open the file with the read tool, which returns its text a section at a time.]`
+  }
+
   /** The note that stands in for a PDF the context window has no room for. */
   export function withheldPdfNote(pages: number, filename?: string) {
-    return `[PDF not attached${filename ? `: ${filename}` : ""}: its ${pages} page${pages === 1 ? "" : "s"} would leave too little of this context window to work in. Work from its text: \`read\` on the file returns the opening, and \`literature read\` with the file's path and \`pages\` or \`query\` returns the rest. Note findings in a file as you go]`
+    return `[PDF not attached${filename ? `: ${filename}` : ""}: its ${pages} page${pages === 1 ? "" : "s"} would leave too little of this context window to work in. Render only the pages you need to images and read those, and note findings in a file as you go]`
   }
 
   /** The PDFs, by payload, that do not fit in `budget` tokens. They are taken
@@ -1330,8 +1339,7 @@ export namespace MessageV2 {
       used += cost
     }
     for (const msg of input)
-      for (const part of msg.parts) {
-        if (part.type === "file") add(part)
+      for (const part of msg.parts)
         if (
           part.type === "tool" &&
           part.state.status === "completed" &&
@@ -1339,7 +1347,6 @@ export namespace MessageV2 {
           !superseded.has(part.id)
         )
           part.state.attachments?.forEach(add)
-      }
     return withheld
   }
 
@@ -1635,7 +1642,8 @@ export namespace MessageV2 {
             else if (!addImage(part.url)) out.text += Token.estimate(DUPLICATE_IMAGE)
           }
           // text/plain and directory files travel as text parts and are counted there.
-          if (inlineDocument(part.mime))
+          if (part.mime === "application/pdf") out.text += Token.estimate(attachedPdfNote(part.filename))
+          else if (inlineDocument(part.mime))
             out.text += Token.estimate(addDocument(part.mime, part.url, part.filename) ?? "")
           continue
         }

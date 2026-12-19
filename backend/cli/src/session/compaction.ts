@@ -680,7 +680,11 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
       if (part.type === "file") {
         // text/plain + directory files are folded into text upstream, not shipped as files.
         if (part.mime === "text/plain" || part.mime === "application/x-directory") continue
-        total += part.mime.startsWith("image/") ? MessageV2.imageTokens(part.url) : document(part)
+        total += part.mime.startsWith("image/")
+          ? MessageV2.imageTokens(part.url)
+          : part.mime === "application/pdf"
+            ? Token.estimate(MessageV2.attachedPdfNote(part.filename))
+            : document(part)
         continue
       }
       if (part.type === "tool") {

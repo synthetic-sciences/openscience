@@ -16,19 +16,89 @@ import { readImageDimensions } from "../util/image"
 import { SafeFileIO } from "@/file/safe-io"
 import { Literature } from "../research/literature"
 
-const MAX_PDF_TEXT_CHARS = 24_000
+// A PDF is read a section at a time, whatever the context window: the whole
+// document in one request once filled a small one over and over.
+const MAX_PDF_TEXT_CHARS = 100_000
+const MAX_PDF_LINE_LENGTH = 1_000
 
-/** The document's text for the result body: page-marked, bounded, or nothing
- * when the PDF has no text layer or extraction fails. */
-async function pdfText(filepath: string, signal?: AbortSignal) {
+/** The most text one section holds: about 25,000 tokens, and never more than a
+ * quarter of a small model's window, at four characters a token. */
+function pdfTextChars(ctx: Tool.Context) {
+  const model = ctx.extra?.model as { limit?: { context?: number } } | undefined
+  const context = model?.limit?.context
+  return context && context > 0 ? Math.min(MAX_PDF_TEXT_CHARS, context) : MAX_PDF_TEXT_CHARS
+}
+
+/** A line as extracted, broken at a space where one is too long to return.
+ * An extractor can give a page as a single line, and a cut one is lost. */
+function pdfLines(text: string) {
+  return text.split("\n").flatMap((line) => {
+    if (line.length <= MAX_PDF_LINE_LENGTH) return [line]
+    return line.match(new RegExp(`.{1,${MAX_PDF_LINE_LENGTH}}(?:\\s|$)|.{1,${MAX_PDF_LINE_LENGTH}}`, "gu")) ?? [line]
+  })
+}
+
+/** Page numbers as ranges: 2, 4-5. */
+function pageRanges(pages: number[]) {
+  const ranges: [number, number][] = []
+  for (const page of pages) {
+    const last = ranges.at(-1)
+    if (last && last[1] === page - 1) last[1] = page
+    else ranges.push([page, page])
+  }
+  return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ")
+}
+
+/** One section of a PDF's text, or nothing when it has no text layer or
+ * extraction fails. Lines are counted over the text with its page marks. */
+async function pdfSection(filepath: string, offset: number, limit: number, max: number, signal?: AbortSignal) {
   const extracted = await Literature.extract(filepath, signal).catch(() => undefined)
   if (!extracted || !extracted.pages.length) return undefined
-  const marked = extracted.pages.map((page, index) => `--- page ${index + 1} ---\n${page}`).join("\n\n")
-  const truncated = marked.length > MAX_PDF_TEXT_CHARS
-  const body = truncated
-    ? `${marked.slice(0, MAX_PDF_TEXT_CHARS)}\n\n(Text truncated at ${MAX_PDF_TEXT_CHARS.toLocaleString()} characters of ${marked.length.toLocaleString()}. Use \`literature read\` with a query for passages from the rest.)`
-    : marked
-  return { pages: extracted.pages.length, chars: extracted.chars, tool: extracted.tool, body, truncated }
+  const lines = extracted.pages.flatMap((text, index) => [
+    { page: index + 1, mark: true, text: `--- page ${index + 1} ---` },
+    ...(text ? pdfLines(text) : ["(no text on this page)"]).map((line) => ({
+      page: index + 1,
+      mark: false,
+      text: line,
+    })),
+  ])
+  const blank = Array.from({ length: extracted.total }, (_, index) => index + 1).filter(
+    (page) => !extracted.pages[page - 1],
+  )
+  const taken: string[] = []
+  let size = 0
+  for (const line of lines.slice(offset, offset + Math.max(1, limit))) {
+    if (taken.length && size + line.text.length + 1 > max) break
+    taken.push(line.text)
+    size += line.text.length + 1
+  }
+  const first = lines[offset]
+  const next = offset + taken.length
+  const truncated = next < lines.length && taken.length > 0
+  const about = [
+    `PDF: ${extracted.total} page${extracted.total === 1 ? "" : "s"}, ${lines.length.toLocaleString("en-US")} lines of text extracted with ${extracted.tool}.`,
+    first
+      ? `This section: lines ${offset + 1}-${next}, page${first.page === lines[next - 1].page ? ` ${first.page}` : `s ${first.page}-${lines[next - 1].page}`}.`
+      : `Offset ${offset} is past the end.`,
+    ...(blank.length
+      ? [
+          `No text on page${blank.length === 1 ? "" : "s"} ${pageRanges(blank)}: scans or figures. To see one you need, render that page alone to an image (pdftoppm -png -r 150 -f ${blank[0]} -l ${blank[0]}) and read the image.`,
+        ]
+      : []),
+  ].join(" ")
+  const body = first && !first.mark ? [`--- page ${first.page} (continued) ---`, ...taken] : taken
+  return {
+    pages: extracted.total,
+    about,
+    truncated,
+    output: [
+      about,
+      ...(body.length ? [body.join("\n")] : []),
+      truncated
+        ? `(More text follows. Call read again with offset=${next} to continue on page ${lines[next].page}, or use literature read with a query to find a passage.)`
+        : "(End of the PDF's text.)",
+    ].join("\n\n"),
+  }
 }
 
 const DEFAULT_READ_LIMIT = 2000
@@ -246,32 +316,35 @@ export const ReadTool = Tool.define("read", {
           )
         }
       }
-      // A PDF attachment is only as readable as the model behind the route
-      // makes it, and several routes take no PDFs at all: the text goes into
-      // the result beside the attachment when this machine can extract it,
-      // with the pages counted, so the reader is never left to guess whether
-      // the document arrived.
-      const text = isPdf ? await pdfText(filepath, ctx.abort) : undefined
-      // A PDF longer than a provider accepts per attachment is not attached:
-      // the request carrying it would be refused, identically, on every retry.
+      const section = isPdf
+        ? await pdfSection(
+            filepath,
+            params.offset ?? 0,
+            params.limit ?? DEFAULT_READ_LIMIT,
+            pdfTextChars(ctx),
+            ctx.abort,
+          )
+        : undefined
+      // Only a PDF with no text is attached: there are no lines to read. One
+      // longer than a provider accepts is not attached either, since the
+      // request carrying it would be refused, identically, on every retry.
       const pdfPages = isPdf ? MessageV2.pdfPagesOf(Buffer.from(fileBytes).toString("latin1")) : 0
-      const attachable = !isPdf || pdfPages <= MessageV2.PDF_MAX_PAGES
+      const attachable = !section && (!isPdf || pdfPages <= MessageV2.PDF_MAX_PAGES)
       const msg = isPdf
-        ? text
-          ? `PDF read successfully: ${text.pages} page${text.pages === 1 ? "" : "s"}, ${text.chars.toLocaleString()} characters of text extracted with ${text.tool}.${attachable ? "" : ` ${MessageV2.oversizedPdfNote(pdfPages)}`}`
-          : attachable
+        ? (section?.about ??
+          (attachable
             ? "PDF attached. No text could be extracted; it may be scanned pages with no text layer."
-            : `No text could be extracted; it may be scanned pages with no text layer. ${MessageV2.oversizedPdfNote(pdfPages)}`
+            : `No text could be extracted; it may be scanned pages with no text layer. ${MessageV2.oversizedPdfNote(pdfPages)}`))
         : dims
           ? `Image read successfully: ${dims.width}×${dims.height} ${mime.replace("image/", "").toUpperCase()}, ${Math.max(1, Math.round(fileBytes.byteLength / 1024))} KB.`
           : `${kind} read successfully`
       return {
         title,
-        output: text ? `${msg}\n\n${text.body}` : msg,
+        output: section?.output ?? msg,
         metadata: {
           preview: msg,
-          truncated: text?.truncated ?? false,
-          ...(text ? { pages: text.pages } : {}),
+          truncated: section?.truncated ?? false,
+          ...(section ? { pages: section.pages } : {}),
           // What was looked at, for the trace: a schematic review that says
           // "10/10" can be checked against the file it judged.
           ...(isImage

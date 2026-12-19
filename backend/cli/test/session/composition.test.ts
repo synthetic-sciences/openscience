@@ -269,8 +269,9 @@ describe("session.message-v2.composition — documents", () => {
       },
     ]
     const c = MessageV2.composition(input)
-    expect(c.document).toBe((2 + 4) * MessageV2.PDF_PAGE_TOKENS)
-    expect(c.text).toBe(10)
+    // The person's PDF travels as a note; only the tool's document is carried.
+    expect(c.document).toBe(4 * MessageV2.PDF_PAGE_TOKENS)
+    expect(c.text).toBe(10 + Token.estimate(MessageV2.attachedPdfNote("attachment")))
     expect(c.total).toBe(c.system + c.text + c.reasoning + c.tool + c.skills + c.image + c.document)
     expect(c.total).toBeLessThan(Token.estimate(scan))
   })

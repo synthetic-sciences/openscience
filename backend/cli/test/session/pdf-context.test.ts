@@ -9,8 +9,9 @@ import { tmpdir } from "../fixture/fixture"
 import { pdfDataURL } from "./composition.test"
 
 // A 33-page paper attached to a 272K GPT-6 Luna turn and then opened with the
-// read tool was estimated at 229,316 tokens and refused. ChatGPT billed the
-// same attachment at about 600 tokens a page, and held one copy of it.
+// read tool was estimated at 229,316 tokens and refused. An attached PDF now
+// travels as a note and is read as text, a section at a time. The read tool
+// attaches only a PDF with no text, which `opened` stands for here.
 const sessionID = "ses_pdf"
 const paper = pdfDataURL(33, 1_000)
 
@@ -39,7 +40,7 @@ const file = (messageID: string, id: string, url: string) => ({
   url,
 })
 
-function transcript(attached: string, opened: string) {
+function transcript(attached: string, ...opened: string[]) {
   const user = {
     id: "msg_1",
     sessionID,
@@ -67,25 +68,23 @@ function transcript(attached: string, opened: string) {
         modelID: "gpt-6-luna",
         finish: "tool-calls",
       },
-      parts: [
-        {
-          id: "prt_3",
-          sessionID,
-          messageID: "msg_2",
-          type: "tool",
-          callID: "call_1",
-          tool: "read",
-          state: {
-            status: "completed",
-            input: { filePath: "/paper.pdf" },
-            output: "PDF read successfully: 33 pages",
-            title: "paper.pdf",
-            metadata: {},
-            time: { start: 2, end: 3 },
-            attachments: [file("msg_2", "prt_4", opened)],
-          },
+      parts: opened.map((url, index) => ({
+        id: `prt_3${index}`,
+        sessionID,
+        messageID: "msg_2",
+        type: "tool",
+        callID: `call_${index}`,
+        tool: "read",
+        state: {
+          status: "completed",
+          input: { filePath: `/paper-${index}.pdf` },
+          output: `PDF attached ${index}`,
+          title: "paper.pdf",
+          metadata: {},
+          time: { start: 2, end: 3 },
+          attachments: [file("msg_2", `prt_4${index}`, url)],
         },
-      ],
+      })),
     },
   ] as unknown as MessageV2.WithParts[]
 }
@@ -95,8 +94,20 @@ const copies = (input: MessageV2.WithParts[], target: Provider.Model) =>
   JSON.stringify(MessageV2.toModelMessages(input, target)).split(payload(paper)).length - 1
 
 describe("a PDF in the request", () => {
-  test("is sent once when the read tool opens the attached file", () => {
-    const messages = transcript(paper, paper)
+  test("travels as a note when the person attached it, and is counted as one", () => {
+    const messages = transcript(paper)
+    expect(copies(messages, model())).toBe(0)
+    const sent = JSON.stringify(MessageV2.toModelMessages(messages, model()))
+    expect(sent).toContain("PDF attached: paper.pdf")
+    expect(sent).toContain("read tool")
+    const counted = MessageV2.composition(messages, { model: model() })
+    expect(counted.document).toBe(0)
+    expect(counted.total).toBeLessThan(200)
+    expect(SessionCompaction.messageTokens(messages[0])).toBe(counted.total)
+  })
+
+  test("without text is sent once when it is opened twice", () => {
+    const messages = transcript(paper, paper, paper)
     expect(copies(messages, model())).toBe(1)
     expect(JSON.stringify(MessageV2.toModelMessages(messages, model()))).toContain(MessageV2.DUPLICATE_PDF)
   })
@@ -105,14 +116,14 @@ describe("a PDF in the request", () => {
     expect(copies(transcript(pdfDataURL(2), paper), model())).toBe(1)
   })
 
-  test("is counted once when the read tool opens the attached file", () => {
-    const once = MessageV2.composition(transcript(paper, paper).slice(0, 1), { model: model() }).document
+  test("is counted once when it is opened twice", () => {
+    const once = MessageV2.composition(transcript(paper, paper), { model: model() }).document
     expect(once).toBeGreaterThan(0)
-    expect(MessageV2.composition(transcript(paper, paper), { model: model() }).document).toBe(once)
+    expect(MessageV2.composition(transcript(paper, paper, paper), { model: model() }).document).toBe(once)
   })
 
   test("is counted at the lower OpenAI page rate, and at the full rate elsewhere", () => {
-    const one = transcript(paper, paper).slice(0, 1)
+    const one = transcript(paper, paper)
     expect(MessageV2.composition(one, { model: model() }).document).toBe(33 * 1_500)
     expect(MessageV2.composition(one, { model: model({ npm: "@ai-sdk/anthropic" }) }).document).toBe(33 * 3_000)
   })
@@ -124,7 +135,7 @@ describe("a PDF in the request", () => {
       url: managedOpenRouterBaseURL(),
       pdf: false,
     })
-    expect(copies(transcript(paper, paper), managed)).toBe(1) // the transform turns this one into a note
+    expect(copies(transcript(paper, paper), managed)).toBe(0)
     expect(MessageV2.composition(transcript(paper, paper), { model: managed }).document).toBe(0)
     expect(
       MessageV2.composition(transcript(paper, paper), { model: model({ pdf: false, attachment: false }) }).document,
@@ -133,7 +144,7 @@ describe("a PDF in the request", () => {
 
   test("over the page limit is counted as the note that replaces it", () => {
     const thesis = pdfDataURL(MessageV2.PDF_MAX_PAGES + 1)
-    expect(MessageV2.composition(transcript(thesis, thesis).slice(0, 1), { model: model() }).document).toBe(0)
+    expect(MessageV2.composition(transcript(thesis, thesis), { model: model() }).document).toBe(0)
   })
 
   test("attached and then read fits the 272K window it fits in practice", async () => {
@@ -163,14 +174,13 @@ describe("a PDF that leaves no room to work", () => {
   const held = (messages: MessageV2.WithParts[], context: number, target = model()) =>
     SessionCompaction.withheldDocuments(messages, target, usable(context))
 
-  test("travels as a note, with the text the read tool extracted", () => {
+  test("travels as a note", () => {
     const messages = transcript(paper, paper)
     const withheld = held(messages, 100_000)
     const sent = JSON.stringify(MessageV2.toModelMessages(messages, model(), { withheld }))
     expect(sent).not.toContain(payload(paper))
     expect(sent).toContain("PDF not attached: paper.pdf")
-    expect(sent).toContain("literature read")
-    expect(sent).toContain("PDF read successfully: 33 pages")
+    expect(sent).toContain("image")
   })
 
   test("is counted as the note", () => {
@@ -188,7 +198,7 @@ describe("a PDF that leaves no room to work", () => {
 
   test("does not hold back a short one opened beside it", () => {
     const short = pdfDataURL(2)
-    const messages = transcript(paper, short)
+    const messages = transcript(paper, paper, short)
     const withheld = held(messages, 100_000)
     const sent = JSON.stringify(MessageV2.toModelMessages(messages, model(), { withheld }))
     expect(sent).toContain(payload(short))
@@ -198,7 +208,7 @@ describe("a PDF that leaves no room to work", () => {
   test("holds back the one that no longer fits beside those already sent", () => {
     const first = pdfDataURL(10, 10)
     const second = pdfDataURL(10, 20)
-    const withheld = held(transcript(first, second), 100_000)
+    const withheld = held(transcript(paper, first, second), 100_000)
     expect([...withheld]).toEqual([payload(second)])
   })
 
