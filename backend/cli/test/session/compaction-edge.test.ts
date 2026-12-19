@@ -797,7 +797,7 @@ describe("compaction edge cases", () => {
     try {
       await withProject({
         config: stressProviderConfig(provider.url),
-        files: { "notes.txt": NOTE },
+        files: { "notes.txt": `${NOTE}\n${"a line of notes\n".repeat(60)}` },
         fn: async () => {
           const session = await Session.create({ title: "Manual compact", workspace: "project" })
           const first = await SessionPrompt.prompt({
@@ -1196,5 +1196,103 @@ describe("a task longer than its window", () => {
     expect(done.mains).toHaveLength(0)
     expect(done.summaries).toBeLessThanOrEqual(1)
     expect(done.replayed).toBe(0)
+  }, 60_000)
+})
+
+describe("what the person said survives every compaction", () => {
+  const HANDOFF = "## Objective\n- Keep the rules.\n\n## Next Move\n1. Answer."
+  const talk = async (
+    texts: string[],
+    options: { tools?: Record<string, boolean>; after?: (sessionID: string) => Promise<void> } = {},
+  ) => {
+    const provider = fixture(({ kind }) => (kind === "summary" ? reply(HANDOFF) : reply("noted")))
+    try {
+      return await withProject({
+        config: { ...stressProviderConfig(provider.url), compaction: { prune: false, tailTurns: 1 } },
+        fn: async () => {
+          const session = await Session.create({ title: "Rules" })
+          const ask = (text: string) =>
+            SessionPrompt.prompt({
+              sessionID: session.id,
+              model: MODEL,
+              agent: "research",
+              tools: options.tools,
+              parts: [{ type: "text", text }],
+            })
+          const compact = async () => {
+            await SessionCompaction.create({ sessionID: session.id, agent: "research", model: MODEL, auto: false })
+            await SessionPrompt.loop(session.id)
+          }
+          const after: string[] = []
+          for (const text of texts) {
+            if (text !== "/compact") {
+              await ask(text)
+              continue
+            }
+            await compact()
+            await ask("What did I ask for?")
+            after.push(provider.mains().at(-1)!.body)
+          }
+          await options.after?.(session.id)
+          return { after, history: await Session.messages({ sessionID: session.id }) }
+        },
+      })
+    } finally {
+      provider.stop()
+    }
+  }
+  const count = (body: string, needle: string) => body.split(needle).length - 1
+
+  test("rules and their corrections are sent word for word after one and two compactions", async () => {
+    const done = await talk([
+      "RULE_A: report 3 decimals.",
+      "RULE_B: write to v5.",
+      "ok so far?",
+      "/compact",
+      "RULE_A changed: 2 decimals instead of 3.",
+      "ok again?",
+      "/compact",
+    ])
+    expect(count(done.after[0], "RULE_A: report 3 decimals.")).toBe(1)
+    expect(count(done.after[0], "RULE_B: write to v5.")).toBe(1)
+    for (const rule of [
+      "RULE_A: report 3 decimals.",
+      "RULE_B: write to v5.",
+      "RULE_A changed: 2 decimals instead of 3.",
+    ])
+      expect(count(done.after[1], rule)).toBe(1)
+    // The request kept whole is not repeated in the record.
+    expect(count(done.after[1], "ok again?")).toBe(1)
+    expect(done.after[1].indexOf("RULE_A changed")).toBeGreaterThan(done.after[1].indexOf("RULE_A: report"))
+  }, 60_000)
+
+  test("the summary is followed by a reminder to search, only where recall is offered", async () => {
+    const texts = ["RULE_A: report 3 decimals.", "ok so far?", "/compact"]
+    const offered = await talk(texts)
+    expect(count(offered.after[0], MessageV2.RECALL_REMINDER)).toBe(1)
+    const denied = await talk(texts, { tools: { recall: false } })
+    expect(count(denied.after[0], MessageV2.RECALL_REMINDER)).toBe(0)
+    // The stored summary is the model's own words.
+    for (const message of summaries(offered.history)) expect(text(message)).toBe(HANDOFF)
+  }, 60_000)
+
+  test("a fork carries the same record, and its size is counted", async () => {
+    await talk(["RULE_A: report 3 decimals.", "ok so far?", "/compact"], {
+      after: async (sessionID) => {
+        const view = async (id: string) => await MessageV2.filterCompacted(MessageV2.stream(id))
+        const record = (messages: MessageV2.WithParts[]) =>
+          messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "compaction" ? [p.requests] : []))).at(-1)
+        const source = await view(sessionID)
+        const fork = await Session.fork({ sessionID })
+        expect(record(source)).toContain("RULE_A: report 3 decimals.")
+        expect(record(await view(fork.id))).toBe(record(source))
+        await Session.remove(fork.id)
+        const bare = source.map((m) => ({
+          ...m,
+          parts: m.parts.map((p) => (p.type === "compaction" ? { ...p, requests: undefined } : p)),
+        }))
+        expect(MessageV2.composition(source).total).toBeGreaterThan(MessageV2.composition(bare).total)
+      },
+    })
   }, 60_000)
 })

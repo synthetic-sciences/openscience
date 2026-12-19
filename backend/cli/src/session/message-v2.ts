@@ -229,6 +229,12 @@ export namespace MessageV2 {
     /** The session's root user message, pinned verbatim ahead of the summary
      * in every compacted view so the original instruction survives. */
     rootID: z.string().optional(),
+    /** What the person wrote before that, word for word within a limit,
+     * rebuilt from the stored messages at every compaction. */
+    requests: z.string().optional(),
+    /** The agent may search this conversation: the summary is followed by a
+     * reminder to do so. */
+    recall: z.boolean().optional(),
     /** Tokens in the context before the fold and in the handoff that replaced
      * the folded head, written when the summary is accepted; the trace shows
      * the reader what the compaction did. */
@@ -988,6 +994,7 @@ export namespace MessageV2 {
               type: "text",
               text: COMPACTION_INTRO,
             })
+            if (part.requests) userMessage.parts.push({ type: "text", text: part.requests })
           }
           if (part.type === "subtask") {
             userMessage.parts.push({
@@ -1170,6 +1177,17 @@ export namespace MessageV2 {
             })
           }
         }
+        const summarized = msg.info
+        if (
+          summarized.summary === true &&
+          assistantMessage.parts.some((part) => part.type === "text") &&
+          input.some(
+            (other) =>
+              other.info.id === summarized.parentID &&
+              other.parts.some((part) => part.type === "compaction" && part.recall === true),
+          )
+        )
+          assistantMessage.parts.push({ type: "text", text: RECALL_REMINDER })
         if (assistantMessage.parts.length > 0) {
           result.push(assistantMessage)
           if (media.length > 0) {
@@ -1212,6 +1230,11 @@ export namespace MessageV2 {
    * take the summary for an ordinary reply and deny knowing what it records. */
   export const COMPACTION_INTRO =
     "The record below replaced our earlier conversation. It is your memory of what the person told you; its standing rules still hold."
+
+  /** Follows a summary where recall is offered: a gap in a summary is
+   * otherwise taken for something nobody said. */
+  export const RECALL_REMINDER =
+    "If a detail is missing here, search this conversation with the recall tool before saying you don't know."
 
   export const DUPLICATE_IMAGE =
     "[Duplicate image omitted — byte-for-byte identical image content was already provided in this request.]"
@@ -1547,6 +1570,10 @@ export namespace MessageV2 {
         if (part.type === "text") {
           if (part.ignored) continue
           out.text += Token.estimate(part.text)
+          continue
+        }
+        if (part.type === "compaction") {
+          out.text += Token.estimate(part.requests ?? "")
           continue
         }
         if (part.type === "conversation") {

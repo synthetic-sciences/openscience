@@ -694,6 +694,8 @@ export type CompactionPart = {
   handoffFile?: string
   trigger?: "proactive" | "overflow" | "manual"
   rootID?: string
+  requests?: string
+  recall?: boolean
   before?: number
   after?: number
 }

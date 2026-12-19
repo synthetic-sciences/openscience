@@ -14,6 +14,8 @@ import { SessionProcessor } from "./processor"
 import { SessionTelemetry } from "./telemetry"
 import { fn } from "@synsci/util/fn"
 import { Agent } from "@/agent/agent"
+import { PermissionNext } from "@/permission/next"
+import { ToolVisibility } from "@/tool/visibility"
 import { Plugin } from "@/plugin"
 import { Config } from "@/config/config"
 import path from "node:path"
@@ -314,7 +316,13 @@ export namespace SessionCompaction {
       return "stop" as const
     }
     const before = intent.before ?? 0
-    const reclaimed = Math.max(0, (intent.headTokens ?? before) - Token.estimate(summary))
+    const requests = current.carrier.parts.find(
+      (part): part is MessageV2.CompactionPart => part.type === "compaction",
+    )?.requests
+    const reclaimed = Math.max(
+      0,
+      (intent.headTokens ?? before) - Token.estimate(summary) - Token.estimate(requests ?? ""),
+    )
     const trigger = intent.trigger ?? "manual"
     if (!current.finalized) {
       await persistHandoff({
@@ -432,6 +440,76 @@ export namespace SessionCompaction {
     const start = messages.findIndex((message) => message.info.id === tailStartId)
     if (start < 0) return []
     return messages.slice(start).filter(typed)
+  }
+
+  /** The share of the usable window that earlier messages may take. */
+  export const REQUEST_RECORD_SHARE = 0.1
+  /** What is left of a message, at each end, before the oldest are dropped. */
+  const REQUEST_EDGE_MIN = 200
+
+  /** What the person wrote in the messages a compaction folds away, word for
+   * word. A summary sometimes keeps a rule and loses its correction, and the
+   * agent cannot tell. Over the limit the largest messages lose their middle
+   * first, so a pasted document never costs a one-line instruction; only then
+   * are the oldest dropped. */
+  export function requestRecord(
+    messages: MessageV2.WithParts[],
+    options: { limit: number; recall: boolean; followed: boolean },
+  ): string | undefined {
+    const texts = messages.flatMap((message) => {
+      const files = message.parts.flatMap((part) =>
+        part.type === "file" ? [`[attached: ${part.filename ?? part.mime}]`] : [],
+      )
+      const text = [requestText(message, Infinity), ...files].filter(Boolean).join("\n")
+      return text ? [text] : []
+    })
+    if (!texts.length) return
+    const count = (value: number) => value.toLocaleString("en-US")
+    const shorten = (text: string, edge: number) => {
+      if (text.length <= edge * 2) return text
+      // A cut between the halves of a surrogate pair would leave neither readable.
+      const head = text.slice(0, edge).replace(/[\uD800-\uDBFF]$/, "")
+      const foot = text.slice(-edge).replace(/^[\uDC00-\uDFFF]/, "")
+      const search = options.recall ? " Search this conversation with recall for words from it to find the rest." : ""
+      const marker = `[… ${count(text.length - head.length - foot.length)} characters left out.${search}]`
+      const short = `${head}\n${marker}\n${foot}`
+      return short.length < text.length ? short : text
+    }
+    const entry = (text: string) => `<message>\n${text}\n</message>`
+    const intro = (cut: boolean) =>
+      [
+        "What the person wrote earlier in this conversation, word for word, oldest first. Where the record that follows differs, these messages are right, and a later message overrides an earlier one.",
+        ...(options.followed
+          ? ["All of them came before the newest request, which is shown on its own and overrides them."]
+          : []),
+        ...(cut
+          ? ["A message marked as shortened said more than is shown: the record that follows may hold what was cut."]
+          : []),
+      ].join(" ")
+    const render = (edge: number, dropped: number) =>
+      [
+        intro(texts.slice(dropped).some((text) => shorten(text, edge) !== text)),
+        ...(dropped
+          ? [`[${count(dropped)} older messages left out${options.recall ? "; recall can search them" : ""}.]`]
+          : []),
+        ...texts.slice(dropped).map((text) => entry(shorten(text, edge))),
+      ].join("\n\n")
+    const fits = (edge: number, dropped = 0) => Token.estimate(render(edge, dropped)) <= options.limit
+    /** The boundary between a value that holds and one that does not. */
+    const bisect = (holds: number, fails: number, test: (value: number) => boolean): number => {
+      if (Math.abs(fails - holds) <= 1) return holds
+      const middle = Math.floor((holds + fails) / 2)
+      return test(middle) ? bisect(middle, fails, test) : bisect(holds, middle, test)
+    }
+    const whole = Math.max(...texts.map((text) => text.length))
+    if (fits(whole)) return render(whole, 0)
+    if (fits(REQUEST_EDGE_MIN))
+      return render(
+        bisect(REQUEST_EDGE_MIN, whole, (edge) => fits(edge)),
+        0,
+      )
+    const dropped = bisect(texts.length, 0, (value) => fits(REQUEST_EDGE_MIN, value))
+    return dropped < texts.length ? render(REQUEST_EDGE_MIN, dropped) : undefined
   }
 
   // Newest prior handoff text in the transcript, or undefined if this session has never
@@ -859,6 +937,36 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
       userMessage.internal.before = MessageV2.composition(input.messages, { model: convModel }).total
       userMessage.internal.headTokens = MessageV2.composition(head, { model: convModel }).total
       await Session.updateMessage(userMessage)
+    }
+    const carrier = input.messages
+      .find((message) => message.info.id === input.parentID)
+      ?.parts.find((part): part is MessageV2.CompactionPart => part.type === "compaction")
+    if (carrier) {
+      const spoken = await Agent.get(userMessage.agent)
+      const recall = ToolVisibility.enabled("recall", {
+        permission: PermissionNext.merge(
+          spoken?.permission ?? [],
+          (await Session.get(input.sessionID)).permission ?? [],
+        ),
+        tools: userMessage.tools,
+      })
+      const requests = requestRecord(
+        (await Session.messages({ sessionID: input.sessionID })).filter(
+          (message) =>
+            typed(message) &&
+            message.info.id < input.parentID &&
+            message.info.id !== carrier.rootID &&
+            !live.some((kept) => kept.info.id === message.info.id),
+        ),
+        {
+          limit: Math.floor(usable * REQUEST_RECORD_SHARE),
+          recall,
+          followed: !!carrier.rootID || live.length > 0,
+        },
+      )
+      // Stored, not derived on every read: the prefix a provider caches must
+      // not move when an older message is edited or the window changes.
+      await Session.updatePart({ ...carrier, requests, recall })
     }
     // When the conversation's newest request is known and the summary runs on
     // the same model, the summary rides that request's exact prefix: same
