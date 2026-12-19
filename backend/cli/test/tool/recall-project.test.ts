@@ -7,18 +7,8 @@ import { Storage } from "../../src/storage/storage"
 import { recallProject } from "../../src/tool/recall-project"
 import { RecallTool } from "../../src/tool/recall"
 import { tmpdir } from "../fixture/fixture"
+import { context, exchange, move } from "../fixture/recall"
 
-function context(sessionID: string) {
-  return {
-    sessionID,
-    messageID: "msg_now",
-    agent: "research",
-    abort: new AbortController().signal,
-    messages: [] as MessageV2.WithParts[],
-    metadata: () => {},
-    ask: async () => {},
-  }
-}
 async function search(sessionID: string, pattern = ".+", limit = 100) {
   const tool = await RecallTool.init()
   return tool.execute({ scope: "project", pattern, limit }, context(sessionID))
@@ -57,7 +47,7 @@ test("project recall is explicit, query-relevant and durable across instance rel
   })
 })
 
-test("project recall enforces project and directory isolation", async () => {
+test("project recall never reaches another project", async () => {
   await using a = await tmpdir({ git: true })
   await using b = await tmpdir({ git: true })
   await Instance.provide({
@@ -71,10 +61,30 @@ test("project recall enforces project and directory isolation", async () => {
     directory: b.path,
     fn: async () => {
       const current = await Session.create({})
-      const foreign = await Session.create({})
-      await exchange(foreign.id, "FOREIGN_DIRECTORY", "FOREIGN_REPLY")
-      await Storage.write(["session", Instance.project.id, foreign.id], { ...foreign, directory: a.path })
       expect((await search(current.id)).metadata.count).toBe(0)
+    },
+  })
+})
+
+test("project recall covers the project's other folders; automatic recall does not", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using other = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const current = await Session.create({})
+      const elsewhere = await Session.create({})
+      await exchange(elsewhere.id, "ELSEWHERE", "ELSEWHERE_REPLY")
+      await move(elsewhere, other.path)
+      const found = await search(current.id, "ELSEWHERE_REPLY")
+      expect(found.metadata.count).toBe(1)
+      expect(JSON.parse(found.output.split("\n")[1])).toMatchObject({ sessionID: elsewhere.id, folder: other.path })
+
+      const automatic = await recallProject(/ELSEWHERE/gi, 20, current.id, new AbortController().signal, {
+        automatic: true,
+      })
+      expect(automatic.excerpts).toEqual([])
+      expect(automatic.metadata.stopReason).toBe("complete")
     },
   })
 })
@@ -85,6 +95,7 @@ test("excludes child, archived and reverted sessions and refreshes after deletio
     directory: tmp.path,
     fn: async () => {
       const current = await Session.create({})
+      await exchange(current.id, "PARENT", "PARENT_REPLY")
       const child = await Session.create({ parentID: current.id })
       await exchange(child.id, "CHILD", "CHILD_REPLY")
       const archived = await Session.create({})
@@ -102,7 +113,11 @@ test("excludes child, archived and reverted sessions and refreshes after deletio
       const result = await search(current.id)
       expect(result.metadata.count).toBe(2)
       expect(result.output).toContain("VISIBLE_REPLY")
-      expect((await search(child.id)).metadata.count).toBe(0)
+      // A subagent can search too, but never the conversation it came from.
+      const fromChild = await search(child.id)
+      expect(fromChild.metadata.count).toBe(2)
+      expect(fromChild.output).toContain("VISIBLE_REPLY")
+      expect(fromChild.output).not.toContain("PARENT")
       await Session.update(source.id, (draft) => {
         draft.time.archived = Date.now()
       })
@@ -471,9 +486,9 @@ test("the time budget includes candidate listing, even before history is searche
       const reader = await Session.create({})
       const source = await Session.create({})
       let elapsed = 0
-      const hook = spyOn(Session, "list").mockImplementation(async function* () {
+      const hook = spyOn(Session, "peers").mockImplementation(async () => {
         elapsed = 2001
-        yield source
+        return [{ ...source, created: source.time.created, updated: source.time.updated }]
       })
       try {
         const result = await recallProject(/missing/gi, 20, reader.id, new AbortController().signal, {
@@ -829,46 +844,3 @@ test.each(["OPENSCIENCE_DISABLE_PROJECT_MEMORY", "OPENSCIENCE_DISABLE_PROJECT_CO
     })
   },
 )
-async function exchange(sessionID: string, user: string, answer: string, options: Partial<MessageV2.Assistant> = {}) {
-  const prompt: MessageV2.User = {
-    id: Identifier.ascending("message"),
-    sessionID,
-    role: "user",
-    time: { created: Date.now() },
-    agent: "research",
-    model: { providerID: "test", modelID: "test" },
-    effort: "normal",
-  }
-  await Session.updateMessage(prompt)
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID,
-    messageID: prompt.id,
-    type: "text",
-    text: user,
-  })
-  const assistant = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID,
-    role: "assistant",
-    parentID: prompt.id,
-    time: { created: Date.now(), completed: Date.now() },
-    mode: "research",
-    agent: "research",
-    modelID: "test",
-    providerID: "test",
-    path: { cwd: Instance.directory, root: Instance.worktree },
-    cost: 0,
-    tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
-    finish: "stop",
-    ...options,
-  })
-  await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID,
-    messageID: assistant.id,
-    type: "text",
-    text: answer,
-  })
-  return { prompt, assistant }
-}

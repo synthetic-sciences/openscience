@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Agents can list a project's past conversations and open one to read it, from any folder in the project. Project search now covers those folders too, and subagents can use it.
+
 - **Connect** in Tools opens the matching NVIDIA or Modal setting. On narrow screens, model preferences and science tools keep controls close to their descriptions.
 
 - Customize uses the same typography as the sidebar, keeps the current section title in view and removes repeated instructions. Skills now shows short summaries. Select a skill to see its full description and slash command.

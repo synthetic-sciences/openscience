@@ -1537,6 +1537,29 @@ export namespace OpenScience {
     return result
   }
 
+  /** Where `text` holds secrets, for callers that show part of a longer text. Covers what
+   * redactSecrets replaces, plus a private key of which only one end is in `text`. */
+  export function secretSpans(text: string): { start: number; end: number }[] {
+    const spans: { start: number; end: number }[] = []
+    // `lead` is how much of a match is the label before the secret.
+    const add = (pattern: RegExp, lead: (match: RegExpMatchArray) => number = () => 0) => {
+      for (const match of text.matchAll(pattern))
+        spans.push({ start: match.index! + lead(match), end: match.index! + match[0].length })
+    }
+    for (const pattern of TOKEN_SECRET_PATTERNS) add(pattern)
+    add(PRIVATE_KEY_SECRET)
+    add(/-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-----(?![\s\S]*-----END(?: [A-Z0-9]+)? PRIVATE KEY-----)[\s\S]*/g)
+    add(/^(?:(?!-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-----)[\s\S])*?-----END(?: [A-Z0-9]+)? PRIVATE KEY-----/g)
+    add(JWT_SECRET)
+    for (const pattern of [BEARER_SECRET, QUOTED_SECRET, BARE_SECRET]) add(pattern, (match) => match[1].length)
+    for (const value of knownSecrets) {
+      if (value.length < 4) continue
+      for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length))
+        spans.push({ start: at, end: at + value.length })
+    }
+    return spans.sort((a, b) => a.start - b.start)
+  }
+
   export function redactSensitive<T>(value: T): T {
     const visit = (item: unknown, key?: string): unknown => {
       if (typeof item === "string") return key && SECRET_FIELD.test(key) ? "[REDACTED]" : redactSecrets(item)
