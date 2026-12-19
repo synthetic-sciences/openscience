@@ -72,6 +72,7 @@ export async function lineage(sessionID: string) {
 export async function listSessions(input: { sessionID: string; limit: number }): Promise<Result> {
   const off = disabled()
   if (off) return off
+  await OpenScience.refreshByokSecrets()
   const own = await lineage(input.sessionID)
   // The caller's lineage can take up that many of the newest rows; one more shows whether the list goes on.
   const eligible = (await Session.peers({ limit: input.limit + own.size + 1 })).filter((peer) => !own.has(peer.id))
@@ -194,6 +195,7 @@ export async function openSession(input: {
 }): Promise<Result> {
   const off = disabled()
   if (off) return off
+  await OpenScience.refreshByokSecrets()
   const session = (await lineage(input.sessionID)).has(input.target) ? undefined : await find(input.target)
   // One answer for every refusal, so it does not reveal which sessions exist.
   if (!session || session.parentID || session.time.archived !== undefined || session.revert) throw new Error(NOT_FOUND)

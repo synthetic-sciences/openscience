@@ -2,6 +2,7 @@ import type { ProjectMemory } from "@synsci/util/project-memory"
 import { boundedRegexWidth } from "./recall-regex-width"
 import { lineage } from "./recall-session"
 import { Instance } from "@/project/instance"
+import { OpenScience } from "@/openscience"
 import { Project } from "@/project/project"
 import { Flag } from "@/flag/flag"
 import { Session } from "@/session"
@@ -13,6 +14,9 @@ const OUTPUT_BYTES = 16 * 1024
 const BUDGET_MS = 2000
 const BOOKMARK_TTL = 5 * 60_000
 const IDLE_BOOKMARKS = 8
+// Text read on each side of an excerpt, so a secret cut by its edge is still recognised.
+const SECRET_MARGIN = 4096
+const WITHHELD = "[excerpt contains a secret; open the session to read it redacted]"
 // Reserved for the final coverage line (fixed labels, numeric counts, ISO date).
 const FOOTER_BYTES = 480
 
@@ -198,13 +202,18 @@ async function* matches(
         const snippet = Array.from(text.slice(from, Math.min(end, from + 480)))
           .slice(0, 240)
           .join("")
+        const wide = text.slice(Math.max(0, from - SECRET_MARGIN), from + snippet.length + SECRET_MARGIN)
+        const secret = !OpenScience.redactSecrets(wide).includes(snippet)
         yield {
           sessionID,
           messageID: entry.messageID,
           role: entry.role,
           completed: entry.completed,
           offset: at,
-          excerpt: `${from ? "…" : ""}${snippet.replace(/\s+/g, " ")}${from + snippet.length < end ? "…" : ""}`,
+          secret,
+          excerpt: secret
+            ? WITHHELD
+            : `${from ? "…" : ""}${snippet.replace(/\s+/g, " ")}${from + snippet.length < end ? "…" : ""}`,
         }
       }
       if (next > end) break
@@ -359,6 +368,8 @@ export async function recallProject(
   const scan = async () => {
     check()
     if (Flag.OPENSCIENCE_DISABLE_PROJECT_MEMORY || Flag.OPENSCIENCE_DISABLE_PROJECT_CONFIG) return result("disabled")
+    await OpenScience.refreshByokSecrets()
+    check()
     if (state.listing) {
       const own = await lineage(sessionID)
       check()
@@ -404,17 +415,22 @@ export async function recallProject(
             break
           }
           if (item.value !== undefined) {
-            const line = JSON.stringify({ ...item.value, folder: info.directory })
+            const { secret, ...found } = item.value
+            if (secret && options.automatic) {
+              active.rows.consume()
+              continue
+            }
+            const line = JSON.stringify({ ...found, folder: info.directory })
             const bytes = Buffer.byteLength(line) + 1
             if (page.bytes + bytes > OUTPUT_BYTES) return result("bytes") // leave the unreturned row buffered
             if (options.automatic) {
               // Distinct matches in one message are useful to manual search,
               // but a new task should receive each historical excerpt only once.
-              if (excerpts.some((row) => row.messageID === item.value?.messageID)) {
+              if (excerpts.some((row) => row.messageID === found.messageID)) {
                 active.rows.consume()
                 continue
               }
-              const { offset, ...row } = item.value
+              const { offset, ...row } = found
               excerpts.push(row)
             }
             lines.push(line)

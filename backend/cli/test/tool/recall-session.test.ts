@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
+import { Auth } from "../../src/auth"
 import { Session } from "../../src/session"
 import { MessageV2 } from "../../src/session/message-v2"
 import { RecallTool } from "../../src/tool/recall"
@@ -149,6 +150,68 @@ test("redacts secrets in opened text", async () => {
     const current = await Session.create({})
     expect((await recall(current.id, { session: source.id, from_turn: 1 })).output).not.toContain(secret)
     expect((await recall(current.id, { session: source.id })).output).not.toContain(secret)
+  })
+})
+
+test("redacts a stored key that has no recognisable format", async () => {
+  await inProject(async () => {
+    const key = `opaque${crypto.randomUUID().replaceAll("-", "")}`
+    await Auth.set("recall-test", { type: "api", key })
+    try {
+      const source = await Session.create({ title: `about ${key}` })
+      await exchange(source.id, `my value is ${key} thanks`, "ok")
+      const current = await Session.create({})
+      for (const args of [
+        { scope: "project" },
+        { session: source.id },
+        { session: source.id, from_turn: 1 },
+        { scope: "project", pattern: "thanks" },
+        { scope: "project", pattern: key.slice(8) },
+      ])
+        expect((await recall(current.id, args)).output).not.toContain(key.slice(8, 24))
+    } finally {
+      await Auth.remove("recall-test")
+    }
+  })
+})
+
+test("search never shows part of a secret cut by the excerpt", async () => {
+  await inProject(async () => {
+    const tail = "a1B2".repeat(9)
+    const source = await Session.create({})
+    // The match sits after the token, so the excerpt starts inside it.
+    await exchange(source.id, `ghp_${tail} ${"w".repeat(60)} NEEDLE`, "plain NEEDLE reply")
+    const current = await Session.create({})
+    const { output } = await recall(current.id, { scope: "project", pattern: "NEEDLE" })
+    expect(output).not.toContain("a1B2")
+    expect(output).toContain("plain NEEDLE reply")
+    expect(rows(output)).toHaveLength(2)
+  })
+})
+
+test("a denied project permission stops list, open and search", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    await exchange(source.id, "question", "answer")
+    const current = await Session.create({})
+    const tool = await RecallTool.init()
+    const asked: unknown[] = []
+    const denied = {
+      ...context(current.id),
+      ask: async (input: { permission: string; patterns: string[] }) => {
+        asked.push([input.permission, input.patterns])
+        throw new Error("denied by rule")
+      },
+    }
+    for (const args of [
+      { scope: "project" as const },
+      { session: source.id },
+      { scope: "project" as const, pattern: "answer" },
+    ])
+      await expect(tool.execute(args, denied)).rejects.toThrow("denied by rule")
+    expect(asked).toEqual(Array(3).fill(["recall", ["project"]]))
+    // This session's own history needs no project permission.
+    await tool.execute({ pattern: "answer" }, denied)
   })
 })
 

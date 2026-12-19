@@ -49,6 +49,10 @@ function historyTexts(messages: MessageV2.WithParts[]) {
   })
 }
 
+// Other sessions are a separate permission, the one automatic project memory checks.
+const askProject = (ctx: Tool.Context) =>
+  ctx.ask({ permission: "recall", patterns: ["project"], always: ["project"], metadata: {} })
+
 export const RecallTool = Tool.define("recall", {
   description: DESCRIPTION,
   parameters: z.object({
@@ -69,7 +73,7 @@ export const RecallTool = Tool.define("recall", {
       .enum(["all", "history", "outputs", "project"])
       .optional()
       .describe(
-        "history: this session's earlier messages and tool results, including compacted ones. outputs: this session's saved full tool outputs. all (default): both. project: completed visible exchanges in other sessions of this project and directory.",
+        "history: this session's earlier messages and tool results, including compacted ones. outputs: this session's saved full tool outputs. all (default): both. project: completed visible exchanges in other sessions of this project, in any of its folders.",
       ),
     cursor: z
       .string()
@@ -82,6 +86,7 @@ export const RecallTool = Tool.define("recall", {
     const limit = params.limit ?? 20
     if (params.session) {
       if (params.pattern || params.scope || params.cursor) throw new Error("Pass either session or pattern, not both.")
+      await askProject(ctx)
       return openSession({
         sessionID: ctx.sessionID,
         target: params.session,
@@ -94,6 +99,7 @@ export const RecallTool = Tool.define("recall", {
     if (!source) {
       if (params.scope !== "project") throw new Error('Pass a pattern, a session, or scope "project" to list sessions.')
       if (params.cursor) throw new Error("A recall cursor requires the pattern it came from.")
+      await askProject(ctx)
       return listSessions({ sessionID: ctx.sessionID, limit })
     }
     const pattern = (() => {
@@ -105,7 +111,10 @@ export const RecallTool = Tool.define("recall", {
     })()
     const scope = params.scope ?? "all"
     if (params.cursor && scope !== "project") throw new Error("A recall cursor requires project scope.")
-    if (scope === "project") return recallProject(pattern, limit, ctx.sessionID, ctx.abort, { cursor: params.cursor })
+    if (scope === "project") {
+      await askProject(ctx)
+      return recallProject(pattern, limit, ctx.sessionID, ctx.abort, { cursor: params.cursor })
+    }
     const matches: Match[] = []
 
     if (scope !== "outputs") {
