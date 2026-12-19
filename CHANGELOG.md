@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Waiting for a compute job returns as soon as the job has ended, not up to five seconds later.
+
 - A session that failed to start or delete partway no longer makes projects opened later stop their own running jobs.
 
 - **Connect** in Tools opens the matching NVIDIA or Modal setting. On narrow screens, model preferences and science tools keep controls close to their descriptions.
