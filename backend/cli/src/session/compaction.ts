@@ -940,8 +940,8 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     // summarizer is told about it, or it would hand off the previous request.
     const live = tailIdx > 0 ? tailRequests(input.messages, tailStartId) : []
     if (userMessage.internal?.type === "compaction") {
-      userMessage.internal.before = MessageV2.composition(input.messages).total
-      userMessage.internal.headTokens = MessageV2.composition(head).total
+      userMessage.internal.before = MessageV2.composition(input.messages, { model: convModel }).total
+      userMessage.internal.headTokens = MessageV2.composition(head, { model: convModel }).total
       await Session.updateMessage(userMessage)
     }
     // When the conversation's newest request is known and the summary runs on
@@ -1081,7 +1081,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     // A head whose own estimate already exceeds the window cannot ride the
     // cached prefix; that request would only come back as an overflow, so it
     // starts at reduced fidelity.
-    const headTokens = MessageV2.composition(source).total
+    const headTokens = MessageV2.composition(source, { model }).total
     const full = headTokens > usable ? undefined : await summarize(false)
     // The summarization request itself exceeded the context window: no summary
     // was produced. Try once more with every tool result capped and media

@@ -70,6 +70,7 @@ import {
   type TraceRow,
 } from "./trace-rows"
 import { liveActivity } from "./session-turn-live"
+import { recoverable, turnError } from "./session-turn-error"
 import { Collapsible } from "./collapsible"
 import { MarkdownFileScope, useMarkdownFileResolvers } from "./markdown"
 
@@ -558,7 +559,7 @@ export function SessionTurn(
     return msgParts.filter((part) => !isAttachment(part))
   })
 
-  const assistantMessages = createMemo(
+  const replies = createMemo(
     () => {
       const msg = message()
       if (!msg) return emptyAssistant
@@ -569,8 +570,7 @@ export function SessionTurn(
 
       // A continuation the runtime wrote (a worker's completion, a harness
       // nudge, an automatic compaction) keeps the turn open: the replies it
-      // draws are this turn's work. The compaction's own reply is the handoff
-      // the next step reads, not work to show; the trace notes the boundary.
+      // draws are this turn's work.
       const owned = new Set([msg.id])
       const result: AssistantMessage[] = []
       for (let i = index + 1; i < messages.length; i++) {
@@ -582,7 +582,6 @@ export function SessionTurn(
           continue
         }
         if (item.role !== "assistant" || !owned.has(item.parentID)) continue
-        if ((item as AssistantMessage).summary) continue
         result.push(item as AssistantMessage)
       }
       return result
@@ -590,6 +589,11 @@ export function SessionTurn(
     emptyAssistant,
     { equals: same },
   )
+  // The compaction's own reply is the handoff the next step reads, not work to
+  // show; the trace notes the boundary.
+  const assistantMessages = createMemo(() => replies().filter((item) => !item.summary), emptyAssistant, {
+    equals: same,
+  })
 
   // The runtime's messages this turn owns, for the trace's grey notes.
   const carriers = createMemo(
@@ -612,8 +616,6 @@ export function SessionTurn(
   )
 
   const lastAssistantMessage = createMemo(() => assistantMessages().at(-1))
-
-  const error = createMemo(() => assistantMessages().find((m) => m.error)?.error)
 
   const hasSteps = createMemo(() => {
     if (
@@ -736,12 +738,13 @@ export function SessionTurn(
   })
 
   const status = createMemo(() => data.store.session_status[props.sessionID] ?? idle)
+  const error = createMemo(() => turnError(replies(), status().type !== "idle" && isLastUserMessage()))
   const working = createMemo(() => {
     if (status().type === "idle" || !isLastUserMessage()) return false
     const latest = lastAssistantMessage()
     // Message completion and session status arrive independently. An old busy
     // or retry event cannot restart a request that already ended with an error.
-    return !(latest?.time.completed && latest.error)
+    return !(latest?.time.completed && latest.error && !recoverable(latest.error))
   })
   const retry = createMemo(() => {
     if (!working()) return
