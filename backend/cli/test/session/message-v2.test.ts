@@ -573,50 +573,6 @@ describe("session.message-v2.toModelMessage", () => {
     expect(MessageV2.COMPACTION_INTRO).toContain("the person told you")
   })
 
-  test("steps kept through a compaction are introduced once, with every call beside its result", () => {
-    const tool = (id: string, output: string) =>
-      ({
-        ...basePart("m-2", id),
-        type: "tool",
-        callID: `call-${id}`,
-        tool: "read",
-        state: { status: "completed", input: {}, output, title: "Read", metadata: {}, time: { start: 0, end: 1 } },
-      }) as unknown as MessageV2.Part
-    const text = (messageID: string, value: string) =>
-      ({ ...basePart(messageID, `${messageID}-t`), type: "text", text: value }) as MessageV2.Part
-    const view = (tailStartId: string): MessageV2.WithParts[] => [
-      { info: userInfo("m-1"), parts: [text("m-1", "Read both files.")] },
-      {
-        info: userInfo("m-4"),
-        parts: [{ ...basePart("m-4", "c"), type: "compaction", auto: true } as MessageV2.Part],
-      },
-      {
-        info: { ...assistantInfo("m-5", "m-4"), summary: true, finish: "stop", tailStartId },
-        parts: [text("m-5", "The record.")],
-      },
-      { info: { ...assistantInfo("m-2", "m-1"), finish: "tool-calls" }, parts: [tool("one", "1"), tool("two", "2")] },
-      { info: userInfo("m-6"), parts: [text("m-6", "Continue.")] },
-    ]
-
-    const rendered = MessageV2.toModelMessages(view("m-2"), model)
-    expect(rendered.map((message) => message.role)).toEqual([
-      "user",
-      "user",
-      "assistant",
-      "user",
-      "assistant",
-      "tool",
-      "user",
-    ])
-    expect(rendered[3].content).toEqual([{ type: "text", text: MessageV2.STEPS_INTRO }])
-    const ids = (index: number) =>
-      (rendered[index].content as { toolCallId?: string }[]).flatMap((part) => part.toolCallId ?? [])
-    expect(ids(4)).toEqual(["call-one", "call-two"])
-    expect(ids(5)).toEqual(["call-one", "call-two"])
-    // A tail that opens on a user message needs no introduction.
-    expect(JSON.stringify(MessageV2.toModelMessages(view("m-6"), model))).not.toContain(MessageV2.STEPS_INTRO)
-  })
-
   test("converts assistant tool completion into tool-call + tool-result messages with attachments", () => {
     const userID = "m-user"
     const assistantID = "m-assistant"

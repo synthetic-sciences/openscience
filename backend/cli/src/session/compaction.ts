@@ -434,16 +434,6 @@ export namespace SessionCompaction {
     return messages.slice(start).filter(typed)
   }
 
-  /** A message the kept steps of a long turn may open on: a completed step, or
-   * the runtime note (a worker's result, a study update) the next one answers.
-   * A compaction or size-recovery note describes a context that is gone. */
-  function opensSteps(message: MessageV2.WithParts) {
-    if (message.info.role === "assistant")
-      return !!message.info.finish && !message.info.error && message.info.summary !== true
-    const kind = SessionLoopState.messageKind(message.info)
-    return kind === "task" || kind === "harness" || kind === "notebook"
-  }
-
   // Newest prior handoff text in the transcript, or undefined if this session has never
   // been compacted before. Walking backwards finds the most recent summary message without
   // scanning the whole (potentially long) history once one is found.
@@ -677,51 +667,15 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     return messages.slice(start)
   }
 
-  /** What the kept steps of a long turn may take: a fifth of the window, and no
-   * more than half of what is left once the fixed prompt and the pinned request
-   * are in, so the handoff and the steps to come have room. */
-  export function stepBudget(input: { usable: number; fixed: number; pinned: number }) {
-    const room = Math.floor(input.usable * SessionPrompt.CONTEXT_PREFLIGHT_MARGIN) - input.fixed - input.pinned
-    return Math.max(0, Math.min(Math.floor(input.usable * 0.2), Math.floor(room / 2)))
-  }
-
-  /** The longest run of whole steps before `end` that fits the budget, or
-   * nothing. It stays inside the turn and after the last summary, and is always
-   * smaller than what it lets go: a compaction has to free space. */
-  function selectSteps(messages: MessageV2.WithParts[], end: number, budget: number) {
-    const summarized = messages.findLast(
-      (message) => message.info.role === "assistant" && message.info.summary === true,
-    )
-    let start: number | undefined
-    let kept = 0
-    let tokens = 0
-    for (let i = end - 1; i >= 0; i--) {
-      const message = messages[i]
-      if (typed(message) || (summarized && message.info.id <= summarized.info.id)) break
-      tokens += messageTokens(message)
-      if (tokens > budget) break
-      if (!opensSteps(message)) continue
-      start = i
-      kept = tokens
-    }
-    if (start === undefined) return
-    const head = messages.slice(0, start)
-    if (!head.some((message) => message.info.role === "assistant" && opensSteps(message))) return
-    if (head.reduce((sum, message) => sum + messageTokens(message), 0) <= kept) return
-    return messages[start].info.id
-  }
-
   // Split the history into a verbatim recent tail + a head to summarize. Returns the id of
-  // the message the tail begins at. Keeps whole turns (a user message + its following
+  // the user message the tail begins at. Keeps whole turns (a user message + its following
   // assistant/tool messages) newest-first up to tailTurns, trimmed to the tailTokens budget
   // but never below one turn — so the current request is always kept verbatim. Returns {}
   // when the tail would cover everything or there is nothing older to summarize.
-  // With `stepTokens`, a turn too long to keep whole still keeps its newest steps; `steps`
-  // is the index they end at, which is how far the summary still reads.
   export function selectTail(
     messages: MessageV2.WithParts[],
-    opts: { tailTurns: number; tailTokens: number; stepTokens?: number },
-  ): { tailStartId?: string; steps?: number } {
+    opts: { tailTurns: number; tailTokens: number },
+  ): { tailStartId?: string } {
     // A turn begins where the person typed. Harness continuations, worker
     // wake-ups and the compaction carrier extend the turn before them: two
     // study reminders are not two turns of verbatim history. The recovery
@@ -731,29 +685,13 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     const recovery = (m: MessageV2.WithParts) =>
       m.info.role === "user" && m.info.internal?.type === "continuation" && m.info.internal.kind === "context"
     const turnStarts = messages.flatMap((m, i) => (typed(m) || recovery(m) ? [i] : []))
+    if (turnStarts.length < 2) return {}
     const turnSize = (start: number, end: number) => {
       let sum = 0
       for (let i = start; i < end; i++) sum += messageTokens(messages[i])
       return sum
     }
-    const withSteps = (end: number, used: number): { tailStartId: string; steps: number } | undefined => {
-      const budget = Math.min(opts.stepTokens ?? 0, opts.tailTokens - used)
-      const id = budget > 0 ? selectSteps(messages, end, budget) : undefined
-      return id ? { tailStartId: id, steps: end } : undefined
-    }
-    const carrier = messages.findLastIndex((m) => m.parts.some((part) => part.type === "compaction"))
-    const whole = () => withSteps(carrier < 0 ? messages.length : carrier, 0)
-    if (turnStarts.length < 2) return whole() ?? {}
-    // The work after a size-recovery note is the same long turn going on, with
-    // no request of its own to protect: once it outgrows the budget it is
-    // split too, or a compaction would fold in little beyond the last tail.
-    const newest = turnStarts[turnStarts.length - 1]
-    if (recovery(messages[newest]) && turnSize(newest, messages.length) > opts.tailTokens) {
-      const split = whole()
-      if (split) return split
-    }
     let tokens = 0
-    let turns = 0 // kept turns a person opened; a size-recovery note is not one
     let cut = messages.length // start index of the oldest kept turn
     let content = 0 // turns with real content kept so far (a bare compaction carrier scores 0)
     for (let t = turnStarts.length - 1; t >= 0; t--) {
@@ -767,7 +705,6 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
       tokens += size
       cut = start
       if (size > 0) content++
-      if (size > 0 && !recovery(messages[start])) turns++
     }
     // `tailTurns` and `tailTokens` bound answered history, never still-unanswered
     // input. If several messages were queued during one provider turn, keep that
@@ -777,9 +714,8 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     const protectedID = protectedContext(messages, current)[0]?.info.id
     const protectedStart = protectedID ? messages.findIndex((message) => message.info.id === protectedID) : -1
     if (protectedStart >= 0) cut = Math.min(cut, protectedStart)
-    if (cut <= 0 || cut >= messages.length) return whole() ?? {} // tail covers everything / nothing kept
-    const steps = turns < opts.tailTurns ? withSteps(cut, turnSize(cut, messages.length)) : undefined
-    return steps ?? { tailStartId: messages[cut].info.id }
+    if (cut <= 0 || cut >= messages.length) return {} // tail covers everything / nothing kept
+    return { tailStartId: messages[cut].info.id }
   }
 
   /** The exact system blocks, tools and agent of a session's newest provider
@@ -913,29 +849,9 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     const tailTurns = cfg.compaction?.tailTurns ?? TAIL_TURNS
     const tailTokens =
       cfg.compaction?.tailTokens ?? Math.min(TAIL_TOKENS_MAX, Math.max(TAIL_TOKENS_MIN, Math.floor(usable * 0.2)))
-    // The conversation's newest request tells what every later one carries
-    // besides the transcript. Without it the room for kept steps is unknown.
-    // After the provider itself refused the size, the estimate behind that room
-    // is proven wrong, and a second refusal would end the turn: keep no steps.
-    const remembered = assemblies().get(input.sessionID)
-    const pinned = rootUser(input.messages)
-    const stepTokens =
-      input.auto && input.trigger === "proactive" && remembered
-        ? stepBudget({
-            usable,
-            fixed:
-              MessageV2.composition([], { system: remembered.system }).total +
-              Token.estimate(remembered.sessionContext ?? "") +
-              (await SessionPrompt.toolTokens(remembered.tools)),
-            pinned: pinned ? messageTokens(pinned) : 0,
-          })
-        : undefined
-    const { tailStartId, steps } = selectTail(input.messages, { tailTurns, tailTokens, stepTokens })
+    const { tailStartId } = selectTail(input.messages, { tailTurns, tailTokens })
     const tailIdx = tailStartId ? input.messages.findIndex((m) => m.info.id === tailStartId) : -1
     const head = tailIdx > 0 ? input.messages.slice(0, tailIdx) : input.messages
-    // Steps kept from a long turn are summarized as well: the result a
-    // summarizer is likeliest to lose is the last one it reads.
-    const source = steps === undefined ? head : input.messages.slice(0, steps)
     // The newest request lies in the tail when the head ends before it; the
     // summarizer is told about it, or it would hand off the previous request.
     const live = tailIdx > 0 ? tailRequests(input.messages, tailStartId) : []
@@ -950,6 +866,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     // the provider serves the head from its cache. A configured compaction
     // model, or a process that has not sent a request yet, takes the
     // standalone path.
+    const remembered = assemblies().get(input.sessionID)
     const sharedAssembly =
       remembered && remembered.model.providerID === model.providerID && remembered.model.id === model.id
         ? remembered
@@ -1045,7 +962,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
           // strips media the summarizer never needs.
           ...SystemPrompt.withSessionContext(
             MessageV2.toModelMessages(
-              source,
+              head,
               model,
               shared
                 ? {
@@ -1081,7 +998,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     // A head whose own estimate already exceeds the window cannot ride the
     // cached prefix; that request would only come back as an overflow, so it
     // starts at reduced fidelity.
-    const headTokens = MessageV2.composition(source, { model }).total
+    const headTokens = MessageV2.composition(head, { model }).total
     const full = headTokens > usable ? undefined : await summarize(false)
     // The summarization request itself exceeded the context window: no summary
     // was produced. Try once more with every tool result capped and media

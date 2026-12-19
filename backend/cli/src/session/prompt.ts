@@ -145,7 +145,7 @@ export namespace SessionPrompt {
     })
   }
 
-  export async function toolTokens(tools: Record<string, AITool>) {
+  async function toolTokens(tools: Record<string, AITool>) {
     const values = await Promise.all(
       Object.entries(tools).map(async ([name, item]) => {
         const schema = await asSchema(item.inputSchema).jsonSchema

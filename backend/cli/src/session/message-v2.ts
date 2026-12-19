@@ -593,10 +593,9 @@ export namespace MessageV2 {
       }),
     }),
     finish: z.string().optional(),
-    // P3.2: the id of the message where the verbatim recent tail begins, for the
-    // summary message: a user message, or a step inside a turn too long to keep whole.
-    // filterCompacted keeps [tailStartId..boundary] verbatim after the summary instead of
-    // dropping it.
+    // P3.2: the id of the user message where the verbatim recent tail begins, for the
+    // summary message. filterCompacted keeps [tailStartId..boundary] verbatim after the
+    // summary instead of dropping it.
     tailStartId: z.string().optional(),
   }).meta({
     ref: "AssistantMessage",
@@ -943,14 +942,6 @@ export namespace MessageV2 {
     for (const [index, msg] of input.entries()) {
       if (msg.parts.length === 0) continue
       const earlierTurn = index < lastUser
-      const prior = input[index - 1]?.info
-      if (
-        msg.info.role === "assistant" &&
-        prior?.role === "assistant" &&
-        prior.summary === true &&
-        prior.tailStartId === msg.info.id
-      )
-        result.push({ id: `${msg.info.id}-steps`, role: "user", parts: [{ type: "text", text: STEPS_INTRO }] })
 
       if (msg.info.role === "user") {
         const userMessage: UIMessage = {
@@ -1221,12 +1212,6 @@ export namespace MessageV2 {
    * take the summary for an ordinary reply and deny knowing what it records. */
   export const COMPACTION_INTRO =
     "The record below replaced our earlier conversation. It is your memory of what the person told you; its standing rules still hold."
-
-  /** Stands between a summary and the steps of a long turn kept after it. The
-   * model has to know which of the two to believe, and a provider may refuse an assistant
-   * message that directly follows another. */
-  export const STEPS_INTRO =
-    "These are the newest steps, word for word. The record above already covers them; where the two differ, these are right."
 
   export const DUPLICATE_IMAGE =
     "[Duplicate image omitted — byte-for-byte identical image content was already provided in this request.]"

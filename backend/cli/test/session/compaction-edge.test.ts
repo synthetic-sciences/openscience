@@ -1127,22 +1127,14 @@ describe("compaction edge cases", () => {
 
 describe("a task longer than its window", () => {
   const WINDOW = 100_000
-  const files = (count: number, lines: number) =>
+  const files = (count: number) =>
     Object.fromEntries(
       Array.from({ length: count }, (_, index) => [
         `run${index + 1}.txt`,
-        `VALUE_${index + 1}\n${"sample voltage ridge carbon\n".repeat(lines)}`,
+        `VALUE_${index + 1}\n${"sample voltage ridge carbon\n".repeat(1_600)}`,
       ]),
     )
-  /** The files whose text a request carries, by number. */
-  const carried = (request: Recorded) => [...request.body.matchAll(/VALUE_(\d+)\\n/g)].map((match) => Number(match[1]))
-  const run = async (input: {
-    count: number
-    system?: string
-    window?: number
-    lines?: number
-    after?: (sessionID: string) => Promise<void>
-  }) => {
+  const run = async (input: { count: number; system?: string }) => {
     let next = 0
     let folder = ""
     const provider = fixture(({ kind }) => {
@@ -1155,7 +1147,7 @@ describe("a task longer than its window", () => {
     try {
       return await withProject({
         config: { ...stressProviderConfig(provider.url), compaction: { prune: false } },
-        files: files(input.count, input.lines ?? 1_600),
+        files: files(input.count),
         fn: async (root) => {
           folder = root
           const session = await Session.create({ title: "Long task" })
@@ -1163,23 +1155,19 @@ describe("a task longer than its window", () => {
             sessionID: session.id,
             model: MODEL,
             agent: "research",
-            context: input.window ?? WINDOW,
+            context: WINDOW,
             system: input.system,
             parts: [{ type: "text", text: `Read run1.txt to run${input.count}.txt in ${root}, one per step.` }],
           })
           const requests = provider.requests.length
           const replay = await SessionPrompt.loop(session.id)
-          const replayed = provider.requests.length - requests
-          const history = await Session.messages({ sessionID: session.id })
-          await input.after?.(session.id)
           return {
             result,
             replay,
-            replayed,
-            requests: provider.requests,
+            replayed: provider.requests.length - requests,
             summaries: provider.summaries().length,
             mains: provider.mains(),
-            history,
+            history: await Session.messages({ sessionID: session.id }),
           }
         },
       })
@@ -1187,71 +1175,6 @@ describe("a task longer than its window", () => {
       provider.stop()
     }
   }
-
-  test("keeps the newest file it read word for word through every compaction", async () => {
-    const done = await run({ count: 14 })
-    const summaries = done.requests.flatMap((request, index) => (request.kind === "summary" ? [index] : []))
-    expect(summaries.length).toBeGreaterThanOrEqual(2)
-    for (const index of summaries) {
-      const before = done.requests.slice(0, index).filter((request) => request.kind === "main").length
-      // Request n+1 is the one that carries file n, and it was never sent.
-      expect(carried(done.requests[index + 1])).toEqual([before])
-      expect(done.requests[index + 1].body).toContain(MessageV2.STEPS_INTRO)
-      // The summary covers the kept file too: what a summarizer is likeliest to
-      // lose is the last result it reads, so that one is never only summarized.
-      expect(carried(done.requests[index]).at(-1)).toBe(before)
-    }
-    const folded = [...new Set(summaries.flatMap((index) => carried(done.requests[index])))]
-    expect(folded).toEqual(Array.from({ length: folded.length }, (_, index) => index + 1))
-  }, 60_000)
-
-  test("finishes on a small window, where little can be kept", async () => {
-    const done = await run({ count: 12, window: 40_000, lines: 500 })
-    if (done.result.info.role !== "assistant") throw new Error("expected an assistant reply")
-    expect(done.result.info.error).toBeUndefined()
-    expect(text(done.result)).toContain("ALL_FILES_READ")
-    expect(done.summaries).toBeGreaterThanOrEqual(1)
-  }, 60_000)
-
-  test("a fork and a restart right after the summary both keep the newest steps", async () => {
-    await run({
-      count: 8,
-      after: async (sessionID) => {
-        const calls = async (id: string) =>
-          (await MessageV2.filterCompacted(MessageV2.stream(id))).flatMap((message) =>
-            message.parts.flatMap((part) => (part.type === "tool" ? [part.state.input] : [])),
-          )
-        const fork = await Session.fork({ sessionID })
-        expect((await calls(sessionID)).length).toBeGreaterThan(0)
-        expect(await calls(fork.id)).toEqual(await calls(sessionID))
-        const words = async (id: string) =>
-          (await MessageV2.filterCompacted(MessageV2.stream(id))).map((message) => [message.info.role, text(message)])
-        expect(await words(fork.id)).toEqual(await words(sessionID))
-        // The finished compaction is not finished again, nor the task continued.
-        expect(SessionLoopState.pendingCompaction(await Session.messages({ sessionID: fork.id }))).toBeUndefined()
-        await Session.remove(fork.id)
-
-        const messages = await Session.messages({ sessionID })
-        const summary = messages.findLast((m) => m.info.role === "assistant" && m.info.summary)!
-        if (summary.info.role !== "assistant") throw new Error("expected a summary")
-        const tail = messages.find((m) => m.info.id === (summary.info as MessageV2.Assistant).tailStartId)
-        expect(tail?.info.role).toBe("assistant")
-        const carrier = messages.find((m) => m.info.id === (summary.info as MessageV2.Assistant).parentID)!
-        for (const message of messages.filter((m) => m.info.id > summary.info.id))
-          await Session.removeMessage({ sessionID, messageID: message.info.id })
-        if (carrier.info.role !== "user" || carrier.info.internal?.type !== "compaction") throw new Error("no carrier")
-        delete carrier.info.internal.continuationID
-        await Session.updateMessage(carrier.info)
-
-        const pending = SessionLoopState.pendingCompaction(await Session.messages({ sessionID }))!
-        await SessionCompaction.recover(pending)
-        await SessionCompaction.recover(pending)
-        const added = (await Session.messages({ sessionID })).filter((m) => m.info.id > summary.info.id)
-        expect(added).toHaveLength(1)
-        expect((await calls(sessionID)).length).toBeGreaterThan(0)
-      },
-    })
-  }, 60_000)
 
   test("compacts every time the work fills the window and finishes", async () => {
     const done = await run({ count: 14 })
