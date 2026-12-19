@@ -1,15 +1,19 @@
 # On-demand project recall
 
-`scope: "project"` searches saved conversations only when the model calls the tool.
+`recall` reads saved conversations only when the model calls it: `scope: "project"` lists
+sessions, or searches them when given a pattern, and `session` opens one.
 The existing `all`, `history` and `outputs` scopes retain their current-session
 meaning. The system prompt assembly and session-context handling are unchanged
 from main; only the static recall tool description/schema gains the new capability.
 
 ## Selection and bounds
 
-`Session.list()` enforces the current project and canonical directory. Project
-recall excludes the current session, children, archived and reverted sessions. A
-child caller cannot search project history. Candidates are sorted by update time
+`Session.peers()` returns the project's main sessions from every folder, without
+archived and reverted ones. `Session.peer()` reads one. Both are read-only: they do
+not mark a session as validated for this folder, so writes keep the folder check.
+Project recall also excludes the current session and every session it descends
+from, so a subagent can search but cannot read the conversation it came from.
+Automatic project memory still uses the current folder only. Candidates are sorted by update time
 (newest first, ID as a tie-breaker). Messages stream newest first; completed,
 successful replies resolve their user parent directly, including the original
 request behind a continuation. Empty and aborted-only sessions do not count
@@ -52,10 +56,24 @@ before emitting buffered matches on resume. This is not a transactional snapshot
 start a new search for newly created sessions. An invalid cursor errors instead of
 silently restarting. There is no automatic pagination or alternate matching mode.
 
+Listing, opening and project search ask for the `recall` permission with the pattern
+`project`, the rule automatic memory checks. An excerpt whose surrounding text holds a
+secret is replaced by a notice, and automatic memory skips it.
+
 A fresh search reads current state. Results already delivered to a conversation
 are not removed when the source changes.
 The operator switches `OPENSCIENCE_DISABLE_PROJECT_MEMORY` and
-`OPENSCIENCE_DISABLE_PROJECT_CONFIG` suppress project search only.
+`OPENSCIENCE_DISABLE_PROJECT_CONFIG` suppress listing, opening and project search only.
+
+## Opening a session
+
+A turn starts at a visible user message and includes the runtime continuations that
+follow it. Unlike search, opening shows failed and unfinished turns, labelled, because
+resuming work needs them. Tool calls appear by name, title and status, never their
+output. Secrets are redacted before any text is shortened. The overview is bounded at
+16 KiB and exact turns at 32 KiB; the output names the turns it left out. A message
+too long to show keeps its start and end. Unknown, archived, reverted, subagent and
+other-project sessions all give the same "not found" error.
 
 ## Verification
 
