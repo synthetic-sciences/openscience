@@ -5,6 +5,7 @@ import path from "node:path"
 import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { DarwinResponsibility } from "./darwin-responsibility"
+import { isSourceRuntime } from "./source-runtime"
 
 export const DARWIN_RESPONSIBILITY_LAUNCHER_ARG = "__openscience_darwin_responsibility_launcher__"
 const SUPERVISE = "supervise"
@@ -29,10 +30,8 @@ export namespace DarwinResponsibilityLauncher {
   }
 
   function sourceArgs(): string[] {
-    const executable = path.basename(process.execPath).toLowerCase()
-    const sourceRuntime = executable === "bun" || executable === "bun.exe"
     const entry = fileURLToPath(import.meta.url)
-    return sourceRuntime ? [entry] : []
+    return isSourceRuntime() ? [entry] : []
   }
 
   export function wrap(input: {

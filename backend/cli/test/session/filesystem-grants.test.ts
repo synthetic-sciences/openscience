@@ -913,6 +913,8 @@ describe("session filesystem grants", () => {
 
   test("stops live compute only in the project whose folder authority narrows", async () => {
     if (!Sandbox.available()) return
+    // An event an earlier test left unfinished makes each new project resync, which stops its jobs.
+    await Storage.remove(["authority", "revision"])
     await using external = await tmpdir()
     await using first = await tmpdir()
     await using second = await tmpdir()

@@ -19,8 +19,9 @@ async function pack(dir: string, output: string) {
     proc.exited,
   ])
   if (code !== 0) throw new Error(stderr || stdout)
-  const result = JSON.parse(stdout) as { filename?: string }[]
-  const file = result[0]?.filename
+  // npm 12 keys the result by package name; earlier versions return a list.
+  const result = JSON.parse(stdout) as { filename?: string }[] | Record<string, { filename?: string }>
+  const file = Object.values(result)[0]?.filename
   if (!file) throw new Error(`npm pack did not return a tarball for ${dir}`)
   return path.join(output, file)
 }
