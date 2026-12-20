@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Agents can list a project's past conversations and open one to read it, from any folder in the project. Project search now covers those folders too, and subagents can use it.
+
 - Waiting for a compute job returns as soon as the job has ended, not up to five seconds later.
 
 - A session that failed to start or delete partway no longer makes projects opened later stop their own running jobs.
