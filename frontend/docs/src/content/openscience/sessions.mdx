@@ -45,12 +45,21 @@ When earlier work matters to a new task, ask the agent to search previous conver
 
 > Use recall to find the dataset and evaluation settings we chose in an earlier session of this project.
 
-The agent can call `recall` with `scope: "project"` and a relevant search pattern.
+The agent can call `recall` in three ways:
+
+- **List:** `scope: "project"` without a pattern returns recent sessions with their title, last update and folder.
+- **Open:** `session` with a session ID returns an overview of that session's turns. `from_turn` and `to_turn` return
+  those turns in full. Tool calls appear by name and status, without their output, and unfinished or failed turns are labelled.
+- **Search:** `scope: "project"` with a pattern returns matching excerpts.
+
+All three cover every folder of the project, including its git worktrees, and never reach another project.
+Subagents can use them too, but cannot see the conversation that started them.
+
 Matching excerpts arrive as tool results with source session and message IDs;
 conversation history is not automatically added to the system prompt. The tool's
 default scope continues to search only the current session and its saved outputs.
 
-Project search visits other sessions in the same project and directory, newest
+Project search visits the project's other sessions, newest
 first. It stops at the requested number of matches, at 16 KiB of output, or after
 about two seconds. The final line reports coverage and, if the search stopped
 early, why it stopped and how far it got. A partial search with no matches does
@@ -67,14 +76,14 @@ message. The final line notes when a long message was limited to its prefix.
 Only completed user/assistant exchanges qualify. Empty sessions do not count toward
 coverage; copied exchanges in forks are not returned twice. Subagent, archived and
 reverted sessions, failed or unfinished replies, compaction summaries, tool outputs,
-reasoning and synthetic text are excluded. Subagents cannot use project recall.
+reasoning and synthetic text are excluded.
 
 Saved conversations remain available after a server restart. Deleting, archiving
 or reverting a source excludes it from subsequent searches. Already returned tool
 results remain part of the receiving conversation.
 
 Set `OPENSCIENCE_DISABLE_PROJECT_MEMORY=1` before starting the server to disable
-project recall without deleting history. `OPENSCIENCE_DISABLE_PROJECT_CONFIG=1`
+listing, opening and searching past sessions without deleting history. `OPENSCIENCE_DISABLE_PROJECT_CONFIG=1`
 also disables it. Current-session recall continues to work.
 
 ### Automatic project memory

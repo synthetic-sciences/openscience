@@ -545,6 +545,56 @@ export namespace Session {
     }
   }
 
+  /** Read a session of this project whatever folder it belongs to. Read-only:
+   * it must not mark the session as validated, which is what admits writes. */
+  export const peer = fn(Identifier.schema("session"), (id) => load(id))
+
+  export type Peer = Pick<Info, "id" | "title" | "directory"> & Pick<Info["time"], "created" | "updated">
+
+  /** The project's main sessions from every folder, newest update first.
+   * Subagent, archived and reverted sessions are left out. */
+  export async function peers(input: { limit?: number } = {}): Promise<Peer[]> {
+    const projectID = Instance.project.id
+    return (await Storage.research()).query((db) =>
+      db
+        .query<Peer, [string, number]>(
+          `SELECT id, json_extract(data,'$.title') AS title, json_extract(data,'$.directory') AS directory,
+            json_extract(data,'$.time.created') AS created, json_extract(data,'$.time.updated') AS updated
+          FROM session
+          WHERE project_id=? AND json_extract(data,'$.parentID') IS NULL
+            AND json_extract(data,'$.time.archived') IS NULL AND json_extract(data,'$.revert') IS NULL
+          ORDER BY updated DESC, id DESC LIMIT ?`,
+        )
+        // SQLite reads a negative limit as no limit.
+        .all(projectID, input.limit ?? -1),
+    )
+  }
+
+  /** Sessions of this project holding the same conversation as `id`: forks keep no
+   * link to their origin, but they keep the creation time and text of its first message. */
+  export async function copies(id: string): Promise<string[]> {
+    const projectID = Instance.project.id
+    const first = (await Storage.list(["message", id]))[0]?.[2]
+    if (!first) return []
+    const { info } = await MessageV2.get({ sessionID: id, messageID: first })
+    const database = await Storage.research()
+    const rows = await database.query((db) =>
+      db
+        .query<{ id: string; first: string }, [string, string, number]>(
+          `SELECT s.id, m.id AS first FROM session s
+          JOIN message m ON m.session_id=s.id AND m.id=(SELECT min(id) FROM message WHERE session_id=s.id)
+          WHERE s.project_id=? AND s.id<>? AND json_extract(s.data,'$.parentID') IS NULL
+            AND json_extract(m.data,'$.time.created')=?`,
+        )
+        .all(projectID, id, info.time.created),
+    )
+    const text = async (messageID: string) =>
+      (await MessageV2.parts(messageID)).map((part) => (part.type === "text" ? part.text : part.type)).join("\n")
+    const expected = rows.length ? await text(first) : ""
+    const same = await Promise.all(rows.map(async (row) => ((await text(row.first)) === expected ? [row.id] : [])))
+    return same.flat()
+  }
+
   export const children = fn(Identifier.schema("session"), async (parentID) => {
     await assertDirectory(parentID)
     const project = Instance.project

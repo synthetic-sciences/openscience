@@ -1,6 +1,9 @@
 import type { ProjectMemory } from "@synsci/util/project-memory"
 import { boundedRegexWidth } from "./recall-regex-width"
+import { lineage } from "./recall-session"
 import { Instance } from "@/project/instance"
+import { OpenScience } from "@/openscience"
+import { Project } from "@/project/project"
 import { Flag } from "@/flag/flag"
 import { Session } from "@/session"
 import { MessageV2 } from "@/session/message-v2"
@@ -11,6 +14,9 @@ const OUTPUT_BYTES = 16 * 1024
 const BUDGET_MS = 2000
 const BOOKMARK_TTL = 5 * 60_000
 const IDLE_BOOKMARKS = 8
+// Text read on each side of an excerpt, so a secret cut by its edge is still recognised.
+// Longer than the largest private keys in use.
+const SECRET_MARGIN = 16 * 1024
 // Reserved for the final coverage line (fixed labels, numeric counts, ISO date).
 const FOOTER_BYTES = 480
 
@@ -196,13 +202,27 @@ async function* matches(
         const snippet = Array.from(text.slice(from, Math.min(end, from + 480)))
           .slice(0, 240)
           .join("")
+        const edge = Math.max(0, from - SECRET_MARGIN)
+        const spans = OpenScience.secretSpans(text.slice(edge, from + snippet.length + SECRET_MARGIN))
+        let shown = ""
+        let cursor = 0
+        for (const span of spans) {
+          const start = Math.max(cursor, span.start + edge - from)
+          const stop = Math.min(snippet.length, span.end + edge - from)
+          if (stop <= start) continue
+          shown += `${snippet.slice(cursor, start)}[REDACTED]`
+          cursor = stop
+        }
+        const secret = cursor > 0
+        shown += snippet.slice(cursor)
         yield {
           sessionID,
           messageID: entry.messageID,
           role: entry.role,
           completed: entry.completed,
           offset: at,
-          excerpt: `${from ? "…" : ""}${snippet.replace(/\s+/g, " ")}${from + snippet.length < end ? "…" : ""}`,
+          secret,
+          excerpt: `${from ? "…" : ""}${shown.replace(/\s+/g, " ")}${from + snippet.length < end ? "…" : ""}`,
         }
       }
       if (next > end) break
@@ -223,8 +243,9 @@ function start(sessionID: string, pattern: RegExp) {
     query: pattern.toString(),
     prefix: false,
     listing: true,
-    list: reader(Session.list()),
-    candidates: [] as { id: string; updated: number }[],
+    // Kept so a page that timed out while listing resumes the same read.
+    listed: undefined as Promise<Session.Peer[]> | undefined,
+    candidates: [] as Session.Peer[],
     index: 0,
     active: undefined as ReturnType<typeof source> | undefined,
     sources: new Map<string, string>(),
@@ -310,7 +331,6 @@ export async function recallProject(
     limit: "Stopped at the match limit. ",
     bytes: "Stopped at the output limit. Additional matches were omitted. ",
     disabled: "Project recall is disabled. Saved history has not been deleted. ",
-    subagent: "Project recall is unavailable to subagent sessions. ",
   }
   const result = (stop: keyof typeof reasons) => {
     const complete = stop === "complete"
@@ -357,27 +377,25 @@ export async function recallProject(
   const scan = async () => {
     check()
     if (Flag.OPENSCIENCE_DISABLE_PROJECT_MEMORY || Flag.OPENSCIENCE_DISABLE_PROJECT_CONFIG) return result("disabled")
-    const current = await Session.get(sessionID)
+    await OpenScience.refreshByokSecrets()
     check()
-    if (current.parentID) return result("subagent")
-    while (state.listing) {
-      const item = await state.list.peek()
+    if (state.listing) {
+      const own = await lineage(sessionID)
       check()
-      state.list.consume()
-      if (item.done) {
-        state.candidates.sort((a, b) => b.updated - a.updated || b.id.localeCompare(a.id))
-        state.listing = false
-        break
-      }
-      const session = item.value
-      if (session.id !== sessionID && !session.parentID && session.time.archived === undefined && !session.revert)
-        state.candidates.push({ id: session.id, updated: session.time.updated })
+      const peers = await (state.listed ??= Session.peers())
+      check()
+      // Automatic memory attaches excerpts nobody asked for, so it stays in the current folder.
+      const folder = options.automatic ? Project.canonicalize(Instance.directory) : undefined
+      state.candidates = peers.filter(
+        (peer) => !own.has(peer.id) && (!folder || Project.canonicalize(peer.directory) === folder),
+      )
+      state.listing = false
     }
     for (; state.index < state.candidates.length; state.index++) {
       check()
       const candidate = state.candidates[state.index]
       // Always revalidate on entry AND resume, even with a buffered match.
-      const info = await Session.get(candidate.id).catch((error) => {
+      const info = await Session.peer(candidate.id).catch((error) => {
         if (!Storage.NotFoundError.isInstance(error)) throw error
         return undefined
       })
@@ -406,17 +424,22 @@ export async function recallProject(
             break
           }
           if (item.value !== undefined) {
-            const line = JSON.stringify(item.value)
+            const { secret, ...found } = item.value
+            if (secret && options.automatic) {
+              active.rows.consume()
+              continue
+            }
+            const line = JSON.stringify({ ...found, folder: info.directory })
             const bytes = Buffer.byteLength(line) + 1
             if (page.bytes + bytes > OUTPUT_BYTES) return result("bytes") // leave the unreturned row buffered
             if (options.automatic) {
               // Distinct matches in one message are useful to manual search,
               // but a new task should receive each historical excerpt only once.
-              if (excerpts.some((row) => row.messageID === item.value?.messageID)) {
+              if (excerpts.some((row) => row.messageID === found.messageID)) {
                 active.rows.consume()
                 continue
               }
-              const { offset, ...row } = item.value
+              const { offset, ...row } = found
               excerpts.push(row)
             }
             lines.push(line)
