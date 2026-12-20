@@ -14,6 +14,8 @@ import { SessionProcessor } from "./processor"
 import { SessionTelemetry } from "./telemetry"
 import { fn } from "@synsci/util/fn"
 import { Agent } from "@/agent/agent"
+import { PermissionNext } from "@/permission/next"
+import { ToolVisibility } from "@/tool/visibility"
 import { Plugin } from "@/plugin"
 import { Config } from "@/config/config"
 import path from "node:path"
@@ -142,6 +144,16 @@ export namespace SessionCompaction {
       ? Math.min(input - Math.min(COMPACTION_BUFFER, output, Math.floor(input / 2)), context - output)
       : context - output
     return { context, usable }
+  }
+
+  /** Room a turn keeps beside its PDFs, for instructions, tools and the work. */
+  const DOCUMENT_ROOM = 40_000
+
+  /** The PDFs a request replaces with a note. One that filled the window was
+   * dropped by the compaction it caused and opened again after it, without end. */
+  export function withheldDocuments(messages: MessageV2.WithParts[], model: Provider.Model, usable: number) {
+    const hard = Math.floor(usable * SessionPrompt.CONTEXT_PREFLIGHT_MARGIN)
+    return MessageV2.withheldDocuments(messages, model, Math.max(hard - DOCUMENT_ROOM, Math.floor(hard / 4)))
   }
 
   export async function isOverflow(input: {
@@ -314,7 +326,13 @@ export namespace SessionCompaction {
       return "stop" as const
     }
     const before = intent.before ?? 0
-    const reclaimed = Math.max(0, (intent.headTokens ?? before) - Token.estimate(summary))
+    const requests = current.carrier.parts.find(
+      (part): part is MessageV2.CompactionPart => part.type === "compaction",
+    )?.requests
+    const reclaimed = Math.max(
+      0,
+      (intent.headTokens ?? before) - Token.estimate(summary) - Token.estimate(requests ?? ""),
+    )
     const trigger = intent.trigger ?? "manual"
     if (!current.finalized) {
       await persistHandoff({
@@ -434,6 +452,76 @@ export namespace SessionCompaction {
     return messages.slice(start).filter(typed)
   }
 
+  /** The share of the usable window that earlier messages may take. */
+  export const REQUEST_RECORD_SHARE = 0.1
+  /** What is left of a message, at each end, before the oldest are dropped. */
+  const REQUEST_EDGE_MIN = 200
+
+  /** What the person wrote in the messages a compaction folds away, word for
+   * word. A summary sometimes keeps a rule and loses its correction, and the
+   * agent cannot tell. Over the limit the largest messages lose their middle
+   * first, so a pasted document never costs a one-line instruction; only then
+   * are the oldest dropped. */
+  export function requestRecord(
+    messages: MessageV2.WithParts[],
+    options: { limit: number; recall: boolean; followed: boolean },
+  ): string | undefined {
+    const texts = messages.flatMap((message) => {
+      const files = message.parts.flatMap((part) =>
+        part.type === "file" ? [`[attached: ${part.filename ?? part.mime}]`] : [],
+      )
+      const text = [requestText(message, Infinity), ...files].filter(Boolean).join("\n")
+      return text ? [text] : []
+    })
+    if (!texts.length) return
+    const count = (value: number) => value.toLocaleString("en-US")
+    const shorten = (text: string, edge: number) => {
+      if (text.length <= edge * 2) return text
+      // A cut between the halves of a surrogate pair would leave neither readable.
+      const head = text.slice(0, edge).replace(/[\uD800-\uDBFF]$/, "")
+      const foot = text.slice(-edge).replace(/^[\uDC00-\uDFFF]/, "")
+      const search = options.recall ? " Search this conversation with recall for words from it to find the rest." : ""
+      const marker = `[… ${count(text.length - head.length - foot.length)} characters left out.${search}]`
+      const short = `${head}\n${marker}\n${foot}`
+      return short.length < text.length ? short : text
+    }
+    const entry = (text: string) => `<message>\n${text}\n</message>`
+    const intro = (cut: boolean) =>
+      [
+        "What the person wrote earlier in this conversation, word for word, oldest first. Where the record that follows differs, these messages are right, and a later message overrides an earlier one.",
+        ...(options.followed
+          ? ["All of them came before the newest request, which is shown on its own and overrides them."]
+          : []),
+        ...(cut
+          ? ["A message marked as shortened said more than is shown: the record that follows may hold what was cut."]
+          : []),
+      ].join(" ")
+    const render = (edge: number, dropped: number) =>
+      [
+        intro(texts.slice(dropped).some((text) => shorten(text, edge) !== text)),
+        ...(dropped
+          ? [`[${count(dropped)} older messages left out${options.recall ? "; recall can search them" : ""}.]`]
+          : []),
+        ...texts.slice(dropped).map((text) => entry(shorten(text, edge))),
+      ].join("\n\n")
+    const fits = (edge: number, dropped = 0) => Token.estimate(render(edge, dropped)) <= options.limit
+    /** The boundary between a value that holds and one that does not. */
+    const bisect = (holds: number, fails: number, test: (value: number) => boolean): number => {
+      if (Math.abs(fails - holds) <= 1) return holds
+      const middle = Math.floor((holds + fails) / 2)
+      return test(middle) ? bisect(middle, fails, test) : bisect(holds, middle, test)
+    }
+    const whole = Math.max(...texts.map((text) => text.length))
+    if (fits(whole)) return render(whole, 0)
+    if (fits(REQUEST_EDGE_MIN))
+      return render(
+        bisect(REQUEST_EDGE_MIN, whole, (edge) => fits(edge)),
+        0,
+      )
+    const dropped = bisect(texts.length, 0, (value) => fits(REQUEST_EDGE_MIN, value))
+    return dropped < texts.length ? render(REQUEST_EDGE_MIN, dropped) : undefined
+  }
+
   // Newest prior handoff text in the transcript, or undefined if this session has never
   // been compacted before. Walking backwards finds the most recent summary message without
   // scanning the whole (potentially long) history once one is found.
@@ -464,6 +552,9 @@ export namespace SessionCompaction {
 
 ## Deliverables (verbatim)
 - [every output the request or its specification names, copied exactly: paths, formats, columns/keys, units, rounding, naming, exclusions, method constraints; mark each done / pending / blocked. Write "(none specified)" if the request names no outputs]
+
+## User's facts & standing rules
+- [every fact, name, value, preference and lasting instruction the user stated in any earlier message, in their words, even when unrelated to the Objective: the user will expect it to be remembered. A rule about every reply stays in force until the user withdraws it. Leave out what applied to one finished request only]
 
 ## Constraints & Decisions
 - [rules/preferences that must hold, decisions made and WHY, key assumptions — the things a fresh agent would otherwise get wrong]
@@ -511,12 +602,12 @@ export namespace SessionCompaction {
     const head = opts.previousSummary
       ? `You are UPDATING an existing handoff, not writing a new one. New conversation turns have happened since it was written; fold them in.
 
-Update the handoff below. PRESERVE still-true items verbatim; move \`In progress\` items to \`Done (verified)\` once completed; move resolved blockers out of \`Blocked / open\`; drop stale detail; append genuinely new facts. Keep the Objective bound to the user's EXPLICIT request — do not broaden it. Re-emit the exact same Markdown structure below (keep every section; write "(none)" when empty).
+Update the handoff below. PRESERVE still-true items verbatim; move \`In progress\` items to \`Done (verified)\` once completed; move resolved blockers out of \`Blocked / open\`; drop stale detail; append genuinely new facts. Never drop an item from User's facts & standing rules unless the user withdrew or corrected it. Keep the Objective bound to the user's EXPLICIT request — do not broaden it. Re-emit the exact same Markdown structure below (keep every section; write "(none)" when empty).
 
 <previous-summary>
 ${opts.previousSummary}
 </previous-summary>`
-      : `Write a self-contained handoff so another agent can continue this work WITHOUT re-reading the files or re-deriving state. This handoff is the ONLY context that agent will have — capture everything needed to act, and nothing more.
+      : `Write a self-contained handoff so another agent can continue this work WITHOUT re-reading the files or re-deriving state. This handoff is the ONLY context that agent will have — capture everything needed to act and everything the user asked or expects to be remembered, and nothing more.
 
 Output exactly this Markdown structure, keeping every section (write "(none)" when a section is empty).`
     return `${head}${request}\n\n${HANDOFF_STRUCTURE}\n\n${HANDOFF_RULES}${focus}`
@@ -571,7 +662,14 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
   // silently 0 — a huge PDF turn must not look tiny to the tail budget. (Superseded/dedupe
   // is cross-message state selectTail doesn't have; the tail is recent, where a part is the
   // kept first copy, not a later duplicate — so ignoring it only rarely over-counts.)
-  export function messageTokens(msg: MessageV2.WithParts): number {
+  export function messageTokens(
+    msg: MessageV2.WithParts,
+    options: { model?: Provider.Model; withheld?: ReadonlySet<string> } = {},
+  ): number {
+    const document = (file: { mime: string; url: string; filename?: string }) => {
+      const note = MessageV2.pdfNote(file, options)
+      return note ? Token.estimate(note) : MessageV2.documentTokens(file.mime, file.url, options.model)
+    }
     let total = 0
     for (const part of msg.parts) {
       if (part.type === "text") {
@@ -587,7 +685,9 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
         if (part.mime === "text/plain" || part.mime === "application/x-directory") continue
         total += part.mime.startsWith("image/")
           ? MessageV2.imageTokens(part.url)
-          : MessageV2.documentTokens(part.mime, part.url)
+          : part.mime === "application/pdf"
+            ? Token.estimate(MessageV2.attachedPdfNote(part.filename))
+            : document(part)
         continue
       }
       if (part.type === "tool") {
@@ -599,9 +699,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
           total += Token.estimate(compacted ? MessageV2.toolSummary(part.tool, part.state) : part.state.output)
           if (!compacted)
             for (const a of part.state.attachments ?? [])
-              total += a.mime.startsWith("image/")
-                ? MessageV2.imageTokens(a.url)
-                : MessageV2.documentTokens(a.mime, a.url)
+              total += a.mime.startsWith("image/") ? MessageV2.imageTokens(a.url) : document(a)
         }
         if (part.state.status === "error") total += Token.estimate(part.state.error)
       }
@@ -650,8 +748,15 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
       if (index > current || message.info.role !== "user") return false
       return answered.has(message.info.id) || compacted(message)
     })
+    // The continuation after a size rejection closes the span it rejected. The
+    // rejection itself hangs off the person's request, so a later span, opened
+    // by a compaction's own continuation, has no other record of being closed.
+    const recovery = messages.findLastIndex(
+      (message, index) =>
+        index <= current && message.info.role === "user" && SessionLoopState.messageKind(message.info) === "context",
+    )
     const start = messages.findIndex(
-      (message, index) => index > boundary && index <= current && message.info.role === "user",
+      (message, index) => index > boundary && index >= recovery && index <= current && message.info.role === "user",
     )
     if (start < 0) return []
     return messages.slice(start)
@@ -664,7 +769,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
   // when the tail would cover everything or there is nothing older to summarize.
   export function selectTail(
     messages: MessageV2.WithParts[],
-    opts: { tailTurns: number; tailTokens: number },
+    opts: { tailTurns: number; tailTokens: number; model?: Provider.Model; withheld?: ReadonlySet<string> },
   ): { tailStartId?: string } {
     // A turn begins where the person typed. Harness continuations, worker
     // wake-ups and the compaction carrier extend the turn before them: two
@@ -678,7 +783,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     if (turnStarts.length < 2) return {}
     const turnSize = (start: number, end: number) => {
       let sum = 0
-      for (let i = start; i < end; i++) sum += messageTokens(messages[i])
+      for (let i = start; i < end; i++) sum += messageTokens(messages[i], opts)
       return sum
     }
     let tokens = 0
@@ -839,16 +944,47 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     const tailTurns = cfg.compaction?.tailTurns ?? TAIL_TURNS
     const tailTokens =
       cfg.compaction?.tailTokens ?? Math.min(TAIL_TOKENS_MAX, Math.max(TAIL_TOKENS_MIN, Math.floor(usable * 0.2)))
-    const { tailStartId } = selectTail(input.messages, { tailTurns, tailTokens })
+    const withheld = withheldDocuments(input.messages, convModel, usable)
+    const { tailStartId } = selectTail(input.messages, { tailTurns, tailTokens, model: convModel, withheld })
     const tailIdx = tailStartId ? input.messages.findIndex((m) => m.info.id === tailStartId) : -1
     const head = tailIdx > 0 ? input.messages.slice(0, tailIdx) : input.messages
     // The newest request lies in the tail when the head ends before it; the
     // summarizer is told about it, or it would hand off the previous request.
     const live = tailIdx > 0 ? tailRequests(input.messages, tailStartId) : []
     if (userMessage.internal?.type === "compaction") {
-      userMessage.internal.before = MessageV2.composition(input.messages).total
-      userMessage.internal.headTokens = MessageV2.composition(head).total
+      userMessage.internal.before = MessageV2.composition(input.messages, { model: convModel, withheld }).total
+      userMessage.internal.headTokens = MessageV2.composition(head, { model: convModel, withheld }).total
       await Session.updateMessage(userMessage)
+    }
+    const carrier = input.messages
+      .find((message) => message.info.id === input.parentID)
+      ?.parts.find((part): part is MessageV2.CompactionPart => part.type === "compaction")
+    if (carrier) {
+      const spoken = await Agent.get(userMessage.agent)
+      const recall = ToolVisibility.enabled("recall", {
+        permission: PermissionNext.merge(
+          spoken?.permission ?? [],
+          (await Session.get(input.sessionID)).permission ?? [],
+        ),
+        tools: userMessage.tools,
+      })
+      const requests = requestRecord(
+        (await Session.messages({ sessionID: input.sessionID })).filter(
+          (message) =>
+            typed(message) &&
+            message.info.id < input.parentID &&
+            message.info.id !== carrier.rootID &&
+            !live.some((kept) => kept.info.id === message.info.id),
+        ),
+        {
+          limit: Math.floor(usable * REQUEST_RECORD_SHARE),
+          recall,
+          followed: !!carrier.rootID || live.length > 0,
+        },
+      )
+      // Stored, not derived on every read: the prefix a provider caches must
+      // not move when an older message is edited or the window changes.
+      await Session.updatePart({ ...carrier, requests, recall })
     }
     // When the conversation's newest request is known and the summary runs on
     // the same model, the summary rides that request's exact prefix: same
@@ -959,10 +1095,12 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
                     keepRecentImages: recentImages(config),
                     imageBytes: imageBytes(route),
                     conversation: input.messages,
+                    withheld,
                   }
                 : {
                     stripMedia: true,
                     conversation: input.messages,
+                    withheld,
                     ...(reduced ? { toolOutputMaxChars: REDUCED_TOOL_OUTPUT_CHARS } : {}),
                   },
             ),
@@ -988,7 +1126,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     // A head whose own estimate already exceeds the window cannot ride the
     // cached prefix; that request would only come back as an overflow, so it
     // starts at reduced fidelity.
-    const headTokens = MessageV2.composition(head).total
+    const headTokens = MessageV2.composition(head, { model, withheld }).total
     const full = headTokens > usable ? undefined : await summarize(false)
     // The summarization request itself exceeded the context window: no summary
     // was produced. Try once more with every tool result capped and media

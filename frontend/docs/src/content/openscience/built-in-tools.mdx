@@ -11,7 +11,7 @@ Which tools the agent sees follows permissions, not the wording of your request.
 
 | Operation | Tool names you may see | Example request |
 | --- | --- | --- |
-| Read a file | `read` | Read methods/protocol.md and summarize the assay steps. A PDF over the provider's page limit (100 pages) is read as text without being attached; an image the provider's content filter refuses is withheld from the transcript and the step runs again without it. |
+| Read a file | `read` | Read methods/protocol.md and summarize the assay steps. A PDF, attached or on disk, is read as text a section at a time (up to 2,000 lines or 100,000 characters), and pages without text are listed. The agent can open any single page as an image to see a figure, table or scan; an image the provider's content filter refuses is withheld from the transcript and the step runs again without it. |
 | Find paths | `glob` | Find analysis scripts and data dictionaries in this project. |
 | Search file contents | `grep` | Find every place the analysis applies a sample exclusion. |
 | Edit a file | `edit`, `apply_patch` | Correct the unit conversion and show the resulting diff. |

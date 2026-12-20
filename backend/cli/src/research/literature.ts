@@ -454,7 +454,10 @@ export namespace Literature {
   // ── extraction ───────────────────────────────────────────────────────────
 
   export interface Extracted {
+    /** Text by page, up to the last page that has any. */
     pages: string[]
+    /** Pages in the document, blank ones at its end included. */
+    total: number
     chars: number
     tool: "pdftotext" | "pymupdf" | "pdf.js"
   }
@@ -489,8 +492,9 @@ export namespace Literature {
     const tool = await extractor()
     if (tool === "pdf.js") {
       const pages = (await bundled(pdf, signal)).map((page) => page.replace(/[ \t]+\n/g, "\n").trim())
+      const total = pages.length
       while (pages.length && !pages[pages.length - 1]) pages.pop()
-      return { pages, chars: pages.reduce((sum, page) => sum + page.length, 0), tool }
+      return { pages, total, chars: pages.reduce((sum, page) => sum + page.length, 0), tool }
     }
     const command =
       tool === "pdftotext"
@@ -504,8 +508,10 @@ export namespace Literature {
     ])
     if (code !== 0) throw new Error(`${tool} failed (exit ${code}): ${stderr.trim().slice(0, 300) || "no output"}`)
     const pages = stdout.split("\f").map((page) => page.replace(/[ \t]+\n/g, "\n").trim())
+    // pdftotext ends every page with a form feed; PyMuPDF's are joined by one.
+    const total = tool === "pdftotext" ? pages.length - 1 : pages.length
     while (pages.length && !pages[pages.length - 1]) pages.pop()
-    return { pages, chars: pages.reduce((sum, page) => sum + page.length, 0), tool }
+    return { pages, total, chars: pages.reduce((sum, page) => sum + page.length, 0), tool }
   }
 
   /** The headings a paper's text reveals, by page: numbered sections and the

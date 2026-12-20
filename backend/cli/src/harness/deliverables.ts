@@ -35,6 +35,18 @@ export namespace Deliverables {
   const PLACEHOLDER = /\b(?:TODO|TBD|FIXME|placeholder|dummy|lorem ipsum|xxx+|fill me|to be filled|<insert)\b/i
   const NEGATED =
     /\b(?:skip|don'?t|do not|not|later|except|ignore|without|omit|leave|instead of|rather than|no need)\b/i
+  /** "Do not create any files until I ask": the person decides when the files
+   * are due, so nothing is owed yet. Only a wait on the person, or an open
+   * "yet", counts; "until the tests pass" is an order of work. */
+  const PERSON =
+    "(?:I|we)\\s+(?:ask|say|tell|confirm|approve|request|give|let)\\b|(?:(?:I|we)\\s+(?:am|are)|I['’]m|we['’]re)\\s+(?:ready|happy|satisfied|sure|okay|ok)\\b|(?:my|our)\\s+(?:go-ahead|approval|confirmation|ok|okay|word|signal)\\b|(?:asked|told|instructed)\\b"
+  const HOLDS = [
+    new RegExp(
+      `\\b(?:do not|don['’]?t|never)\\s+(?:create|write|make|save|generate|produce|export)\\s+(?:(?:any|the|these|those|a|an|output|result|new)\\s+)*(?:files?|anything|outputs?|it|them)\\b[^.!?\\n]{0,40}?\\b(?:yet\\b|for now\\b|(?:until|till|before|unless)\\s+(?:${PERSON}))`,
+      "i",
+    ),
+    new RegExp(`\\b(?:wait|hold off)\\b[^.!?\\n]{0,60}?\\b(?:for|until|till)\\s+(?:${PERSON})`, "i"),
+  ]
   // A file the request tells the model to consult is an input, not something
   // it owes: "Read CONTRACTS.md and study.json first" names no deliverable.
   // The nearest verb before a path decides; "read config.yaml, then write
@@ -303,6 +315,7 @@ export namespace Deliverables {
   }
 
   export function detect(text: string): string[] {
+    if (HOLDS.some((hold) => hold.test(unfenced(text).join("\n")))) return []
     const sections = sectioned(text)
     const produced: string[] = []
     const neutral: string[] = []

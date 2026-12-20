@@ -1351,9 +1351,7 @@ describe("session.compaction.selectTail", () => {
     expect(SessionCompaction.messageTokens(a("a1", "x".repeat(40)))).toBe(10)
   })
 
-  test("messageTokens counts a non-image file (PDF) by page count, not 0", () => {
-    // toModelMessages ships the full base64, but providers bill pages; the
-    // tail budget must neither see a big PDF as ~0 nor as its transport bytes.
+  test("messageTokens counts an attached PDF as the note that travels for it", () => {
     const url = "data:application/pdf;base64," + "A".repeat(4000)
     const pdf = {
       info: {
@@ -1368,8 +1366,8 @@ describe("session.compaction.selectTail", () => {
         { id: "u1f", sessionID: "s", messageID: "u1", type: "file", mime: "application/pdf", filename: "x.pdf", url },
       ],
     } as unknown as MessageV2.WithParts
-    expect(SessionCompaction.messageTokens(pdf)).toBe(MessageV2.PDF_PAGE_TOKENS)
-    expect(SessionCompaction.messageTokens(pdf)).toBe(MessageV2.composition([pdf]).document)
+    expect(SessionCompaction.messageTokens(pdf)).toBeGreaterThan(0)
+    expect(SessionCompaction.messageTokens(pdf)).toBe(MessageV2.composition([pdf]).total)
   })
 
   test("messageTokens scores a compacted tool call as its 1-line summary, not the cleared body", () => {
@@ -1732,11 +1730,25 @@ describe("session.compaction pinned root instruction", () => {
     })
   })
 
+  test("the handoff carries what the person said earlier, related to the newest request or not", () => {
+    for (const prompt of [
+      SessionCompaction.buildHandoffPrompt({ requests: ["Reply with the reading."] }),
+      SessionCompaction.buildHandoffPrompt({ previousSummary: "PRIOR", requests: ["Reply with the reading."] }),
+    ]) {
+      expect(prompt).toContain("## User's facts & standing rules")
+      expect(prompt).toContain("even when unrelated to the Objective")
+    }
+    expect(SessionCompaction.buildHandoffPrompt({ previousSummary: "PRIOR" })).toContain(
+      "Never drop an item from User's facts & standing rules",
+    )
+  })
+
   test("the handoff template keeps deliverables verbatim and findings with numbers, in order", () => {
     const prompt = SessionCompaction.buildHandoffPrompt({})
     const order = [
       "## Objective",
       "## Deliverables (verbatim)",
+      "## User's facts & standing rules",
       "## Constraints & Decisions",
       "## Findings so far",
       "## Work State",

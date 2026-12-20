@@ -229,6 +229,12 @@ export namespace MessageV2 {
     /** The session's root user message, pinned verbatim ahead of the summary
      * in every compacted view so the original instruction survives. */
     rootID: z.string().optional(),
+    /** What the person wrote before that, word for word within a limit,
+     * rebuilt from the stored messages at every compaction. */
+    requests: z.string().optional(),
+    /** The agent may search this conversation: the summary is followed by a
+     * reminder to do so. */
+    recall: z.boolean().optional(),
     /** Tokens in the context before the fold and in the handoff that replaced
      * the folded head, written when the summary is accepted; the trace shows
      * the reader what the compaction did. */
@@ -790,7 +796,7 @@ export namespace MessageV2 {
    * coarse fallback the request transform applies to user attachments. */
   function viewable(model: Provider.Model, mime: string): boolean {
     if (mime.startsWith("image/")) return model.capabilities.input.image || model.capabilities.attachment
-    if (mime === "application/pdf") return model.capabilities.input.pdf || model.capabilities.attachment
+    if (mime === "application/pdf") return ProviderTransform.acceptsPdf(model)
     return false
   }
 
@@ -816,11 +822,14 @@ export namespace MessageV2 {
        * on its own is byte-identical to the same span inside the conversation
        * and rides the provider's cached prefix instead of re-reading it. */
       conversation?: WithParts[]
+      /** PDFs a note stands in for, from `withheldDocuments`. */
+      withheld?: ReadonlySet<string>
     },
   ): ModelMessage[] {
     const result: UIMessage[] = []
     const toolNames = new Set<string>()
     const scope = options?.conversation ?? input
+    const compacted = new Set(scope.map(completedCarrier))
     // P2.1: older tool outputs identical to a more recent call collapse to a back-ref.
     const superseded = supersededOutputs(input)
 
@@ -856,10 +865,10 @@ export namespace MessageV2 {
     const emitted = new Set<string>()
     // Returns a placeholder string when this image occurrence should be dropped, else undefined.
     const dropImage = (mime: string, url: string, filename?: string): string | undefined => {
-      if (mime === "application/pdf" && url.startsWith("data:")) {
-        const pages = pdfPages(url)
-        if (pages > PDF_MAX_PAGES) return oversizedPdfNote(pages, filename)
-        return undefined
+      if (mime === "application/pdf") {
+        const note = pdfNote({ mime, url, filename }, { model, withheld: options?.withheld, sent: emitted })
+        // The request transform writes its own note for a route without PDF input.
+        return note === PDF_NOT_SENT ? undefined : note
       }
       if (!isImage(mime)) return undefined
       if (options?.stripMedia) return `[image omitted${filename ? `: ${filename}` : ""}]`
@@ -959,7 +968,10 @@ export namespace MessageV2 {
             })
           // text/plain and directory files are converted into text parts, ignore them
           if (part.type === "file" && part.mime !== "text/plain" && part.mime !== "application/x-directory") {
-            const dropped = dropImage(part.mime, part.url, part.filename)
+            const dropped =
+              part.mime === "application/pdf"
+                ? attachedPdfNote(part.filename)
+                : dropImage(part.mime, part.url, part.filename)
             if (dropped) {
               userMessage.parts.push({ type: "text", text: dropped })
             } else {
@@ -979,11 +991,12 @@ export namespace MessageV2 {
             }
           }
 
-          if (part.type === "compaction") {
+          if (part.type === "compaction" && compacted.has(msg.info.id)) {
             userMessage.parts.push({
               type: "text",
-              text: "What did we do so far?",
+              text: COMPACTION_INTRO,
             })
+            if (part.requests) userMessage.parts.push({ type: "text", text: part.requests })
           }
           if (part.type === "subtask") {
             userMessage.parts.push({
@@ -1166,6 +1179,17 @@ export namespace MessageV2 {
             })
           }
         }
+        const summarized = msg.info
+        if (
+          summarized.summary === true &&
+          assistantMessage.parts.some((part) => part.type === "text") &&
+          input.some(
+            (other) =>
+              other.info.id === summarized.parentID &&
+              other.parts.some((part) => part.type === "compaction" && part.recall === true),
+          )
+        )
+          assistantMessage.parts.push({ type: "text", text: RECALL_REMINDER })
         if (assistantMessage.parts.length > 0) {
           result.push(assistantMessage)
           if (media.length > 0) {
@@ -1204,8 +1228,20 @@ export namespace MessageV2 {
   // allowance here; the independent byte-size guard below still blocks media that a
   // provider cannot accept.
   export const IMAGE_TOKENS = 1600
+  /** Precedes every compaction summary. Without it some models
+   * take the summary for an ordinary reply and deny knowing what it records. */
+  export const COMPACTION_INTRO =
+    "The record below replaced our earlier conversation. It is your memory of what the person told you; its standing rules still hold."
+
+  /** Follows a summary where recall is offered: a gap in a summary is
+   * otherwise taken for something nobody said. */
+  export const RECALL_REMINDER =
+    "If a detail is missing here, search this conversation with the recall tool before saying you don't know."
+
   export const DUPLICATE_IMAGE =
     "[Duplicate image omitted — byte-for-byte identical image content was already provided in this request.]"
+
+  export const DUPLICATE_PDF = "[Duplicate PDF omitted: the identical document was already provided in this request.]"
 
   export function mediaIdentity(url: string) {
     const comma = url.indexOf(",")
@@ -1230,6 +1266,10 @@ export namespace MessageV2 {
   // Page objects hidden inside compressed object streams are not visible to
   // this scan, so the count is a floor of one page.
   export const PDF_PAGE_TOKENS = 3_000
+  /** OpenAI bills a page's text plus a small page image. A dense 33-page paper
+   * cost about 600 tokens a page on GPT-6 Luna, so this keeps room for figures
+   * and scans. */
+  export const PDF_PAGE_TOKENS_OPENAI = 1_500
   /** The most pages a provider accepts in one PDF attachment (OpenAI: 100).
    * A 376-page scanned thesis attached whole is refused as a deterministic
    * invalid request, and the identical request would be refused again on
@@ -1254,15 +1294,81 @@ export namespace MessageV2 {
     return count
   }
 
+  /** Sized like the notes the request transform writes for a PDF the route cannot carry. */
+  const PDF_NOT_SENT = "[Attached PDF cannot be sent to this model as a document.]".padEnd(300)
+
   /** The note that stands in for a PDF too long to attach. */
   export function oversizedPdfNote(pages: number, filename?: string) {
-    return `[PDF not attached${filename ? `: ${filename}` : ""}: ${pages} pages, over the ${PDF_MAX_PAGES}-page limit a provider accepts per attachment. Read its text with an extractor (pdftotext from poppler, or PyMuPDF via \`pip install pymupdf\`) and page ranges with \`literature read\`; do not attach it again]`
+    return `[PDF not attached${filename ? `: ${filename}` : ""}: ${pages} pages, over the ${PDF_MAX_PAGES}-page limit a provider accepts per attachment. Open it with the read tool: its text comes a section at a time, and its page option shows one page as an image]`
+  }
+
+  /** The note that travels for a PDF the person attached. The message beside it
+   * says where the file is. */
+  export function attachedPdfNote(filename?: string) {
+    return `[PDF attached${filename ? `: ${filename}` : ""}. Its contents are not in this message. Open the file with the read tool, which returns its text a section at a time, or one page as an image with its page option.]`
+  }
+
+  /** The note that stands in for a PDF the context window has no room for. */
+  export function withheldPdfNote(pages: number, filename?: string) {
+    return `[PDF not attached${filename ? `: ${filename}` : ""}: its ${pages} page${pages === 1 ? "" : "s"} would leave too little of this context window to work in. Open it with the read tool: its text comes a section at a time, and its page option shows one page as an image]`
+  }
+
+  /** The note that travels in place of a PDF, or nothing when the document
+   * itself goes. `sent` collects the documents that went, so a second copy
+   * becomes a note too. */
+  export function pdfNote(
+    file: { mime: string; url: string; filename?: string },
+    options: { model?: Provider.Model; withheld?: ReadonlySet<string>; sent?: Set<string> } = {},
+  ): string | undefined {
+    if (file.mime !== "application/pdf" || !file.url.startsWith("data:")) return undefined
+    const pages = pdfPages(file.url)
+    if (pages > PDF_MAX_PAGES) return oversizedPdfNote(pages, file.filename)
+    if (options.model && !ProviderTransform.acceptsPdf(options.model)) return PDF_NOT_SENT
+    const id = mediaIdentity(file.url)
+    if (options.withheld?.has(id)) return withheldPdfNote(pages, file.filename)
+    if (options.sent?.has(id)) return DUPLICATE_PDF
+    options.sent?.add(id)
+    return undefined
+  }
+
+  /** The PDFs, by payload, that do not fit in `budget` tokens. They are taken
+   * in transcript order, so a later message never changes an earlier one that
+   * the provider holds in its cache. */
+  export function withheldDocuments(input: WithParts[], model: Provider.Model, budget: number): Set<string> {
+    const withheld = new Set<string>()
+    if (!ProviderTransform.acceptsPdf(model)) return withheld
+    const superseded = supersededOutputs(input)
+    const sent = new Set<string>()
+    let used = 0
+    const add = (file: { mime: string; url: string }) => {
+      if (file.mime !== "application/pdf" || !file.url.startsWith("data:")) return
+      const id = mediaIdentity(file.url)
+      if (sent.has(id) || withheld.has(id) || pdfPages(file.url) > PDF_MAX_PAGES) return
+      const cost = documentTokens(file.mime, file.url, model)
+      if (used + cost > budget) {
+        withheld.add(id)
+        return
+      }
+      sent.add(id)
+      used += cost
+    }
+    for (const msg of input)
+      for (const part of msg.parts)
+        if (
+          part.type === "tool" &&
+          part.state.status === "completed" &&
+          !part.state.time.compacted &&
+          !superseded.has(part.id)
+        )
+          part.state.attachments?.forEach(add)
+    return withheld
   }
 
   /** Estimate a non-image attachment the way the provider will bill it. Files
    * without a per-page contract keep the character heuristic of their bytes. */
-  export function documentTokens(mime: string, url: string) {
-    if (mime === "application/pdf") return pdfPages(url) * PDF_PAGE_TOKENS
+  export function documentTokens(mime: string, url: string, model?: Provider.Model) {
+    if (mime === "application/pdf")
+      return pdfPages(url) * (model?.api.npm === "@ai-sdk/openai" ? PDF_PAGE_TOKENS_OPENAI : PDF_PAGE_TOKENS)
     return Token.estimate(url)
   }
 
@@ -1480,7 +1586,11 @@ export namespace MessageV2 {
   // (`time.compacted`) tool part counts its cleared placeholder with attachments dropped
   // — so a prune visibly shrinks the breakdown. `system` covers the prompt strings that
   // are not part of the message log. Powers P0 context-composition telemetry.
-  export function composition(input: WithParts[], options?: { system?: string[] }): Composition {
+  // With `model`, documents are counted as that route carries them.
+  export function composition(
+    input: WithParts[],
+    options?: { system?: string[]; model?: Provider.Model; withheld?: ReadonlySet<string> },
+  ): Composition {
     const out: Composition = {
       system: 0,
       text: 0,
@@ -1505,11 +1615,24 @@ export namespace MessageV2 {
       return true
     }
 
+    const compactions = new Set(input.map(completedCarrier))
+    const pdfs = new Set<string>()
+    /** Count a document, or return the note that travels in its place. */
+    const addDocument = (mime: string, url: string, filename?: string): string | undefined => {
+      const note = pdfNote({ mime, url, filename }, { model: options?.model, withheld: options?.withheld, sent: pdfs })
+      if (note) return note
+      out.document += documentTokens(mime, url, options?.model)
+    }
+
     for (const msg of input)
       for (const part of msg.parts) {
         if (part.type === "text") {
           if (part.ignored) continue
           out.text += Token.estimate(part.text)
+          continue
+        }
+        if (part.type === "compaction") {
+          if (compactions.has(msg.info.id)) out.text += Token.estimate(part.requests ?? "")
           continue
         }
         if (part.type === "conversation") {
@@ -1527,7 +1650,9 @@ export namespace MessageV2 {
             else if (!addImage(part.url)) out.text += Token.estimate(DUPLICATE_IMAGE)
           }
           // text/plain and directory files travel as text parts and are counted there.
-          if (inlineDocument(part.mime)) out.document += documentTokens(part.mime, part.url)
+          if (part.mime === "application/pdf") out.text += Token.estimate(attachedPdfNote(part.filename))
+          else if (inlineDocument(part.mime))
+            out.text += Token.estimate(addDocument(part.mime, part.url, part.filename) ?? "")
           continue
         }
         if (part.type === "tool") {
@@ -1553,7 +1678,7 @@ export namespace MessageV2 {
                   else if (!addImage(a.url)) out[bucket] += Token.estimate(DUPLICATE_IMAGE)
                   continue
                 }
-                if (inlineDocument(a.mime)) out.document += documentTokens(a.mime, a.url)
+                if (inlineDocument(a.mime)) out[bucket] += Token.estimate(addDocument(a.mime, a.url, a.filename) ?? "")
               }
           }
           if (part.state.status === "error") out[bucket] += Token.estimate(part.state.error)
@@ -1686,6 +1811,15 @@ export namespace MessageV2 {
     return result
   }
 
+  /** The compaction a finished summary completes, by the message that carries
+   * it. One that was stopped, failed or came back empty replaced nothing. */
+  function completedCarrier(message: WithParts): string | undefined {
+    const info = message.info
+    if (info.role !== "assistant" || !info.summary || !info.finish || info.error) return undefined
+    if (info.finish === "compact" || info.finish === "length") return undefined
+    return message.parts.some((part) => part.type === "text" && part.text.trim()) ? info.parentID : undefined
+  }
+
   export async function filterCompacted(stream: AsyncIterable<MessageV2.WithParts>) {
     const result = await filterCompactedLayout(stream)
     const carrier = result.find(
@@ -1716,16 +1850,9 @@ export namespace MessageV2 {
       // text. A summarization whose own request overflowed is left marked summary:true +
       // finish but with NO text; treating that as a boundary would drop the entire history
       // and replace it with an empty summary (data loss). Require text to gate on it.
-      if (
-        msg.info.role === "assistant" &&
-        msg.info.summary &&
-        msg.info.finish &&
-        msg.info.finish !== "compact" &&
-        msg.info.finish !== "length" &&
-        !msg.info.error &&
-        msg.parts.some((p) => p.type === "text" && p.text.trim())
-      ) {
-        completed.add(msg.info.parentID)
+      const carrier = completedCarrier(msg)
+      if (carrier) {
+        completed.add(carrier)
         if (tailStartId === undefined) tailStartId = (msg.info as MessageV2.Assistant).tailStartId
       }
       if (msg.info.role === "user" && completed.has(msg.info.id) && msg.parts.some((p) => p.type === "compaction")) {

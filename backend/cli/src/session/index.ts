@@ -269,14 +269,16 @@ export namespace Session {
         directory: Instance.directory,
         title,
       })
-      const msgs = await messages({ sessionID: input.sessionID })
-      const idMap = new Map<string, string>()
+      const all = await messages({ sessionID: input.sessionID })
+      const end = input.messageID ? all.findIndex((msg) => msg.info.id >= input.messageID!) : -1
+      const msgs = end < 0 ? all : all.slice(0, end)
+      // Assigned before any copy: a compaction names its summary and its
+      // continuation, which come after it.
+      const idMap = new Map(msgs.map((msg) => [msg.info.id, Identifier.ascending("message")]))
       const remap = (id: string) => idMap.get(id) ?? id
 
       for (const msg of msgs) {
-        if (input.messageID && msg.info.id >= input.messageID) break
-        const newID = Identifier.ascending("message")
-        idMap.set(msg.info.id, newID)
+        const newID = remap(msg.info.id)
 
         // Every message id the transcript refers to moves with the copy:
         // the compaction tail anchor, the epoch/transaction ids the loop
@@ -304,9 +306,12 @@ export namespace Session {
 
         const transaction = msg.info.role === "user" ? forkTransaction(msg.info.internal) : undefined
         for (const part of msg.parts) {
+          const marker = SessionLoopState.markerTransaction(part)
+          const keys = [msg.info.id, transaction, marker].filter((key) => key !== undefined)
           await updatePart({
-            ...part,
-            id: forkPartID(part.id, [msg.info.id, ...(transaction ? [transaction] : [])], remap),
+            ...SessionLoopState.remapMarker(part, remap),
+            ...(part.type === "compaction" && part.rootID ? { rootID: remap(part.rootID) } : {}),
+            id: forkPartID(part.id, keys, remap),
             messageID: cloned.id,
             sessionID: session.id,
           })

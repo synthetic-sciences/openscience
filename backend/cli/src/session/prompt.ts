@@ -181,14 +181,15 @@ export namespace SessionPrompt {
     const limit = Math.max(hard, Math.floor(window * CONTEXT_PREFLIGHT_MARGIN))
     const tools = await toolTokens(input.tools)
     const extra = input.extra ? Token.estimate(input.extra) : 0
-    const base = MessageV2.composition(input.messages, { system: input.system })
+    const withheld = SessionCompaction.withheldDocuments(input.messages, input.model, usable)
+    const base = MessageV2.composition(input.messages, { system: input.system, model: input.model, withheld })
     const current = SessionCompaction.protectedContext(input.messages, input.current.id)
     const fixed = tools + extra
     const composition = { ...base, definitions: tools, text: base.text + extra, total: base.total + fixed }
     // Attachments are part of the composition, with documents estimated the
     // way providers bill them (MessageV2.documentTokens) rather than by bytes.
     const total = composition.total
-    const newest = MessageV2.composition(current, { system: input.system }).total + fixed
+    const newest = MessageV2.composition(current, { system: input.system, model: input.model, withheld }).total + fixed
     return {
       total,
       newest,
@@ -200,6 +201,7 @@ export namespace SessionPrompt {
       hard,
       limit,
       composition,
+      withheld,
     }
   }
 
@@ -984,7 +986,8 @@ export namespace SessionPrompt {
     let overflowCompactions = recovered.overflowCompactions
     // A preflight rejection gets one durable synthetic continuation. It turns
     // the rejected active span into reducible history without requiring a
-    // person to notice the stalled session and type "resume".
+    // person to notice the stalled session and type "resume". Each step taken
+    // since earns the next one.
     let preflightRecoveries = recovered.preflightRecoveries
     // Compact once, then don't compact again until context drops back under the
     // threshold. Prevents an infinite compaction loop when fixed system+tool+
@@ -1113,7 +1116,9 @@ export namespace SessionPrompt {
         const error = recoverable
           ? new MessageV2.ContextWindowError({ message: detail }).toObject()
           : new NamedError.Unknown({ message: detail }).toObject()
-        Bus.publish(Session.Event.Error, { sessionID, error })
+        // A rejection the loop retries by itself is in the transcript, but it is
+        // no failure to alert anyone to, or for `run` to exit on.
+        if (!recoverable) Bus.publish(Session.Event.Error, { sessionID, error })
         await Session.updateMessage({
           id: await MessageV2.nextMessageID(sessionID),
           role: "assistant",
@@ -2129,6 +2134,7 @@ export namespace SessionPrompt {
               keepRecentImages: SessionCompaction.recentImages(config),
               imageBytes: SessionCompaction.imageBytes(await resolveAccessRoute(model.providerID, model.id)),
               reduceInputs: config.compaction?.pruneInputs === true,
+              withheld: preflight.withheld,
             }),
             sessionContext,
           ),
@@ -2204,6 +2210,7 @@ export namespace SessionPrompt {
         continue
       }
       overflowCompactions = 0
+      if (SessionLoopState.progress(processor.message)) preflightRecoveries = 0
       if (result === "compact") await armedCompact()
       continue
     }

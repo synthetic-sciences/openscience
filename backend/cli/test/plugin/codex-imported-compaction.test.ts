@@ -3,6 +3,7 @@ import { Auth } from "../../src/auth"
 import { CodexAuthPlugin } from "../../src/plugin/codex"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
+import { MessageV2 } from "../../src/session/message-v2"
 import { Storage } from "../../src/storage/storage"
 import { tmpdir } from "../fixture/fixture"
 
@@ -19,7 +20,7 @@ const body = () => ({
   instructions: "x",
   store: false,
   input: [
-    { role: "user", content: [{ type: "input_text", text: "What did we do so far?" }] },
+    { role: "user", content: [{ type: "input_text", text: MessageV2.COMPACTION_INTRO }] },
     { role: "assistant", content: [{ type: "output_text", text: SUMMARY }] },
     { role: "user", content: [{ type: "input_text", text: "now add tests" }] },
   ],

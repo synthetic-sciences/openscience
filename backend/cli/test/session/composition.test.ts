@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionCompaction } from "../../src/session/compaction"
 import { Token } from "../../src/util/token"
+import { pdfDataURL } from "../fixture/pdf"
 
 const sessionID = "session"
 
@@ -209,21 +210,6 @@ describe("session.message-v2.composition", () => {
   })
 })
 
-/** A syntactically minimal PDF with `pages` page objects, padded so its data
- * URL is far larger than the tokens a provider bills for it. */
-export function pdfDataURL(pages: number, padding = 0) {
-  const kids = Array.from({ length: pages }, (_, index) => `${index + 3} 0 R`).join(" ")
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
-    ...Array.from({ length: pages }, () => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"),
-    ...(padding ? [`<< /Length ${padding} >>\nstream\n${"\u00ff".repeat(padding)}\nendstream`] : []),
-  ]
-  const body = objects.map((object, index) => `${index + 1} 0 obj\n${object}\nendobj\n`).join("")
-  const bytes = Buffer.from(`%PDF-1.4\n${body}trailer\n<< /Root 1 0 R >>\n%%EOF\n`, "latin1")
-  return `data:application/pdf;base64,${bytes.toString("base64")}`
-}
-
 describe("session.message-v2.composition — documents", () => {
   const filePart = (messageID: string, id: string, mime: string, url: string) =>
     ({ ...base(id, messageID), type: "file", mime, filename: "attachment", url }) as MessageV2.Part
@@ -269,8 +255,9 @@ describe("session.message-v2.composition — documents", () => {
       },
     ]
     const c = MessageV2.composition(input)
-    expect(c.document).toBe((2 + 4) * MessageV2.PDF_PAGE_TOKENS)
-    expect(c.text).toBe(10)
+    // The person's PDF travels as a note; only the tool's document is carried.
+    expect(c.document).toBe(4 * MessageV2.PDF_PAGE_TOKENS)
+    expect(c.text).toBe(10 + Token.estimate(MessageV2.attachedPdfNote("attachment")))
     expect(c.total).toBe(c.system + c.text + c.reasoning + c.tool + c.skills + c.image + c.document)
     expect(c.total).toBeLessThan(Token.estimate(scan))
   })

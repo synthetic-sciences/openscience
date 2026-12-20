@@ -314,7 +314,10 @@ describe("native provider system and continuation boundaries", () => {
         expect(compacted).toContain("SECOND_CONTEXT KEEP_TAIL")
         expect(compacted).toContain("AFTER_COMPACTION")
         expect(flatten(after.body)).toContain("ADAPTER_HANDOFF_CODEWORD")
-        expect(compacted).not.toContain("FIRST_CONTEXT PRECOMPACT_SECRET")
+        // What the person wrote survives once, word for word; the reply to it
+        // is folded, and the one reply left belongs to the kept turn.
+        expect(compacted.split("FIRST_CONTEXT PRECOMPACT_SECRET")).toHaveLength(2)
+        expect(flatten(after.body).split("NATIVE_ADAPTER_RESPONSE")).toHaveLength(2)
         expect(compacted).not.toContain("Research effort:")
         expect(compacted).not.toContain("<system-reminder>")
         expect(systemText(adapter, after.body)).toContain("Research effort: NORMAL")

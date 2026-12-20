@@ -320,6 +320,12 @@ export namespace ProviderTransform {
     }
   }
 
+  /** Whether a PDF travels to this model as a document. Elsewhere it becomes a
+   * note, so the context estimate must not count its pages. */
+  export function acceptsPdf(model: Provider.Model) {
+    return model.capabilities.input.pdf || (model.capabilities.attachment && !isAtlasProxyURL(model.api.url))
+  }
+
   function unsupportedParts(msgs: ModelMessage[], model: Provider.Model): ModelMessage[] {
     return msgs.map((msg) => {
       if (msg.role !== "user" || !Array.isArray(msg.content)) return msg
@@ -359,8 +365,9 @@ export namespace ProviderTransform {
         // envelope refuses document parts with 422), so no fallback there.
         const managed = isAtlasProxyURL(model.api.url)
         if (
-          model.capabilities.input[modality] ||
-          (!managed && model.capabilities.attachment && (modality === "image" || modality === "pdf"))
+          modality === "pdf"
+            ? acceptsPdf(model)
+            : model.capabilities.input[modality] || (!managed && model.capabilities.attachment && modality === "image")
         )
           return part
 
@@ -426,8 +433,24 @@ export namespace ProviderTransform {
     })
   }
 
+  /** Replace half characters (a lone UTF-16 surrogate, left by any cut through
+   * a symbol such as "𝑢") in every string of a value. They have no UTF-8 form,
+   * so a provider may refuse the whole request, and every later request
+   * repeating that transcript. Untouched values keep their identity. */
+  function wellFormed<T>(value: T): T {
+    if (typeof value === "string") return (value.isWellFormed() ? value : value.toWellFormed()) as T
+    if (Array.isArray(value)) {
+      const next = value.map(wellFormed)
+      return next.some((item, index) => item !== value[index]) ? (next as T) : value
+    }
+    if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value
+    const entries = Object.entries(value)
+    const next = entries.map(([key, item]) => [key, wellFormed(item)] as const)
+    return next.some(([, item], index) => item !== entries[index][1]) ? (Object.fromEntries(next) as T) : value
+  }
+
   export function message(msgs: ModelMessage[], model: Provider.Model, options: Record<string, unknown>) {
-    msgs = unsupportedParts(msgs, model)
+    msgs = wellFormed(unsupportedParts(msgs, model))
     msgs = normalizeMessages(msgs, model, options)
     msgs = correctImageMimes(msgs)
     if (

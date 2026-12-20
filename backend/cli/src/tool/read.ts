@@ -3,6 +3,7 @@ import { NotebookSeen } from "@/science/notebook/seen"
 import { NotebookTracker } from "@/science/notebook/tracker"
 import * as fs from "fs"
 import * as path from "path"
+import { pipeline } from "node:stream/promises"
 import { Tool } from "./tool"
 import { displayPath } from "./display-path"
 import { LSP } from "../lsp"
@@ -15,20 +16,125 @@ import { MessageV2 } from "../session/message-v2"
 import { readImageDimensions } from "../util/image"
 import { SafeFileIO } from "@/file/safe-io"
 import { Literature } from "../research/literature"
+import { PdfPage } from "../util/pdf-page"
+import { Global } from "../global"
 
-const MAX_PDF_TEXT_CHARS = 24_000
+// A PDF is read a section at a time, whatever the context window: the whole
+// document in one request once filled a small one over and over.
+const MAX_PDF_TEXT_CHARS = 100_000
+const MAX_PDF_LINE_LENGTH = 1_000
 
-/** The document's text for the result body: page-marked, bounded, or nothing
- * when the PDF has no text layer or extraction fails. */
-async function pdfText(filepath: string, signal?: AbortSignal) {
-  const extracted = await Literature.extract(filepath, signal).catch(() => undefined)
-  if (!extracted || !extracted.pages.length) return undefined
-  const marked = extracted.pages.map((page, index) => `--- page ${index + 1} ---\n${page}`).join("\n\n")
-  const truncated = marked.length > MAX_PDF_TEXT_CHARS
-  const body = truncated
-    ? `${marked.slice(0, MAX_PDF_TEXT_CHARS)}\n\n(Text truncated at ${MAX_PDF_TEXT_CHARS.toLocaleString()} characters of ${marked.length.toLocaleString()}. Use \`literature read\` with a query for passages from the rest.)`
-    : marked
-  return { pages: extracted.pages.length, chars: extracted.chars, tool: extracted.tool, body, truncated }
+/** The most text one section holds: about 25,000 tokens, and never more than a
+ * quarter of a small model's window, at four characters a token. */
+function pdfTextChars(ctx: Tool.Context) {
+  const model = ctx.extra?.model as { limit?: { context?: number } } | undefined
+  const context = model?.limit?.context
+  return context && context > 0 ? Math.min(MAX_PDF_TEXT_CHARS, context) : MAX_PDF_TEXT_CHARS
+}
+
+/** A line as extracted, broken at a space where one is too long to return.
+ * An extractor can give a page as a single line, and a cut one is lost. */
+function pdfLines(text: string) {
+  return text.split("\n").flatMap((line) => {
+    if (line.length <= MAX_PDF_LINE_LENGTH) return [line]
+    return line.match(new RegExp(`.{1,${MAX_PDF_LINE_LENGTH}}(?:\\s|$)|.{1,${MAX_PDF_LINE_LENGTH}}`, "gu")) ?? [line]
+  })
+}
+
+/** Page numbers as ranges: 2, 4-5. */
+function pageRanges(pages: number[]) {
+  const ranges: [number, number][] = []
+  for (const page of pages) {
+    const last = ranges.at(-1)
+    if (last && last[1] === page - 1) last[1] = page
+    else ranges.push([page, page])
+  }
+  return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ")
+}
+
+/** A copy of the approved file for tools that take a path. They open it after
+ * the check, when another process could have put a link to a file outside the
+ * approved folder in its place. Nothing when the file does not exist. */
+async function privateCopy(filepath: string, maxBytes: number) {
+  const source = await SafeFileIO.open(filepath, { maxBytes }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (!source) return undefined
+  const folder = await fs.promises.mkdtemp(path.join(Global.Path.state, "pdf-")).catch(async (error) => {
+    await source.close()
+    throw error
+  })
+  const remove = () => fs.promises.rm(folder, { recursive: true, force: true })
+  const file = path.join(folder, "document.pdf")
+  // Bun 1.3 never finishes a `Bun.write` of a response over this stream.
+  await pipeline(source.stream(), fs.createWriteStream(file)).catch(async (error) => {
+    await remove()
+    throw error
+  })
+  return { file, [Symbol.asyncDispose]: remove }
+}
+
+/** One section of a PDF's text, or nothing when extraction fails. Lines are counted over the text with its page marks. */
+async function pdfSection(filepath: string, offset: number, limit: number, max: number, signal?: AbortSignal) {
+  const extracted = await Literature.extract(filepath, signal).catch((error: unknown) => {
+    signal?.throwIfAborted()
+    return /password|encrypt/i.test(error instanceof Error ? error.message : "") ? ("locked" as const) : undefined
+  })
+  if (extracted === "locked")
+    return { pages: undefined, about: PdfPage.LOCKED, truncated: false, output: PdfPage.LOCKED }
+  if (!extracted) return undefined
+  const count = `PDF: ${extracted.total} page${extracted.total === 1 ? "" : "s"}`
+  if (!extracted.pages.length) {
+    const about = `${count}. No text could be extracted: the pages are scans or figures. Call read again with page=1 to see the first one, and so on for the pages you need.`
+    return { pages: extracted.total, about, truncated: false, output: about }
+  }
+  const lines = extracted.pages.flatMap((text, index) => [
+    { page: index + 1, mark: true, text: `--- page ${index + 1} ---` },
+    ...(text ? pdfLines(text) : ["(no text on this page)"]).map((line) => ({
+      page: index + 1,
+      mark: false,
+      text: line,
+    })),
+  ])
+  const blank = Array.from({ length: extracted.total }, (_, index) => index + 1).filter(
+    (page) => !extracted.pages[page - 1],
+  )
+  const taken: string[] = []
+  let size = 0
+  for (const line of lines.slice(offset, offset + Math.max(1, limit))) {
+    if (taken.length && size + line.text.length + 1 > max) break
+    taken.push(line.text)
+    size += line.text.length + 1
+  }
+  const first = lines[offset]
+  const next = offset + taken.length
+  const truncated = next < lines.length && taken.length > 0
+  const about = [
+    `${count}, ${lines.length.toLocaleString("en-US")} lines of text extracted with ${extracted.tool}.`,
+    first
+      ? `This section: lines ${offset + 1}-${next}, page${first.page === lines[next - 1].page ? ` ${first.page}` : `s ${first.page}-${lines[next - 1].page}`}.`
+      : `Offset ${offset} is past the end.`,
+    ...(blank.length
+      ? [
+          `No text on page${blank.length === 1 ? "" : "s"} ${pageRanges(blank)}: scans or figures. Call read with page=${blank[0]} to see ${blank.length === 1 ? "it" : "the first, and so on for those you need"}.`,
+        ]
+      : []),
+    "Figures and layout are not in the text: call read with page=N to see page N.",
+  ].join(" ")
+  const body = first && !first.mark ? [`--- page ${first.page} (continued) ---`, ...taken] : taken
+  return {
+    pages: extracted.total,
+    about,
+    truncated,
+    output: [
+      about,
+      ...(body.length ? [body.join("\n")] : []),
+      truncated
+        ? `(More text follows. Call read again with offset=${next} to continue on page ${lines[next].page}, or use literature read with a query to find a passage.)`
+        : "(End of the PDF's text.)",
+    ].join("\n\n"),
+  }
 }
 
 const DEFAULT_READ_LIMIT = 2000
@@ -37,6 +143,8 @@ const MAX_BYTES = 50 * 1024
 // Bound base64 attachments before encoding so one file cannot exhaust the
 // local process or provider request budget.
 const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
+/** The bundled extractor and renderer hold the whole document in memory. */
+const MAX_PDF_BYTES = 256 * 1024 * 1024
 // Anthropic rejects images with any dimension > 2000px in multi-image turns.
 const MAX_IMAGE_DIMENSION = 2000
 
@@ -163,6 +271,14 @@ async function textWindow(filepath: string, offset: number, limit: number) {
   }
 }
 
+interface Metadata {
+  preview: string
+  truncated: boolean
+  pages?: number
+  image?: { mime: string; bytes: number; width?: number; height?: number }
+  loaded?: string[]
+}
+
 export const ReadTool = Tool.define("read", {
   description: DESCRIPTION,
   parameters: z.object({
@@ -179,6 +295,12 @@ export const ReadTool = Tool.define("read", {
       .nonnegative()
       .max(10_000)
       .describe("The number of lines to read (defaults to 2000)")
+      .optional(),
+    page: z.coerce
+      .number()
+      .int()
+      .positive()
+      .describe("PDF only: return this page (from 1) as an image instead of text")
       .optional(),
   }),
   async execute(params, ctx) {
@@ -214,27 +336,24 @@ export const ReadTool = Tool.define("read", {
     const isImage =
       file.type.startsWith("image/") && file.type !== "image/svg+xml" && file.type !== "image/vnd.fastbidsheet"
     const isPdf = file.type === "application/pdf"
+    if (params.page !== undefined && !isPdf) throw new Error("`page` applies only to a PDF.")
     if (isImage || isPdf) {
-      const kind = isImage ? "Image" : "PDF"
-      const snapshot = await SafeFileIO.optional(filepath, { maxBytes: MAX_ATTACHMENT_BYTES }).catch(
-        (error: unknown) => {
-          if (error instanceof SafeFileIO.LimitError) {
-            throw new Error(
-              `${kind} too large to attach (${error.size} bytes > ${MAX_ATTACHMENT_BYTES}). ` +
-                `The harness caps base64 attachments at 32 MiB. ` +
-                (isPdf
-                  ? "Use the liteparse skill to extract text via the `lit` CLI instead " +
-                    "(install with `npm i -g @llamaindex/liteparse` if missing)."
-                  : "Crop or downscale the image."),
-            )
-          }
-          throw error
-        },
-      )
-      if (!snapshot) return missing(filepath)
+      const limit = isPdf ? MAX_PDF_BYTES : MAX_ATTACHMENT_BYTES
+      const tooLarge = (error: unknown): never => {
+        if (!(error instanceof SafeFileIO.LimitError)) throw error
+        throw new Error(
+          isPdf
+            ? `PDF too large to read (${error.size} bytes > ${limit}). Split it and read the part you need.`
+            : `Image too large to attach (${error.size} bytes > ${limit}). ` +
+                `The harness caps base64 attachments at 32 MiB. Crop or downscale the image.`,
+        )
+      }
+      await using pdf = isPdf ? await privateCopy(filepath, limit).catch(tooLarge) : undefined
+      const image = isImage ? await SafeFileIO.optional(filepath, { maxBytes: limit }).catch(tooLarge) : undefined
+      if (!pdf && !image) return missing(filepath)
+      const fileBytes = image?.bytes ?? Buffer.alloc(0)
       const instructions = await InstructionPrompt.resolve(ctx.messages, filepath, ctx.messageID)
       const mime = file.type
-      const fileBytes = snapshot.bytes
       const dims = isImage ? readImageDimensions(fileBytes) : undefined
       if (isImage) {
         if (usesAnthropicImageLimit(ctx) && dims && Math.max(dims.width, dims.height) > MAX_IMAGE_DIMENSION) {
@@ -246,32 +365,52 @@ export const ReadTool = Tool.define("read", {
           )
         }
       }
-      // A PDF attachment is only as readable as the model behind the route
-      // makes it, and several routes take no PDFs at all: the text goes into
-      // the result beside the attachment when this machine can extract it,
-      // with the pages counted, so the reader is never left to guess whether
-      // the document arrived.
-      const text = isPdf ? await pdfText(filepath, ctx.abort) : undefined
-      // A PDF longer than a provider accepts per attachment is not attached:
-      // the request carrying it would be refused, identically, on every retry.
-      const pdfPages = isPdf ? MessageV2.pdfPagesOf(Buffer.from(fileBytes).toString("latin1")) : 0
-      const attachable = !isPdf || pdfPages <= MessageV2.PDF_MAX_PAGES
+      if (pdf && params.page !== undefined) {
+        const shown = await PdfPage.render(pdf.file, params.page, { signal: ctx.abort })
+        const msg = `Page ${params.page} of ${shown.pages}, as an image (${shown.width}×${shown.height}).`
+        return {
+          title,
+          output: msg,
+          metadata: {
+            preview: msg,
+            truncated: false,
+            pages: shown.pages,
+            image: { mime: "image/png", bytes: shown.png.byteLength, width: shown.width, height: shown.height },
+          } as Metadata,
+          attachments: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: ctx.sessionID,
+              messageID: ctx.messageID,
+              type: "file",
+              mime: "image/png",
+              filename: `${path.basename(filepath, path.extname(filepath))}-page-${params.page}.png`,
+              url: `data:image/png;base64,${shown.png.toString("base64")}`,
+            },
+          ],
+        }
+      }
+      const section = pdf
+        ? await pdfSection(
+            pdf.file,
+            params.offset ?? 0,
+            params.limit ?? DEFAULT_READ_LIMIT,
+            pdfTextChars(ctx),
+            ctx.abort,
+          )
+        : undefined
       const msg = isPdf
-        ? text
-          ? `PDF read successfully: ${text.pages} page${text.pages === 1 ? "" : "s"}, ${text.chars.toLocaleString()} characters of text extracted with ${text.tool}.${attachable ? "" : ` ${MessageV2.oversizedPdfNote(pdfPages)}`}`
-          : attachable
-            ? "PDF attached. No text could be extracted; it may be scanned pages with no text layer."
-            : `No text could be extracted; it may be scanned pages with no text layer. ${MessageV2.oversizedPdfNote(pdfPages)}`
+        ? (section?.about ?? "The PDF's text could not be extracted. Call read with page=1 to see its first page.")
         : dims
           ? `Image read successfully: ${dims.width}×${dims.height} ${mime.replace("image/", "").toUpperCase()}, ${Math.max(1, Math.round(fileBytes.byteLength / 1024))} KB.`
-          : `${kind} read successfully`
+          : "Image read successfully"
       return {
         title,
-        output: text ? `${msg}\n\n${text.body}` : msg,
+        output: section?.output ?? msg,
         metadata: {
           preview: msg,
-          truncated: text?.truncated ?? false,
-          ...(text ? { pages: text.pages } : {}),
+          truncated: section?.truncated ?? false,
+          ...(section ? { pages: section.pages } : {}),
           // What was looked at, for the trace: a schematic review that says
           // "10/10" can be checked against the file it judged.
           ...(isImage
@@ -285,7 +424,7 @@ export const ReadTool = Tool.define("read", {
             : {}),
           ...(instructions.length > 0 && { loaded: instructions.map((i) => i.filepath) }),
         },
-        attachments: attachable
+        attachments: isImage
           ? [
               {
                 id: Identifier.ascending("part"),

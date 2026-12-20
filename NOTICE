@@ -174,7 +174,9 @@ of any data source they query.
 Client-side rendering libraries (Mol*, igv.js, RDKit.js, KaTeX, pdf.js, 3Dmol.js)
 are dependencies declared in package.json and retain their own licenses. The CLI
 binary bundles unpdf (MIT) and the build of pdf.js (Apache-2.0) it ships, for PDF
-text extraction; both retain their own licenses.
+text extraction; both retain their own licenses. It also bundles @hyzyla/pdfium (MIT) and
+the WebAssembly build of PDFium it ships (BSD-3-Clause and Apache-2.0, with the
+components listed in that package's THIRD_PARTY_NOTICES.md), to draw PDF pages.
 
 Visual engine libraries (bundled in the desktop app, frontend/desktop/src/visual/lib)
 -----------------------------------------------------------------------------------

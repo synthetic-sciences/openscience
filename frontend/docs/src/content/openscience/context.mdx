@@ -22,6 +22,8 @@ validation results, and unresolved questions. The next step is writing.
 
 Compaction summarizes earlier context. Keep exact parameter values, code, source references, and detailed tables in files rather than relying on a summary to preserve every detail.
 
+Your own earlier messages stay word for word beside the summary, up to about a tenth of the usable context. Past that, the longest messages are shortened in the middle first. The agent can still find the full text in the conversation's history.
+
 ## Automatic compaction
 
 OpenScience automatically compacts a conversation as it approaches the model's usable input capacity, reserving room for the response. You do not need to choose a percentage in settings. The context indicator still shows how much of the window is in use, and `/compact` remains available whenever you want to summarize earlier work sooner.
