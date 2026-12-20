@@ -1116,7 +1116,9 @@ export namespace SessionPrompt {
         const error = recoverable
           ? new MessageV2.ContextWindowError({ message: detail }).toObject()
           : new NamedError.Unknown({ message: detail }).toObject()
-        Bus.publish(Session.Event.Error, { sessionID, error })
+        // A rejection the loop retries by itself is in the transcript, but it is
+        // no failure to alert anyone to, or for `run` to exit on.
+        if (!recoverable) Bus.publish(Session.Event.Error, { sessionID, error })
         await Session.updateMessage({
           id: await MessageV2.nextMessageID(sessionID),
           role: "assistant",

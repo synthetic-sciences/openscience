@@ -12,6 +12,7 @@ import { SessionCompaction } from "../../src/session/compaction"
 import { SessionLoopState } from "../../src/session/loop-state"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionPrompt } from "../../src/session/prompt"
+import { defer } from "../../src/util/defer"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
 
@@ -1151,6 +1152,12 @@ describe("a task longer than its window", () => {
         fn: async (root) => {
           folder = root
           const session = await Session.create({ title: "Long task" })
+          const alerts: string[] = []
+          using _ = defer(
+            Bus.subscribe(Session.Event.Error, (event) => {
+              alerts.push(event.properties.error?.name ?? "unknown")
+            }),
+          )
           const result = await SessionPrompt.prompt({
             sessionID: session.id,
             model: MODEL,
@@ -1162,6 +1169,7 @@ describe("a task longer than its window", () => {
           const requests = provider.requests.length
           const replay = await SessionPrompt.loop(session.id)
           return {
+            alerts,
             result,
             replay,
             replayed: provider.requests.length - requests,
@@ -1178,6 +1186,9 @@ describe("a task longer than its window", () => {
 
   test("compacts every time the work fills the window and finishes", async () => {
     const done = await run({ count: 14 })
+    // A size rejection the turn recovers from alone is no failure to announce.
+    expect(done.history.some((m) => m.info.role === "assistant" && m.info.error)).toBe(true)
+    expect(done.alerts).toEqual([])
     if (done.result.info.role !== "assistant") throw new Error("expected an assistant reply")
     expect(done.result.info.error).toBeUndefined()
     expect(text(done.result)).toContain("ALL_FILES_READ")
@@ -1193,6 +1204,7 @@ describe("a task longer than its window", () => {
     const done = await run({ count: 1, system: "fixed instruction ".repeat(20_000) })
     if (done.result.info.role !== "assistant") throw new Error("expected an assistant reply")
     expect(done.result.info.error?.data.message).toContain("cannot fit")
+    expect(done.alerts).toHaveLength(1)
     expect(done.mains).toHaveLength(0)
     expect(done.summaries).toBeLessThanOrEqual(1)
     expect(done.replayed).toBe(0)

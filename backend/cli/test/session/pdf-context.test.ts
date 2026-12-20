@@ -6,12 +6,12 @@ import { SessionCompaction } from "../../src/session/compaction"
 import { managedOpenRouterBaseURL } from "../../src/openscience/synced-env-policy"
 import { Instance } from "../../src/project/instance"
 import { tmpdir } from "../fixture/fixture"
-import { pdfDataURL } from "./composition.test"
+import { pdfDataURL } from "../fixture/pdf"
 
 // A 33-page paper attached to a 272K GPT-6 Luna turn and then opened with the
 // read tool was estimated at 229,316 tokens and refused. An attached PDF now
-// travels as a note and is read as text, a section at a time. The read tool
-// attaches only a PDF with no text, which `opened` stands for here.
+// travels as a note and is read as text, a section at a time. The read tool no
+// longer attaches a PDF; `opened` stands for one attached by an older session.
 const sessionID = "ses_pdf"
 const paper = pdfDataURL(33, 1_000)
 
@@ -236,7 +236,21 @@ describe("a PDF that leaves no room to work", () => {
   test("does not push the turn that opened it out of the kept tail", () => {
     const messages = transcript(paper, paper)
     const withheld = held(messages, 100_000)
-    const size = messages.reduce((sum, message) => sum + SessionCompaction.messageTokens(message, withheld), 0)
+    const size = messages.reduce((sum, message) => sum + SessionCompaction.messageTokens(message, { withheld }), 0)
     expect(size).toBeLessThan(1_000)
+  })
+
+  test("is sized for the kept tail as the route bills it", () => {
+    const opened = transcript(paper, paper)[1]
+    for (const target of [model(), model({ npm: "@ai-sdk/anthropic" })])
+      expect(SessionCompaction.messageTokens(opened, { model: target })).toBe(
+        MessageV2.composition([opened], { model: target }).total,
+      )
+  })
+
+  test("over the page limit points to the read tool, not to tools to install", () => {
+    const note = MessageV2.oversizedPdfNote(140, "book.pdf")
+    expect(note).toContain("read tool")
+    expect(note).not.toMatch(/pip install|pdftotext/)
   })
 })

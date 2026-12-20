@@ -662,11 +662,14 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
   // silently 0 — a huge PDF turn must not look tiny to the tail budget. (Superseded/dedupe
   // is cross-message state selectTail doesn't have; the tail is recent, where a part is the
   // kept first copy, not a later duplicate — so ignoring it only rarely over-counts.)
-  export function messageTokens(msg: MessageV2.WithParts, withheld?: ReadonlySet<string>): number {
-    const document = (file: { mime: string; url: string; filename?: string }) =>
-      withheld?.has(MessageV2.mediaIdentity(file.url))
-        ? Token.estimate(MessageV2.withheldPdfNote(MessageV2.pdfPages(file.url), file.filename))
-        : MessageV2.documentTokens(file.mime, file.url)
+  export function messageTokens(
+    msg: MessageV2.WithParts,
+    options: { model?: Provider.Model; withheld?: ReadonlySet<string> } = {},
+  ): number {
+    const document = (file: { mime: string; url: string; filename?: string }) => {
+      const note = MessageV2.pdfNote(file, options)
+      return note ? Token.estimate(note) : MessageV2.documentTokens(file.mime, file.url, options.model)
+    }
     let total = 0
     for (const part of msg.parts) {
       if (part.type === "text") {
@@ -766,7 +769,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
   // when the tail would cover everything or there is nothing older to summarize.
   export function selectTail(
     messages: MessageV2.WithParts[],
-    opts: { tailTurns: number; tailTokens: number; withheld?: ReadonlySet<string> },
+    opts: { tailTurns: number; tailTokens: number; model?: Provider.Model; withheld?: ReadonlySet<string> },
   ): { tailStartId?: string } {
     // A turn begins where the person typed. Harness continuations, worker
     // wake-ups and the compaction carrier extend the turn before them: two
@@ -780,7 +783,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     if (turnStarts.length < 2) return {}
     const turnSize = (start: number, end: number) => {
       let sum = 0
-      for (let i = start; i < end; i++) sum += messageTokens(messages[i], opts.withheld)
+      for (let i = start; i < end; i++) sum += messageTokens(messages[i], opts)
       return sum
     }
     let tokens = 0
@@ -942,7 +945,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
     const tailTokens =
       cfg.compaction?.tailTokens ?? Math.min(TAIL_TOKENS_MAX, Math.max(TAIL_TOKENS_MIN, Math.floor(usable * 0.2)))
     const withheld = withheldDocuments(input.messages, convModel, usable)
-    const { tailStartId } = selectTail(input.messages, { tailTurns, tailTokens, withheld })
+    const { tailStartId } = selectTail(input.messages, { tailTurns, tailTokens, model: convModel, withheld })
     const tailIdx = tailStartId ? input.messages.findIndex((m) => m.info.id === tailStartId) : -1
     const head = tailIdx > 0 ? input.messages.slice(0, tailIdx) : input.messages
     // The newest request lies in the tail when the head ends before it; the

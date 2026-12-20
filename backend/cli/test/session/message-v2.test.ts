@@ -548,9 +548,13 @@ describe("session.message-v2.toModelMessage", () => {
           },
         ] as MessageV2.Part[],
       },
+      {
+        info: { ...assistantInfo("m-summary", messageID), summary: true, finish: "stop" },
+        parts: [{ ...basePart("m-summary", "s1"), type: "text", text: "HANDOFF" }] as MessageV2.Part[],
+      },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(MessageV2.toModelMessages(input.slice(0, 2), model).slice(0, 1)).toStrictEqual([
       {
         role: "user",
         content: [
@@ -566,6 +570,30 @@ describe("session.message-v2.toModelMessage", () => {
         ],
       },
     ])
+  })
+
+  test("a compaction that was stopped or failed does not say the conversation was replaced", () => {
+    const input = (summary: object, text: string): MessageV2.WithParts[] => [
+      { info: userInfo("u1"), parts: [{ ...basePart("u1", "p1"), type: "text", text: "RULE" }] as MessageV2.Part[] },
+      {
+        info: userInfo("c1"),
+        parts: [{ ...basePart("c1", "p2"), type: "compaction", auto: false, requests: "RECORD" }] as MessageV2.Part[],
+      },
+      {
+        info: { ...assistantInfo("s1", "c1"), summary: true, ...summary } as MessageV2.Assistant,
+        parts: [{ ...basePart("s1", "p3"), type: "text", text }] as MessageV2.Part[],
+      },
+    ]
+    const sent = (messages: MessageV2.WithParts[]) => JSON.stringify(MessageV2.toModelMessages(messages, model))
+    const done = input({ finish: "stop" }, "HANDOFF")
+    expect(sent(done)).toContain("RECORD")
+    const aborted = new MessageV2.AbortedError({ message: "stopped" }).toObject()
+    for (const failed of [input({ error: aborted }, "half"), input({ finish: "stop" }, ""), done.slice(0, 2)]) {
+      expect(sent(failed)).toContain("RULE")
+      expect(sent(failed)).not.toContain("RECORD")
+      expect(sent(failed)).not.toContain(MessageV2.COMPACTION_INTRO)
+      expect(MessageV2.composition(failed).total).toBeLessThan(MessageV2.composition(done).total)
+    }
   })
 
   test("a compaction tells the model that the record replaces the conversation", () => {
