@@ -3,6 +3,7 @@ import { NotebookSeen } from "@/science/notebook/seen"
 import { NotebookTracker } from "@/science/notebook/tracker"
 import * as fs from "fs"
 import * as path from "path"
+import { pipeline } from "node:stream/promises"
 import { Tool } from "./tool"
 import { displayPath } from "./display-path"
 import { LSP } from "../lsp"
@@ -66,7 +67,8 @@ async function privateCopy(filepath: string, maxBytes: number) {
   })
   const remove = () => fs.promises.rm(folder, { recursive: true, force: true })
   const file = path.join(folder, "document.pdf")
-  await Bun.write(file, new Response(source.stream())).catch(async (error) => {
+  // Bun 1.3 never finishes a `Bun.write` of a response over this stream.
+  await pipeline(source.stream(), fs.createWriteStream(file)).catch(async (error) => {
     await remove()
     throw error
   })
