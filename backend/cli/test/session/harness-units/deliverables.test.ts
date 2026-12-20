@@ -329,6 +329,8 @@ describe("Deliverables.detect when the person says to hold off", () => {
     "Write results/final_v5.csv. Do not modify the inputs.",
     "Write results/final_v5.csv. Don't wait for me to ask.",
     "Write results/final_v5.csv. Do not create files outside results/.",
+    "Write results/final_v5.csv now. Do not write the report until I approve.",
+    "Wait until we are done with preprocessing, then write results/final_v5.csv.",
   ])("still owes the file after: %s", (text) => {
     expect(Deliverables.detect(text)).toEqual(["results/final_v5.csv"])
   })

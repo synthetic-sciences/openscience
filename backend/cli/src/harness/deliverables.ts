@@ -39,10 +39,10 @@ export namespace Deliverables {
    * are due, so nothing is owed yet. Only a wait on the person, or an open
    * "yet", counts; "until the tests pass" is an order of work. */
   const PERSON =
-    "(?:I|we)\\s+(?:ask|say|tell|confirm|approve|request|give|let|am|are)\\b|(?:I['’]m|we['’]re)\\b|(?:my|our)\\s+(?:go-ahead|approval|confirmation|ok|okay|word|signal)\\b|(?:asked|told|instructed)\\b"
+    "(?:I|we)\\s+(?:ask|say|tell|confirm|approve|request|give|let)\\b|(?:(?:I|we)\\s+(?:am|are)|I['’]m|we['’]re)\\s+(?:ready|happy|satisfied|sure|okay|ok)\\b|(?:my|our)\\s+(?:go-ahead|approval|confirmation|ok|okay|word|signal)\\b|(?:asked|told|instructed)\\b"
   const HOLDS = [
     new RegExp(
-      `\\b(?:do not|don['’]?t|never)\\s+(?:create|write|make|save|generate|produce|export)\\s+(?:(?:any|the|these|those|a|an|output|result|new)\\s+)*(?:files?|anything|outputs?|it|them|tables?|reports?)\\b[^.!?\\n]{0,40}?\\b(?:yet\\b|for now\\b|(?:until|till|before|unless)\\s+(?:${PERSON}))`,
+      `\\b(?:do not|don['’]?t|never)\\s+(?:create|write|make|save|generate|produce|export)\\s+(?:(?:any|the|these|those|a|an|output|result|new)\\s+)*(?:files?|anything|outputs?|it|them)\\b[^.!?\\n]{0,40}?\\b(?:yet\\b|for now\\b|(?:until|till|before|unless)\\s+(?:${PERSON}))`,
       "i",
     ),
     new RegExp(`\\b(?:wait|hold off)\\b[^.!?\\n]{0,60}?\\b(?:for|until|till)\\s+(?:${PERSON})`, "i"),
