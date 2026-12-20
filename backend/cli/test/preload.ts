@@ -24,6 +24,11 @@ afterAll(async () => {
 const testHome = path.join(dir, "home")
 await fs.mkdir(testHome, { recursive: true })
 process.env["OPENSCIENCE_TEST_HOME"] = testHome
+// Terminal tests start the developer's login shell. Give zsh an empty startup file: with the
+// data folder moved below, a personal one can reinstall its plugins from the network and
+// swallow the test's input.
+await fs.writeFile(path.join(testHome, ".zshrc"), "")
+process.env["ZDOTDIR"] = testHome
 
 // Set test managed config directory to isolate tests from system managed settings
 const testManagedConfigDir = path.join(dir, "managed")

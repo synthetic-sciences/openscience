@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { Bus } from "../../src/bus"
+import { AuthoritySignal } from "../../src/project/authority-signal"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { Storage } from "../../src/storage/storage"
@@ -32,8 +33,18 @@ test("session deletion tombstones rejected cleanup and succeeds on retry before 
           Session.DeletingError,
         )
 
+        const removal = {
+          kind: "filesystem" as const,
+          projectID: Instance.project.id,
+          sessionID: session.id,
+          scope: "session" as const,
+        }
+        // Left unfinished until the cleanup succeeds, so another process still applies it.
+        expect(await AuthoritySignal.pending(removal)).toBeDefined()
         await Session.remove(session.id)
         expect(attempts).toBe(2)
+        // The retry finishes the failed attempt's event as well as its own.
+        expect(await AuthoritySignal.pending(removal)).toBeUndefined()
         expect(resourceAlive).toBe(false)
         await expect(Storage.read(messageKey)).rejects.toBeInstanceOf(Storage.NotFoundError)
 

@@ -1,6 +1,6 @@
-import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, deflateSync } from "node:zlib"
+import { isSourceRuntime } from "../process/source-runtime"
 
 export const PDF_PAGE_ARG = "__openscience_pdf_page__"
 
@@ -77,13 +77,11 @@ export namespace PdfPage {
     options: { signal?: AbortSignal; timeout?: number } = {},
   ): Promise<Image> {
     options.signal?.throwIfAborted()
-    const executable = path.basename(process.execPath).toLowerCase()
-    const source = executable === "bun" || executable === "bun.exe"
     const limit = AbortSignal.timeout(options.timeout ?? TIMEOUT)
     const child = Bun.spawn(
       [
         process.execPath,
-        ...(source ? [fileURLToPath(new URL("../bootstrap.ts", import.meta.url))] : []),
+        ...(isSourceRuntime() ? [fileURLToPath(new URL("../bootstrap.ts", import.meta.url))] : []),
         PDF_PAGE_ARG,
         file,
         String(page),

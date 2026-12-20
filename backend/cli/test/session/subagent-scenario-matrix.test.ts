@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import { WorkerSettings } from "../../src/config/worker-settings"
 import { Config } from "../../src/config/config"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
@@ -10,6 +12,9 @@ import { TraceQueue } from "../../src/session/trace-queue"
 import { TaskTool } from "../../src/tool/task"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import { stressProviderConfig, STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL } from "../fixture/stress-provider"
+
+// Saved worker lists are global: left behind, they offer worker_status to every later test.
+afterEach(() => fs.rm(WorkerSettings.file(), { force: true }))
 
 const model = { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL }
 const input = (sessionID: string, parentSessionID: string, unit: "usd" | "tokens", allocation: number) => ({
