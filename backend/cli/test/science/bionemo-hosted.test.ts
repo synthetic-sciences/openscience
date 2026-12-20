@@ -5,6 +5,10 @@ import { tmpdir } from "../fixture/fixture"
 import { BioNemoHostedDispatch } from "../../src/science/bionemo/dispatch"
 import { Global } from "../../src/global"
 
+// Read once: a test that timed out still has its replacement installed when the next one
+// starts, and restoring that would answer every later request in the suite.
+const originalFetch = globalThis.fetch
+
 describe("hosted BioNeMo adapters", () => {
   test("uses bounded provider-aware polling backoff without tight-looping missing headers", async () => {
     const { retryAfterMilliseconds } = await import("../../src/science/bionemo/polling")
@@ -744,7 +748,6 @@ await Instance.provide({
 
   test("records unknown dispatch state after a transport failure and blocks an identical retry", async () => {
     await using tmp = await tmpdir({ git: true })
-    const originalFetch = globalThis.fetch
     try {
       const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
       const { Instance } = await import("../../src/project/instance")
@@ -790,7 +793,6 @@ await Instance.provide({
 
   test("does not persist a pending dispatch before NVIDIA credentials are configured", async () => {
     await using tmp = await tmpdir({ git: true })
-    const originalFetch = globalThis.fetch
     try {
       const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
       const { Instance } = await import("../../src/project/instance")
@@ -848,7 +850,6 @@ await Instance.provide({
 
   test("keeps a malformed 200 without a safe request identity unresolved and never fetches on exact retry", async () => {
     await using tmp = await tmpdir({ git: true })
-    const originalFetch = globalThis.fetch
     try {
       const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
       const { Instance } = await import("../../src/project/instance")
@@ -900,7 +901,6 @@ await Instance.provide({
 
   test("finalizes fulfilled replies that carry nulls and reports a fulfilled schema mismatch without polling", async () => {
     await using tmp = await tmpdir({ git: true })
-    const originalFetch = globalThis.fetch
     try {
       const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
       const { Instance } = await import("../../src/project/instance")
@@ -1050,7 +1050,6 @@ await Instance.provide({
 
   test("polls accepted and request-ID-only replies without sending a second POST", async () => {
     await using tmp = await tmpdir({ git: true })
-    const originalFetch = globalThis.fetch
     try {
       const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
       const { Instance } = await import("../../src/project/instance")
@@ -1153,7 +1152,6 @@ await Instance.provide({
 
   test("fails permanent POST errors, recovers status authorization, and rejects redirects", async () => {
     await using tmp = await tmpdir({ git: true })
-    const originalFetch = globalThis.fetch
     try {
       const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
       const { Instance } = await import("../../src/project/instance")
@@ -1316,7 +1314,8 @@ await Instance.provide({
               })
             }
             redirectPolls++
-            return new Response("", { status: 302, headers: { location: "https://unapproved.example/result" } })
+            // Refused by name. An unknown host would be looked up on the real network first.
+            return new Response("", { status: 302, headers: { location: "https://localhost/result" } })
           }) as unknown as typeof fetch
           const redirected = await BioNemoHosted.start("genmol", redirectSession.id, { smiles: "CCC" })
           expect(redirected).toMatchObject({ state: "unknown", provider_request_id: "nvcf-large-result" })
@@ -1334,7 +1333,6 @@ await Instance.provide({
 
   test("rate-limit rejection requires a bounded newly approved one-POST retry and keeps durable state secret-free", async () => {
     await using tmp = await tmpdir({ git: true })
-    const originalFetch = globalThis.fetch
     try {
       const { CredentialsRoutes } = await import("../../src/server/routes/settings/credentials")
       const { Instance } = await import("../../src/project/instance")

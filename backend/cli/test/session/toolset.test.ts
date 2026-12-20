@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test"
+import { beforeEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import { WorkerSettings } from "../../src/config/worker-settings"
 import { jsonSchema, tool } from "ai"
 import { Agent } from "../../src/agent/agent"
 import { Identifier } from "../../src/id/id"
@@ -17,6 +19,9 @@ import type { PermissionNext } from "../../src/permission/next"
 import { Flag } from "../../src/flag/flag"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import { stressProviderConfig } from "../fixture/stress-provider"
+
+// Lists another test saved would add worker_status to the default set.
+beforeEach(() => fs.rm(WorkerSettings.file(), { force: true }))
 
 test("tool availability notices omit initial/unchanged catalogs and bound changed names", () => {
   expect(Toolset.notice(["read", "write"])).toBeUndefined()

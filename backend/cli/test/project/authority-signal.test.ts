@@ -1,9 +1,13 @@
-import { describe, expect, test } from "bun:test"
+import { beforeEach, describe, expect, test } from "bun:test"
 import { AuthoritySignal } from "../../src/project/authority-signal"
 import { Storage } from "../../src/storage/storage"
 import { tmpdir } from "../fixture/fixture"
 
 const trust = (projectID: string) => ({ kind: "trust" as const, projectID, denied: true })
+
+// One record serves every project in a data folder, and a watcher replays what an
+// earlier test left unfinished in it.
+beforeEach(() => Storage.remove(["authority", "revision"]))
 
 describe("AuthoritySignal.watch", () => {
   test("a watcher that polled past its own process's settled burst does not resync", async () => {
@@ -52,7 +56,8 @@ describe("AuthoritySignal.watch", () => {
       await AuthoritySignal.settle(published.revision)
     }
     // Another process's writes are what a gap cannot vouch for.
-    await Storage.update<{ history: Array<{ origin: number }> }>(["authority", "revision"], (draft) => {
+    await Storage.update<{ origin: number; history: Array<{ origin: number }> }>(["authority", "revision"], (draft) => {
+      draft.origin = process.pid + 1
       for (const item of draft.history) item.origin = process.pid + 1
     })
     const seen: AuthoritySignal.Change[] = []
@@ -91,7 +96,8 @@ describe("AuthoritySignal.watch", () => {
       const published = await AuthoritySignal.publish(trust(index === 20 ? "prj_mine" : `prj_other_${index}`))
       await AuthoritySignal.settle(published.revision)
     }
-    await Storage.update<{ history: Array<{ origin: number }> }>(["authority", "revision"], (draft) => {
+    await Storage.update<{ origin: number; history: Array<{ origin: number }> }>(["authority", "revision"], (draft) => {
+      draft.origin = process.pid + 1
       for (const item of draft.history) item.origin = process.pid + 1
     })
     const seen: AuthoritySignal.Change[] = []

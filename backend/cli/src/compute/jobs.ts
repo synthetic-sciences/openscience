@@ -485,6 +485,8 @@ export namespace ComputeJobs {
   }
 
   const active = new Map<string, Runtime>()
+  // Wakes waits on a job whose runtime has ended: that step changes no file.
+  const released = new Map<string, Set<() => void>>()
   const claims = new Set<string>()
   const locks = new Map<string, Promise<void>>()
   const terminal = new Set<Status>(["succeeded", "failed", "cancelled", "interrupted"])
@@ -534,6 +536,7 @@ export namespace ComputeJobs {
   async function deactivate(key: string): Promise<void> {
     const runtime = active.get(key)
     if (!runtime || !active.delete(key)) return
+    for (const wake of released.get(key) ?? []) wake()
     await runtime.dataRoot[Symbol.asyncDispose]()
   }
 
@@ -4505,7 +4508,9 @@ export namespace ComputeJobs {
     return terminal.has(state.job.status) && !pending && !active.has(keyOf(scope.root, state.job.id))
   }
 
-  async function waitSignal(scope: Scope, id: string, timeout: number, signal?: AbortSignal) {
+  /** `held`: whether the caller saw a live runtime when it last read the job. */
+  async function waitSignal(scope: Scope, id: string, timeout: number, held: boolean, signal?: AbortSignal) {
+    const key = keyOf(scope.root, id)
     if (signal?.aborted) throw signal.reason ?? new DOMException("Compute wait was aborted", "AbortError")
     await fs.mkdir(logsOf(scope.root), { recursive: true })
     return new Promise<void>((resolve, reject) => {
@@ -4516,12 +4521,19 @@ export namespace ComputeJobs {
         state.done = true
         clearTimeout(timer)
         signal?.removeEventListener("abort", abort)
+        waiting.delete(wake)
+        if (!waiting.size && released.get(key) === waiting) released.delete(key)
         for (const watcher of watchers) watcher.close()
         if (error) reject(error)
         else resolve()
       }
       const abort = () => finish(signal?.reason ?? new DOMException("Compute wait was aborted", "AbortError"))
+      const wake = () => finish()
+      const waiting = released.get(key) ?? new Set<() => void>()
       const timer = setTimeout(finish, Math.max(1, Math.min(timeout, 5_000)))
+      released.set(key, waiting.add(wake))
+      // It ended between the caller's read and this registration.
+      if (held && !active.has(key)) return finish()
       signal?.addEventListener("abort", abort, { once: true })
       for (const folder of [scope.root, logsOf(scope.root)]) {
         try {
@@ -4575,11 +4587,13 @@ export namespace ComputeJobs {
     const structuralChange = (changed: string[]) => changed.some((item) => item !== "output" && item !== "events")
     if (structuralChange(waitChanges(before, current))) return waitResult(before, current, started, false)
     if (waitSettled(current, scope)) return { ...waitResult(before, current, started, false), changed: ["settled"] }
+    let held = active.has(keyOf(scope.root, id))
     const next = async (): Promise<WaitChange> => {
       const remaining = timeout - (Date.now() - started)
       if (remaining <= 0) return waitResult(before, await waitState(id, scope, options), started, true)
-      await waitSignal(scope, id, remaining, options.signal)
+      await waitSignal(scope, id, remaining, held, options.signal)
       const after = await waitState(id, scope, options)
+      held = active.has(keyOf(scope.root, id))
       if (waitSettled(after, scope) || structuralChange(waitChanges(before, after))) {
         return waitResult(before, after, started, false)
       }
@@ -4599,9 +4613,10 @@ export namespace ComputeJobs {
     const next = async (): Promise<Job> => {
       const state = await waitState(id, scope, options)
       if (waitSettled(state, scope)) return state.job
+      const held = active.has(keyOf(scope.root, id))
       const remaining = timeout - (Date.now() - started)
       if (remaining <= 0) throw new Error(`Timed out waiting for compute job ${id}`)
-      await waitSignal(scope, id, remaining, options.signal)
+      await waitSignal(scope, id, remaining, held, options.signal)
       return next()
     }
     return next()
