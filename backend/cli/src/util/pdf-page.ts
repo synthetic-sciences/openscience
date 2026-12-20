@@ -1,8 +1,15 @@
-import { crc32, deflateSync } from "node:zlib"
+import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { crc32, deflateSync } from "node:zlib"
+
+export const PDF_PAGE_ARG = "__openscience_pdf_page__"
 
 /** One page of a PDF drawn as an image, with the PDFium build this app ships,
- * so it needs no tool on the person's machine. */
+ * so it needs no tool on the person's machine. PDFium draws a page in one
+ * uninterruptible call, and a dense plot takes it minutes, so the work runs in
+ * a process of its own: the app stays responsive, and the drawing can be
+ * stopped. A worker thread would not do, because ending one leaves the call
+ * running. */
 export namespace PdfPage {
   const DPI = 150
   // Anthropic refuses an image over 2000px in a request with several images.
@@ -10,6 +17,17 @@ export namespace PdfPage {
   // The managed route carries two megabytes of images in a request.
   const MAX_BYTES = 1024 * 1024
   const ATTEMPTS = 6
+  const TIMEOUT = 30_000
+
+  export const LOCKED =
+    "The PDF is protected by a password, so neither its text nor its pages can be read. Ask the person for a copy without the password."
+
+  export interface Image {
+    png: Buffer
+    width: number
+    height: number
+    pages: number
+  }
 
   async function engine() {
     const { PDFiumLibrary } = await import("@hyzyla/pdfium")
@@ -52,11 +70,73 @@ export namespace PdfPage {
     ])
   }
 
-  /** Draw one page, counted from 1. */
-  export async function render(bytes: Uint8Array, page: number) {
+  /** Draw one page of the PDF at `file`, counted from 1. */
+  export async function render(
+    file: string,
+    page: number,
+    options: { signal?: AbortSignal; timeout?: number } = {},
+  ): Promise<Image> {
+    options.signal?.throwIfAborted()
+    const executable = path.basename(process.execPath).toLowerCase()
+    const source = executable === "bun" || executable === "bun.exe"
+    const limit = AbortSignal.timeout(options.timeout ?? TIMEOUT)
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        ...(source ? [fileURLToPath(new URL("../bootstrap.ts", import.meta.url))] : []),
+        PDF_PAGE_ARG,
+        file,
+        String(page),
+      ],
+      {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        windowsHide: true,
+        killSignal: "SIGKILL",
+        signal: options.signal ? AbortSignal.any([options.signal, limit]) : limit,
+      },
+    )
+    const [output, problem, code] = await Promise.all([
+      new Response(child.stdout).arrayBuffer(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    options.signal?.throwIfAborted()
+    if (code !== 0 && limit.aborted) {
+      const seconds = (options.timeout ?? TIMEOUT) / 1_000
+      throw new Error(
+        `Drawing page ${page} took longer than ${seconds} second${seconds === 1 ? "" : "s"}, so it was stopped. The page is too complex to show; use its text instead.`,
+      )
+    }
+    if (code !== 0) throw new Error(problem.trim() || `The PDF page could not be drawn (exit ${code}).`)
+    const data = Buffer.from(output)
+    const [width, height, pages] = [0, 4, 8].map((at) => data.readUInt32BE(at))
+    return { png: data.subarray(12), width, height, pages }
+  }
+
+  /** The drawing process: writes the width, the height, the page count and the
+   * PNG, or the reason it could not. */
+  export async function run(args: string[]): Promise<number> {
+    try {
+      const image = await draw(await Bun.file(args[0]).bytes(), Number(args[1]))
+      const head = Buffer.alloc(12)
+      head.writeUInt32BE(image.width, 0)
+      head.writeUInt32BE(image.height, 4)
+      head.writeUInt32BE(image.pages, 8)
+      await Bun.write(Bun.stdout, Buffer.concat([head, image.png]))
+      return 0
+    } catch (error) {
+      await Bun.write(Bun.stderr, error instanceof Error ? error.message : String(error))
+      return 1
+    }
+  }
+
+  async function draw(bytes: Uint8Array, page: number): Promise<Image> {
     const library = await engine()
     try {
       const document = await library.loadDocument(bytes).catch((error: unknown) => {
+        if (error instanceof Error && /password/i.test(error.message)) throw new Error(LOCKED)
         throw new Error(
           `The PDF could not be opened to show a page (${error instanceof Error ? error.message : String(error)}).`,
         )

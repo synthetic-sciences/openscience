@@ -3,11 +3,15 @@ import * as fs from "fs/promises"
 import path from "path"
 import { Instance } from "../../src/project/instance"
 import { ReadTool } from "../../src/tool/read"
+import type { Tool } from "../../src/tool/tool"
 import { tmpdir } from "../fixture/fixture"
 import { readImageDimensions } from "../../src/util/image"
-import { noisePdf, textPdf } from "../fixture/pdf"
+import { PdfPage } from "../../src/util/pdf-page"
+import { densePdf, lockedPdf, noisePdf, textPdf } from "../fixture/pdf"
 
-const ctx = {
+type Opened = Awaited<ReturnType<Awaited<ReturnType<typeof ReadTool.init>>["execute"]>>
+
+const ctx: Tool.Context = {
   sessionID: "test",
   messageID: "",
   callID: "",
@@ -23,7 +27,7 @@ const page = (number: number, lines: number) =>
 
 async function opened<T>(
   pages: string[][] | string,
-  run: (read: (args?: object) => Promise<any>) => Promise<T>,
+  run: (read: (args?: object) => Promise<Opened>) => Promise<T>,
   extra = {},
 ) {
   await using tmp = await tmpdir({
@@ -36,7 +40,7 @@ async function opened<T>(
     fn: async () => {
       const tool = await ReadTool.init()
       return run((args = {}) =>
-        tool.execute({ filePath: path.join(tmp.path, "paper.pdf"), ...args }, { ...ctx, extra } as any),
+        tool.execute({ filePath: path.join(tmp.path, "paper.pdf"), ...args }, { ...ctx, extra }),
       )
     },
   })
@@ -139,10 +143,10 @@ describe("reading a PDF", () => {
 })
 
 describe("looking at a PDF page", () => {
-  const image = (result: any) => {
+  const image = (result: Opened) => {
     expect(result.attachments).toHaveLength(1)
-    expect(result.attachments[0].mime).toBe("image/png")
-    const bytes = Buffer.from(result.attachments[0].url.split(",")[1], "base64")
+    expect(result.attachments![0].mime).toBe("image/png")
+    const bytes = Buffer.from(result.attachments![0].url.split(",")[1], "base64")
     return { bytes, ...readImageDimensions(bytes)! }
   }
 
@@ -186,9 +190,53 @@ describe("looking at a PDF page", () => {
       directory: tmp.path,
       fn: async () => {
         const tool = await ReadTool.init()
-        const read = tool.execute({ filePath: path.join(tmp.path, "notes.txt"), page: 1 }, ctx as any)
+        const read = tool.execute({ filePath: path.join(tmp.path, "notes.txt"), page: 1 }, ctx)
         await expect(read).rejects.toThrow("only to a PDF")
       },
     })
   })
+})
+
+describe("a PDF that is hard to read", () => {
+  const MEGABYTE = 1024 * 1024
+
+  test("over 32 MB still gives its text and its pages", () =>
+    opened(textPdf([page(1, 2)], undefined, 33 * MEGABYTE), async (read) => {
+      expect((await read()).output).toContain("page 1 line 2 of text")
+      expect((await read({ page: 1 })).attachments).toHaveLength(1)
+    }))
+
+  test("that needs a password says so, for its text and its pages", () =>
+    opened(lockedPdf(), async (read) => {
+      const { output } = await read()
+      expect(output).toContain("password")
+      expect(output).not.toContain("page=1")
+      await expect(read({ page: 1 })).rejects.toThrow("password")
+    }))
+
+  const dense = async <T>(run: (file: string) => Promise<T>) => {
+    await using tmp = await tmpdir({
+      init: (dir) => fs.writeFile(path.join(dir, "dense.pdf"), densePdf(60_000), "latin1"),
+    })
+    return await run(path.join(tmp.path, "dense.pdf"))
+  }
+
+  test("does not hold up the app while a page is drawn, and stops when asked", () =>
+    dense(async (file) => {
+      const stop = new AbortController()
+      const began = performance.now()
+      const drawing = PdfPage.render(file, 1, { signal: stop.signal }).then(
+        () => "drawn",
+        (error: Error) => error.name,
+      )
+      await Bun.sleep(1_000)
+      stop.abort()
+      expect(await drawing).toBe("AbortError")
+      expect(performance.now() - began).toBeLessThan(3_000)
+    }))
+
+  test("is given up on when a page takes too long", () =>
+    dense(async (file) => {
+      await expect(PdfPage.render(file, 1, { timeout: 1_000 })).rejects.toThrow("took longer than 1 second")
+    }))
 })

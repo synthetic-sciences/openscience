@@ -52,7 +52,12 @@ function pageRanges(pages: number[]) {
 
 /** One section of a PDF's text, or nothing when extraction fails. Lines are counted over the text with its page marks. */
 async function pdfSection(filepath: string, offset: number, limit: number, max: number, signal?: AbortSignal) {
-  const extracted = await Literature.extract(filepath, signal).catch(() => undefined)
+  const extracted = await Literature.extract(filepath, signal).catch((error: unknown) => {
+    signal?.throwIfAborted()
+    return /password|encrypt/i.test(error instanceof Error ? error.message : "") ? ("locked" as const) : undefined
+  })
+  if (extracted === "locked")
+    return { pages: undefined, about: PdfPage.LOCKED, truncated: false, output: PdfPage.LOCKED }
   if (!extracted) return undefined
   const count = `PDF: ${extracted.total} page${extracted.total === 1 ? "" : "s"}`
   if (!extracted.pages.length) {
@@ -306,26 +311,30 @@ export const ReadTool = Tool.define("read", {
     const isPdf = file.type === "application/pdf"
     if (params.page !== undefined && !isPdf) throw new Error("`page` applies only to a PDF.")
     if (isImage || isPdf) {
-      const kind = isImage ? "Image" : "PDF"
-      const snapshot = await SafeFileIO.optional(filepath, { maxBytes: MAX_ATTACHMENT_BYTES }).catch(
-        (error: unknown) => {
-          if (error instanceof SafeFileIO.LimitError) {
-            throw new Error(
-              `${kind} too large to attach (${error.size} bytes > ${MAX_ATTACHMENT_BYTES}). ` +
-                `The harness caps base64 attachments at 32 MiB. ` +
-                (isPdf
-                  ? "Use the liteparse skill to extract text via the `lit` CLI instead " +
-                    "(install with `npm i -g @llamaindex/liteparse` if missing)."
-                  : "Crop or downscale the image."),
-            )
-          }
-          throw error
-        },
-      )
-      if (!snapshot) return missing(filepath)
+      // A PDF is read from its path, so its size is no limit here.
+      const fileBytes = isPdf
+        ? await SafeFileIO.open(filepath).then(
+            (source) => source.close().then(() => Buffer.alloc(0)),
+            (error: NodeJS.ErrnoException) => {
+              if (error.code === "ENOENT") return undefined
+              throw error
+            },
+          )
+        : await SafeFileIO.optional(filepath, { maxBytes: MAX_ATTACHMENT_BYTES }).then(
+            (snapshot) => snapshot?.bytes,
+            (error: unknown) => {
+              if (error instanceof SafeFileIO.LimitError) {
+                throw new Error(
+                  `Image too large to attach (${error.size} bytes > ${MAX_ATTACHMENT_BYTES}). ` +
+                    `The harness caps base64 attachments at 32 MiB. Crop or downscale the image.`,
+                )
+              }
+              throw error
+            },
+          )
+      if (!fileBytes) return missing(filepath)
       const instructions = await InstructionPrompt.resolve(ctx.messages, filepath, ctx.messageID)
       const mime = file.type
-      const fileBytes = snapshot.bytes
       const dims = isImage ? readImageDimensions(fileBytes) : undefined
       if (isImage) {
         if (usesAnthropicImageLimit(ctx) && dims && Math.max(dims.width, dims.height) > MAX_IMAGE_DIMENSION) {
@@ -338,7 +347,7 @@ export const ReadTool = Tool.define("read", {
         }
       }
       if (isPdf && params.page !== undefined) {
-        const shown = await PdfPage.render(fileBytes, params.page)
+        const shown = await PdfPage.render(filepath, params.page, { signal: ctx.abort })
         const msg = `Page ${params.page} of ${shown.pages}, as an image (${shown.width}×${shown.height}).`
         return {
           title,
@@ -375,7 +384,7 @@ export const ReadTool = Tool.define("read", {
         ? (section?.about ?? "The PDF's text could not be extracted. Call read with page=1 to see its first page.")
         : dims
           ? `Image read successfully: ${dims.width}×${dims.height} ${mime.replace("image/", "").toUpperCase()}, ${Math.max(1, Math.round(fileBytes.byteLength / 1024))} KB.`
-          : `${kind} read successfully`
+          : "Image read successfully"
       return {
         title,
         output: section?.output ?? msg,

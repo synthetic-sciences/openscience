@@ -257,26 +257,6 @@ describe("tool.read truncation", () => {
     })
   })
 
-  test("rejects an oversized PDF before allocating its contents", async () => {
-    await using tmp = await tmpdir({
-      init: async (dir) => {
-        const handle = await fs.open(path.join(dir, "huge.pdf"), "w")
-        await handle.write("%PDF-1.7\n")
-        await handle.truncate(32 * 1024 * 1024 + 1)
-        await handle.close()
-      },
-    })
-    await Instance.provide({
-      directory: tmp.path,
-      fn: async () => {
-        const read = await ReadTool.init()
-        await expect(read.execute({ filePath: path.join(tmp.path, "huge.pdf") }, ctx)).rejects.toThrow(
-          "PDF too large to attach (33554433 bytes > 33554432)",
-        )
-      },
-    })
-  })
-
   test("rejects invalid line windows before touching the file", async () => {
     const read = await ReadTool.init()
     await expect(read.execute({ filePath: "missing.txt", offset: -1 }, ctx)).rejects.toThrow("invalid arguments")

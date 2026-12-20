@@ -22,6 +22,12 @@ if (process.argv[2] === updateSwap) {
   }
 }
 
+// Draws one PDF page and exits, so that a slow page never holds up the server.
+if (process.argv[2] === "__openscience_pdf_page__") {
+  const { PdfPage } = await import("./util/pdf-page")
+  process.exit(await PdfPage.run(process.argv.slice(3)))
+}
+
 // Worker environments intentionally omit application configuration. Dispatch
 // the ownership supervisor before the command graph can initialize a different
 // data root or migrate the user's default storage in that reduced environment.
