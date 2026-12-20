@@ -16,6 +16,7 @@ import { readImageDimensions } from "../util/image"
 import { SafeFileIO } from "@/file/safe-io"
 import { Literature } from "../research/literature"
 import { PdfPage } from "../util/pdf-page"
+import { Global } from "../global"
 
 // A PDF is read a section at a time, whatever the context window: the whole
 // document in one request once filled a small one over and over.
@@ -48,6 +49,28 @@ function pageRanges(pages: number[]) {
     else ranges.push([page, page])
   }
   return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ")
+}
+
+/** A copy of the approved file for tools that take a path. They open it after
+ * the check, when another process could have put a link to a file outside the
+ * approved folder in its place. Nothing when the file does not exist. */
+async function privateCopy(filepath: string, maxBytes: number) {
+  const source = await SafeFileIO.open(filepath, { maxBytes }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (!source) return undefined
+  const folder = await fs.promises.mkdtemp(path.join(Global.Path.state, "pdf-")).catch(async (error) => {
+    await source.close()
+    throw error
+  })
+  const remove = () => fs.promises.rm(folder, { recursive: true, force: true })
+  const file = path.join(folder, "document.pdf")
+  await Bun.write(file, new Response(source.stream())).catch(async (error) => {
+    await remove()
+    throw error
+  })
+  return { file, [Symbol.asyncDispose]: remove }
 }
 
 /** One section of a PDF's text, or nothing when extraction fails. Lines are counted over the text with its page marks. */
@@ -118,6 +141,8 @@ const MAX_BYTES = 50 * 1024
 // Bound base64 attachments before encoding so one file cannot exhaust the
 // local process or provider request budget.
 const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
+/** The bundled extractor and renderer hold the whole document in memory. */
+const MAX_PDF_BYTES = 256 * 1024 * 1024
 // Anthropic rejects images with any dimension > 2000px in multi-image turns.
 const MAX_IMAGE_DIMENSION = 2000
 
@@ -311,28 +336,20 @@ export const ReadTool = Tool.define("read", {
     const isPdf = file.type === "application/pdf"
     if (params.page !== undefined && !isPdf) throw new Error("`page` applies only to a PDF.")
     if (isImage || isPdf) {
-      // A PDF is read from its path, so its size is no limit here.
-      const fileBytes = isPdf
-        ? await SafeFileIO.open(filepath).then(
-            (source) => source.close().then(() => Buffer.alloc(0)),
-            (error: NodeJS.ErrnoException) => {
-              if (error.code === "ENOENT") return undefined
-              throw error
-            },
-          )
-        : await SafeFileIO.optional(filepath, { maxBytes: MAX_ATTACHMENT_BYTES }).then(
-            (snapshot) => snapshot?.bytes,
-            (error: unknown) => {
-              if (error instanceof SafeFileIO.LimitError) {
-                throw new Error(
-                  `Image too large to attach (${error.size} bytes > ${MAX_ATTACHMENT_BYTES}). ` +
-                    `The harness caps base64 attachments at 32 MiB. Crop or downscale the image.`,
-                )
-              }
-              throw error
-            },
-          )
-      if (!fileBytes) return missing(filepath)
+      const limit = isPdf ? MAX_PDF_BYTES : MAX_ATTACHMENT_BYTES
+      const tooLarge = (error: unknown): never => {
+        if (!(error instanceof SafeFileIO.LimitError)) throw error
+        throw new Error(
+          isPdf
+            ? `PDF too large to read (${error.size} bytes > ${limit}). Split it and read the part you need.`
+            : `Image too large to attach (${error.size} bytes > ${limit}). ` +
+                `The harness caps base64 attachments at 32 MiB. Crop or downscale the image.`,
+        )
+      }
+      await using pdf = isPdf ? await privateCopy(filepath, limit).catch(tooLarge) : undefined
+      const image = isImage ? await SafeFileIO.optional(filepath, { maxBytes: limit }).catch(tooLarge) : undefined
+      if (!pdf && !image) return missing(filepath)
+      const fileBytes = image?.bytes ?? Buffer.alloc(0)
       const instructions = await InstructionPrompt.resolve(ctx.messages, filepath, ctx.messageID)
       const mime = file.type
       const dims = isImage ? readImageDimensions(fileBytes) : undefined
@@ -346,8 +363,8 @@ export const ReadTool = Tool.define("read", {
           )
         }
       }
-      if (isPdf && params.page !== undefined) {
-        const shown = await PdfPage.render(filepath, params.page, { signal: ctx.abort })
+      if (pdf && params.page !== undefined) {
+        const shown = await PdfPage.render(pdf.file, params.page, { signal: ctx.abort })
         const msg = `Page ${params.page} of ${shown.pages}, as an image (${shown.width}×${shown.height}).`
         return {
           title,
@@ -371,9 +388,9 @@ export const ReadTool = Tool.define("read", {
           ],
         }
       }
-      const section = isPdf
+      const section = pdf
         ? await pdfSection(
-            filepath,
+            pdf.file,
             params.offset ?? 0,
             params.limit ?? DEFAULT_READ_LIMIT,
             pdfTextChars(ctx),

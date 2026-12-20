@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import * as fs from "fs/promises"
 import path from "path"
 import { Instance } from "../../src/project/instance"
@@ -6,6 +6,7 @@ import { ReadTool } from "../../src/tool/read"
 import type { Tool } from "../../src/tool/tool"
 import { tmpdir } from "../fixture/fixture"
 import { readImageDimensions } from "../../src/util/image"
+import { Literature } from "../../src/research/literature"
 import { PdfPage } from "../../src/util/pdf-page"
 import { densePdf, lockedPdf, noisePdf, textPdf } from "../fixture/pdf"
 
@@ -204,6 +205,45 @@ describe("a PDF that is hard to read", () => {
     opened(textPdf([page(1, 2)], undefined, 33 * MEGABYTE), async (read) => {
       expect((await read()).output).toContain("page 1 line 2 of text")
       expect((await read({ page: 1 })).attachments).toHaveLength(1)
+    }))
+
+  test("over 256 MB is refused before it is read", async () => {
+    await using tmp = await tmpdir({
+      init: async (dir) => {
+        const handle = await fs.open(path.join(dir, "huge.pdf"), "w")
+        await handle.write("%PDF-1.7\n")
+        await handle.truncate(256 * MEGABYTE + 1)
+        await handle.close()
+      },
+    })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const tool = await ReadTool.init()
+        for (const args of [{}, { page: 1 }])
+          await expect(tool.execute({ filePath: path.join(tmp.path, "huge.pdf"), ...args }, ctx)).rejects.toThrow(
+            "PDF too large to read",
+          )
+      },
+    })
+  })
+
+  test("is read from a private copy, so swapping the file after the check changes nothing", () =>
+    opened([page(1, 2)], async (read) => {
+      const extract = spyOn(Literature, "extract")
+      const render = spyOn(PdfPage, "render")
+      try {
+        await read()
+        await read({ page: 1 })
+        const used = [extract.mock.calls[0][0], render.mock.calls[0][0]]
+        for (const file of used) {
+          expect(path.basename(file)).not.toBe("paper.pdf")
+          expect(await Bun.file(file).exists()).toBe(false)
+        }
+      } finally {
+        extract.mockRestore()
+        render.mockRestore()
+      }
     }))
 
   test("that needs a password says so, for its text and its pages", () =>
