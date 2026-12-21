@@ -732,6 +732,16 @@ describe("session.compaction.buildHandoffPrompt", () => {
     expect(p.toLowerCase()).toContain("update")
     expect(p).toContain("## Objective")
   })
+  test("both branches ask for the approaches that were ruled out, and an update keeps them", () => {
+    const fresh = SessionCompaction.buildHandoffPrompt({})
+    const update = SessionCompaction.buildHandoffPrompt({ previousSummary: "PRIOR TEXT" })
+    for (const p of [fresh, update]) {
+      expect(p).toContain(SessionCompaction.RULED_OUT_SECTION)
+      expect(p.indexOf("## Findings so far")).toBeLessThan(p.indexOf("## Ruled out"))
+      expect(p.indexOf("## Ruled out")).toBeLessThan(p.indexOf("## Work State"))
+    }
+    expect(update).toContain("keep each Ruled out item until the approach is tried again")
+  })
   test("focus is appended in both branches", () => {
     expect(SessionCompaction.buildHandoffPrompt({ focus: "the deploy" })).toContain("the deploy")
     expect(SessionCompaction.buildHandoffPrompt({ previousSummary: "x", focus: "the deploy" })).toContain("the deploy")
