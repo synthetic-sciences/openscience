@@ -1700,6 +1700,11 @@ export type Session = {
    */
   workspace?: "isolated" | "project"
   parentID?: string
+  forkedFrom?: {
+    sessionID: string
+    messageID?: string
+  }
+  cacheKey?: string
   summary?: {
     additions: number
     deletions: number

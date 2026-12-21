@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- A forked conversation reuses the provider's cache of the conversation it was copied from, so its first reply no longer pays full price to read the copied history again. In our tests, about 99% of the first request came from cache with Anthropic and OpenAI, up from about 52% and 0%.
+
 - When a long conversation is compacted, its summary now lists the approaches that were tried and rejected, with the reason, so the agent is less likely to try them again. The agent is also told that the full conversation is still available to search.
 
 - The agent reads a PDF as text, a section at a time, and can continue from where a section ended. A large PDF no longer fills a small context window over and over. Pages without text are listed, and the agent can look at any page as an image, with nothing to install.

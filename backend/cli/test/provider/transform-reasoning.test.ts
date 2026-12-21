@@ -414,3 +414,36 @@ describe("ProviderTransform.smallOptions — OpenRouter", () => {
     expect(result).toEqual({ reasoning: { enabled: false } })
   })
 })
+
+describe("ProviderTransform.options — cache key", () => {
+  const direct = { baseURL: "https://openrouter.ai/api/v1" }
+  test("routing and cache keys default to the session id", () => {
+    const result = ProviderTransform.options({
+      model: orModel("openrouter/openai/gpt-6-luna", "openai/gpt-6-luna"),
+      sessionID,
+      providerOptions: direct,
+    })
+    expect(result.session_id).toBe(sessionID)
+    expect(result.prompt_cache_key).toBe(sessionID)
+  })
+  test("a fork's cache key replaces the session id on every routing and cache key", () => {
+    const openrouter = ProviderTransform.options({
+      model: orModel("openrouter/openai/gpt-6-luna", "openai/gpt-6-luna"),
+      sessionID,
+      cacheKey: "ses_origin",
+      providerOptions: direct,
+    })
+    expect(openrouter.session_id).toBe("ses_origin")
+    expect(openrouter.prompt_cache_key).toBe("ses_origin")
+    const openai = ProviderTransform.options({
+      model: model({
+        id: "openai/gpt-6-luna",
+        providerID: "openai",
+        api: { id: "gpt-6-luna", url: "", npm: "@ai-sdk/openai" },
+      }),
+      sessionID,
+      cacheKey: "ses_origin",
+    })
+    expect(openai.promptCacheKey).toBe("ses_origin")
+  })
+})

@@ -991,9 +991,12 @@ export namespace ProviderTransform {
   export function options(input: {
     model: Provider.Model
     sessionID: string
+    /** Routing and cache key; a fork sends the key of the conversation it copied. */
+    cacheKey?: string
     providerOptions?: Record<string, any>
   }): Record<string, any> {
     const result: Record<string, any> = {}
+    const cacheKey = input.cacheKey ?? input.sessionID
 
     // openai and providers using openai package should set store to false by default.
     if (
@@ -1020,8 +1023,8 @@ export namespace ProviderTransform {
       // until the gateway accepts them.
       const managed = isAtlasProxyURL(input.model.api.url) || isAtlasProxyURL(input.providerOptions?.["baseURL"])
       if (!managed) {
-        result["session_id"] = input.sessionID
-        if (input.model.api.id.startsWith("openai/")) result["prompt_cache_key"] = input.sessionID
+        result["session_id"] = cacheKey
+        if (input.model.api.id.startsWith("openai/")) result["prompt_cache_key"] = cacheKey
       }
       // OpenRouter streams reasoning through its unified `reasoning` /
       // `reasoning_details` fields, but ONLY when reasoning is explicitly
@@ -1078,7 +1081,7 @@ export namespace ProviderTransform {
     }
 
     if (input.model.providerID === "openai" || input.providerOptions?.setCacheKey) {
-      result["promptCacheKey"] = input.sessionID
+      result["promptCacheKey"] = cacheKey
     }
 
     if (input.model.api.npm === "@ai-sdk/google" || input.model.api.npm === "@ai-sdk/google-vertex") {
@@ -1160,14 +1163,14 @@ export namespace ProviderTransform {
       // all. Any org that can stream the model can also receive these keys, so this
       // adds no failure surface beyond the streaming requirement already in force.
       if (input.model.providerID === "openai" || input.model.providerID === "openai-codex") {
-        result["promptCacheKey"] = input.sessionID
+        result["promptCacheKey"] = cacheKey
         result["include"] = ["reasoning.encrypted_content"]
         result["reasoningSummary"] = openaiSummary(input.model.api.id)
       }
     }
 
     if (input.model.providerID === "venice") {
-      result["promptCacheKey"] = input.sessionID
+      result["promptCacheKey"] = cacheKey
     }
 
     return result
