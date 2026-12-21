@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- The spectral-analysis skill's wavelet example uses PyWavelets. The SciPy functions it used were removed in SciPy 1.15, so the example failed.
+
 - Three skill pages no longer tell the agent to install `soluprot`, `soluble-mpnn` or `unitmatch` from PyPI. Those names belong to unrelated placeholder packages. The pages now name the real tools, and UnitMatch installs as `UnitMatchPy`.
 
 - When a long conversation is compacted, its summary now lists the approaches that were tried and rejected, with the reason, so the agent is less likely to try them again. The agent is also told that the full conversation is still available to search.
