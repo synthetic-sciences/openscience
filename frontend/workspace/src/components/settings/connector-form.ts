@@ -31,6 +31,8 @@ export interface ConnectorFormState {
   timeout: string
   /** The explicit opt-in to plain HTTP to a non-loopback host. */
   allowInsecureHttp: boolean
+  /** Extra plain-HTTP sign-in origins, one per line. */
+  insecureHttpOrigins: string
   initiallyDisabled: boolean
   requireClientSecret: boolean
   previous?: ConfiguredMcp
@@ -61,6 +63,7 @@ export function blankConnectorForm(type: McpType): ConnectorFormState {
     scope: "",
     timeout: "",
     allowInsecureHttp: false,
+    insecureHttpOrigins: "",
     initiallyDisabled: false,
     requireClientSecret: false,
   }
@@ -181,6 +184,7 @@ export function connectorFormFromConfig(name: string, config: ConfiguredMcp): Co
   }
   base.url = config.url
   base.allowInsecureHttp = config.allowInsecureHttp === true
+  base.insecureHttpOrigins = (config.insecureHttpOrigins ?? []).join("\n")
   base.headers = config.headers ? JSON.stringify(maskRecord(config.headers), null, 2) : ""
   if (config.oauth === false) base.oauth = "off"
   else if (config.oauth && "clientId" in config.oauth && config.oauth.clientId) {
@@ -269,6 +273,16 @@ export function buildConnectorConfig(state: ConnectorFormState): ConfiguredMcp {
   const allowInsecureHttp = state.allowInsecureHttp && connectorNeedsInsecureHttp(state.url)
   if (connectorNeedsInsecureHttp(state.url) && !allowInsecureHttp)
     throw new ConnectorFormError("settings.validation.insecureHttp")
+  const insecureHttpOrigins = allowInsecureHttp
+    ? state.insecureHttpOrigins
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+    : []
+  for (const origin of insecureHttpOrigins) {
+    const problem = McpUrl.insecureOriginProblem(origin)
+    if (problem) throw new ConnectorFormError("settings.validation.insecureOrigin", { problem }, problem)
+  }
   const problem = McpUrl.endpointProblem(state.url.trim(), { allowInsecureHttp })
   if (problem) throw new ConnectorFormError("settings.validation.remote", {}, problem)
   const previous = state.previous?.type === "remote" ? state.previous : undefined
@@ -282,6 +296,7 @@ export function buildConnectorConfig(state: ConnectorFormState): ConfiguredMcp {
     type: "remote",
     url: state.url.trim(),
     ...(allowInsecureHttp ? { allowInsecureHttp } : {}),
+    ...(insecureHttpOrigins.length > 0 ? { insecureHttpOrigins } : {}),
     ...(headers ? { headers } : {}),
     ...(enabled === false ? { enabled } : {}),
     ...(timeout ? { timeout } : {}),

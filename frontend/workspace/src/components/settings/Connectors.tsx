@@ -1238,6 +1238,19 @@ function ConnectorForm(props: {
                   {language.t("settings.connectors.form.insecureHttp")}
                 </Checkbox>
               </div>
+              <Show when={props.state.allowInsecureHttp}>
+                <div class="connectors-form__field" data-span="full">
+                  <FormField
+                    label={language.t("settings.connectors.form.insecureOrigins")}
+                    value={props.state.insecureHttpOrigins}
+                    onInput={(v) => set("insecureHttpOrigins", v)}
+                    multiline
+                    mono
+                    placeholder="http://keycloak.containers.internal:9000"
+                  />
+                </div>
+                <p class="connectors-form__hint">{language.t("settings.connectors.form.insecureOrigins.hint")}</p>
+              </Show>
             </Show>
             <div class="connectors-form__field connectors-form__select">
               <span>OAuth</span>

@@ -595,6 +595,12 @@ export namespace Config {
         .describe(
           "Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.",
         ),
+      insecureHttpOrigins: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Other plain-HTTP origins (http://host:port) that OAuth sign-in may use, such as a sign-in server in another container. Needs allowInsecureHttp. Tokens sent to these origins are not encrypted.",
+        ),
       enabled: z.boolean().optional().describe("Enable or disable the MCP server on startup"),
       headers: z.record(z.string(), z.string()).optional().describe("Headers to send with the request"),
       oauth: z
@@ -614,6 +620,17 @@ export namespace Config {
     .superRefine((value, ctx) => {
       const problem = McpUrl.endpointProblem(value.url, { allowInsecureHttp: value.allowInsecureHttp })
       if (problem) ctx.addIssue({ code: "custom", path: ["url"], message: problem })
+      const origins = value.insecureHttpOrigins ?? []
+      if (origins.length > 0 && value.allowInsecureHttp !== true)
+        ctx.addIssue({
+          code: "custom",
+          path: ["insecureHttpOrigins"],
+          message: "insecureHttpOrigins needs allowInsecureHttp: true",
+        })
+      origins.forEach((origin, index) => {
+        const message = McpUrl.insecureOriginProblem(origin)
+        if (message) ctx.addIssue({ code: "custom", path: ["insecureHttpOrigins", index], message })
+      })
     })
     .meta({
       ref: "McpRemoteConfig",

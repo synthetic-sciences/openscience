@@ -78,6 +78,19 @@ export namespace McpUrl {
     allowInsecureHttp?: boolean
   }
 
+  /** Why `input` cannot be listed in `insecureHttpOrigins`: an entry names one
+   * plain-HTTP origin (scheme, host, port) and nothing more. */
+  export function insecureOriginProblem(input: string): string | undefined {
+    const label = `insecureHttpOrigins entry "${input}"`
+    if (!URL.canParse(input)) return `${label} is not a valid URL`
+    const value = new URL(input)
+    if (value.protocol !== "http:") return `${label} must be an http:// origin; HTTPS addresses need no listing`
+    if (value.username || value.password) return `${label} must not contain URL credentials`
+    if (value.pathname !== "/" || value.search || value.hash)
+      return `${label} must be an origin only, such as http://host:port, without a path, query or fragment`
+    return undefined
+  }
+
   /** Why `input` cannot be saved as a remote MCP endpoint, or undefined when it can.
    * Non-secret query parameters such as a tool selection are allowed; the URL
    * is stored in config and shown in logs, so credentials belong in headers. */

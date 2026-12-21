@@ -7,7 +7,7 @@ import { McpRemoteUrl } from "../../src/mcp/remote-url"
 import { tmpdir } from "../fixture/fixture"
 import { spawn } from "../fixture/spawn"
 
-function issue(url: string, extra: { allowInsecureHttp?: boolean } = {}) {
+function issue(url: string, extra: { allowInsecureHttp?: boolean; insecureHttpOrigins?: string[] } = {}) {
   const result = Config.McpRemote.safeParse({ type: "remote", url, ...extra })
   return result.success ? undefined : result.error.issues.map((item) => item.message).join("; ")
 }
@@ -62,6 +62,45 @@ test("discovered URLs for an opted-in HTTP endpoint may use HTTP only on the end
     "http://127.0.0.1:4321/token",
   ])
     expect(() => McpRemoteUrl.discovered(target, endpoint, "OAuth token URL"), target).toThrow(/HTTPS/)
+})
+
+test("extra plain-HTTP sign-in origins are listed explicitly and need the opt-in", () => {
+  const url = "http://host.containers.internal:8080/mcp"
+  const origin = "http://keycloak.containers.internal:9000"
+  expect(issue(url, { allowInsecureHttp: true, insecureHttpOrigins: [origin] })).toBeUndefined()
+  expect(issue(url, { allowInsecureHttp: true, insecureHttpOrigins: [`${origin}/`] })).toBeUndefined()
+  expect(issue("https://mcp.example/mcp", { insecureHttpOrigins: [origin] })).toContain("allowInsecureHttp")
+  for (const bad of [
+    "https://keycloak.example",
+    "http://keycloak.containers.internal:9000/realms/lab",
+    "http://keycloak.containers.internal:9000/?x=1",
+    "http://user:pw@keycloak.containers.internal:9000",
+    "not a url",
+  ])
+    expect(issue(url, { allowInsecureHttp: true, insecureHttpOrigins: [bad] }), bad).toContain("insecureHttpOrigins")
+})
+
+test("a listed sign-in origin may use plain HTTP; any other origin still needs HTTPS", () => {
+  const endpoint = "http://host.containers.internal:8080/mcp"
+  const listed = ["http://keycloak.containers.internal:9000"]
+  expect(() =>
+    McpRemoteUrl.discovered("http://keycloak.containers.internal:9000/token", endpoint, "OAuth token URL", listed),
+  ).not.toThrow()
+  for (const target of [
+    "http://keycloak.containers.internal:9001/token",
+    "http://other.containers.internal:9000/token",
+    "http://127.0.0.1:9000/token",
+  ])
+    expect(() => McpRemoteUrl.discovered(target, endpoint, "OAuth token URL", listed), target).toThrow(/HTTPS/)
+  expect(() =>
+    McpRemoteUrl.discovered("http://keycloak.containers.internal:9000/token", endpoint, "OAuth token URL"),
+  ).toThrow(/insecureHttpOrigins/)
+  expect(() =>
+    McpRemoteUrl.discovered("http://keycloak.containers.internal:9000/token", endpoint, "OAuth token URL"),
+  ).toThrow(McpRemoteUrl.Refused)
+  expect(() =>
+    McpRemoteUrl.discovered("http://u:p@keycloak.containers.internal:9000/token", endpoint, "OAuth token URL", listed),
+  ).toThrow(/credentials/)
 })
 
 test("remote MCP endpoints refuse credential-named query parameters by name, never by value", () => {

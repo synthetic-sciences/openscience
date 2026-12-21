@@ -67,6 +67,32 @@ describe("Connector Settings form behavior", () => {
     )
   })
 
+  test("lists extra plain-HTTP sign-in origins only with the opt-in, one per line", () => {
+    const url = "http://host.containers.internal:8080/mcp"
+    const base = { ...blankConnectorForm("remote"), url, allowInsecureHttp: true }
+    const saved = buildConnectorConfig({
+      ...base,
+      insecureHttpOrigins: " http://keycloak.containers.internal:9000 \n\nhttp://10.0.0.7:8081\n",
+    })
+    expect(saved).toMatchObject({
+      allowInsecureHttp: true,
+      insecureHttpOrigins: ["http://keycloak.containers.internal:9000", "http://10.0.0.7:8081"],
+    })
+    expect(connectorFormFromConfig("box", saved).insecureHttpOrigins).toBe(
+      "http://keycloak.containers.internal:9000\nhttp://10.0.0.7:8081",
+    )
+    expect(() => buildConnectorConfig({ ...base, insecureHttpOrigins: "http://keycloak:9000/realms/lab" })).toThrow(
+      "origin only",
+    )
+    expect(() => buildConnectorConfig({ ...base, insecureHttpOrigins: "https://keycloak.example" })).toThrow(
+      "http:// origin",
+    )
+    // Without the opt-in (an HTTPS URL), stale entries are dropped, not saved.
+    expect(
+      buildConnectorConfig({ ...base, url: "https://mcp.example.org/mcp", insecureHttpOrigins: "http://k:9000" }),
+    ).not.toHaveProperty("insecureHttpOrigins")
+  })
+
   test("rejects invalid JSON, URLs, and timeout values before an SDK write", () => {
     expect(() =>
       buildConnectorConfig({ ...blankConnectorForm("local"), command: "node server.js", env: "[]" }),

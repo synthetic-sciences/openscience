@@ -36,6 +36,8 @@ export interface McpOAuthConfig {
   clientId?: string
   clientSecret?: string
   scope?: string
+  /** Plain-HTTP sign-in origins the connector lists (`insecureHttpOrigins`). */
+  insecureHttpOrigins?: readonly string[]
 }
 
 export interface McpOAuthCallbacks {
@@ -56,12 +58,19 @@ export interface McpOAuthAuthority {
 function issuerOf(
   state: Pick<OAuthDiscoveryState, "authorizationServerUrl" | "authorizationServerMetadata">,
   serverUrl: string,
+  insecureHttpOrigins: readonly string[] = [],
 ): McpAuth.Issuer {
-  const server = McpRemoteUrl.discovered(state.authorizationServerUrl, serverUrl, "OAuth authorization server URL")
+  const server = McpRemoteUrl.discovered(
+    state.authorizationServerUrl,
+    serverUrl,
+    "OAuth authorization server URL",
+    insecureHttpOrigins,
+  )
   const endpoint = McpRemoteUrl.discovered(
     state.authorizationServerMetadata?.token_endpoint ?? new URL("/token", server),
     serverUrl,
     "OAuth token endpoint URL",
+    insecureHttpOrigins,
   )
   return { authorizationServer: server.toString(), tokenEndpoint: endpoint.toString() }
 }
@@ -186,7 +195,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
    * changing its metadata under an existing authorization: the credentials are
    * not sent there, and the request fails so a fresh authorization can start. */
   async saveDiscoveryState(state: OAuthDiscoveryState): Promise<void> {
-    const issuer = issuerOf(state, this.serverUrl)
+    const issuer = issuerOf(state, this.serverUrl, this.config.insecureHttpOrigins)
     const flowState = this.authority?.flowState
     const fingerprint = this.authority?.authorityFingerprint
     if (!fingerprint) throw new Error(`MCP OAuth authority binding is missing for: ${this.mcpName}`)
@@ -315,7 +324,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
   /** One refresh round-trip via the SDK helpers, persisted on success. */
   private async refresh(refreshToken: string): Promise<McpAuth.Tokens> {
     const guardedFetch = (url: string | URL, init?: RequestInit) => {
-      McpRemoteUrl.discovered(url, this.serverUrl, "OAuth metadata or token URL")
+      McpRemoteUrl.discovered(url, this.serverUrl, "OAuth metadata or token URL", this.config.insecureHttpOrigins)
       return CredentialLifecycle.dispatch(
         async () => {
           await this.authority?.verify()
@@ -344,6 +353,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
     const resolved = issuerOf(
       { authorizationServerUrl: issuer.toString(), authorizationServerMetadata: server },
       this.serverUrl,
+      this.config.insecureHttpOrigins,
     )
     if (bound && !McpAuth.sameIssuer(bound, resolved)) {
       log.warn("the authorization server moved its token endpoint; stored credentials are not sent to it", {
@@ -474,7 +484,12 @@ export class McpOAuthProvider implements OAuthClientProvider {
     if (!this.authority?.flowState || !this.authority.authorityFingerprint) {
       throw new Error(`Passive MCP OAuth cannot start browser authorization for: ${this.mcpName}`)
     }
-    McpRemoteUrl.discovered(authorizationUrl, this.serverUrl, "OAuth authorization URL")
+    McpRemoteUrl.discovered(
+      authorizationUrl,
+      this.serverUrl,
+      "OAuth authorization URL",
+      this.config.insecureHttpOrigins,
+    )
     this.refreshCandidate = undefined
     log.info("redirecting to authorization", { mcpName: this.mcpName, origin: authorizationUrl.origin })
     await this.callbacks.onRedirect(authorizationUrl)

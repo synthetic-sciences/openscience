@@ -51,7 +51,24 @@ A remote URL must use HTTPS. Plain `http://` is accepted for `localhost`, `127.0
 }
 ```
 
-Requests, headers and OAuth tokens to this server are then sent without encryption. Use it only on a network you trust. OAuth discovery may use plain HTTP only on the server's own address; any other sign-in address must still use HTTPS.
+Requests, headers and OAuth tokens to this server are then sent without encryption. Use it only on a network you trust.
+
+OAuth sign-in may use plain HTTP to the server's own address. If the sign-in server runs at another plain-HTTP address, such as a Keycloak container, list its origin under **Plain-HTTP sign-in addresses** in the form, or in `insecureHttpOrigins`:
+
+```json
+{
+  "mcp": {
+    "sidecar": {
+      "type": "remote",
+      "url": "http://host.containers.internal:8080/mcp",
+      "allowInsecureHttp": true,
+      "insecureHttpOrigins": ["http://keycloak.containers.internal:9000"]
+    }
+  }
+}
+```
+
+Each entry is an origin only (`http://host:port`, no path). Any other sign-in address must still use HTTPS, so the server's metadata alone never decides where tokens go unencrypted.
 
 ## Local MCP server
 

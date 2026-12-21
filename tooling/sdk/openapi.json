@@ -71453,6 +71453,13 @@
             "description": "Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.",
             "type": "boolean"
           },
+          "insecureHttpOrigins": {
+            "description": "Other plain-HTTP origins (http://host:port) that OAuth sign-in may use, such as a sign-in server in another container. Needs allowInsecureHttp. Tokens sent to these origins are not encrypted.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "enabled": {
             "description": "Enable or disable the MCP server on startup",
             "type": "boolean"

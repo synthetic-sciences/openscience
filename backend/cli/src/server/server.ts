@@ -19,6 +19,7 @@ import z from "zod"
 import { Provider } from "../provider/provider"
 import { KeyCheck } from "../provider/key-check"
 import { NamedError } from "@synsci/util/error"
+import { McpRemoteUrl } from "../mcp/remote-url"
 import { LSP } from "../lsp"
 import { Format } from "../format"
 import { Instance } from "../project/instance"
@@ -215,6 +216,7 @@ export namespace Server {
           if (err instanceof ResearchLedger.Conflict) return c.json({ error: err.message }, 409)
           if (err instanceof ResultShare.Invalid) return c.json({ error: err.message }, 400)
           if (err instanceof SessionReview.Invalid) return c.json({ error: err.message }, 400)
+          if (err instanceof McpRemoteUrl.Refused) return c.json({ error: err.message }, 400)
           log.error("failed", {
             error: err,
           })

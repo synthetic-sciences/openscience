@@ -2634,6 +2634,10 @@ export type McpRemoteConfig = {
    */
   allowInsecureHttp?: boolean
   /**
+   * Other plain-HTTP origins (http://host:port) that OAuth sign-in may use, such as a sign-in server in another container. Needs allowInsecureHttp. Tokens sent to these origins are not encrypted.
+   */
+  insecureHttpOrigins?: Array<string>
+  /**
    * Enable or disable the MCP server on startup
    */
   enabled?: boolean

@@ -8,7 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- A remote connector can use plain HTTP to a container host or pod, such as `http://host.containers.internal`, after you turn on **Allow unencrypted HTTP** (`allowInsecureHttp` in the config). Without it, URLs other than `localhost` must still use HTTPS.
+- A remote connector can use plain HTTP to a container host or pod, such as `http://host.containers.internal`, after you turn on **Allow unencrypted HTTP** (`allowInsecureHttp` in the config). Without it, URLs other than `localhost` must still use HTTPS. A sign-in server at another plain-HTTP address, such as a Keycloak container, can be listed under **Plain-HTTP sign-in addresses** (`insecureHttpOrigins`).
 
 - When a long conversation is compacted, its summary now lists the approaches that were tried and rejected, with the reason, so the agent is less likely to try them again. The agent is also told that the full conversation is still available to search.
 
