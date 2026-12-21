@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Three skill pages no longer tell the agent to install `soluprot`, `soluble-mpnn` or `unitmatch` from PyPI. Those names belong to unrelated placeholder packages. The pages now name the real tools, and UnitMatch installs as `UnitMatchPy`.
+
 - When a long conversation is compacted, its summary now lists the approaches that were tried and rejected, with the reason, so the agent is less likely to try them again. The agent is also told that the full conversation is still available to search.
 
 - The agent reads a PDF as text, a section at a time, and can continue from where a section ended. A large PDF no longer fills a small context window over and over. Pages without text are listed, and the agent can look at any page as an image, with nothing to install.
