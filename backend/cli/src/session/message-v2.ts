@@ -1234,9 +1234,9 @@ export namespace MessageV2 {
     "The record below replaced our earlier conversation. It is your memory of what the person told you; its standing rules still hold."
 
   /** Follows a summary where recall is offered: a gap in a summary is
-   * otherwise taken for something nobody said. */
+   * otherwise taken for something nobody said, or an attempt nobody made. */
   export const RECALL_REMINDER =
-    "If a detail is missing here, search this conversation with the recall tool before saying you don't know."
+    "The full conversation before this record is still available through the recall tool, with its tool results. Search it when a detail is missing, and before you repeat an approach that may have been tried."
 
   export const DUPLICATE_IMAGE =
     "[Duplicate image omitted — byte-for-byte identical image content was already provided in this request.]"

@@ -547,6 +547,13 @@ export namespace SessionCompaction {
     return undefined
   }
 
+  /** Approaches already tried and rejected. A summary keeps a conclusion and
+   * loses the attempts behind it, and an agent that cannot see them tries them
+   * again. Each item says what would make the approach worth another try, so a
+   * failure caused by a bug does not close it for good. */
+  export const RULED_OUT_SECTION = `## Ruled out
+- [each approach that was tried and rejected, and each hypothesis that was disproved: what was tried, the result with its number, why it was rejected, what would make it worth trying again, and words to search with recall for the details]`
+
   const HANDOFF_STRUCTURE = `## Objective
 - [the user's EXPLICIT request — what THEY actually asked for, verbatim if short. NOT tangents, hunches, anomalies you noticed, or follow-up ideas you had while working]
 
@@ -561,6 +568,8 @@ export namespace SessionCompaction {
 
 ## Findings so far
 - [each result with its number, units and uncertainty, the command or file it came from, and whether it is verified; distinguish observed from inferred]
+
+${RULED_OUT_SECTION}
 
 ## Work State
 ### Done (verified)
@@ -602,7 +611,7 @@ export namespace SessionCompaction {
     const head = opts.previousSummary
       ? `You are UPDATING an existing handoff, not writing a new one. New conversation turns have happened since it was written; fold them in.
 
-Update the handoff below. PRESERVE still-true items verbatim; move \`In progress\` items to \`Done (verified)\` once completed; move resolved blockers out of \`Blocked / open\`; drop stale detail; append genuinely new facts. Never drop an item from User's facts & standing rules unless the user withdrew or corrected it. Keep the Objective bound to the user's EXPLICIT request — do not broaden it. Re-emit the exact same Markdown structure below (keep every section; write "(none)" when empty).
+Update the handoff below. PRESERVE still-true items verbatim; move \`In progress\` items to \`Done (verified)\` once completed; move resolved blockers out of \`Blocked / open\`; drop stale detail, but keep each Ruled out item until the approach is tried again; append genuinely new facts. Never drop an item from User's facts & standing rules unless the user withdrew or corrected it. Keep the Objective bound to the user's EXPLICIT request — do not broaden it. Re-emit the exact same Markdown structure below (keep every section; write "(none)" when empty).
 
 <previous-summary>
 ${opts.previousSummary}
