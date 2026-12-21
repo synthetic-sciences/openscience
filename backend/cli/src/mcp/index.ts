@@ -178,7 +178,7 @@ export namespace MCP {
 
   function remoteCredentialFetch(mcpName: string, expected: Config.Mcp, options: { allowDisabled?: boolean } = {}) {
     if (expected.type !== "remote") throw new Error(`MCP connector ${mcpName} is not remote`)
-    const endpointOrigin = McpRemoteUrl.endpoint(expected.url).origin
+    const endpointOrigin = McpRemoteUrl.endpoint(expected.url, expected).origin
     let fingerprint: Promise<string> | undefined
     const authorityFingerprint = () => (fingerprint ??= oauthAuthorityFingerprint(expected))
     return (url: string | URL, init?: RequestInit) => {

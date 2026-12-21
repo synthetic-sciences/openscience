@@ -3,6 +3,7 @@ import { For, Show, createMemo, createSignal, onMount } from "solid-js"
 import { Button } from "@synsci/ui/button"
 import { Select } from "@synsci/ui/select"
 import { Switch } from "@synsci/ui/switch"
+import { Checkbox } from "@synsci/ui/checkbox"
 import { Icon } from "@synsci/ui/icon"
 import { showToast } from "@synsci/ui/toast"
 import { useDialog } from "@synsci/ui/context/dialog"
@@ -34,6 +35,7 @@ import {
   connectorFormFromConfig,
   connectorConflictsWithCatalogPreset,
   connectorIdentity,
+  connectorNeedsInsecureHttp,
   maskConnectorConfig,
   type ConfiguredMcp,
   type ConnectorFormState,
@@ -1223,6 +1225,17 @@ function ConnectorForm(props: {
                 placeholder="https://mcp.example.com/mcp"
               />
             </div>
+            <Show when={connectorNeedsInsecureHttp(props.state.url)}>
+              <div class="connectors-form__field" data-span="full">
+                <Checkbox
+                  checked={props.state.allowInsecureHttp}
+                  onChange={(v: boolean) => set("allowInsecureHttp", v)}
+                  description={language.t("settings.connectors.form.insecureHttp.description")}
+                >
+                  {language.t("settings.connectors.form.insecureHttp")}
+                </Checkbox>
+              </div>
+            </Show>
             <div class="connectors-form__field connectors-form__select">
               <span>OAuth</span>
               <Select

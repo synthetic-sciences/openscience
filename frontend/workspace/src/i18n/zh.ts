@@ -875,6 +875,9 @@ export const dict = {
   "settings.connectors.form.local.description": "启动受信任的命令，并在本地传入环境变量。",
   "settings.connectors.form.name": "名称",
   "settings.connectors.form.timeout": "请求超时（毫秒）",
+  "settings.connectors.form.insecureHttp": "允许未加密的 HTTP",
+  "settings.connectors.form.insecureHttp.description":
+    "此 URL 使用明文 HTTP 连接到非 localhost 的主机。请求、请求头和令牌都不会加密。仅在可信网络中允许，例如容器主机或 Kubernetes Pod。",
   "settings.connectors.form.command": "命令",
   "settings.connectors.form.env": "环境变量（JSON）",
   "settings.connectors.form.env.masked":

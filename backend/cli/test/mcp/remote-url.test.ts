@@ -7,8 +7,8 @@ import { McpRemoteUrl } from "../../src/mcp/remote-url"
 import { tmpdir } from "../fixture/fixture"
 import { spawn } from "../fixture/spawn"
 
-function issue(url: string) {
-  const result = Config.McpRemote.safeParse({ type: "remote", url })
+function issue(url: string, extra: { allowInsecureHttp?: boolean } = {}) {
+  const result = Config.McpRemote.safeParse({ type: "remote", url, ...extra })
   return result.success ? undefined : result.error.issues.map((item) => item.message).join("; ")
 }
 
@@ -26,6 +26,42 @@ test("remote MCP endpoints require confidential transports and header-based cred
   expect(issue("https://user:password@mcp.example/tools")).toContain("URL credentials")
   expect(issue("https://mcp.example/tools#token")).toContain("fragment")
   expect(issue("https://mcp.example/tools?tools=search#section")).toContain("fragment")
+})
+
+test("plain HTTP to a non-loopback host needs the connector's explicit opt-in", () => {
+  for (const url of [
+    "http://host.containers.internal:8080/mcp",
+    "http://host.docker.internal:8080/mcp",
+    "http://mcp.default.svc.cluster.local/mcp",
+    "http://10.0.0.5:3000/mcp",
+  ]) {
+    const refused = issue(url)
+    expect(refused, url).toContain("HTTPS")
+    expect(refused, url).toContain("allowInsecureHttp")
+    expect(() => McpRemoteUrl.endpoint(url)).toThrow(/HTTPS/)
+    expect(issue(url, { allowInsecureHttp: true }), url).toBeUndefined()
+    expect(McpRemoteUrl.endpoint(url, { allowInsecureHttp: true }).href).toBe(new URL(url).href)
+  }
+  // The opt-in covers the scheme only: the other endpoint rules still apply.
+  const insecure = { allowInsecureHttp: true }
+  expect(issue("http://user:password@host.containers.internal/mcp", insecure)).toContain("URL credentials")
+  expect(issue("http://host.containers.internal/mcp#token", insecure)).toContain("fragment")
+  expect(issue("http://host.containers.internal/mcp?api_key=x", insecure)).toContain('"api_key"')
+  expect(issue("ftp://host.containers.internal/mcp", insecure)).toContain("HTTPS")
+})
+
+test("discovered URLs for an opted-in HTTP endpoint may use HTTP only on the endpoint's own origin", () => {
+  const endpoint = "http://host.containers.internal:8080/mcp"
+  expect(() =>
+    McpRemoteUrl.discovered("http://host.containers.internal:8080/token", endpoint, "OAuth token URL"),
+  ).not.toThrow()
+  expect(() => McpRemoteUrl.discovered("https://id.example/token", endpoint, "OAuth token URL")).not.toThrow()
+  for (const target of [
+    "http://host.containers.internal:9090/token",
+    "http://id.example/token",
+    "http://127.0.0.1:4321/token",
+  ])
+    expect(() => McpRemoteUrl.discovered(target, endpoint, "OAuth token URL"), target).toThrow(/HTTPS/)
 })
 
 test("remote MCP endpoints refuse credential-named query parameters by name, never by value", () => {
@@ -122,6 +158,73 @@ process.exit(0)
   expect(requests.length).toBeGreaterThan(0)
   expect(requests.every((request) => request.search === query && request.key === "header-secret")).toBeTrue()
 })
+
+// 127.0.0.2 is not on the loopback allowlist, so it stands in for a container
+// host; Linux routes the whole 127/8 block to lo, macOS and Windows do not.
+test.skipIf(process.platform !== "linux")(
+  "an opted-in plain-HTTP connector to a non-loopback name connects and sends its headers",
+  async () => {
+    const keys: (string | null)[] = []
+    using server = Bun.serve({
+      hostname: "127.0.0.2",
+      port: 0,
+      async fetch(request) {
+        keys.push(request.headers.get("x-api-key"))
+        const mcp = new McpServer({ name: "insecure-test", version: "1.0.0" })
+        mcp.registerTool("ping", { description: "Ping" }, async () => ({ content: [{ type: "text", text: "ok" }] }))
+        const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
+        await mcp.connect(transport)
+        return transport.handleRequest(request)
+      },
+    })
+    const url = `http://127.0.0.2:${server.port}/mcp`
+    await using tmp = await tmpdir()
+    const runner = path.join(tmp.path, "connect.ts")
+    await Bun.write(
+      runner,
+      `
+import { Config } from ${JSON.stringify(new URL("../../src/config/config.ts", import.meta.url).href)}
+import { MCP } from ${JSON.stringify(new URL("../../src/mcp/index.ts", import.meta.url).href)}
+import { Instance } from ${JSON.stringify(new URL("../../src/project/instance.ts", import.meta.url).href)}
+
+const result = await Instance.provide({
+  directory: process.argv[2],
+  fn: async () => {
+    const url = process.argv[3]
+    const refused = await Config.setMcp("box", { type: "remote", url, oauth: false }, "project").then(
+      () => "saved",
+      (error) => JSON.stringify(error?.data ?? String(error)),
+    )
+    await Config.setMcp(
+      "box",
+      { type: "remote", url, allowInsecureHttp: true, headers: { "x-api-key": "header-secret" }, oauth: false },
+      "project",
+    )
+    await MCP.connect("box")
+    const detail = await MCP.inspect("box")
+    await MCP.disconnect("box")
+    return { refused, status: detail.status, tools: detail.tools.map((tool) => tool.name) }
+  },
+})
+process.stdout.write(JSON.stringify(result))
+process.exit(0)
+`,
+    )
+    const proc = spawn([process.execPath, runner, tmp.path, url], { cwd: tmp.path, stdout: "pipe", stderr: "pipe" })
+    const [output, error, exit] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ])
+    expect(exit, error).toBe(0)
+    const result = JSON.parse(output)
+    expect(result.refused).toContain("allowInsecureHttp")
+    expect(result.status).toEqual({ status: "connected" })
+    expect(result.tools).toEqual(["ping"])
+    expect(keys.length).toBeGreaterThan(0)
+    expect(keys.every((key) => key === "header-secret")).toBeTrue()
+  },
+)
 
 test("discovered OAuth URLs use HTTPS except for explicit loopback development", () => {
   expect(() => McpRemoteUrl.network("https://id.example/authorize?state=opaque")).not.toThrow()

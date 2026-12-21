@@ -29,6 +29,8 @@ export interface ConnectorFormState {
   clientSecret: string
   scope: string
   timeout: string
+  /** The explicit opt-in to plain HTTP to a non-loopback host. */
+  allowInsecureHttp: boolean
   initiallyDisabled: boolean
   requireClientSecret: boolean
   previous?: ConfiguredMcp
@@ -58,9 +60,17 @@ export function blankConnectorForm(type: McpType): ConnectorFormState {
     clientSecret: "",
     scope: "",
     timeout: "",
+    allowInsecureHttp: false,
     initiallyDisabled: false,
     requireClientSecret: false,
   }
+}
+
+/** Whether the form's URL is plain HTTP to a host other than localhost, the
+ * case that needs the "Allow unencrypted HTTP" opt-in. */
+export function connectorNeedsInsecureHttp(url: string) {
+  const trimmed = url.trim()
+  return URL.canParse(trimmed) && McpUrl.insecureHttp(new URL(trimmed))
 }
 
 export function connectorFormFromCatalog(setup: CatalogConnectorSetup): ConnectorFormState {
@@ -170,6 +180,7 @@ export function connectorFormFromConfig(name: string, config: ConfiguredMcp): Co
     return base
   }
   base.url = config.url
+  base.allowInsecureHttp = config.allowInsecureHttp === true
   base.headers = config.headers ? JSON.stringify(maskRecord(config.headers), null, 2) : ""
   if (config.oauth === false) base.oauth = "off"
   else if (config.oauth && "clientId" in config.oauth && config.oauth.clientId) {
@@ -255,7 +266,8 @@ export function buildConnectorConfig(state: ConnectorFormState): ConfiguredMcp {
     }
   }
   if (!URL.canParse(state.url.trim())) throw new ConnectorFormError("settings.validation.remote")
-  const problem = McpUrl.endpointProblem(state.url.trim())
+  const allowInsecureHttp = state.allowInsecureHttp && connectorNeedsInsecureHttp(state.url)
+  const problem = McpUrl.endpointProblem(state.url.trim(), { allowInsecureHttp })
   if (problem) throw new ConnectorFormError("settings.validation.remote", {}, problem)
   const previous = state.previous?.type === "remote" ? state.previous : undefined
   const headers = restoreRecord(parseRecord(state.headers, "Headers"), previous?.headers)
@@ -267,6 +279,7 @@ export function buildConnectorConfig(state: ConnectorFormState): ConfiguredMcp {
   return {
     type: "remote",
     url: state.url.trim(),
+    ...(allowInsecureHttp ? { allowInsecureHttp } : {}),
     ...(headers ? { headers } : {}),
     ...(enabled === false ? { enabled } : {}),
     ...(timeout ? { timeout } : {}),

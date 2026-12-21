@@ -519,10 +519,26 @@ const McpAddCommand = cmd({
             validate: (x) => {
               if (!x) return "Required"
               if (x.length === 0) return "Required"
-              return McpUrl.endpointProblem(x)
+              return McpUrl.endpointProblem(x, { allowInsecureHttp: true })
             },
           })
           if (prompts.isCancel(url)) throw new UI.CancelledError()
+
+          // Plain HTTP to a host other than localhost (a container host or a
+          // pod) is saved only after an explicit yes: nothing is encrypted.
+          const insecure = McpUrl.insecureHttp(new URL(url))
+          if (insecure) {
+            const accept = await prompts.confirm({
+              message:
+                "This URL uses plain HTTP to a host other than localhost. Requests, headers and tokens are not encrypted. Allow it?",
+              initialValue: false,
+            })
+            if (prompts.isCancel(accept)) throw new UI.CancelledError()
+            if (!accept) {
+              prompts.outro("Not added. Use an https:// URL, or allow unencrypted HTTP on a network you trust.")
+              return
+            }
+          }
 
           const useOAuth = await prompts.confirm({
             message: "Does this server require OAuth authentication?",
@@ -583,6 +599,7 @@ const McpAddCommand = cmd({
             }
           }
 
+          if (insecure && mcpConfig.type === "remote") mcpConfig.allowInsecureHttp = true
           await addMcpToConfig(name, mcpConfig, configPath)
           prompts.log.success(`MCP server "${name}" added to ${configPath}`)
         }

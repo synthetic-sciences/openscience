@@ -937,6 +937,9 @@ export const dict = {
   "settings.connectors.form.local.description": "Launch a trusted command and pass environment values locally.",
   "settings.connectors.form.name": "Name",
   "settings.connectors.form.timeout": "Request timeout (ms)",
+  "settings.connectors.form.insecureHttp": "Allow unencrypted HTTP",
+  "settings.connectors.form.insecureHttp.description":
+    "This URL uses plain HTTP to a host other than localhost. Requests, headers and tokens are sent without encryption. Allow it only on a network you trust, such as a container host or a Kubernetes pod.",
   "settings.connectors.form.command": "Command",
   "settings.connectors.form.env": "Environment (JSON)",
   "settings.connectors.form.env.masked":

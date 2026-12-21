@@ -71446,8 +71446,12 @@
             "const": "remote"
           },
           "url": {
-            "description": "HTTPS URL of the remote MCP server",
+            "description": "HTTPS URL of the remote MCP server. Plain HTTP is allowed for loopback hosts, and for other hosts with allowInsecureHttp",
             "type": "string"
+          },
+          "allowInsecureHttp": {
+            "description": "Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.",
+            "type": "boolean"
           },
           "enabled": {
             "description": "Enable or disable the MCP server on startup",

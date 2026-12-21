@@ -2626,9 +2626,13 @@ export type McpRemoteConfig = {
    */
   type: "remote"
   /**
-   * HTTPS URL of the remote MCP server
+   * HTTPS URL of the remote MCP server. Plain HTTP is allowed for loopback hosts, and for other hosts with allowInsecureHttp
    */
   url: string
+  /**
+   * Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.
+   */
+  allowInsecureHttp?: boolean
   /**
    * Enable or disable the MCP server on startup
    */
