@@ -156,6 +156,8 @@ export const dict = {
   "settings.validation.string": "{{label}}.{{key}} must be a string",
   "settings.validation.timeout": "Timeout must be a positive whole number of milliseconds",
   "settings.validation.command": "Command is required",
+  "settings.validation.insecureHttp":
+    "This URL uses plain HTTP to a host other than localhost. Select Allow unencrypted HTTP below the URL, or use an https:// URL.",
   "settings.validation.remote":
     "Remote URL is invalid. Use HTTPS (or loopback HTTP), without URL credentials or a fragment. Put credentials in headers; non-secret tool-selection query parameters are allowed.",
   "settings.validation.clientId": "OAuth client ID is required",

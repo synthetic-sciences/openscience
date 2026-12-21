@@ -267,6 +267,8 @@ export function buildConnectorConfig(state: ConnectorFormState): ConfiguredMcp {
   }
   if (!URL.canParse(state.url.trim())) throw new ConnectorFormError("settings.validation.remote")
   const allowInsecureHttp = state.allowInsecureHttp && connectorNeedsInsecureHttp(state.url)
+  if (connectorNeedsInsecureHttp(state.url) && !allowInsecureHttp)
+    throw new ConnectorFormError("settings.validation.insecureHttp")
   const problem = McpUrl.endpointProblem(state.url.trim(), { allowInsecureHttp })
   if (problem) throw new ConnectorFormError("settings.validation.remote", {}, problem)
   const previous = state.previous?.type === "remote" ? state.previous : undefined

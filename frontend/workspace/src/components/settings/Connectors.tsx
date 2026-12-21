@@ -62,6 +62,9 @@ const OAUTH_OPTIONS = [
 
 export default function Connectors() {
   const sync = useGlobalSync()
+  // A new install has no `mcp` object yet; a path set through it would throw.
+  const setMcpEntry = (name: string, value: ConfiguredMcp) =>
+    sync.set("config", "mcp", (current = {}) => ({ ...current, [name]: value }))
   const sdk = useGlobalSDK()
   const dialog = useDialog()
   const platform = usePlatform()
@@ -229,7 +232,7 @@ export default function Connectors() {
     try {
       const next = { ...config, enabled: on }
       await sdk.client.mcp.config.set({ name, config: next, scope: "global" })
-      sync.set("config", "mcp", name, next)
+      setMcpEntry(name, next)
       await refresh()
     } catch (err) {
       showToast({
@@ -450,13 +453,13 @@ export default function Connectors() {
       const config = catalogPresetConfig(setup)
       if (!configured) {
         await sdk.client.mcp.config.set({ name: setup.name, config, scope: "global" })
-        sync.set("config", "mcp", setup.name, maskConnectorConfig(config))
+        setMcpEntry(setup.name, maskConnectorConfig(config))
         created = true
       }
       await refresh()
       if (setup.one_click_connect) {
         await beginAuthentication(setup.name)
-        sync.set("config", "mcp", setup.name, { ...maskConnectorConfig(config), enabled: true })
+        setMcpEntry(setup.name, { ...maskConnectorConfig(config), enabled: true })
         await refresh()
         await inspect(setup.name)
         showToast({
@@ -541,7 +544,7 @@ export default function Connectors() {
           return next
         })
       }
-      sync.set("config", "mcp", name, maskConnectorConfig(config))
+      setMcpEntry(name, maskConnectorConfig(config))
       const latest = result.data ?? {}
       setStatus(latest)
       closeForm()
