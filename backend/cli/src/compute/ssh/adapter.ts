@@ -7,6 +7,7 @@ import path from "node:path"
 import type { Readable } from "node:stream"
 import type { ModalAdapter } from "../modal/adapter"
 import { TrustedExecutable } from "../../process/trusted-executable"
+import { ProcessInput } from "@/util/process-input"
 
 export namespace SshAdapter {
   export type Scheduler = "none" | "slurm" | "pbs"
@@ -1403,7 +1404,7 @@ finally:
       env: env(),
       stdio: ["pipe", "pipe", "pipe"],
     })
-    child.stdin?.end(`${line}\n`)
+    ProcessInput.send(child.stdin, `${line}\n`)
     const result = await collect(child, { timeoutMs: 5_000, maxStdoutBytes: 64 * 1024 })
     if (result.code !== 0)
       throw new Error(result.error || result.stderr || "SSH host key fingerprint could not be computed")
@@ -1755,7 +1756,7 @@ finally:
     const proc = spawn("python3", ["-c", BROKER, root, staging], {
       stdio: ["pipe", "pipe", "pipe"],
     })
-    proc.stdin?.end(JSON.stringify({ files }))
+    ProcessInput.send(proc.stdin, JSON.stringify({ files }))
     const result = await collect(proc, { ...options, maxStdoutBytes: 4 * 1024 })
     if (result.code === 0) return
     const detail = (result.error || result.stderr)
