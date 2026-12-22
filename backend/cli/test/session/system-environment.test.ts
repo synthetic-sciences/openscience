@@ -3,13 +3,32 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { SystemPrompt } from "../../src/session/system"
-import { tmpdir } from "../fixture/fixture"
+import { sandboxedExecution, tmpdir } from "../fixture/fixture"
+import { Sandbox } from "../../src/sandbox/sandbox"
 import { ProjectAccess } from "../../src/project/access"
 import { ExecutionAuthority } from "../../src/project/execution"
 import { ProjectTrust } from "../../src/project/trust"
 import { Storage } from "../../src/storage/storage"
 
 describe("session environment prompt", () => {
+  test("tells a sandboxed agent that git settings are protected, and says nothing in Full access", async () => {
+    await using project = await tmpdir({ git: true })
+    await using _sandbox = await sandboxedExecution()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({})
+        const rules = () =>
+          SystemPrompt.environment({ api: { id: "test" }, providerID: "test" }, session.id).then((value) => value.rules)
+        expect((await rules()).includes("The sandbox protects .git")).toBe(Sandbox.available())
+        const access = await ProjectAccess.status(Instance.project)
+        await ProjectAccess.update(Instance.project, { mode: "full", root: access.root })
+        expect(await rules()).not.toContain("The sandbox protects .git")
+        await Session.remove(session.id)
+      },
+    })
+  })
+
   test("shows connected folders and tells the agent to work in place", async () => {
     await using project = await tmpdir()
     await using source = await tmpdir()

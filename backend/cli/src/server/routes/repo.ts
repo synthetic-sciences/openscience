@@ -19,14 +19,19 @@
 
 import { Hono } from "hono"
 import { spawn } from "child_process"
+import fs from "fs/promises"
+import path from "path"
 import { lazy } from "@synsci/util/lazy"
 import { projectSelection } from "../project-selection"
 import { Instance } from "@/project/instance"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Project } from "@/project/project"
 import { ProjectTrust } from "@/project/trust"
+import { Vcs } from "@/project/vcs"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { Config } from "@/config/config"
+import { GitConfig } from "@/sandbox/git-config"
+import { Filesystem } from "@/util/filesystem"
 import { HostCredentials } from "@/credentials/host"
 import { Sandbox } from "@/sandbox/sandbox"
 import { OpenScience } from "@/openscience"
@@ -77,11 +82,14 @@ async function run(
   const launched = await AuthoritySignal.exclusive(async () => {
     await ProjectTrust.require(Instance.project, "repository")
     const options = await Config.trustedSandbox()
+    // A linked worktree's git folder lies outside it, and git needs both.
+    const metadata = await Vcs.metadataRoot()
+    const roots = [cwd, ...(metadata ? [metadata] : [])]
     const sandbox = Sandbox.wrapArgv({
       file: command,
       args,
-      workspace: [cwd],
-      readable: [cwd],
+      workspace: roots,
+      readable: roots,
       unreadable: OpenScience.kernelSensitivePaths(),
       options,
       escalateNetwork: network.publish,
@@ -166,6 +174,18 @@ async function run(
 
 const git = (args: string[], directory: string, ok?: number[]) => run("git", args, directory, ok)
 const gitPublish = (args: string[], directory: string) => run("git", args, directory, [0], { publish: true })
+
+/** Store settings in the repository's config. One in a folder that is neither
+ * the project nor its git folder is left to git, which the sandbox refuses. */
+async function configure(directory: string, values: Record<string, string>) {
+  const root = await fs.realpath(directory)
+  const file = await git(["rev-parse", "--git-path", "config"], directory).then((x) =>
+    fs.realpath(path.resolve(directory, x.out)),
+  )
+  const metadata = await Vcs.metadataRoot()
+  if ([root, metadata].some((known) => known && Filesystem.contains(known, file))) return GitConfig.set(file, values)
+  for (const [key, value] of Object.entries(values)) await git(["config", key, value], directory)
+}
 
 /** Refuse ext:: and fake transports; numbered after any credential entries so
  * both sets of GIT_CONFIG_* variables apply. */
@@ -293,10 +313,18 @@ async function push(directory: string, branch: unknown) {
   const [remote, target] = upstream.out.split("\0")
   // Resolve the selected branch's destination and pass both refs explicitly:
   // a bare push follows the checked-out branch and push.default instead.
-  const args =
-    remote && target ? ["push", "--", remote, `${ref}:${target}`] : ["push", "-u", "--", "origin", `${ref}:${ref}`]
+  const tracked = remote && target
+  const args = tracked ? ["push", "--", remote, `${ref}:${target}`] : ["push", "--", "origin", `${ref}:${ref}`]
   const result = await gitPublish(args, directory)
-  return { pushed: true, output: result.out || result.err }
+  // What `push -u` stores; the sandboxed push cannot write the config itself.
+  // The commits are already published, so a failure here is only a note.
+  const note = tracked
+    ? ""
+    : await configure(directory, { [`branch.${current}.remote`]: "origin", [`branch.${current}.merge`]: ref }).then(
+        () => "",
+        (error) => `\nPushed, but the upstream was not saved: ${error instanceof Error ? error.message : error}`,
+      )
+  return { pushed: true, output: (result.out || result.err) + note }
 }
 
 async function setRemote(directory: string, url: unknown) {
@@ -305,7 +333,10 @@ async function setRemote(directory: string, url: unknown) {
   const hasOrigin = await git(["remote", "get-url", "origin"], directory)
     .then(() => true)
     .catch(() => false)
-  await git(hasOrigin ? ["remote", "set-url", "origin", value] : ["remote", "add", "origin", value], directory)
+  await configure(directory, {
+    "remote.origin.url": value,
+    ...(hasOrigin ? {} : { "remote.origin.fetch": "+refs/heads/*:refs/remotes/origin/*" }),
+  })
   return await status(directory)
 }
 

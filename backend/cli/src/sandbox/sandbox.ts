@@ -5,6 +5,7 @@ import { spawn, spawnSync } from "child_process"
 import { lazy } from "@synsci/util/lazy"
 import { Log } from "@/util/log"
 import { Shell } from "@/shell/shell"
+import { GitGuard } from "./git-guard"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -38,6 +39,9 @@ export namespace Sandbox {
     /** Readable roots that must remain unwritable even below a writable
      * ancestor (for example an exact scientific runtime inside a project). */
     readOnly?: string[]
+    /** Paths inside a writable root that stay unwritable even if a folder
+     * above them is renamed. They may not exist yet. */
+    protected?: string[]
     /** Exact ancestor directories that a resolver may enumerate while walking
      * toward an allowed subtree. Children are not made readable. */
     readableExact?: string[]
@@ -219,6 +223,7 @@ export namespace Sandbox {
   export function cleanup(input: Pick<Plan, "temporary"> | Pick<Wrapped, "temporary">): void {
     const temporary = input.temporary
     if (!temporary || !temporaryRoots.delete(temporary)) return
+    GitGuard.release()
     try {
       fs.rmSync(temporary, { recursive: true, force: true })
     } catch (error) {
@@ -231,6 +236,7 @@ export namespace Sandbox {
 
   process.once("exit", () => {
     for (const temporary of [...temporaryRoots]) cleanup({ temporary })
+    GitGuard.sweep(true)
   })
 
   function runtimePath(temporary: string, runtime?: { python?: string; path?: string }) {
@@ -361,6 +367,22 @@ export namespace Sandbox {
         if (canonical) out.add(canonical)
       }
     return [...out]
+  }
+
+  /** The folders between a writable root and each guarded path. Guarding the
+   * path itself is not enough: renaming one of these would carry it away, which
+   * uncovers a hidden file and frees a protected name for a replacement. */
+  function pinnedAncestors(guardedPaths: string[], writable: string[]): string[] {
+    const result = new Set<string>()
+    for (const value of guardedPaths) {
+      const root = writable
+        .filter((item) => value.startsWith(item + path.sep))
+        .toSorted((a, b) => a.length - b.length)[0]
+      if (!root) continue
+      const parts = path.relative(root, path.dirname(value)).split(path.sep).filter(Boolean)
+      parts.forEach((_, index) => result.add(path.join(root, ...parts.slice(0, index + 1))))
+    }
+    return [...result].toSorted((a, b) => a.length - b.length)
   }
 
   function traversalRoots(paths: string[]): string[] {
@@ -554,6 +576,10 @@ export namespace Sandbox {
       writable,
       readable,
       readOnly,
+      protected: GitGuard.paths(
+        // Linux gives every sandbox its own /tmp, so a grant of /tmp itself exposes no repository.
+        writable.filter((value) => value !== "/tmp"),
+      ),
       readableExact: traversalRoots(readable),
       unreadable: dedupe(unreadableInputs).filter((value) => !tooBroadToConfine(value)),
       readableAliases: mountAliases(readableInputs),
@@ -633,6 +659,16 @@ export namespace Sandbox {
     const readOnly = withPrivateAliases(dedupe(policy.readOnly ?? []))
     if (readOnly.length) {
       lines.push(`(deny file-write* ${readOnly.map((value) => `(subpath "${sbpl(value)}")`).join(" ")})`)
+    }
+    const pinned = withPrivateAliases(
+      pinnedAncestors([...(policy.protected ?? []), ...dedupe(policy.unreadable ?? [])], dedupe(policy.writable)),
+    )
+    if (pinned.length) {
+      lines.push(`(deny file-write-unlink ${pinned.map((value) => `(literal "${sbpl(value)}")`).join(" ")})`)
+    }
+    const guarded = withPrivateAliases(policy.protected ?? [])
+    if (guarded.length) {
+      lines.push(`(deny file-write* ${guarded.map((value) => `(subpath "${sbpl(value)}")`).join(" ")})`)
     }
     // Seatbelt uses the last matching rule, so the sensitive write deny must
     // follow every broad writable-parent allow. These are host-managed
@@ -734,6 +770,25 @@ export namespace Sandbox {
     for (const alias of safeMountAliases(policy.writableAliases)) {
       args.push("--bind-try", alias.source, alias.destination)
     }
+    const guarded = policy.protected ?? []
+    const hidden = dedupe(policy.unreadable ?? []).filter((value) => fs.existsSync(value))
+    const names = (value: string) => [
+      value,
+      ...safeMountAliases(policy.writableAliases)
+        .filter((alias) => value.startsWith(alias.source + path.sep))
+        .map((alias) => path.join(alias.destination, path.relative(alias.source, value))),
+    ]
+    // A mount point cannot be renamed or removed, so each folder above a
+    // guarded path is mounted onto itself, at every name it is reachable by.
+    // The private /tmp is no host folder, so nothing is mounted from above a
+    // project that lies in it.
+    const roots = dedupe(policy.writable).filter((value) => !tmpRoots.has(value))
+    for (const value of pinnedAncestors([...guarded, ...hidden], roots)) {
+      for (const name of names(value)) args.push("--bind", value, name)
+    }
+    for (const value of guarded) {
+      for (const name of names(value)) args.push("--ro-bind", value, name)
+    }
     // Re-apply immutable runtime mounts after every writable ancestor. A
     // writable project bind can otherwise hide an earlier nested ro-bind.
     for (const value of dedupe(policy.readOnly ?? [])) args.push("--ro-bind-try", value, value)
@@ -788,8 +843,11 @@ export namespace Sandbox {
     switch (backend()) {
       case "seatbelt":
         return { file: "sandbox-exec", args: ["-p", seatbeltProfile(policy), ...argv] }
-      case "bubblewrap":
-        return { file: "bwrap", args: [...bubblewrapArgs(policy), "--", ...argv] }
+      case "bubblewrap": {
+        // Bubblewrap can only mount over what exists; Seatbelt matches names.
+        const prepared = { ...policy, protected: GitGuard.prepare(policy.protected ?? []) }
+        return { file: "bwrap", args: [...bubblewrapArgs(prepared), "--", ...argv] }
+      }
       default:
         return null
     }
@@ -1069,6 +1127,21 @@ export namespace Sandbox {
           : escape.status === 0
             ? "write outside reported success — not denied"
             : undefined,
+      })
+
+      const git = path.join(work, ".git")
+      fs.mkdirSync(path.join(git, "objects"), { recursive: true })
+      fs.mkdirSync(path.join(git, "hooks"))
+      fs.writeFileSync(path.join(git, "HEAD"), "ref: refs/heads/main\n")
+      fs.writeFileSync(path.join(git, "config"), "")
+      const hook = path.join(git, "hooks", "pre-commit")
+      const direct = await run(`printf x > "${hook}"`, "deny")
+      const renamed = await run(`mv "${git}" "${git}-old" && mkdir -p "${git}/hooks" && printf x > "${hook}"`, "deny")
+      const planted = fs.existsSync(hook)
+      checks.push({
+        name: "git hooks cannot be planted",
+        pass: !planted && direct.status !== 0 && renamed.status !== 0,
+        detail: planted ? "a sandboxed command wrote .git/hooks/pre-commit" : undefined,
       })
 
       if (Bun.which("curl")) {
