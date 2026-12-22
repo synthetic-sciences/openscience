@@ -3965,6 +3965,13 @@ export namespace ComputeJobs {
     return jobs.toSorted((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id))
   }
 
+  /** Unfinished jobs on this computer, as last recorded. Unlike `list` this
+   *  starts no recovery, so a frequent usage poll can call it cheaply. */
+  export async function local(options: Options = {}): Promise<Job[]> {
+    const scope = await scoped(options)
+    return (await read(scope.root)).filter((job) => job.target.kind === "local" && !terminal.has(job.status))
+  }
+
   export async function get(id: string, options: Options = {}): Promise<Job | undefined> {
     const scope = await scoped(options)
     const job = (await read(scope.root)).find((item) => item.id === id)
