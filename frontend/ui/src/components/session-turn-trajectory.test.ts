@@ -375,6 +375,18 @@ describe("file change counters", () => {
     expect(summary.querySelector('[data-component="diff-changes"]')?.getAttribute("aria-label")).toBe(
       "2 lines added, 1 line removed",
     )
+
+    // The file list starts collapsed; the summary row opens and closes it.
+    const files = () => host.querySelectorAll('[data-slot="session-turn-filename"]').length
+    const toggle = summary as HTMLButtonElement
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
+    expect(files()).toBe(0)
+    toggle.click()
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    expect(files()).toBe(2)
+    toggle.click()
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
+    expect(files()).toBe(0)
   })
 })
 
