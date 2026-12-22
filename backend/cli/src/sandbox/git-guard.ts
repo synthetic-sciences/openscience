@@ -11,8 +11,12 @@ import { Log } from "@/util/log"
  * uses git outside the sandbox. Commits, branches and stashes need none of them.
  *
  * Out of reach here: a `.git`, hooks folder or config that is a symlink and can
- * be replaced (Linux), and hooks a project keeps in its own tree (husky). For sandboxed commands also: repositories
- * nested below a writable root, and one that the command itself creates. On
+ * be replaced (Linux), and hooks a project keeps in its own tree (husky). For
+ * sandboxed commands also: repositories nested below a writable root, and one
+ * that the command itself creates. That includes the project folder: git uses
+ * it as a git directory when a command damages `.git` and puts `HEAD`,
+ * `objects` and `refs` beside it. Another sandbox of the project could also
+ * swap a folder between the choice of the mounts and bubblewrap making them. On
  * Linux, a program outside the sandbox that replaces `config` (as `git config`
  * does) also uncovers it in the sandboxes already running; the app's own
  * changes go through GitConfig.

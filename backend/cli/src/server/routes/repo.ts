@@ -17,6 +17,7 @@
  * itself never grants repository execution authority.
  */
 
+import { onlyGitFolders } from "@/util/git-safety"
 import { Hono } from "hono"
 import { spawn } from "child_process"
 import fs from "fs/promises"
@@ -111,7 +112,7 @@ async function run(
           env: {
             ...OpenScience.kernelEnv(process.env),
             ...credentials,
-            ...protocolGuards(Number(credentials.GIT_CONFIG_COUNT ?? 0)),
+            ...guards(credentials),
           },
           detached: process.platform !== "win32",
         })
@@ -187,16 +188,19 @@ async function configure(directory: string, values: Record<string, string>) {
   for (const [key, value] of Object.entries(values)) await git(["config", key, value], directory)
 }
 
-/** Refuse ext:: and fake transports; numbered after any credential entries so
+/** Refuse ext:: and fake transports, and a project laid out as a git directory;
+ * numbered after any credential entries so
  * both sets of GIT_CONFIG_* variables apply. */
-function protocolGuards(offset: number) {
-  return {
+function guards(credentials: Record<string, string>) {
+  const offset = Number(credentials.GIT_CONFIG_COUNT ?? 0)
+  const protocols: Record<string, string> = {
     GIT_CONFIG_COUNT: String(offset + 2),
     [`GIT_CONFIG_KEY_${offset}`]: "protocol.ext.allow",
     [`GIT_CONFIG_VALUE_${offset}`]: "never",
     [`GIT_CONFIG_KEY_${offset + 1}`]: "protocol.fake.allow",
     [`GIT_CONFIG_VALUE_${offset + 1}`]: "never",
   }
+  return { ...protocols, ...onlyGitFolders(protocols) }
 }
 
 interface RemoteInfo {

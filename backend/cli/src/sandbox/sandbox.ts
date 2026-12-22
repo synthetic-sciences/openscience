@@ -598,6 +598,24 @@ export namespace Sandbox {
     return p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
   }
 
+  /** An SBPL pattern for a path and all below it, with its last name in any
+   * spelling that macOS could take for it: any mix of case, and, in a git
+   * directory, any name beyond ASCII. Git has none there, and macOS equates more
+   * letters than can be listed. The folders above exist, so Seatbelt sees those
+   * as they are. */
+  function anySpelling(p: string): string {
+    // Seatbelt may match bytes, so one character beyond ASCII can be several.
+    // A quote would end the pattern.
+    const exact = (char: string) => (/[^ -~]|"/.test(char) ? "[^/]+" : char.replace(/[\\^$.*+?()[\]{}|]/, "\\$&"))
+    const either = (char: string) =>
+      /[a-z]/i.test(char) ? `[${char.toLowerCase()}${char.toUpperCase()}]` : exact(char)
+    const parent = [...path.dirname(p)].map(exact).join("")
+    const name = [...path.basename(p)].map(either).join("")
+    // A `.git` pointer file lies among the project's own files.
+    const foreign = path.basename(p) === ".git" ? "" : "|[^/]*[^ -~][^/]*"
+    return `^${parent}/(${name}${foreign})(/|$)`
+  }
+
   /** Add the macOS `/private/...` firmlink alias for /tmp,/var,/etc paths. */
   function withPrivateAliases(paths: string[]): string[] {
     const out = new Set<string>(paths)
@@ -660,15 +678,23 @@ export namespace Sandbox {
     if (readOnly.length) {
       lines.push(`(deny file-write* ${readOnly.map((value) => `(subpath "${sbpl(value)}")`).join(" ")})`)
     }
-    const pinned = withPrivateAliases(
-      pinnedAncestors([...(policy.protected ?? []), ...dedupe(policy.unreadable ?? [])], dedupe(policy.writable)),
-    )
+    const kept = [...(policy.protected ?? []), ...dedupe(policy.unreadable ?? [])]
+    const roots = dedupe(policy.writable)
+    // A writable root is no mount point here, so it needs the rule as well:
+    // these rules go by path, and none would match in a project moved elsewhere.
+    const pinned = withPrivateAliases([
+      ...roots.filter((root) => kept.some((value) => value.startsWith(root + path.sep))),
+      ...pinnedAncestors(kept, roots),
+    ])
     if (pinned.length) {
       lines.push(`(deny file-write-unlink ${pinned.map((value) => `(literal "${sbpl(value)}")`).join(" ")})`)
     }
     const guarded = withPrivateAliases(policy.protected ?? [])
     if (guarded.length) {
       lines.push(`(deny file-write* ${guarded.map((value) => `(subpath "${sbpl(value)}")`).join(" ")})`)
+      // For a file that does not exist yet, Seatbelt sees the name as it was
+      // typed, and macOS would then open `COMMONDIR` as `commondir`.
+      lines.push(`(deny file-write* ${guarded.map((value) => `(regex #"${anySpelling(value)}")`).join(" ")})`)
     }
     // Seatbelt uses the last matching rule, so the sensitive write deny must
     // follow every broad writable-parent allow. These are host-managed

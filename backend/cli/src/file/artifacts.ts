@@ -1,3 +1,4 @@
+import { onlyGitFolders } from "@/util/git-safety"
 import { $ } from "bun"
 import fs from "node:fs"
 import os from "node:os"
@@ -17,6 +18,7 @@ export namespace ArtifactFile {
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: os.devNull,
       GIT_TERMINAL_PROMPT: "0",
+      ...onlyGitFolders({}),
     }
   }
 

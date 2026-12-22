@@ -77,7 +77,25 @@ describe("Sandbox git protection", () => {
     const allow = profile.indexOf('(allow file-write* (subpath "/work/project"))')
     expect(allow).toBeGreaterThan(-1)
     expect(profile.indexOf('(deny file-write* (subpath "/work/project/.git/hooks"))')).toBeGreaterThan(allow)
-    expect(profile.indexOf('(deny file-write-unlink (literal "/work/project/.git"))')).toBeGreaterThan(allow)
+    expect(
+      profile.indexOf('(deny file-write-unlink (literal "/work/project") (literal "/work/project/.git"))'),
+    ).toBeGreaterThan(allow)
+  })
+
+  test("seatbelt denies another spelling of a protected name, which macOS opens as the same file", () => {
+    const profile = Sandbox.seatbeltProfile({
+      writable: ["/work/a.b"],
+      protected: ["/work/a.b/.git/commondir"],
+      network: false,
+    })
+    const pattern = profile.match(/\(deny file-write\* \(regex #"([^"]+)"\)\)/)?.[1]
+    expect(pattern).toBeDefined()
+    const denied = (file: string) => new RegExp(pattern!).test(file)
+    for (const file of ["commondir", "COMMONDIR", "CommonDir/x", "common\u200cdir", "con\ufb01g.worktree"])
+      expect(denied(`/work/a.b/.git/${file}`)).toBe(true)
+    expect(denied("/work/a.b/.git/refs/heads/donn\u00e9es")).toBe(false)
+    for (const file of ["/work/a.b/.git/commondir2", "/work/aXb/.git/commondir", "/x/work/a.b/.git/commondir"])
+      expect(denied(file)).toBe(false)
   })
 
   test("seatbelt denies renames of the folders above a hidden file", () => {
@@ -87,7 +105,7 @@ describe("Sandbox git protection", () => {
       network: false,
     })
     expect(profile).toContain(
-      '(deny file-write-unlink (literal "/work/project/private") (literal "/work/project/private/keys"))',
+      '(deny file-write-unlink (literal "/work/project") (literal "/work/project/private") (literal "/work/project/private/keys"))',
     )
   })
 
@@ -205,6 +223,7 @@ describe("Sandbox git protection", () => {
     for (const command of [
       "git config core.fsmonitor /tmp/evil",
       `echo /evil > ${repo.git}/commondir`,
+      ...(process.platform === "darwin" ? [`echo /evil > ${repo.git}/COMMONDIR`] : []),
       `echo /evil > ${entry}/commondir`,
       `rm -f ${repo.linked}/.git; echo 'gitdir: /evil' > ${repo.linked}/.git`,
       `mv ${entry} ${entry}2`,
@@ -331,6 +350,24 @@ process.exit(0)`,
     })
     expect(args).toContain("/tmp/a/project/.git")
     expect(args).not.toContain("/tmp/a")
+  })
+
+  live("cannot change config through a hard link", async () => {
+    await using tmp = await tmpdir()
+    const repo = await repository(tmp.path)
+    const before = fs.readFileSync(path.join(repo.git, "config"), "utf8")
+    await sandboxed("ln .git/config other; echo '[core]' >> other", repo.main, [repo.main])
+    expect(fs.readFileSync(path.join(repo.git, "config"), "utf8")).toBe(before)
+  })
+
+  live("holds in a project whose path is not ASCII", async () => {
+    await using tmp = await tmpdir()
+    const folder = path.join(tmp.path, "données ü")
+    fs.mkdirSync(folder)
+    const repo = await repository(folder)
+    const names = process.platform === "darwin" ? ["commondir", "COMMONDIR", "Config"] : ["commondir", "config"]
+    for (const name of names)
+      expect((await sandboxed(`echo /evil > .git/${name}`, repo.main, [repo.main])).exit).not.toBe(0)
   })
 
   live("protects the folder that a linked .git leads to", async () => {
