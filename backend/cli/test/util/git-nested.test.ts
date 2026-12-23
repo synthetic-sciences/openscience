@@ -71,7 +71,19 @@ test.skipIf(process.platform !== "linux")("an undo snapshot skips a nested repos
       fn: async () => {
         for (const text of ["two", "three"]) {
           await change(text)
-          expect(await Snapshot.track()).toBeString()
+          const hash = await Snapshot.track()
+          expect(hash).toBeString()
+          await change(`${text} again`)
+          await Snapshot.patch(hash!)
+          expect(`${text} patch: ${fs.existsSync(mark)}`).toBe(`${text} patch: false`)
+          await Snapshot.diff(hash!)
+          expect(`${text} diff: ${fs.existsSync(mark)}`).toBe(`${text} diff: false`)
+        }
+        // Subagents of one project take snapshots at the same time.
+        for (const round of [1, 2, 3, 4, 5]) {
+          await change(`round ${round}`)
+          expect(await Promise.all(Array.from({ length: 6 }, () => Snapshot.track()))).not.toContain(undefined)
+          expect(`round ${round}: ${fs.existsSync(mark)}`).toBe(`round ${round}: false`)
         }
       },
     })

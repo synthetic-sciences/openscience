@@ -7,6 +7,7 @@ import z from "zod"
 import { Config } from "../config/config"
 import { Instance } from "../project/instance"
 import { Scheduler } from "../scheduler"
+import { FileLease } from "../util/file-lease"
 import { Filesystem } from "../util/filesystem"
 import { SnapshotSafeIO } from "./safe-io"
 
@@ -109,6 +110,9 @@ export namespace Snapshot {
   }
 
   async function stageAll(git: string) {
+    // Alone, so that no other snapshot puts a nested repository back between
+    // taking it out of the index and staging.
+    await using _ = await FileLease.acquire(path.join(git, "openscience-stage.lock"))
     const paths = await privatePaths()
     const excluded = paths.map((value) => (value ? `:(top,exclude,literal)${value}` : ":(top,exclude)**"))
     if (paths.length) {
@@ -226,7 +230,7 @@ export namespace Snapshot {
     if (!(await stageAll(git))) throw new Error("Could not stage the project before computing its snapshot patch.")
     const excluded = await exclusions()
     const result =
-      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --no-ext-diff --no-renames --name-only -z ${hash} -- . ${excluded}`
+      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --ignore-submodules=dirty --no-ext-diff --no-renames --name-only -z ${hash} -- . ${excluded}`
         .quiet()
         .cwd(Instance.directory)
         .nothrow()
@@ -476,7 +480,7 @@ export namespace Snapshot {
     if (!(await stageAll(git))) throw new Error("Could not stage the project before computing its snapshot diff.")
     const excluded = await exclusions()
     const result =
-      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --no-ext-diff ${hash} -- . ${excluded}`
+      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --ignore-submodules=dirty --no-ext-diff ${hash} -- . ${excluded}`
         .quiet()
         .cwd(Instance.worktree)
         .nothrow()
