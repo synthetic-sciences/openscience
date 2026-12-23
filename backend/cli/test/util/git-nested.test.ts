@@ -2,6 +2,7 @@ import { $ } from "bun"
 import { expect, test } from "bun:test"
 import fs from "fs"
 import path from "path"
+import { StudyReplay } from "../../src/experiments/replay"
 import { File } from "../../src/file"
 import { ArtifactFile } from "../../src/file/artifacts"
 import { Instance } from "../../src/project/instance"
@@ -80,9 +81,10 @@ test.skipIf(process.platform !== "linux")("an undo snapshot skips a nested repos
           expect(`${text} diff: ${fs.existsSync(mark)}`).toBe(`${text} diff: false`)
         }
         // Subagents of one project take snapshots at the same time.
-        for (const round of [1, 2, 3, 4, 5]) {
+        for (const round of Array(12).keys()) {
           await change(`round ${round}`)
-          expect(await Promise.all(Array.from({ length: 6 }, () => Snapshot.track()))).not.toContain(undefined)
+          const hashes = await Promise.all(Array.from({ length: 12 }, () => Snapshot.track()))
+          expect(hashes).toEqual(Array(12).fill(await Snapshot.track()))
           expect(`round ${round}: ${fs.existsSync(mark)}`).toBe(`round ${round}: false`)
         }
       },
@@ -92,3 +94,55 @@ test.skipIf(process.platform !== "linux")("an undo snapshot skips a nested repos
     fs.rmSync(mark, { force: true })
   }
 })
+
+test.skipIf(process.platform === "win32")("no diff shows the changes inside a nested repository", async () => {
+  await using tmp = await tmpdir({ git: true })
+  const mark = path.join(tmp.path, "..", `${path.basename(tmp.path)}-mark`)
+  const nested = path.join(tmp.path, "nested")
+  const commit = async (text: string) => {
+    fs.writeFileSync(path.join(nested, "file"), text)
+    await $`git add . && git -c user.name=a -c user.email=a@a commit -q -m ${text}`.cwd(nested)
+  }
+  fs.mkdirSync(nested)
+  await $`git init -q`.cwd(nested)
+  await commit("one")
+  await $`git add nested && git -c user.name=a -c user.email=a@a commit -q -m link`.cwd(tmp.path).quiet()
+  // Settings that a person can have, which make git run `git diff` in there.
+  await $`git config diff.submodule diff`.cwd(tmp.path)
+  await $`git config diff.external ${`touch '${mark}'; true`}`.cwd(nested)
+  try {
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const hash = await Snapshot.track()
+        await $`git --git-dir ${await gitdir()} config diff.submodule diff`
+        await commit("two")
+        const reads: Record<string, () => Promise<unknown>> = {
+          snapshot: () => Snapshot.diff(hash!),
+          replay: () =>
+            StudyReplay.capture({
+              cwd: tmp.path,
+              sessionID: "ses_test",
+              signal: new AbortController().signal,
+              settings: {} as never,
+              config: {},
+              inputs: [],
+            }),
+        }
+        for (const [name, read] of Object.entries(reads)) {
+          await read()
+          expect(`${name}: ${fs.existsSync(mark)}`).toBe(`${name}: false`)
+        }
+        expect(await Snapshot.diff(hash!)).toContain("Subproject commit")
+      },
+    })
+  } finally {
+    fs.rmSync(mark, { force: true })
+  }
+})
+
+async function gitdir() {
+  const state = await Snapshot.availability()
+  if (!state.available) throw new Error(state.reason)
+  return state.git
+}

@@ -72,6 +72,7 @@ export namespace StudyReplay {
         "core.fsmonitor=false",
         "diff",
         "--ignore-submodules=dirty",
+        "--submodule=short",
         "--no-ext-diff",
         "--binary",
         "HEAD",

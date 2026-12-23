@@ -109,10 +109,14 @@ export namespace Snapshot {
     return (await privatePaths()).map((value) => (value ? `:(top,exclude,literal)${value}` : ":(top,exclude)**"))
   }
 
+  /** Hold this from staging until the index has been read. Staging takes nested
+   * repositories out of the index for a moment, and another snapshot would then
+   * miss them, or put them back before `git add` runs. */
+  function stage(git: string) {
+    return FileLease.acquire(path.join(git, "openscience-stage.lock"))
+  }
+
   async function stageAll(git: string) {
-    // Alone, so that no other snapshot puts a nested repository back between
-    // taking it out of the index and staging.
-    await using _ = await FileLease.acquire(path.join(git, "openscience-stage.lock"))
     const paths = await privatePaths()
     const excluded = paths.map((value) => (value ? `:(top,exclude,literal)${value}` : ":(top,exclude)**"))
     if (paths.length) {
@@ -227,6 +231,7 @@ export namespace Snapshot {
 
   export async function patch(hash: string): Promise<Patch> {
     const git = gitdir()
+    await using _ = await stage(git)
     if (!(await stageAll(git))) throw new Error("Could not stage the project before computing its snapshot patch.")
     const excluded = await exclusions()
     const result =
@@ -306,6 +311,7 @@ export namespace Snapshot {
   }
 
   async function writeTree(git: string) {
+    await using _ = await stage(git)
     if (!(await stageAll(git))) throw new Error("Could not stage the project before capturing its snapshot.")
     const result = await $`git --git-dir ${git} --work-tree ${Instance.worktree} write-tree`
       .quiet()
@@ -477,10 +483,11 @@ export namespace Snapshot {
 
   export async function diff(hash: string) {
     const git = gitdir()
+    await using _ = await stage(git)
     if (!(await stageAll(git))) throw new Error("Could not stage the project before computing its snapshot diff.")
     const excluded = await exclusions()
     const result =
-      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --ignore-submodules=dirty --no-ext-diff ${hash} -- . ${excluded}`
+      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --ignore-submodules=dirty --submodule=short --no-ext-diff ${hash} -- . ${excluded}`
         .quiet()
         .cwd(Instance.worktree)
         .nothrow()
