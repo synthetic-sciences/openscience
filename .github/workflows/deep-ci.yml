@@ -155,6 +155,9 @@ jobs:
               test/tool/apply_patch-receipts.test.ts
               test/lsp/status.test.ts
               test/science/kernel/environment-launch.test.ts
+              test/sandbox
+              test/tool/git-protection.test.ts
+              test/tool/bash-sandbox.test.ts
           - name: Windows
             runner: windows-latest
             command: >-
