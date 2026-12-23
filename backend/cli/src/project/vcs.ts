@@ -61,6 +61,13 @@ export namespace Vcs {
     return metadata()
   }
 
+  /** Names the project's own repository to git run outside the sandbox. Without
+   * them git searches upwards, and in a project that is a subfolder of its
+   * repository it finds one that a command created in between. */
+  export function repository() {
+    return ["--git-dir", path.join(Instance.worktree, ".git"), "--work-tree", Instance.worktree]
+  }
+
   async function currentBranch() {
     return GitOutput.text(["rev-parse", "--abbrev-ref", "HEAD"], Instance.worktree)
   }

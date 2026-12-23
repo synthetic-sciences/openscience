@@ -1,6 +1,10 @@
+import fs from "node:fs/promises"
 import { Sandbox } from "./sandbox"
 import { Config } from "../config/config"
 import { OpenScience } from "../openscience"
+import { Instance } from "../project/instance"
+import { Vcs } from "../project/vcs"
+import { Filesystem } from "../util/filesystem"
 import { GitOutput } from "../util/git-output"
 import { ProcessOutput } from "../util/process-output"
 
@@ -13,20 +17,34 @@ import { ProcessOutput } from "../util/process-output"
  */
 export namespace GitRead {
   export async function run(args: string[], cwd: string, options: GitOutput.Options = {}) {
-    const top = await GitOutput.text(["rev-parse", "--show-toplevel"], cwd)
-    const common = await GitOutput.text(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
+    const folder = await fs.realpath(cwd)
+    // The repository's own settings decide these two (`core.worktree`), so they
+    // grant nothing beyond this folder and the project.
+    const found = await Promise.all([
+      GitOutput.text(["rev-parse", "--show-toplevel"], cwd),
+      GitOutput.text(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd),
+    ])
+    const project = [Instance.directory, ...(Instance.project.vcs === "git" ? [Instance.worktree] : [])]
+    const allowed = await Promise.all(
+      [folder, ...project, await Vcs.metadataRoot()].map((root) => root && fs.realpath(root).catch(() => undefined)),
+    )
+    const readable = (await Promise.all(found.map((item) => item && fs.realpath(item).catch(() => undefined)))).filter(
+      (item): item is string => !!item && allowed.some((root) => !!root && Filesystem.contains(root, item)),
+    )
     const wrapped = Sandbox.wrapArgv({
       file: "git",
       args,
       workspace: [],
-      readable: [cwd, top, common].filter((value): value is string => !!value),
+      readable: [folder, ...readable],
       unreadable: OpenScience.kernelSensitivePaths(),
       options: { ...(await Config.trustedSandbox()), network: "deny" },
     })
     try {
       const proc = Bun.spawn([wrapped.file, ...wrapped.args], {
         cwd,
-        env: { ...OpenScience.kernelEnv(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" },
+        env: wrapped.sandboxed
+          ? { ...OpenScience.kernelEnv(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" }
+          : GitOutput.env(),
         stdin: "ignore",
         stdout: "pipe",
         stderr: "ignore",

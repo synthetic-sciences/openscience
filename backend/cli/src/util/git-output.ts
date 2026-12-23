@@ -28,7 +28,7 @@ export namespace GitOutput {
 
   // Git runs in project folders whose own config (core.fsmonitor, hooks)
   // may run commands: never with the desktop shell's tokens.
-  const env = () => ({
+  export const env = () => ({
     ...withoutControlPlane(process.env),
     GIT_OPTIONAL_LOCKS: "0",
     GIT_PAGER: "cat",

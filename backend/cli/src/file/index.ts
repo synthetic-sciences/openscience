@@ -1,3 +1,4 @@
+import { Vcs } from "../project/vcs"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import z from "zod"
@@ -453,11 +454,12 @@ export namespace File {
     // the same form `ls-files --others` already returns. Without it git prints
     // repository-root-relative paths, and re-relativizing a relative path
     // resolves it against the process working directory instead.
-    const diffOutput = await $`git -c core.quotepath=false diff --ignore-submodules=dirty --numstat -z --relative HEAD`
-      .cwd(Instance.directory)
-      .quiet()
-      .nothrow()
-      .text()
+    const diffOutput =
+      await $`git ${Vcs.repository()} -c core.quotepath=false diff --ignore-submodules=dirty --numstat -z --relative HEAD`
+        .cwd(Instance.directory)
+        .quiet()
+        .nothrow()
+        .text()
 
     const changedFiles: Info[] = []
 
@@ -470,11 +472,12 @@ export namespace File {
       })
     }
 
-    const untrackedOutput = await $`git -c core.quotepath=false ls-files --others --exclude-standard -z`
-      .cwd(Instance.directory)
-      .quiet()
-      .nothrow()
-      .text()
+    const untrackedOutput =
+      await $`git ${Vcs.repository()} -c core.quotepath=false ls-files --others --exclude-standard -z`
+        .cwd(Instance.directory)
+        .quiet()
+        .nothrow()
+        .text()
 
     for (const filepath of GitStatus.paths(untrackedOutput)) {
       try {
@@ -493,7 +496,7 @@ export namespace File {
 
     // Get deleted files
     const deletedOutput =
-      await $`git -c core.quotepath=false diff --ignore-submodules=dirty --name-only --diff-filter=D -z --relative HEAD`
+      await $`git ${Vcs.repository()} -c core.quotepath=false diff --ignore-submodules=dirty --name-only --diff-filter=D -z --relative HEAD`
         .cwd(Instance.directory)
         .quiet()
         .nothrow()
@@ -567,20 +570,20 @@ export namespace File {
       // A name can look like an option: a file in a folder called `--output=`
       // would otherwise have git write its diff over any file.
       let diff =
-        await $`git --literal-pathspecs diff --ignore-submodules=dirty --submodule=short --no-ext-diff --no-textconv -- ${relative}`
+        await $`git ${Vcs.repository()} --literal-pathspecs diff --ignore-submodules=dirty --submodule=short --no-ext-diff --no-textconv -- ${relative}`
           .cwd(Instance.directory)
           .quiet()
           .nothrow()
           .text()
       if (!diff.trim())
         diff =
-          await $`git --literal-pathspecs diff --staged --submodule=short --no-ext-diff --no-textconv -- ${relative}`
+          await $`git ${Vcs.repository()} --literal-pathspecs diff --staged --submodule=short --no-ext-diff --no-textconv -- ${relative}`
             .cwd(Instance.directory)
             .quiet()
             .nothrow()
             .text()
       if (diff.trim()) {
-        const original = await $`git show --no-textconv HEAD:${relative}`
+        const original = await $`git ${Vcs.repository()} show --no-textconv HEAD:./${relative}`
           .cwd(Instance.directory)
           .quiet()
           .nothrow()

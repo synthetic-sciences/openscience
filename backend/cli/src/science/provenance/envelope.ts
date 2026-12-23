@@ -1,3 +1,5 @@
+import { Instance } from "../../project/instance"
+import { Vcs } from "../../project/vcs"
 import z from "zod"
 import { GitOutput } from "@/util/git-output"
 
@@ -133,14 +135,18 @@ export namespace ProvenanceEnvelope {
     return hash.digest("hex")
   }
 
-  export function code(cwd: string) {
-    const repository = GitOutput.textSync(["remote", "get-url", "origin"], cwd)
-    const branch = GitOutput.textSync(["branch", "--show-current"], cwd)
-    const commit = GitOutput.textSync(["rev-parse", "HEAD"], cwd)
+  /** The state of the project's own repository. */
+  export function code() {
+    if (Instance.project.vcs !== "git") return
+    const own = Vcs.repository()
+    const cwd = Instance.directory
+    const repository = GitOutput.textSync([...own, "remote", "get-url", "origin"], cwd)
+    const branch = GitOutput.textSync([...own, "branch", "--show-current"], cwd)
+    const commit = GitOutput.textSync([...own, "rev-parse", "HEAD"], cwd)
     const result = (() => {
       try {
         return GitOutput.runSync(
-          ["-c", "core.fsmonitor=false", "status", "--ignore-submodules=dirty", "--porcelain"],
+          [...own, "-c", "core.fsmonitor=false", "status", "--ignore-submodules=dirty", "--porcelain"],
           cwd,
           { maxBytes: 1 },
         )

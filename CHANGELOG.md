@@ -14,6 +14,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Reads of a repository that an experiment ran in now happen in the sandbox.
 
+- In a project that is a subfolder of its repository, a changed file no longer shows as completely new.
+
 - Undo points saved at the same moment, for example by several subagents, no longer fail.
 
 - Listing changed files, saving an undo point and recording provenance no longer look inside repositories nested in the project. The config of one that a command created could start a program outside the sandbox.

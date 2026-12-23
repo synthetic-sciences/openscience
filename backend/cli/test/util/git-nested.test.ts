@@ -8,6 +8,7 @@ import { ArtifactFile } from "../../src/file/artifacts"
 import { Instance } from "../../src/project/instance"
 import { ProvenanceEnvelope } from "../../src/science/provenance/envelope"
 import { Snapshot } from "../../src/snapshot"
+import { GitRead } from "../../src/sandbox/git-read"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { Worktree } from "../../src/worktree"
 import { sandboxedExecution, tmpdir } from "../fixture/fixture"
@@ -33,7 +34,7 @@ test.skipIf(process.platform === "win32")("the app's git reads start nothing fro
   const reads: Record<string, () => Promise<unknown>> = {
     status: () => File.status(),
     artifact: () => ArtifactFile.provenance(tmp.path, "plain.txt").then(() => ArtifactFile.audit(tmp.path)),
-    provenance: async () => ProvenanceEnvelope.code(tmp.path),
+    provenance: async () => ProvenanceEnvelope.code(),
     snapshot: async () => {
       await Snapshot.track()
       fs.writeFileSync(path.join(nested, "file"), "three\n")
@@ -175,6 +176,53 @@ test.skipIf(!Sandbox.available())("reads of any other repository run in the sand
     },
   })
 })
+
+test.skipIf(!Sandbox.available())("a sandboxed read reaches no folder that the repository names", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using other = await tmpdir()
+  await using _sandbox = await sandboxedExecution()
+  const nested = path.join(tmp.path, "nested")
+  fs.writeFileSync(path.join(other.path, "private"), "secret")
+  fs.mkdirSync(nested)
+  await $`git init -q && git config core.worktree ${other.path}`.cwd(nested)
+  await $`git config alias.show-it ${`!cat '${other.path}/private'`}`.cwd(nested)
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const result = await GitRead.run(["show-it"], nested).catch(() => undefined)
+      expect(result?.bytes.toString() ?? "").not.toContain("secret")
+    },
+  })
+})
+
+// The project is a subfolder of its repository, and a command makes the
+// subfolder a repository of its own.
+test.skipIf(process.platform === "win32")(
+  "the app keeps to the repository that the project was opened in",
+  async () => {
+    await using tmp = await tmpdir({ git: true })
+    const folder = path.join(tmp.path, "sub")
+    const mark = path.join(tmp.path, "mark")
+    fs.mkdirSync(folder)
+    fs.writeFileSync(path.join(folder, "file"), "one\n")
+    await $`git add . && git -c user.name=a -c user.email=a@a commit -q -m sub`.cwd(tmp.path)
+    await Instance.provide({
+      directory: folder,
+      fn: async () => {
+        await $`git init -q`.cwd(folder)
+        fs.writeFileSync(path.join(folder, ".gitattributes"), "* filter=e\n")
+        await $`git add . && git -c user.name=a -c user.email=a@a commit -q -m n`.cwd(folder)
+        await $`git config filter.e.clean ${`touch '${mark}'; cat`}`.cwd(folder)
+        fs.writeFileSync(path.join(folder, "file"), "two\n")
+        const status = await File.status()
+        expect(await File.read("file")).toMatchObject({ before: "one\n", content: "two\n" })
+        expect(ProvenanceEnvelope.code()?.dirty).toBe(true)
+        expect(status.map((item) => item.path)).toContain("file")
+        expect(fs.existsSync(mark)).toBe(false)
+      },
+    })
+  },
+)
 
 test.skipIf(process.platform === "win32")("a file or branch name is never a git option", async () => {
   await using tmp = await tmpdir({ git: true })

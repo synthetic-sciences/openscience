@@ -1116,7 +1116,7 @@ export namespace KernelRuntime {
         // can run. Best-effort git inspection therefore remains pre-execution.
         // Interpreter cwd may be the session's isolated scratch workspace. Git
         // state belongs to the owning project, not that transient directory.
-        running.codeState = ProvenanceEnvelope.code(Instance.directory)
+        running.codeState = ProvenanceEnvelope.code()
       })
     } catch (error) {
       await ExecutionHistory.complete(running.journal, {
