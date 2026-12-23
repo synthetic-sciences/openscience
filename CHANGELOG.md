@@ -12,6 +12,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - The agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from the agent's commands. A branch the agent starts from a remote branch no longer tracks it.
 
+- Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Reads of a repository that an experiment ran in now happen in the sandbox.
+
 - Undo points saved at the same moment, for example by several subagents, no longer fail.
 
 - Listing changed files, saving an undo point and recording provenance no longer look inside repositories nested in the project. The config of one that a command created could start a program outside the sandbox.

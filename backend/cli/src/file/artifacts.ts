@@ -4,11 +4,22 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import z from "zod"
+import { GitRead } from "../sandbox/git-read"
 import { Filesystem } from "../util/filesystem"
 import { SafeFileIO } from "./safe-io"
 
 export namespace ArtifactFile {
   const gitConfig = ["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${os.devNull}`]
+
+  /** In the sandbox: `status` can start what the repository's config names. */
+  async function gitStatus(cwd: string, args: string[]) {
+    const result = await GitRead.run(
+      [...gitConfig, "--literal-pathspecs", "status", "--ignore-submodules=dirty", ...args],
+      cwd,
+      { maxBytes: 4 * 1024 * 1024 },
+    ).catch(() => undefined)
+    return result?.bytes.toString() ?? ""
+  }
 
   function gitEnv(root: string) {
     return {
@@ -255,12 +266,7 @@ export namespace ArtifactFile {
     const [branchResult, trackedResult, statusResult, logResult] = await Promise.all([
       $`git ${gitConfig} branch --show-current`.cwd(repo).env(env).quiet().nothrow().text(),
       $`git ${gitConfig} ls-files --error-unmatch -- ${relative}`.cwd(repo).env(env).quiet().nothrow(),
-      $`git ${gitConfig} status --ignore-submodules=dirty --porcelain=v1 -- ${relative}`
-        .cwd(repo)
-        .env(env)
-        .quiet()
-        .nothrow()
-        .text(),
+      gitStatus(repo, ["--porcelain=v1", "--", relative]),
       $`git ${gitConfig} log -1 --format=%H%x00%an%x00%ae%x00%aI%x00%s -- ${relative}`
         .cwd(repo)
         .env(env)
@@ -329,7 +335,7 @@ export namespace ArtifactFile {
     const [branch, commit, status, presentLocks, presentEnvironments, readme] = await Promise.all([
       $`git ${gitConfig} branch --show-current`.cwd(root).env(env).quiet().nothrow().text(),
       $`git ${gitConfig} rev-parse HEAD`.cwd(root).env(env).quiet().nothrow().text(),
-      $`git ${gitConfig} status --ignore-submodules=dirty --porcelain`.cwd(root).env(env).quiet().nothrow().text(),
+      gitStatus(root, ["--porcelain"]),
       Promise.all(lockfiles.map(async (file) => ((await Bun.file(path.join(root, file)).exists()) ? file : undefined))),
       Promise.all(
         environments.map(async (file) => ((await Bun.file(path.join(root, file)).exists()) ? file : undefined)),

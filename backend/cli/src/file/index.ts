@@ -564,15 +564,27 @@ export namespace File {
 
     if (project.vcs === "git" && (await Instance.containsCanonicalPath(full))) {
       const relative = path.relative(Instance.directory, full)
-      let diff = await $`git diff --ignore-submodules=dirty --submodule=short ${relative}`
-        .cwd(Instance.directory)
-        .quiet()
-        .nothrow()
-        .text()
+      // A name can look like an option: a file in a folder called `--output=`
+      // would otherwise have git write its diff over any file.
+      let diff =
+        await $`git --literal-pathspecs diff --ignore-submodules=dirty --submodule=short --no-ext-diff --no-textconv -- ${relative}`
+          .cwd(Instance.directory)
+          .quiet()
+          .nothrow()
+          .text()
       if (!diff.trim())
-        diff = await $`git diff --staged --submodule=short ${relative}`.cwd(Instance.directory).quiet().nothrow().text()
+        diff =
+          await $`git --literal-pathspecs diff --staged --submodule=short --no-ext-diff --no-textconv -- ${relative}`
+            .cwd(Instance.directory)
+            .quiet()
+            .nothrow()
+            .text()
       if (diff.trim()) {
-        const original = await $`git show HEAD:${relative}`.cwd(Instance.directory).quiet().nothrow().text()
+        const original = await $`git show --no-textconv HEAD:${relative}`
+          .cwd(Instance.directory)
+          .quiet()
+          .nothrow()
+          .text()
         const patch = structuredPatch(relative, relative, original, content, "old", "new", {
           context: Infinity,
           ignoreWhitespace: true,

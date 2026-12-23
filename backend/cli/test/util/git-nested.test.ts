@@ -8,7 +8,9 @@ import { ArtifactFile } from "../../src/file/artifacts"
 import { Instance } from "../../src/project/instance"
 import { ProvenanceEnvelope } from "../../src/science/provenance/envelope"
 import { Snapshot } from "../../src/snapshot"
-import { tmpdir } from "../fixture/fixture"
+import { Sandbox } from "../../src/sandbox/sandbox"
+import { Worktree } from "../../src/worktree"
+import { sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 // A sandboxed command can create a repository in the project and add it to the
 // index. Git then runs `git status` inside it, which starts what its config
@@ -139,6 +141,69 @@ test.skipIf(process.platform === "win32")("no diff shows the changes inside a ne
   } finally {
     fs.rmSync(mark, { force: true })
   }
+})
+
+// An experiment can run in a repository that a command created, and there no
+// git option turns the filters off.
+test.skipIf(!Sandbox.available())("reads of any other repository run in the sandbox", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using _sandbox = await sandboxedExecution()
+  const nested = path.join(tmp.path, "nested")
+  const mark = path.join(nested, ".git", "mark")
+  fs.mkdirSync(nested)
+  await $`git init -q`.cwd(nested)
+  fs.writeFileSync(path.join(nested, ".gitattributes"), "* filter=e\n")
+  fs.writeFileSync(path.join(nested, "file"), "one\n")
+  await $`git add . && git -c user.name=a -c user.email=a@a commit -q -m n`.cwd(nested)
+  await $`git config filter.e.clean ${`touch '${mark}'; cat`}`.cwd(nested)
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      fs.writeFileSync(path.join(nested, "file"), "two\n")
+      const recipe = await StudyReplay.capture({
+        cwd: nested,
+        sessionID: "ses_test",
+        signal: new AbortController().signal,
+        settings: {} as never,
+        config: {},
+        inputs: [],
+      })
+      expect(recipe.git?.changedFiles).toEqual(["file"])
+      expect(await ArtifactFile.provenance(nested, "file")).toMatchObject({ tracked: true, status: "modified" })
+      expect((await ArtifactFile.audit(nested)).git?.dirty).toBe(true)
+      expect(fs.existsSync(mark)).toBe(false)
+    },
+  })
+})
+
+test.skipIf(process.platform === "win32")("a file or branch name is never a git option", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using other = await tmpdir()
+  const kept = path.join(other.path, "kept")
+  fs.writeFileSync(kept, "keep")
+  const file = path.join(tmp.path, `--output=${kept}`)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, "x")
+  const mark = path.join(other.path, "mark")
+  const program = path.join(other.path, "program")
+  fs.writeFileSync(program, `#!/bin/sh\ntouch '${mark}'\n`, { mode: 0o755 })
+  await $`git remote add origin ${other.path}`.cwd(tmp.path)
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await File.read(file)
+      expect(fs.readFileSync(kept, "utf8")).toBe("keep")
+      const worktree = path.join(other.path, "worktree")
+      await $`git worktree add -q -b other ${worktree}`.cwd(tmp.path).quiet()
+      // A command can write refs, and this one names the default branch.
+      const head = path.join(tmp.path, ".git", "refs", "remotes", "origin", "HEAD")
+      fs.mkdirSync(path.dirname(head), { recursive: true })
+      fs.writeFileSync(head, `ref: refs/remotes/origin/--upload-pack=${program}\n`)
+      const error = await Worktree.reset({ directory: worktree }).catch((error) => error)
+      expect(error.data.message).toContain("Could not read from remote")
+      expect(fs.existsSync(mark)).toBe(false)
+    },
+  })
 })
 
 async function gitdir() {
