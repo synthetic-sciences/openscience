@@ -136,6 +136,8 @@ The [capability map](https://openscience.sh/docs/#/openscience/capabilities), [E
 
 GPT-6 Astra and GPT-6 Sol on Harbor, with each benchmark's native environments, verifiers and judge.
 
+For autonomous ML research, see Synthetic Sciences' [FrontierML benchmark](https://frontierml.ai/).
+
 ## Model access
 
 | Option            | Setup                                         | Cost                                                   |
