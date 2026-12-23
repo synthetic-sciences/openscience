@@ -16,6 +16,7 @@ import { safeParseJSON } from "@ai-sdk/provider-utils"
 import { clone, mergeDeep } from "remeda"
 import { ProviderTransform } from "@/provider/transform"
 import { Instance } from "@/project/instance"
+import { SessionCacheKey } from "./cache-key"
 import type { Agent } from "@/agent/agent"
 import type { MessageV2 } from "./message-v2"
 import { Plugin } from "@/plugin"
@@ -194,6 +195,7 @@ export namespace LLM {
       : ProviderTransform.options({
           model: input.model,
           sessionID: input.sessionID,
+          cacheKey: await SessionCacheKey.read(input.sessionID),
           providerOptions: provider.options,
         })
     // Keeping five deeply inferred Remeda pipe stages here can exceed
