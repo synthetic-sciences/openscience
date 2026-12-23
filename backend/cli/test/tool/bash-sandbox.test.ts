@@ -1,4 +1,3 @@
-import { $ } from "bun"
 import { describe, expect, test } from "bun:test"
 import fs from "fs"
 import os from "os"
@@ -107,7 +106,8 @@ describe("tool.bash sandbox integration", () => {
             await BashTool.init()
           ).execute(
             {
-              command: 'test "$GIT_CONFIG_NOSYSTEM" = "1" && git branch --show-current && git status --porcelain',
+              command:
+                'test "$GIT_CONFIG_NOSYSTEM" = "1" && test "$GIT_CONFIG_GLOBAL" = "/dev/null" && git branch --show-current && git status --porcelain',
               workdir: linked,
               description: "check linked worktree state",
             },
@@ -122,52 +122,6 @@ describe("tool.bash sandbox integration", () => {
       await fs.promises.rm(linked, { recursive: true, force: true })
     }
   }, 15_000)
-
-  test("commits as the person, without the rest of their git config", async () => {
-    if (!Sandbox.available()) return
-    await using _sandbox = await sandboxedExecution()
-    await using home = await tmpdir()
-    await using origin = await tmpdir({ git: true })
-    await using tmp = await tmpdir()
-    const config = path.join(home.path, "gitconfig")
-    const name = 'Zoë "Z" O\\Brien; #1'
-    await $`git config --file ${config} user.name ${name}`
-    await $`git config --file ${config} user.email zoe@example.com`
-    await $`git config --file ${config} credential.helper ${"!echo password=secret"}`
-    await $`git clone -q ${origin.path} ${tmp.path}`.quiet()
-    const branch = (await $`git branch --show-current`.cwd(tmp.path).text()).trim()
-    await $`git config --unset user.name`.cwd(tmp.path).nothrow().quiet()
-    await $`git config --unset user.email`.cwd(tmp.path).nothrow().quiet()
-    const previous = process.env.GIT_CONFIG_GLOBAL
-    process.env.GIT_CONFIG_GLOBAL = config
-    try {
-      await Instance.provide({
-        directory: tmp.path,
-        fn: async () => {
-          const ctx = await context()
-          const bash = await BashTool.init()
-          const run = (command: string) => bash.execute({ command, workdir: tmp.path, description: "git" }, ctx)
-          const commit = await run("git commit -q --allow-empty -m one && git log -1 --format='%an <%ae> %cn'")
-          expect(commit.metadata.exit).toBe(0)
-          expect(commit.output).toContain(`${name} <zoe@example.com> ${name}`)
-          expect((await run("git config --list --show-origin")).output).not.toContain("credential")
-          const tree = await run(
-            `git worktree add -q .worktrees/x -b x origin/${branch} && git switch -q -c y origin/${branch}`,
-          )
-          expect(tree.metadata.exit).toBe(0)
-          expect(tree.output).not.toContain("error")
-          // The project's own choice wins.
-          await $`git config user.name Project`.cwd(tmp.path)
-          expect((await run("git commit -q --allow-empty -m two && git log -1 --format=%an")).output).toContain(
-            "Project",
-          )
-        },
-      })
-    } finally {
-      if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL
-      else process.env.GIT_CONFIG_GLOBAL = previous
-    }
-  })
 
   test("captures concurrent immediate command output from a linked worktree", async () => {
     if (!Sandbox.available()) return

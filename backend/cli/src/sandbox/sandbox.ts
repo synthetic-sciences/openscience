@@ -6,6 +6,7 @@ import { lazy } from "@synsci/util/lazy"
 import { Log } from "@/util/log"
 import { Shell } from "@/shell/shell"
 import { GitGuard } from "./git-guard"
+import { GitIdentity } from "./git-identity"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -562,6 +563,7 @@ export namespace Sandbox {
     })
     const readableInputs = [
       ...runtimeReadRoots(input.entrypoints ?? []),
+      ...[GitIdentity.file()].filter((file) => file !== os.devNull),
       ...input.workspace,
       ...(input.readable ?? []),
       ...(input.readOnly ?? []),

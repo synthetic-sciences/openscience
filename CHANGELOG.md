@@ -8,9 +8,9 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- While the sandbox is on, commands and the agent's file tools can no longer change `.git/hooks` or `.git/config`, or redirect git to other settings. A command could leave a hook there that ran later, outside the sandbox. Commits, new branches and stashes work as before. Inside the sandbox, `git config`, `git remote add` and `git submodule update --init` now fail; `git push -u`, `git branch -m` and `git branch -d` do their work but do not save the config, and a branch started from a remote branch does not track it. Worktrees inside the project can be added and removed. The agent is told so. Setting the remote and pushing from the Repository tab still work.
+- While the sandbox is on, commands and the agent's file tools can no longer change `.git/hooks` or `.git/config`, or redirect git to other settings. A command could leave a hook there that ran later, outside the sandbox. Commits, new branches and stashes work as before. Inside the sandbox, `git config`, `git remote add` and `git submodule update --init` now fail; `git push -u`, `git branch -m` and `git branch -d` do their work but do not save the config. Worktrees inside the project can be added and removed. The agent is told so. Setting the remote and pushing from the Repository tab still work.
 
-- With the sandbox on, the agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from commands.
+- The agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from the agent's commands. A branch the agent starts from a remote branch no longer tracks it.
 
 - A sandboxed command can no longer uncover a hidden credential file inside the project by renaming a folder above it.
 

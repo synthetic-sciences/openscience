@@ -14,6 +14,7 @@ import { Global } from "@/global"
 import { DataRootBarrier } from "@/global/data-root-barrier"
 import { ToolOutputPath } from "@/tool/tool-output-path"
 import { SignInStorage } from "@/sign-in-storage"
+import { GitIdentity } from "@/sandbox/git-identity"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { CONTROL_PLANE_ENV_PREFIXES } from "@/util/control-plane-env"
@@ -1662,7 +1663,7 @@ export namespace OpenScience {
       {
         ...filterEnvForKernel(env, platform),
         GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: os.devNull,
+        GIT_CONFIG_GLOBAL: GitIdentity.file(),
         GIT_TERMINAL_PROMPT: "0",
         ...overlay,
       },
@@ -1732,7 +1733,7 @@ export namespace OpenScience {
     const merged = {
       ...mergeByokEnv(filterEnvForSubprocess(env), resolved.auth),
       GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: os.devNull,
+      GIT_CONFIG_GLOBAL: GitIdentity.file(),
       GIT_TERMINAL_PROMPT: "0",
     }
     return { env: merged, overlay: inheritedOverlay(merged, resolved) }
