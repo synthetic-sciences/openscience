@@ -732,6 +732,13 @@ export type EventMessagePartRemoved = {
   }
 }
 
+export type EventVcsBranchUpdated = {
+  type: "vcs.branch.updated"
+  properties: {
+    branch?: string
+  }
+}
+
 export type EventProjectAccessChanged = {
   type: "project.access.changed"
   properties: {
@@ -759,13 +766,6 @@ export type EventProjectAccessChanged = {
       }
     }
     narrowing: boolean
-  }
-}
-
-export type EventVcsBranchUpdated = {
-  type: "vcs.branch.updated"
-  properties: {
-    branch?: string
   }
 }
 
@@ -1901,8 +1901,8 @@ export type Event =
   | EventMessageRemoved
   | EventMessagePartUpdated
   | EventMessagePartRemoved
-  | EventProjectAccessChanged
   | EventVcsBranchUpdated
+  | EventProjectAccessChanged
   | EventPermissionAsked
   | EventPermissionCancelled
   | EventPermissionReplied
