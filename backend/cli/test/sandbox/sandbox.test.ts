@@ -232,6 +232,44 @@ describe("Sandbox.bubblewrapArgs", () => {
     expect(args[i + 2]).toBe("/work/project")
   })
 
+  // Arch (filesystem 2025.10) and Fedora 42 make /usr/sbin a symlink to bin.
+  // The /usr runtime mount already reproduces it, and bwrap cannot mount on a
+  // symlink destination: "Can't mount on symlink destination /usr/sbin".
+  test("does not mount again on a path the /usr runtime mount already provides", () => {
+    const args = Sandbox.bubblewrapArgs({
+      writable: ["/work/project"],
+      readable: ["/usr/sbin", "/usr/local/bin", "/work/reference"],
+      readableAliases: [{ source: "/usr/bin", destination: "/usr/sbin" }],
+      network: false,
+    })
+    const destinations = args.flatMap((value, index) =>
+      value === "--ro-bind-try" || value === "--bind-try" ? [args[index + 2]] : [],
+    )
+    expect(destinations).not.toContain("/usr/sbin")
+    expect(destinations).not.toContain("/usr/local/bin")
+    expect(destinations).toContain("/work/reference")
+    expect(args).toContain("/usr")
+  })
+
+  test("keeps an alias target outside the runtime mounts reachable when /usr already has the link", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "openscience-bwrap-usr-link-"))
+    try {
+      const source = fs.realpathSync.native(root)
+      const args = Sandbox.bubblewrapArgs({
+        writable: ["/work/project"],
+        readableAliases: [{ source, destination: "/usr/lib/openscience-test-tool" }],
+        network: false,
+      })
+      const mounts = args.flatMap((value, index) =>
+        value === "--ro-bind-try" ? [[args[index + 1], args[index + 2]]] : [],
+      )
+      expect(mounts).not.toContainEqual([source, "/usr/lib/openscience-test-tool"])
+      expect(mounts).toContainEqual([source, source])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("re-mounts a nested exact runtime read-only after its writable workspace ancestor", () => {
     const workspace = "/work/project"
     const runtime = "/work/project/.data/conda/envs/exact"
