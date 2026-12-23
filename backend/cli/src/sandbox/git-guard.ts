@@ -12,14 +12,14 @@ import { Log } from "@/util/log"
  *
  * Out of reach here: a `.git`, hooks folder or config that is a symlink and can
  * be replaced (Linux), and hooks a project keeps in its own tree (husky). For
- * sandboxed commands also: repositories nested below a writable root, and one
- * that the command itself creates. That includes the project folder: git uses
- * it as a git directory when a command damages `.git` and puts `HEAD`,
- * `objects` and `refs` beside it. Another sandbox of the project could also
- * swap a folder between the choice of the mounts and bubblewrap making them. On
- * Linux, a program outside the sandbox that replaces `config` (as `git config`
- * does) also uncovers it in the sandboxes already running; the app's own
- * changes go through GitConfig.
+ * sandboxed commands also: repositories and linked worktrees nested below a
+ * writable root, and a repository that the command itself creates. That includes
+ * the project folder: git uses it as a git directory when a command damages
+ * `.git` and puts `HEAD`, `objects` and `refs` beside it. Another sandbox of the
+ * project could also swap a folder between the choice of the mounts and
+ * bubblewrap making them. On Linux, a program outside the sandbox that replaces
+ * `config` (as `git config` does) also uncovers it in the sandboxes already
+ * running; the app's own changes go through GitConfig.
  */
 export namespace GitGuard {
   const log = Log.create({ service: "sandbox.git" })
@@ -44,7 +44,7 @@ export namespace GitGuard {
 
   /** What the agent is told, before it tries and again when a command is refused. */
   export const RULE =
-    "The sandbox protects .git: hooks and config are read-only, for commands and file tools alike, and .git cannot be renamed. Commits, new branches, stashes and `git push origin <branch>` are unaffected. `git config`, `git remote add` and `git submodule update --init` fail. `git push -u`, `git branch -m`, `git branch -d` and checking out a remote branch do their work, but report that they could not save the config. Do not run `git worktree remove`: it deletes the checkout and then fails. For one command, pass a setting with `git -c key=value`. When a permanent change is needed, ask the user to make it in the Terminal tab; do not work around it."
+    "The sandbox protects .git: hooks and config are read-only, for commands and file tools alike, and .git cannot be renamed. Commits, new branches, stashes and `git push origin <branch>` are unaffected. `git config`, `git remote add` and `git submodule update --init` fail. `git push -u`, `git branch -m`, `git branch -d` and checking out a remote branch do their work, but report that they could not save the config. Create worktrees inside the project; `git worktree add` and `git worktree remove` work there. Add `--no-track` when you start a branch or worktree from a remote branch. For one command, pass a setting with `git -c key=value`. When a permanent change is needed, ask the user to make it in the Terminal tab; do not work around it."
 
   /** Whether command output shows a write to git's settings being refused.
    * `context` is the command and its folder: after `cd .git/hooks`, the error
@@ -112,7 +112,7 @@ export namespace GitGuard {
     kind(path.join(directory, "HEAD")) === "file" && kind(path.join(directory, "objects")) === "directory"
 
   /** The shared git directories the writable roots expose, and pointer files to them. */
-  function repositories(roots: string[]) {
+  function repositories(roots: string[], strict: boolean) {
     const pointers: string[] = []
     const shared = new Set<string>()
     for (const root of roots) {
@@ -137,11 +137,26 @@ export namespace GitGuard {
     for (const git of shared) {
       for (const entry of directories(path.join(git, "worktrees"))) {
         const checkout = resolve(entry, read(path.join(entry, "gitdir"))?.trim())
-        if (checkout) pointers.push(...pointer(path.dirname(checkout)))
+        if (checkout && (strict || !removable(entry, roots))) pointers.push(...pointer(path.dirname(checkout)))
       }
     }
     const writable = (file: string) => roots.some((root) => Filesystem.contains(root, file))
     return { pointers: [...new Set(pointers)].filter(writable), shared: [...shared].filter(writable) }
+  }
+
+  /** Whether a git directory's entry for a linked worktree belongs to one inside
+   * the project. A command may remove those, and `git worktree remove` cannot
+   * delete what is protected. It can redirect one too, but it could as well
+   * create a repository there. A worktree that is, or holds, a root stays guarded. */
+  function removable(entry: string, roots: string[]) {
+    const gitdir = read(path.join(entry, "gitdir"))?.trim()
+    if (!gitdir) return false
+    const checkout = path.dirname(path.resolve(entry, gitdir))
+    // It may be gone already, with only the entry left to prune.
+    const real = resolve(checkout, ".") ?? checkout
+    return (
+      roots.some((root) => Filesystem.contains(root, real)) && !roots.some((root) => Filesystem.contains(real, root))
+    )
   }
 
   const pointer = (checkout: string) => {
@@ -170,16 +185,17 @@ export namespace GitGuard {
     return [...new Set([...named, ...search(parent)])].flatMap((entry) => [entry, ...submodules(entry)])
   }
 
-  /** Every path to keep unwritable below canonical writable `roots`. Some may not exist yet. */
-  export function paths(roots: string[]): string[] {
-    const found = repositories(roots)
+  /** Every path to keep unwritable below canonical writable `roots`. Some may
+   * not exist yet. With `strict`, that includes every linked worktree. */
+  export function paths(roots: string[], strict = false): string[] {
+    const found = repositories(roots, strict)
     return [
       ...found.pointers,
       ...found.shared.flatMap((shared) => [
         ...Object.keys(SETTINGS).map((name) => path.join(shared, name)),
-        ...directories(path.join(shared, "worktrees")).flatMap((entry) =>
-          ["commondir", "gitdir", "config.worktree"].map((name) => path.join(entry, name)),
-        ),
+        ...directories(path.join(shared, "worktrees"))
+          .filter((entry) => strict || !removable(entry, roots))
+          .flatMap((entry) => ["commondir", "gitdir", "config.worktree"].map((name) => path.join(entry, name))),
       ]),
     ]
   }
@@ -202,7 +218,8 @@ export namespace GitGuard {
       (item) => fold(path.basename(item)) === ".git" && kind(item) === "missing",
     )
     return [
-      ...paths(ancestors),
+      // Every ancestor counts as a root here, so none tells which worktree is the project's.
+      ...paths(ancestors, true),
       ...absent.filter((item) => item === file),
       ...absent.flatMap((item) => Object.keys(SETTINGS).map((name) => path.join(item, name))),
     ].some((item) => Filesystem.contains(fold(item), fold(file)))

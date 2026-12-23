@@ -8,6 +8,12 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- While the sandbox is on, commands and the agent's file tools can no longer change `.git/hooks` or `.git/config`, or redirect git to other settings. A command could leave a hook there that ran later, outside the sandbox. Commits, new branches and stashes work as before. Inside the sandbox, `git config`, `git remote add` and `git submodule update --init` now fail; `git push -u`, `git branch -m`, `git branch -d` and checking out a remote branch do their work but do not save the config. Worktrees inside the project can be added and removed. The agent is told so. Setting the remote and pushing from the Repository tab still work.
+
+- A sandboxed command can no longer uncover a hidden credential file inside the project by renaming a folder above it.
+
+- With the sandbox on, the Repository tab works in a linked worktree whose main repository is in another folder. It failed with `gitfile does not point to a valid repository`.
+
 - A remote connector can use plain HTTP to a container host or pod, such as `http://host.containers.internal`, after you turn on **Allow unencrypted HTTP** (`allowInsecureHttp` in the config). Without it, URLs other than `localhost` must still use HTTPS. A sign-in server at another plain-HTTP address, such as a Keycloak container, can be listed under **Plain-HTTP sign-in addresses** (`insecureHttpOrigins`).
 
 - The list of changed files at the end of a reply is collapsed to one row with the totals. Select the row to show or hide the files.

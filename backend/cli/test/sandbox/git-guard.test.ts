@@ -329,17 +329,40 @@ process.exit(0)`,
     expect(fs.readdirSync(path.join(outside, "victim"))).toEqual([])
   })
 
-  live("cannot point a worktree inside the project elsewhere", async () => {
+  live("a later command can remove a worktree inside the project", async () => {
+    await using tmp = await tmpdir()
+    const repo = await repository(tmp.path)
+    const run = (command: string) => sandboxed(command, repo.main, [repo.main])
+    const outside = path.join(repo.git, "worktrees", "linked")
+    const pointer = fs.readFileSync(path.join(outside, "commondir"), "utf8")
+    expect(await run("git worktree add -q .worktrees/x -b x && git worktree add -q .worktrees/y -b y")).toMatchObject({
+      exit: 0,
+    })
+    expect(await run("cd .worktrees/x && echo a > a && git add a && git commit -qm a")).toMatchObject({ exit: 0 })
+    expect(await run("git worktree remove .worktrees/x")).toMatchObject({ exit: 0 })
+    expect(await run("rm -rf .worktrees/y")).toMatchObject({ exit: 0 })
+    expect(await run("git worktree prune && git branch -D y")).toMatchObject({ exit: 0 })
+    expect(fs.readdirSync(path.join(repo.main, ".worktrees"))).toEqual([])
+    expect(fs.readdirSync(path.join(repo.git, "worktrees"))).toEqual(["linked"])
+    expect((await run(`echo /evil > ${outside}/commondir`)).exit).not.toBe(0)
+    expect((await run(`mv ${outside} ${outside}2`)).exit).not.toBe(0)
+    expect(fs.readFileSync(path.join(outside, "commondir"), "utf8")).toBe(pointer)
+  })
+
+  live("cannot redirect the project when it is itself a worktree inside another writable folder", async () => {
     await using tmp = await tmpdir()
     const repo = await repository(tmp.path)
     await $`git worktree add -q .worktrees/x -b x`.cwd(repo.main).quiet()
-    const pointer = path.join(repo.main, ".worktrees", "x", ".git")
-    const before = fs.readFileSync(pointer, "utf8")
-    for (const command of ["echo 'gitdir: /evil' > .worktrees/x/.git", "mv .worktrees/x .worktrees/y"])
-      expect((await sandboxed(command, repo.main, [repo.main])).exit).not.toBe(0)
-    expect(fs.readFileSync(pointer, "utf8")).toBe(before)
-    const work = "cd .worktrees/x && echo a > a && git add a && git commit -qm a"
-    expect(await sandboxed(work, repo.main, [repo.main])).toMatchObject({ exit: 0 })
+    const project = path.join(repo.main, ".worktrees", "x")
+    const entry = path.join(repo.git, "worktrees", "x")
+    for (const command of ["echo /evil > .git", `echo /evil > ${entry}/commondir`, `mv ${entry} ${entry}2`])
+      expect((await sandboxed(command, project, [project, repo.main])).exit).not.toBe(0)
+    expect((await $`git status --short`.cwd(project).quiet()).exitCode).toBe(0)
+    // The project may also be a folder of that worktree.
+    const folder = path.join(project, "folder")
+    fs.mkdirSync(folder)
+    for (const command of [`echo /evil > ${project}/.git`, `echo /evil > ${entry}/commondir`])
+      expect((await sandboxed(command, folder, [folder, repo.main])).exit).not.toBe(0)
   })
 
   test("a grant of /tmp does not bring host folders above the project into the private /tmp", () => {
