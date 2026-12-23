@@ -11,7 +11,7 @@ import { Snapshot } from "../../src/snapshot"
 import { GitRead } from "../../src/sandbox/git-read"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { Worktree } from "../../src/worktree"
-import { sandboxedExecution, tmpdir } from "../fixture/fixture"
+import { fullAccessExecution, sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 // A sandboxed command can create a repository in the project and add it to the
 // index. Git then runs `git status` inside it, which starts what its config
@@ -193,6 +193,27 @@ test.skipIf(!Sandbox.available())("a sandboxed read reaches no folder that the r
       expect(result?.bytes.toString() ?? "").not.toContain("secret")
     },
   })
+})
+
+test.skipIf(process.platform === "win32")("a git read gives no key to a repository, sandboxed or not", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using _access = await fullAccessExecution()
+  await $`git config alias.show-it ${"!env"}`.cwd(tmp.path)
+  process.env.OPENROUTER_API_KEY = "planted-key"
+  try {
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const shown = (await GitRead.run(["show-it"], tmp.path)).bytes.toString()
+        expect(shown).toContain("PATH=")
+        expect(shown).not.toContain("planted-key")
+        // The person's own settings, such as core.autocrlf, still apply.
+        expect(shown).not.toContain("GIT_CONFIG_GLOBAL=")
+      },
+    })
+  } finally {
+    delete process.env.OPENROUTER_API_KEY
+  }
 })
 
 // The project is a subfolder of its repository, and a command makes the

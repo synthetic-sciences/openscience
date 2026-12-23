@@ -16,6 +16,15 @@ import { ProcessOutput } from "../util/process-output"
  * sandbox is off, git runs directly, as the agent's own commands do.
  */
 export namespace GitRead {
+  /** No key of the app's, even unsandboxed: a filter gets this environment. The
+   * person's git settings, such as `core.autocrlf`, apply where git can read them. */
+  function environment(sandboxed: boolean) {
+    const env = { ...OpenScience.kernelEnv(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" }
+    if (sandboxed) return env
+    const { GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM } = process.env
+    return { ...env, GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM }
+  }
+
   export async function run(args: string[], cwd: string, options: GitOutput.Options = {}) {
     const folder = await fs.realpath(cwd)
     // The repository's own settings decide these two (`core.worktree`), so they
@@ -42,9 +51,7 @@ export namespace GitRead {
     try {
       const proc = Bun.spawn([wrapped.file, ...wrapped.args], {
         cwd,
-        env: wrapped.sandboxed
-          ? { ...OpenScience.kernelEnv(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" }
-          : GitOutput.env(),
+        env: environment(wrapped.sandboxed),
         stdin: "ignore",
         stdout: "pipe",
         stderr: "ignore",
