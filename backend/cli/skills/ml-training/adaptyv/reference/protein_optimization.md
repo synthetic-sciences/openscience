@@ -108,7 +108,9 @@ print(f"Solubility score: {result['score']}")
 
 **Usage:**
 ```python
-# Install: uv pip install soluprot
+# SoluProt is a web service (https://loschmidt.chemi.muni.cz/soluprot/), not a
+# Python package. predict_solubility() below stands for a call to that service.
+# Do NOT `pip install soluprot`: that PyPI name is an unrelated placeholder.
 from soluprot import predict_solubility
 
 def screen_variants_soluprot(sequences):
@@ -152,7 +154,9 @@ soluble_variants = [r for r in results if r['predicted_soluble']]
 
 **Usage:**
 ```python
-# Install: uv pip install soluble-mpnn
+# SolubleMPNN is a weight set in https://github.com/dauparas/ProteinMPNN (run it
+# from a clone of that repository); optimize_sequence() below stands for that run.
+# Do NOT `pip install soluble-mpnn`: that PyPI name is an unrelated placeholder.
 from soluble_mpnn import optimize_sequence
 
 def optimize_for_solubility(sequence, structure_pdb=None):
