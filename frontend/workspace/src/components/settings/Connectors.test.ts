@@ -11,6 +11,7 @@ import {
   connectorConflictsWithCatalogPreset,
   connectorIdentity,
   connectorMatchesCatalogSetup,
+  connectorNeedsInsecureHttp,
 } from "./connector-form"
 
 describe("Connector Settings form behavior", () => {
@@ -43,6 +44,53 @@ describe("Connector Settings form behavior", () => {
     expect(form.headers).toContain("••••••••")
     expect(form.clientSecret).toBe("••••••••")
     expect(buildConnectorConfig(form)).toEqual(original)
+  })
+
+  test("saves plain HTTP to a container host only with the explicit opt-in, and keeps it on edit", () => {
+    const url = "http://host.containers.internal:8080/mcp"
+    expect(connectorNeedsInsecureHttp(url)).toBeTrue()
+    expect(connectorNeedsInsecureHttp("http://localhost:4096/mcp")).toBeFalse()
+    expect(connectorNeedsInsecureHttp("https://mcp.example.org/mcp")).toBeFalse()
+
+    expect(() => buildConnectorConfig({ ...blankConnectorForm("remote"), url })).toThrow(
+      "Select Allow unencrypted HTTP",
+    )
+    const saved = buildConnectorConfig({ ...blankConnectorForm("remote"), url, allowInsecureHttp: true })
+    expect(saved).toEqual({ type: "remote", url, allowInsecureHttp: true, oauth: {} })
+
+    const form = connectorFormFromConfig("box", saved)
+    expect(form.allowInsecureHttp).toBeTrue()
+    expect(buildConnectorConfig(form)).toEqual(saved)
+    // A stale tick does not leak into an HTTPS or loopback URL.
+    expect(buildConnectorConfig({ ...form, url: "https://mcp.example.org/mcp" })).not.toHaveProperty(
+      "allowInsecureHttp",
+    )
+  })
+
+  test("lists extra plain-HTTP sign-in origins only with the opt-in, one per line", () => {
+    const url = "http://host.containers.internal:8080/mcp"
+    const base = { ...blankConnectorForm("remote"), url, allowInsecureHttp: true }
+    const saved = buildConnectorConfig({
+      ...base,
+      insecureHttpOrigins: " http://keycloak.containers.internal:9000 \n\nhttp://10.0.0.7:8081\n",
+    })
+    expect(saved).toMatchObject({
+      allowInsecureHttp: true,
+      insecureHttpOrigins: ["http://keycloak.containers.internal:9000", "http://10.0.0.7:8081"],
+    })
+    expect(connectorFormFromConfig("box", saved).insecureHttpOrigins).toBe(
+      "http://keycloak.containers.internal:9000\nhttp://10.0.0.7:8081",
+    )
+    expect(() => buildConnectorConfig({ ...base, insecureHttpOrigins: "http://keycloak:9000/realms/lab" })).toThrow(
+      "origin only",
+    )
+    expect(() => buildConnectorConfig({ ...base, insecureHttpOrigins: "https://keycloak.example" })).toThrow(
+      "http:// origin",
+    )
+    // Without the opt-in (an HTTPS URL), stale entries are dropped, not saved.
+    expect(
+      buildConnectorConfig({ ...base, url: "https://mcp.example.org/mcp", insecureHttpOrigins: "http://k:9000" }),
+    ).not.toHaveProperty("insecureHttpOrigins")
   })
 
   test("rejects invalid JSON, URLs, and timeout values before an SDK write", () => {

@@ -65,14 +65,47 @@ export namespace McpUrl {
     return undefined
   }
 
+  /** Whether `value` is plain HTTP to a host outside the loopback allowlist:
+   * the case a connector must opt in to with `allowInsecureHttp`. */
+  export function insecureHttp(value: URL): boolean {
+    return value.protocol === "http:" && !loopback(value)
+  }
+
+  export interface EndpointOptions {
+    /** The connector's explicit opt-in to plain HTTP to any host, for a server
+     * on a trusted network such as a container host or a Kubernetes pod.
+     * Requests, headers and tokens then travel unencrypted. */
+    allowInsecureHttp?: boolean
+  }
+
+  /** Why `input` cannot be listed in `insecureHttpOrigins`: an entry names one
+   * plain-HTTP origin (scheme, host, port) and nothing more. */
+  export function insecureOriginProblem(input: string): string | undefined {
+    const label = `insecureHttpOrigins entry "${input}"`
+    if (!URL.canParse(input)) return `${label} is not a valid URL`
+    const value = new URL(input)
+    if (value.protocol !== "http:") return `${label} must be an http:// origin; HTTPS addresses need no listing`
+    if (value.username || value.password) return `${label} must not contain URL credentials`
+    if (value.pathname !== "/" || value.search || value.hash)
+      return `${label} must be an origin only, such as http://host:port, without a path, query or fragment`
+    return undefined
+  }
+
   /** Why `input` cannot be saved as a remote MCP endpoint, or undefined when it can.
    * Non-secret query parameters such as a tool selection are allowed; the URL
    * is stored in config and shown in logs, so credentials belong in headers. */
-  export function endpointProblem(input: string | URL): string | undefined {
+  export function endpointProblem(input: string | URL, options: EndpointOptions = {}): string | undefined {
     if (typeof input === "string" && !URL.canParse(input)) return "Remote MCP URL is not a valid URL"
     const value = new URL(input)
-    const network = networkProblem(value, "Remote MCP URL", true)
-    if (network) return network
+    if (insecureHttp(value)) {
+      if (options.allowInsecureHttp !== true) {
+        return "Remote MCP URL must use HTTPS (loopback HTTP is allowed; for HTTP to another host, such as a container host, set allowInsecureHttp)"
+      }
+      if (value.username || value.password) return "Remote MCP URL must not contain URL credentials"
+    } else {
+      const network = networkProblem(value, "Remote MCP URL", true)
+      if (network) return network
+    }
     if (value.hash) return "Remote MCP URL must not contain a fragment (#…)"
     const name = credentialParameter(value)
     if (name) {

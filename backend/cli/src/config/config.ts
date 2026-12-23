@@ -586,11 +586,21 @@ export namespace Config {
       type: z.literal("remote").describe("Type of MCP server connection"),
       url: z
         .string()
-        .superRefine((url, ctx) => {
-          const problem = McpUrl.endpointProblem(url)
-          if (problem) ctx.addIssue({ code: "custom", message: problem })
-        })
-        .describe("HTTPS URL of the remote MCP server"),
+        .describe(
+          "HTTPS URL of the remote MCP server. Plain HTTP is allowed for loopback hosts, and for other hosts with allowInsecureHttp",
+        ),
+      allowInsecureHttp: z
+        .boolean()
+        .optional()
+        .describe(
+          "Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.",
+        ),
+      insecureHttpOrigins: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Other plain-HTTP origins (http://host:port) that OAuth sign-in may use, such as a sign-in server in another container. Needs allowInsecureHttp. Tokens sent to these origins are not encrypted.",
+        ),
       enabled: z.boolean().optional().describe("Enable or disable the MCP server on startup"),
       headers: z.record(z.string(), z.string()).optional().describe("Headers to send with the request"),
       oauth: z
@@ -607,6 +617,21 @@ export namespace Config {
         .describe("Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified."),
     })
     .strict()
+    .superRefine((value, ctx) => {
+      const problem = McpUrl.endpointProblem(value.url, { allowInsecureHttp: value.allowInsecureHttp })
+      if (problem) ctx.addIssue({ code: "custom", path: ["url"], message: problem })
+      const origins = value.insecureHttpOrigins ?? []
+      if (origins.length > 0 && value.allowInsecureHttp !== true)
+        ctx.addIssue({
+          code: "custom",
+          path: ["insecureHttpOrigins"],
+          message: "insecureHttpOrigins needs allowInsecureHttp: true",
+        })
+      origins.forEach((origin, index) => {
+        const message = McpUrl.insecureOriginProblem(origin)
+        if (message) ctx.addIssue({ code: "custom", path: ["insecureHttpOrigins", index], message })
+      })
+    })
     .meta({
       ref: "McpRemoteConfig",
     })
@@ -670,7 +695,8 @@ export namespace Config {
     const stored = (() => {
       if (previous?.type !== "remote") return undefined
       try {
-        return McpRemoteUrl.endpoint(previous.url).toString() === McpRemoteUrl.endpoint(value.url).toString()
+        return McpRemoteUrl.endpoint(previous.url, previous).toString() ===
+          McpRemoteUrl.endpoint(value.url, value).toString()
           ? previous
           : undefined
       } catch {

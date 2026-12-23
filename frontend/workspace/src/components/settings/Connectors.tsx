@@ -3,6 +3,7 @@ import { For, Show, createMemo, createSignal, onMount } from "solid-js"
 import { Button } from "@synsci/ui/button"
 import { Select } from "@synsci/ui/select"
 import { Switch } from "@synsci/ui/switch"
+import { Checkbox } from "@synsci/ui/checkbox"
 import { Icon } from "@synsci/ui/icon"
 import { showToast } from "@synsci/ui/toast"
 import { useDialog } from "@synsci/ui/context/dialog"
@@ -34,6 +35,7 @@ import {
   connectorFormFromConfig,
   connectorConflictsWithCatalogPreset,
   connectorIdentity,
+  connectorNeedsInsecureHttp,
   maskConnectorConfig,
   type ConfiguredMcp,
   type ConnectorFormState,
@@ -60,6 +62,9 @@ const OAUTH_OPTIONS = [
 
 export default function Connectors() {
   const sync = useGlobalSync()
+  // A new install has no `mcp` object yet; a path set through it would throw.
+  const setMcpEntry = (name: string, value: ConfiguredMcp) =>
+    sync.set("config", "mcp", (current = {}) => ({ ...current, [name]: value }))
   const sdk = useGlobalSDK()
   const dialog = useDialog()
   const platform = usePlatform()
@@ -227,7 +232,7 @@ export default function Connectors() {
     try {
       const next = { ...config, enabled: on }
       await sdk.client.mcp.config.set({ name, config: next, scope: "global" })
-      sync.set("config", "mcp", name, next)
+      setMcpEntry(name, next)
       await refresh()
     } catch (err) {
       showToast({
@@ -448,13 +453,13 @@ export default function Connectors() {
       const config = catalogPresetConfig(setup)
       if (!configured) {
         await sdk.client.mcp.config.set({ name: setup.name, config, scope: "global" })
-        sync.set("config", "mcp", setup.name, maskConnectorConfig(config))
+        setMcpEntry(setup.name, maskConnectorConfig(config))
         created = true
       }
       await refresh()
       if (setup.one_click_connect) {
         await beginAuthentication(setup.name)
-        sync.set("config", "mcp", setup.name, { ...maskConnectorConfig(config), enabled: true })
+        setMcpEntry(setup.name, { ...maskConnectorConfig(config), enabled: true })
         await refresh()
         await inspect(setup.name)
         showToast({
@@ -539,7 +544,7 @@ export default function Connectors() {
           return next
         })
       }
-      sync.set("config", "mcp", name, maskConnectorConfig(config))
+      setMcpEntry(name, maskConnectorConfig(config))
       const latest = result.data ?? {}
       setStatus(latest)
       closeForm()
@@ -1223,6 +1228,30 @@ function ConnectorForm(props: {
                 placeholder="https://mcp.example.com/mcp"
               />
             </div>
+            <Show when={connectorNeedsInsecureHttp(props.state.url)}>
+              <div class="connectors-form__field" data-span="full">
+                <Checkbox
+                  checked={props.state.allowInsecureHttp}
+                  onChange={(v: boolean) => set("allowInsecureHttp", v)}
+                  description={language.t("settings.connectors.form.insecureHttp.description")}
+                >
+                  {language.t("settings.connectors.form.insecureHttp")}
+                </Checkbox>
+              </div>
+              <Show when={props.state.allowInsecureHttp}>
+                <div class="connectors-form__field" data-span="full">
+                  <FormField
+                    label={language.t("settings.connectors.form.insecureOrigins")}
+                    value={props.state.insecureHttpOrigins}
+                    onInput={(v) => set("insecureHttpOrigins", v)}
+                    multiline
+                    mono
+                    placeholder="http://keycloak.containers.internal:9000"
+                  />
+                </div>
+                <p class="connectors-form__hint">{language.t("settings.connectors.form.insecureOrigins.hint")}</p>
+              </Show>
+            </Show>
             <div class="connectors-form__field connectors-form__select">
               <span>OAuth</span>
               <Select

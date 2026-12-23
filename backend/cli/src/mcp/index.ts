@@ -178,7 +178,7 @@ export namespace MCP {
 
   function remoteCredentialFetch(mcpName: string, expected: Config.Mcp, options: { allowDisabled?: boolean } = {}) {
     if (expected.type !== "remote") throw new Error(`MCP connector ${mcpName} is not remote`)
-    const endpointOrigin = McpRemoteUrl.endpoint(expected.url).origin
+    const endpointOrigin = McpRemoteUrl.endpoint(expected.url, expected).origin
     let fingerprint: Promise<string> | undefined
     const authorityFingerprint = () => (fingerprint ??= oauthAuthorityFingerprint(expected))
     return (url: string | URL, init?: RequestInit) => {
@@ -186,7 +186,12 @@ export namespace MCP {
       return CredentialLifecycle.dispatch(
         async () => {
           const current = await assertRemoteAuthority(mcpName, expected, options)
-          const targetOrigin = McpRemoteUrl.discovered(url, expected.url, "MCP or OAuth request URL").origin
+          const targetOrigin = McpRemoteUrl.discovered(
+            url,
+            expected.url,
+            "MCP or OAuth request URL",
+            expected.insecureHttpOrigins,
+          ).origin
           const headers = new Headers(init?.headers)
           if (targetOrigin !== endpointOrigin) {
             // Configured headers are authority for the MCP endpoint, not for a
@@ -838,6 +843,7 @@ export namespace MCP {
             clientId: oauthConfig?.clientId,
             clientSecret: oauthConfig?.clientSecret,
             scope: oauthConfig?.scope,
+            insecureHttpOrigins: mcp.insecureHttpOrigins,
           },
           {
             onRedirect: async (url) => {
@@ -1506,10 +1512,11 @@ export namespace MCP {
           clientId: oauthConfig?.clientId,
           clientSecret: oauthConfig?.clientSecret,
           scope: oauthConfig?.scope,
+          insecureHttpOrigins: mcpConfig.insecureHttpOrigins,
         },
         {
           onRedirect: async (url) => {
-            McpRemoteUrl.discovered(url, mcpConfig.url, "OAuth authorization URL")
+            McpRemoteUrl.discovered(url, mcpConfig.url, "OAuth authorization URL", mcpConfig.insecureHttpOrigins)
             await McpAuth.updateOAuthAuthorizationUrl(mcpName, oauthState, url.toString())
             capturedUrl = url
           },
@@ -1860,7 +1867,12 @@ export namespace MCP {
       const provider = new McpOAuthProvider(
         mcpName,
         config.url,
-        { clientId: oauth?.clientId, clientSecret: oauth?.clientSecret, scope: oauth?.scope },
+        {
+          clientId: oauth?.clientId,
+          clientSecret: oauth?.clientSecret,
+          scope: oauth?.scope,
+          insecureHttpOrigins: config.insecureHttpOrigins,
+        },
         { onRedirect: async () => undefined },
         {
           verify: () =>
