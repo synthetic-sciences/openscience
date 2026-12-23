@@ -7,7 +7,7 @@ import { Tool } from "./tool"
 import path from "path"
 import DESCRIPTION from "./bash.txt"
 import { GitGuard } from "@/sandbox/git-guard"
-import { gitIdentity } from "@/sandbox/git-identity"
+import { GitIdentity } from "@/sandbox/git-identity"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
 import { lazy } from "@synsci/util/lazy"
@@ -528,6 +528,8 @@ export const BashTool = Tool.define("bash", async () => {
       let exited = false
       let aborted = false
       const stopped: { reason?: string } = {}
+      // Before the lock: git may be slow to answer.
+      const user = await GitIdentity.read(cwd)
       const { proc, command, kill, sandbox, completion, drain } = await AuthoritySignal.exclusive(async () => {
         const current = await ExecutionAuthority.require({
           projectID: Instance.project.id,
@@ -558,8 +560,7 @@ export const BashTool = Tool.define("bash", async () => {
         const credentialEnv = network
           ? await HostCredentials.publishEnv(sandbox.temporary, await HostCredentials.discover()).catch(() => ({}))
           : {}
-        const identity =
-          sandbox.sandboxed && sandbox.temporary ? await gitIdentity(sandbox.temporary, cwd).catch(() => ({})) : {}
+        const identity = sandbox.sandboxed && sandbox.temporary ? await GitIdentity.write(sandbox.temporary, user) : {}
         return OpenScience.withSubprocessEnv(process.env, async (env, overlay) => {
           const cache = sandbox.sandboxed ? Sandbox.cacheEnvironment(current.scratch ?? current.workspace) : {}
           let child: ReturnType<typeof spawn>
