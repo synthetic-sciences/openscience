@@ -10,6 +10,7 @@ import { assertExternalDirectory } from "../../src/tool/external-directory"
 import { EditTool } from "../../src/tool/edit"
 import { ReadTool } from "../../src/tool/read"
 import { WriteTool } from "../../src/tool/write"
+import { SessionCompaction } from "../../src/session/compaction"
 import { executionSession, sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 async function context() {
@@ -121,6 +122,32 @@ describe.skipIf(!Sandbox.available())("file tools and git settings", () => {
         for (const file of [".git", ".git/config", "sub/.git/hooks/pre-commit"])
           expect(await write(file)).toContain(GitGuard.RULE)
         expect(await write("hooks/pre-commit")).toBe("allowed")
+      },
+    })
+  })
+
+  // A sandboxed command can leave such a link for the next handoff to follow.
+  test("cover a handoff that reaches them through a link", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await using _sandbox = await sandboxedExecution()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const ctx = await context()
+        const config = path.join(tmp.path, ".git", "config")
+        const before = fs.readFileSync(config, "utf8")
+        const managed = path.join(tmp.path, ".openscience", "handoffs")
+        const save = (file: string) =>
+          outcome(SessionCompaction.persistHandoff({ root: tmp.path, sessionID: ctx.sessionID, summary: "x", file }))
+        fs.mkdirSync(managed, { recursive: true })
+        fs.symlinkSync(config, path.join(tmp.path, "notes.md"))
+        fs.symlinkSync(config, path.join(managed, ".gitignore"))
+        for (const file of ["notes.md", ""]) expect(await save(file)).toContain(GitGuard.RULE)
+        fs.rmSync(path.join(managed, ".gitignore"))
+        fs.symlinkSync(config, path.join(managed, `${ctx.sessionID}.md`))
+        expect(await save("")).toContain(GitGuard.RULE)
+        expect(fs.readFileSync(config, "utf8")).toBe(before)
+        expect(await save("plain.md")).toBe("allowed")
       },
     })
   })

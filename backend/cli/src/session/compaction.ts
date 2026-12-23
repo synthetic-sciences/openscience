@@ -16,6 +16,7 @@ import { fn } from "@synsci/util/fn"
 import { Agent } from "@/agent/agent"
 import { PermissionNext } from "@/permission/next"
 import { ToolVisibility } from "@/tool/visibility"
+import { assertNotGitSettings } from "@/tool/external-directory"
 import { Plugin } from "@/plugin"
 import { Config } from "@/config/config"
 import path from "node:path"
@@ -649,6 +650,7 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
           access: "write",
         })
       : undefined
+    for (const item of [approved, ignore]) if (item) await assertNotGitSettings(input.sessionID, item.path)
     await fs.mkdir(path.dirname(approved.path), { recursive: true })
     // The managed destination stays out of git status. This write is part of
     // the explicit `/handoff` action; compaction alone never creates it.

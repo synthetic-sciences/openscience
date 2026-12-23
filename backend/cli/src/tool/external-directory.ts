@@ -82,10 +82,11 @@ export async function sessionToolDirectory(ctx: Pick<Tool.Context, "sessionID">)
   return SessionFilesystem.toolDirectory(ctx.sessionID)
 }
 
-/** Refuse a write to git's hooks and settings while the sandbox is on. File
- * tools run in this process, so the OS sandbox that stops a shell command from
- * changing them does not apply here. `file` is canonical. */
-async function assertNotGitSettings(sessionID: string, file: string) {
+/** Refuse a write to git's hooks and settings while the sandbox is on. These
+ * writes happen in this process, so the OS sandbox that stops a shell command
+ * from changing them does not apply. A write made for the agent without
+ * `assertExternalDirectory` must call this itself. `file` is canonical. */
+export async function assertNotGitSettings(sessionID: string, file: string) {
   if (!GitGuard.protects(file)) return
   if (!ProjectAccess.sandboxed(await ProjectAccess.status(Instance.project))) return
   throw new SessionFilesystem.DeniedError({
