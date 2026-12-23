@@ -74,8 +74,11 @@ resuming work needs them. Tool calls appear by name, title and status, never the
 output. Secrets are redacted before any text is shortened. The overview is bounded at
 16 KiB and exact turns at 32 KiB; the output names the turns it left out. A message
 too long to show keeps its start and end. A turn with too many steps keeps its request,
-its final answer and the newest steps, and says how many it left out. Unknown, archived, reverted, subagent and
-other-project sessions all give the same "not found" error.
+its final answer and the newest steps, and says how many it left out. To read
+omitted visible steps, open one turn with `from_turn` and `from_step`
+(starting at 1), then follow the next step returned. Step pages have the same byte
+budget and can shorten a single oversized block. Unknown, archived, reverted,
+subagent and other-project sessions all give the same "not found" error.
 
 ## Verification
 

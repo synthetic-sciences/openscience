@@ -362,6 +362,9 @@ test("shows tool calls but never their output, reasoning or hidden text", async 
     const { output } = await recall(current.id, { session: source.id, from_turn: 1 })
     expect(output).toContain("- tool bash: python fit.py (completed)")
     expect(output).not.toContain("SENTINEL")
+    const page = await recall(current.id, { session: source.id, from_turn: 1, from_step: 1 })
+    expect(page.output).toContain("- tool bash: python fit.py (completed)")
+    expect(page.output).not.toContain("SENTINEL")
   })
 })
 
@@ -373,6 +376,7 @@ test("redacts secrets in opened text", async () => {
     const current = await Session.create({})
     expect((await recall(current.id, { session: source.id, from_turn: 1 })).output).not.toContain(secret)
     expect((await recall(current.id, { session: source.id })).output).not.toContain(secret)
+    expect((await recall(current.id, { session: source.id, from_turn: 1, from_step: 1 })).output).not.toContain(secret)
   })
 })
 
@@ -388,6 +392,7 @@ test("redacts a stored key that has no recognisable format", async () => {
         { scope: "project" },
         { session: source.id },
         { session: source.id, from_turn: 1 },
+        { session: source.id, from_turn: 1, from_step: 1 },
         { scope: "project", pattern: "thanks" },
         { scope: "project", pattern: key.slice(8) },
       ])
@@ -429,10 +434,11 @@ test("a denied project permission stops list, open and search", async () => {
     for (const args of [
       { scope: "project" as const },
       { session: source.id },
+      { session: source.id, from_turn: 1, from_step: 1 },
       { scope: "project" as const, pattern: "answer" },
     ])
       await expect(tool.execute(args, denied)).rejects.toThrow("denied by rule")
-    expect(asked).toEqual(Array(3).fill(["recall", ["project"]]))
+    expect(asked).toEqual(Array(4).fill(["recall", ["project"]]))
     // This session's own history needs no project permission.
     await tool.execute({ pattern: "answer" }, denied)
   })
@@ -447,6 +453,11 @@ test("clips a message larger than the limit and says so", async () => {
     expect(Buffer.byteLength(output)).toBeLessThanOrEqual(33 * 1024)
     expect(output).toContain("characters omitted")
     expect(output).not.toContain("\uFFFD")
+    const page = await recall(current.id, { session: source.id, from_turn: 1, from_step: 2 })
+    expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(33 * 1024)
+    expect(page.metadata.truncated).toBe(true)
+    expect(page.output).toContain("characters omitted")
+    expect(page.output).not.toContain("\uFFFD")
   })
 })
 
@@ -489,8 +500,10 @@ test("unknown, archived, reverted, subagent and other-project sessions answer id
     await Session.update(reverted.id, (draft) => void (draft.revert = { messageID: "msg_x" }))
     const child = await Session.create({ parentID: archived.id })
     const unknown = Identifier.ascending("session")
-    for (const session of [unknown, "nonsense", archived.id, reverted.id, child.id, foreign.id, current.id])
+    for (const session of [unknown, "nonsense", archived.id, reverted.id, child.id, foreign.id, current.id]) {
       await expect(recall(current.id, { session })).rejects.toThrow(NOT_FOUND)
+      await expect(recall(current.id, { session, from_turn: 1, from_step: 1 })).rejects.toThrow(NOT_FOUND)
+    }
   })
 })
 
@@ -521,7 +534,10 @@ test("a subagent cannot reach the conversation it came from through a fork", asy
       const list = await recall(caller.id, { scope: "project" })
       expect(rows(list.output).map((row) => row.sessionID)).toEqual([unrelated.id])
       expect((await recall(caller.id, { scope: "project", pattern: "PARENT" })).metadata.count).toBe(0)
-      for (const session of [root.id, fork.id]) await expect(recall(caller.id, { session })).rejects.toThrow(NOT_FOUND)
+      for (const session of [root.id, fork.id]) {
+        await expect(recall(caller.id, { session })).rejects.toThrow(NOT_FOUND)
+        await expect(recall(caller.id, { session, from_turn: 1, from_step: 1 })).rejects.toThrow(NOT_FOUND)
+      }
     }
     // The person's own sessions still see each other.
     expect((await recall(root.id, { session: fork.id })).output).toContain("PARENT_ANSWER")
@@ -637,3 +653,55 @@ test.each(["OPENSCIENCE_DISABLE_PROJECT_MEMORY", "OPENSCIENCE_DISABLE_PROJECT_CO
     })
   },
 )
+
+test("step pages preserve intermediate visible evidence omitted from a long recalled turn", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    const clue = "REJECTED_PATH_X71: temperature scaling worsened ECE from 0.090 to 0.094."
+    const { prompt } = await exchange(source.id, "Investigate calibration", clue, { finish: "tool-calls" })
+    for (let i = 0; i < 35; i++)
+      await reply(source.id, prompt.id, [{ type: "text", text: `later analysis ${i} ${"n".repeat(1500)}` }], {
+        finish: "tool-calls",
+      })
+    await reply(source.id, prompt.id, [{ type: "text", text: "Final result: use isotonic calibration." }])
+    const current = await Session.create({})
+    const overview = await recall(current.id, { session: source.id })
+    const exact = await recall(current.id, { session: source.id, from_turn: 1, to_turn: 1 })
+    const search = await recall(current.id, { scope: "project", pattern: "REJECTED_PATH_X71" })
+    const own = await recall(source.id, { scope: "history", pattern: "REJECTED_PATH_X71" })
+    const fork = await Session.fork({ sessionID: source.id })
+    const forked = await recall(fork.id, { scope: "history", pattern: "REJECTED_PATH_X71" })
+    expect(exact.output).toContain("from_step=1")
+    const first = await recall(current.id, { session: source.id, from_turn: 1, from_step: 1 })
+    expect(first.output).toContain(clue)
+    expect(first.metadata.truncated).toBe(true)
+    const seen: number[] = []
+    for (let page = first; ;) {
+      expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(33 * 1024)
+      seen.push(...[...page.output.matchAll(/^Step (\d+):/gm)].map((match) => Number(match[1])))
+      const next = page.output.match(/continue with from_turn=1 and from_step=(\d+)/)
+      if (!next) {
+        expect(page.output).toContain("Final result: use isotonic calibration.")
+        expect(page.metadata.truncated).toBe(false)
+        break
+      }
+      page = await recall(current.id, { session: source.id, from_turn: 1, from_step: Number(next[1]) })
+    }
+    expect(seen).toEqual(Array.from({ length: 38 }, (_, index) => index + 1))
+    await expect(recall(current.id, { session: source.id, from_step: 1 })).rejects.toThrow("single from_turn")
+    await expect(recall(current.id, { session: source.id, from_turn: 1, to_turn: 2, from_step: 1 })).rejects.toThrow(
+      "single from_turn",
+    )
+    await expect(recall(current.id, { session: source.id, from_turn: 1, from_step: 39 })).rejects.toThrow(
+      "38 visible steps",
+    )
+    await expect(recall(current.id, { from_turn: 1, from_step: 1 })).rejects.toThrow("Turns need a session.")
+    expect(overview.output).toContain("Final result: use isotonic calibration.")
+    expect(exact.metadata.truncated).toBe(true)
+    expect(overview.output).not.toContain(clue)
+    expect(exact.output).not.toContain(clue)
+    expect(search.metadata.count).toBe(0)
+    expect(own.output).toContain(clue)
+    expect(forked.output).toContain(clue)
+  })
+})

@@ -69,6 +69,14 @@ export const RecallTool = Tool.define("recall", {
       .describe("Open this past session: an overview of its turns, or exact turns with from_turn and to_turn."),
     from_turn: z.number().int().min(1).optional().describe("With session: first turn to read in full."),
     to_turn: z.number().int().min(1).optional().describe("With session: last turn to read in full."),
+    from_step: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        "With session and from_turn: first visible step in that single turn; continue using the returned next step.",
+      ),
     scope: z
       .enum(["all", "history", "outputs", "project"])
       .optional()
@@ -92,9 +100,11 @@ export const RecallTool = Tool.define("recall", {
         target: params.session,
         from: params.from_turn,
         to: params.to_turn,
+        step: params.from_step,
       })
     }
     if (params.from_turn !== undefined || params.to_turn !== undefined) throw new Error("Turns need a session.")
+    if (params.from_step !== undefined) throw new Error("Steps need a session and from_turn.")
     const source = params.pattern
     if (!source) {
       if (params.scope !== "project") throw new Error('Pass a pattern, a session, or scope "project" to list sessions.')

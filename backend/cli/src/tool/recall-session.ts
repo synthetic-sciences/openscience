@@ -231,7 +231,31 @@ function range(all: Turn[], from: number, to: number) {
         return { text, truncated: true }
       }
       text.push(fitted(all[number - 1], number))
+      text.push(`[pass from_turn=${number} and from_step=1 to read visible steps in order]`)
       if (number < to) text.push(`[stopped before turn ${number + 1}; continue with from_turn=${number + 1}]`)
+      return { text, truncated: true }
+    }
+    text.push(entry)
+    size += bytes(entry) + 1
+  }
+  return { text, truncated: false }
+}
+
+/** Page through visible blocks in one turn, including intermediate assistant messages. */
+function steps(turn: Turn, number: number, from: number) {
+  if (from > turn.blocks.length) throw new Error(`Turn ${number} has ${turn.blocks.length} visible steps.`)
+  const text = [`Turn ${number} (${turn.status}), ${turn.blocks.length} visible steps`]
+  const room = TURNS_BYTES - 512
+  let size = bytes(text[0]) + 1
+  for (let index = from - 1; index < turn.blocks.length; index++) {
+    const entry = `Step ${index + 1}:\n${render(turn.blocks[index])}`
+    if (size + bytes(entry) + 1 > room) {
+      if (index !== from - 1) {
+        text.push(`[continue with from_turn=${number} and from_step=${index + 1}]`)
+        return { text, truncated: true }
+      }
+      text.push(clip(entry, room - size - 128))
+      if (index + 1 < turn.blocks.length) text.push(`[continue with from_turn=${number} and from_step=${index + 2}]`)
       return { text, truncated: true }
     }
     text.push(entry)
@@ -245,6 +269,7 @@ export async function openSession(input: {
   target: string
   from?: number
   to?: number
+  step?: number
 }): Promise<Result> {
   const off = disabled()
   if (off) return off
@@ -252,13 +277,16 @@ export async function openSession(input: {
   const session = (await lineage(input.sessionID)).has(input.target) ? undefined : await find(input.target)
   // One answer for every refusal, so it does not reveal which sessions exist.
   if (!session || session.parentID || session.time.archived !== undefined || session.revert) throw new Error(NOT_FOUND)
+  if (input.step !== undefined && (input.from === undefined || (input.to !== undefined && input.to !== input.from)))
+    throw new Error("from_step needs a single from_turn.")
   const all = await turns(session.id)
   const exact = input.from !== undefined || input.to !== undefined
   const from = input.from ?? 1
-  const to = Math.min(input.to ?? all.length, all.length)
+  const to = Math.min(input.step !== undefined ? from : (input.to ?? all.length), all.length)
   if (exact && from > all.length) throw new Error(`This session has ${all.length} turns.`)
   if (exact && from > to) throw new Error("from_turn must not be after to_turn.")
-  const body = exact ? range(all, from, to) : overview(all)
+  const body =
+    input.step !== undefined ? steps(all[from - 1], from, input.step) : exact ? range(all, from, to) : overview(all)
   return {
     title: `recall: ${snippet(session.title)}`,
     output: [
