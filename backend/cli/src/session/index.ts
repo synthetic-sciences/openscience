@@ -29,6 +29,7 @@ import { Project } from "@/project/project"
 import { NamedError } from "@synsci/util/error"
 import { SessionFilesystem } from "./filesystem"
 import { SessionTraceStore } from "./trace-store"
+import { SessionCacheKey } from "./cache-key"
 import { UsageLogging } from "./usage-logging"
 import { SessionResearch } from "./research"
 import { AuthoritySignal } from "@/project/authority-signal"
@@ -74,6 +75,17 @@ export namespace Session {
         "Default tool directory: owned scratch or the existing project directory.",
       ),
       parentID: Identifier.schema("session").optional(),
+      /** The session this one was forked from, and the message the copy stops before. */
+      forkedFrom: z
+        .object({
+          sessionID: Identifier.schema("session"),
+          messageID: Identifier.schema("message").optional(),
+        })
+        .optional(),
+      /** The key providers use to route and cache this conversation. A fork
+       * keeps the key of the conversation it copied, so its first request is
+       * served from the cache the original wrote. Absent: the session's id. */
+      cacheKey: z.string().optional(),
       summary: z
         .object({
           additions: z.number(),
@@ -268,6 +280,8 @@ export namespace Session {
       const session = await createNext({
         directory: Instance.directory,
         title,
+        forkedFrom: { sessionID: original.id, ...(input.messageID ? { messageID: input.messageID } : {}) },
+        cacheKey: SessionCacheKey.of(original),
       })
       const all = await messages({ sessionID: input.sessionID })
       const end = input.messageID ? all.findIndex((msg) => msg.info.id >= input.messageID!) : -1
@@ -317,6 +331,14 @@ export namespace Session {
           })
         }
       }
+      // The first user message carries the session details as first sent. The
+      // fork repeats the parent's, so the provider serves the copied history
+      // from the cache the parent wrote; the loop then tells the agent the
+      // fork's own details as a change.
+      const parentContext = (await SessionTraceStore.read(input.sessionID).catch(() => undefined))?.sessionContext
+      const copiedHead = parentContext?.head ? idMap.get(parentContext.head) : undefined
+      if (parentContext && copiedHead)
+        await SessionTraceStore.recordSessionContext(session.id, { ...parentContext, head: copiedHead })
       return session
     },
   )
@@ -381,6 +403,8 @@ export namespace Session {
     permission?: PermissionNext.Ruleset
     workspace?: Workspace
     workingRoot?: SessionFilesystem.WorkingRoot
+    forkedFrom?: Info["forkedFrom"]
+    cacheKey?: string
   }) {
     const id = Identifier.descending("session", input.id)
     const directory = Project.canonicalize(input.directory)
@@ -422,6 +446,8 @@ export namespace Session {
       directory,
       workspace: input.workspace ?? "isolated",
       parentID: input.parentID,
+      forkedFrom: input.forkedFrom,
+      cacheKey: input.cacheKey,
       title: input.title ?? createDefaultTitle(!!input.parentID),
       permission: input.permission,
       time: {

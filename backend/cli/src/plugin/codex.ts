@@ -10,6 +10,7 @@ import { CodexReplay } from "../session/foreign/codex-replay"
 import { CodexUsage } from "./codex-usage"
 import { CodexModels } from "../provider/codex-models"
 import { RouteState } from "../session/route-state"
+import { SessionCacheKey } from "../session/cache-key"
 
 const log = Log.create({ service: "plugin.codex" })
 
@@ -863,7 +864,9 @@ export async function CodexAuthPlugin(): Promise<Hooks> {
       output.headers.originator = "synsci"
       output.headers["User-Agent"] =
         `openscience/${Installation.VERSION} (${os.platform()} ${os.release()}; ${os.arch()})`
-      output.headers.session_id = input.sessionID
+      // The ChatGPT backend routes its prompt cache by this header, as it does
+      // by prompt_cache_key, so a fork sends the key of the conversation it copied.
+      output.headers.session_id = await SessionCacheKey.read(input.sessionID)
     },
   }
 }

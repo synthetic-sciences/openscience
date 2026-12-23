@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { KernelRoutes, NotebookRoutes } from "../../src/server/routes/notebook"
+import { JobBroker } from "../../src/compute/job-broker"
 import { Instance } from "../../src/project/instance"
 import { sandboxedExecution, tmpdir, trustProject } from "../fixture/fixture"
 import { Provenance } from "../../src/science/provenance/store"
@@ -1802,6 +1803,52 @@ describe("/notebook routes", () => {
       },
     })
   })
+
+  test("counts a running local job and the memory its sandboxed work holds", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await trustProject()
+        const app = NotebookRoutes()
+        const session = await Session.create({})
+        const python = Bun.which("python3") ?? Bun.which("python")
+        if (!python) throw new Error("Python is required for the notebook route tests")
+        const read = async () =>
+          (await (await app.request("/compute?client=job-test")).json()) as {
+            memory: { compute?: number; kernels?: number }
+            jobs?: { live: number; running: number }
+          }
+        expect((await read()).jobs).toEqual({ live: 0, running: 0 })
+
+        const job = await JobBroker.start(
+          {
+            sessionID: session.id,
+            name: "hold memory",
+            command: `"${python}" -c "import time; held = bytearray(b'x' * 100_000_000); time.sleep(60)"`,
+            target: { kind: "local" },
+          },
+          { projectDirectory: tmp.path, workspace: await SessionFilesystem.workspace(session.id) },
+        )
+        try {
+          const poll = async (attempt = 0): Promise<Awaited<ReturnType<typeof read>>> => {
+            const body = await read()
+            if ((body.memory.compute ?? 0) > 100_000_000 || attempt >= 100) return body
+            await Bun.sleep(100)
+            return poll(attempt + 1)
+          }
+          const body = await poll()
+          expect(body.jobs).toEqual({ live: 1, running: 1 })
+          // Windows samples the wrapper process only.
+          if (process.platform !== "win32") expect(body.memory.compute).toBeGreaterThan(100_000_000)
+          expect(body.memory.kernels).toBe(0)
+        } finally {
+          await JobBroker.cancel(job.id)
+        }
+        expect((await read()).jobs).toEqual({ live: 0, running: 0 })
+      },
+    })
+  }, 30_000)
 
   test("measures each named client's own window rather than letting the first starve the rest", async () => {
     await using tmp = await tmpdir({ git: true })

@@ -59,6 +59,7 @@ export namespace KernelMetrics {
   export interface Row {
     pid: number
     pgid: number
+    ppid?: number
     cpu_seconds: number
     memory_bytes?: number
   }
@@ -176,15 +177,17 @@ export namespace KernelMetrics {
   export function unix(text: string) {
     const rows: Row[] = []
     for (const line of text.trim().split("\n")) {
-      const [id, gid, time, rss] = line.trim().split(/\s+/)
+      const [id, gid, time, rss, parent] = line.trim().split(/\s+/)
       const pid = Number.parseInt(id ?? "", 10)
       const pgid = Number.parseInt(gid ?? "", 10)
       const cpu = seconds(time ?? "")
       const resident = Number.parseInt(rss ?? "", 10)
+      const ppid = Number.parseInt(parent ?? "", 10)
       if (!Number.isFinite(pid) || !Number.isFinite(pgid) || cpu === undefined) continue
       rows.push({
         pid,
         pgid,
+        ...(Number.isFinite(ppid) ? { ppid } : {}),
         cpu_seconds: cpu,
         ...(Number.isFinite(resident) ? { memory_bytes: resident * 1024 } : {}),
       })
@@ -196,10 +199,15 @@ export namespace KernelMetrics {
   // the kernel leader plus every descendant it forked (the Python
   // interpreter, plus any joblib/BLAS/multiprocessing workers), which all
   // share its pgid because notebook.ts spawns the kernel with detached: true
-  // (setsid) specifically to make it its own process-group leader. A row
-  // whose pgid nobody asked about is dropped, so unrelated groups never
-  // bleed into each other's reading — pure and spawn-free, so it is testable
-  // against fixture rows alone.
+  // (setsid) specifically to make it its own process-group leader.
+  //
+  // The group alone is not enough: bubblewrap runs with --new-session, which
+  // moves the sandboxed work into a session and group of its own and leaves
+  // only the ~2 MB wrapper in the group we recorded. A row outside every wanted
+  // group is therefore credited to its nearest ancestor inside one, so each
+  // process is counted once. A row with no such ancestor is dropped, so
+  // unrelated groups never bleed into each other's reading — pure and
+  // spawn-free, so it is testable against fixture rows alone.
   //
   // `reaped` is false here: `ps -o time=` reports a process's own time only, so
   // this sum loses a member's whole lifetime the moment it is reaped. On Linux
@@ -212,11 +220,20 @@ export namespace KernelMetrics {
   // report one (see `proportional`).
   export function group(rows: Row[], pgids: Iterable<number>) {
     const wanted = new Set(pgids)
+    const parents = new Map(rows.map((row) => [row.pid, row]))
+    // `seen` stops a cycle, which a listing taken while pids recycle can show.
+    const owner = (row: Row | undefined, seen = new Set<number>()): number | undefined => {
+      if (!row || seen.has(row.pid)) return
+      if (wanted.has(row.pgid)) return row.pgid
+      if (row.ppid === undefined) return
+      return owner(parents.get(row.ppid), seen.add(row.pid))
+    }
     const readings = new Map<number, Reading>()
     for (const row of rows) {
-      if (!wanted.has(row.pgid)) continue
-      const current = readings.get(row.pgid) ?? { members: [], seconds: 0, reaped: false }
-      readings.set(row.pgid, {
+      const pgid = owner(row)
+      if (pgid === undefined) continue
+      const current = readings.get(pgid) ?? { members: [], seconds: 0, reaped: false }
+      readings.set(pgid, {
         members: [
           ...current.members,
           { pid: row.pid, ...(row.memory_bytes === undefined ? {} : { memory_bytes: row.memory_bytes }) },
@@ -370,7 +387,7 @@ export namespace KernelMetrics {
     // back empty). Filtering the full listing down to the wanted pgids in
     // `group()` sidesteps that ambiguity entirely while keeping exactly one
     // spawn per poll, same as before.
-    const output = await $`ps -Ao pid=,pgid=,time=,rss=`
+    const output = await $`ps -Ao pid=,pgid=,time=,rss=,ppid=`
       .quiet()
       .text()
       .catch(() => "")

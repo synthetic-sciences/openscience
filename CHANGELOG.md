@@ -10,6 +10,14 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - A remote connector can use plain HTTP to a container host or pod, such as `http://host.containers.internal`, after you turn on **Allow unencrypted HTTP** (`allowInsecureHttp` in the config). Without it, URLs other than `localhost` must still use HTTPS. A sign-in server at another plain-HTTP address, such as a Keycloak container, can be listed under **Plain-HTTP sign-in addresses** (`insecureHttpOrigins`).
 
+- The list of changed files at the end of a reply is collapsed to one row with the totals. Select the row to show or hide the files.
+
+- The bar at the top of Compute now counts jobs running on this computer and includes their memory and CPU. With the Linux sandbox on, kernels and commands also show what they really use, not only the small sandbox wrapper.
+
+- A forked conversation reuses the provider's cache of the conversation it was copied from, so its first reply no longer pays full price to read the copied history again. In our tests, about 99% of the first request came from cache with Anthropic and OpenAI, up from about 52% and 0%.
+
+- On Linux systems where `/usr/sbin` is a link to `bin` (Arch, Fedora 42 and later) and `PATH` contains it, sandboxed processes start again. Python kernels, local MCP servers and commands failed with `bwrap: Can't mount on symlink destination /usr/sbin`.
+
 - The spectral-analysis skill's wavelet example uses PyWavelets. The SciPy functions it used were removed in SciPy 1.15, so the example failed.
 
 - Three skill pages no longer tell the agent to install `soluprot`, `soluble-mpnn` or `unitmatch` from PyPI. Those names belong to unrelated placeholder packages. The pages now name the real tools, and UnitMatch installs as `UnitMatchPy`.

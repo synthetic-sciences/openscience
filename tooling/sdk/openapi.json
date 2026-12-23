@@ -69302,6 +69302,25 @@
             "type": "string",
             "pattern": "^ses.*"
           },
+          "forkedFrom": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses.*"
+              },
+              "messageID": {
+                "type": "string",
+                "pattern": "^msg.*"
+              }
+            },
+            "required": [
+              "sessionID"
+            ]
+          },
+          "cacheKey": {
+            "type": "string"
+          },
           "summary": {
             "type": "object",
             "properties": {

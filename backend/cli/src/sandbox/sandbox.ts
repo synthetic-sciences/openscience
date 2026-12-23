@@ -702,11 +702,23 @@ export namespace Sandbox {
     // grants; never bind the host root, even read-only, because doing so exposes
     // every same-user secret to arbitrary project code.
     const args = ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-    for (const value of linuxRuntimeMounts()) args.push("--ro-bind", value, value)
+    const runtime = linuxRuntimeMounts()
+    for (const value of runtime) args.push("--ro-bind", value, value)
     args.push(...linuxRuntimeAliases())
-    for (const value of dedupe(policy.readable ?? [])) args.push("--ro-bind-try", value, value)
+    // A readable grant inside a runtime mount (a PATH entry such as /usr/sbin
+    // or /usr/local/bin) is already visible, read-only and unchanged. Mounting
+    // it again is redundant, and fails when the host path is a symlink: Arch
+    // and Fedora 42 link /usr/sbin to bin, and bwrap refuses to mount on a
+    // symlink destination, so no sandboxed process could start.
+    const provided = (value: string) => runtime.some((root) => value === root || value.startsWith(root + path.sep))
+    for (const value of dedupe(policy.readable ?? [])) {
+      if (!provided(value)) args.push("--ro-bind-try", value, value)
+    }
     for (const alias of safeMountAliases(policy.readableAliases)) {
-      args.push("--ro-bind-try", alias.source, alias.destination)
+      if (!provided(alias.destination)) args.push("--ro-bind-try", alias.source, alias.destination)
+      // The runtime mount reproduces the host symlink at the destination; it
+      // resolves inside the sandbox only when its target is mounted too.
+      else if (!provided(alias.source)) args.push("--ro-bind-try", alias.source, alias.source)
     }
     const tmpRoots = new Set(dedupe(["/tmp"]))
     for (const p of dedupe(policy.writable)) {
