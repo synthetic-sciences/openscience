@@ -22,6 +22,7 @@ import { Config } from "@/config/config"
 import path from "node:path"
 import fs from "node:fs/promises"
 import { SessionFilesystem } from "./filesystem"
+import { SafeFileIO } from "@/file/safe-io"
 import { SessionLoopState } from "./loop-state"
 import { resolveAccessRoute, type AccessRoute } from "./access-route"
 import { TokenUsage } from "@synsci/util/token-usage"
@@ -651,11 +652,14 @@ Output exactly this Markdown structure, keeping every section (write "(none)" wh
         })
       : undefined
     for (const item of [approved, ignore]) if (item) await assertNotGitSettings(input.sessionID, item.path)
+    // Follows no link: a command still running could put one there after the check.
+    const save = async (file: string, content: string) =>
+      SafeFileIO.write(file, content, await SafeFileIO.optional(file))
     await fs.mkdir(path.dirname(approved.path), { recursive: true })
     // The managed destination stays out of git status. This write is part of
     // the explicit `/handoff` action; compaction alone never creates it.
-    if (ignore) await Bun.write(ignore.path, "*\n")
-    await Bun.write(approved.path, input.summary.trimEnd() + "\n")
+    if (ignore) await save(ignore.path, "*\n")
+    await save(approved.path, input.summary.trimEnd() + "\n")
   }
 
   // How many recent turns (user message + its following assistant/tool messages) to

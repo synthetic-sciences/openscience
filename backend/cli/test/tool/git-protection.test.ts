@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import fs from "fs"
 import path from "path"
 import { Instance } from "../../src/project/instance"
@@ -148,6 +148,16 @@ describe.skipIf(!Sandbox.available())("file tools and git settings", () => {
         expect(await save("")).toContain(GitGuard.RULE)
         expect(fs.readFileSync(config, "utf8")).toBe(before)
         expect(await save("plain.md")).toBe("allowed")
+        expect(await save("plain.md")).toBe("allowed")
+        // A command still running can put the link there after the check.
+        const swapped = path.join(tmp.path, "swapped.md")
+        using _swap = spyOn(fs.promises, "mkdir").mockImplementationOnce(async () => {
+          fs.symlinkSync(config, swapped)
+          return undefined
+        })
+        expect(await save("swapped.md")).not.toBe("allowed")
+        expect(fs.lstatSync(swapped).isSymbolicLink()).toBe(true)
+        expect(fs.readFileSync(config, "utf8")).toBe(before)
       },
     })
   })
