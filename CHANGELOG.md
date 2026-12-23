@@ -22,6 +22,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - With the sandbox on, the Repository tab works in a linked worktree whose main repository is in another folder. It failed with `gitfile does not point to a valid repository`.
 
+- The OpenScience homepage links to the FrontierML benchmark for autonomous ML research.
+
 - A remote connector can use plain HTTP to a container host or pod, such as `http://host.containers.internal`, after you turn on **Allow unencrypted HTTP** (`allowInsecureHttp` in the config). Without it, URLs other than `localhost` must still use HTTPS. A sign-in server at another plain-HTTP address, such as a Keycloak container, can be listed under **Plain-HTTP sign-in addresses** (`insecureHttpOrigins`).
 
 - The list of changed files at the end of a reply is collapsed to one row with the totals. Select the row to show or hide the files.
