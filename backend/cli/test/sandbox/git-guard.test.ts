@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { $ } from "bun"
 import fs from "fs"
+import os from "os"
 import path from "path"
 import { GitGuard } from "../../src/sandbox/git-guard"
 import { Sandbox } from "../../src/sandbox/sandbox"
@@ -22,7 +23,10 @@ async function repository(root: string) {
 async function sandboxed(command: string, cwd: string, workspace: string[], extra: { unreadable?: string[] } = {}) {
   const plan = Sandbox.wrapArgv({ file: "/bin/sh", args: ["-c", command], workspace, options, ...extra })
   try {
-    const proc = Bun.spawn([plan.file, ...plan.args], { cwd, stdout: "pipe", stderr: "pipe" })
+    // As the app runs it: macOS shows a sandboxed git that ~/.gitconfig exists,
+    // and git stops when it cannot read it.
+    const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull }
+    const proc = Bun.spawn([plan.file, ...plan.args], { cwd, env, stdout: "pipe", stderr: "pipe" })
     const [exit, stdout, stderr] = await Promise.all([
       proc.exited,
       new Response(proc.stdout).text(),
@@ -365,15 +369,18 @@ process.exit(0)`,
       expect((await sandboxed(command, folder, [folder, repo.main])).exit).not.toBe(0)
   })
 
-  test("a grant of /tmp does not bring host folders above the project into the private /tmp", () => {
-    const args = Sandbox.bubblewrapArgs({
-      writable: ["/tmp", "/tmp/a/project"],
-      protected: ["/tmp/a/project/.git/hooks"],
-      network: false,
-    })
-    expect(args).toContain("/tmp/a/project/.git")
-    expect(args).not.toContain("/tmp/a")
-  })
+  test.skipIf(process.platform !== "linux")(
+    "a grant of /tmp does not bring host folders above the project into the private /tmp",
+    () => {
+      const args = Sandbox.bubblewrapArgs({
+        writable: ["/tmp", "/tmp/a/project"],
+        protected: ["/tmp/a/project/.git/hooks"],
+        network: false,
+      })
+      expect(args).toContain("/tmp/a/project/.git")
+      expect(args).not.toContain("/tmp/a")
+    },
+  )
 
   live("cannot change config through a hard link", async () => {
     await using tmp = await tmpdir()

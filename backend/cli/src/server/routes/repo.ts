@@ -17,7 +17,7 @@
  * itself never grants repository execution authority.
  */
 
-import { onlyGitFolders } from "@/util/git-safety"
+import { gitSafety } from "@/util/git-safety"
 import { Hono } from "hono"
 import { spawn } from "child_process"
 import fs from "fs/promises"
@@ -200,7 +200,7 @@ function guards(credentials: Record<string, string>) {
     [`GIT_CONFIG_KEY_${offset + 1}`]: "protocol.fake.allow",
     [`GIT_CONFIG_VALUE_${offset + 1}`]: "never",
   }
-  return { ...protocols, ...onlyGitFolders(protocols) }
+  return { ...protocols, ...gitSafety(protocols) }
 }
 
 interface RemoteInfo {

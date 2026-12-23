@@ -453,7 +453,7 @@ export namespace File {
     // the same form `ls-files --others` already returns. Without it git prints
     // repository-root-relative paths, and re-relativizing a relative path
     // resolves it against the process working directory instead.
-    const diffOutput = await $`git -c core.quotepath=false diff --numstat -z --relative HEAD`
+    const diffOutput = await $`git -c core.quotepath=false diff --ignore-submodules=dirty --numstat -z --relative HEAD`
       .cwd(Instance.directory)
       .quiet()
       .nothrow()
@@ -492,11 +492,12 @@ export namespace File {
     }
 
     // Get deleted files
-    const deletedOutput = await $`git -c core.quotepath=false diff --name-only --diff-filter=D -z --relative HEAD`
-      .cwd(Instance.directory)
-      .quiet()
-      .nothrow()
-      .text()
+    const deletedOutput =
+      await $`git -c core.quotepath=false diff --ignore-submodules=dirty --name-only --diff-filter=D -z --relative HEAD`
+        .cwd(Instance.directory)
+        .quiet()
+        .nothrow()
+        .text()
 
     for (const filepath of GitStatus.paths(deletedOutput)) {
       changedFiles.push({
@@ -563,7 +564,11 @@ export namespace File {
 
     if (project.vcs === "git" && (await Instance.containsCanonicalPath(full))) {
       const relative = path.relative(Instance.directory, full)
-      let diff = await $`git diff ${relative}`.cwd(Instance.directory).quiet().nothrow().text()
+      let diff = await $`git diff --ignore-submodules=dirty ${relative}`
+        .cwd(Instance.directory)
+        .quiet()
+        .nothrow()
+        .text()
       if (!diff.trim()) diff = await $`git diff --staged ${relative}`.cwd(Instance.directory).quiet().nothrow().text()
       if (diff.trim()) {
         const original = await $`git show HEAD:${relative}`.cwd(Instance.directory).quiet().nothrow().text()

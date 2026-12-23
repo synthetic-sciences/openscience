@@ -7,7 +7,7 @@ import { hideBin } from "yargs/helpers"
 import { RunCommand } from "./cli/cmd/run"
 import { GenerateCommand } from "./cli/cmd/generate"
 import { Log } from "./util/log"
-import { onlyGitFolders } from "./util/git-safety"
+import { gitSafety } from "./util/git-safety"
 
 import { AgentCommand } from "./cli/cmd/agent"
 import { UpgradeCommand } from "./cli/cmd/upgrade"
@@ -148,7 +148,7 @@ const cli = yargs(hideBin(process.argv))
       process.env.OPENSCIENCE = "1"
       // For git run by the app. Commands, kernels, the Terminal tab and MCP
       // servers get a filtered environment without it.
-      Object.assign(process.env, onlyGitFolders(process.env))
+      Object.assign(process.env, gitSafety(process.env))
 
       Log.Default.info("openscience", {
         version: Installation.VERSION,

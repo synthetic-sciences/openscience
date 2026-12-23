@@ -67,7 +67,17 @@ export namespace StudyReplay {
     if (!commit) return
     // A project's own fsmonitor command never runs for this read.
     const diff = await GitOutput.run(
-      ["-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--binary", "HEAD", "--", "."],
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "diff",
+        "--ignore-submodules=dirty",
+        "--no-ext-diff",
+        "--binary",
+        "HEAD",
+        "--",
+        ".",
+      ],
       cwd,
       {
         maxBytes: 4 * 1024 * 1024,
@@ -75,7 +85,18 @@ export namespace StudyReplay {
     )
     if (diff.code !== 0 || diff.timedOut || diff.truncated) return
     const names = await GitOutput.run(
-      ["-c", "core.fsmonitor=false", "diff", "--name-only", "--relative", "-z", "HEAD", "--", "."],
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "diff",
+        "--ignore-submodules=dirty",
+        "--name-only",
+        "--relative",
+        "-z",
+        "HEAD",
+        "--",
+        ".",
+      ],
       cwd,
     )
     return {

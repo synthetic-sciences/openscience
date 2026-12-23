@@ -122,6 +122,19 @@ export namespace Snapshot {
           .nothrow()
       if (removed.exitCode !== 0) return false
     }
+    // Git runs `git status` inside a repository in the index, which starts what
+    // its config names, and a sandboxed command can put one there.
+    const listed = await $`git --git-dir ${git} --work-tree ${Instance.worktree} ls-files --stage -z`
+      .quiet()
+      .cwd(Instance.worktree)
+      .nothrow()
+      .text()
+    excluded.push(
+      ...listed
+        .split("\0")
+        .filter((entry) => entry.startsWith("160000 "))
+        .map((entry) => `:(top,exclude,literal)${entry.slice(entry.indexOf("\t") + 1)}`),
+    )
     let result = await $`git --git-dir ${git} --work-tree ${Instance.worktree} add -A -- . ${excluded}`
       .quiet()
       .cwd(Instance.directory)

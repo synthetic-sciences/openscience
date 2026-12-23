@@ -139,7 +139,11 @@ export namespace ProvenanceEnvelope {
     const commit = GitOutput.textSync(["rev-parse", "HEAD"], cwd)
     const result = (() => {
       try {
-        return GitOutput.runSync(["-c", "core.fsmonitor=false", "status", "--porcelain"], cwd, { maxBytes: 1 })
+        return GitOutput.runSync(
+          ["-c", "core.fsmonitor=false", "status", "--ignore-submodules=dirty", "--porcelain"],
+          cwd,
+          { maxBytes: 1 },
+        )
       } catch {
         return
       }

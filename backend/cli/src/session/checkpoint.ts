@@ -32,7 +32,14 @@ export namespace SessionCheckpoint {
   async function gitStatus() {
     if (Instance.project.vcs !== "git") return undefined
     const result = await GitOutput.run(
-      ["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "--untracked-files=normal"],
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+        "--ignore-submodules=dirty",
+        "--porcelain=v1",
+        "--untracked-files=normal",
+      ],
       Instance.worktree,
       { maxBytes: STATUS_BYTES },
     ).catch(() => undefined)

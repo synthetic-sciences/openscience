@@ -1,4 +1,4 @@
-import { onlyGitFolders } from "@/util/git-safety"
+import { gitSafety } from "@/util/git-safety"
 import { $ } from "bun"
 import fs from "node:fs"
 import os from "node:os"
@@ -18,7 +18,7 @@ export namespace ArtifactFile {
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: os.devNull,
       GIT_TERMINAL_PROMPT: "0",
-      ...onlyGitFolders({}),
+      ...gitSafety({}),
     }
   }
 
@@ -255,7 +255,12 @@ export namespace ArtifactFile {
     const [branchResult, trackedResult, statusResult, logResult] = await Promise.all([
       $`git ${gitConfig} branch --show-current`.cwd(repo).env(env).quiet().nothrow().text(),
       $`git ${gitConfig} ls-files --error-unmatch -- ${relative}`.cwd(repo).env(env).quiet().nothrow(),
-      $`git ${gitConfig} status --porcelain=v1 -- ${relative}`.cwd(repo).env(env).quiet().nothrow().text(),
+      $`git ${gitConfig} status --ignore-submodules=dirty --porcelain=v1 -- ${relative}`
+        .cwd(repo)
+        .env(env)
+        .quiet()
+        .nothrow()
+        .text(),
       $`git ${gitConfig} log -1 --format=%H%x00%an%x00%ae%x00%aI%x00%s -- ${relative}`
         .cwd(repo)
         .env(env)
@@ -324,7 +329,7 @@ export namespace ArtifactFile {
     const [branch, commit, status, presentLocks, presentEnvironments, readme] = await Promise.all([
       $`git ${gitConfig} branch --show-current`.cwd(root).env(env).quiet().nothrow().text(),
       $`git ${gitConfig} rev-parse HEAD`.cwd(root).env(env).quiet().nothrow().text(),
-      $`git ${gitConfig} status --porcelain`.cwd(root).env(env).quiet().nothrow().text(),
+      $`git ${gitConfig} status --ignore-submodules=dirty --porcelain`.cwd(root).env(env).quiet().nothrow().text(),
       Promise.all(lockfiles.map(async (file) => ((await Bun.file(path.join(root, file)).exists()) ? file : undefined))),
       Promise.all(
         environments.map(async (file) => ((await Bun.file(path.join(root, file)).exists()) ? file : undefined)),

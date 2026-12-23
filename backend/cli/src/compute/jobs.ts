@@ -2001,7 +2001,12 @@ export namespace ComputeJobs {
       output(["git", "remote", "get-url", "origin"], cwd, authority),
       output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd, authority),
       output(["git", "rev-parse", "HEAD"], cwd, authority),
-      output(["git", "-c", "core.fsmonitor=false", "status", "--porcelain"], cwd, authority, true),
+      output(
+        ["git", "-c", "core.fsmonitor=false", "status", "--ignore-submodules=dirty", "--porcelain"],
+        cwd,
+        authority,
+        true,
+      ),
       runtime?.binary ? output([runtime.binary, "--version"], cwd, authority, false, runtime) : undefined,
       Promise.all(lockfiles.map((file) => fingerprint(cwd, file))),
     ])

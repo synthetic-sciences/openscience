@@ -12,6 +12,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - The agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from the agent's commands. A branch the agent starts from a remote branch no longer tracks it.
 
+- Listing changed files, saving an undo point and recording provenance no longer look inside repositories nested in the project. The config of one that a command created could start a program outside the sandbox.
+
 - A sandboxed command can no longer uncover a hidden credential file inside the project by renaming a folder above it.
 
 - With the sandbox on, the Repository tab works in a linked worktree whose main repository is in another folder. It failed with `gitfile does not point to a valid repository`.

@@ -2,17 +2,19 @@ import { expect, test } from "bun:test"
 import fs from "fs"
 import path from "path"
 import { GitOutput } from "../../src/util/git-output"
-import { onlyGitFolders } from "../../src/util/git-safety"
+import { gitSafety } from "../../src/util/git-safety"
 import { tmpdir } from "../fixture/fixture"
 
 test("adds to the git settings that the environment already has", () => {
-  expect(onlyGitFolders({})).toEqual({
-    GIT_CONFIG_COUNT: "1",
+  expect(gitSafety({})).toEqual({
+    GIT_CONFIG_COUNT: "2",
     GIT_CONFIG_KEY_0: "safe.bareRepository",
     GIT_CONFIG_VALUE_0: "explicit",
+    GIT_CONFIG_KEY_1: "core.fsmonitor",
+    GIT_CONFIG_VALUE_1: "false",
   })
-  expect(onlyGitFolders({ GIT_CONFIG_COUNT: "2" })).toMatchObject({
-    GIT_CONFIG_COUNT: "3",
+  expect(gitSafety({ GIT_CONFIG_COUNT: "2" })).toMatchObject({
+    GIT_CONFIG_COUNT: "4",
     GIT_CONFIG_KEY_2: "safe.bareRepository",
   })
 })
@@ -24,7 +26,7 @@ test.skipIf(process.platform === "win32")("git run by the app starts no program 
   await using tmp = await tmpdir({ git: true })
   const marker = path.join(tmp.path, "started")
   const saved = { ...process.env }
-  Object.assign(process.env, onlyGitFolders(process.env))
+  Object.assign(process.env, gitSafety(process.env))
   try {
     expect(await GitOutput.text(["rev-parse", "--git-dir"], tmp.path)).toBe(".git")
     // What a sandboxed command can do: break .git, and lay the project out as a git directory.

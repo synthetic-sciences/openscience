@@ -15,11 +15,13 @@ import { Log } from "@/util/log"
  * sandboxed commands also: repositories and linked worktrees nested below a
  * writable root, and a repository that the command itself creates. That includes
  * the project folder: git uses it as a git directory when a command damages
- * `.git` and puts `HEAD`, `objects` and `refs` beside it. Another sandbox of the
- * project could also swap a folder between the choice of the mounts and
- * bubblewrap making them. On Linux, a program outside the sandbox that replaces
- * `config` (as `git config` does) also uncovers it in the sandboxes already
- * running; the app's own changes go through GitConfig.
+ * `.git` and puts `HEAD`, `objects` and `refs` beside it. A nested repository
+ * that is added to the index makes `git status` in the project start what its
+ * config names; the app's own git does not look inside (see gitSafety). Another
+ * sandbox of the project could also swap a folder between the choice of the
+ * mounts and bubblewrap making them. On Linux, a program outside the sandbox
+ * that replaces `config` (as `git config` does) also uncovers it in the sandboxes
+ * already running; the app's own changes go through GitConfig.
  */
 export namespace GitGuard {
   const log = Log.create({ service: "sandbox.git" })
