@@ -123,18 +123,28 @@ export namespace Snapshot {
       if (removed.exitCode !== 0) return false
     }
     // Git runs `git status` inside a repository in the index, which starts what
-    // its config names, and a sandboxed command can put one there.
+    // its config names, and a sandboxed command can put one there. Take those out
+    // of our private index first: git adds them again without looking inside.
+    // As bytes, since a name need not be valid UTF-8.
     const listed = await $`git --git-dir ${git} --work-tree ${Instance.worktree} ls-files --stage -z`
       .quiet()
       .cwd(Instance.worktree)
       .nothrow()
-      .text()
-    excluded.push(
-      ...listed
-        .split("\0")
-        .filter((entry) => entry.startsWith("160000 "))
-        .map((entry) => `:(top,exclude,literal)${entry.slice(entry.indexOf("\t") + 1)}`),
-    )
+    const nested = listed.stdout
+      .toString("latin1")
+      .split("\0")
+      .filter((entry) => entry.startsWith("160000 "))
+      .map((entry) => `0 ${"0".repeat(40)}${entry.slice(entry.indexOf("\t"))}\0`)
+    if (nested.length) {
+      const input = Buffer.from(nested.join(""), "latin1")
+      const removed =
+        await $`git --git-dir ${git} --work-tree ${Instance.worktree} update-index -z --index-info < ${input}`
+          .quiet()
+          .cwd(Instance.worktree)
+          .nothrow()
+      if (removed.exitCode !== 0) return false
+    }
+    if (listed.exitCode !== 0) return false
     let result = await $`git --git-dir ${git} --work-tree ${Instance.worktree} add -A -- . ${excluded}`
       .quiet()
       .cwd(Instance.directory)

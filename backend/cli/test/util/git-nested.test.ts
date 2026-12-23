@@ -54,3 +54,29 @@ test.skipIf(process.platform === "win32")("the app's git reads start nothing fro
     fs.rmSync(mark, { force: true })
   }
 })
+
+// A name that is not valid UTF-8 does not survive being read as text.
+test.skipIf(process.platform !== "linux")("an undo snapshot skips a nested repository of any name", async () => {
+  await using tmp = await tmpdir({ git: true })
+  const mark = path.join(tmp.path, "..", `${path.basename(tmp.path)}-mark`)
+  const script = `
+    d=$(printf 'n\\377'); mkdir "$d"; cd "$d"; git init -q; echo '* filter=e' > .gitattributes; echo one > file
+    git add .; git -c user.name=a -c user.email=a@a commit -q -m n
+    git config filter.e.clean "touch '${mark}'; cat"`
+  expect((await $`sh -ec ${script}`.cwd(tmp.path).quiet()).exitCode).toBe(0)
+  const change = (text: string) => $`sh -c ${`echo ${text} > "$(printf 'n\\377')/file"`}`.cwd(tmp.path)
+  try {
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        for (const text of ["two", "three"]) {
+          await change(text)
+          expect(await Snapshot.track()).toBeString()
+        }
+      },
+    })
+    expect(fs.existsSync(mark)).toBe(false)
+  } finally {
+    fs.rmSync(mark, { force: true })
+  }
+})
