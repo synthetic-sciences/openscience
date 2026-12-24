@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Resetting a worktree no longer reads the name of the default branch as a git option.
+
 - The OpenScience homepage links to the FrontierML benchmark for autonomous ML research.
 
 - A remote connector can use plain HTTP to a container host or pod, such as `http://host.containers.internal`, after you turn on **Allow unencrypted HTTP** (`allowInsecureHttp` in the config). Without it, URLs other than `localhost` must still use HTTPS. A sign-in server at another plain-HTTP address, such as a Keycloak container, can be listed under **Plain-HTTP sign-in addresses** (`insecureHttpOrigins`).

@@ -563,8 +563,15 @@ export namespace File {
 
     if (project.vcs === "git" && (await Instance.containsCanonicalPath(full))) {
       const relative = path.relative(Instance.directory, full)
-      let diff = await $`git diff ${relative}`.cwd(Instance.directory).quiet().nothrow().text()
-      if (!diff.trim()) diff = await $`git diff --staged ${relative}`.cwd(Instance.directory).quiet().nothrow().text()
+      // A file in a folder called `--output=` would otherwise have git write its
+      // diff over any file.
+      let diff = await $`git --literal-pathspecs diff -- ${relative}`.cwd(Instance.directory).quiet().nothrow().text()
+      if (!diff.trim())
+        diff = await $`git --literal-pathspecs diff --staged -- ${relative}`
+          .cwd(Instance.directory)
+          .quiet()
+          .nothrow()
+          .text()
       if (diff.trim()) {
         const original = await $`git show HEAD:${relative}`.cwd(Instance.directory).quiet().nothrow().text()
         const patch = structuredPatch(relative, relative, original, content, "old", "new", {
