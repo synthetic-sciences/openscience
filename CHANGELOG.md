@@ -12,7 +12,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - The agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from the agent's commands. A branch the agent starts from a remote branch no longer tracks it.
 
-- Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Reads of a repository that an experiment ran in now happen in the sandbox.
+- Reads of a repository that an experiment ran in now happen in the sandbox.
 
 - In a project that is a subfolder of its repository, a changed file no longer shows as completely new.
 
@@ -23,6 +23,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - A sandboxed command can no longer uncover a hidden credential file inside the project by renaming a folder above it.
 
 - With the sandbox on, the Repository tab works in a linked worktree whose main repository is in another folder. It failed with `gitfile does not point to a valid repository`.
+
+- Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Resetting a worktree no longer reads the name of the default branch as a git option.
 
 - The OpenScience homepage links to the FrontierML benchmark for autonomous ML research.
 
