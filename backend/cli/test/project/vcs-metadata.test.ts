@@ -203,7 +203,7 @@ describe("the git folder of a project", () => {
     await Instance.disposeAll()
     fs.renameSync(sub, path.join(root, "moved"))
     fs.symlinkSync(victim, sub)
-    expect(await Instance.provide({ directory: made, fn: () => Instance.worktree })).toBe(fs.realpathSync(made))
+    expect(await Instance.provide({ directory: made, fn: () => Instance.project.worktree })).toBe(fs.realpathSync(made))
   })
 
   test("does not give a former worktree its old project through a planted repository", async () => {
