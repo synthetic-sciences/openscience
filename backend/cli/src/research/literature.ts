@@ -469,6 +469,8 @@ export namespace Literature {
   const OUTSIDE = path.parse(process.execPath).root
 
   const which = HostPrograms.which
+  // PYTHONPATH can name a folder of the project as well.
+  const env = () => ({ ...process.env, PYTHONPATH: undefined })
   const python = () => which("python3") ?? which("python")
 
   /** Which PDF text extractor to use: a local one when this machine has it
@@ -478,7 +480,12 @@ export namespace Literature {
     if (which("pdftotext")) return "pdftotext"
     const binary = python()
     if (!binary) return "pdf.js"
-    const probe = Bun.spawn([binary, "-c", "import fitz"], { cwd: OUTSIDE, stdout: "ignore", stderr: "ignore" })
+    const probe = Bun.spawn([binary, "-c", "import fitz"], {
+      cwd: OUTSIDE,
+      env: env(),
+      stdout: "ignore",
+      stderr: "ignore",
+    })
     return (await probe.exited) === 0 ? "pymupdf" : "pdf.js"
   }
 
@@ -506,8 +513,10 @@ export namespace Literature {
       return { pages, total, chars: pages.reduce((sum, page) => sum + page.length, 0), tool }
     }
     const command =
-      tool === "pdftotext" ? ["pdftotext", "-enc", "UTF-8", pdf, "-"] : [python() ?? "python3", "-c", PYMUPDF, pdf]
-    const proc = Bun.spawn(command, { cwd: OUTSIDE, stdout: "pipe", stderr: "pipe", signal })
+      tool === "pdftotext"
+        ? [which("pdftotext") ?? "pdftotext", "-enc", "UTF-8", pdf, "-"]
+        : [python() ?? "python3", "-c", PYMUPDF, pdf]
+    const proc = Bun.spawn(command, { cwd: OUTSIDE, env: env(), stdout: "pipe", stderr: "pipe", signal })
     const [stdout, stderr, code] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),

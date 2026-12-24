@@ -3,6 +3,8 @@ import fs from "node:fs/promises"
 import z from "zod"
 import { Papers } from "@/research/papers"
 import { Literature } from "@/research/literature"
+import { privateCopy } from "@/file/private-copy"
+import { SafeFileIO } from "@/file/safe-io"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Tool } from "./tool"
 import { WebFetchTool } from "./webfetch"
@@ -61,24 +63,36 @@ interface Cached {
   kind: "pdf" | "webpage" | "local"
 }
 
+/** The largest paper that is read into the cache. */
+const MAX_PAPER = 256 * 1024 * 1024
+
+/** The session folder holds the cache, and commands can write there: a link in
+ * its place must not lead to another file. */
+const cached = (file: string) =>
+  SafeFileIO.optional(file, { maxBytes: MAX_PAPER }).then((snapshot) => snapshot?.bytes.toString())
+
+/** The PDF tools open the path again themselves, so they get a private copy. */
+async function extract(pdf: string, signal: AbortSignal) {
+  await using copy = await privateCopy(pdf, MAX_PAPER)
+  return copy && (await Literature.extract(copy.file, signal))
+}
+
 async function readCache(dir: string, key: string): Promise<Cached | undefined> {
   const text = path.join(dir, `${key}.txt`)
-  const meta = path.join(dir, `${key}.json`)
-  const body = await Bun.file(text)
-    .text()
-    .catch(() => undefined)
+  const body = await cached(text)
   if (body === undefined) return undefined
-  const info = (await Bun.file(meta)
-    .json()
-    .catch(() => ({}))) as Partial<Cached>
+  const meta = await cached(path.join(dir, `${key}.json`))
+  const info = await Promise.resolve(meta ?? "{}")
+    .then((value) => JSON.parse(value) as Partial<Cached>)
+    .catch((): Partial<Cached> => ({}))
   return { pages: body.split(PAGE_SEPARATOR), pdf: info.pdf, pdfSha256: info.pdfSha256, text, kind: info.kind ?? "pdf" }
 }
 
 async function writeCache(dir: string, key: string, value: Omit<Cached, "text">) {
-  await fs.mkdir(dir, { recursive: true })
+  await SafeFileIO.ensureDirectory(dir)
   const text = path.join(dir, `${key}.txt`)
-  await Bun.write(text, value.pages.join(PAGE_SEPARATOR))
-  await Bun.write(
+  await SafeFileIO.put(text, value.pages.join(PAGE_SEPARATOR))
+  await SafeFileIO.put(
     path.join(dir, `${key}.json`),
     JSON.stringify({
       pdf: value.pdf,
@@ -105,12 +119,10 @@ async function download(url: string, key: string, dir: string, ctx: Tool.Context
   if (!info?.path) return { kind: "webpage" as const, text: result.output }
   // The broker reports the file relative to the session workspace root.
   const staged = path.isAbsolute(info.path) ? info.path : path.join(path.dirname(dir), info.path)
-  await fs.mkdir(dir, { recursive: true })
+  await SafeFileIO.ensureDirectory(dir)
   const target = path.join(dir, `${key}.pdf`)
-  await fs.rename(staged, target).catch(async () => {
-    await fs.copyFile(staged, target)
-    await fs.unlink(staged).catch(() => {})
-  })
+  await SafeFileIO.put(target, (await SafeFileIO.read(staged, { maxBytes: MAX_PAPER })).bytes)
+  await fs.unlink(staged).catch(() => {})
   return { kind: "pdf" as const, path: target, contentType: info.contentType, sha256: info.sha256 }
 }
 
@@ -273,13 +285,19 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
 
     if (!params.ref) throw new Error("read needs a ref (DOI, arXiv id, URL, local PDF path, or title)")
     const cwd = await SessionFilesystem.toolDirectory(ctx.sessionID)
-    const reference = await Literature.parseReference(params.ref, cwd)
-    if (reference.kind === "file" && ctx.sessionID.startsWith("ses_")) {
-      await SessionFilesystem.authorize({ sessionID: ctx.sessionID, path: reference.path, access: "read" })
-    }
+    const parsed = await Literature.parseReference(params.ref, cwd)
+    // Read the file that was authorized, not the name again.
+    const reference =
+      parsed.kind === "file" && ctx.sessionID.startsWith("ses_")
+        ? {
+            ...parsed,
+            path: (await SessionFilesystem.authorize({ sessionID: ctx.sessionID, path: parsed.path, access: "read" }))
+              .path,
+          }
+        : parsed
     const resolved = await Literature.resolve(reference, ctx.abort)
     ctx.abort.throwIfAborted()
-    const dir = path.join(await SessionFilesystem.workspace(ctx.sessionID), "papers")
+    const dir = path.join(await fs.realpath(await SessionFilesystem.workspace(ctx.sessionID)), "papers")
     const maxChars = MAX_CHARS
 
     const heading = [
@@ -321,7 +339,7 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
     const loaded = await (async (): Promise<Cached | { kind: "closed" } | { kind: "downloaded"; pdf: string }> => {
       if (cached) return cached
       if (reference.kind === "file") {
-        const extracted = await Literature.extract(reference.path, ctx.abort)
+        const extracted = await extract(reference.path, ctx.abort)
         if (!extracted) return { kind: "downloaded", pdf: reference.path }
         const text = await writeCache(dir, resolved.key, {
           pages: extracted.pages,
@@ -366,7 +384,7 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
         const text = await writeCache(dir, resolved.key, { pages, kind: "webpage" })
         return { kind: "webpage", pages, text }
       }
-      const extracted = await Literature.extract(got.path, ctx.abort)
+      const extracted = await extract(got.path, ctx.abort)
       if (!extracted) return { kind: "downloaded", pdf: got.path }
       const text = await writeCache(dir, resolved.key, {
         pages: extracted.pages,

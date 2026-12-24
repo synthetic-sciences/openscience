@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Security: the paper cache and the agent's search no longer follow a link that a sandboxed command puts in the place of a file or folder. Such a link could show the agent a file outside the folders it may read. While the sandbox is on, the agent's content search runs in it too.
+
 - Security: the study tool no longer writes through a link in the project. A sandboxed command could replace a study's folder or one of its files with a link, and the study tool then wrote the study's files at the place it pointed to.
 
 - Security: the R notebook no longer opens a file that R code names. R code could print a path as the result's plot, and OpenScience read that file, showed it to the agent and deleted it. R now sends the plot itself.

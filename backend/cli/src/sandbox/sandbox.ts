@@ -506,7 +506,7 @@ export namespace Sandbox {
    * project under `$HOME/code/foo`) are fine — only the roots themselves are
    * refused.
    */
-  function tooBroadToConfine(p: string): boolean {
+  export function tooBroadToConfine(p: string): boolean {
     if (p === "/" || p === path.parse(p).root) return true
     const home = os.homedir()
     if (p === home) return true
