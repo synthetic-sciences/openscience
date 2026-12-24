@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { tmpdir } from "../fixture/fixture"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { changed, snapshot } from "../../src/science/execution/files"
 
 describe("execution workspace file observation", () => {
@@ -30,6 +31,22 @@ describe("execution workspace file observation", () => {
         .sort(),
     ).toEqual(["changed.csv", "figure.txt"])
     expect(outputs.every((item) => item.kind === "checkpoint" && item.sha256.length === 64)).toBe(true)
+  })
+
+  test("leaves out a file that this run hides", async () => {
+    await using tmp = await tmpdir()
+    await fs.mkdir(path.join(tmp.path, "private"))
+    RunPaths.set({ hide: ["private"], read: [] }, tmp.path)
+    try {
+      const before = await snapshot(tmp.path)
+      // A program outside the sandbox writes the score while a cell runs.
+      await Bun.write(path.join(tmp.path, "private", "score.txt"), "0.93")
+      await Bun.write(path.join(tmp.path, "figure.txt"), "result")
+      const outputs = await changed(tmp.path, before, Date.now())
+      expect(outputs.map((item) => item.path.status === "available" && item.path.value)).toEqual(["figure.txt"])
+    } finally {
+      RunPaths.reset()
+    }
   })
 
   test("an oversized file leaves all 64 checkpoint slots available", async () => {

@@ -21,12 +21,12 @@ openscience run --auto-approve --format json "Run the existing data validation s
 
 Four flags shape a headless run:
 
-| Flag | Effect |
-| --- | --- |
-| `--delegation off\|light\|standard\|high` | How freely the lead dispatches workers; the default is the saved preference. |
-| `--worker-model provider/model` | The model workers run on when their agent has none configured. |
-| `--autonomy interactive\|balanced\|autonomous` | How the lead treats decision points; `--auto-approve` defaults to `autonomous`. |
-| `--deadline <seconds>` | A wall-clock budget. The agent sees the `Time budget` in its environment, gets a reminder at 50% and at 85% that states the time used, and is asked to continue when time remains and named outputs are missing. |
+| Flag                                           | Effect                                                                                                                                                                                                           |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--delegation off\|light\|standard\|high`      | How freely the lead dispatches workers; the default is the saved preference.                                                                                                                                     |
+| `--worker-model provider/model`                | The model workers run on when their agent has none configured.                                                                                                                                                   |
+| `--autonomy interactive\|balanced\|autonomous` | How the lead treats decision points; `--auto-approve` defaults to `autonomous`.                                                                                                                                  |
+| `--deadline <seconds>`                         | A wall-clock budget. The agent sees the `Time budget` in its environment, gets a reminder at 50% and at 85% that states the time used, and is asked to continue when time remains and named outputs are missing. |
 
 ```bash
 openscience run --format json --auto-approve --workspace project \
@@ -37,13 +37,13 @@ Use a clearly scoped project and request. The command's ability to run still dep
 
 ## Set which files a run can reach
 
-A run can use its project folder and its scratch folder. These options of `openscience run` change that for one run, on Linux and macOS. Each takes a file or a folder, and you can repeat it.
+A run starts with access to its project folder and its scratch folder. It asks before it uses another folder, and `--auto-approve` says yes to those requests. These options of `openscience run` set the access to a path for one run, on Linux and macOS. Each takes a file or a folder, and you can repeat it. Use `--sandbox-hide` for each folder that must stay private.
 
-| Option | Effect |
-| --- | --- |
-| `--sandbox-read <path>` | The run can read the path, but not write in it. |
-| `--sandbox-read-write <path>` | The run can read and write in the path. |
-| `--sandbox-hide <path>` | The run cannot read or write the path. |
+| Option                        | Effect                                          |
+| ----------------------------- | ----------------------------------------------- |
+| `--sandbox-read <path>`       | The run can read the path, but not write in it. |
+| `--sandbox-read-write <path>` | The run can read and write in the path.         |
+| `--sandbox-hide <path>`       | The run cannot read or write the path.          |
 
 ```bash
 openscience run --auto-approve \
@@ -75,17 +75,17 @@ Know these limits:
 
 Each event has `type`, `timestamp` in milliseconds, and `sessionID`. Events from a worker session carry that session's id and a `parentID` naming the session that dispatched it; root events have no `parentID`.
 
-| Event | Main content |
-| --- | --- |
-| `user` | Input `parts` and an optional command. |
-| `step_start` / `step_finish` | A model step; finished steps include usage. |
-| `text` | A completed text part. |
-| `reasoning` | A completed readable reasoning part, when available. |
-| `tool_use` | A completed or failed tool call; inspect `part.state.status`. A `task` result carries the worker's answer in a `<task_result>` envelope. |
-| `permission` | The permission request and reply. |
-| `question` | A question the run answered on the agent's behalf, with the answers. |
-| `error` | An error name and data. |
-| `done` | Final `status`, `exitCode`, the root session's `tokens` and `cost`, and `children`: one entry per worker session with its `agent`, `model`, `tokens` and `cost`. |
+| Event                        | Main content                                                                                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`                       | Input `parts` and an optional command.                                                                                                                           |
+| `step_start` / `step_finish` | A model step; finished steps include usage.                                                                                                                      |
+| `text`                       | A completed text part.                                                                                                                                           |
+| `reasoning`                  | A completed readable reasoning part, when available.                                                                                                             |
+| `tool_use`                   | A completed or failed tool call; inspect `part.state.status`. A `task` result carries the worker's answer in a `<task_result>` envelope.                         |
+| `permission`                 | The permission request and reply.                                                                                                                                |
+| `question`                   | A question the run answered on the agent's behalf, with the answers.                                                                                             |
+| `error`                      | An error name and data.                                                                                                                                          |
+| `done`                       | Final `status`, `exitCode`, the root session's `tokens` and `cost`, and `children`: one entry per worker session with its `agent`, `model`, `tokens` and `cost`. |
 
 Example completion event:
 
@@ -112,12 +112,12 @@ The numbers are illustrative. Usage summaries are not payment receipts.
 
 Check both the process exit code and the final event. A process can fail before a session starts, so do not wait indefinitely for `done` after an early usage error, termination, or crash.
 
-| Exit code | Interpretation |
-| --- | --- |
-| 0 | Completed turn. |
-| 1 | Session error. |
-| 2 | Invalid usage or missing configuration. |
-| 3 | Rejected permission or question. |
+| Exit code | Interpretation                          |
+| --------- | --------------------------------------- |
+| 0         | Completed turn.                         |
+| 1         | Session error.                          |
+| 2         | Invalid usage or missing configuration. |
+| 3         | Rejected permission or question.        |
 
 Use the failed tool's status and saved output to decide what to retry. Avoid automatically replaying a paid request after an uncertain failure.
 
@@ -127,12 +127,12 @@ Supply provider credentials through the CI system's secret settings. Install the
 
 Useful environment settings include:
 
-| Variable | Purpose |
-| --- | --- |
-| `OPENSCIENCE_DATA_DIR` | Use a dedicated directory for this installation's saved data. |
-| `OPENSCIENCE_CONFIG_DIR` | Point to a dedicated configuration directory. |
-| `OPENSCIENCE_DISABLE_AUTOUPDATE=1` | Keep the chosen version during a job. |
-| `OPENSCIENCE_DISABLE_PROJECT_CONFIG=1` | Ignore configuration supplied by the task repository. |
+| Variable                               | Purpose                                                       |
+| -------------------------------------- | ------------------------------------------------------------- |
+| `OPENSCIENCE_DATA_DIR`                 | Use a dedicated directory for this installation's saved data. |
+| `OPENSCIENCE_CONFIG_DIR`               | Point to a dedicated configuration directory.                 |
+| `OPENSCIENCE_DISABLE_AUTOUPDATE=1`     | Keep the chosen version during a job.                         |
+| `OPENSCIENCE_DISABLE_PROJECT_CONFIG=1` | Ignore configuration supplied by the task repository.         |
 
 Do not assume a fresh runner can run every scientific tool. Validate the environment and a small task before adding it to a pipeline.
 
@@ -156,8 +156,14 @@ Send the following body to `POST /research/tasks`, replacing the three example g
 {
   "requestID": "c47ae31a-b967-4c9c-b725-0c58cb1e30eb",
   "instruction": "Summarize the selected measurements.",
-  "sources": [{"artifactID": "art_example", "versionID": "ver_example", "sha256": "6adc7a1fc328fced8d637e17fd8d413b364bb8fd17f5b642422c5a92148985eb"}],
-  "route": {"kind": "measurements"},
+  "sources": [
+    {
+      "artifactID": "art_example",
+      "versionID": "ver_example",
+      "sha256": "6adc7a1fc328fced8d637e17fd8d413b364bb8fd17f5b642422c5a92148985eb"
+    }
+  ],
+  "route": { "kind": "measurements" },
   "runtimeSeconds": 30,
   "allowanceMicrousd": 0
 }

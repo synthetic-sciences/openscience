@@ -462,15 +462,22 @@ export namespace Literature {
     tool: "pdftotext" | "pymupdf" | "pdf.js"
   }
 
+  /** `python -c` loads modules from its current folder first. In the project, an
+   * agent's command could write one, and it would run outside the sandbox.
+   * Python's -I would also hide a PyMuPDF that the user installed with --user. */
+  const OUTSIDE = path.parse(process.execPath).root
+
+  const which = (command: string) => Bun.which(command, { PATH: process.env.PATH ?? "" })
+  const python = () => which("python3") ?? which("python")
+
   /** Which PDF text extractor to use: a local one when this machine has it
    * (better layout on columns and tables), otherwise the bundled pdf.js, so a
    * route that takes no PDF input can still read a document's text. */
   export async function extractor(): Promise<Extracted["tool"]> {
-    const which = (command: string) => Bun.which(command, { PATH: process.env.PATH ?? "" })
     if (which("pdftotext")) return "pdftotext"
-    const python = which("python3") ?? which("python")
-    if (!python) return "pdf.js"
-    const probe = Bun.spawn([python, "-c", "import fitz"], { stdout: "ignore", stderr: "ignore" })
+    const binary = python()
+    if (!binary) return "pdf.js"
+    const probe = Bun.spawn([binary, "-c", "import fitz"], { cwd: OUTSIDE, stdout: "ignore", stderr: "ignore" })
     return (await probe.exited) === 0 ? "pymupdf" : "pdf.js"
   }
 
@@ -488,7 +495,8 @@ export namespace Literature {
     "sys.stdout.write('\\f'.join(page.get_text() for page in doc))",
   ].join("\n")
 
-  export async function extract(pdf: string, signal?: AbortSignal): Promise<Extracted | undefined> {
+  export async function extract(file: string, signal?: AbortSignal): Promise<Extracted | undefined> {
+    const pdf = path.resolve(file)
     const tool = await extractor()
     if (tool === "pdf.js") {
       const pages = (await bundled(pdf, signal)).map((page) => page.replace(/[ \t]+\n/g, "\n").trim())
@@ -497,10 +505,8 @@ export namespace Literature {
       return { pages, total, chars: pages.reduce((sum, page) => sum + page.length, 0), tool }
     }
     const command =
-      tool === "pdftotext"
-        ? ["pdftotext", "-enc", "UTF-8", pdf, "-"]
-        : [Bun.which("python3") ?? Bun.which("python") ?? "python3", "-c", PYMUPDF, pdf]
-    const proc = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", signal })
+      tool === "pdftotext" ? ["pdftotext", "-enc", "UTF-8", pdf, "-"] : [python() ?? "python3", "-c", PYMUPDF, pdf]
+    const proc = Bun.spawn(command, { cwd: OUTSIDE, stdout: "pipe", stderr: "pipe", signal })
     const [stdout, stderr, code] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),

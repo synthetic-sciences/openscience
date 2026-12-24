@@ -55,7 +55,7 @@ function pageRanges(pages: number[]) {
 /** A copy of the approved file for tools that take a path. They open it after
  * the check, when another process could have put a link to a file outside the
  * approved folder in its place. Nothing when the file does not exist. */
-export async function privateCopy(filepath: string, maxBytes: number) {
+async function privateCopy(filepath: string, maxBytes: number) {
   const source = await SafeFileIO.open(filepath, { maxBytes }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined
     throw error
@@ -144,7 +144,7 @@ const MAX_BYTES = 50 * 1024
 // local process or provider request budget.
 const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
 /** The bundled extractor and renderer hold the whole document in memory. */
-export const MAX_PDF_BYTES = 256 * 1024 * 1024
+const MAX_PDF_BYTES = 256 * 1024 * 1024
 // Anthropic rejects images with any dimension > 2000px in multi-image turns.
 const MAX_IMAGE_DIMENSION = 2000
 

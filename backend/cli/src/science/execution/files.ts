@@ -1,6 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { SafeFileIO } from "@/file/safe-io"
+import { HostPath } from "@/sandbox/host-path"
 import { ProvenanceEnvelope } from "@/science/provenance/envelope"
 
 type Fingerprint = { size: number; mtimeMs: number; dev: number; ino: number }
@@ -55,7 +56,9 @@ export async function changed(root: string, before: Snapshot, completedAt: numbe
     if (value.size > MAX_FILE_BYTES || total + value.size > MAX_TOTAL_BYTES) continue
     const prior = before.get(name)
     if (prior && prior.size === value.size && prior.mtimeMs === value.mtimeMs && prior.ino === value.ino) continue
-    const target = path.join(root, name)
+    // The history keeps the name and hash of each file, and the agent can read it.
+    const target = await HostPath.allow(path.join(root, name), "read").catch(() => undefined)
+    if (!target) continue
     const file = await SafeFileIO.optional(target, { maxBytes: value.size }).catch(() => undefined)
     if (!file || file.bytes.byteLength !== value.size) continue
     total += file.bytes.byteLength

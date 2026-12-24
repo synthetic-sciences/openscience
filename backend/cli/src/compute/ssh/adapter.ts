@@ -1768,9 +1768,15 @@ finally:
     files: Manifest["files"],
     options: OperationOptions & { identity?: string },
   ) {
-    const proc = spawn("python3", ["-c", BROKER, root, staging, ...(options.identity ? [options.identity] : [])], {
-      stdio: ["pipe", "pipe", "pipe"],
-    })
+    // -I: without it Python loads modules from the current folder, the project,
+    // where a sandboxed command could have written one.
+    const proc = spawn(
+      "python3",
+      ["-I", "-c", BROKER, root, staging, ...(options.identity ? [options.identity] : [])],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    )
     ProcessInput.send(proc.stdin, JSON.stringify({ files }))
     const result = await collect(proc, { ...options, maxStdoutBytes: 4 * 1024 })
     if (result.code === 0) return
