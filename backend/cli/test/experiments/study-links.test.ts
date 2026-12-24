@@ -111,3 +111,25 @@ test("two renders at the same time both succeed", async () => {
     expect(await fs.readFile(path.join(dir, "study.md"), "utf8")).toStartWith("# s")
   })
 })
+
+link("two processes can write the same file at the same time", async () => {
+  await using tmp = await tmpdir()
+  const file = path.join(tmp.path, "both.txt")
+  const code = `
+    const { SafeFileIO } = await import(${JSON.stringify(path.join(import.meta.dir, "../../src/file/safe-io.ts"))})
+    for (let i = 0; i < 60; i++) {
+      await SafeFileIO.put(${JSON.stringify(file)}, process.pid + " " + i)
+      await Bun.sleep(Math.random() * 10)
+    }
+    process.exit(0)`
+  const writers = [1, 2].map(() =>
+    Bun.spawn([process.execPath, "-e", code], {
+      env: process.env,
+      cwd: path.join(import.meta.dir, "../.."),
+      stderr: "pipe",
+    }),
+  )
+  const errors = await Promise.all(writers.map((writer) => new Response(writer.stderr).text()))
+  expect(await Promise.all(writers.map((writer) => writer.exited))).toEqual([0, 0])
+  expect(errors.join("")).not.toContain("Error")
+})

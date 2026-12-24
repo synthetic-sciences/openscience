@@ -47,33 +47,19 @@ export namespace HostPrograms {
     return step(path.parse(value).root, split(value), 0)
   }
 
-  /** Programs that this process starts by name. */
-  const NAMES = [
-    "git",
-    "gh",
-    "python3",
-    "tar",
-    "unzip",
-    "curl",
-    "bash",
-    "sh",
-    "less",
-    "npm",
-    "go",
-    "gem",
-    "dotnet",
-    "mix",
-  ]
+  /** Programs that this process starts by name, and those that their scripts need. */
+  const NAMES =
+    "git gh python3 node npm pnpm yarn bun env bash sh less tar unzip curl chmod ps realpath go gem dotnet mix open xdg-open".split(
+      " ",
+    )
 
-  /** A safe folder can hold a link into the project. A start by name follows it,
-   * so the folder that would answer for such a name goes as well. */
-  function answering(directories: string[]): string[] {
-    const bad = NAMES.map((name) => Bun.which(name, { PATH: directories.join(path.delimiter) }))
-      .filter((file): file is string => !!file && writable(file))
-      .map((file) => path.dirname(file))
-    if (!bad.length) return directories
-    const kept = directories.filter((directory) => !bad.includes(path.resolve(directory)))
-    return kept.length === directories.length ? [] : answering(kept)
+  /** A safe folder can hold a link into the project, also one that leads to
+   * nothing yet. A start by name would follow it, so the folder goes as well. */
+  function leading(directory: string) {
+    return NAMES.some((name) => {
+      const entry = path.join(directory, name)
+      return attempt(() => readlinkSync(entry)) !== undefined && writable(entry)
+    })
   }
 
   /** Commands may write in these folders from now on. */
@@ -90,8 +76,10 @@ export namespace HostPrograms {
     if (!added.length && current === state.clean) return
     added.forEach((folder) => state.roots.add(folder))
     if (current !== state.clean) state.original = current
-    const safe = state.original.split(path.delimiter).filter((directory) => !writable(directory))
-    state.clean = answering(safe).join(path.delimiter)
+    state.clean = state.original
+      .split(path.delimiter)
+      .filter((directory) => !writable(directory) && !leading(directory))
+      .join(path.delimiter)
     process.env.PATH = state.clean
   }
 

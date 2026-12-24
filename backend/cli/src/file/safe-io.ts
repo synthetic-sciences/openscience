@@ -284,12 +284,22 @@ export namespace SafeFileIO {
   }
 
   /** Write a file that the app owns, whatever it held before. A link anywhere on
-   * the path is refused. Writers in this process take turns; the last wins. */
+   * the path is refused. Writers in this process take turns; against another
+   * process, try again. The last one wins. */
   export async function put(filepath: string, content: string | Uint8Array): Promise<void> {
     using _ = await Lock.write(`safe-put:${path.resolve(filepath)}`)
-    const approved = await optional(filepath)
-    if (approved?.bytes.equals(typeof content === "string" ? Buffer.from(content) : content)) return
-    await write(filepath, content, approved)
+    const bytes = typeof content === "string" ? Buffer.from(content) : content
+    const once = async () => {
+      const approved = await optional(filepath)
+      if (!approved?.bytes.equals(bytes)) await write(filepath, content, approved)
+    }
+    const attempt = (left: number): Promise<void> =>
+      once().catch(async (error) => {
+        if (left <= 1) throw error
+        await Bun.sleep(Math.random() * 5)
+        return attempt(left - 1)
+      })
+    await attempt(5)
   }
 
   export function ensureDirectory(target: string) {

@@ -16,6 +16,7 @@ import path from "node:path"
 import z from "zod"
 import { download } from "./download"
 import type { KernelStartOptions } from "./types"
+import { trial } from "@/sandbox/trial"
 
 const log = Log.create({ service: "science.environment" })
 
@@ -1348,10 +1349,12 @@ async function attestExact(
   return current
 }
 
-async function attestPython(binary: string, python?: string, pins: readonly string[] = []) {
+/** Whether the interpreter starts, and has the given version and packages. */
+export async function attestPython(binary: string, python?: string, pins: readonly string[] = []) {
+  // An approved install can write in this environment, its Python included.
   if (!python && pins.length === 0)
-    return runIsolatedPython(binary, ["-c", 'print("ok")']).then(
-      () => true,
+    return trial([binary, "-I", "-B", "-c", 'print("ok")'], { timeoutMs: 60_000 }).then(
+      (result) => result.code === 0,
       () => false,
     )
   const names = pins.map((pin) => pin.slice(0, pin.indexOf("==")))
@@ -1452,8 +1455,8 @@ async function addToStarter(target: string) {
   const binary = condaLaunch("python", target).candidates[0]!
   for (const addition of STARTERS.python.additions) {
     if (addition.packages.every((name) => manifest.packages.includes(name))) continue
-    const present = await run([binary, "-I", "-c", addition.probe], { timeout: 30_000 }).then(
-      () => true,
+    const present = await trial([binary, "-I", "-c", addition.probe], { timeoutMs: 30_000 }).then(
+      (result) => result.code === 0,
       () => false,
     )
     if (!present) {
@@ -1584,6 +1587,7 @@ async function ensureTaskEnvironment(name: string, spec: ManagedTaskSpec, select
         await run(
           [
             binary,
+            "-I",
             "-m",
             "pip",
             "install",
@@ -1614,7 +1618,7 @@ async function ensureTaskEnvironment(name: string, spec: ManagedTaskSpec, select
             requirements,
           ]
           if (lock && python) await runIsolatedPip(binary, python, args, 45 * 60 * 1000)
-          else await run([binary, "-m", "pip", ...args], { timeout: 45 * 60 * 1000 })
+          else await run([binary, "-I", "-m", "pip", ...args], { timeout: 45 * 60 * 1000 })
         } finally {
           await fs.rm(requirements, { force: true }).catch(() => undefined)
         }

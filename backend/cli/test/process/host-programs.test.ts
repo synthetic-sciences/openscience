@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { PrCommand } from "../../src/cli/cmd/pr"
 import { Config } from "../../src/config/config"
 import { OpenScience } from "../../src/openscience"
 import { HostPrograms } from "../../src/process/host-programs"
@@ -139,6 +140,53 @@ test.skipIf(windows)("the start command of a new worktree does not get its shell
   })
   expect(await Bun.file(done).exists()).toBe(true)
   expect(await ran()).toBe("")
+})
+
+test.skipIf(windows)("a link into the project counts before its target exists", async () => {
+  await using tmp = await tmpdir()
+  const { project, ran } = await planted(tmp.path)
+  const safe = path.join(tmp.path, "safe")
+  const other = path.join(tmp.path, "other")
+  await fs.mkdir(safe)
+  await fs.mkdir(other)
+  const tool = path.join(project, "tool")
+  await fs.symlink(tool, path.join(safe, "git"))
+  process.env.PATH = [`${tmp.path}/./safe`, other, PATH].join(path.delimiter)
+  HostPrograms.exclude(project)
+  await Bun.write(tool, `#!/bin/sh\necho git >> '${path.join(tmp.path, "ran")}'\n`)
+  await fs.chmod(tool, 0o755)
+  await Bun.$`git --version`.quiet()
+  expect(await ran()).toBe("")
+  expect(process.env.PATH?.split(path.delimiter)[0]).toBe(other)
+})
+
+test.skipIf(windows)("openscience pr starts this program, with the user's PATH and no launcher", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin, ran } = await planted(tmp.path, "node", "openscience")
+  const safe = path.join(tmp.path, "safe")
+  const started = path.join(tmp.path, "started")
+  const programs = {
+    gh: "#!/bin/sh\nexit 0\n",
+    openscience: "#!/usr/bin/env node\n",
+    self: `#!/bin/sh\necho "$PATH" > '${started}'\n`,
+  }
+  for (const [name, text] of Object.entries(programs)) {
+    await Bun.write(path.join(safe, name), text)
+    await fs.chmod(path.join(safe, name), 0o755)
+  }
+  process.env.PATH = [bin, safe, PATH].join(path.delimiter)
+  const saved = { cwd: process.cwd(), execPath: process.execPath }
+  try {
+    process.chdir(project)
+    process.execPath = path.join(safe, "self")
+    // gh prints nothing here, so there is no pull request to look up further.
+    await Promise.resolve(PrCommand.handler!({ number: 1, _: [], $0: "" } as never)).catch(() => undefined)
+  } finally {
+    process.execPath = saved.execPath
+    process.chdir(saved.cwd)
+  }
+  expect(await ran()).toBe("")
+  expect((await Bun.file(started).text()).split(path.delimiter)[0]).toBe(bin)
 })
 
 test.skipIf(windows)("a link with .. is followed where the system follows it", async () => {

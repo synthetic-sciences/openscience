@@ -500,7 +500,7 @@ export namespace Literature {
     if (tool === "pymupdf") {
       // Python can load the project's code, so it runs in the sandbox.
       const result = await trial([python() ?? "python3", "-c", PYMUPDF, pdf], {
-        readable: [...USER_SITE, path.dirname(pdf)],
+        readable: [...USER_SITE, pdf],
         maxBytes: 256 * 1024 * 1024,
         timeoutMs: 5 * 60_000,
         signal,

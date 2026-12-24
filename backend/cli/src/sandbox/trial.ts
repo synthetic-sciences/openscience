@@ -1,3 +1,5 @@
+import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { OpenScience } from "@/openscience"
@@ -18,6 +20,20 @@ async function scope() {
   // Imported here: it reads the settings module while that one still loads.
   const { ProjectAccess } = await import("@/project/access")
   return { folders: project.folders, options: (await ProjectAccess.status(project.info)).sandbox }
+}
+
+/** The folders that an interpreter needs: its installation, for its own path and
+ * for the one a link leads to. `~/.local` also holds other programs' data, so
+ * only its libraries count. */
+function installation(file: string) {
+  if (!path.isAbsolute(file)) return []
+  const found = [file, ...[file].flatMap((value) => (fs.existsSync(value) ? [fs.realpathSync(value)] : []))]
+  const shared = path.join(os.homedir(), ".local")
+  return found.flatMap((value) => {
+    const bin = path.dirname(value)
+    const prefix = path.dirname(bin)
+    return [bin, path.resolve(prefix) === shared ? path.join(prefix, "lib") : prefix]
+  })
 }
 
 /** The start of a stream. The rest is read and dropped, so that the program does
@@ -49,11 +65,7 @@ export async function trial(
     file: argv[0],
     args: argv.slice(1),
     workspace: [],
-    readable: [
-      ...folders,
-      ...(input.readable ?? []),
-      ...(path.isAbsolute(argv[0]) ? [path.dirname(argv[0]), path.dirname(path.dirname(argv[0]))] : []),
-    ],
+    readable: [...folders, ...(input.readable ?? []), ...installation(argv[0])],
     unreadable: OpenScience.kernelSensitivePaths(),
     options: { ...options, network: "deny", allowWrite: [] },
   })

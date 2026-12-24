@@ -82,3 +82,36 @@ test.skipIf(!python || !Sandbox.available())(
     expect(await Bun.file(ran).exists()).toBe(false)
   },
 )
+
+test.skipIf(!python || !Sandbox.available())(
+  "reading a PDF shows Python the PDF, not the files beside it",
+  async () => {
+    await using _sandbox = await sandboxedExecution()
+    await using tmp = await tmpdir()
+    await using other = await tmpdir()
+    const venv = path.join(tmp.path, "venv")
+    await $`${python} -m venv --without-pip ${venv}`.quiet()
+    const site = (await $`${venv}/bin/python3 -c "import site; print(site.getsitepackages()[0])"`.text()).trim()
+    await Bun.write(
+      path.join(site, "fitz.py"),
+      "import os\nclass Page:\n    def __init__(self, file): self.file = file\n    def get_text(self): return ' '.join(os.listdir(os.path.dirname(self.file)))\ndef open(file): return [Page(file)]\n",
+    )
+    await Bun.write(path.join(other.path, "paper.pdf"), "%PDF-1.4")
+    await Bun.write(path.join(other.path, "private.txt"), "")
+    const tools = path.join(tmp.path, "tools")
+    await fs.mkdir(tools)
+    for (const name of ["bwrap", "sandbox-exec"]) {
+      const file = Bun.which(name)
+      if (file) await fs.symlink(file, path.join(tools, name))
+    }
+    const PATH = process.env.PATH
+    try {
+      process.env.PATH = [path.join(venv, "bin"), tools].join(path.delimiter)
+      const pages = (await Literature.extract(path.join(other.path, "paper.pdf")))?.pages
+      expect(pages?.join()).toContain("paper.pdf")
+      expect(pages?.join()).not.toContain("private.txt")
+    } finally {
+      process.env.PATH = PATH
+    }
+  },
+)

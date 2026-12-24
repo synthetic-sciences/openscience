@@ -2,7 +2,9 @@ import { UI } from "../ui"
 import { cmd } from "./cmd"
 import { Instance } from "@/project/instance"
 import { $ } from "bun"
+import { fileURLToPath } from "node:url"
 import { HostPrograms } from "@/process/host-programs"
+import { isSourceRuntime } from "@/process/source-runtime"
 
 export const PrCommand = cmd({
   command: "pr <number>",
@@ -70,10 +72,19 @@ export const PrCommand = cmd({
         UI.println()
 
         const { spawn } = await import("child_process")
-        // Found outside the project first: the new process gets the user's PATH.
-        const binary = HostPrograms.which("openscience")
-        if (!binary) throw new Error("openscience was not found on PATH outside this project")
-        const openscienceProcess = spawn(binary, [], {
+        // This same program, not the `openscience` on PATH: that one is a script
+        // that looks for `node` on the user's PATH, where the project may be first.
+        // From source, Bun would also run what the pull request's bunfig.toml names.
+        const source = (file: string) => fileURLToPath(new URL(file, import.meta.url))
+        const entry = isSourceRuntime()
+          ? [
+              ...process.execArgv,
+              `--config=${source("../../../bunfig.toml")}`,
+              "--no-env-file",
+              source("../../bootstrap.ts"),
+            ]
+          : []
+        const openscienceProcess = spawn(process.execPath, entry, {
           stdio: "inherit",
           cwd: process.cwd(),
           env: HostPrograms.environment(process.env),
