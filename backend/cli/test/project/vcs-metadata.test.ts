@@ -76,6 +76,29 @@ describe("the git folder of a project", () => {
     expect(await metadata(named)).toBeUndefined()
   })
 
+  test("does not make a project of another folder", async () => {
+    await using tmp = await tmpdir()
+    const root = fs.realpathSync(tmp.path)
+    const victim = path.join(root, "victim")
+    const plain = path.join(root, "plain")
+    repository(victim)
+    fs.mkdirSync(plain)
+    const roots = (directory: string) =>
+      Instance.provide({ directory, fn: () => [Instance.worktree, Instance.project.worktree] })
+
+    for (const target of [victim, plain]) {
+      const project = path.join(root, `settings-${path.basename(target)}`)
+      repository(project)
+      git(project, "config", "core.worktree", target)
+      expect(await roots(project)).toEqual([project, project])
+    }
+
+    const pointer = path.join(root, "pointer")
+    fs.mkdirSync(pointer)
+    fs.writeFileSync(path.join(pointer, ".git"), `gitdir: ${victim}/.git\n`)
+    expect(await roots(pointer)).toEqual([pointer, pointer])
+  })
+
   test("is found for a repository, a linked worktree and a submodule", async () => {
     await using tmp = await tmpdir()
     const root = fs.realpathSync(tmp.path)
@@ -88,6 +111,17 @@ describe("the git folder of a project", () => {
 
     expect(await metadata(main)).toBe(path.join(main, ".git"))
     expect(await metadata(path.join(root, "linked"))).toBe(path.join(main, ".git"))
+    expect(await metadata(path.join(main, "sub"))).toBe(path.join(main, ".git", "modules", "sub"))
+
+    const linked = await Instance.provide({
+      directory: path.join(root, "linked"),
+      fn: () => [Instance.worktree, Instance.project.worktree],
+    })
+    expect(linked).toEqual([path.join(root, "linked"), main])
+
+    // This moves the setting that names the checkout to another file.
+    await Instance.disposeAll()
+    git(path.join(main, "sub"), "sparse-checkout", "set", "docs")
     expect(await metadata(path.join(main, "sub"))).toBe(path.join(main, ".git", "modules", "sub"))
   })
 

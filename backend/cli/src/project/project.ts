@@ -21,6 +21,7 @@ import type { SessionWorkspace } from "@/session/workspace"
 import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
 import { isDeepStrictEqual } from "node:util"
+import { GitFolder } from "./git-folder"
 
 export namespace Project {
   const log = Log.create({ service: "project" })
@@ -298,7 +299,7 @@ export namespace Project {
 
       if (git) {
         const gitBinary = Bun.which("git")
-        let sandbox = path.dirname(git)
+        const sandbox = path.dirname(git)
 
         if (!gitBinary) {
           return { sandbox, worktree: sandbox, vcs: Info.shape.vcs.parse(Flag.OPENSCIENCE_FAKE_VCS) }
@@ -309,31 +310,18 @@ export namespace Project {
           .nothrow()
           .cwd(sandbox)
           .text()
-          .then((x) => (x.trim() ? canonicalize(path.resolve(sandbox, x.trim())) : undefined))
+          .then((x) => x.trim())
           .catch(() => undefined)
 
         if (!top) {
           return { sandbox, worktree: sandbox, vcs: Info.shape.vcs.parse(Flag.OPENSCIENCE_FAKE_VCS) }
         }
 
-        sandbox = top
-
-        const worktree = await $`git rev-parse --git-common-dir`
-          .quiet()
-          .nothrow()
-          .cwd(sandbox)
-          .text()
-          .then((x) => {
-            if (!x.trim()) return
-            const dirname = path.dirname(x.trim())
-            if (dirname === ".") return sandbox
-            return canonicalize(path.resolve(sandbox, dirname))
-          })
-          .catch(() => undefined)
-
-        if (!worktree) {
-          return { sandbox, worktree: sandbox, vcs: Info.shape.vcs.parse(Flag.OPENSCIENCE_FAKE_VCS) }
-        }
+        // Commands may write in both folders, so neither comes from what git
+        // reports: a command can set `core.worktree`, or write a `.git` file
+        // that leads to another repository, for the next start to follow.
+        const common = await GitFolder.shared(sandbox)
+        const worktree = common ? canonicalize(path.dirname(common)) : sandbox
 
         return { sandbox, worktree, vcs: "git" as const }
       }
