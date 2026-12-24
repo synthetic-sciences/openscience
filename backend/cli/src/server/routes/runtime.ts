@@ -124,7 +124,7 @@ export const RuntimeRoutes = lazy(() => {
           )
         }
         const agent = "research"
-        await Session.assertRunPaths(input.sessionID)
+        await Session.assertRunPathsOf(input.sessionID)
         try {
           return c.json(await RuntimeRuns.prompt(input, agent), 202)
         } catch (error) {

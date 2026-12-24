@@ -219,23 +219,38 @@ export namespace Session {
     bind(await load(id))
   }
 
-  /** Refuse to continue a session that had extra sandbox paths in a process that
-   * has none: its commands would run without the rules they started with. */
-  export async function assertRunPaths(id: string) {
-    if (RunPaths.active() || !Identifier.schema("session").safeParse(id).success) return
-    const session = await loadOptional(["session", Instance.project.id, id])
-    if (!session?.runPaths) return
+  /** The marked sessions this run started or was told to continue. Having flags
+   * is not enough: they may differ from the ones the session had. */
+  const claimed = new Set<string>()
+
+  /** Refuse to continue a session that had extra sandbox paths unless this run
+   * claimed it: its commands would run without the rules they started with. */
+  export function assertRunPaths(session: Info) {
+    if (!session.runPaths || claimed.has(session.id)) return
     throw new RunPathsRequiredError({
-      sessionID: id,
-      message: `Session ${id} ran with extra sandbox paths, which are not stored. To continue it, give the flags again: openscience run --session ${id} with its --sandbox-read, --sandbox-read-write and --sandbox-hide.`,
+      sessionID: session.id,
+      message: `Session ${session.id} ran with extra sandbox paths, which are not stored. To continue it, give the flags again: openscience run --session ${session.id} with its --sandbox-read, --sandbox-read-write and --sandbox-hide.`,
     })
   }
 
-  /** Mark a session that this run continues with extra sandbox paths, and the
-   * workers it already has. */
-  export async function markRunPaths(id: string) {
+  /** The same check by id. An unknown session passes; its caller reports that. */
+  export async function assertRunPathsOf(id: string) {
+    if (!Identifier.schema("session").safeParse(id).success) return
+    const session = await loadOptional(["session", Instance.project.id, id])
+    if (session) assertRunPaths(session)
+  }
+
+  /** Continue a session under this run's paths: mark it, and the workers it
+   * already has. Only the run command calls this, for the session it was given. */
+  export async function claimRunPaths(id: string) {
     await update(id, (draft) => void (draft.runPaths = true), { touch: false })
-    for (const child of await children(id)) await markRunPaths(child.id)
+    claimed.add(id)
+    for (const child of await children(id)) await claimRunPaths(child.id)
+  }
+
+  /** Tests only: what another process would know. */
+  export function releaseRunPaths() {
+    claimed.clear()
   }
 
   export const Event = {
@@ -470,8 +485,8 @@ export namespace Session {
       })
     }
     const source = input.parentID ?? input.forkedFrom?.sessionID
-    const marked =
-      RunPaths.active() || (source && (await loadOptional(["session", Instance.project.id, source]))?.runPaths)
+    const origin = source ? await loadOptional(["session", Instance.project.id, source]) : undefined
+    const marked = RunPaths.active() || origin?.runPaths
     const result: Info = {
       id,
       slug: Slug.create(),
@@ -511,6 +526,8 @@ export namespace Session {
       throw error
     })
     validated().add(result.id)
+    // A copy or worker of a session this run may not continue stays refused too.
+    if (RunPaths.active() && (!origin?.runPaths || claimed.has(origin.id))) claimed.add(result.id)
     await Project.touchActivity(result.projectID, result.time.created).catch((error) =>
       log.warn("project activity update failed", { error }),
     )

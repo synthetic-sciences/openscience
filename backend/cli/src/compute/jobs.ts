@@ -34,7 +34,6 @@ import { DataRootBarrier } from "../global/data-root-barrier"
 import { SecretFile } from "../util/secret-file"
 import { ProcessOutput } from "../util/process-output"
 import { ComputeSecrets } from "./secrets"
-import { RunPaths } from "../sandbox/run-paths"
 import { Storage } from "../storage/storage"
 
 export class ComputeJobsCorruptError extends Error {
@@ -493,6 +492,8 @@ export namespace ComputeJobs {
   const locks = new Map<string, Promise<void>>()
   const terminal = new Set<Status>(["succeeded", "failed", "cancelled", "interrupted"])
   const recoveryDelay = 15_000
+  /** Jobs this process dispatched itself, not ones it found and recovers. */
+  const dispatched = new Set<string>()
 
   /** Test-only crash point. The process exits only inside the isolated test
    *  harness (OPENSCIENCE_TEST_HOME) when the named kill point is armed. */
@@ -789,10 +790,10 @@ export namespace ComputeJobs {
   }
 
   /** Refuse to copy files for a job whose session ran with extra sandbox paths,
-   * in a process that has none: a hidden file could be stored as a result or
-   * uploaded, and a result could replace a read-only file. */
+   * unless this very run dispatched it. A process with no paths, or other ones,
+   * could store a hidden file as a result, upload it, or replace a read-only one. */
   async function assertRunPaths(job: Job): Promise<void> {
-    if (RunPaths.active() || !job.authority) return
+    if (dispatched.has(job.id) || !job.authority) return
     const session = await Storage.read<{ runPaths?: true }>([
       "session",
       job.authority.projectID,
@@ -803,7 +804,7 @@ export namespace ComputeJobs {
     })
     if (!session?.runPaths) return
     throw new Error(
-      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths, and this process has none. Continue the session with its --sandbox-read, --sandbox-read-write and --sandbox-hide flags.`,
+      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths (--sandbox-read, --sandbox-read-write or --sandbox-hide), and only the run that started the job applies them.`,
     )
   }
 
@@ -2558,8 +2559,9 @@ export namespace ComputeJobs {
       return
     }
     if (!job.remote_id) {
-      await assertRunPaths(job)
+      // Submitting again sends no files, and finds the job if it was accepted.
       await submitSsh(job, scope).catch(async () => {
+        await assertRunPaths(job)
         await stageSsh(job, scope)
         await submitSsh(job, scope)
       })
@@ -3649,6 +3651,7 @@ export namespace ComputeJobs {
       )
     }
     const id = crypto.randomUUID().slice(0, 12)
+    dispatched.add(id)
     const prepared = parsed.target.kind === "modal" ? await modal(parsed, cwd!, options.modal) : undefined
     const remote = host
       ? await SshPlan.prepare({

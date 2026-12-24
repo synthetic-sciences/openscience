@@ -31,13 +31,16 @@ import { ForeignImport } from "../../session/foreign/import"
 
 const log = Log.create({ service: "server" })
 
-/** The requests that start or continue a turn, or run a command, in a session. */
+/** The requests that start or continue a turn, or run a command, in a session.
+ * SessionPrompt refuses them too, but some of these answer 200, 202 or 204, or
+ * write to the session, before it is asked. */
 const CONTINUES = /\/(message|prompt_async|command|shell|init|summarize|subagents\/[^/]+\/continue)$/
 
 export const SessionRoutes = lazy(() =>
   new Hono()
     .use("/:sessionID/*", async (c, next) => {
-      if (c.req.method === "POST" && CONTINUES.test(c.req.path)) await Session.assertRunPaths(c.req.param("sessionID"))
+      if (c.req.method === "POST" && CONTINUES.test(c.req.path))
+        await Session.assertRunPathsOf(c.req.param("sessionID"))
       return next()
     })
     .route("/:sessionID/github", GitHubPublicationRoutes())

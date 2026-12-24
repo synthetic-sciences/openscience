@@ -13,7 +13,10 @@ import { SessionWorkspace } from "../../src/session/workspace"
 import { fullAccessExecution, tmpdir, trustProject } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
 
-afterEach(() => RunPaths.reset())
+afterEach(() => {
+  RunPaths.reset()
+  Session.releaseRunPaths()
+})
 
 /** A model that answers every request with one line and keeps what it was asked. */
 function provider() {
@@ -254,7 +257,7 @@ test("the mark reaches subagents and forks, and the HTTP API can neither set nor
       // A session continued with flags is marked from then on, its workers too.
       const worker = await Session.create({ parentID: plain.id })
       expect(worker.runPaths).toBeUndefined()
-      await Session.markRunPaths(plain.id)
+      await Session.claimRunPaths(plain.id)
       expect((await Session.get(plain.id)).runPaths).toBe(true)
       expect((await Session.get(worker.id)).runPaths).toBe(true)
     },
@@ -280,6 +283,7 @@ test("a server without the flags still shows a marked session, and refuses every
       const lead = await Session.create({})
       const worker = await Session.create({ parentID: lead.id })
       RunPaths.reset()
+      Session.releaseRunPaths()
       const parts = [{ type: "text", text: "go on" }]
       const attempts = [
         [`/session/${lead.id}/message`, { parts }],

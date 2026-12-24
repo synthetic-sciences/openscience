@@ -160,9 +160,9 @@ export async function claimSandbox() {
 /** A session this process may continue: one without rules, or one that gets the
  * rules of this run and keeps the mark. */
 async function claimSession(sessionID: string) {
-  if (!RunPaths.active()) return Session.assertRunPaths(sessionID)
+  if (!RunPaths.active()) return Session.assertRunPathsOf(sessionID)
   RunPaths.own([...(await ownFolders()), await SessionFilesystem.workspace(sessionID)])
-  await Session.markRunPaths(sessionID)
+  await Session.claimRunPaths(sessionID)
 }
 
 /** Report a launch check that failed; anything else is a real error. */

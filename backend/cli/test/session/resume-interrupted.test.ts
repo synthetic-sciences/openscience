@@ -172,7 +172,7 @@ test("a restart resumes the lead mid-turn, closes its orphaned Task call, and se
   }
 })
 
-test("a session that ran with extra sandbox paths waits for a run that has them", async () => {
+test("a session that ran with extra sandbox paths is never resumed on its own", async () => {
   const fixture = provider()
   try {
     await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
@@ -196,11 +196,11 @@ test("a session that ran with extra sandbox paths waits for a run that has them"
         expect(SessionPrompt.interrupted(await Session.messages({ sessionID: lead.id }))).toBe(true)
         expect(SessionPrompt.interrupted(await Session.messages({ sessionID: worker.id }))).toBe(true)
 
-        RunPaths.set({ hide: [extra.path] })
-        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([lead.id])
-        const deadline = Date.now() + 10_000
-        while (fixture.calls() === 0 && Date.now() < deadline) await Bun.sleep(50)
-        expect(fixture.calls()).toBeGreaterThan(0)
+        // Another run has flags too, but perhaps not the ones this session had.
+        RunPaths.set({ read: [extra.path] })
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
+        await Bun.sleep(200)
+        expect(fixture.calls()).toBe(0)
       },
     })
   } finally {
