@@ -3,6 +3,7 @@ import fs from "fs/promises"
 import path from "path"
 import { ModalAdapter } from "../../src/compute/modal/adapter"
 import { ModalUpload } from "../../src/compute/modal/upload"
+import { RunPaths } from "../../src/sandbox/run-paths"
 
 describe("ModalAdapter image", () => {
   test("installs approved Python packages in the Modal image layer", () => {
@@ -345,6 +346,24 @@ describe("ModalAdapter input guard", () => {
     ).rejects.toThrow("input changed after approval")
     expect(reads).toEqual([])
     await fs.rm(root, { recursive: true, force: true })
+  })
+
+  test("does not send an approved input that this run hides", async () => {
+    const root = await fs.realpath(
+      await fs.mkdtemp(path.join(process.env.TMPDIR ?? "/tmp", "openscience-modal-input-")),
+    )
+    const source = path.join(root, "source.bin")
+    await fs.writeFile(source, "approved")
+    const approved = await ModalUpload.hash(source)
+    const file = { path: "source.bin", canonical: source, size: approved.size, sha256: approved.sha256 }
+    try {
+      expect(await ModalAdapter.preflightUploads(root, [file])).toHaveLength(1)
+      RunPaths.set({ hide: [source] }, root)
+      await expect(ModalAdapter.preflightUploads(root, [file])).rejects.toThrow(RunPaths.RefusedError)
+    } finally {
+      RunPaths.reset()
+      await fs.rm(root, { recursive: true, force: true })
+    }
   })
 
   test("stages approved bytes through a bounded stream", async () => {

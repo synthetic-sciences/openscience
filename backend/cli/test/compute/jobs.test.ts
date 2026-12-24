@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -9,7 +9,10 @@ import { ModalAdapter } from "../../src/compute/modal/adapter"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
+import { SafeFileIO } from "../../src/file/safe-io"
 import { OpenScience } from "../../src/openscience"
+import { HostPath } from "../../src/sandbox/host-path"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { ExecutionAuthority } from "../../src/project/execution"
 import { ArtifactStore } from "../../src/artifact/store"
@@ -96,6 +99,8 @@ async function hostDescendantPID(job: ComputeJobs.Job, options: StartOptions, re
   if (!resolved) throw new Error(`Could not resolve sandbox PID ${reportedPID} below compute leader ${stored.pid}`)
   return resolved
 }
+
+afterEach(() => RunPaths.reset())
 
 describe("ComputeJobs command adapters", () => {
   const host = {
@@ -3033,4 +3038,397 @@ describe("ComputeJobs project boundaries", () => {
       await fs.rm(outside, { force: true })
     }
   })
+})
+
+describe("ComputeJobs with the paths of one run", () => {
+  // A run with such paths needs the sandbox, so its jobs do too.
+  test.skipIf(!Sandbox.available())("does not capture a hidden output", async () => {
+    await using tmp = await tmpdir()
+    await using _sandbox = await sandboxedExecution()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await trustProject()
+        const session = await Session.create({})
+        const workspace = await SessionFilesystem.workspace(session.id)
+        for (let index = 0; index < 205; index++)
+          await Bun.write(path.join(workspace, "private", `${index}.txt`), "hidden")
+        await Bun.write(path.join(workspace, "results.txt"), "result")
+        await fs.symlink("private/0.txt", path.join(workspace, "link.txt"))
+        await fs.symlink("private/0.txt", path.join(workspace, "requirements.txt"))
+        RunPaths.set({ hide: ["private"] }, workspace)
+        const options = { root: path.join(tmp.path, "state"), workspace }
+        const run = async (output: { artifacts?: string[]; checkpoint?: string; command?: string }) => {
+          const target = { kind: "local" as const }
+          const job = await ComputeJobs.start(
+            { name: "capture", command: "true", target, sessionID: session.id, ...output },
+            options,
+          )
+          return ComputeJobs.wait(job.id, { ...options, timeout: 10_000 })
+        }
+
+        const none = await run({ artifacts: ["private/*"] })
+        expect(none.capture_error).toBeUndefined()
+        expect(none.artifacts).toEqual([])
+        // The recorded lockfiles hold a checksum, which would confirm a guess.
+        expect(none.reproducibility?.lockfiles).toEqual([])
+        // Hidden files do not use up the limit of 200 outputs either.
+        const all = await run({ artifacts: ["**/*.txt"] })
+        expect(all.artifacts?.map((item) => item.path)).toEqual(["results.txt"])
+        // The job can make the link after the plan was checked.
+        const linked = await run({ checkpoint: "model.txt", command: "ln -s private/0.txt model.txt" })
+        expect(linked.checkpoint).toBeUndefined()
+        expect(linked.capture_error).toContain("is hidden in this run")
+      },
+    })
+  })
+
+  test.skipIf(!Sandbox.available())(
+    "stores no hidden bytes when an output is swapped between hash and save",
+    async () => {
+      await using tmp = await tmpdir()
+      await using _sandbox = await sandboxedExecution()
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          await trustProject()
+          const session = await Session.create({})
+          const workspace = await SessionFilesystem.workspace(session.id)
+          const file = path.join(workspace, "out.txt")
+          await Bun.write(path.join(workspace, "private", "a.txt"), "SECRET")
+          await Bun.write(file, "result")
+          RunPaths.set({ hide: ["private"] }, workspace)
+          const reads = { value: 0 }
+          using _barrier = SafeFileIO.testing({
+            afterReadStat: async (target) => {
+              // The first read is for the checksum, the second is for the store.
+              if (target !== file || ++reads.value !== 2) return
+              await fs.rm(file)
+              await fs.symlink("private/a.txt", file)
+            },
+          })
+          const options = { root: path.join(tmp.path, "state"), workspace }
+          const target = { kind: "local" as const }
+          const job = await ComputeJobs.start(
+            { name: "capture", command: "true", target, sessionID: session.id, artifacts: ["out.txt"] },
+            options,
+          )
+          const finished = await ComputeJobs.wait(job.id, { ...options, timeout: 10_000 })
+          expect(reads.value).toBe(2)
+          expect(finished.capture_error).toBeDefined()
+          expect(await ArtifactStore.listSessionVersions(Instance.project.id, session.id)).toEqual([])
+        },
+      })
+    },
+  )
+
+  test("refuses a job at the plan when it names an output that cannot be kept", async () => {
+    await using tmp = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await trustProject()
+        const session = await Session.create({})
+        const workspace = await SessionFilesystem.workspace(session.id)
+        await Bun.write(path.join(workspace, "private", "answer.txt"), "hidden")
+        await Bun.write(path.join(workspace, "config.yaml"), "a: 1\n")
+        RunPaths.set({ hide: ["private"], read: ["config.yaml"] }, workspace)
+        const options = { root: path.join(tmp.path, "state"), workspace, modal }
+        const base = { name: "outputs", command: "true", sessionID: session.id }
+        const local = { ...base, target: { kind: "local" as const } }
+        const remote = { ...base, target: { kind: "modal" as const }, gpu: "none" }
+        for (const value of [local, remote]) {
+          for (const output of [{ checkpoint: "private/answer.txt" }, { artifacts: ["private/answer.txt"] }])
+            await expect(ComputeJobs.plan({ ...value, ...output }, options)).rejects.toThrow("is hidden in this run")
+          await ComputeJobs.plan({ ...value, artifacts: ["private/*", "results/*"] }, options)
+        }
+        // A local job may collect a read-only file; a remote one would replace it.
+        await ComputeJobs.plan({ ...local, artifacts: ["config.yaml"] }, options)
+        await expect(ComputeJobs.plan({ ...remote, artifacts: ["config.yaml"] }, options)).rejects.toThrow(
+          "is read-only in this run",
+        )
+      },
+    })
+  })
+
+  test("delivers the other Modal outputs when a file is hidden or read-only", async () => {
+    for (const [rule, name] of [
+      ["read", "config.yaml"],
+      ["hide", "private/answer.txt"],
+      ["read", "link.yaml"],
+    ] as const) {
+      await using tmp = await tmpdir()
+      const root = path.join(tmp.path, "state")
+      const staging = path.join(tmp.path, "staging", "result")
+      await Bun.write(staging, "remote")
+      const good = path.join(tmp.path, "staging", "good")
+      await Bun.write(good, "good")
+      const kept = { file: "", cwd: "" }
+      const provider = modalProvider({
+        run: async (_context, spec, hooks) => {
+          await hooks.created(`sandbox-${spec.id}`)
+          kept.cwd = spec.project
+          kept.file = path.join(spec.project, name === "link.yaml" ? "config.yaml" : name)
+          await Bun.write(kept.file, "local")
+          if (name === "link.yaml") await fs.symlink(kept.file, path.join(spec.project, name))
+          RunPaths.set({ [rule]: [rule === "hide" ? path.dirname(kept.file) : kept.file] })
+          return {
+            code: 0,
+            outputs: [
+              { path: "good.txt", staging: good, size: 4 },
+              { path: name, staging, size: 6 },
+            ],
+          }
+        },
+      })
+      const request = {
+        name: "delivery",
+        command: "true",
+        target: { kind: "modal" as const },
+        gpu: "none",
+        artifacts: ["**/*"],
+      }
+      const options = { root, workspace: tmp.path, modal, credentials, provider }
+      const job = await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          await trustProject()
+          const session = await Session.create({})
+          const plan = await ComputeJobs.plan({ ...request, sessionID: session.id }, options)
+          return ComputeJobs.start({ ...request, sessionID: session.id, approval: plan.digest }, options)
+        },
+      })
+      const finished = await ComputeJobs.wait(job.id, { ...options, timeout: 5_000 })
+      expect(finished.capture_error).toContain(
+        `Not delivered: ${name} is ${rule === "hide" ? "hidden" : "read-only"} in this run`,
+      )
+      expect(finished.lifecycle).toMatchObject({ delivery: "complete" })
+      expect(finished.artifacts?.map((item) => item.path)).toEqual(["good.txt"])
+      expect(await Bun.file(kept.file).text()).toBe("local")
+      expect(await Bun.file(path.join(kept.cwd, "good.txt")).text()).toBe("good")
+      // The remote copy is gone now, so the refused file must be here, for as long as the job is listed.
+      const folder = path.join(root, "jobs", `${job.id}.refused`)
+      expect(finished.capture_error).toContain(folder)
+      expect(await Bun.file(path.join(folder, name)).text()).toBe("remote")
+      await ComputeJobs.clear(options)
+      expect(await fs.readdir(path.join(root, "jobs"))).toEqual([])
+      RunPaths.reset()
+    }
+  })
+
+  /** Deliver `out/result.txt` from Modal, with `before` run in the job folder first. */
+  async function deliverModal(tmp: string, before: (cwd: string, id: string) => Promise<void>) {
+    const staging = path.join(tmp, "staging", "result")
+    await Bun.write(staging, "remote")
+    const seen = { released: false, cwd: "" }
+    const provider = modalProvider({
+      run: async (_context, spec, hooks) => {
+        await hooks.created(`sandbox-${spec.id}`)
+        seen.cwd = spec.project
+        await before(spec.project, spec.id)
+        return { code: 0, outputs: [{ path: "out/result.txt", staging, size: 6 }] }
+      },
+      release: async () => {
+        seen.released = true
+      },
+    })
+    const target = { kind: "modal" as const }
+    const request = { name: "delivery", command: "true", target, gpu: "none", artifacts: ["**/*"] }
+    const options = { root: path.join(tmp, "state"), workspace: tmp, modal, credentials, provider }
+    const job = await Instance.provide({
+      directory: tmp,
+      fn: async () => {
+        await trustProject()
+        const session = await Session.create({})
+        const plan = await ComputeJobs.plan({ ...request, sessionID: session.id }, options)
+        return ComputeJobs.start({ ...request, sessionID: session.id, approval: plan.digest }, options)
+      },
+    })
+    return { finished: await ComputeJobs.wait(job.id, { ...options, timeout: 5_000 }), seen }
+  }
+
+  test("keeps the remote copy when a refused Modal output cannot be kept here", async () => {
+    await using tmp = await tmpdir()
+    const { finished, seen } = await deliverModal(tmp.path, async (cwd, id) => {
+      await fs.mkdir(path.join(cwd, "out"))
+      RunPaths.set({ read: ["out"] }, cwd)
+      await Bun.write(path.join(tmp.path, "state", "jobs", `${id}.refused`), "in the way")
+    })
+    expect(finished.lifecycle).toMatchObject({ delivery: "failed", recoverable: true })
+    expect(seen.released).toBe(false)
+  })
+
+  test("does not deliver a Modal output outside the project when its folder is swapped", async () => {
+    await using tmp = await tmpdir()
+    await using outside = await tmpdir()
+    const copyIn = HostPath.copyIn
+    const state = { cwd: "" }
+    using _spy = spyOn(HostPath, "copyIn").mockImplementation(async (...args) => {
+      await fs.rm(path.join(state.cwd, "out"), { recursive: true })
+      await fs.symlink(outside.path, path.join(state.cwd, "out"))
+      return copyIn(...args)
+    })
+    const { finished, seen } = await deliverModal(tmp.path, async (cwd) => {
+      state.cwd = cwd
+      await fs.mkdir(path.join(cwd, "out"))
+      await fs.mkdir(path.join(cwd, "other"))
+      RunPaths.set({ read: ["other"] }, cwd)
+    })
+    expect(await fs.readdir(outside.path)).toEqual([])
+    expect(finished.lifecycle).toMatchObject({ delivery: "failed", recoverable: true })
+    expect(seen.released).toBe(false)
+  })
+
+  for (const [name, change] of [
+    [
+      "outside the job folder",
+      async (folder: string, outside: string) => {
+        await fs.rm(folder, { recursive: true })
+        await fs.symlink(outside, folder)
+      },
+    ],
+    ["with other bytes", async (folder: string) => void (await Bun.write(path.join(folder, "a.txt"), "changed"))],
+  ] as const) {
+    test.skipIf(!Sandbox.available())(`stores no version of an output that is now ${name}`, async () => {
+      await using tmp = await tmpdir()
+      await using outside = await tmpdir()
+      await using _sandbox = await sandboxedExecution()
+      await Bun.write(path.join(outside.path, "a.txt"), "result")
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          await trustProject()
+          const session = await Session.create({})
+          const workspace = await SessionFilesystem.workspace(session.id)
+          const file = path.join(workspace, "out", "a.txt")
+          await Bun.write(file, "result")
+          await fs.mkdir(path.join(workspace, "private"))
+          RunPaths.set({ hide: ["private"] }, workspace)
+          const open = HostPath.open
+          const reads = { value: 0 }
+          using _spy = spyOn(HostPath, "open").mockImplementation(async (...args) => {
+            // The first read is for the checksum, the second is for the store.
+            if (args[0] === file && ++reads.value === 2) await change(path.dirname(file), outside.path)
+            return open(...args)
+          })
+          const options = { root: path.join(tmp.path, "state"), workspace }
+          const target = { kind: "local" as const }
+          const job = await ComputeJobs.start(
+            { name: "capture", command: "true", target, sessionID: session.id, artifacts: ["out/*"] },
+            options,
+          )
+          const finished = await ComputeJobs.wait(job.id, { ...options, timeout: 10_000 })
+          expect(reads.value).toBe(2)
+          expect(finished.capture_error).toBeDefined()
+          expect(await ArtifactStore.listSessionVersions(Instance.project.id, session.id)).toEqual([])
+        },
+      })
+    })
+  }
+
+  for (const kept of [true, false]) {
+    const title = kept
+      ? "keeps a refused SSH output here"
+      : "keeps the SSH workspace when a refused output cannot be kept"
+    test.skipIf(process.platform === "win32")(
+      title,
+      async () => {
+        await using tmp = await tmpdir()
+        const remote = path.join(tmp.path, "remote")
+        const shim = path.join(tmp.path, "bin", "ssh")
+        await fs.mkdir(remote)
+        const outputs = path.join(tmp.path, "outputs")
+        await Bun.write(path.join(outputs, "files", "config.yaml"), "remote")
+        await Bun.write(path.join(outputs, "files", "good.txt"), "good")
+        const entry = (name: string, content: string) => ({
+          path: name,
+          size: content.length,
+          sha256: new Bun.CryptoHasher("sha256").update(content).digest("hex"),
+        })
+        const files = [entry("config.yaml", "remote"), entry("good.txt", "good")]
+        await Bun.write(path.join(outputs, "manifest.json"), JSON.stringify({ files }))
+        // It answers each control command as the remote script does.
+        await Bun.write(
+          shim,
+          `#!/bin/sh
+for last; do :; done
+case "$last" in
+  *os.path.isfile*) echo '{"exists":true}' ;;
+  *"'submit'"*) echo '{"remote_id":"pid:1","reattached":false}' ;;
+  *"'status'"*) echo '{"state":"done","code":0}' ;;
+  *"'log'"*) ;;
+  *"'harvest'"*) tar -cf - -C '${outputs}' manifest.json files ;;
+  *"'release'"*) touch '${path.join(remote, "released")}'; echo '{"released":true}' ;;
+  *) cat > /dev/null; echo '{"staged":true,"files":0}' ;;
+esac
+`,
+        )
+        await fs.chmod(shim, 0o700)
+        const native = SshAdapter.executable
+        using _spy = spyOn(SshAdapter, "executable").mockImplementation((name) =>
+          name === "ssh" ? Promise.resolve(shim) : native(name),
+        )
+        const pinned = ComputeJobs.Host.parse({
+          id: "cluster",
+          label: "Lab cluster",
+          host: "hpc.example.org",
+          user: "researcher",
+          port: 2222,
+          scheduler: "none",
+          workdir: remote,
+          concurrency: 4,
+          fingerprint: "SHA256:Qhi22lbcPTt1frRtqU56iDRQ6YjdwJU8EDmi0QCdnbc",
+          host_key: "hpc.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAUsmADCYwCBoe8869NDLxsh3Vvnsd3raFGoMF1h8fXB",
+        })
+        await Instance.provide({
+          directory: tmp.path,
+          fn: async () => {
+            await trustProject()
+            const session = await Session.create({})
+            const workspace = await SessionFilesystem.workspace(session.id)
+            await Bun.write(path.join(workspace, "config.yaml"), "local")
+            RunPaths.set({ read: ["config.yaml"] }, workspace)
+            const root = path.join(tmp.path, "state")
+            const options = { root, workspace, hosts: [pinned] }
+            const request = {
+              sessionID: session.id,
+              name: "ssh delivery",
+              command: "printf remote > config.yaml; printf good > good.txt",
+              target: { kind: "ssh" as const, host_id: pinned.id },
+              artifacts: ["*"],
+            }
+            const plan = await ComputeJobs.plan(request, options)
+            const job = await ComputeJobs.start({ ...request, approval: plan.digest }, options)
+            const folder = path.join(root, "jobs", `${job.id}.refused`)
+            if (!kept) await Bun.write(folder, "in the way")
+            const deadline = Date.now() + 15_000
+            const settled = async () => {
+              const current = (await ComputeJobs.list(options)).find((item) => item.id === job.id)!
+              const done = kept ? "closed" : "unknown"
+              return current.lifecycle?.resource === done && current.completed_at ? current : undefined
+            }
+            let finished = await settled()
+            while (!finished && Date.now() < deadline) {
+              await Bun.sleep(100)
+              finished = await settled()
+            }
+            if (!finished) throw new Error(await ComputeJobs.events(job.id, options))
+            expect(await Bun.file(path.join(workspace, "config.yaml")).text()).toBe("local")
+            if (kept) {
+              expect(finished.lifecycle).toMatchObject({ delivery: "complete" })
+              expect(finished.capture_error).toContain("config.yaml is read-only in this run")
+              expect(finished.capture_error).toContain(folder)
+              expect(await Bun.file(path.join(folder, "config.yaml")).text()).toBe("remote")
+              expect(await Bun.file(path.join(workspace, "good.txt")).text()).toBe("good")
+              expect(await Bun.file(path.join(remote, "released")).exists()).toBe(true)
+            } else {
+              expect(finished.lifecycle).toMatchObject({ delivery: "failed", recoverable: true })
+              expect(await Bun.file(path.join(remote, "released")).exists()).toBe(false)
+            }
+          },
+        })
+      },
+      30_000,
+    )
+  }
 })

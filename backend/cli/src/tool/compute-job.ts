@@ -7,6 +7,7 @@ import { ModalPlan } from "@/compute/modal/plan"
 import { ModalUpload } from "@/compute/modal/upload"
 import { Instance } from "@/project/instance"
 import { ComputeAllowance } from "@/permission/allowance"
+import { HostPath } from "@/sandbox/host-path"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Filesystem } from "@/util/filesystem"
 import { SafeDirectoryIO } from "@/file/safe-directory-io"
@@ -550,6 +551,10 @@ async function stageProjectDirectory(input: {
     )
   }
 
+  // The writes below follow no symlink, so a path that passes here stays the
+  // one that is written.
+  for (const file of ["", STAGED_MARKER, ...manifest.files.map((item) => item.path)])
+    await HostPath.allow(path.join(current.target, file), "write")
   await SafeDirectoryIO.ensureDirectory(path.dirname(current.target))
   const materializedParent = await Filesystem.canonical(path.dirname(current.target))
   if (!materializedParent || !Filesystem.contains(workspace, materializedParent)) {

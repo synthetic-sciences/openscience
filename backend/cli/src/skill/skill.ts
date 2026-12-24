@@ -9,7 +9,7 @@ import { runtimeRegexPass, classifierInjectionRegexPass } from "./install/review
 import { NamedError } from "@synsci/util/error"
 import { ConfigMarkdown } from "../config/markdown"
 import { RunPaths } from "../sandbox/run-paths"
-import { RunText } from "../sandbox/run-text"
+import { HostPath } from "../sandbox/host-path"
 import { Log } from "../util/log"
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
@@ -725,7 +725,7 @@ export namespace Skill {
   ): Promise<{ name: string; location: string; content: string } | undefined> {
     const skill = await get(name)
     if (!skill) return
-    const text = await RunText.read(skill.location)
+    const text = await HostPath.text(skill.location)
     return { name: skill.name, location: skill.location, content: text }
   }
 

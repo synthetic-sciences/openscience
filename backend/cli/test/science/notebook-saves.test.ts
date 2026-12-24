@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../../src/bus"
@@ -11,7 +11,10 @@ import { NotebookSaves } from "../../src/science/notebook/saves"
 import { EditTool } from "../../src/tool/edit"
 import { WriteTool } from "../../src/tool/write"
 import { ApplyPatchTool } from "../../src/tool/apply_patch"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { executionSession, tmpdir } from "../fixture/fixture"
+
+afterEach(() => RunPaths.reset())
 
 type Saved = { file: string; actor: string; sessionID?: string }
 
@@ -323,6 +326,25 @@ test("a disk write while a session runs a command names that session; after the 
         ["outside", undefined],
         ["outside", undefined],
       ])
+    },
+  })
+})
+
+test("a notebook that became a link to a hidden file is not a save", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await NotebookSaves.ready()
+      const events: Saved[] = []
+      const stop = collect(events)
+      const target = path.join(tmp.path, "a.ipynb")
+      await Bun.write(path.join(tmp.path, "private", "a.ipynb"), nb("hidden"))
+      await fs.symlink("private/a.ipynb", target)
+      RunPaths.set({ hide: ["private"] }, tmp.path)
+      await watch(target)
+      stop()
+      expect(events).toEqual([])
     },
   })
 })

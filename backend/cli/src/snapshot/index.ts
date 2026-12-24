@@ -9,6 +9,7 @@ import { Instance } from "../project/instance"
 import { Scheduler } from "../scheduler"
 import { FileLease } from "../util/file-lease"
 import { Filesystem } from "../util/filesystem"
+import { RunPaths } from "../sandbox/run-paths"
 import { SnapshotSafeIO } from "./safe-io"
 
 export namespace Snapshot {
@@ -100,6 +101,13 @@ export namespace Snapshot {
           if (root.projects && worktree !== projects && Filesystem.contains(projects, worktree)) continue
           paths.add("")
         }
+      }
+    }
+    // Git follows no symlink in the worktree, so it needs the real path.
+    for (const entry of RunPaths.entries("hide")) {
+      for (const worktree of worktrees) {
+        if (!Filesystem.contains(worktree, entry.path)) continue
+        paths.add(path.relative(worktree, entry.path).split(path.sep).join("/"))
       }
     }
     return [...paths]
@@ -325,6 +333,17 @@ export namespace Snapshot {
     return result.text().trim()
   }
 
+  /** Why this run does not let a restore touch a path. A folder that holds a
+   * hidden or read-only path counts: a file restored in its place removes it. */
+  function refusal(target: string) {
+    const rule = RunPaths.refuses(target, "write")
+    if (rule) return new RunPaths.RefusedError(target, rule)
+    for (const rule of ["hide", "read"] as const) {
+      const held = RunPaths.entries(rule).find((entry) => Filesystem.contains(target, entry.path))
+      if (held) return new RunPaths.RefusedError(held.path, rule)
+    }
+  }
+
   async function applyTree(hash: string, files: string[]): Promise<RevertResult> {
     if (files.length === 0) return { status: "noop", restored: [], removed: [], skipped: [], errors: [] }
     const git = gitdir()
@@ -348,12 +367,19 @@ export namespace Snapshot {
     }
 
     const privateRoots = await privatePaths()
+    const top = (await Filesystem.canonical(root)) ?? root
     const plans = new Map<string, PlannedEntry | undefined>()
     for (const file of files) {
       const relative = treePath(file)
       if (!relative) {
         skipped.push(file)
         errors.push({ file, message: "Path is outside the project worktree." })
+        continue
+      }
+      const refused = refusal(path.join(top, relative))
+      if (refused) {
+        skipped.push(relative)
+        errors.push({ file: relative, message: refused.message })
         continue
       }
       if (privateRoots.some((value) => !value || relative === value || relative.startsWith(`${value}/`))) {

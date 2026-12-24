@@ -4,6 +4,7 @@ import path from "node:path"
 import { tmpdir } from "../fixture/fixture"
 import { BioNemoHostedDispatch } from "../../src/science/bionemo/dispatch"
 import { Global } from "../../src/global"
+import { RunPaths } from "../../src/sandbox/run-paths"
 
 // Read once: a test that timed out still has its replacement installed when the next one
 // starts, and restoring that would answer every later request in the suite.
@@ -1041,9 +1042,25 @@ await Instance.provide({
           expect(polled).toContain("molecules.0.score: ")
           expect(polled).not.toContain(marker)
           expect(counts).toEqual({ posts: 4, polls: 4 })
+
+          // The result of a run with its own paths does not follow a link out of the scratch folder.
+          const data = path.join(tmp.path, "data")
+          const folder = path.join(await SessionFilesystem.workspace(session.id), "scientific-capabilities")
+          await fs.mkdir(data)
+          await fs.rm(folder, { recursive: true })
+          await fs.symlink(data, folder)
+          RunPaths.set({ read: ["data"] }, tmp.path)
+          globalThis.fetch = serve("nvcf-openfold3-linked", { outputs: [{ structures_with_scores: [folded] }] })
+          // The paid request is not lost: its result can still be fetched later.
+          expect(await BioNemoHosted.start("openfold3", session.id, fold("ARNDCQEGHILKMFPSTW"))).toMatchObject({
+            state: "unknown",
+            pollable: true,
+          })
+          expect(await fs.readdir(data)).toEqual([])
         },
       })
     } finally {
+      RunPaths.reset()
       globalThis.fetch = originalFetch
     }
   })

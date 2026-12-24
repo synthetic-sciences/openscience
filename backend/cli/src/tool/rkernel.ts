@@ -8,6 +8,7 @@ import { Shell } from "@/shell/shell"
 import { Instance } from "@/project/instance"
 import { OpenScience } from "@/openscience"
 import { SessionFilesystem } from "@/session/filesystem"
+import { HostPath } from "@/sandbox/host-path"
 import { Sandbox } from "@/sandbox/sandbox"
 import { KernelQueue } from "@/science/kernel/queue"
 import { inspectFrame } from "@/science/kernel/inspect"
@@ -233,17 +234,18 @@ function parseFrame(block: string): RawResult {
   return { ok, stdout, messages, imgPath }
 }
 
-async function frameToResult(raw: RawResult): Promise<ExecuteResult> {
+export async function frameToResult(raw: RawResult): Promise<ExecuteResult> {
   const outputs: KernelOutput[] = []
   if (raw.stdout) outputs.push({ type: "stream", name: "stdout", data: { "text/plain": raw.stdout } })
   if (raw.imgPath) {
+    // The agent's own code can print this line, so the path is not trusted.
     try {
-      const bytes = await Bun.file(raw.imgPath).arrayBuffer()
-      const b64 = Buffer.from(bytes).toString("base64")
+      const bytes = await HostPath.read(raw.imgPath)
+      const b64 = bytes.toString("base64")
       if (b64) outputs.push({ type: "display", data: { "image/png": b64 } })
     } catch {}
     try {
-      unlinkSync(raw.imgPath)
+      await HostPath.remove(raw.imgPath)
     } catch {}
   }
   if (raw.ok && raw.messages) {

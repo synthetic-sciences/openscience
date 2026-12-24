@@ -26,7 +26,7 @@ import { Instance } from "../project/instance"
 import { LSPServer } from "../lsp/server"
 import { ConfigMarkdown } from "./markdown"
 import { RunPaths } from "@/sandbox/run-paths"
-import { RunText } from "@/sandbox/run-text"
+import { HostPath } from "@/sandbox/host-path"
 import { existsSync } from "fs"
 import { Bus } from "@/bus"
 import { GlobalBus } from "@/bus/global"
@@ -1649,7 +1649,7 @@ export namespace Config {
 
   async function loadFile(filepath: string): Promise<Info> {
     log.info("loading", { path: filepath })
-    let text = await RunText.read(filepath).catch((err) => {
+    let text = await HostPath.text(filepath).catch((err) => {
       if (err.code === "ENOENT" || err instanceof RunPaths.RefusedError) return
       throw new JsonError({ path: filepath }, { cause: err })
     })
@@ -1749,7 +1749,7 @@ export namespace Config {
         let filePath = match[1]
         if (filePath.startsWith("~/")) filePath = path.join(os.homedir(), filePath.slice(2))
         const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(path.dirname(configFilepath), filePath)
-        const contents = await RunText.read(absolute).catch((error: NodeJS.ErrnoException) => {
+        const contents = await HostPath.text(absolute).catch((error: NodeJS.ErrnoException) => {
           const message = `bad file reference: "${reference}"`
           if (error.code === "ENOENT") {
             throw new InvalidError(

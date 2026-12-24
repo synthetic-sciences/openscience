@@ -10,6 +10,7 @@ import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { Filesystem } from "../../src/util/filesystem"
 import { SafeFileIO } from "../../src/file/safe-io"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { ComputeJobParameters, computeJobTesting, createComputeJobTool } from "../../src/tool/compute-job"
 import { tmpdir, trustProject } from "../fixture/fixture"
 
@@ -1493,6 +1494,44 @@ test("releases retained Modal output only after approval", async () => {
       expect(result.output).toContain('"resource": "closed"')
       expect(result.output).toContain('"recoverable": false')
       expect(calls).toEqual({ run: 1, release: 1 })
+    },
+  })
+})
+
+test("staging does not write into a read-only or hidden folder of the session", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Bun.write(path.join(tmp.path, "analysis", "data", "result.txt"), "from the project")
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await trustProject()
+      const session = await Session.create({})
+      const workspace = await SessionFilesystem.workspace(session.id)
+      const kept = path.join(workspace, "analysis", "data", "result.txt")
+      await Bun.write(kept, "kept")
+      const tool = await createComputeJobTool({ root: path.join(tmp.path, "compute") }).init()
+      const ctx = { ...context(session.id, []), extra: { studyStaging: "refresh" } }
+      const input = {
+        action: "plan" as const,
+        name: "local staging",
+        purpose: "Stage the study code.",
+        command: "true",
+        cwd: "analysis",
+        target: { kind: "local" as const },
+      }
+      try {
+        for (const [rule, message] of [
+          ["read", "is read-only in this run"],
+          ["hide", "is hidden in this run"],
+        ] as const) {
+          RunPaths.set({ [rule]: [path.dirname(kept)] })
+          await expect(tool.execute(input, ctx)).rejects.toThrow(message)
+          expect(await Bun.file(kept).text()).toBe("kept")
+          RunPaths.reset()
+        }
+      } finally {
+        RunPaths.reset()
+      }
     },
   })
 })

@@ -10,7 +10,7 @@ import { Log } from "../util/log"
 import type { MessageV2 } from "./message-v2"
 import { Network } from "@/settings/network"
 import { RunPaths } from "@/sandbox/run-paths"
-import { RunText } from "@/sandbox/run-text"
+import { HostPath } from "@/sandbox/host-path"
 
 const log = Log.create({ service: "instruction" })
 
@@ -76,14 +76,14 @@ async function resolveRelative(instruction: string, limit: number): Promise<stri
 }
 
 async function visible(paths: string[]) {
-  const checked = await Promise.all(paths.map(async (item) => ((await RunText.visible(item)) ? [item] : [])))
+  const checked = await Promise.all(paths.map(async (item) => ((await HostPath.visible(item)) ? [item] : [])))
   return checked.flat()
 }
 
 async function local(filepath: string) {
   // With path rules: checked again and read through one handle, because the
   // name may lead to a hidden file by now.
-  if (RunPaths.active()) return RunText.read(filepath, { maxBytes: SOURCE_BYTES })
+  if (RunPaths.active()) return HostPath.text(filepath, { maxBytes: SOURCE_BYTES })
   const canonical = await fs.realpath(filepath)
   const handle = await fs.open(canonical, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0) | (FS.O_NONBLOCK ?? 0))
   try {
@@ -210,7 +210,7 @@ export namespace InstructionPrompt {
 
     for (const file of globalFiles()) {
       if (paths.size >= SOURCE_COUNT) break
-      if ((await Bun.file(file).exists()) && (await RunText.visible(file))) {
+      if ((await Bun.file(file).exists()) && (await HostPath.visible(file))) {
         paths.add(path.resolve(file))
         break
       }
@@ -280,7 +280,7 @@ export namespace InstructionPrompt {
   export async function find(dir: string) {
     for (const file of FILES) {
       const filepath = path.resolve(path.join(dir, file))
-      if ((await Bun.file(filepath).exists()) && (await RunText.visible(filepath))) return filepath
+      if ((await Bun.file(filepath).exists()) && (await HostPath.visible(filepath))) return filepath
     }
   }
 
