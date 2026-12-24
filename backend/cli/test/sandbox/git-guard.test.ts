@@ -72,6 +72,24 @@ test("a single writable file is not a repository", async () => {
 })
 
 describe("Sandbox git protection", () => {
+  // The next command can give the permissions back, so to start it without the
+  // protection would open what it could not see.
+  for (const folder of [".git", "."])
+    live(`a command that closes ${folder} does not free the hooks for the next one`, async () => {
+      await using tmp = await tmpdir()
+      const { main, git } = await repository(tmp.path)
+      try {
+        expect((await sandboxed(`chmod 000 ${folder}`, main, [main])).exit).toBe(0)
+        const next = `chmod 755 "${main}" "${git}"; echo x > "${git}/hooks/planted"`
+        await expect(sandboxed(next, tmp.path, [main])).rejects.toThrow("Restore its permissions")
+      } finally {
+        fs.chmodSync(main, 0o755)
+        fs.chmodSync(git, 0o755)
+      }
+      expect(fs.existsSync(path.join(git, "hooks/planted"))).toBe(false)
+      expect((await sandboxed("git status", main, [main])).exit).toBe(0)
+    })
+
   test("seatbelt denies the protected files and renames of the folders above them", () => {
     const profile = Sandbox.seatbeltProfile({
       writable: ["/work/project"],
