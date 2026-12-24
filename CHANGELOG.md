@@ -8,6 +8,12 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Security: the study tool no longer writes through a link in the project. A sandboxed command could replace a study's folder or one of its files with a link, and the study tool then wrote the study's files at the place it pointed to.
+
+- Security: the R notebook no longer opens a file that R code names. R code could print a path as the result's plot, and OpenScience read that file, showed it to the agent and deleted it. R now sends the plot itself.
+
+- Plots made in the R notebook appear again.
+
 - Security: OpenScience no longer starts programs from folders that sandboxed commands can write in. When it was started with the project's `.venv` active, a command could put a program named `git`, `bwrap` or `python3` in `.venv/bin`, and OpenScience then ran it outside the sandbox. Commands, notebooks and terminals still use the `PATH` you gave, with your `.venv` first. A program that exists only in the project, such as a local model server, is no longer started outside the sandbox.
 
 - While the sandbox is on, commands and the agent's file tools can no longer change `.git/hooks` or `.git/config`, or redirect git to other settings. A command could leave a hook there that ran later, outside the sandbox. Commits, new branches and stashes work as before. Inside the sandbox, `git config`, `git remote add` and `git submodule update --init` now fail; `git push -u`, `git branch -m` and `git branch -d` do their work but do not save the config. Worktrees inside the project can be added and removed. The agent is told so. Setting the remote and pushing from the Repository tab still work.
