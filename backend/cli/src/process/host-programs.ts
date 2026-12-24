@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs"
+import { existsSync, readlinkSync, realpathSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
@@ -18,18 +18,33 @@ import { Filesystem } from "@/util/filesystem"
 export namespace HostPrograms {
   const state = { original: process.env.PATH ?? "", clean: undefined as string | undefined, roots: new Set<string>() }
 
-  const real = (value: string) => {
+  const attempt = <T>(read: () => T) => {
     try {
-      return realpathSync.native(value)
+      return read()
     } catch {
-      return path.resolve(value)
+      return undefined
     }
   }
+  const real = (value: string) => attempt(() => realpathSync.native(value)) ?? path.resolve(value)
 
-  function writable(directory: string) {
-    if (!path.isAbsolute(directory)) return true
-    const spellings = [directory, real(directory)]
-    return [...state.roots].some((root) => spellings.some((value) => Filesystem.contains(root, value)))
+  /** Whether a command can change where `value` leads: it, a folder above it or
+   * any link on the way is in a folder that commands can write in. */
+  function writable(value: string) {
+    if (!path.isAbsolute(value)) return true
+    const within = (at: string) => [...state.roots].some((root) => Filesystem.contains(root, at))
+    const step = (at: string, rest: string[], links: number): boolean => {
+      if (within(at) || links > 40) return true
+      const [next, ...after] = rest
+      if (next === undefined) return false
+      const entry = path.join(at, next)
+      const target = attempt(() => readlinkSync(entry))
+      if (target === undefined) return step(entry, after, links)
+      const followed = path.resolve(at, target)
+      const top = path.parse(followed).root
+      return step(top, [...followed.slice(top.length).split(path.sep).filter(Boolean), ...after], links + 1)
+    }
+    const top = path.parse(value).root
+    return within(value) || step(top, path.normalize(value).slice(top.length).split(path.sep).filter(Boolean), 0)
   }
 
   /** Commands may write in these folders from now on. */
@@ -84,7 +99,7 @@ export namespace HostPrograms {
 
   /** Whether the program at `file` may run outside the sandbox. */
   export function trusted(file: string) {
-    return !writable(path.dirname(file)) && !writable(path.dirname(real(file)))
+    return !writable(file)
   }
 
   /** Tests only. */

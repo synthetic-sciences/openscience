@@ -104,6 +104,10 @@ test.skipIf(windows)("a link in a safe folder to a program in the project is pas
   await fs.symlink(path.join(bin, "git"), path.join(safe, "only-here"))
   expect(HostPrograms.which("only-here")).toBeNull()
   expect(HostPrograms.which("only-here", [bin])).toBeNull()
+  // Safe at both ends, but a command can change the link in the middle.
+  await fs.symlink(Bun.which("git", { PATH: PATH! })!, path.join(project, "middle"))
+  await fs.symlink(path.join(project, "middle"), path.join(safe, "chain"))
+  expect(HostPrograms.which("chain")).toBeNull()
 })
 
 test.skipIf(windows)("folders that the sandbox settings open for writing count too", async () => {

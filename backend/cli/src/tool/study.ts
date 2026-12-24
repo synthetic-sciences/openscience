@@ -431,6 +431,9 @@ export const StudyTool = Tool.define("study", {
     }
 
     if (params.action === "preflight" || params.action === "replay" || params.action === "start") {
+      // The stored root was real when the study was created.
+      if ((await Filesystem.canonical(current.root)) !== current.root)
+        throw new Error(`The study root ${current.root} was replaced by a link. Restore the folder first.`)
       const cwd = await inside(current.root, params.cwd)
       if (!cwd) throw new Error("cwd must stay inside the study root")
       const original = await (async () => {

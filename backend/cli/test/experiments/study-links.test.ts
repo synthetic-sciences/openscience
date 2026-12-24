@@ -15,7 +15,14 @@ afterEach(() => Experiments.close())
 const link = process.platform === "win32" ? test.skip : test
 
 /** `run` gets a project folder and a folder outside it that holds `keep.txt`. */
-async function project(run: (create: (root?: string) => Promise<unknown>, dir: string, out: string) => Promise<void>) {
+async function project(
+  run: (
+    create: (root?: string) => Promise<unknown>,
+    dir: string,
+    out: string,
+    start: () => Promise<unknown>,
+  ) => Promise<void>,
+) {
   await using tmp = await tmpdir()
   const dir = path.join(tmp.path, "project")
   const out = path.join(tmp.path, "outside")
@@ -51,7 +58,7 @@ async function project(run: (create: (root?: string) => Promise<unknown>, dir: s
           },
           ctx,
         )
-      await run(create, dir, out)
+      await run(create, dir, out, () => study.execute({ action: "start", command: "true" }, ctx))
     },
   })
   expect(await fs.readdir(out)).toEqual(["keep.txt"])
@@ -67,7 +74,7 @@ link("a study folder that is a link to another place is refused", async () => {
 })
 
 link("the ledger is not written through a planted link", async () => {
-  await project(async (create, dir, out) => {
+  await project(async (create, dir, out, start) => {
     await create("study")
     const study = (await Experiments.listStudies())[0]!
     for (const target of ["keep.txt", "new.txt"]) {
@@ -79,6 +86,7 @@ link("the ledger is not written through a planted link", async () => {
     await fs.rename(path.join(dir, "study"), path.join(dir, "old"))
     await fs.symlink(out, path.join(dir, "study"))
     await expect(StudyLedger.render(study.id)).rejects.toThrow()
+    await expect(start()).rejects.toThrow("was replaced by a link")
   })
 })
 
