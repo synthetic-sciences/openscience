@@ -11,7 +11,6 @@ import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { ApplyPatchTool } from "../../src/tool/apply_patch"
 import { BashTool } from "../../src/tool/bash"
-import { BrowserTool } from "../../src/tool/browser"
 import { EditTool } from "../../src/tool/edit"
 import { assertExternalDirectory } from "../../src/tool/external-directory"
 import { GlobTool } from "../../src/tool/glob"
@@ -21,7 +20,7 @@ import { ListTool } from "../../src/tool/ls"
 import { NetworkCommands } from "../../src/tool/network-commands"
 import { ReadTool } from "../../src/tool/read"
 import type { Tool } from "../../src/tool/tool"
-import { VisualTool } from "../../src/tool/visual"
+import { VisualChannel } from "../../src/visual/channel"
 import { WriteTool } from "../../src/tool/write"
 import { executionSession, sandboxedExecution, tmpdir } from "../fixture/fixture"
 
@@ -207,28 +206,22 @@ describe("file tools and the paths of one run", () => {
     },
   )
 
-  test("the visual and browser tools refuse a hidden page and a write to a read-only folder", async () => {
-    await setup(async (input) => {
-      const { run, project } = input
-      for (const file of ["private/a.html", "open/a.html", "open/exports/old.mp4", "figures/fig.png"])
-        await Bun.write(path.join(project, file), "x")
-      RunPaths.set({
-        hide: [path.join(project, "private")],
-        read: [path.join(project, "open/exports"), path.join(project, "figures/fig.png")],
-      })
-      RunPaths.own([project])
-      const message = async (tool: Parameters<typeof run>[0], params: Record<string, unknown>) =>
-        String((await run(tool, params)).message)
-      const page = { action: "open", file: "private/a.html" }
-      expect(await message(VisualTool, page)).toContain("--sandbox-hide")
-      expect(await message(VisualTool, { action: "record", file: "open/a.html", duration: 1 })).toContain(
-        "--sandbox-read",
-      )
-      const figure = { name: "fig", width_mm: 100, formats: ["png"], dpi: 300 }
-      expect(await message(VisualTool, { action: "figure", file: "open/a.html", figure })).toContain("--sandbox-read")
-      const upload = { action: "upload", selector: "#f", file: "private/a.html" }
-      expect(await message(BrowserTool, upload)).toContain("--sandbox-hide")
-    })
+  // The desktop shell opens and writes project files in its own process.
+  test("the visual and browser tools have no desktop shell to use", () => {
+    const keys = {
+      OPENSCIENCE_DESKTOP_VISUAL_URL: "http://127.0.0.1:1",
+      OPENSCIENCE_DESKTOP_VISUAL_TOKEN: "a".repeat(64),
+    }
+    const before = Object.keys(keys).map((key) => [key, process.env[key]] as const)
+    Object.assign(process.env, keys)
+    try {
+      RunPaths.reset()
+      expect(VisualChannel.available()).toBe(true)
+      RunPaths.set({ read: [import.meta.dir] })
+      expect(VisualChannel.available()).toBe(false)
+    } finally {
+      for (const [key, value] of before) value === undefined ? delete process.env[key] : (process.env[key] = value)
+    }
   })
 })
 

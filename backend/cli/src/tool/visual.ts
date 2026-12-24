@@ -3,7 +3,6 @@ import z from "zod"
 import { Filesystem } from "../util/filesystem"
 import { Identifier } from "../id/id"
 import { Instance } from "../project/instance"
-import { RunPaths } from "../sandbox/run-paths"
 import { SignInStorage } from "../sign-in-storage"
 import { BrowserApproval } from "../browser/approval"
 import { Sites } from "../browser/sites"
@@ -100,10 +99,6 @@ export const VisualTool = Tool.define("visual", {
     const params = actTarget(input)
     const file = await resolveFile(params)
     validate(params)
-    if (file && params.action === "record") await assertRunPath(path.join(path.dirname(file), "exports"), "write")
-    if (params.action === "figure" && params.figure)
-      for (const format of [...params.figure.formats, "state.json"])
-        await assertRunPath(path.join(Instance.directory, "figures", `${params.figure.name}.${format}`), "write")
 
     const patterns: string[] = []
     if (file && params.action === "record") patterns.push(`${project(path.join(path.dirname(file), "exports"))}/*`)
@@ -282,14 +277,6 @@ function project(absolute: string) {
   return path.relative(Instance.worktree, absolute).split(path.sep).join("/")
 }
 
-/** The engine reads and writes these files outside the sandbox. */
-async function assertRunPath(file: string, access: "read" | "write") {
-  if (!RunPaths.active()) return
-  const canonical = await Filesystem.canonical(file)
-  if (!canonical) throw new Error(`${file} cannot be resolved`)
-  RunPaths.assert(canonical, access)
-}
-
 async function resolveFile(params: { action: string; file?: string }) {
   const needed = params.action === "open" || params.action === "record" || params.action === "figure"
   if (!params.file) {
@@ -312,7 +299,6 @@ async function resolveFile(params: { action: string; file?: string }) {
   ) {
     throw new Error("The visual file cannot be in or under a hidden (dot) folder or have a dot-prefixed name")
   }
-  await assertRunPath(resolved, "read")
   if (await SignInStorage.contains(resolved)) {
     throw new Error("The visual file cannot be in private sign-in storage")
   }
