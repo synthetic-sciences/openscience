@@ -148,7 +148,7 @@ export type EventSessionFilesystemChanged = {
       path: string
       access: "read" | "write"
       scope: "once" | "session" | "project" | "installation"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -1705,6 +1705,7 @@ export type Session = {
     messageID?: string
   }
   cacheKey?: string
+  runPaths?: true
   summary?: {
     additions: number
     deletions: number
@@ -12317,7 +12318,7 @@ export type ProjectFilesystemListResponses = {
       path: string
       access: "read" | "write"
       scope: "project"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -12367,7 +12368,7 @@ export type ProjectFilesystemConnectResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -12408,7 +12409,7 @@ export type ProjectFilesystemRevokeResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -12453,7 +12454,7 @@ export type ProjectFilesystemWorkingRootResponses = {
       path: string
       access: "read" | "write"
       scope: "project"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -12492,7 +12493,7 @@ export type ProjectWorkingRootsResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -14886,7 +14887,7 @@ export type SessionFilesystemListResponses = {
       path: string
       access: "read" | "write"
       scope: "once" | "session" | "project" | "installation"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -14957,7 +14958,7 @@ export type SessionFilesystemGrantResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -15010,7 +15011,7 @@ export type SessionFilesystemWorkingRootResponses = {
       path: string
       access: "read" | "write"
       scope: "once" | "session" | "project" | "installation"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -15079,7 +15080,7 @@ export type SessionFilesystemRevokeResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number

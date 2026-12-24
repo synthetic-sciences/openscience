@@ -38,7 +38,6 @@ import { SecretFile } from "../util/secret-file"
 import { ProcessOutput } from "../util/process-output"
 import { ComputeSecrets } from "./secrets"
 import { Storage } from "../storage/storage"
-import { RunPaths } from "../sandbox/run-paths"
 import type { Session } from "../session"
 
 export class ComputeJobsCorruptError extends Error {
