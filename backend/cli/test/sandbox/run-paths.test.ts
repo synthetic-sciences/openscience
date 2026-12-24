@@ -102,19 +102,31 @@ describe("hide", () => {
     await refused([`cat ${t.at("data/private/note")}`], t.at("work"), grants)
   })
 
-  live("holds again after the host deletes and recreates it", async () => {
-    await using t = await tree(["run/private/note", "run/secret"])
+  live("a hidden path that is missing or leads elsewhere stops the process", async () => {
+    await using t = await tree(["run/private/note", "run/secret", "run/pub/"])
     RunPaths.set({ "read-write": ["run"], hide: ["run/private", "run/secret"] }, t.root)
-    const grants = { workspace: [t.at("run")] }
+    const start = () =>
+      Sandbox.plan({ command: "true", shell: "/bin/sh", cwd: t.root, options, workspace: [t.at("run")] })
+    const stops = (name: string) => {
+      expect(start).toThrow(Sandbox.UnavailableError)
+      expect(start).toThrow(t.at(name))
+    }
     fs.rmSync(t.at("run/private"), { recursive: true })
+    stops("run/private")
+    fs.symlinkSync("pub", t.at("run/private"))
+    stops("run/private")
+    fs.unlinkSync(t.at("run/private"))
+    fs.writeFileSync(t.at("run/private"), "a file where a folder was")
+    stops("run/private")
+    fs.unlinkSync(t.at("run/private"))
+    fs.mkdirSync(t.at("run/private"))
+    fs.writeFileSync(t.at("run/private/note"), "again")
+    const grants = { workspace: [t.at("run")] }
+    await refused(["cat private/note"], t.at("run"), grants)
     fs.rmSync(t.at("run/secret"))
-    expect(await run("echo fine", t.at("run"), grants)).toMatchObject({ exit: 0, stdout: "fine\n" })
-    expect(fs.readdirSync(t.at("run"))).toEqual([])
-    // A file where a folder was, and the reverse.
-    fs.writeFileSync(t.at("run/private"), "again")
-    fs.mkdirSync(t.at("run/secret"))
-    fs.writeFileSync(t.at("run/secret/note"), "again")
-    expect((await run("cat private secret/note", t.at("run"), grants)).stdout).not.toContain("again")
+    stops("run/secret")
+    fs.writeFileSync(t.at("run/secret"), "again")
+    await refused(["cat secret | grep again"], t.at("run"), grants)
   })
 
   live("the private temp folder works even inside a hidden or read-only folder", async () => {
@@ -209,6 +221,25 @@ describe("read and read-write", () => {
     expect(fs.readdirSync(t.at("work/.git")).toSorted()).toEqual(["HEAD", "objects"])
   })
 
+  live("a rule inside .git opens nothing that is closed without it", async () => {
+    const files = [".git/objects/", ".git/HEAD", ".git/hooks/x", ".git/config"]
+    for (const rules of [
+      { read: [".git/hooks"] },
+      { read: [".git/config"] },
+      { hide: [".git/hooks"] },
+      { read: [".git"], "read-write": [".git/hooks", ".git/config"] },
+    ]) {
+      await using t = await tree(files.map((name) => `work/${name}`))
+      RunPaths.reset()
+      RunPaths.set(rules, t.at("work"))
+      await refused(
+        ["hooks/planted", "config", "commondir"].map((name) => `echo x > .git/${name}`),
+        t.at("work"),
+        { workspace: [t.at("work")] },
+      )
+    }
+  })
+
   live("an approved folder or allowWrite does not make a read path writable", async () => {
     await using t = await tree(["data/sub/x", "data/x", "work/"])
     RunPaths.set({ read: ["data"] }, t.root)
@@ -252,6 +283,98 @@ describe("read and read-write", () => {
   })
 })
 
+describe("a folder that a command makes unsearchable", () => {
+  const modes = async (root: string, folder: string, grants: Grants) => {
+    const start = () => Sandbox.plan({ command: "true", shell: "/bin/sh", cwd: root, options, ...grants })
+    expect(await run(`chmod 000 "${folder}"`, root, grants)).toMatchObject({ exit: 0 })
+    try {
+      expect(start).toThrow(Sandbox.UnavailableError)
+    } finally {
+      fs.chmodSync(folder, 0o755)
+    }
+    expect(await run("true", root, grants)).toMatchObject({ exit: 0 })
+  }
+
+  live("does not lift a rule on a path in it", async () => {
+    await using t = await tree(["run/a/private/note", "run/a/secret", "run/a/config", "run/a/out/"])
+    const grants = { workspace: [t.at("run")] }
+    for (const [rule, name] of [
+      ["hide", "private"],
+      ["hide", "secret"],
+      ["read", "config"],
+      ["read-write", "out"],
+    ] as const) {
+      RunPaths.reset()
+      RunPaths.set({ [rule]: [`run/a/${name}`] }, t.root)
+      for (const folder of ["run/a", "run"]) await modes(t.root, t.at(folder), grants)
+    }
+  })
+
+  live("does not uncover a private sign-in file either", async () => {
+    await using t = await tree(["run/a/token", "other"])
+    RunPaths.set({ read: ["other"] }, t.root)
+    const unreadable = [t.at("run/a/token")]
+    const start = () =>
+      Sandbox.plan({ command: "true", shell: "/bin/sh", cwd: t.root, workspace: [t.at("run")], unreadable, options })
+    fs.chmodSync(t.at("run/a"), 0)
+    try {
+      expect(start).toThrow(Sandbox.UnavailableError)
+    } finally {
+      fs.chmodSync(t.at("run/a"), 0o755)
+    }
+  })
+
+  live("does not lift a rule while another command keeps changing it", async () => {
+    await using t = await tree(["run/a/private/note", "run/a/secret", "run/a/config"])
+    RunPaths.set({ "read-write": ["run"], hide: ["run/a/private", "run/a/secret"], read: ["run/a/config"] }, t.root)
+    const grants = { workspace: [t.at("run")] }
+    const loop = Sandbox.plan({
+      command: "while :; do chmod 000 a; chmod 755 a; done",
+      shell: "/bin/sh",
+      cwd: t.at("run"),
+      options,
+      ...grants,
+    })
+    const background = Bun.spawn([loop.file, ...loop.args!], { cwd: t.at("run"), stdout: "ignore", stderr: "ignore" })
+    try {
+      const tries = Array.from({ length: 5 }, () => "cat a/private/note a/secret; echo x > a/config").join("; ")
+      for (let i = 0; i < 40; i++) {
+        // Not starting at all is a right answer here.
+        const result = await run(tries, t.at("run"), grants).catch((error) => {
+          if (!(error instanceof Sandbox.UnavailableError)) throw error
+          return { stdout: "" }
+        })
+        expect(result.stdout).not.toContain("content")
+      }
+    } finally {
+      background.kill()
+      await background.exited
+      Sandbox.cleanup(loop)
+      fs.chmodSync(t.at("run/a"), 0o755)
+    }
+    expect(t.text("run/a/config")).toBe("content of run/a/config\n")
+  })
+
+  test("seatbelt keeps the rules it was given when a folder cannot be searched", async () => {
+    await using t = await tree(["run/a/private/note"])
+    const policy = () =>
+      Sandbox.seatbeltProfile({
+        writable: [t.at("run")],
+        unreadable: [t.at("run/a/private")],
+        network: false,
+        run: { limits: [{ path: t.at("run"), write: true }], hidden: [], links: [], temporary: t.at("tmp") },
+      })
+    const before = policy()
+    expect(before).toContain(`(deny file-read* (subpath "${t.at("run/a/private")}")`)
+    fs.chmodSync(t.at("run/a"), 0)
+    try {
+      expect(policy()).toBe(before)
+    } finally {
+      fs.chmodSync(t.at("run/a"), 0o755)
+    }
+  })
+})
+
 describe("a path typed through a symlink", () => {
   live("works for extra folders and holds for limits at both spellings", async () => {
     await using t = await tree(["real/in/x", "real/in/config", "real/in/private/note", "real/set/x", "work/"])
@@ -279,13 +402,30 @@ describe("a path typed through a symlink", () => {
     }
   })
 
-  live("works when the link lies in a folder of the run", async () => {
+  live("an extra folder works when the link lies in a folder of the run", async () => {
     await using t = await tree(["real/config", "real/private/note", "work/"])
     fs.symlinkSync("../real", t.at("work/link"))
-    RunPaths.set({ "read-write": ["work/link"], read: ["work/link/config"], hide: ["work/link/private"] }, t.root)
+    RunPaths.set({ "read-write": ["work/link"], read: ["real/config"], hide: ["real/private"] }, t.root)
     const grants = { workspace: [t.at("work"), t.at("work/link")] }
     expect(await run("cat link/config && echo x > link/new", t.at("work"), grants)).toMatchObject({ exit: 0 })
     await refused(["cat link/private/note", "echo x > link/config"], t.at("work"), grants)
+  })
+
+  live("a typed path that now leads elsewhere stops the process", async () => {
+    await using t = await tree(["real/note", "other/note", "work/"])
+    for (const rule of RunPaths.RULES) {
+      fs.symlinkSync(t.at("real"), t.at("link"))
+      RunPaths.reset()
+      RunPaths.set({ [rule]: ["link/note"] }, t.root)
+      const start = () =>
+        Sandbox.plan({ command: "true", shell: "/bin/sh", cwd: t.root, options, workspace: [t.at("work")] })
+      expect(await run("true", t.at("work"), { workspace: [t.at("work")] })).toMatchObject({ exit: 0 })
+      fs.unlinkSync(t.at("link"))
+      fs.symlinkSync(t.at("other"), t.at("link"))
+      expect(start).toThrow(Sandbox.UnavailableError)
+      expect(start).toThrow(t.at("link/note"))
+      fs.unlinkSync(t.at("link"))
+    }
   })
 
   live("limits hold in a project that is opened through a link", async () => {
@@ -360,6 +500,7 @@ describe("policy output", () => {
           { path: "/work/run/data/tmp", write: true },
           { path: "/work/run/data/out/locked", write: false },
         ],
+        hidden: [{ path: "/work/run/private", folder: true }],
         links: [],
         temporary: "/work/run/data/tmp",
       },

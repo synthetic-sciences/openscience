@@ -53,7 +53,9 @@ describe("RunPaths", () => {
     await using t = await tree()
     fs.symlinkSync(t.at("data"), t.at("link"))
     RunPaths.set({ hide: ["link/out"] }, t.root)
-    expect(RunPaths.entries("hide")).toEqual([{ rule: "hide", path: t.at("data/out"), typed: t.at("link/out") }])
+    expect(RunPaths.entries("hide")).toEqual([
+      { rule: "hide", path: t.at("data/out"), typed: t.at("link/out"), folder: true },
+    ])
     expect(RunPaths.refuses(t.at("data/out/x"), "read")).toBe("hide")
     expect(RunPaths.refuses(t.at("link/out/x"), "read")).toBe("hide")
   })
@@ -75,5 +77,29 @@ describe("RunPaths", () => {
     RunPaths.set({ read: ["data/project"] }, t.root)
     expect(() => RunPaths.own([t.at("data/project")])).toThrow("the run itself must write in")
     expect(() => RunPaths.set({ read: ["run"] }, t.root)).toThrow("already set")
+  })
+
+  test("rejects a read or hide path typed through a link that the run could change", async () => {
+    await using t = await tree()
+    fs.symlinkSync(t.at("data"), t.at("run/link"))
+    fs.symlinkSync(t.at("run"), t.at("outside"))
+    const attempt = (input: Parameters<typeof RunPaths.set>[0], own: string) => () => {
+      RunPaths.reset()
+      RunPaths.set(input, t.root)
+      RunPaths.own([t.at(own)])
+    }
+    for (const rule of ["read", "hide"] as const) {
+      const input = { [rule]: ["run/link/out"] }
+      expect(attempt(input, "run")).toThrow(RunPaths.InvalidError)
+      expect(attempt({ ...input, "read-write": ["run"] }, "data/project")).toThrow(t.at("data/out"))
+      // The link that matters may come after another one.
+      expect(attempt({ [rule]: ["outside/link/out"] }, "run")).toThrow(RunPaths.InvalidError)
+      expect(attempt(input, "data/project")).not.toThrow()
+      expect(attempt({ [rule]: ["outside/config.yaml"] }, "run")).not.toThrow()
+    }
+    expect(attempt({ "read-write": ["run/link/out"] }, "run")).not.toThrow()
+    // A link in a read-only part of a writable folder cannot be changed.
+    fs.symlinkSync(t.at("data"), t.at("run/private/link"))
+    expect(attempt({ read: ["run/private", "run/private/link/out"] }, "run")).not.toThrow()
   })
 })

@@ -22,6 +22,9 @@ export namespace RunPaths {
     path: string
     /** The absolute path as it was typed. Commands may use this spelling. */
     typed: string
+    /** Whether it was a folder at launch. A sandbox decides by this, not by a
+     * new look at the disk, which a command can make fail. */
+    folder: boolean
   }
 
   /** A flag that cannot be used as given. The run must not start. */
@@ -63,7 +66,7 @@ export namespace RunPaths {
         const other = seen.get(resolved)
         if (other && other !== rule) throw new InvalidError(`${flag}: --sandbox-${other} names the same path.`)
         seen.set(resolved, rule)
-        return Object.freeze({ rule, path: resolved, typed })
+        return Object.freeze({ rule, path: resolved, typed, folder: fs.statSync(resolved).isDirectory() })
       }),
     )
     if (entries.length) state.entries = Object.freeze(entries)
@@ -82,6 +85,18 @@ export namespace RunPaths {
       if (hit) throw new InvalidError(`--sandbox-${entry.rule} ${entry.typed}: the run itself must write in ${hit}.`)
     }
     state.own = Object.freeze(resolved)
+    // A command could point such a link at a file of its own, and whoever reads
+    // the typed path after that would trust it.
+    const writable = [...entries("read-write").map((entry) => entry.path), ...resolved]
+    for (const entry of [...entries("read"), ...entries("hide")]) {
+      const link = Sandbox.symlinks([entry.typed]).find(
+        (item) => writable.some((root) => Filesystem.contains(root, item.path)) && !refuses(item.path, "write"),
+      )
+      if (!link) continue
+      throw new InvalidError(
+        `--sandbox-${entry.rule} ${entry.typed}: ${link.path} is a link that the run can change. Name the real path, ${entry.path}.`,
+      )
+    }
   }
 
   /** Whether this run has any such path. */
