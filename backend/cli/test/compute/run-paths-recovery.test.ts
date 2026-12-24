@@ -17,13 +17,18 @@ afterEach(() => {
   Session.releaseRunPaths()
 })
 
-/** A job of a session that ran with extra sandbox paths, as the ended run left it. */
-async function left(directory: string, capability: "local_job" | "remote_job") {
-  await trustProject()
+/** What another process sees once a run with a hide rule continued the session. */
+async function mark(directory: string, sessionID: string) {
   RunPaths.set({ hide: [path.join(directory, "private")] })
-  const session = await Session.create({ workspace: "project" })
+  await Session.claimRunPaths(sessionID)
   RunPaths.reset()
   Session.releaseRunPaths()
+}
+
+/** What a job of a new session has in common with the others. */
+async function owned(directory: string, capability: "local_job" | "remote_job") {
+  await trustProject()
+  const session = await Session.create({ workspace: "project" })
   return {
     authority: await ExecutionAuthority.require({ sessionID: session.id, capability }),
     cwd: directory,
@@ -43,15 +48,14 @@ async function project() {
 }
 
 test.skipIf(process.platform === "win32")(
-  "a local job left by a run with sandbox paths keeps its exit, not its files, in a process without flags",
+  "a local job keeps its exit, not its files, when its session gets sandbox paths while it runs",
   async () => {
     await using tmp = await project()
     await using state = await tmpdir()
     await Instance.provide({
       directory: tmp.path,
       fn: async () => {
-        const base = await left(tmp.path, "local_job")
-        // One job is still running when the next process finds it, one has ended.
+        const base = await owned(tmp.path, "local_job")
         const child = Bun.spawn(["sleep", "30"])
         const identity = await CredentialProcessLedger.identity(child.pid)
         const job = (id: string, extra: object) =>
@@ -69,23 +73,19 @@ test.skipIf(process.platform === "win32")(
           path.join(state.path, "jobs.json"),
           JSON.stringify([
             job("live", { pid: child.pid, process_identity: identity }),
-            job("ended", {}),
-            job("quiet", { artifact_patterns: undefined }),
+            job("quiet", { pid: child.pid, process_identity: identity, artifact_patterns: undefined }),
           ]),
         )
         const options = { root: state.path, workspace: tmp.path }
         await fs.mkdir(path.join(state.path, "jobs"), { recursive: true })
-        await Bun.write(path.join(state.path, "jobs", "ended.exit"), "0")
-        await Bun.write(path.join(state.path, "jobs", "quiet.exit"), "0")
         try {
           await ComputeJobs.list(options)
-          await Bun.write(path.join(state.path, "jobs", "live.exit"), "0")
-          for (const id of ["live", "ended"]) {
-            const finished = await ComputeJobs.wait(id, { ...options, timeout: 5_000 })
-            expect(finished).toMatchObject({ id, status: "succeeded", exit_code: 0 })
-            expect(finished.artifacts ?? []).toEqual([])
-            expect(finished.capture_error).toContain("--sandbox-hide")
-          }
+          await mark(tmp.path, base.authority.sessionID)
+          for (const id of ["live", "quiet"]) await Bun.write(path.join(state.path, "jobs", `${id}.exit`), "0")
+          const finished = await ComputeJobs.wait("live", { ...options, timeout: 5_000 })
+          expect(finished).toMatchObject({ status: "succeeded", exit_code: 0 })
+          expect(finished.artifacts ?? []).toEqual([])
+          expect(finished.capture_error).toContain("--sandbox-hide")
           // Nothing was refused to a job that promised no files.
           const quiet = await ComputeJobs.wait("quiet", { ...options, timeout: 5_000 })
           expect(quiet).toMatchObject({ status: "succeeded", exit_code: 0 })
@@ -99,17 +99,21 @@ test.skipIf(process.platform === "win32")(
   },
 )
 
-test("a remote job left by a run with sandbox paths delivers nothing in a process without flags", async () => {
+test("a remote job delivers nothing when its session gets sandbox paths while it runs", async () => {
   await using tmp = await project()
   await using state = await tmpdir()
   const target = path.join(tmp.path, "private", "score.txt")
   const staging = path.join(state.path, "staging", "score.txt")
   await fs.mkdir(path.dirname(staging))
   await Bun.write(staging, "result")
+  const owner = { id: "" }
   const provider: ComputeJobs.ModalProvider = {
     volume: (_project, id) => `test-${id}`,
     run: async () => ({ code: 0, outputs: [] }),
-    recover: async () => ({ code: 0, outputs: [{ path: "private/score.txt", staging, size: 6 }] }),
+    recover: async () => {
+      await mark(tmp.path, owner.id)
+      return { code: 0, outputs: [{ path: "private/score.txt", staging, size: 6 }] }
+    },
     find: async () => undefined,
     close: async () => undefined,
     release: async () => undefined,
@@ -118,8 +122,10 @@ test("a remote job left by a run with sandbox paths delivers nothing in a proces
   await Instance.provide({
     directory: tmp.path,
     fn: async () => {
+      const base = await owned(tmp.path, "remote_job")
+      owner.id = base.authority.sessionID
       const job = ComputeJobs.Job.parse({
-        ...(await left(tmp.path, "remote_job")),
+        ...base,
         id: "remote",
         name: "remote",
         target: { kind: "modal" },
@@ -190,13 +196,6 @@ test("a remote result left undelivered is delivered to the run that continues it
       await trustProject()
       RunPaths.set({ read: [data.path], hide: [path.join(tmp.path, "private")] })
       const session = await Session.create({ workspace: "project" })
-      // Stands for the grant a run flag gives: it ends with the run.
-      const grant = await SessionFilesystem.grant({
-        sessionID: session.id,
-        path: data.path,
-        access: "read",
-        scope: "session",
-      })
       const request = {
         name: "score",
         command: "true",
@@ -228,11 +227,9 @@ test("a remote result left undelivered is delivered to the run that continues it
       // The run ends. A process that does not continue the session gets nothing.
       RunPaths.reset()
       Session.releaseRunPaths()
-      await SessionFilesystem.revoke(session.id, grant.id)
-      await ComputeJobs.retry(job.id, options)
-      const refused = await until((current) => !!current.capture_error)
-      expect(refused.capture_error).toContain("retry_delivery")
-      expect(refused.lifecycle).toMatchObject({ delivery: "failed", recoverable: true })
+      const before = await Bun.file(path.join(state.path, "jobs.json")).text()
+      await expect(ComputeJobs.retry(job.id, options)).rejects.toThrow("retry_delivery")
+      expect(await Bun.file(path.join(state.path, "jobs.json")).text()).toBe(before)
       expect(await Bun.file(path.join(tmp.path, "score.txt")).exists()).toBe(false)
       expect(calls).toEqual({ close: 0, release: 0 })
 
@@ -261,13 +258,54 @@ const host = ComputeJobs.Host.parse({
   host_key: "hpc.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAUsmADCYwCBoe8869NDLxsh3Vvnsd3raFGoMF1h8fXB",
 })
 
-/** Remote jobs that a normal session left running, with a read-write folder `data`. */
-async function remote(directory: string, state: string, data: string) {
+/** The authority that a real launch writes to `jobs.json`. */
+async function stored(directory: string, root: string, sessionID: string) {
+  const provider: ComputeJobs.ModalProvider = {
+    volume: (_project, id) => `test-${id}`,
+    run: async (_context, spec, hooks) => {
+      await hooks.created(`sandbox-${spec.id}`)
+      throw new ModalAdapter.HarvestError(0, new Error("connection lost"))
+    },
+    recover: async () => ({ code: 0, outputs: [] }),
+    find: async () => undefined,
+    close: async () => undefined,
+    release: async () => undefined,
+  }
+  const credentials = { ...modal, tokenId: "ak-test", tokenSecret: "as-test" }
+  const options = { root, workspace: directory, modal, provider, credentials }
+  const request = {
+    name: "launch",
+    command: "true",
+    target: { kind: "modal" as const },
+    gpu: "none",
+    artifacts: ["score.txt"],
+    sessionID,
+  }
+  const plan = await ComputeJobs.plan(request, options)
+  const job = await ComputeJobs.start({ ...request, approval: plan.digest }, options)
+  for (let attempt = 0; attempt < 250; attempt++) {
+    const current = await ComputeJobs.get(job.id, options)
+    if (current?.lifecycle?.recoverable) return current.authority!
+    await Bun.sleep(20)
+  }
+  throw new Error("the launch did not settle")
+}
+
+type Flags = Parameters<typeof RunPaths.set>[0]
+
+/** Remote jobs left running by a session with a read-write folder `data`, which
+ * is also its working folder. With `launch`, a run with those flags started them. */
+async function remote(directory: string, state: string, data: string, launch?: Flags) {
   await trustProject()
   const session = await Session.create({ workspace: "project" })
   const grant = await SessionFilesystem.grant({ sessionID: session.id, path: data, access: "write", scope: "session" })
-  const authority = await ExecutionAuthority.require({ sessionID: session.id, capability: "remote_job" })
-  expect(authority.writable).toContain(data)
+  if (launch) {
+    RunPaths.set(launch)
+    await Session.claimRunPaths(session.id)
+  }
+  const authority = await stored(directory, path.join(state, "launch"), session.id)
+  RunPaths.reset()
+  Session.releaseRunPaths()
   const job = (id: string, extra: object) =>
     ComputeJobs.Job.parse({
       id,
@@ -356,6 +394,7 @@ async function remote(directory: string, state: string, data: string) {
   }
   return {
     session,
+    authority,
     grant,
     options,
     calls,
@@ -373,49 +412,74 @@ async function remote(directory: string, state: string, data: string) {
   }
 }
 
-test.skipIf(process.platform === "win32")(
-  "a read rule on a folder the session could write does not cancel its running remote jobs",
-  async () => {
-    await using tmp = await project()
-    await using state = await tmpdir()
-    await using data = await tmpdir()
-    await Instance.provide({
-      directory: tmp.path,
-      fn: async () => {
-        using t = await remote(tmp.path, state.path, data.path)
-        RunPaths.set({ read: [data.path] })
-        await Session.claimRunPaths(t.session.id)
-        await ComputeJobs.list(t.options)
-        const delivered = await t.until("modal", (job) => job.lifecycle?.resource === "closed")
-        expect(delivered).toMatchObject({ status: "succeeded", exit_code: 0 })
-        expect(await Bun.file(path.join(tmp.path, "score.txt")).text()).toBe("result")
-        expect((await t.until("ssh", t.reached)).status).toBe("running")
-      },
-    })
-  },
-)
+for (const [launch, next] of [
+  [undefined, "read"],
+  [undefined, "hide"],
+  ["read", undefined],
+  ["hide", undefined],
+  ["read", "hide"],
+] as const) {
+  const named = (rule?: "read" | "hide") => (rule ? `--sandbox-${rule} on it` : "no rule on it")
+  test.skipIf(process.platform === "win32")(
+    `remote jobs of a session with a working folder, started with ${named(launch)}, go on in a run by name with ${named(next)}`,
+    async () => {
+      await using tmp = await project()
+      await using state = await tmpdir()
+      await using data = await tmpdir()
+      await using other = await tmpdir()
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          using t = await remote(tmp.path, state.path, data.path, launch && { [launch]: [data.path] })
+          expect(t.authority.workspace === data.path).toBe(!launch)
+          if (launch) {
+            // A process that may not deliver these jobs does not change them.
+            const before = await t.stored()
+            expect((await ComputeJobs.list(t.options)).map((job) => job.status)).toEqual(["running", "running"])
+            await Bun.sleep(300)
+            expect(await t.stored()).toBe(before)
+            expect(t.calls).toEqual([])
+            expect(await t.reached()).toBe(false)
+          }
 
-test.skipIf(process.platform === "win32")(
-  "a folder that was really taken away still cancels them, also in a run with flags",
-  async () => {
-    await using tmp = await project()
-    await using state = await tmpdir()
-    await using data = await tmpdir()
-    await using other = await tmpdir()
-    await Instance.provide({
-      directory: tmp.path,
-      fn: async () => {
-        using t = await remote(tmp.path, state.path, data.path)
-        await SessionFilesystem.revoke(t.session.id, t.grant.id)
-        RunPaths.set({ read: [other.path] })
-        await Session.claimRunPaths(t.session.id)
-        await ComputeJobs.list(t.options)
-        for (const id of ["modal", "ssh"]) await t.until(id, (job) => job.status === "cancelled")
-        expect(t.calls).toContain("close")
-      },
-    })
-  },
-)
+          RunPaths.set(next ? { [next]: [data.path] } : { read: [other.path] })
+          await Session.claimRunPaths(t.session.id)
+          await ComputeJobs.list(t.options)
+          const delivered = await t.until("modal", (job) => job.lifecycle?.resource === "closed")
+          expect(delivered).toMatchObject({ status: "succeeded", exit_code: 0 })
+          expect(await Bun.file(path.join(tmp.path, "score.txt")).text()).toBe("result")
+          expect((await t.until("ssh", t.reached)).status).toBe("running")
+        },
+      })
+    },
+  )
+}
+
+for (const launch of [undefined, "other", "read"] as const) {
+  const how = { other: "with flags on another folder", read: "with --sandbox-read on it" }
+  test.skipIf(process.platform === "win32")(
+    `a folder that was really taken away still cancels the remote jobs started ${launch ? how[launch] : "without flags"}`,
+    async () => {
+      await using tmp = await project()
+      await using state = await tmpdir()
+      await using data = await tmpdir()
+      await using other = await tmpdir()
+      const flags = { other: { read: [other.path] }, read: { read: [data.path] } }
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          using t = await remote(tmp.path, state.path, data.path, launch && flags[launch])
+          await SessionFilesystem.revoke(t.session.id, t.grant.id)
+          RunPaths.set({ hide: [path.join(tmp.path, "private")] })
+          await Session.claimRunPaths(t.session.id)
+          await ComputeJobs.list(t.options)
+          for (const id of ["modal", "ssh"]) await t.until(id, (job) => job.status === "cancelled")
+          expect(t.calls).toContain("close")
+        },
+      })
+    },
+  )
+}
 
 test.skipIf(process.platform === "win32")("a run with flags leaves the jobs of every other session alone", async () => {
   await using tmp = await project()
@@ -429,7 +493,8 @@ test.skipIf(process.platform === "win32")("a run with flags leaves the jobs of e
       // owner, and a remote result that waits for a retry.
       const [first, second] = JSON.parse(await t.stored()) as ComputeJobs.Job[]
       const local = { ...first!, target: { kind: "local" }, modal: undefined, remote_id: undefined }
-      const marked = await left(tmp.path, "local_job")
+      const marked = await owned(tmp.path, "local_job")
+      await mark(tmp.path, marked.authority.sessionID)
       const waiting = {
         status: "succeeded",
         exit_code: 0,

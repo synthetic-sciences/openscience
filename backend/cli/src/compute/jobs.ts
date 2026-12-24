@@ -15,6 +15,7 @@ import { Shell } from "../shell/shell"
 import { Instance } from "../project/instance"
 import { Sandbox } from "../sandbox/sandbox"
 import { Filesystem } from "../util/filesystem"
+import { SessionFilesystem } from "../session/filesystem"
 import { FileLease } from "../util/file-lease"
 import { AtomicRename } from "../util/atomic-rename"
 import { ProvenanceEnvelope } from "../science/provenance/envelope"
@@ -556,12 +557,16 @@ export namespace ComputeJobs {
     })
     // A folder that only this run's flags close was not taken away: the job goes
     // on, and what it delivers is checked file by file. Real losses still count.
+    const kept = (root: string, access: "read" | "write") => !RunPaths.refuses(root, access)
+    // The working folder is the newest one that can be written, so it moves when
+    // the flags of a run close or no longer close one. That takes nothing away
+    // while the stored one can still be written.
+    const moved = current.writable.includes(authority.workspace) || !kept(authority.workspace, "write")
     const prepared = {
       ...authority,
-      // Such a folder can have been the working folder, which is then another one.
-      workspace: RunPaths.refuses(authority.workspace, "write") ? current.workspace : authority.workspace,
-      readable: authority.readable.filter((root) => !RunPaths.refuses(root, "read")),
-      writable: authority.writable.filter((root) => !RunPaths.refuses(root, "write")),
+      workspace: moved ? current.workspace : authority.workspace,
+      readable: authority.readable.filter((root) => kept(root, "read")),
+      writable: authority.writable.filter((root) => kept(root, "write")),
     }
     if (ExecutionAuthority.narrowed(prepared, current)) {
       throw new Error("Execution authority changed while compute was being prepared; retry the job")
@@ -571,12 +576,20 @@ export namespace ComputeJobs {
 
   /** The authority to store with a job. The extra folders of this run end with it:
    * a later process would read their absence as access taken away, and cancel a
-   * remote job whose result was paid for. */
-  function withoutRunPaths(authority: ExecutionAuthority.Decision): ExecutionAuthority.Decision {
+   * remote job whose result was paid for. A folder that the session also has
+   * without the flags stays, so that taking it away still counts. */
+  async function withoutRunPaths(authority: ExecutionAuthority.Decision): Promise<ExecutionAuthority.Decision> {
     const extra = new Set([...RunPaths.entries("read"), ...RunPaths.entries("read-write")].map((entry) => entry.path))
     if (!extra.size) return authority
-    const keep = (root: string) => !extra.has(root)
-    return { ...authority, readable: authority.readable.filter(keep), writable: authority.writable.filter(keep) }
+    const { grants } = await SessionFilesystem.state(authority.sessionID)
+    const own = grants.filter((grant) => grant.source !== "run" && !grant.time.revoked && !grant.time.consumed)
+    const keep = (access: "read" | "write") => (root: string) =>
+      !extra.has(root) || own.some((grant) => grant.path === root && (access === "read" || grant.access === "write"))
+    return {
+      ...authority,
+      readable: authority.readable.filter(keep("read")),
+      writable: authority.writable.filter(keep("write")),
+    }
   }
 
   async function bindScopeWorkspace(scope: Scope, authority: ExecutionAuthority.Decision): Promise<Scope> {
@@ -840,13 +853,17 @@ export namespace ComputeJobs {
     )
   }
 
-  /** Whether this run may touch a job. One with extra sandbox paths leaves the
-   * jobs of every session it did not claim as they are: it would judge, cancel
-   * or deliver them by rules they never had. */
-  async function withinRun(job: Job) {
-    if (!RunPaths.active()) return true
-    if (!job.authority) return false
-    return (await import("../session")).Session.withinRun(job.authority.sessionID)
+  /** Refuse to continue or settle a job that belongs to other hands: a run with
+   * extra sandbox paths takes only the jobs of sessions it claimed, and no other
+   * process takes those of a session that had such paths. Each would judge,
+   * cancel or deliver the job by rules it never had. */
+  async function assertWithinRun(job: Job) {
+    const owned = job.authority && (await import("../session")).Session.withinRun(job.authority.sessionID)
+    if (RunPaths.active() && !owned)
+      throw new Error(
+        `Compute job ${job.id} belongs to a session that is not part of this run with extra sandbox paths`,
+      )
+    await assertRunPaths(job)
   }
 
   async function recoverLocal(job: Job, scope: Scope): Promise<void> {
@@ -1231,7 +1248,6 @@ export namespace ComputeJobs {
     // lease, so the map produces no deferred updates to apply afterwards.
     await Promise.all(
       jobs.map(async (job): Promise<void> => {
-        if (!(await withinRun(job))) return
         const lifecycle = job.lifecycle ?? ComputeLifecycle.from(job.status)
         const key = keyOf(root, job.id)
         const settled =
@@ -1240,6 +1256,11 @@ export namespace ComputeJobs {
             lifecycle.recoverable ||
             (lifecycle.delivery !== "pending" && lifecycle.resource === "closed"))
         if (settled || active.has(key) || claims.has(key)) return
+        const ours = await assertWithinRun(job).then(
+          () => true,
+          () => false,
+        )
+        if (!ours || active.has(key) || claims.has(key)) return
         if (job.status === "queued" && Date.now() - Date.parse(job.created_at) < 5_000) return
         if (job.target.kind === "modal") {
           claims.add(key)
@@ -1461,7 +1482,6 @@ export namespace ComputeJobs {
                   const current = await get(job.id, { root, workspace: scope.workspace })
                   if (!current || terminal.has(current.status)) return
                   const exit = await localExit(root, current.id)
-                  const refused = await refusedCapture(current)
                   if (exit !== undefined) {
                     await change(root, (jobs) => {
                       const index = jobs.findIndex((item) => item.id === current.id)
@@ -1474,7 +1494,6 @@ export namespace ComputeJobs {
                           exit_code: exit,
                           pid: undefined,
                           process_identity: undefined,
-                          ...refused,
                         },
                       )
                       const closed = move(finished, { type: "close" })
@@ -1512,7 +1531,6 @@ export namespace ComputeJobs {
                                 exit_code: reported,
                                 pid: undefined,
                                 process_identity: undefined,
-                                ...refused,
                               },
                             )
                       const closed = reported === undefined ? draft : move(draft, { type: "close" })
@@ -3427,9 +3445,7 @@ export namespace ComputeJobs {
     const scope = await scoped(options)
     const key = keyOf(scope.root, id)
     const stored = await get(id, { root: scope.root, workspace: scope.workspace })
-    if (stored && !(await withinRun(stored))) {
-      throw new Error(`Compute job ${id} belongs to a session that is not part of this run with extra sandbox paths`)
-    }
+    if (stored) await assertWithinRun(stored)
     if (stored?.target.kind === "ssh") {
       if (active.has(key)) throw new Error(`Compute job ${id} already has an active recovery`)
       if (!stored.ssh || !stored.authority || !stored.lifecycle?.recoverable || !terminal.has(stored.status)) {
@@ -3775,7 +3791,7 @@ export namespace ComputeJobs {
       artifact_patterns: parsed.artifacts,
       checkpoint_path: parsed.checkpoint,
       session_id: parsed.sessionID,
-      authority: withoutRunPaths(authority),
+      authority: await withoutRunPaths(authority),
       scope: {
         directory: scope.workspace,
         key: scope.key,
