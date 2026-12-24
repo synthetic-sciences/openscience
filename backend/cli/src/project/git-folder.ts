@@ -32,10 +32,10 @@ export namespace GitFolder {
     const other = await line(path.join(git, "commondir"))
     const common = other ? await real(path.resolve(git, other)) : git
     if (!common || common === marker) return common
+    // Any other folder inside this checkout proves nothing: commands write there.
+    if (Filesystem.contains(checkout, git)) return
     if (common !== git) {
       // A linked worktree: its folder in the repository holds the way back.
-      // One inside this checkout proves nothing, as commands can write there.
-      if (Filesystem.contains(checkout, git)) return
       const back = await line(path.join(git, "gitdir"))
       const linked = path.dirname(git) === path.join(common, "worktrees")
       return linked && back && (await real(path.resolve(git, back))) === marker ? common : undefined
