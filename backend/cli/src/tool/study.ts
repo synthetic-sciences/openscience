@@ -14,6 +14,7 @@ import { runSummary } from "./experiments"
 import { Tool } from "./tool"
 import DESCRIPTION from "./study.txt"
 import { Instance } from "@/project/instance"
+import { Filesystem } from "@/util/filesystem"
 import { ComputeAllowance } from "@/permission/allowance"
 import { SessionWorkspace } from "@/session/workspace"
 
@@ -29,6 +30,16 @@ async function studyBase(sessionID: string) {
   const tool = await SessionFilesystem.toolDirectory(sessionID)
   const scratch = await SessionWorkspace.touch(sessionID).then((value) => value.scratchRoot)
   return tool === scratch ? Instance.directory : tool
+}
+
+/** Where `value` really is, when that is inside `base`. A command can put a link
+ * there, and the study's files are written outside the sandbox. */
+async function inside(base: string, value?: string) {
+  const [root, target] = await Promise.all([
+    Filesystem.canonical(base),
+    Filesystem.canonical(path.resolve(base, value ?? "")),
+  ])
+  return root && target && Filesystem.contains(root, target) ? target : undefined
 }
 
 /** Ask once for the study's remote runs. Returns the line to report, or
@@ -275,8 +286,8 @@ export const StudyTool = Tool.define("study", {
       // so the code, the ledger and the outputs survive and the person can
       // see them. A connected working folder stays the root as before.
       const base = await studyBase(ctx.sessionID)
-      const root = params.root ? path.resolve(base, params.root) : base
-      if (path.relative(base, root).startsWith("..")) throw new Error("root must stay inside the working folder")
+      const root = await inside(base, params.root)
+      if (!root) throw new Error("root must stay inside the working folder")
       const criteria = KillCriteria.parse(params.kill_criteria ?? "")
       if (criteria.unparsed.length) {
         throw new Error(
@@ -420,10 +431,8 @@ export const StudyTool = Tool.define("study", {
     }
 
     if (params.action === "preflight" || params.action === "replay" || params.action === "start") {
-      const cwd = params.cwd ? path.resolve(current.root, params.cwd) : current.root
-      const relative = path.relative(current.root, cwd)
-      if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
-        throw new Error("cwd must stay inside the study root")
+      const cwd = await inside(current.root, params.cwd)
+      if (!cwd) throw new Error("cwd must stay inside the study root")
       const original = await (async () => {
         if (params.action === "start") return
         if (!params.manifest_path) throw new Error("Pass the exported manifest_path.")

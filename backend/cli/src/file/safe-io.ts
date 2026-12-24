@@ -282,6 +282,21 @@ export namespace SafeFileIO {
     })
   }
 
+  /** Write a file that the app owns, whatever it held before. A link anywhere on
+   * the path is refused. Two writers of the same file both succeed; the last wins. */
+  export async function put(filepath: string, content: string, attempts = 5): Promise<void> {
+    const approved = await optional(filepath)
+    if (approved?.bytes.equals(Buffer.from(content))) return
+    await write(filepath, content, approved).catch((error) => {
+      if (attempts <= 1) throw error
+      return put(filepath, content, attempts - 1)
+    })
+  }
+
+  export function ensureDirectory(target: string) {
+    return SafeDirectoryIO.ensureDirectory(target)
+  }
+
   export function inspect(filepath: string) {
     return SafeDirectoryIO.inspect(filepath)
   }
