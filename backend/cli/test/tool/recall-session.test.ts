@@ -466,6 +466,78 @@ test("clips a message larger than the limit and says so", async () => {
   })
 })
 
+test("counts the full output at the exact UTF-8 byte boundary", async () => {
+  await inProject(async () => {
+    const source = await Session.create({ title: 'Quoted "title" 🧪' })
+    const { assistant } = await exchange(source.id, "question", "x")
+    const current = await Session.create({})
+    const parts = await MessageV2.parts(assistant.id)
+    const original = parts.find((part): part is MessageV2.TextPart => part.type === "text")
+    if (!original) throw new Error("missing answer")
+    const cap = 32 * 1024
+    for (const args of [
+      { from_turn: 1, to_turn: 1 },
+      { from_turn: 1, from_step: 2 },
+    ]) {
+      const read = () => recall(current.id, { session: source.id, ...args })
+      await Session.updatePart({ ...original, text: "x" })
+      const overhead = Buffer.byteLength((await read()).output) - 1
+      for (const delta of [-1, 0, 1]) {
+        const target = cap - overhead + delta
+        const text = "🧪".repeat(Math.floor(target / 4)) + "x".repeat(target % 4)
+        await Session.updatePart({ ...original, text })
+        const result = await read()
+        expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(cap)
+        expect(result.output).not.toContain("\uFFFD")
+        if (delta <= 0) {
+          expect(Buffer.byteLength(result.output)).toBe(cap + delta)
+          expect(result.metadata.truncated).toBe(false)
+        } else {
+          expect(result.metadata.truncated).toBe(true)
+          expect(result.output).toContain("characters omitted")
+        }
+        if ("from_step" in args) {
+          expect(result.metadata.nextStep).toBeNull()
+          expect(rows(result.output)[0].nextStep).toBeNull()
+        }
+      }
+    }
+  })
+})
+
+test("bounds an escaped oversized header with both turn and step continuation", async () => {
+  await inProject(async () => {
+    const title = 'Long "quoted" title 🧪 \n'.repeat(400)
+    const source = await Session.create({ title })
+    const folder = `${source.directory}/${'résultats/"quoted"\n/'.repeat(600)}`
+    await move(await Session.get(source.id), folder)
+    await exchange(source.id, "long request", "🧪".repeat(20_000))
+    await exchange(source.id, "second question", "second answer")
+    const current = await Session.create({})
+    const read = (args: Record<string, unknown>) => recall(current.id, { session: source.id, ...args })
+
+    const range = await read({ from_turn: 1, to_turn: 2 })
+    expect(range.output).toContain("from_step=1")
+    expect(range.output).toContain("continue with from_turn=2")
+    expect(range.metadata.truncated).toBe(true)
+    expect(rows(range.output)[0].title).not.toBe(title)
+    expect(rows(range.output)[0].folder).not.toBe(folder)
+    const nextTurn = await read({ from_turn: 2 })
+    expect(nextTurn.output).toContain("second answer")
+
+    const first = await read({ from_turn: 1, from_step: 1 })
+    expect(first.metadata).toMatchObject({ nextStep: 2, truncated: true })
+    const last = await read({ from_turn: 1, from_step: first.metadata.nextStep })
+    expect(last.metadata).toMatchObject({ nextStep: null, truncated: true })
+    expect(last.output).toContain("characters omitted")
+    expect(rows(last.output)[0].nextStep).toBeNull()
+    for (const result of [range, nextTurn, first, last]) {
+      expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(32 * 1024)
+      expect(result.output).not.toContain("\uFFFD")
+    }
+  })
+})
+
 test("continues through a clipped middle step to the final answer", async () => {
   await inProject(async () => {
     const source = await Session.create({})
