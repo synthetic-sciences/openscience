@@ -442,3 +442,22 @@ test("SSH output delivery is idempotent but never replaces different workspace b
   expect(await fs.readFile(target, "utf8")).toBe("remote-result\n")
   await fs.rm(root, { recursive: true, force: true })
 })
+
+test("delivery does not load Python modules from the project", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "openscience-ssh-module-")))
+  const workspace = path.join(root, "workspace")
+  const cwd = process.cwd()
+  await fs.mkdir(workspace)
+  const archivePath = await archive(root, "results/value.txt", "ok")
+  // A sandboxed command can write this file; the delivery helper runs outside the sandbox.
+  await fs.writeFile(path.join(workspace, "hashlib.py"), `open(${JSON.stringify(path.join(root, "ran"))}, "w")\n`)
+  try {
+    process.chdir(workspace)
+    await SshAdapter.deliver(archivePath, workspace).catch(() => undefined)
+    expect(await Bun.file(path.join(root, "ran")).exists()).toBe(false)
+    expect(await Bun.file(path.join(workspace, "results/value.txt")).text()).toBe("ok")
+  } finally {
+    process.chdir(cwd)
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})

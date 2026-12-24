@@ -1753,7 +1753,9 @@ finally:
   }
 
   async function install(root: string, staging: string, files: Manifest["files"], options: OperationOptions) {
-    const proc = spawn("python3", ["-c", BROKER, root, staging], {
+    // -I: without it Python loads modules from the current folder, the project,
+    // where a sandboxed command could have written one.
+    const proc = spawn("python3", ["-I", "-c", BROKER, root, staging], {
       stdio: ["pipe", "pipe", "pipe"],
     })
     ProcessInput.send(proc.stdin, JSON.stringify({ files }))
