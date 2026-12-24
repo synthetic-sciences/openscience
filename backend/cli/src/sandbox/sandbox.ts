@@ -76,8 +76,8 @@ export namespace Sandbox {
      * that path holds at all of them. A mount per spelling would need the rule
      * repeated, and cannot be made where the link itself is visible. */
     links: Array<{ path: string; target: string }>
-    /** What to mask. Bubblewrap needs the kind, and a new look at the disk while
-     * the mounts are made could fail and leave one out. */
+    /** What to mask. Bubblewrap needs the kind, and a second look at the disk
+     * while the mounts are listed could fail and leave one out. */
     hidden: Array<{ path: string; folder: boolean }>
     /** The private temp folder, which no rule applies to. */
     temporary: string
@@ -461,18 +461,19 @@ export namespace Sandbox {
     return [...found].map(([path, target]) => ({ path, target }))
   }
 
-  /** Stop unless the run's paths are what they were at launch. A command may
-   * have put a link in place of one, to reach what nobody granted. */
+  const changed = (entry: RunPaths.Entry) =>
+    new UnavailableError(
+      `OpenScience did not start this process: ${entry.typed} was given with --sandbox-${entry.rule}, and it is now missing or replaced. Put it back, or start the run again.`,
+    )
+
+  /** Stop unless the run's paths still lead where they did at launch. A command
+   * may have put a link in place of one, to reach what nobody granted. */
   function assertUnchanged(rules: readonly RunPaths.Entry[]) {
     for (const entry of rules) {
-      const kind = lookup(entry.path)
-      const moved = [entry.path, entry.typed].some((value) => canonicalPolicyPath(value, true) !== entry.path)
+      if ([entry.path, entry.typed].some((value) => canonicalPolicyPath(value, true) !== entry.path))
+        throw changed(entry)
       // The host may delete a folder that commands write in: then there is just no grant.
-      const same = kind ? (kind === "folder") === entry.folder : entry.rule === "read-write"
-      if (same && !moved) continue
-      throw new UnavailableError(
-        `OpenScience did not start this process: ${entry.typed} was given with --sandbox-${entry.rule}, and it is now missing or replaced. Put it back, or start the run again.`,
-      )
+      if (entry.rule !== "read-write" && !lookup(entry.path)) throw changed(entry)
     }
   }
 
@@ -721,9 +722,11 @@ export namespace Sandbox {
           ...rules.filter((entry) => entry.rule !== "hide").map((entry) => entry.typed),
         ]),
         hidden: unreadable.flatMap((value) => {
+          const kind = lookup(value)
+          if (kind) return [{ path: value, folder: kind === "folder" }]
           const entry = hide.find((item) => item.path === value)
-          const kind = entry ? undefined : lookup(value)
-          return entry || kind ? [{ path: value, folder: entry?.folder ?? kind === "folder" }] : []
+          if (entry) throw changed(entry)
+          return []
         }),
         temporary: input.temporary,
       },
@@ -1363,8 +1366,8 @@ export namespace Sandbox {
             entrypoints: [shell],
             options: { enabled: true, network: "deny" },
             rules: [
-              { rule: "read", path: locked, typed: locked, folder: false },
-              { rule: "hide", path: hidden, typed: hidden, folder: true },
+              { rule: "read", path: locked, typed: locked },
+              { rule: "hide", path: hidden, typed: hidden },
             ],
           })
           const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary), policy)!

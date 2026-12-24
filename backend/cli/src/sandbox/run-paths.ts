@@ -22,9 +22,6 @@ export namespace RunPaths {
     path: string
     /** The absolute path as it was typed. Commands may use this spelling. */
     typed: string
-    /** Whether it was a folder at launch. A sandbox decides by this, not by a
-     * new look at the disk, which a command can make fail. */
-    folder: boolean
   }
 
   /** A flag that cannot be used as given. The run must not start. */
@@ -52,6 +49,20 @@ export namespace RunPaths {
 
   const state: { entries?: readonly Entry[]; own: readonly string[] } = { own: [] }
 
+  /** Whether this user could put something else at `link`: by writing in a folder
+   * above it, or by first making one that they own writable. Whether commands
+   * may write there now does not matter, as a folder can be approved later. */
+  function replaceable(link: string): boolean {
+    const folder = path.dirname(link)
+    if (fs.statSync(folder).uid === process.getuid?.()) return true
+    try {
+      fs.accessSync(folder, fs.constants.W_OK)
+      return true
+    } catch {
+      return folder !== path.dirname(folder) && replaceable(folder)
+    }
+  }
+
   /** Record the flags. Call it once, before project config or plugins load. */
   export function set(input: Partial<Record<Rule, string[]>>, cwd = process.cwd()) {
     if (state.entries) throw new Error("The sandbox paths of this run are already set")
@@ -65,8 +76,14 @@ export namespace RunPaths {
         if (!resolved) throw new InvalidError(`${flag}: the path is too broad. Name a folder or file inside it.`)
         const other = seen.get(resolved)
         if (other && other !== rule) throw new InvalidError(`${flag}: --sandbox-${other} names the same path.`)
+        const link = rule !== "read-write" && Sandbox.symlinks([typed]).find((item) => replaceable(item.path))
+        if (link) {
+          throw new InvalidError(
+            `${flag}: ${link.path} is a link that a command could replace. Use the real path instead: ${resolved}`,
+          )
+        }
         seen.set(resolved, rule)
-        return Object.freeze({ rule, path: resolved, typed, folder: fs.statSync(resolved).isDirectory() })
+        return Object.freeze({ rule, path: resolved, typed })
       }),
     )
     if (entries.length) state.entries = Object.freeze(entries)
@@ -85,18 +102,6 @@ export namespace RunPaths {
       if (hit) throw new InvalidError(`--sandbox-${entry.rule} ${entry.typed}: the run itself must write in ${hit}.`)
     }
     state.own = Object.freeze(resolved)
-    // A command could point such a link at a file of its own, and whoever reads
-    // the typed path after that would trust it.
-    const writable = [...entries("read-write").map((entry) => entry.path), ...resolved]
-    for (const entry of [...entries("read"), ...entries("hide")]) {
-      const link = Sandbox.symlinks([entry.typed]).find(
-        (item) => writable.some((root) => Filesystem.contains(root, item.path)) && !refuses(item.path, "write"),
-      )
-      if (!link) continue
-      throw new InvalidError(
-        `--sandbox-${entry.rule} ${entry.typed}: ${link.path} is a link that the run can change. Name the real path, ${entry.path}.`,
-      )
-    }
   }
 
   /** Whether this run has any such path. */

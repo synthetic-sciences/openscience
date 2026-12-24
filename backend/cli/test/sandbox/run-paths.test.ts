@@ -8,6 +8,8 @@ import { tmpdir } from "../fixture/fixture"
 
 const options = { enabled: true, network: "deny", onUnavailable: "error" } as const
 const live = test.skipIf(!Sandbox.available())
+/** For tests that take permissions away, which does not stop root. */
+const user = test.skipIf(!Sandbox.available() || process.getuid?.() === 0)
 const linux = test.skipIf(Sandbox.backend() !== "bubblewrap")
 
 afterEach(() => RunPaths.reset())
@@ -116,12 +118,13 @@ describe("hide", () => {
     fs.symlinkSync("pub", t.at("run/private"))
     stops("run/private")
     fs.unlinkSync(t.at("run/private"))
-    fs.writeFileSync(t.at("run/private"), "a file where a folder was")
-    stops("run/private")
+    const grants = { workspace: [t.at("run")] }
+    // Once it is back it is hidden, also when it is a file where a folder was.
+    fs.writeFileSync(t.at("run/private"), "again")
+    await refused(["cat private | grep again"], t.at("run"), grants)
     fs.unlinkSync(t.at("run/private"))
     fs.mkdirSync(t.at("run/private"))
     fs.writeFileSync(t.at("run/private/note"), "again")
-    const grants = { workspace: [t.at("run")] }
     await refused(["cat private/note"], t.at("run"), grants)
     fs.rmSync(t.at("run/secret"))
     stops("run/secret")
@@ -295,7 +298,7 @@ describe("a folder that a command makes unsearchable", () => {
     expect(await run("true", root, grants)).toMatchObject({ exit: 0 })
   }
 
-  live("does not lift a rule on a path in it", async () => {
+  user("does not lift a rule on a path in it", async () => {
     await using t = await tree(["run/a/private/note", "run/a/secret", "run/a/config", "run/a/out/"])
     const grants = { workspace: [t.at("run")] }
     for (const [rule, name] of [
@@ -310,7 +313,7 @@ describe("a folder that a command makes unsearchable", () => {
     }
   })
 
-  live("does not uncover a private sign-in file either", async () => {
+  user("does not uncover a private sign-in file either", async () => {
     await using t = await tree(["run/a/token", "other"])
     RunPaths.set({ read: ["other"] }, t.root)
     const unreadable = [t.at("run/a/token")]
@@ -382,7 +385,7 @@ describe("a path typed through a symlink", () => {
     fs.symlinkSync("work/../second", t.at("first"))
     fs.symlinkSync(t.at("real"), t.at("second"))
     RunPaths.set(
-      { "read-write": ["first/in"], read: ["first/in/config", "first/set"], hide: ["first/in/private"] },
+      { "read-write": ["first/in"], read: ["real/in/config", "real/set"], hide: ["real/in/private"] },
       t.root,
     )
     const grants = { workspace: [t.at("work"), t.at("real/in")], readable: [t.at("real/set")] }
@@ -413,19 +416,15 @@ describe("a path typed through a symlink", () => {
 
   live("a typed path that now leads elsewhere stops the process", async () => {
     await using t = await tree(["real/note", "other/note", "work/"])
-    for (const rule of RunPaths.RULES) {
-      fs.symlinkSync(t.at("real"), t.at("link"))
-      RunPaths.reset()
-      RunPaths.set({ [rule]: ["link/note"] }, t.root)
-      const start = () =>
-        Sandbox.plan({ command: "true", shell: "/bin/sh", cwd: t.root, options, workspace: [t.at("work")] })
-      expect(await run("true", t.at("work"), { workspace: [t.at("work")] })).toMatchObject({ exit: 0 })
-      fs.unlinkSync(t.at("link"))
-      fs.symlinkSync(t.at("other"), t.at("link"))
-      expect(start).toThrow(Sandbox.UnavailableError)
-      expect(start).toThrow(t.at("link/note"))
-      fs.unlinkSync(t.at("link"))
-    }
+    fs.symlinkSync(t.at("real"), t.at("link"))
+    RunPaths.set({ "read-write": ["link/note"] }, t.root)
+    const start = () =>
+      Sandbox.plan({ command: "true", shell: "/bin/sh", cwd: t.root, options, workspace: [t.at("work")] })
+    expect(await run("true", t.at("work"), { workspace: [t.at("work")] })).toMatchObject({ exit: 0 })
+    fs.unlinkSync(t.at("link"))
+    fs.symlinkSync(t.at("other"), t.at("link"))
+    expect(start).toThrow(Sandbox.UnavailableError)
+    expect(start).toThrow(t.at("link/note"))
   })
 
   live("limits hold in a project that is opened through a link", async () => {
