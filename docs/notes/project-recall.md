@@ -72,12 +72,16 @@ A turn starts at a visible user message and includes the runtime continuations t
 follow it. Unlike search, opening shows failed and unfinished turns, labelled, because
 resuming work needs them. Tool calls appear by name, title and status, never their
 output. Secrets are redacted before any text is shortened. The overview is bounded at
-16 KiB and exact turns at 32 KiB; the output names the turns it left out. A message
+16 KiB of turn summaries. Exact turns and step pages cap the complete UTF-8 tool
+output string at 32 KiB, including the header, line breaks, and continuation
+instructions. The output names the turns it left out. A message
 too long to show keeps its start and end. A turn with too many steps keeps its request,
 its final answer and the newest steps, and says how many it left out. To read
 omitted visible steps, open one turn with `from_turn` and `from_step`
-(starting at 1), then follow the next step returned. Step pages have the same byte
-budget and can shorten a single oversized block. Unknown, archived, reverted,
+(starting at 1), then pass the `nextStep` value from the JSON header or tool metadata
+as `from_step` for the same turn. A null `nextStep` means the last page. An oversized
+block may be clipped, so `truncated` can be true even on the last page.
+Unknown, archived, reverted,
 subagent and other-project sessions all give the same "not found" error.
 
 ## Verification

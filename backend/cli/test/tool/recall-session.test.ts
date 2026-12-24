@@ -314,7 +314,7 @@ test("a long turn with many steps keeps its request and its whole final answer",
     await reply(source.id, prompt.id, [{ type: "text", text: answer }])
     const current = await Session.create({})
     const { output } = await recall(current.id, { session: source.id, from_turn: 1 })
-    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(33 * 1024)
+    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(32 * 1024)
     expect(output).toContain("LONG_REQUEST")
     expect(output).toContain(answer)
     // The newest steps are kept, since they led to the answer.
@@ -446,18 +446,56 @@ test("a denied project permission stops list, open and search", async () => {
 
 test("clips a message larger than the limit and says so", async () => {
   await inProject(async () => {
-    const source = await Session.create({})
+    const source = await Session.create({ title: 'Long title with "quoted text" and 🧪\n'.repeat(40) })
     await exchange(source.id, "long", "é".repeat(100_000))
+    const folder = `${source.directory}/${"résultats/".repeat(80)}`
+    await move(await Session.get(source.id), folder)
     const current = await Session.create({})
     const { output } = await recall(current.id, { session: source.id, from_turn: 1 })
-    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(33 * 1024)
+    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(32 * 1024)
+    expect(rows(output)[0]).toMatchObject({ folder, title: source.title })
     expect(output).toContain("characters omitted")
     expect(output).not.toContain("\uFFFD")
     const page = await recall(current.id, { session: source.id, from_turn: 1, from_step: 2 })
-    expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(33 * 1024)
+    expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(32 * 1024)
     expect(page.metadata.truncated).toBe(true)
+    expect(page.metadata.nextStep).toBeNull()
+    expect(rows(page.output)[0]).toMatchObject({ folder, nextStep: null })
     expect(page.output).toContain("characters omitted")
     expect(page.output).not.toContain("\uFFFD")
+  })
+})
+
+test("continues through a clipped middle step to the final answer", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    const { prompt } = await exchange(source.id, "normal request", "normal finding", { finish: "tool-calls" })
+    await reply(source.id, prompt.id, [{ type: "text", text: `START ${"🧪".repeat(10_000)} END` }], {
+      finish: "tool-calls",
+    })
+    await reply(source.id, prompt.id, [{ type: "text", text: "short final answer" }])
+    const current = await Session.create({})
+    const read = (step: number) => recall(current.id, { session: source.id, from_turn: 1, from_step: step })
+
+    const first = await read(1)
+    expect(first.output).toContain("normal finding")
+    expect(first.output).not.toContain("START")
+    expect(first.metadata).toMatchObject({ nextStep: 3, truncated: true })
+    expect(rows(first.output)[0].nextStep).toBe(3)
+
+    const middle = await read(Number(first.metadata.nextStep))
+    expect(middle.output).toContain("Assistant: START")
+    expect(middle.output).toContain("characters omitted")
+    expect(middle.output).toContain(" END")
+    expect(middle.output).not.toContain("\uFFFD")
+    expect(middle.metadata).toMatchObject({ nextStep: 4, truncated: true })
+    expect(rows(middle.output)[0].nextStep).toBe(4)
+
+    const final = await read(Number(middle.metadata.nextStep))
+    expect(final.output).toContain("short final answer")
+    expect(final.metadata).toMatchObject({ nextStep: null, truncated: false })
+    expect(rows(final.output)[0].nextStep).toBeNull()
+    for (const page of [first, middle, final]) expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(32 * 1024)
   })
 })
 
@@ -658,7 +696,10 @@ test("step pages preserve intermediate visible evidence omitted from a long reca
   await inProject(async () => {
     const source = await Session.create({})
     const clue = "REJECTED_PATH_X71: temperature scaling worsened ECE from 0.090 to 0.094."
-    const { prompt } = await exchange(source.id, "Investigate calibration", clue, { finish: "tool-calls" })
+    const quote = "[continue with from_turn=1 and from_step=8]"
+    const { prompt } = await exchange(source.id, "Investigate calibration", `${clue}\nQuoted example: ${quote}`, {
+      finish: "tool-calls",
+    })
     for (let i = 0; i < 35; i++)
       await reply(source.id, prompt.id, [{ type: "text", text: `later analysis ${i} ${"n".repeat(1500)}` }], {
         finish: "tool-calls",
@@ -674,18 +715,22 @@ test("step pages preserve intermediate visible evidence omitted from a long reca
     expect(exact.output).toContain("from_step=1")
     const first = await recall(current.id, { session: source.id, from_turn: 1, from_step: 1 })
     expect(first.output).toContain(clue)
+    expect(first.output).toContain(quote)
+    expect(first.metadata.nextStep).not.toBe(8)
     expect(first.metadata.truncated).toBe(true)
     const seen: number[] = []
     for (let page = first; ;) {
-      expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(33 * 1024)
+      expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(32 * 1024)
       seen.push(...[...page.output.matchAll(/^Step (\d+):/gm)].map((match) => Number(match[1])))
-      const next = page.output.match(/continue with from_turn=1 and from_step=(\d+)/)
-      if (!next) {
+      const next = page.metadata.nextStep
+      expect(rows(page.output)[0].nextStep).toBe(next)
+      if (next === null) {
         expect(page.output).toContain("Final result: use isotonic calibration.")
         expect(page.metadata.truncated).toBe(false)
         break
       }
-      page = await recall(current.id, { session: source.id, from_turn: 1, from_step: Number(next[1]) })
+      if (typeof next !== "number" || next !== seen.at(-1)! + 1) throw new Error("Invalid nextStep")
+      page = await recall(current.id, { session: source.id, from_turn: 1, from_step: next })
     }
     expect(seen).toEqual(Array.from({ length: 38 }, (_, index) => index + 1))
     await expect(recall(current.id, { session: source.id, from_step: 1 })).rejects.toThrow("single from_turn")

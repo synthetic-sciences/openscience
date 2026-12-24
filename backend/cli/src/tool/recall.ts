@@ -75,7 +75,7 @@ export const RecallTool = Tool.define("recall", {
       .min(1)
       .optional()
       .describe(
-        "With session and from_turn: first visible step in that single turn; continue using the returned next step.",
+        "With session and from_turn: first visible step in that single turn; continue using nextStep from the JSON header.",
       ),
     scope: z
       .enum(["all", "history", "outputs", "project"])

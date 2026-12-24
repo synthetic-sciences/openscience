@@ -50,9 +50,10 @@ The agent can call `recall` in three ways:
 - **List:** `scope: "project"` without a pattern returns recent sessions with their title, last update and folder.
 - **Open:** `session` with a session ID returns an overview of that session's turns. `from_turn` and `to_turn` return
   those turns, within the output limit. If one long turn is shortened, use its `from_turn` and `from_step: 1` to read
-  visible messages and tool call labels in order. Follow the next step returned to continue. Very large individual
-  messages may still be shortened. Tool calls appear by name and status, without their output, and unfinished or failed
-  turns are labelled.
+  visible messages and tool call labels in order. Use the `nextStep` shown in the result to continue through that turn.
+  Exact turns and step pages include their headers and continuation instructions in the 32 KiB output limit. Very large
+  individual messages may still be shortened. Tool calls appear by name and status, without their output, and unfinished
+  or failed turns are labelled.
 - **Search:** `scope: "project"` with a pattern returns matching excerpts.
 
 All three cover every folder of the project, including its git worktrees, and never reach another project.

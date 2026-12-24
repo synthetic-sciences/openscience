@@ -8,7 +8,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- When opening a long past conversation with recall, the agent can read the visible steps of a shortened turn in order, within the existing output limit.
+- When opening a long past conversation with recall, the agent can follow a structured next step to read a shortened turn in order. The full output fits within 32 KiB.
 
 - The OpenScience homepage links to the FrontierML benchmark for autonomous ML research.
 
