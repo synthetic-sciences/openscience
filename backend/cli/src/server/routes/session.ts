@@ -31,8 +31,15 @@ import { ForeignImport } from "../../session/foreign/import"
 
 const log = Log.create({ service: "server" })
 
+/** The requests that start or continue a turn, or run a command, in a session. */
+const CONTINUES = /\/(message|prompt_async|command|shell|init|summarize|subagents\/[^/]+\/continue)$/
+
 export const SessionRoutes = lazy(() =>
   new Hono()
+    .use("/:sessionID/*", async (c, next) => {
+      if (c.req.method === "POST" && CONTINUES.test(c.req.path)) await Session.assertRunPaths(c.req.param("sessionID"))
+      return next()
+    })
     .route("/:sessionID/github", GitHubPublicationRoutes())
     .route("/:sessionID/subagents", SubagentRoutes())
     .post(

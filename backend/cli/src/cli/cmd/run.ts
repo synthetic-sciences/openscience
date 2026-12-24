@@ -22,6 +22,15 @@ import { SafeFileIO } from "../../file/safe-io"
 import { SubtaskAttachments } from "../../session/subtask-attachments"
 import { detectImageMime } from "../../util/image"
 import type { MessageV2 } from "@/session/message-v2"
+import os from "node:os"
+import { Session } from "@/session"
+import { SessionFilesystem } from "@/session/filesystem"
+import { SessionWorkspace } from "@/session/workspace"
+import { Instance } from "@/project/instance"
+import { ProjectAccess } from "@/project/access"
+import { Vcs } from "@/project/vcs"
+import { RunPaths } from "@/sandbox/run-paths"
+import { Filesystem } from "@/util/filesystem"
 
 const TOOL: Record<string, [string, string]> = {
   todowrite: ["Todo", UI.Style.TEXT_WARNING_BOLD],
@@ -86,6 +95,81 @@ export type RunInput = {
   workers?: boolean
   /** Sink for JSON events; defaults to the process stdout. */
   stdout?: { write(text: string): unknown }
+}
+
+/** Record the --sandbox-* flags. Runs before the project loads, so nothing in
+ * the project acts first. Exported for tests. */
+export function takeRunPaths(
+  args: {
+    sandboxRead?: string | string[]
+    sandboxReadWrite?: string | string[]
+    sandboxHide?: string | string[]
+    attach?: string
+  },
+  platform: NodeJS.Platform = process.platform,
+) {
+  const list = (value?: string | string[]) => [value ?? []].flat().map(String)
+  const input = {
+    read: list(args.sandboxRead),
+    "read-write": list(args.sandboxReadWrite),
+    hide: list(args.sandboxHide),
+  }
+  const used = RunPaths.RULES.find((rule) => input[rule].length)
+  if (!used) return
+  if (args.attach !== undefined)
+    throw new RunPaths.InvalidError(
+      `--sandbox-${used} cannot be used with --attach: the server is another process and would not apply it.`,
+    )
+  if (platform === "win32")
+    throw new RunPaths.InvalidError(`--sandbox-${used} cannot be used on Windows, which has no OpenScience sandbox.`)
+  RunPaths.set(input)
+}
+
+/** The folders every session of this run may write in. */
+async function ownFolders() {
+  const metadata = await Vcs.metadataRoot()
+  return [Instance.directory, Instance.worktree, SessionWorkspace.root(), ...(metadata ? [metadata] : [])]
+}
+
+/** Stop the run unless its commands will really be sandboxed, and no flag
+ * covers a folder the run itself needs. Exported for tests. */
+export async function claimSandbox() {
+  const flagged = RunPaths.RULES.flatMap((rule) => RunPaths.entries(rule))
+  const first = flagged[0]
+  if (!first) return
+  const status = await ProjectAccess.status(Instance.project)
+  if (!status.sandboxStatus.available)
+    throw new RunPaths.InvalidError(
+      `--sandbox-${first.rule} needs the sandbox, and this computer has no working sandbox: ${status.sandboxStatus.reason}.`,
+    )
+  if (!ProjectAccess.sandboxed(status))
+    throw new RunPaths.InvalidError(
+      `--sandbox-${first.rule} needs the sandbox, and this project runs commands without it. Turn the sandbox on, or change the project's access from Full access.`,
+    )
+  // Every sandboxed command gets a private folder in here.
+  const temp = await fs.realpath(os.tmpdir())
+  for (const entry of flagged) {
+    if (entry.rule === "hide" ? Filesystem.contains(entry.path, temp) : entry.rule === "read" && entry.path === temp)
+      throw new RunPaths.InvalidError(
+        `--sandbox-${entry.rule} ${entry.typed}: commands need the temporary folder ${temp}.`,
+      )
+  }
+  RunPaths.own(await ownFolders())
+}
+
+/** A session this process may continue: one without rules, or one that gets the
+ * rules of this run and keeps the mark. */
+async function claimSession(sessionID: string) {
+  if (!RunPaths.active()) return Session.assertRunPaths(sessionID)
+  RunPaths.own([...(await ownFolders()), await SessionFilesystem.workspace(sessionID)])
+  await Session.markRunPaths(sessionID)
+}
+
+/** Report a launch check that failed; anything else is a real error. */
+function refuse(error: unknown) {
+  if (!(error instanceof RunPaths.InvalidError) && !Session.RunPathsRequiredError.isInstance(error)) throw error
+  UI.error(error.message)
+  return RunEvents.ExitCode.usage
 }
 
 type Payload<T> = T extends unknown ? Omit<T, "timestamp" | "sessionID"> & { sessionID?: string } : never
@@ -739,6 +823,18 @@ export const RunCommand = cmd({
         type: "boolean",
         describe: "reject every permission request for this run (the default when stdin is not a terminal)",
       })
+      .option("sandbox-read", {
+        type: "string",
+        describe: "file or folder this run may read but never write (repeatable)",
+      })
+      .option("sandbox-read-write", {
+        type: "string",
+        describe: "file or folder this run may read and write (repeatable)",
+      })
+      .option("sandbox-hide", {
+        type: "string",
+        describe: "file or folder this run must not read or write (repeatable)",
+      })
       .option("variant", {
         type: "string",
         describe: "model variant (provider-specific reasoning effort, e.g., high, max, minimal)",
@@ -778,6 +874,11 @@ export const RunCommand = cmd({
     if (args.autoApprove && args.denyPrompts) {
       UI.error("--auto-approve and --deny-prompts are mutually exclusive")
       process.exit(RunEvents.ExitCode.usage)
+    }
+    try {
+      takeRunPaths(args)
+    } catch (error) {
+      process.exit(refuse(error))
     }
 
     const files: RunFile[] = []
@@ -847,7 +948,7 @@ export const RunCommand = cmd({
         ? "deny"
         : "interactive"
 
-    const run = async (sdk: OpenScienceClient) => {
+    const run = async (sdk: OpenScienceClient, claim?: (sessionID: string) => Promise<void>) => {
       const sessionID = await session(sdk, {
         continue: args.continue,
         session: args.session,
@@ -860,6 +961,7 @@ export const RunCommand = cmd({
         UI.error("Session not found")
         return RunEvents.ExitCode.usage
       }
+      await claim?.(sessionID)
       return execute({
         sdk,
         sessionID,
@@ -896,12 +998,16 @@ export const RunCommand = cmd({
     }
 
     const code = await bootstrap(process.cwd(), async () => {
+      await claimSandbox()
       if (args.command && !(await Command.get(args.command))) {
         UI.error(`Command "${args.command}" not found`)
         return RunEvents.ExitCode.usage
       }
-      return run(createOpenScienceClient({ baseUrl: "http://openscience.internal", fetch: Server.internalFetch() }))
-    })
+      return run(
+        createOpenScienceClient({ baseUrl: "http://openscience.internal", fetch: Server.internalFetch() }),
+        claimSession,
+      )
+    }).catch(refuse)
     process.exit(code)
   },
 })

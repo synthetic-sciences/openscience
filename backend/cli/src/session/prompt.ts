@@ -81,6 +81,7 @@ import { HarnessState } from "@/harness/state"
 import { Toolset } from "./toolset"
 import { SessionTraceStore } from "./trace-store"
 import { SessionLoopState } from "./loop-state"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SessionRestart } from "./restart"
 import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
@@ -321,6 +322,9 @@ export namespace SessionPrompt {
     for await (const session of Session.list()) {
       if (state()[session.id] || pending().has(session.id)) continue
       if (now - session.time.updated > RESUME_WINDOW_MS) continue
+      // Its rules ended with the process that had them, which may also still be
+      // running it. Leave it, workers included, to a run that names them again.
+      if (session.runPaths && !RunPaths.active()) continue
       const messages = await Session.messages({ sessionID: session.id }).catch(() => [])
       if (!interrupted(messages)) continue
       const last = messages.at(-1)!

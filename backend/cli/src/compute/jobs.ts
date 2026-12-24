@@ -34,6 +34,8 @@ import { DataRootBarrier } from "../global/data-root-barrier"
 import { SecretFile } from "../util/secret-file"
 import { ProcessOutput } from "../util/process-output"
 import { ComputeSecrets } from "./secrets"
+import { RunPaths } from "../sandbox/run-paths"
+import { Storage } from "../storage/storage"
 
 export class ComputeJobsCorruptError extends Error {
   constructor(
@@ -786,6 +788,25 @@ export namespace ComputeJobs {
     return marker?.trim().match(/^-?\d+$/) ? Number(marker.trim()) : undefined
   }
 
+  /** Refuse to copy files for a job whose session ran with extra sandbox paths,
+   * in a process that has none: a hidden file could be stored as a result or
+   * uploaded, and a result could replace a read-only file. */
+  async function assertRunPaths(job: Job): Promise<void> {
+    if (RunPaths.active() || !job.authority) return
+    const session = await Storage.read<{ runPaths?: true }>([
+      "session",
+      job.authority.projectID,
+      job.authority.sessionID,
+    ]).catch((error) => {
+      if (Storage.NotFoundError.isInstance(error)) return
+      throw error
+    })
+    if (!session?.runPaths) return
+    throw new Error(
+      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths, and this process has none. Continue the session with its --sandbox-read, --sandbox-read-write and --sandbox-hide flags.`,
+    )
+  }
+
   async function recoverLocal(job: Job, scope: Scope): Promise<void> {
     if (!job.pid) return
     // Each ownership poll captures the OS process identity, so back off from
@@ -793,7 +814,8 @@ export namespace ComputeJobs {
     for (let attempt = 0; ; attempt++) {
       const exit = await localExit(scope.root, job.id)
       if (exit !== undefined) {
-        const captured = await capture(job)
+        const captured = await assertRunPaths(job)
+          .then(() => capture(job))
           .then((value) => ({ ...value, capture_error: undefined }))
           .catch((error) => ({ capture_error: error instanceof Error ? error.message : String(error) }))
         await change(scope.root, (jobs) => {
@@ -1395,6 +1417,10 @@ export namespace ComputeJobs {
                   const current = await get(job.id, { root, workspace: scope.workspace })
                   if (!current || terminal.has(current.status)) return
                   const exit = await localExit(root, current.id)
+                  const refused = await assertRunPaths(current).then(
+                    () => ({}),
+                    (error) => ({ capture_error: error instanceof Error ? error.message : String(error) }),
+                  )
                   if (exit !== undefined) {
                     await change(root, (jobs) => {
                       const index = jobs.findIndex((item) => item.id === current.id)
@@ -1407,6 +1433,7 @@ export namespace ComputeJobs {
                           exit_code: exit,
                           pid: undefined,
                           process_identity: undefined,
+                          ...refused,
                         },
                       )
                       const closed = move(finished, { type: "close" })
@@ -1444,6 +1471,7 @@ export namespace ComputeJobs {
                                 exit_code: reported,
                                 pid: undefined,
                                 process_identity: undefined,
+                                ...refused,
                               },
                             )
                       const closed = reported === undefined ? draft : move(draft, { type: "close" })
@@ -2467,7 +2495,8 @@ export namespace ComputeJobs {
         return jobs[index]!
       })
     }
-    const captured = await harvestSsh(collecting, scope).catch(async (error) => {
+    const harvested = assertRunPaths(collecting).then(() => harvestSsh(collecting, scope))
+    const captured = await harvested.catch(async (error) => {
       const message = error instanceof Error ? error.message : String(error)
       await event(scope.root, job.id, `SSH output recovery failed: ${message}`)
       await change(scope.root, (jobs) => {
@@ -2529,6 +2558,7 @@ export namespace ComputeJobs {
       return
     }
     if (!job.remote_id) {
+      await assertRunPaths(job)
       await submitSsh(job, scope).catch(async () => {
         await stageSsh(job, scope)
         await submitSsh(job, scope)
@@ -3065,7 +3095,8 @@ export namespace ComputeJobs {
     if (!finished) return
     if (job.artifact_patterns?.length || job.checkpoint_path) {
       const expected = [...(job.artifact_patterns ?? []), ...(job.checkpoint_path ? [job.checkpoint_path] : [])]
-      const received = await deliver(job.cwd!, result.outputs, expected, result.code === 0)
+      const received = await assertRunPaths(job)
+        .then(() => deliver(job.cwd!, result.outputs, expected, result.code === 0))
         .then(() => captureModal(job, result.outputs))
         .then((captured) => ({ ok: true as const, captured }))
         .catch((error) => ({ ok: false as const, error }))
@@ -3228,6 +3259,7 @@ export namespace ComputeJobs {
           log: async (value) => event(scope.root, job.id, value),
           output: async (value, mode) => (mode === "append" ? appendSnapshot(log, value) : snapshot(log, value)),
         }))
+    await assertRunPaths(job)
     await deliver(job.cwd!, result.outputs, expected, false)
     const captured = await captureModal(job, result.outputs)
     await change(scope.root, (jobs) => {

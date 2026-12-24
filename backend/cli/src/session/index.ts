@@ -28,6 +28,7 @@ import { KernelRuntime } from "@/science/kernel/registry"
 import { Project } from "@/project/project"
 import { NamedError } from "@synsci/util/error"
 import { SessionFilesystem } from "./filesystem"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SessionTraceStore } from "./trace-store"
 import { SessionCacheKey } from "./cache-key"
 import { UsageLogging } from "./usage-logging"
@@ -86,6 +87,9 @@ export namespace Session {
        * keeps the key of the conversation it copied, so its first request is
        * served from the cache the original wrote. Absent: the session's id. */
       cacheKey: z.string().optional(),
+      /** The session ran with extra sandbox paths. The paths themselves are not
+       * stored, so only a run that names them again may continue it. */
+      runPaths: z.literal(true).optional(),
       summary: z
         .object({
           additions: z.number(),
@@ -168,6 +172,14 @@ export namespace Session {
     }),
   )
 
+  export const RunPathsRequiredError = NamedError.create(
+    "SessionRunPathsRequiredError",
+    z.object({
+      sessionID: Identifier.schema("session"),
+      message: z.string(),
+    }),
+  )
+
   export const DeletingError = NamedError.create(
     "SessionDeletingError",
     z.object({ sessionID: Identifier.schema("session") }),
@@ -205,6 +217,25 @@ export namespace Session {
   export async function assertDirectory(id: string) {
     if (validated().has(id)) return
     bind(await load(id))
+  }
+
+  /** Refuse to continue a session that had extra sandbox paths in a process that
+   * has none: its commands would run without the rules they started with. */
+  export async function assertRunPaths(id: string) {
+    if (RunPaths.active() || !Identifier.schema("session").safeParse(id).success) return
+    const session = await loadOptional(["session", Instance.project.id, id])
+    if (!session?.runPaths) return
+    throw new RunPathsRequiredError({
+      sessionID: id,
+      message: `Session ${id} ran with extra sandbox paths, which are not stored. To continue it, give the flags again: openscience run --session ${id} with its --sandbox-read, --sandbox-read-write and --sandbox-hide.`,
+    })
+  }
+
+  /** Mark a session that this run continues with extra sandbox paths, and the
+   * workers it already has. */
+  export async function markRunPaths(id: string) {
+    await update(id, (draft) => void (draft.runPaths = true), { touch: false })
+    for (const child of await children(id)) await markRunPaths(child.id)
   }
 
   export const Event = {
@@ -438,6 +469,9 @@ export namespace Session {
         instanceDirectory: Project.canonicalize(Instance.directory),
       })
     }
+    const source = input.parentID ?? input.forkedFrom?.sessionID
+    const marked =
+      RunPaths.active() || (source && (await loadOptional(["session", Instance.project.id, source]))?.runPaths)
     const result: Info = {
       id,
       slug: Slug.create(),
@@ -448,6 +482,7 @@ export namespace Session {
       parentID: input.parentID,
       forkedFrom: input.forkedFrom,
       cacheKey: input.cacheKey,
+      ...(marked ? { runPaths: true as const } : {}),
       title: input.title ?? createDefaultTitle(!!input.parentID),
       permission: input.permission,
       time: {
