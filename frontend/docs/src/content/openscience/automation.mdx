@@ -61,7 +61,7 @@ OPENSCIENCE_PERMISSION='{"external_directory":"deny"}' \
   openscience run --auto-approve --sandbox-read /data/task "Improve the model"
 ```
 
-Still use `--sandbox-hide` for a private folder that is inside one of those places.
+Folders that you already approved for the project or connected in the app stay open. To be sure, give the run its own data folder with `OPENSCIENCE_DATA_DIR`. An `ask` or `allow` rule for `external_directory` in an agent's own settings also wins over this rule. Use `--sandbox-hide` for a folder that must stay private in every case.
 
 The rules apply to commands, notebooks, file tools, local compute jobs and delegated workers. No approval card appears for these paths. When one path is inside another, `--sandbox-hide` always wins; otherwise the most specific path wins. A folder approved during the run never makes a `--sandbox-read` path writable.
 
