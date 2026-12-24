@@ -1,0 +1,312 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { RunEvents } from "../../src/cli/run-events"
+import { claimSandbox, takeRunPaths } from "../../src/cli/cmd/run"
+import { Instance } from "../../src/project/instance"
+import { RunPaths } from "../../src/sandbox/run-paths"
+import { Sandbox } from "../../src/sandbox/sandbox"
+import { Server } from "../../src/server/server"
+import { Session } from "../../src/session"
+import { SessionWorkspace } from "../../src/session/workspace"
+import { fullAccessExecution, tmpdir, trustProject } from "../fixture/fixture"
+import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
+
+afterEach(() => {
+  RunPaths.reset()
+  Session.releaseRunPaths()
+})
+
+/** A model that answers every request with one line and keeps what it was asked. */
+function provider() {
+  const requests: string[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      requests.push(await request.text())
+      const chunk = (delta: object, finish: string | null) =>
+        `data: ${JSON.stringify({
+          id: "chatcmpl-run-paths",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: STRESS_PROVIDER_MODEL,
+          choices: [{ index: 0, delta, finish_reason: finish }],
+          ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } } : {}),
+        })}\n\n`
+      return new Response(
+        chunk({ role: "assistant", content: "Done." }, null) + chunk({}, "stop") + "data: [DONE]\n\n",
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+  return { requests, url: `${server.url.origin}/v1`, [Symbol.dispose]: () => void server.stop(true) }
+}
+
+/** A project, folders beside it, and an own home, config and data folder. */
+async function setup(url: string) {
+  const tmp = await tmpdir({ git: true })
+  const home = await tmpdir()
+  const project = path.join(tmp.path, "project")
+  for (const dir of ["project", "extra", "other", "temp"]) await fs.mkdir(path.join(tmp.path, dir))
+  await fs.mkdir(path.join(home.path, "config"))
+  await Bun.write(path.join(home.path, "config", "openscience.json"), JSON.stringify(stressProviderConfig(url)))
+  const cli = async (args: string[], env: Record<string, string> = {}) => {
+    const child = Bun.spawn([process.execPath, path.resolve(import.meta.dir, "../../src/index.ts"), ...args], {
+      cwd: project,
+      env: {
+        ...process.env,
+        HOME: home.path,
+        TMPDIR: path.join(tmp.path, "temp"),
+        OPENSCIENCE_TEST_HOME: home.path,
+        OPENSCIENCE_CONFIG_DIR: path.join(home.path, "config"),
+        OPENSCIENCE_DATA_DIR: path.join(home.path, "data"),
+        XDG_CACHE_HOME: path.join(home.path, "cache"),
+        XDG_STATE_HOME: path.join(home.path, "state"),
+        ...env,
+      },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const watchdog = setTimeout(() => child.kill(), 40_000)
+    const [code, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]).finally(() => clearTimeout(watchdog))
+    return { code, stdout, stderr }
+  }
+  return {
+    root: tmp.path,
+    data: path.join(home.path, "data"),
+    project,
+    extra: path.join(tmp.path, "extra"),
+    cli,
+    run: (args: string[], env?: Record<string, string>) =>
+      cli(["run", "--format", "json", "--model", `${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_MODEL}`, ...args], env),
+    [Symbol.asyncDispose]: async () => {
+      await tmp[Symbol.asyncDispose]()
+      await home[Symbol.asyncDispose]()
+    },
+  }
+}
+
+describe.skipIf(process.platform === "win32")("run --sandbox-* launch checks", () => {
+  test("flags that cannot be used as given stop the run before a model request", async () => {
+    using model = provider()
+    await using t = await setup(model.url)
+    const cases: [args: string[], message: string][] = [
+      [["--sandbox-read", t.extra, "--attach", "http://127.0.0.1:9"], "--attach"],
+      [["--sandbox-hide", path.join(t.root, "absent")], "does not exist"],
+      [["--sandbox-read-write", "/opt"], "too broad"],
+      [["--sandbox-read", t.extra, "--sandbox-hide", t.extra], "names the same path"],
+      // The value was forgotten: the next flag must not be taken for a path, nor the rule dropped.
+      [["--sandbox-hide", "--auto-approve"], "does not exist"],
+    ]
+    const results = [] as Awaited<ReturnType<typeof t.run>>[]
+    for (const item of cases) results.push(await t.run([...item[0], "do x"]))
+    results.forEach((result, index) => {
+      expect(result.stderr).toContain(cases[index]![1])
+      expect(result.stderr).toContain(cases[index]![0][0]!)
+      expect(result.code).toBe(RunEvents.ExitCode.usage)
+    })
+    expect(model.requests).toEqual([])
+  }, 60_000)
+
+  test.skipIf(!Sandbox.available())(
+    "a hide or read rule on a folder the run needs stops the run",
+    async () => {
+      using model = provider()
+      await using t = await setup(model.url)
+      const cases = [
+        ["--sandbox-hide", t.project],
+        ["--sandbox-hide", t.data],
+        ["--sandbox-hide", path.join(t.root, "temp")],
+        ["--sandbox-read", t.project],
+      ]
+      await fs.mkdir(t.data, { recursive: true })
+      for (const item of cases) {
+        const result = await t.run([...item, "do x"])
+        expect(result.stderr).toContain(item.join(" "))
+        expect(result.code).toBe(RunEvents.ExitCode.usage)
+      }
+      expect(model.requests).toEqual([])
+    },
+    90_000,
+  )
+
+  test("a computer without a sandbox stops the run", async () => {
+    using model = provider()
+    await using t = await setup(model.url)
+    const bin = path.join(t.root, "bin")
+    await fs.mkdir(bin)
+    await fs.symlink(Bun.which("git")!, path.join(bin, "git"))
+    const result = await t.run(["--sandbox-read", t.extra, "do x"], { PATH: bin })
+    expect(result.stderr).toContain("--sandbox-read")
+    expect(result.stderr).toContain("no working sandbox")
+    expect(result.code).toBe(RunEvents.ExitCode.usage)
+    expect(model.requests).toEqual([])
+  }, 60_000)
+
+  test.skipIf(!Sandbox.available())(
+    "a flag leaves the message alone, marks the session, and later runs must repeat the flags",
+    async () => {
+      using model = provider()
+      await using t = await setup(model.url)
+      const flags = ["--sandbox-read", t.extra, "--sandbox-read", path.join(t.root, "other")]
+      const first = await t.run([...flags, "do x"])
+      expect(first.stderr).toBe("")
+      expect(first.code).toBe(0)
+      const events = first.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+      expect(events.find((event) => event.type === "user").parts[0].text.trim()).toBe("do x")
+      const sessionID = events[0].sessionID as string
+      const exported = JSON.parse((await t.cli(["export", sessionID])).stdout)
+      expect(exported.info.runPaths).toBe(true)
+      expect(JSON.stringify(exported.info)).not.toContain(t.extra)
+
+      const asked = model.requests.length
+      for (const args of [["--session", sessionID], ["--continue"]]) {
+        const refused = await t.run([...args, "go on"])
+        expect(refused.stderr).toContain("--sandbox-read")
+        expect(refused.stderr).toContain(sessionID)
+        expect(refused.code).toBe(RunEvents.ExitCode.usage)
+      }
+      const unknown = await t.run(["--session", "ses_absent", "--sandbox-read", t.extra, "go on"])
+      expect(unknown.stderr).toContain("Session not found: ses_absent")
+      expect(unknown.stderr).not.toContain("log file")
+      expect(unknown.code).toBe(RunEvents.ExitCode.usage)
+      expect(model.requests).toHaveLength(asked)
+
+      const again = await t.run(["--session", sessionID, "--sandbox-read", t.extra, "go on"])
+      expect(again.code).toBe(0)
+      expect(model.requests.length).toBeGreaterThan(asked)
+    },
+    120_000,
+  )
+})
+
+test("Windows refuses the flags, and no flag records nothing", () => {
+  expect(() => takeRunPaths({ sandboxHide: os.tmpdir() }, "win32")).toThrow("--sandbox-hide")
+  takeRunPaths({}, "win32")
+  expect(RunPaths.active()).toBe(false)
+})
+
+test("a project that runs commands without the sandbox refuses the flags", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using extra = await tmpdir()
+  await using _full = await fullAccessExecution()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      await trustProject()
+      await claimSandbox()
+      RunPaths.set({ read: [extra.path] })
+      await expect(claimSandbox()).rejects.toThrow("--sandbox-read")
+    },
+  })
+})
+
+test.skipIf(!Sandbox.available())("the run claims the git directory a linked worktree commits to", async () => {
+  await using main = await tmpdir({ git: true })
+  await using holder = await tmpdir()
+  const linked = path.join(holder.path, "linked")
+  await Bun.$`git worktree add ${linked}`.cwd(main.path).quiet()
+  await Instance.provide({
+    directory: linked,
+    fn: async () => {
+      RunPaths.set({ read: [main.path] })
+      await claimSandbox()
+      expect(RunPaths.refuses(path.join(main.path, "notes.txt"), "write")).toBe("read")
+      expect(RunPaths.refuses(path.join(main.path, ".git", "objects"), "write")).toBeUndefined()
+      expect(RunPaths.refuses(path.join(SessionWorkspace.root(), "ses_x", "a"), "write")).toBeUndefined()
+    },
+  })
+})
+
+test("the mark reaches subagents and forks, and the HTTP API can neither set nor clear it", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using extra = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const app = Server.App()
+      const send = (method: string, url: string, body: object) =>
+        app.request(`${url}?directory=${encodeURIComponent(tmp.path)}`, {
+          method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      const plain = (await (await send("POST", "/session", { runPaths: true })).json()) as Session.Info
+      expect(plain.runPaths).toBeUndefined()
+      await send("PATCH", `/session/${plain.id}`, { runPaths: true, title: "plain" })
+      expect((await Session.get(plain.id)).runPaths).toBeUndefined()
+
+      RunPaths.set({ read: [extra.path] })
+      const lead = await Session.create({})
+      const early = await Session.create({ parentID: plain.id })
+      RunPaths.reset()
+      expect(lead.runPaths).toBe(true)
+      expect(early.runPaths).toBe(true)
+      expect((await Session.create({ parentID: lead.id })).runPaths).toBe(true)
+      expect((await Session.fork({ sessionID: lead.id })).runPaths).toBe(true)
+
+      await send("PATCH", `/session/${lead.id}`, { runPaths: false, title: "renamed" })
+      expect(await Session.get(lead.id)).toMatchObject({ runPaths: true, title: "renamed" })
+
+      // A session continued with flags is marked from then on, its workers too.
+      const worker = await Session.create({ parentID: plain.id })
+      expect(worker.runPaths).toBeUndefined()
+      await Session.claimRunPaths(plain.id)
+      expect((await Session.get(plain.id)).runPaths).toBe(true)
+      expect((await Session.get(worker.id)).runPaths).toBe(true)
+    },
+  })
+})
+
+test("a server without the flags still shows a marked session, and refuses every way to continue it", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using extra = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const app = Server.App()
+      const query = `?directory=${encodeURIComponent(tmp.path)}`
+      const post = (url: string, body: object) =>
+        app.request(url + query, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      const plain = await Session.create({})
+      RunPaths.set({ hide: [extra.path] })
+      const lead = await Session.create({})
+      const worker = await Session.create({ parentID: lead.id })
+      RunPaths.reset()
+      Session.releaseRunPaths()
+      const parts = [{ type: "text", text: "go on" }]
+      const attempts = [
+        [`/session/${lead.id}/message`, { parts }],
+        [`/session/${lead.id}/prompt_async`, { parts }],
+        [`/session/${lead.id}/command`, { command: "init", arguments: "" }],
+        [`/session/${lead.id}/shell`, { agent: "research", command: "true" }],
+        [`/session/${lead.id}/init`, { providerID: "p", modelID: "m", messageID: "msg_1" }],
+        [`/session/${lead.id}/summarize`, { providerID: "p", modelID: "m" }],
+        [`/session/${lead.id}/subagents/${worker.id}/continue`, { key: crypto.randomUUID() }],
+        [`/runtime/prompt`, { sessionID: lead.id, message: "go on", effort: "normal" }],
+      ] as const
+      for (const [url, body] of attempts) {
+        const response = await post(url, body)
+        expect([url, response.status]).toEqual([url, 409])
+        expect(await response.text()).toContain("--sandbox-hide")
+      }
+      expect((await app.request(`/session/${lead.id}/message${query}`)).status).toBe(200)
+      expect(await Session.messages({ sessionID: lead.id })).toEqual([])
+      expect((await post(`/session/${plain.id}/message`, { noReply: true, parts })).status).toBe(200)
+    },
+  })
+})

@@ -17,6 +17,7 @@ import { HostPath } from "../sandbox/host-path"
 import { RunPaths } from "../sandbox/run-paths"
 import { Sandbox } from "../sandbox/sandbox"
 import { Filesystem } from "../util/filesystem"
+import { SessionFilesystem } from "../session/filesystem"
 import { FileLease } from "../util/file-lease"
 import { AtomicRename } from "../util/atomic-rename"
 import { ProvenanceEnvelope } from "../science/provenance/envelope"
@@ -36,6 +37,9 @@ import { DataRootBarrier } from "../global/data-root-barrier"
 import { SecretFile } from "../util/secret-file"
 import { ProcessOutput } from "../util/process-output"
 import { ComputeSecrets } from "./secrets"
+import { Storage } from "../storage/storage"
+import { RunPaths } from "../sandbox/run-paths"
+import type { Session } from "../session"
 
 export class ComputeJobsCorruptError extends Error {
   constructor(
@@ -553,10 +557,41 @@ export namespace ComputeJobs {
           capability: authority.capability,
         }),
     })
-    if (ExecutionAuthority.narrowed(authority, current)) {
+    // A folder that only this run's flags close was not taken away: the job goes
+    // on, and what it delivers is checked file by file. Real losses still count.
+    const kept = (root: string, access: "read" | "write") => !RunPaths.refuses(root, access)
+    // The working folder is the newest one that can be written, so it moves when
+    // the flags of a run close or no longer close one. That takes nothing away
+    // while the stored one can still be written.
+    const moved = current.writable.includes(authority.workspace) || !kept(authority.workspace, "write")
+    const prepared = {
+      ...authority,
+      workspace: moved ? current.workspace : authority.workspace,
+      readable: authority.readable.filter((root) => kept(root, "read")),
+      writable: authority.writable.filter((root) => kept(root, "write")),
+    }
+    if (ExecutionAuthority.narrowed(prepared, current)) {
       throw new Error("Execution authority changed while compute was being prepared; retry the job")
     }
     return current
+  }
+
+  /** The authority to store with a job. The extra folders of this run end with it:
+   * a later process would read their absence as access taken away, and cancel a
+   * remote job whose result was paid for. A folder that the session also has
+   * without the flags stays, so that taking it away still counts. */
+  async function withoutRunPaths(authority: ExecutionAuthority.Decision): Promise<ExecutionAuthority.Decision> {
+    const extra = new Set([...RunPaths.entries("read"), ...RunPaths.entries("read-write")].map((entry) => entry.path))
+    if (!extra.size) return authority
+    const { grants } = await SessionFilesystem.state(authority.sessionID)
+    const own = grants.filter((grant) => grant.source !== "run" && !grant.time.revoked && !grant.time.consumed)
+    const keep = (access: "read" | "write") => (root: string) =>
+      !extra.has(root) || own.some((grant) => grant.path === root && (access === "read" || grant.access === "write"))
+    return {
+      ...authority,
+      readable: authority.readable.filter(keep("read")),
+      writable: authority.writable.filter(keep("write")),
+    }
   }
 
   async function bindScopeWorkspace(scope: Scope, authority: ExecutionAuthority.Decision): Promise<Scope> {
@@ -791,6 +826,51 @@ export namespace ComputeJobs {
     return marker?.trim().match(/^-?\d+$/) ? Number(marker.trim()) : undefined
   }
 
+  /** Refuse to copy files for a job whose session ran with extra sandbox paths,
+   * unless this run started or continues that session: its own paths then apply.
+   * Any other process could store a hidden file as a result, upload it, or
+   * replace a read-only one. */
+  async function assertRunPaths(job: Job): Promise<void> {
+    if (!job.authority) return
+    const session = await Storage.read<Session.Info>([
+      "session",
+      job.authority.projectID,
+      job.authority.sessionID,
+    ]).catch((error) => {
+      if (Storage.NotFoundError.isInstance(error)) return
+      throw error
+    })
+    // Loaded here because sessions import this module.
+    if (!session?.runPaths || (await import("../session")).Session.heldByRun(session)) return
+    throw new Error(
+      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths. Continue it with openscience run --session ${job.authority.sessionID} and its --sandbox-read, --sandbox-read-write and --sandbox-hide; retry_delivery then fetches a remote result.`,
+    )
+  }
+
+  /** What to record for a local job whose files must stay where they are. */
+  async function refusedCapture(job: Job): Promise<Pick<Job, "capture_error"> | undefined> {
+    return assertRunPaths(job).then(
+      () => undefined,
+      (error) => {
+        if (!job.artifact_patterns?.length && !job.checkpoint_path) return {}
+        return { capture_error: error instanceof Error ? error.message : String(error) }
+      },
+    )
+  }
+
+  /** Refuse to continue or settle a job that belongs to other hands: a run with
+   * extra sandbox paths takes only the jobs of sessions it claimed, and no other
+   * process takes those of a session that had such paths. Each would judge,
+   * cancel or deliver the job by rules it never had. */
+  async function assertWithinRun(job: Job) {
+    const owned = job.authority && (await import("../session")).Session.withinRun(job.authority.sessionID)
+    if (RunPaths.active() && !owned)
+      throw new Error(
+        `Compute job ${job.id} belongs to a session that is not part of this run with extra sandbox paths`,
+      )
+    await assertRunPaths(job)
+  }
+
   async function recoverLocal(job: Job, scope: Scope): Promise<void> {
     if (!job.pid) return
     // Each ownership poll captures the OS process identity, so back off from
@@ -798,9 +878,11 @@ export namespace ComputeJobs {
     for (let attempt = 0; ; attempt++) {
       const exit = await localExit(scope.root, job.id)
       if (exit !== undefined) {
-        const captured = await capture(job)
-          .then((value) => ({ ...value, capture_error: undefined }))
-          .catch((error) => ({ capture_error: error instanceof Error ? error.message : String(error) }))
+        const captured =
+          (await refusedCapture(job)) ??
+          (await capture(job)
+            .then((value) => ({ ...value, capture_error: undefined }))
+            .catch((error) => ({ capture_error: error instanceof Error ? error.message : String(error) })))
         await change(scope.root, (jobs) => {
           const index = jobs.findIndex((item) => item.id === job.id)
           if (index < 0 || terminal.has(jobs[index]!.status)) return
@@ -1179,6 +1261,11 @@ export namespace ComputeJobs {
             lifecycle.recoverable ||
             (lifecycle.delivery !== "pending" && lifecycle.resource === "closed"))
         if (settled || active.has(key) || claims.has(key)) return
+        const ours = await assertWithinRun(job).then(
+          () => true,
+          () => false,
+        )
+        if (!ours || active.has(key) || claims.has(key)) return
         if (job.status === "queued" && Date.now() - Date.parse(job.created_at) < 5_000) return
         if (job.target.kind === "modal") {
           claims.add(key)
@@ -2524,7 +2611,8 @@ export namespace ComputeJobs {
         return jobs[index]!
       })
     }
-    const captured = await harvestSsh(collecting, scope).catch(async (error) => {
+    const harvested = assertRunPaths(collecting).then(() => harvestSsh(collecting, scope))
+    const captured = await harvested.catch(async (error) => {
       const message = error instanceof Error ? error.message : String(error)
       await event(scope.root, job.id, `SSH output recovery failed: ${message}`)
       await change(scope.root, (jobs) => {
@@ -2585,7 +2673,9 @@ export namespace ComputeJobs {
       return
     }
     if (!job.remote_id) {
+      // Submitting again sends no files, and finds the job if it was accepted.
       await submitSsh(job, scope).catch(async () => {
+        await assertRunPaths(job)
         await stageSsh(job, scope)
         await submitSsh(job, scope)
       })
@@ -3121,13 +3211,8 @@ export namespace ComputeJobs {
     if (!finished) return
     if (job.artifact_patterns?.length || job.checkpoint_path) {
       const expected = [...(job.artifact_patterns ?? []), ...(job.checkpoint_path ? [job.checkpoint_path] : [])]
-      const received = await deliver(
-        job.cwd!,
-        result.outputs,
-        expected,
-        result.code === 0,
-        refusedOf(scope.root, job.id),
-      )
+      const received = await assertRunPaths(job)
+        .then(() => deliver(job.cwd!, result.outputs, expected, result.code === 0, refusedOf(scope.root, job.id)))
         .then(async (delivery) => ({
           ...(await captureModal(job, delivery.files)),
           ...refusal(delivery.refused, refusedOf(scope.root, job.id)),
@@ -3293,6 +3378,7 @@ export namespace ComputeJobs {
           log: async (value) => event(scope.root, job.id, value),
           output: async (value, mode) => (mode === "append" ? appendSnapshot(log, value) : snapshot(log, value)),
         }))
+    await assertRunPaths(job)
     const delivery = await deliver(job.cwd!, result.outputs, expected, false, refusedOf(scope.root, job.id))
     const captured = await captureModal(job, delivery.files)
     await change(scope.root, (jobs) => {
@@ -3422,6 +3508,7 @@ export namespace ComputeJobs {
     const scope = await scoped(options)
     const key = keyOf(scope.root, id)
     const stored = await get(id, { root: scope.root, workspace: scope.workspace })
+    if (stored) await assertWithinRun(stored)
     if (stored?.target.kind === "ssh") {
       if (active.has(key)) throw new Error(`Compute job ${id} already has an active recovery`)
       if (!stored.ssh || !stored.authority || !stored.lifecycle?.recoverable || !terminal.has(stored.status)) {
@@ -3768,7 +3855,7 @@ export namespace ComputeJobs {
       artifact_patterns: parsed.artifacts,
       checkpoint_path: parsed.checkpoint,
       session_id: parsed.sessionID,
-      authority,
+      authority: await withoutRunPaths(authority),
       scope: {
         directory: scope.workspace,
         key: scope.key,
