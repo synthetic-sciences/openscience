@@ -399,7 +399,13 @@ function errorTitle(value: unknown, message: string): string {
   const metadata = record(data?.metadata)
   if (metadata?.code === "managed_provider_unavailable") return "Provider unavailable"
   if (credentialErrorText(value)) return "Credentials rejected"
-  if (status === 402 || /insufficient_balance|Wallet cannot fund/i.test(message)) return "Ace is paused"
+  if (status === 402 || /insufficient_balance|Wallet cannot fund/i.test(message)) {
+    // Ace and a user's own OpenRouter key share the provider ID, so the URL
+    // tells them apart; errors saved without one keep the runtime's sentence.
+    const url = typeof metadata?.url === "string" ? metadata.url : ""
+    const ace = url.includes("/api/llm/proxy/") || /^Ace is (?:paused|waiting)|Wallet cannot fund/i.test(message)
+    return ace ? "Ace is paused" : "Provider credits required"
+  }
   if (status === 429 || /rate limit/i.test(message)) return "Rate limited"
   if (status === 413 || /context window|too large|prompt is too long|maximum context/i.test(message))
     return "Request too large"

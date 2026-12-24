@@ -201,6 +201,23 @@ describe("sessionErrorText", () => {
     expect(JSON.stringify(shown)).not.toContain("not_configured")
   })
 
+  test("only a 402 from Ace is titled as Ace being paused", () => {
+    const title = (message: string, url?: string) =>
+      sessionErrorDisplay({
+        name: "APIError",
+        data: { message, statusCode: 402, metadata: { providerID: "openrouter", ...(url ? { url } : {}) } },
+      }).title
+    const credits = "This request requires more credits, or fewer max_tokens."
+    // Ace and a user's own OpenRouter key share the provider ID.
+    expect(title(credits, "https://openrouter.ai/api/v1/chat/completions")).toBe("Provider credits required")
+    expect(title(credits)).toBe("Provider credits required")
+    expect(
+      title("Payment Required", "https://app.syntheticsciences.ai/api/llm/proxy/openrouter/v1/chat/completions"),
+    ).toBe("Ace is paused")
+    // Errors saved without a URL are recognised by the runtime's own sentence.
+    expect(title("Ace is paused: your Wallet cannot fund the request.")).toBe("Ace is paused")
+  })
+
   test("a gateway router error gets a plain title and keeps its codes as detail", () => {
     const shown = sessionErrorDisplay({
       name: "APIError",
