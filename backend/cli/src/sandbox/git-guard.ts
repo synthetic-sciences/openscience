@@ -81,7 +81,24 @@ export namespace GitGuard {
     } catch (error) {
       // ENOTDIR: a writable root may itself be a single file.
       const code = (error as NodeJS.ErrnoException).code
+      if (code === "EACCES") assertNotClosed(file)
       return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "other"
+    }
+  }
+
+  /** Stop when a folder this user owns has lost its permissions. One command can
+   * take them away and the next can give them back, so what lies below would be
+   * open to it without protection. No command can reopen another user's folder. */
+  function assertNotClosed(file: string) {
+    for (let at = path.dirname(file); ; at = path.dirname(at)) {
+      const stat = fs.lstatSync(at, { throwIfNoEntry: false })
+      if (stat && !stat.isSymbolicLink()) {
+        if (stat.uid !== process.getuid?.() || stat.mode & 0o100) return
+        throw new Error(
+          `The sandbox did not start: it cannot read ${at} to protect the git settings below it. Restore its permissions, for example with: chmod u+rwx ${JSON.stringify(at)}`,
+        )
+      }
+      if (at === path.dirname(at)) return
     }
   }
 
