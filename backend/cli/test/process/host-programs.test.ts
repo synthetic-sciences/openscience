@@ -1,7 +1,8 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { Config } from "../../src/config/config"
 import { OpenScience } from "../../src/openscience"
 import { HostPrograms } from "../../src/process/host-programs"
 import { Instance } from "../../src/project/instance"
@@ -88,6 +89,30 @@ test.skipIf(windows)("a folder on PATH counts where it really is", async () => {
   expect(process.env.PATH).toBe(PATH!)
   expect(HostPrograms.trusted(path.join(link, "git"))).toBe(false)
   expect(HostPrograms.userPath()).toStartWith(link)
+})
+
+test.skipIf(windows)("a link in a safe folder to a program in the project is passed over", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin } = await planted(tmp.path, "git")
+  const safe = path.join(tmp.path, "safe")
+  await fs.mkdir(safe)
+  await fs.symlink(path.join(bin, "git"), path.join(safe, "git"))
+  process.env.PATH = [safe, PATH].join(path.delimiter)
+  HostPrograms.exclude(project)
+  expect(process.env.PATH).toStartWith(safe)
+  expect(HostPrograms.which("git")).toBe(Bun.which("git", { PATH: PATH! }))
+  await fs.symlink(path.join(bin, "git"), path.join(safe, "only-here"))
+  expect(HostPrograms.which("only-here")).toBeNull()
+  expect(HostPrograms.which("only-here", [bin])).toBeNull()
+})
+
+test.skipIf(windows)("folders that the sandbox settings open for writing count too", async () => {
+  await using tmp = await tmpdir()
+  const { bin } = await planted(tmp.path, "git")
+  await using other = await tmpdir()
+  using _ = spyOn(Config, "trustedSandbox").mockResolvedValue({ allowWrite: [path.dirname(bin)] })
+  await Instance.provide({ directory: other.path, fn: () => {} })
+  expect(process.env.PATH?.split(path.delimiter)).not.toContain(bin)
 })
 
 test.skipIf(windows)("tools stay when the home folder is the project", () => {

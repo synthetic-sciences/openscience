@@ -282,9 +282,12 @@ export namespace Project {
     await assertDirectory(input)
     const directory = canonicalize(input)
     log.info("fromDirectory", { directory })
+    // Imported here: the settings module imports this one.
+    const { Config } = await import("@/config/config")
     // An earlier session may have left a program in any known project.
     HostPrograms.exclude(
       directory,
+      ...((await Config.trustedSandbox()).allowWrite ?? []),
       ...(await stored()).flatMap(({ project }) => [project.worktree, ...(project.sandboxes ?? [])]),
     )
 

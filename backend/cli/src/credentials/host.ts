@@ -27,7 +27,7 @@ export namespace HostCredentials {
   const EXTRA_BIN = ["/opt/homebrew/bin", "/usr/local/bin", path.join(os.homedir(), ".local", "bin")]
 
   function locate(file: string) {
-    return HostPrograms.which(file) ?? Bun.which(file, { PATH: EXTRA_BIN.join(path.delimiter) }) ?? undefined
+    return HostPrograms.which(file, EXTRA_BIN) ?? undefined
   }
 
   async function run(file: string, args: string[], timeoutMs = 4_000): Promise<string | undefined> {

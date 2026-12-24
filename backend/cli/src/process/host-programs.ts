@@ -72,9 +72,14 @@ export namespace HostPrograms {
     return state.clean !== undefined && env.PATH === state.clean ? { ...env, PATH: state.original } : env
   }
 
-  /** The program to start outside the sandbox: never one that commands can replace. */
-  export function which(name: string) {
-    return Bun.which(name, { PATH: process.env.PATH ?? "" })
+  /** The program to start outside the sandbox: never one that commands can
+   * replace, also when a safe folder holds a link to it. `extra` folders come last. */
+  export function which(name: string, extra: string[] = []) {
+    for (const directory of [...(process.env.PATH ?? "").split(path.delimiter), ...extra]) {
+      const file = directory ? Bun.which(name, { PATH: directory }) : null
+      if (file && trusted(file)) return file
+    }
+    return null
   }
 
   /** Whether the program at `file` may run outside the sandbox. */

@@ -186,7 +186,7 @@ export namespace ExecutionAuthority {
     const projectRoots = [Instance.directory, Instance.worktree]
     const processReadable = [...new Set([...readable, ...projectRoots, ...(metadata ? [metadata] : [])])]
     const processWritable = [...new Set([...writable, ...projectRoots, ...(metadata ? [metadata] : [])])]
-    HostPrograms.exclude(...processWritable)
+    HostPrograms.exclude(...processWritable, ...(access.sandbox.allowWrite ?? []))
     const generation = crypto
       .createHash("sha256")
       .update(
