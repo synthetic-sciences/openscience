@@ -200,6 +200,16 @@ test.skipIf(windows)("a link with .. is followed where the system follows it", a
   await fs.symlink("deep/../git", path.join(safe, "tool"))
   HostPrograms.exclude(project)
   expect(HostPrograms.trusted(path.join(safe, "tool"))).toBe(false)
+  // The same for a folder on PATH.
+  const far = path.join(tmp.path, "far")
+  await fs.mkdir(path.join(far, "inner"), { recursive: true })
+  await fs.mkdir(path.join(far, "bin"))
+  await fs.symlink(path.join(far, "inner"), path.join(safe, "out"))
+  await fs.symlink(path.join(bin, "git"), path.join(far, "bin", "git"))
+  const entry = `${safe}/out/../bin`
+  process.env.PATH = [entry, PATH].join(path.delimiter)
+  HostPrograms.exclude(project)
+  expect(process.env.PATH?.split(path.delimiter)).not.toContain(entry)
 })
 
 test("every Bun.spawn passes env, because Bun otherwise uses the PATH from the start", async () => {

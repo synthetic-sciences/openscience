@@ -57,7 +57,8 @@ export namespace HostPrograms {
    * nothing yet. A start by name would follow it, so the folder goes as well. */
   function leading(directory: string) {
     return NAMES.some((name) => {
-      const entry = path.join(directory, name)
+      // Not path.join: it removes `..` as text, and the system follows links first.
+      const entry = directory + path.sep + name
       return attempt(() => readlinkSync(entry)) !== undefined && writable(entry)
     })
   }

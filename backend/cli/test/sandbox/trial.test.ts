@@ -3,7 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../../src/project/instance"
 import { Sandbox } from "../../src/sandbox/sandbox"
-import { attestPython } from "../../src/science/kernel/environment-manager"
+import { TaskName, attestPython } from "../../src/science/kernel/environment-manager"
 import { KernelEnvironmentMutation } from "../../src/science/kernel/environment-mutation"
 import { sandboxedExecution, tmpdir } from "../fixture/fixture"
 import { trial } from "../../src/sandbox/trial"
@@ -47,4 +47,9 @@ test.skipIf(process.platform === "win32")("a trial ends on time when a program w
   const result = await run("yes >&2", 500)
   expect(result.code).toBeNull()
   expect(performance.now() - started).toBeLessThan(5_000)
+})
+
+test("an environment cannot take the name of a starter in another letter case", () => {
+  for (const name of ["python", "Python", "PYTHON", "r", "R"]) expect(TaskName.safeParse(name).success).toBe(false)
+  expect(TaskName.safeParse("python-extra").success).toBe(true)
 })

@@ -82,13 +82,15 @@ const STARTERS = {
   },
 } as const
 
-const TaskName = z
+export const TaskName = z
   .string()
   .trim()
   .min(1)
   .max(64)
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
-  .refine((value) => value !== "python" && value !== "r", "Use a distinct task environment name")
+  // Without regard to case: on macOS, `Python` is the folder of `python`, and an
+  // approved install would get write access to the starter environment.
+  .refine((value) => !["python", "r"].includes(value.toLowerCase()), "Use a distinct task environment name")
 const IntegrityReceipt = z
   .object({
     version: z.literal(1),
