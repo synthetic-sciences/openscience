@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { renameSync, symlinkSync } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Literature } from "../../src/research/literature"
 import { Instance } from "../../src/project/instance"
+import { SignInStorage } from "../../src/sign-in-storage"
 import { RunPaths } from "../../src/sandbox/run-paths"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { Session } from "../../src/session"
@@ -13,7 +16,9 @@ import { EditTool } from "../../src/tool/edit"
 import { assertExternalDirectory } from "../../src/tool/external-directory"
 import { GlobTool } from "../../src/tool/glob"
 import { GrepTool } from "../../src/tool/grep"
+import { LiteratureTool } from "../../src/tool/literature"
 import { ListTool } from "../../src/tool/ls"
+import { NetworkCommands } from "../../src/tool/network-commands"
 import { ReadTool } from "../../src/tool/read"
 import type { Tool } from "../../src/tool/tool"
 import { VisualTool } from "../../src/tool/visual"
@@ -37,7 +42,10 @@ type Fixture = {
   run: (tool: { init: Tool.Info["init"] }, params: Record<string, unknown>) => Promise<any>
 }
 
-async function setup(fn: (input: Fixture) => Promise<void>, options: { deny?: boolean } = {}) {
+async function setup(
+  fn: (input: Fixture) => Promise<void>,
+  options: { deny?: boolean; onAsk?: (permission: string) => Promise<void> } = {},
+) {
   await using outside = await tmpdir()
   await using tmp = await tmpdir({ git: true })
   const root = await fs.realpath(outside.path)
@@ -59,6 +67,7 @@ async function setup(fn: (input: Fixture) => Promise<void>, options: { deny?: bo
         messages: [],
         metadata: () => {},
         ask: async (request: { permission: string; patterns: string[] }) => {
+          await options.onAsk?.(request.permission)
           if (request.permission !== "external_directory") return
           asked.push(...request.patterns)
           if (options.deny) throw new Error("a deny rule refused this folder")
@@ -90,7 +99,7 @@ const patch = (...lines: string[]) => ({ patchText: ["*** Begin Patch", ...lines
 const update = (file: string, from: string, to: string) => patch(`*** Update File: ${file}`, "@@", `-${from}`, `+${to}`)
 
 describe("file tools and the paths of one run", () => {
-  test("a granted path is used with no question, a file as well as a folder", async () => {
+  test.skipIf(!Sandbox.available())("a granted path is used with no question, a file as well as a folder", async () => {
     await setup(async (input) => {
       rules(input)
       const { run, at } = input
@@ -171,29 +180,32 @@ describe("file tools and the paths of one run", () => {
     })
   })
 
-  test("a search above a hidden folder leaves it out, with glob characters in its name", async () => {
-    await setup(async (input) => {
-      const { run, at, project } = input
-      await Bun.write(path.join(project, "private/key.txt"), "needle\n")
-      await Bun.write(path.join(project, "open.txt"), "needle\n")
-      RunPaths.set({ read: [at("data")], hide: [at("data/run [1]"), path.join(project, "private")] })
-      RunPaths.own([project])
-      for (const [folder, shown] of [
-        [at("data"), "a.txt"],
-        [project, "open.txt"],
-      ] as const) {
-        for (const result of [
-          await run(GrepTool, { pattern: "needle", path: folder }),
-          await run(GrepTool, { pattern: "needle", path: folder, include: "*.txt" }),
-          await run(GlobTool, { pattern: "**/*.txt", path: folder }),
-          await run(ListTool, { path: folder }),
-        ]) {
-          expect(result.output).toContain(shown)
-          expect(result.output).not.toContain("key.txt")
+  test.skipIf(!Sandbox.available())(
+    "a search above a hidden folder leaves it out, with glob characters in its name",
+    async () => {
+      await setup(async (input) => {
+        const { run, at, project } = input
+        await Bun.write(path.join(project, "private/key.txt"), "needle\n")
+        await Bun.write(path.join(project, "open.txt"), "needle\n")
+        RunPaths.set({ read: [at("data")], hide: [at("data/run [1]"), path.join(project, "private")] })
+        RunPaths.own([project])
+        for (const [folder, shown] of [
+          [at("data"), "a.txt"],
+          [project, "open.txt"],
+        ] as const) {
+          for (const result of [
+            await run(GrepTool, { pattern: "needle", path: folder }),
+            await run(GrepTool, { pattern: "needle", path: folder, include: "*.txt" }),
+            await run(GlobTool, { pattern: "**/*.txt", path: folder }),
+            await run(ListTool, { path: folder }),
+          ]) {
+            expect(result.output).toContain(shown)
+            expect(result.output).not.toContain("key.txt")
+          }
         }
-      }
-    })
-  })
+      })
+    },
+  )
 
   test("the visual and browser tools refuse a hidden page and a write to a read-only folder", async () => {
     await setup(async (input) => {
@@ -216,6 +228,142 @@ describe("file tools and the paths of one run", () => {
       expect(await message(VisualTool, { action: "figure", file: "open/a.html", figure })).toContain("--sandbox-read")
       const upload = { action: "upload", selector: "#f", file: "private/a.html" }
       expect(await message(BrowserTool, upload)).toContain("--sandbox-hide")
+    })
+  })
+})
+
+/** Puts a link to `target` where the folder `name` was. A sandboxed command can do this at any moment. */
+async function swap(name: string, target: string) {
+  await fs.rename(name, `${name}-moved`)
+  await fs.symlink(target, name)
+}
+
+describe("a folder that becomes a link after the check", () => {
+  for (const [name, tool, params] of [
+    ["grep", GrepTool, { pattern: "needle" }],
+    ["glob", GlobTool, { pattern: "**/*" }],
+    ["list", ListTool, {}],
+  ] as const) {
+    test.skipIf(!Sandbox.available())(`${name} shows nothing of the hidden folder`, async () => {
+      await setup(async ({ project, at, run }) => {
+        const folder = path.join(project, "x")
+        await Bun.write(path.join(folder, "plain.txt"), "needle\n")
+        RunPaths.set({ hide: [at("data/run [1]")] })
+        RunPaths.own([project])
+        // The last step before the search starts, after every check of the path.
+        const real = SignInStorage.exclusions
+        const spy = spyOn(SignInStorage, "exclusions").mockImplementation(async (root) => {
+          const result = await real(root)
+          await swap(folder, at("data/run [1]"))
+          return result
+        })
+        const result = await run(tool, { ...params, path: folder }).finally(() => spy.mockRestore())
+        expect(await Bun.file(path.join(folder, "key.txt")).exists()).toBe(true)
+        expect(String(result.output ?? result)).not.toContain("key.txt")
+        expect(String(result.output ?? result)).not.toContain("Line 1")
+      })
+    })
+  }
+
+  test.skipIf(!Sandbox.available())("a search of one file and of a folder still gives its results", async () => {
+    await setup(async ({ project, at, run }) => {
+      await Bun.write(path.join(project, "sub/a b.txt"), "one\nneedle\n")
+      RunPaths.set({ hide: [at("data/run [1]")] })
+      RunPaths.own([project])
+      const file = path.join(project, "sub/a b.txt")
+      expect((await run(GrepTool, { pattern: "needle", path: file })).output).toContain(`${file}:\n  Line 2: needle`)
+      expect((await run(GrepTool, { pattern: "needle", path: project })).output).toContain(`${file}:\n  Line 2: needle`)
+      expect((await run(GlobTool, { pattern: "sub/*.txt", path: project })).output).toBe(file)
+      expect((await run(ListTool, { path: project })).output).toContain("a b.txt")
+      expect((await run(GrepTool, { pattern: "needle", path: path.join(project, "none") })).message).toContain(
+        "No such file or directory",
+      )
+    })
+  })
+
+  test.skipIf(!Sandbox.available())("bash makes no folder in a read-only path", async () => {
+    await using _ = await sandboxedExecution()
+    await setup(async ({ project, at, run }) => {
+      const folder = path.join(project, "x")
+      await fs.mkdir(folder)
+      RunPaths.set({ read: [at("data")] })
+      RunPaths.own([project])
+      // A step between the check of the working folder and its creation.
+      const spy = spyOn(NetworkCommands, "detect").mockImplementation(() => {
+        renameSync(folder, `${folder}-moved`)
+        symlinkSync(at("data"), folder)
+        return undefined
+      })
+      await run(BashTool, { command: "true", workdir: path.join(folder, "new"), description: "start" }).finally(() =>
+        spy.mockRestore(),
+      )
+      expect((await fs.lstat(folder)).isSymbolicLink()).toBe(true)
+      expect((await fs.readdir(at("data"))).toSorted()).toEqual(["a.txt", "out", "run [1]"])
+
+      const made = path.join(project, "deep/new")
+      expect((await run(BashTool, { command: "pwd", workdir: made, description: "start" })).output).toContain(made)
+    })
+  })
+
+  test("apply_patch neither reads a hidden file nor writes in a read-only folder", async () => {
+    const state: { swap?: () => Promise<void> } = {}
+    await setup(
+      async ({ project, at, run }) => {
+        await Bun.write(path.join(project, "x/old.txt"), "old\n")
+        await Bun.write(path.join(project, "y/key.txt"), "plain\n")
+        RunPaths.set({ read: [at("data")], hide: [at("data/run [1]")] })
+        RunPaths.own([project])
+        const before = await fs.readdir(at("data"))
+        // The approval question comes after the check of each path.
+        state.swap = () => swap(path.join(project, "x"), at("data"))
+        const added = await run(ApplyPatchTool, patch(`*** Add File: ${path.join(project, "x/sub/new.txt")}`, "+text"))
+        expect(added).toBeInstanceOf(Error)
+        expect(await fs.readdir(at("data"))).toEqual(before)
+
+        // The last check before the tool reads the file.
+        const real = Instance.containsCanonicalPath
+        const spy = spyOn(Instance, "containsCanonicalPath").mockImplementation(async (file) => {
+          spy.mockRestore()
+          const inside = await real(file)
+          await swap(path.join(project, "y"), at("data/run [1]"))
+          return inside
+        })
+        const failed = await run(ApplyPatchTool, update(path.join(project, "y/key.txt"), "absent", "x"))
+        expect(failed).toBeInstanceOf(Error)
+        expect(failed.message).not.toContain("needle")
+      },
+      {
+        onAsk: async (permission) => {
+          if (permission !== "edit") return
+          const next = state.swap
+          state.swap = undefined
+          await next?.()
+        },
+      },
+    )
+  })
+
+  test("literature reads the file that was checked", async () => {
+    await setup(async ({ project, at, run }) => {
+      await Bun.write(path.join(project, "x/paper.pdf"), "%PDF-1.5 plain")
+      await Bun.write(at("data/run [1]/paper.pdf"), "%PDF-1.5 needle")
+      RunPaths.set({ hide: [at("data/run [1]")] })
+      RunPaths.own([project])
+      const seen: string[] = []
+      const extract = spyOn(Literature, "extract").mockImplementation(async (file) => {
+        seen.push(await Bun.file(file).text())
+        return undefined
+      })
+      const real = Literature.resolve
+      const resolve = spyOn(Literature, "resolve").mockImplementation(async (reference, signal) => {
+        await swap(path.join(project, "x"), at("data/run [1]"))
+        return real(reference, signal)
+      })
+      await run(LiteratureTool, { action: "read", ref: path.join(project, "x/paper.pdf") }).finally(() => {
+        extract.mockRestore()
+        resolve.mockRestore()
+      })
+      expect(seen.join()).not.toContain("needle")
     })
   })
 })

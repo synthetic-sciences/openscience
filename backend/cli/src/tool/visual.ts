@@ -284,7 +284,10 @@ function project(absolute: string) {
 
 /** The engine reads and writes these files outside the sandbox. */
 async function assertRunPath(file: string, access: "read" | "write") {
-  RunPaths.assert((await Filesystem.canonical(file)) ?? file, access)
+  if (!RunPaths.active()) return
+  const canonical = await Filesystem.canonical(file)
+  if (!canonical) throw new Error(`${file} cannot be resolved`)
+  RunPaths.assert(canonical, access)
 }
 
 async function resolveFile(params: { action: string; file?: string }) {

@@ -7,6 +7,7 @@ import { SessionFilesystem } from "@/session/filesystem"
 import { Tool } from "./tool"
 import { WebFetchTool } from "./webfetch"
 import DESCRIPTION from "./literature.txt"
+import { MAX_PDF_BYTES, privateCopy } from "./read"
 
 const PAGE_SEPARATOR = "\f"
 const ABSTRACT_ONLY_CHARS_PER_PAGE = 300
@@ -273,10 +274,15 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
 
     if (!params.ref) throw new Error("read needs a ref (DOI, arXiv id, URL, local PDF path, or title)")
     const cwd = await SessionFilesystem.toolDirectory(ctx.sessionID)
-    const reference = await Literature.parseReference(params.ref, cwd)
-    if (reference.kind === "file" && ctx.sessionID.startsWith("ses_")) {
-      await SessionFilesystem.authorize({ sessionID: ctx.sessionID, path: reference.path, access: "read" })
-    }
+    const parsed = await Literature.parseReference(params.ref, cwd)
+    const reference =
+      parsed.kind === "file" && ctx.sessionID.startsWith("ses_")
+        ? {
+            ...parsed,
+            path: (await SessionFilesystem.authorize({ sessionID: ctx.sessionID, path: parsed.path, access: "read" }))
+              .path,
+          }
+        : parsed
     const resolved = await Literature.resolve(reference, ctx.abort)
     ctx.abort.throwIfAborted()
     const dir = path.join(await SessionFilesystem.workspace(ctx.sessionID), "papers")
@@ -321,7 +327,9 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
     const loaded = await (async (): Promise<Cached | { kind: "closed" } | { kind: "downloaded"; pdf: string }> => {
       if (cached) return cached
       if (reference.kind === "file") {
-        const extracted = await Literature.extract(reference.path, ctx.abort)
+        await using copy = await privateCopy(reference.path, MAX_PDF_BYTES)
+        if (!copy) throw new Error(`File not found: ${reference.path}`)
+        const extracted = await Literature.extract(copy.file, ctx.abort)
         if (!extracted) return { kind: "downloaded", pdf: reference.path }
         const text = await writeCache(dir, resolved.key, {
           pages: extracted.pages,

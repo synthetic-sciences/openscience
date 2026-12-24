@@ -392,11 +392,7 @@ export namespace SessionFilesystem {
    * back instead. */
   function denial(record: State, target: string, access: Access) {
     const live = record.grants.filter((grant) => !grant.time.revoked && grant.scope !== "once")
-    const usable = [
-      ...new Set(
-        live.filter((grant) => (access === "write" ? grant.access === "write" : true)).map((grant) => grant.path),
-      ),
-    ]
+    const usable = [...new Set(live.filter((grant) => permits(grant, access)).map((grant) => grant.path))]
     const lead = live.find((grant) => grant.source === "handoff" && Filesystem.contains(grant.path, target))
     const handoff = lead
       ? ` ${lead.path} belongs to the lead session and is read-only here: write under this session's own workspace and hand files back with artifact(action="save_file", path=...).`

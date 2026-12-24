@@ -34,6 +34,8 @@ import { CommandRuntime } from "@/science/command/registry"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { KernelEnvironmentMutation } from "@/science/kernel/environment-mutation"
 import { FileOutputReceipts } from "@/file/output-receipts"
+import { RunPaths } from "../sandbox/run-paths"
+import { SafeDirectoryIO } from "../file/safe-directory-io"
 
 const MAX_METADATA_LENGTH = 30_000
 /** How often the live output card is refreshed while a command runs. */
@@ -225,7 +227,10 @@ export const BashTool = Tool.define("bash", async () => {
       const workspace = authority.workspace
       const requested = params.workdir || workspace
       const target = path.isAbsolute(requested) ? requested : path.resolve(workspace, requested)
-      const cwd = (await Filesystem.canonical(target)) ?? path.resolve(target)
+      const found = await Filesystem.canonical(target)
+      // A path that cannot be looked up cannot be checked against the rules.
+      if (!found && RunPaths.active()) throw new SessionFilesystem.InvalidPathError({ path: path.resolve(target) })
+      const cwd = found ?? path.resolve(target)
       // A missing folder is created below, in this process, so it counts as a write.
       SessionFilesystem.assertRunPath(ctx.sessionID, cwd, (await Filesystem.exists(cwd)) ? "read" : "write")
       const contained = (value: string) => writable.some((root) => Filesystem.contains(root, value))
@@ -396,7 +401,12 @@ export const BashTool = Tool.define("bash", async () => {
         readable.add(authorized.path)
       }
       const { existsSync, mkdirSync } = await import("fs")
-      if (!existsSync(cwd)) mkdirSync(cwd, { recursive: true })
+      // With path rules the folder is made from an open handle: a link that took
+      // a parent's place after the check would lead the plain call elsewhere.
+      if (!existsSync(cwd)) {
+        if (RunPaths.active()) await SafeDirectoryIO.ensureDirectory(cwd)
+        else mkdirSync(cwd, { recursive: true })
+      }
 
       // Preserve the exact source at the authorization boundary. Extracted
       // command patterns remain useful for configured deny rules and approval
