@@ -177,6 +177,9 @@ test("a remote result left undelivered is delivered to the run that continues it
   const staging = path.join(state.path, "staging", "score.txt")
   await fs.mkdir(path.dirname(staging))
   await Bun.write(staging, "result")
+  const replaced = path.join(state.path, "staging", "config.yaml")
+  await Bun.write(replaced, "remote")
+  await Bun.write(path.join(tmp.path, "config.yaml"), "local")
   const modal = { app: "a", image: "python:3.12-slim", network: "none" as const, timeoutMinutes: 10, concurrency: 1 }
   const calls = { close: 0, release: 0 }
   const provider: ComputeJobs.ModalProvider = {
@@ -185,7 +188,13 @@ test("a remote result left undelivered is delivered to the run that continues it
       await hooks.created(`sandbox-${spec.id}`)
       throw new ModalAdapter.HarvestError(0, new Error("connection lost"))
     },
-    recover: async () => ({ code: 0, outputs: [{ path: "score.txt", staging, size: 6 }] }),
+    recover: async () => ({
+      code: 0,
+      outputs: [
+        { path: "score.txt", staging, size: 6 },
+        { path: "config.yaml", staging: replaced, size: 6 },
+      ],
+    }),
     find: async () => undefined,
     close: async () => void calls.close++,
     release: async () => void calls.release++,
@@ -201,7 +210,7 @@ test("a remote result left undelivered is delivered to the run that continues it
         command: "true",
         target: { kind: "modal" as const },
         gpu: "none",
-        artifacts: ["score.txt"],
+        artifacts: ["score.txt", "config.yaml"],
         sessionID: session.id,
       }
       const options = {
@@ -233,11 +242,13 @@ test("a remote result left undelivered is delivered to the run that continues it
       expect(await Bun.file(path.join(tmp.path, "score.txt")).exists()).toBe(false)
       expect(calls).toEqual({ close: 0, release: 0 })
 
-      RunPaths.set({ hide: [path.join(tmp.path, "private")] })
+      // Its rules hold for each file, also one that the earlier run allowed.
+      RunPaths.set({ hide: [path.join(tmp.path, "private")], read: [path.join(tmp.path, "config.yaml")] })
       await Session.claimRunPaths(session.id)
       await ComputeJobs.retry(job.id, options)
       const delivered = await until((current) => current.lifecycle?.resource === "closed")
-      expect(delivered.capture_error).toBeUndefined()
+      expect(delivered.capture_error).toContain("config.yaml is read-only in this run")
+      expect(await Bun.file(path.join(tmp.path, "config.yaml")).text()).toBe("local")
       expect(delivered.artifacts?.map((item) => item.path)).toEqual(["score.txt"])
       expect(await Bun.file(path.join(tmp.path, "score.txt")).text()).toBe("result")
     },

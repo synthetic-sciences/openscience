@@ -18,6 +18,7 @@ import { GrepTool } from "../../src/tool/grep"
 import { LiteratureTool } from "../../src/tool/literature"
 import { ListTool } from "../../src/tool/ls"
 import { NetworkCommands } from "../../src/tool/network-commands"
+import { PythonTool } from "../../src/tool/notebook"
 import { ReadTool } from "../../src/tool/read"
 import type { Tool } from "../../src/tool/tool"
 import { VisualChannel } from "../../src/visual/channel"
@@ -422,4 +423,89 @@ describe("bash and the paths of one run", () => {
       expect(input.asked).toEqual([])
     })
   })
+})
+
+// Commands and code open files themselves: here only the sandbox holds the rules.
+describe("processes and the paths of one run", () => {
+  test.skipIf(!Sandbox.available())(
+    "a command and Python code meet the same rules",
+    async () => {
+      await using _ = await sandboxedExecution()
+      await setup(async (input) => {
+        const { run, at, session, project } = input
+        const local = path.join(project, "config.yaml")
+        const secret = path.join(project, "private/key.txt")
+        await Bun.write(local, "local\n")
+        await Bun.write(secret, "needle\n")
+        // The session may write in the parent folder; the run's rule is narrower.
+        await SessionFilesystem.grant({ sessionID: session.id, path: at("."), access: "write", scope: "session" })
+        RunPaths.set({
+          read: [local, at("data")],
+          "read-write": [at("data/out")],
+          hide: [path.join(project, "private")],
+        })
+        RunPaths.own([project])
+        const open = [path.join(project, "new.txt"), at("new.txt"), at("data/out/new.txt")]
+        const closed = [local, at("data/a.txt"), at("data/new.txt")]
+
+        const quoted = (files: string[]) => files.map((file) => `"${file}"`).join(" ")
+        // The names come from variables, so no check of the command text applies.
+        const shell = await run(BashTool, {
+          command: `for f in ${quoted([...open, ...closed])}; do g=$f; echo bash >> "$g"; done; s="${secret}"; cat "$s"; cat "${at("data/a.txt")}"`,
+          description: "try",
+        })
+        expect(shell.output).toContain("needle")
+        expect(shell.output.split("needle")).toHaveLength(2)
+        for (const file of open) expect(await Bun.file(file).text()).toBe("bash\n")
+
+        const python = await run(PythonTool, {
+          code: [
+            `for f in ${JSON.stringify([...open, ...closed])}:`,
+            "    try:",
+            "        open(f, 'a').write('python\\n')",
+            "    except OSError as e:",
+            "        print('refused', f)",
+            "try:",
+            `    print(open(${JSON.stringify(secret)}).read())`,
+            "except OSError:",
+            "    print('no secret')",
+            `print(open(${JSON.stringify(at("data/a.txt"))}).read())`,
+          ].join("\n"),
+        })
+        for (const file of closed) expect(python.output).toContain(`refused ${file}`)
+        expect(python.output).toContain("no secret")
+        expect(python.output.split("needle")).toHaveLength(2)
+        for (const file of open) expect(await Bun.file(file).text()).toBe("bash\npython\n")
+
+        expect(await Bun.file(local).text()).toBe("local\n")
+        expect(await Bun.file(at("data/a.txt")).text()).toBe("needle\n")
+        expect(await Bun.file(at("data/new.txt")).exists()).toBe(false)
+      })
+    },
+    60_000,
+  )
+
+  test.skipIf(!Sandbox.available())(
+    "a search does not start while a command has closed the way to a hidden folder",
+    async () => {
+      await using _ = await sandboxedExecution()
+      await setup(async ({ run, project }) => {
+        const parent = path.join(project, "parent")
+        await Bun.write(path.join(parent, "private/key.txt"), "needle\n")
+        await Bun.write(path.join(project, "open/a.txt"), "nothing\n")
+        RunPaths.set({ hide: [path.join(parent, "private")] })
+        RunPaths.own([project])
+        // A command would open the folder again and swap in a link while ripgrep runs.
+        await fs.chmod(parent, 0o000)
+        try {
+          const result = await run(GrepTool, { pattern: "needle", path: path.join(project, "open") })
+          expect(String(result.message)).toContain("cannot enforce the sandbox paths of this run")
+        } finally {
+          await fs.chmod(parent, 0o755)
+        }
+        const again = await run(GrepTool, { pattern: "needle", path: project })
+        expect(again.output).not.toContain("key.txt")
+      })
+    },
+  )
 })

@@ -3388,6 +3388,7 @@ esac
             const workspace = await SessionFilesystem.workspace(session.id)
             await Bun.write(path.join(workspace, "config.yaml"), "local")
             RunPaths.set({ read: ["config.yaml"] }, workspace)
+            await Session.claimRunPaths(session.id)
             const root = path.join(tmp.path, "state")
             const options = { root, workspace, hosts: [pinned] }
             const request = {
