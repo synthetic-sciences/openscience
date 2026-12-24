@@ -35,6 +35,8 @@ import { SecretFile } from "../util/secret-file"
 import { ProcessOutput } from "../util/process-output"
 import { ComputeSecrets } from "./secrets"
 import { Storage } from "../storage/storage"
+import { RunPaths } from "../sandbox/run-paths"
+import type { Session } from "../session"
 
 export class ComputeJobsCorruptError extends Error {
   constructor(
@@ -492,8 +494,6 @@ export namespace ComputeJobs {
   const locks = new Map<string, Promise<void>>()
   const terminal = new Set<Status>(["succeeded", "failed", "cancelled", "interrupted"])
   const recoveryDelay = 15_000
-  /** Jobs this process dispatched itself, not ones it found and recovers. */
-  const dispatched = new Set<string>()
 
   /** Test-only crash point. The process exits only inside the isolated test
    *  harness (OPENSCIENCE_TEST_HOME) when the named kill point is armed. */
@@ -558,6 +558,16 @@ export namespace ComputeJobs {
       throw new Error("Execution authority changed while compute was being prepared; retry the job")
     }
     return current
+  }
+
+  /** The authority to store with a job. The extra folders of this run end with it:
+   * a later process would read their absence as access taken away, and cancel a
+   * remote job whose result was paid for. */
+  function withoutRunPaths(authority: ExecutionAuthority.Decision): ExecutionAuthority.Decision {
+    const extra = new Set([...RunPaths.entries("read"), ...RunPaths.entries("read-write")].map((entry) => entry.path))
+    if (!extra.size) return authority
+    const keep = (root: string) => !extra.has(root)
+    return { ...authority, readable: authority.readable.filter(keep), writable: authority.writable.filter(keep) }
   }
 
   async function bindScopeWorkspace(scope: Scope, authority: ExecutionAuthority.Decision): Promise<Scope> {
@@ -790,11 +800,12 @@ export namespace ComputeJobs {
   }
 
   /** Refuse to copy files for a job whose session ran with extra sandbox paths,
-   * unless this very run dispatched it. A process with no paths, or other ones,
-   * could store a hidden file as a result, upload it, or replace a read-only one. */
+   * unless this run started or continues that session: its own paths then apply.
+   * Any other process could store a hidden file as a result, upload it, or
+   * replace a read-only one. */
   async function assertRunPaths(job: Job): Promise<void> {
-    if (dispatched.has(job.id) || !job.authority) return
-    const session = await Storage.read<{ runPaths?: true }>([
+    if (!job.authority) return
+    const session = await Storage.read<Session.Info>([
       "session",
       job.authority.projectID,
       job.authority.sessionID,
@@ -802,9 +813,10 @@ export namespace ComputeJobs {
       if (Storage.NotFoundError.isInstance(error)) return
       throw error
     })
-    if (!session?.runPaths) return
+    // Loaded here because sessions import this module.
+    if (!session?.runPaths || (await import("../session")).Session.heldByRun(session)) return
     throw new Error(
-      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths (--sandbox-read, --sandbox-read-write or --sandbox-hide), and only the run that started the job applies them.`,
+      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths. Continue it with openscience run --session ${job.authority.sessionID} and its --sandbox-read, --sandbox-read-write and --sandbox-hide; retry_delivery then fetches a remote result.`,
     )
   }
 
@@ -3651,7 +3663,6 @@ export namespace ComputeJobs {
       )
     }
     const id = crypto.randomUUID().slice(0, 12)
-    dispatched.add(id)
     const prepared = parsed.target.kind === "modal" ? await modal(parsed, cwd!, options.modal) : undefined
     const remote = host
       ? await SshPlan.prepare({
@@ -3733,7 +3744,7 @@ export namespace ComputeJobs {
       artifact_patterns: parsed.artifacts,
       checkpoint_path: parsed.checkpoint,
       session_id: parsed.sessionID,
-      authority,
+      authority: withoutRunPaths(authority),
       scope: {
         directory: scope.workspace,
         key: scope.key,

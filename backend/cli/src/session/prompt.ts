@@ -81,6 +81,7 @@ import { HarnessState } from "@/harness/state"
 import { Toolset } from "./toolset"
 import { SessionTraceStore } from "./trace-store"
 import { SessionLoopState } from "./loop-state"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SessionRestart } from "./restart"
 import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
@@ -318,12 +319,15 @@ export namespace SessionPrompt {
    */
   export async function resumeInterrupted(now = Date.now()) {
     const resumed: string[] = []
+    // Another session must not work with the extra folders of this run. Nothing
+    // is closed, so a process without them still picks it up.
+    if (RunPaths.active()) return resumed
     for await (const session of Session.list()) {
       if (state()[session.id] || pending().has(session.id)) continue
       if (now - session.time.updated > RESUME_WINDOW_MS) continue
       // Its rules ended with the process that had them, which may also still be
       // running it. Leave it, workers included, to a run that is told to continue
-      // it: this process may have no rules, or other ones.
+      // it.
       if (session.runPaths) continue
       const messages = await Session.messages({ sessionID: session.id }).catch(() => [])
       if (!interrupted(messages)) continue

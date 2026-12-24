@@ -8,6 +8,7 @@ import { ExecutionAuthority } from "../../src/project/execution"
 import { Instance } from "../../src/project/instance"
 import { RunPaths } from "../../src/sandbox/run-paths"
 import { Session } from "../../src/session"
+import { SessionFilesystem } from "../../src/session/filesystem"
 import { tmpdir, trustProject } from "../fixture/fixture"
 
 afterEach(() => {
@@ -157,13 +158,15 @@ for (const flags of [false, true]) {
   })
 }
 
-test("a run delivers a remote job that it started itself", async () => {
+test("a remote result left undelivered is delivered to the run that continues its session, under its rules", async () => {
   await using tmp = await project()
   await using state = await tmpdir()
+  await using data = await tmpdir()
   const staging = path.join(state.path, "staging", "score.txt")
   await fs.mkdir(path.dirname(staging))
   await Bun.write(staging, "result")
   const modal = { app: "a", image: "python:3.12-slim", network: "none" as const, timeoutMinutes: 10, concurrency: 1 }
+  const calls = { close: 0, release: 0 }
   const provider: ComputeJobs.ModalProvider = {
     volume: (_project, id) => `test-${id}`,
     run: async (_context, spec, hooks) => {
@@ -172,15 +175,22 @@ test("a run delivers a remote job that it started itself", async () => {
     },
     recover: async () => ({ code: 0, outputs: [{ path: "score.txt", staging, size: 6 }] }),
     find: async () => undefined,
-    close: async () => undefined,
-    release: async () => undefined,
+    close: async () => void calls.close++,
+    release: async () => void calls.release++,
   }
   await Instance.provide({
     directory: tmp.path,
     fn: async () => {
       await trustProject()
-      RunPaths.set({ hide: [path.join(tmp.path, "private")] })
+      RunPaths.set({ read: [data.path], hide: [path.join(tmp.path, "private")] })
       const session = await Session.create({ workspace: "project" })
+      // Stands for the grant a run flag gives: it ends with the run.
+      const grant = await SessionFilesystem.grant({
+        sessionID: session.id,
+        path: data.path,
+        access: "read",
+        scope: "session",
+      })
       const request = {
         name: "score",
         command: "true",
@@ -207,6 +217,21 @@ test("a run delivers a remote job that it started itself", async () => {
         throw new Error("the job did not settle")
       }
       await until((current) => current.lifecycle?.recoverable === true)
+      expect(await Bun.file(path.join(state.path, "jobs.json")).text()).not.toContain(data.path)
+
+      // The run ends. A process that does not continue the session gets nothing.
+      RunPaths.reset()
+      Session.releaseRunPaths()
+      await SessionFilesystem.revoke(session.id, grant.id)
+      await ComputeJobs.retry(job.id, options)
+      const refused = await until((current) => !!current.capture_error)
+      expect(refused.capture_error).toContain("retry_delivery")
+      expect(refused.lifecycle).toMatchObject({ delivery: "failed", recoverable: true })
+      expect(await Bun.file(path.join(tmp.path, "score.txt")).exists()).toBe(false)
+      expect(calls).toEqual({ close: 0, release: 0 })
+
+      RunPaths.set({ hide: [path.join(tmp.path, "private")] })
+      await Session.claimRunPaths(session.id)
       await ComputeJobs.retry(job.id, options)
       const delivered = await until((current) => current.lifecycle?.resource === "closed")
       expect(delivered.capture_error).toBeUndefined()

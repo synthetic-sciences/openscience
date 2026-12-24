@@ -130,3 +130,46 @@ for (const flags of [false, true]) {
     })
   })
 }
+
+test("a run with sandbox paths does not wake another session's study with its folders", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await using extra = await tmpdir()
+  await Instance.provide({
+    directory: tmp.path,
+    init: trustProject,
+    fn: async () => {
+      const other = await Session.create({ workspace: "project" })
+      const study = await Experiments.createStudy({
+        sessionID: other.id,
+        name: "other",
+        purpose: "p",
+        metric: "loss",
+        direction: "minimize",
+        root: path.join(tmp.path, "study"),
+        concurrency: 1,
+        killCriteria: "",
+        budget: {},
+      })
+      const run = await Experiments.createRun({
+        name: "first",
+        source: "job",
+        studyID: study.id,
+        sessionID: other.id,
+      })
+      StudyDriver.boundary.processStart = Date.now() + 60_000
+      const prompts: string[] = []
+      StudyDriver.configure({ idle: () => true, prompt: async ({ text }) => void prompts.push(text) })
+
+      RunPaths.set({ "read-write": [extra.path] })
+      await StudyDriver.tick(study.id)
+      expect(prompts).toEqual([])
+      expect((await Experiments.getRun(run.id))?.status).toBe("running")
+      await expect(SessionPrompt.loop(other.id)).rejects.toThrow("not part of this run")
+      expect((await Session.get(other.id)).runPaths).toBeUndefined()
+
+      RunPaths.reset()
+      await StudyDriver.tick(study.id)
+      expect(prompts).toHaveLength(1)
+    },
+  })
+})

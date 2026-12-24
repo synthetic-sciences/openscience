@@ -219,14 +219,26 @@ export namespace Session {
     bind(await load(id))
   }
 
-  /** The marked sessions this run started or was told to continue. Having flags
-   * is not enough: they may differ from the ones the session had. */
+  /** The sessions a run with extra sandbox paths started or was told to continue. */
   const claimed = new Set<string>()
 
+  /** Whether a session is in the hands of this run, or needs no such run. */
+  export function heldByRun(session: Pick<Info, "id" | "runPaths">) {
+    return !session.runPaths || claimed.has(session.id)
+  }
+
   /** Refuse to continue a session that had extra sandbox paths unless this run
-   * claimed it: its commands would run without the rules they started with. */
+   * claimed it: having flags is not enough, they may differ from the ones it had.
+   * A run with such paths also refuses every other session, which must not work
+   * with its extra folders. */
   export function assertRunPaths(session: Info) {
-    if (!session.runPaths || claimed.has(session.id)) return
+    if (heldByRun(session)) {
+      if (!RunPaths.active() || claimed.has(session.id)) return
+      throw new RunPathsRequiredError({
+        sessionID: session.id,
+        message: `Session ${session.id} is not part of this run, so it cannot use the run's sandbox paths.`,
+      })
+    }
     throw new RunPathsRequiredError({
       sessionID: session.id,
       message: `Session ${session.id} ran with extra sandbox paths, which are not stored. To continue it, give the flags again: openscience run --session ${session.id} with its --sandbox-read, --sandbox-read-write and --sandbox-hide.`,

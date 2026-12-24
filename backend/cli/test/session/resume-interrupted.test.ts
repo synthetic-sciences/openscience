@@ -207,3 +207,36 @@ test("a session that ran with extra sandbox paths is never resumed on its own", 
     fixture.instance.stop(true)
   }
 })
+
+test("a run with sandbox paths leaves an interrupted session for a normal process", async () => {
+  const fixture = provider()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await using extra = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const now = Date.now()
+        const lead = await Session.create({ workspace: "project" })
+        const worker = await Session.create({ parentID: lead.id })
+        await interruptedTurn(lead.id, tmp.path, worker.id, now - 60_000)
+        await interruptedTurn(worker.id, tmp.path, worker.id, now - 60_000)
+
+        RunPaths.set({ "read-write": [extra.path] })
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
+        await Bun.sleep(200)
+        expect(fixture.calls()).toBe(0)
+        expect(SessionPrompt.interrupted(await Session.messages({ sessionID: worker.id }))).toBe(true)
+        RunPaths.reset()
+
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([lead.id])
+        const deadline = Date.now() + 10_000
+        while (fixture.calls() === 0 && Date.now() < deadline) await Bun.sleep(50)
+        expect(fixture.calls()).toBeGreaterThan(0)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
