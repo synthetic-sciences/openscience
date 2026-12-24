@@ -186,6 +186,46 @@ describe("the git folder of a project", () => {
     expect(found).toBe(made.id)
   })
 
+  test("does not follow a submodule folder that a command replaced", async () => {
+    await using tmp = await tmpdir()
+    const root = fs.realpathSync(tmp.path)
+    const main = path.join(root, "main")
+    const victim = path.join(root, "victim")
+    const sub = path.join(main, "sub")
+    repository(main)
+    repository(victim)
+    repository(path.join(root, "other"))
+    git(main, "submodule", "add", "-q", path.join(root, "other"), "sub")
+    const made = await Instance.provide({
+      directory: sub,
+      fn: async () => (await Worktree.create({ name: "extra" })).directory,
+    })
+    await Instance.disposeAll()
+    fs.renameSync(sub, path.join(root, "moved"))
+    fs.symlinkSync(victim, sub)
+    expect(await Instance.provide({ directory: made, fn: () => Instance.worktree })).toBe(fs.realpathSync(made))
+  })
+
+  test("does not give a former worktree its old project through a planted repository", async () => {
+    await using tmp = await tmpdir()
+    const root = fs.realpathSync(tmp.path)
+    const main = path.join(root, "main")
+    const linked = path.join(root, "linked")
+    repository(main)
+    git(main, "worktree", "add", "-q", linked)
+    const id = (directory: string) => Instance.provide({ directory, fn: () => Instance.project.id })
+    const taken = await id(main)
+    expect(await id(linked)).toBe(taken)
+    await Instance.disposeAll()
+    const planted = path.join(root, "writable", "planted")
+    fs.mkdirSync(planted, { recursive: true })
+    git(planted, "init", "-q", "--bare")
+    git(planted, "config", "core.bare", "false")
+    git(planted, "config", "core.worktree", linked)
+    fs.writeFileSync(path.join(linked, ".git"), `gitdir: ${planted}\n`)
+    expect(await id(linked)).not.toBe(taken)
+  })
+
   test("is found for a worktree with relative links", async () => {
     await using tmp = await tmpdir()
     const root = fs.realpathSync(tmp.path)

@@ -329,10 +329,19 @@ export namespace Project {
         // there is no main checkout, and commands may be able to put such a
         // folder where its parent is a place they cannot use. So the checkout is
         // its own project, unless a stored one lists it: a worktree that
-        // OpenScience made, or a project from before this rule.
-        const owner = (await stored()).find((record) =>
+        // OpenScience made, or a project from before this rule. A command can
+        // replace the folder of either one since then, so the two must still
+        // share the git folder, or the stored one must be the folder around it.
+        const listed = (await stored()).filter((record) =>
           record.project.sandboxes?.some((folder) => canonicalize(folder) === sandbox),
         )
+        const shares = await Promise.all(
+          listed.map(
+            async ({ project }) =>
+              project.worktree === path.dirname(common) || (await GitFolder.shared(project.worktree)) === common,
+          ),
+        )
+        const owner = listed.find((_, index) => shares[index])
 
         return { sandbox, worktree: owner ? canonicalize(owner.project.worktree) : sandbox, vcs: "git" as const }
       }
