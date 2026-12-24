@@ -176,6 +176,10 @@ describe.skipIf(process.platform === "win32")("run --sandbox-* launch checks", (
         expect(refused.stderr).toContain(sessionID)
         expect(refused.code).toBe(RunEvents.ExitCode.usage)
       }
+      const unknown = await t.run(["--session", "ses_absent", "--sandbox-read", t.extra, "go on"])
+      expect(unknown.stderr).toContain("Session not found: ses_absent")
+      expect(unknown.stderr).not.toContain("log file")
+      expect(unknown.code).toBe(RunEvents.ExitCode.usage)
       expect(model.requests).toHaveLength(asked)
 
       const again = await t.run(["--session", sessionID, "--sandbox-read", t.extra, "go on"])

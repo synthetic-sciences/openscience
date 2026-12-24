@@ -554,7 +554,16 @@ export namespace ComputeJobs {
           capability: authority.capability,
         }),
     })
-    if (ExecutionAuthority.narrowed(authority, current)) {
+    // A folder that only this run's flags close was not taken away: the job goes
+    // on, and what it delivers is checked file by file. Real losses still count.
+    const prepared = {
+      ...authority,
+      // Such a folder can have been the working folder, which is then another one.
+      workspace: RunPaths.refuses(authority.workspace, "write") ? current.workspace : authority.workspace,
+      readable: authority.readable.filter((root) => !RunPaths.refuses(root, "read")),
+      writable: authority.writable.filter((root) => !RunPaths.refuses(root, "write")),
+    }
+    if (ExecutionAuthority.narrowed(prepared, current)) {
       throw new Error("Execution authority changed while compute was being prepared; retry the job")
     }
     return current
@@ -820,6 +829,26 @@ export namespace ComputeJobs {
     )
   }
 
+  /** What to record for a local job whose files must stay where they are. */
+  async function refusedCapture(job: Job): Promise<Pick<Job, "capture_error"> | undefined> {
+    return assertRunPaths(job).then(
+      () => undefined,
+      (error) => {
+        if (!job.artifact_patterns?.length && !job.checkpoint_path) return {}
+        return { capture_error: error instanceof Error ? error.message : String(error) }
+      },
+    )
+  }
+
+  /** Whether this run may touch a job. One with extra sandbox paths leaves the
+   * jobs of every session it did not claim as they are: it would judge, cancel
+   * or deliver them by rules they never had. */
+  async function withinRun(job: Job) {
+    if (!RunPaths.active()) return true
+    if (!job.authority) return false
+    return (await import("../session")).Session.withinRun(job.authority.sessionID)
+  }
+
   async function recoverLocal(job: Job, scope: Scope): Promise<void> {
     if (!job.pid) return
     // Each ownership poll captures the OS process identity, so back off from
@@ -827,10 +856,11 @@ export namespace ComputeJobs {
     for (let attempt = 0; ; attempt++) {
       const exit = await localExit(scope.root, job.id)
       if (exit !== undefined) {
-        const captured = await assertRunPaths(job)
-          .then(() => capture(job))
-          .then((value) => ({ ...value, capture_error: undefined }))
-          .catch((error) => ({ capture_error: error instanceof Error ? error.message : String(error) }))
+        const captured =
+          (await refusedCapture(job)) ??
+          (await capture(job)
+            .then((value) => ({ ...value, capture_error: undefined }))
+            .catch((error) => ({ capture_error: error instanceof Error ? error.message : String(error) })))
         await change(scope.root, (jobs) => {
           const index = jobs.findIndex((item) => item.id === job.id)
           if (index < 0 || terminal.has(jobs[index]!.status)) return
@@ -1201,6 +1231,7 @@ export namespace ComputeJobs {
     // lease, so the map produces no deferred updates to apply afterwards.
     await Promise.all(
       jobs.map(async (job): Promise<void> => {
+        if (!(await withinRun(job))) return
         const lifecycle = job.lifecycle ?? ComputeLifecycle.from(job.status)
         const key = keyOf(root, job.id)
         const settled =
@@ -1430,10 +1461,7 @@ export namespace ComputeJobs {
                   const current = await get(job.id, { root, workspace: scope.workspace })
                   if (!current || terminal.has(current.status)) return
                   const exit = await localExit(root, current.id)
-                  const refused = await assertRunPaths(current).then(
-                    () => ({}),
-                    (error) => ({ capture_error: error instanceof Error ? error.message : String(error) }),
-                  )
+                  const refused = await refusedCapture(current)
                   if (exit !== undefined) {
                     await change(root, (jobs) => {
                       const index = jobs.findIndex((item) => item.id === current.id)
@@ -3399,6 +3427,9 @@ export namespace ComputeJobs {
     const scope = await scoped(options)
     const key = keyOf(scope.root, id)
     const stored = await get(id, { root: scope.root, workspace: scope.workspace })
+    if (stored && !(await withinRun(stored))) {
+      throw new Error(`Compute job ${id} belongs to a session that is not part of this run with extra sandbox paths`)
+    }
     if (stored?.target.kind === "ssh") {
       if (active.has(key)) throw new Error(`Compute job ${id} already has an active recovery`)
       if (!stored.ssh || !stored.authority || !stored.lifecycle?.recoverable || !terminal.has(stored.status)) {

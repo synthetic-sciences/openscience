@@ -59,8 +59,8 @@ for (const flags of [false, true]) {
           expect([name, error?.name]).toEqual([name, "SessionRunPathsRequiredError"])
           SessionPrompt.assertNotBusy(sessionID)
         }
-        // A detached result has no caller to answer to: it is dropped, not thrown.
-        await SessionWake.deliver({ sessionID, agent: "research", model, text: "done", describe: "a job" })
+        const wake = SessionWake.deliver({ sessionID, agent: "research", model, text: "done", describe: "a job" })
+        await expect(wake).rejects.toThrow("--sandbox-hide")
 
         // A fork carries the same conversation, so it is no way around.
         const fork = await Session.fork({ sessionID })

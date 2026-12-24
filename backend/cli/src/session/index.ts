@@ -227,13 +227,19 @@ export namespace Session {
     return !session.runPaths || claimed.has(session.id)
   }
 
+  /** Whether this run may act for a session: any may, except that a run with
+   * extra sandbox paths is limited to the sessions it claimed. */
+  export function withinRun(id: string) {
+    return !RunPaths.active() || claimed.has(id)
+  }
+
   /** Refuse to continue a session that had extra sandbox paths unless this run
    * claimed it: having flags is not enough, they may differ from the ones it had.
    * A run with such paths also refuses every other session, which must not work
    * with its extra folders. */
   export function assertRunPaths(session: Info) {
     if (heldByRun(session)) {
-      if (!RunPaths.active() || claimed.has(session.id)) return
+      if (withinRun(session.id)) return
       throw new RunPathsRequiredError({
         sessionID: session.id,
         message: `Session ${session.id} is not part of this run, so it cannot use the run's sandbox paths.`,

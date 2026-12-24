@@ -31,10 +31,9 @@ import { ForeignImport } from "../../session/foreign/import"
 
 const log = Log.create({ service: "server" })
 
-/** The requests that start or continue a turn, or run a command, in a session.
- * SessionPrompt refuses them too, but some of these answer 200, 202 or 204, or
- * write to the session, before it is asked. */
-const CONTINUES = /\/(message|prompt_async|command|shell|init|summarize|subagents\/[^/]+\/continue)$/
+/** The requests that continue a session but answer 200, 202 or 204, or write to
+ * it, before SessionPrompt is asked, which refuses every other one. */
+const CONTINUES = /\/(message|prompt_async|summarize|subagents\/[^/]+\/continue)$/
 
 export const SessionRoutes = lazy(() =>
   new Hono()

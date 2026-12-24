@@ -53,8 +53,6 @@ export namespace StudyDriver {
     stuckReportedAt: number
     stepBackAt: number
     ticking: boolean
-    /** Set once its session was refused, so that is logged once, not per tick. */
-    refused?: boolean
   }
 
   type Deps = {
@@ -129,13 +127,10 @@ export namespace StudyDriver {
   /** Whether this process may continue the study's session. One that ran with
    * extra sandbox paths is left, with its study, to the run that has them. */
   async function allowed(study: Experiments.Study) {
-    const current = runtime(study.id)
     return Session.assertRunPathsOf(study.sessionID).then(
       () => true,
       (error) => {
         if (!Session.RunPathsRequiredError.isInstance(error)) throw error
-        if (!current.refused) log.warn("study left alone", { study: study.id, error })
-        current.refused = true
         return false
       },
     )

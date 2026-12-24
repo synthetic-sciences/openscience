@@ -27,6 +27,7 @@ import { Session } from "@/session"
 import { SessionFilesystem } from "@/session/filesystem"
 import { SessionWorkspace } from "@/session/workspace"
 import { Instance } from "@/project/instance"
+import { Storage } from "@/storage/storage"
 import { ProjectAccess } from "@/project/access"
 import { Vcs } from "@/project/vcs"
 import { RunPaths } from "@/sandbox/run-paths"
@@ -161,6 +162,12 @@ export async function claimSandbox() {
  * rules of this run and keeps the mark. */
 async function claimSession(sessionID: string) {
   if (!RunPaths.active()) return Session.assertRunPathsOf(sessionID)
+  await Storage.read(["session", Instance.project.id, sessionID]).catch((error) => {
+    if (!Storage.NotFoundError.isInstance(error)) throw error
+    throw new RunPaths.InvalidError(`Session not found: ${sessionID}`)
+  })
+  // A session that moved here from an older project id keeps its scratch in that
+  // project's folder, outside the one owned above.
   RunPaths.own([...(await ownFolders()), await SessionFilesystem.workspace(sessionID)])
   await Session.claimRunPaths(sessionID)
 }

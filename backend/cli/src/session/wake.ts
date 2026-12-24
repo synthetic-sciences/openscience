@@ -60,14 +60,6 @@ export namespace SessionWake {
     source?: Source
     label?: string
   }) {
-    const refused = await Session.assertRunPathsOf(input.sessionID).then(
-      () => undefined,
-      (error) => {
-        if (Session.RunPathsRequiredError.isInstance(error)) return error
-        throw error
-      },
-    )
-    if (refused) return log.warn("a detached result was not delivered", { what: input.describe, error: refused })
     const settings = await inherited(input.sessionID)
     const message = await SessionPrompt.prompt({
       sessionID: input.sessionID,
