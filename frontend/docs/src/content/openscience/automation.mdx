@@ -37,7 +37,7 @@ Use a clearly scoped project and request. The command's ability to run still dep
 
 ## Set which files a run can reach
 
-A run starts with access to its project folder and its scratch folder. It asks before it uses another folder, and `--auto-approve` says yes to those requests. These options of `openscience run` set the access to a path for one run, on Linux and macOS. Each takes a file or a folder, and you can repeat it. Use `--sandbox-hide` for each folder that must stay private.
+A run starts with access to its project folder and its scratch folder. It asks before it uses another folder, and **`--auto-approve` says yes to those requests**, so a folder that you do not name is not blocked. These options of `openscience run` set the access to a path for one run, on Linux and macOS. Each takes a file or a folder, and you can repeat it.
 
 | Option                        | Effect                                          |
 | ----------------------------- | ----------------------------------------------- |
@@ -53,6 +53,15 @@ openscience run --auto-approve \
   --sandbox-hide /runs/7/shared/private \
   "Improve the model"
 ```
+
+To limit a run to the project, its scratch folder and the paths you name, deny every other folder:
+
+```bash
+OPENSCIENCE_PERMISSION='{"external_directory":"deny"}' \
+  openscience run --auto-approve --sandbox-read /data/task "Improve the model"
+```
+
+Still use `--sandbox-hide` for a private folder that is inside one of those places.
 
 The rules apply to commands, notebooks, file tools, local compute jobs and delegated workers. No approval card appears for these paths. When one path is inside another, `--sandbox-hide` always wins; otherwise the most specific path wins. A folder approved during the run never makes a `--sandbox-read` path writable.
 
