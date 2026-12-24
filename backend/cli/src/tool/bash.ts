@@ -34,6 +34,8 @@ import { CommandRuntime } from "@/science/command/registry"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { KernelEnvironmentMutation } from "@/science/kernel/environment-mutation"
 import { FileOutputReceipts } from "@/file/output-receipts"
+import { RunPaths } from "../sandbox/run-paths"
+import { SafeDirectoryIO } from "../file/safe-directory-io"
 
 const MAX_METADATA_LENGTH = 30_000
 /** How often the live output card is refreshed while a command runs. */
@@ -225,7 +227,12 @@ export const BashTool = Tool.define("bash", async () => {
       const workspace = authority.workspace
       const requested = params.workdir || workspace
       const target = path.isAbsolute(requested) ? requested : path.resolve(workspace, requested)
-      const cwd = (await Filesystem.canonical(target)) ?? path.resolve(target)
+      const found = await Filesystem.canonical(target)
+      // A path that cannot be looked up cannot be checked against the rules.
+      if (!found && RunPaths.active()) throw new SessionFilesystem.InvalidPathError({ path: path.resolve(target) })
+      const cwd = found ?? path.resolve(target)
+      // A missing folder is created below, in this process, so it counts as a write.
+      SessionFilesystem.assertRunPath(ctx.sessionID, cwd, (await Filesystem.exists(cwd)) ? "read" : "write")
       const contained = (value: string) => writable.some((root) => Filesystem.contains(root, value))
       // `timeout > 0` is what arms the timer below, so a zero passed
       // validation and then removed the only bound on the command while the
@@ -243,7 +250,9 @@ export const BashTool = Tool.define("bash", async () => {
       // turn `cd /tmp` into read access to /private on macOS.
       const folders = new Set<string>()
       if (!contained(cwd)) {
-        directories.set(cwd, "write")
+        // A read-only folder of this run is a valid place to start; the sandbox
+        // stops a write there.
+        directories.set(cwd, SessionFilesystem.runGranted(cwd, "read") ? "read" : "write")
         folders.add(cwd)
       }
       const patterns = new Set<string>()
@@ -343,6 +352,7 @@ export const BashTool = Tool.define("bash", async () => {
       if (network && networkHosts.size === 0) networkHosts.add("remote")
 
       for (const [directory, access] of directories) {
+        SessionFilesystem.assertRunPath(ctx.sessionID, directory, access)
         const granted =
           access === "write" && authority.sandbox.enabled
             ? await SessionFilesystem.allows({ sessionID: ctx.sessionID, path: directory, access }).catch((error) => {
@@ -356,7 +366,9 @@ export const BashTool = Tool.define("bash", async () => {
             `External write paths must be connected to this project before a sandboxed shell can use them: ${directory}.`,
           )
         }
-        if (authority.sandbox.enabled) {
+        // The person who started the run already answered for its own paths, and
+        // a deny rule on this question would win over that answer.
+        if (authority.sandbox.enabled && !SessionFilesystem.runGranted(directory, access)) {
           const parent = folders.has(directory) ? directory : path.dirname(directory)
           const glob = path.join(parent, "*")
           await ctx.ask({
@@ -389,7 +401,12 @@ export const BashTool = Tool.define("bash", async () => {
         readable.add(authorized.path)
       }
       const { existsSync, mkdirSync } = await import("fs")
-      if (!existsSync(cwd)) mkdirSync(cwd, { recursive: true })
+      // With path rules the folder is made from an open handle: a link that took
+      // a parent's place after the check would lead the plain call elsewhere.
+      if (!existsSync(cwd)) {
+        if (RunPaths.active()) await SafeDirectoryIO.ensureDirectory(cwd)
+        else mkdirSync(cwd, { recursive: true })
+      }
 
       // Preserve the exact source at the authorization boundary. Extracted
       // command patterns remain useful for configured deny rules and approval

@@ -31,6 +31,7 @@ import { AuthoritySignal } from "@/project/authority-signal"
 import { Project } from "@/project/project"
 import { ProjectPreview } from "./project-preview"
 import { NotebookSaves } from "@/science/notebook/saves"
+import { RunPaths } from "@/sandbox/run-paths"
 
 export namespace File {
   const log = Log.create({ service: "file" })
@@ -1268,6 +1269,7 @@ export namespace File {
     const add = async (candidate: string, root: string) => {
       const canonical = await Filesystem.canonical(candidate)
       if (!canonical || !Filesystem.contains(root, canonical) || FileTrash.protectedPath(canonical)) return
+      if (RunPaths.refuses(canonical, "read")) return
       const regular = await fs.promises.stat(canonical).then(
         (stat) => stat.isFile(),
         () => false,

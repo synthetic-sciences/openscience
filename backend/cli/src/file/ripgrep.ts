@@ -8,6 +8,7 @@ import { lazy } from "@synsci/util/lazy"
 
 import { ZipReader, BlobReader, BlobWriter } from "@zip.js/zip.js"
 import { Log } from "@/util/log"
+import { RunSearch } from "@/sandbox/run-search"
 
 export namespace Ripgrep {
   const log = Log.create({ service: "ripgrep" })
@@ -211,6 +212,8 @@ export namespace Ripgrep {
     follow?: boolean
     maxDepth?: number
     signal?: AbortSignal
+    /** From RunSearch.roots: search in the sandbox, which shows only these. */
+    roots?: string[]
   }) {
     input.signal?.throwIfAborted()
 
@@ -236,8 +239,9 @@ export namespace Ripgrep {
       })
     }
 
-    const proc = Bun.spawn(args, {
-      cwd: input.cwd,
+    using wrapped = input.roots ? await RunSearch.wrap(args, input.cwd, input.roots) : undefined
+    const proc = Bun.spawn(wrapped?.argv ?? args, {
+      cwd: wrapped ? undefined : input.cwd,
       stdout: "pipe",
       stderr: "ignore",
       signal: input.signal,

@@ -27,6 +27,7 @@ import { SessionFilesystem } from "@/session/filesystem"
 import { AuthoritySignal } from "@/project/authority-signal"
 import { SafeDirectoryIO } from "../file/safe-directory-io"
 import { SafeFileIO } from "../file/safe-io"
+import { RunPaths } from "../sandbox/run-paths"
 import { FileIdentity } from "../file/identity"
 import { Log } from "../util/log"
 
@@ -67,6 +68,12 @@ async function revalidate(change: FileChange, target = false) {
 }
 
 async function readApprovedFile(filepath: string): Promise<ApprovedFile> {
+  // With path rules, a folder above the file must not have become a link to a
+  // hidden one; the plain open below looks only at the file itself.
+  if (RunPaths.active()) {
+    const file = await SafeFileIO.read(filepath)
+    return { bytes: file.bytes, content: file.bytes.toString("utf8"), dev: file.dev, ino: file.ino, mode: file.mode }
+  }
   const requested = await FileIdentity.lstat(filepath)
   if (requested.isSymbolicLink()) throw new Error(`Refusing to edit a symbolic link: ${filepath}`)
   const handle = await fs.open(filepath, FS.O_RDONLY | FS.O_NOFOLLOW)
@@ -193,6 +200,12 @@ async function readDisplacedFile(filepath: string, approved: ApprovedFile) {
 }
 
 async function stageFile(target: string, content: string, mode: number) {
+  // With path rules, both steps go through a handle on the checked folder.
+  if (RunPaths.active()) {
+    const staged = path.join(path.dirname(target), `.openscience-edit-${crypto.randomUUID()}.tmp`)
+    await SafeDirectoryIO.write(staged, content, { mode })
+    return staged
+  }
   await fs.mkdir(path.dirname(target), { recursive: true })
   const canonical = await Filesystem.canonical(target)
   if (!canonical || canonical !== target) throw new Error(`Edit destination became ambiguous: ${target}`)
@@ -202,6 +215,11 @@ async function stageFile(target: string, content: string, mode: number) {
 }
 
 async function installExclusive(staged: string, target: string) {
+  if (RunPaths.active()) {
+    await assertAbsent(target)
+    await SafeDirectoryIO.moveNoReplace(staged, target, await SafeDirectoryIO.inspect(staged))
+    return
+  }
   try {
     // link() is an atomic no-replace install on the target filesystem.
     await fs.link(staged, target)

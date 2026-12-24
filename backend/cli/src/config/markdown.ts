@@ -1,6 +1,7 @@
 import { NamedError } from "@synsci/util/error"
 import matter from "gray-matter"
 import { z } from "zod"
+import { RunText } from "../sandbox/run-text"
 
 export namespace ConfigMarkdown {
   export const FILE_REGEX = /(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)/g
@@ -68,7 +69,7 @@ export namespace ConfigMarkdown {
   }
 
   export async function parse(filePath: string) {
-    const template = await Bun.file(filePath).text()
+    const template = await RunText.read(filePath)
 
     try {
       const md = matter(template)
