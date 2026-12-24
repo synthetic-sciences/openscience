@@ -7,7 +7,8 @@ import { OpenScience } from "../../src/openscience"
 import { HostPrograms } from "../../src/process/host-programs"
 import { Instance } from "../../src/project/instance"
 import { Sandbox } from "../../src/sandbox/sandbox"
-import { tmpdir } from "../fixture/fixture"
+import { Worktree } from "../../src/worktree"
+import { tmpdir, trustProject } from "../fixture/fixture"
 
 const windows = process.platform === "win32"
 const PATH = process.env.PATH
@@ -117,6 +118,26 @@ test.skipIf(windows)("a start by name does not follow a link into the project ei
   process.env.PATH = [safe, PATH].join(path.delimiter)
   HostPrograms.exclude(project)
   await Bun.$`git --version`.quiet()
+  expect(await ran()).toBe("")
+})
+
+test.skipIf(windows)("the start command of a new worktree does not get its shell from the project", async () => {
+  await using tmp = await tmpdir()
+  const { project, ran } = await planted(tmp.path, "bash", "git")
+  await Bun.$`git -c user.name=t -c user.email=t@t commit -q --allow-empty -m first`
+    .env({ ...process.env, PATH })
+    .cwd(project)
+    .quiet()
+  const done = path.join(tmp.path, "done")
+  await Instance.provide({
+    directory: project,
+    fn: async () => {
+      await trustProject()
+      await Worktree.create({ startCommand: `touch '${done}'` })
+      for (let i = 0; i < 100 && !(await Bun.file(done).exists()); i++) await Bun.sleep(50)
+    },
+  })
+  expect(await Bun.file(done).exists()).toBe(true)
   expect(await ran()).toBe("")
 })
 

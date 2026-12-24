@@ -70,7 +70,10 @@ export const PrCommand = cmd({
         UI.println()
 
         const { spawn } = await import("child_process")
-        const openscienceProcess = spawn("openscience", [], {
+        // Found outside the project first: the new process gets the user's PATH.
+        const binary = HostPrograms.which("openscience")
+        if (!binary) throw new Error("openscience was not found on PATH outside this project")
+        const openscienceProcess = spawn(binary, [], {
           stdio: "inherit",
           cwd: process.cwd(),
           env: HostPrograms.environment(process.env),

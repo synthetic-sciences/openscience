@@ -20,6 +20,23 @@ async function scope() {
   return { folders: project.folders, options: (await ProjectAccess.status(project.info)).sandbox }
 }
 
+/** The start of a stream. The rest is read and dropped, so that the program does
+ * not stop on a full pipe, until the program ends. */
+async function head(stream: ReadableStream<Uint8Array>, ended: Promise<unknown>, limit = 64 * 1024) {
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  // A child of the program can hold the pipe open after it.
+  void ended.then(() => Bun.sleep(200)).then(() => reader.cancel().catch(() => undefined))
+  while (true) {
+    const next = await reader.read().catch(() => ({ done: true as const, value: undefined }))
+    if (next.done) return Buffer.concat(chunks).toString()
+    if (size >= limit) continue
+    chunks.push(next.value.slice(0, limit - size))
+    size += next.value.byteLength
+  }
+}
+
 /** Run a program that may load code from the project the way the agent's commands
  * run: in the sandbox, unless the user turned that off. An interpreter outside
  * the project counts too: an editable install makes it load the project's code. */
@@ -55,7 +72,7 @@ export async function trial(
         timeoutMs: input.timeoutMs ?? 10_000,
         signal: input.signal,
       }),
-      new Response(child.stderr).text().catch(() => ""),
+      head(child.stderr, child.exited),
     ])
     return { code: result.timedOut ? null : result.code, output: result.bytes.toString(), errors }
   } finally {

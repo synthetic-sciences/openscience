@@ -2,7 +2,10 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../../src/project/instance"
+import { RunSearch } from "../../src/sandbox/run-search"
 import { Sandbox } from "../../src/sandbox/sandbox"
+import { Session } from "../../src/session"
+import { SessionFilesystem } from "../../src/session/filesystem"
 import { SignInStorage } from "../../src/sign-in-storage"
 import { GlobTool } from "../../src/tool/glob"
 import { GrepTool } from "../../src/tool/grep"
@@ -73,5 +76,30 @@ test.skipIf(!Sandbox.available()).each(["glob", "list"] as const)(
     const result = await swapped("data", tool)
     expect(result.before).toContain("notes.txt")
     expect(result.after).not.toContain("secret-name.txt")
+  },
+)
+
+test.skipIf(!Sandbox.available())(
+  "a session searches its own folder, and not a folder that it was not given",
+  async () => {
+    await using _sandbox = await sandboxedExecution()
+    await using tmp = await tmpdir()
+    await using other = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const session = await Session.create({})
+        const scratch = await fs.realpath(await SessionFilesystem.workspace(session.id))
+        await fs.writeFile(path.join(scratch, "notes.txt"), "needle in scratch")
+        const found = await (
+          await GrepTool.init()
+        ).execute({ pattern: "needle", path: scratch }, { ...ctx, sessionID: session.id })
+        expect(found.output).toContain("needle in scratch")
+        const wrap = RunSearch.wrapper({ sessionID: session.id, target: other.path })
+        await expect(wrap(["/usr/bin/true"], other.path)).rejects.toThrow(
+          "not inside a folder that this session may read",
+        )
+      },
+    })
   },
 )

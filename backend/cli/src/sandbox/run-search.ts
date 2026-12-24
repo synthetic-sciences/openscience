@@ -25,7 +25,12 @@ export namespace RunSearch {
   /** The folder to show to the search. This is the granted root, not the searched
    * folder: the sandbox would mount a link in its place, and show the target. */
   async function root(input: Input, writable: string[]) {
-    const granted = input.sessionID.startsWith("ses_") ? await SessionFilesystem.processReadRoots(input.sessionID) : []
+    const granted = input.sessionID.startsWith("ses_")
+      ? [
+          await SessionFilesystem.workspace(input.sessionID),
+          ...(await SessionFilesystem.processReadRoots(input.sessionID)),
+        ]
+      : []
     const known = [
       Instance.directory,
       ...(Instance.project.vcs === "git" ? [Instance.worktree] : []),
@@ -39,6 +44,8 @@ export namespace RunSearch {
     // The outermost one: a root inside another may be a folder that a command can swap.
     const outer = around.toSorted((a, b) => a.length - b.length)[0]
     if (outer) return outer
+    // Without a session there is no record of the approval, which named this folder.
+    if (!input.sessionID.startsWith("ses_")) return input.target
     throw new SessionFilesystem.InvalidPathError({
       path: input.target,
       message: `Refusing to search ${input.target}: it is not inside a folder that this session may read`,
