@@ -6,6 +6,7 @@ import { Session } from "@/session"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Storage } from "@/storage/storage"
 import { Filesystem } from "@/util/filesystem"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SignInStorage } from "@/sign-in-storage"
 import { FileTrash } from "./trash"
 
@@ -40,7 +41,7 @@ export namespace ProjectPreview {
       return
     const target = await Filesystem.canonical(path.resolve(root, file))
     if (!target || !Filesystem.contains(root, target) || FileTrash.protectedPath(target)) return
-    if (await SignInStorage.contains(target)) return
+    if (RunPaths.refuses(target, "read") || (await SignInStorage.contains(target))) return
     return target
   }
 

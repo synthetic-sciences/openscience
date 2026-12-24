@@ -7,6 +7,8 @@ import { Instance } from "../project/instance"
 import path from "path"
 import fs from "node:fs/promises"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
+import { SafeFileIO } from "../file/safe-io"
+import { RunSearch } from "../sandbox/run-search"
 import { SignInStorage } from "../sign-in-storage"
 
 const MAX_LINE_LENGTH = 2000
@@ -98,13 +100,21 @@ export const GrepTool = Tool.define("grep", {
     // match from ripgrep's working directory, so it runs in the folder.
     const profile = await SignInStorage.exclusions(searchPath)
     for (const glob of profile.globs) args.push("--glob", glob)
-    args.push(searchPath)
+
+    // With path rules, one file is read here and given to ripgrep, and a folder
+    // is searched in the sandbox: ripgrep opens a name again after the check.
+    const roots = await RunSearch.roots(ctx.sessionID, authorized?.authorization)
+    const single = roots && (await fs.stat(searchPath).catch(() => undefined))?.isFile()
+    const source = single ? await SafeFileIO.open(searchPath) : undefined
+    args.push(source ? "-" : searchPath)
 
     ctx.abort.throwIfAborted()
-    const proc = Bun.spawn([rgPath, ...args], {
+    using wrapped = roots && !source ? await RunSearch.wrap([rgPath, ...args], searchPath, roots) : undefined
+    const proc = Bun.spawn(wrapped?.argv ?? [rgPath, ...args], {
       // Only with exclusions: they exist only for a folder, and a file search
       // path cannot be a working directory. Output paths stay absolute either way.
-      cwd: profile.globs.length ? searchPath : undefined,
+      cwd: profile.globs.length && !wrapped ? searchPath : undefined,
+      stdin: source ? new Response(source.stream()) : undefined,
       stdout: "pipe",
       stderr: "pipe",
       signal: ctx.abort,
@@ -148,7 +158,8 @@ export const GrepTool = Tool.define("grep", {
     for (const line of collected.lines) {
       if (!line) continue
 
-      const [filePath, lineNumStr, ...lineTextParts] = line.split("|")
+      const [name, lineNumStr, ...lineTextParts] = line.split("|")
+      const filePath = source ? searchPath : name
       if (!filePath || !lineNumStr || lineTextParts.length === 0) continue
 
       const lineNum = parseInt(lineNumStr, 10)

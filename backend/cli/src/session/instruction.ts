@@ -9,6 +9,8 @@ import { Flag } from "@/flag/flag"
 import { Log } from "../util/log"
 import type { MessageV2 } from "./message-v2"
 import { Network } from "@/settings/network"
+import { RunPaths } from "@/sandbox/run-paths"
+import { RunText } from "@/sandbox/run-text"
 
 const log = Log.create({ service: "instruction" })
 
@@ -73,7 +75,15 @@ async function resolveRelative(instruction: string, limit: number): Promise<stri
   return globUp(instruction, Flag.OPENSCIENCE_CONFIG_DIR, Flag.OPENSCIENCE_CONFIG_DIR, limit)
 }
 
+async function visible(paths: string[]) {
+  const checked = await Promise.all(paths.map(async (item) => ((await RunText.visible(item)) ? [item] : [])))
+  return checked.flat()
+}
+
 async function local(filepath: string) {
+  // With path rules: checked again and read through one handle, because the
+  // name may lead to a hidden file by now.
+  if (RunPaths.active()) return RunText.read(filepath, { maxBytes: SOURCE_BYTES })
   const canonical = await fs.realpath(filepath)
   const handle = await fs.open(canonical, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0) | (FS.O_NONBLOCK ?? 0))
   try {
@@ -190,7 +200,7 @@ export namespace InstructionPrompt {
 
     if (!Flag.OPENSCIENCE_DISABLE_PROJECT_CONFIG) {
       for (const file of FILES) {
-        const matches = await Filesystem.findUp(file, Instance.directory, Instance.worktree)
+        const matches = await visible(await Filesystem.findUp(file, Instance.directory, Instance.worktree))
         if (matches.length > 0) {
           matches.slice(0, SOURCE_COUNT - paths.size).forEach((p) => paths.add(path.resolve(p)))
           break
@@ -200,7 +210,7 @@ export namespace InstructionPrompt {
 
     for (const file of globalFiles()) {
       if (paths.size >= SOURCE_COUNT) break
-      if (await Bun.file(file).exists()) {
+      if ((await Bun.file(file).exists()) && (await RunText.visible(file))) {
         paths.add(path.resolve(file))
         break
       }
@@ -213,14 +223,16 @@ export namespace InstructionPrompt {
         if (instruction.startsWith("~/")) {
           instruction = path.join(Global.Path.home, instruction.slice(2))
         }
-        const matches = path.isAbsolute(instruction)
-          ? await globUp(
-              path.basename(instruction),
-              path.dirname(instruction),
-              path.dirname(instruction),
-              SOURCE_COUNT - paths.size,
-            )
-          : await resolveRelative(instruction, SOURCE_COUNT - paths.size)
+        const matches = await visible(
+          path.isAbsolute(instruction)
+            ? await globUp(
+                path.basename(instruction),
+                path.dirname(instruction),
+                path.dirname(instruction),
+                SOURCE_COUNT - paths.size,
+              )
+            : await resolveRelative(instruction, SOURCE_COUNT - paths.size),
+        )
         matches.slice(0, SOURCE_COUNT - paths.size).forEach((p) => paths.add(path.resolve(p)))
       }
     }
@@ -268,7 +280,7 @@ export namespace InstructionPrompt {
   export async function find(dir: string) {
     for (const file of FILES) {
       const filepath = path.resolve(path.join(dir, file))
-      if (await Bun.file(filepath).exists()) return filepath
+      if ((await Bun.file(filepath).exists()) && (await RunText.visible(filepath))) return filepath
     }
   }
 
