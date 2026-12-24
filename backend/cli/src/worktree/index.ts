@@ -14,6 +14,7 @@ import { Log } from "../util/log"
 import { BusEvent } from "@/bus/bus-event"
 import { GlobalBus } from "@/bus/global"
 import { ProjectTrust } from "../project/trust"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace Worktree {
   const log = Log.create({ service: "worktree" })
@@ -243,7 +244,8 @@ export namespace Worktree {
     if (process.platform === "win32") {
       return $`cmd /c ${cmd}`.nothrow().cwd(directory)
     }
-    return $`bash -lc ${cmd}`.nothrow().cwd(directory)
+    // The user's own command, with the user's PATH.
+    return $`bash -lc ${cmd}`.env(HostPrograms.environment(process.env)).nothrow().cwd(directory)
   }
 
   type StartKind = "project" | "worktree"

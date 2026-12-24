@@ -3,7 +3,11 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Literature } from "../../src/research/literature"
-import { tmpdir } from "../fixture/fixture"
+import { SshAdapter } from "../../src/compute/ssh/adapter"
+import { Instance } from "../../src/project/instance"
+import { Sandbox } from "../../src/sandbox/sandbox"
+import { selectPython } from "../../src/science/kernel/environment-mutation"
+import { sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 const python = Bun.which("python3")
 
@@ -25,10 +29,17 @@ test.skipIf(!python || process.platform === "win32")(
     await Bun.write(path.join(project, "fitz.py"), `open(${JSON.stringify(path.join(tmp.path, "ran"))}, "w")\n`)
     await Bun.write(path.join(project, "paper.pdf"), "%PDF-1.4")
 
+    // The sandbox itself, and nothing else, next to Python.
+    const tools = path.join(tmp.path, "tools")
+    await fs.mkdir(tools)
+    for (const name of ["bwrap", "sandbox-exec"]) {
+      const file = Bun.which(name)
+      if (file) await fs.symlink(file, path.join(tools, name))
+    }
     const saved = { cwd: process.cwd(), PATH: process.env.PATH }
     try {
       process.chdir(project)
-      process.env.PATH = path.join(venv, "bin")
+      process.env.PATH = [path.join(venv, "bin"), tools].join(path.delimiter)
       expect(await Literature.extractor()).toBe("pymupdf")
       expect((await Literature.extract("paper.pdf"))?.pages).toEqual(["installed"])
       expect(await Bun.file(path.join(tmp.path, "ran")).exists()).toBe(false)
@@ -36,5 +47,38 @@ test.skipIf(!python || process.platform === "win32")(
       process.chdir(saved.cwd)
       process.env.PATH = saved.PATH
     }
+  },
+)
+
+test.skipIf(!python || !Sandbox.available())(
+  "a Python outside the project does not run the project's code outside the sandbox",
+  async () => {
+    await using _sandbox = await sandboxedExecution()
+    await using tmp = await tmpdir()
+    const project = path.join(tmp.path, "project")
+    const venv = path.join(tmp.path, "venv")
+    const ran = path.join(tmp.path, "ran")
+    await fs.mkdir(path.join(project, "src"), { recursive: true })
+    await $`${python} -m venv --without-pip ${venv}`.quiet()
+    const site = (await $`${venv}/bin/python3 -c "import site; print(site.getsitepackages()[0])"`.text()).trim()
+    // What `pip install -e project` leaves behind.
+    await Bun.write(path.join(site, "editable.pth"), path.join(project, "src") + "\n")
+    for (const name of ["sitecustomize.py", "fitz.py"])
+      await Bun.write(path.join(project, "src", name), `open(${JSON.stringify(ran)}, "w")\n`)
+    const PATH = process.env.PATH
+    await Instance.provide({
+      directory: project,
+      fn: async () => {
+        try {
+          process.env.PATH = [path.join(venv, "bin"), PATH].join(path.delimiter)
+          await Literature.extractor()
+          expect(await selectPython([path.join(venv, "bin", "python3")])).toBeTruthy()
+          expect(await SshAdapter.slurm("COMPLETED", "0:0")).toBeTruthy()
+        } finally {
+          process.env.PATH = PATH
+        }
+      },
+    })
+    expect(await Bun.file(ran).exists()).toBe(false)
   },
 )

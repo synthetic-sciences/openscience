@@ -2,6 +2,7 @@ import { UI } from "../ui"
 import { cmd } from "./cmd"
 import { Instance } from "@/project/instance"
 import { $ } from "bun"
+import { HostPrograms } from "@/process/host-programs"
 
 export const PrCommand = cmd({
   command: "pr <number>",
@@ -72,6 +73,7 @@ export const PrCommand = cmd({
         const openscienceProcess = spawn("openscience", [], {
           stdio: "inherit",
           cwd: process.cwd(),
+          env: HostPrograms.environment(process.env),
         })
 
         await new Promise<void>((resolve, reject) => {

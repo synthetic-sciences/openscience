@@ -4,6 +4,7 @@ import path from "node:path"
 import { Experiments } from "../../src/experiments"
 import { StudyLedger } from "../../src/experiments/ledger"
 import { TrackingSDK } from "../../src/experiments/sdk"
+import { SafeFileIO } from "../../src/file/safe-io"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { StudyTool } from "../../src/tool/study"
@@ -86,7 +87,7 @@ link("the ledger is not written through a planted link", async () => {
     await fs.rename(path.join(dir, "study"), path.join(dir, "old"))
     await fs.symlink(out, path.join(dir, "study"))
     await expect(StudyLedger.render(study.id)).rejects.toThrow()
-    await expect(start()).rejects.toThrow("was replaced by a link")
+    await expect(start()).rejects.toThrow("cwd must stay inside the study root")
   })
 })
 
@@ -104,6 +105,9 @@ test("two renders at the same time both succeed", async () => {
     const study = (await Experiments.listStudies())[0]!
     await fs.writeFile(path.join(dir, "study.md"), "edited")
     await Promise.all(Array.from({ length: 4 }, () => StudyLedger.render(study.id)))
+    const file = path.join(dir, "both.txt")
+    await Promise.all(Array.from({ length: 40 }, (_, index) => SafeFileIO.put(file, `writer ${index}`)))
+    expect((await fs.readdir(dir)).filter((name) => name.endsWith(".tmp"))).toEqual([])
     expect(await fs.readFile(path.join(dir, "study.md"), "utf8")).toStartWith("# s")
   })
 })

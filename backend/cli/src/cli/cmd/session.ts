@@ -88,6 +88,7 @@ const SessionListCommand = cmd({
       if (shouldPaginate) {
         const proc = Bun.spawn({
           cmd: pagerCmd(),
+          env: process.env,
           stdin: "pipe",
           stdout: "inherit",
           stderr: "inherit",

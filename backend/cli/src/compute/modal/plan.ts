@@ -171,6 +171,7 @@ export namespace ModalPlan {
     )
     if (git && repository && files.length) {
       const proc = Bun.spawn([git, "-C", root, "check-ignore", "--no-index", "-z", "--stdin"], {
+        env: process.env,
         stdin: new Blob([`${files.join("\0")}\0`]),
         stdout: "pipe",
         stderr: "ignore",

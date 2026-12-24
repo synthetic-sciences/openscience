@@ -9,6 +9,7 @@ import { lazy } from "@synsci/util/lazy"
 import { ZipReader, BlobReader, BlobWriter } from "@zip.js/zip.js"
 import { Log } from "@/util/log"
 import { HostPrograms } from "@/process/host-programs"
+import type { RunSearch } from "@/sandbox/run-search"
 
 export namespace Ripgrep {
   const log = Log.create({ service: "ripgrep" })
@@ -151,6 +152,7 @@ export namespace Ripgrep {
 
         const proc = Bun.spawn(args, {
           cwd: Global.Path.bin,
+          env: process.env,
           stderr: "pipe",
           stdout: "pipe",
         })
@@ -212,10 +214,12 @@ export namespace Ripgrep {
     follow?: boolean
     maxDepth?: number
     signal?: AbortSignal
+    /** How to start the search, for a search made for the agent. */
+    wrap?: RunSearch.Wrap
   }) {
     input.signal?.throwIfAborted()
 
-    const args = [await filepath(), "--files", "--glob=!.git/*", "--glob=!.openscience-trash/**"]
+    const args: [string, ...string[]] = [await filepath(), "--files", "--glob=!.git/*", "--glob=!.openscience-trash/**"]
     if (input.follow === true) args.push("--follow")
     if (input.hidden !== false) args.push("--hidden")
     if (input.noIgnore) args.push("--no-ignore")
@@ -237,8 +241,10 @@ export namespace Ripgrep {
       })
     }
 
-    const proc = Bun.spawn(args, {
-      cwd: input.cwd,
+    using search = await input.wrap?.(args, input.cwd)
+    const proc = Bun.spawn(search?.argv ?? args, {
+      cwd: search ? search.cwd : input.cwd,
+      env: process.env,
       stdout: "pipe",
       stderr: "ignore",
       signal: input.signal,

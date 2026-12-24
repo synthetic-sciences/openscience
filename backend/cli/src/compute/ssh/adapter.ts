@@ -1710,7 +1710,7 @@ finally:
     const script = path.join(root, "control.py")
     try {
       await fs.writeFile(script, CONTROL, { mode: 0o700 })
-      const proc = spawn("python3", [script, "__slurm", state, exit], { stdio: ["ignore", "pipe", "pipe"] })
+      const proc = spawn("python3", ["-I", "-S", script, "__slurm", state, exit], { stdio: ["ignore", "pipe", "pipe"] })
       const result = await collect(proc, { timeoutMs: 5_000, maxStdoutBytes: 64 * 1024 })
       if (result.code !== 0) throw new Error(result.error || result.stderr || "Slurm state parser failed")
       return parse<Result>(result.stdout)
@@ -1753,9 +1753,9 @@ finally:
   }
 
   async function install(root: string, staging: string, files: Manifest["files"], options: OperationOptions) {
-    // -I: without it Python loads modules from the current folder, the project,
-    // where a sandboxed command could have written one.
-    const proc = spawn("python3", ["-I", "-c", BROKER, root, staging], {
+    // -I: no modules from the current folder, the project, where a sandboxed
+    // command could have written one. -S: none from an editable install of it.
+    const proc = spawn("python3", ["-I", "-S", "-c", BROKER, root, staging], {
       stdio: ["pipe", "pipe", "pipe"],
     })
     ProcessInput.send(proc.stdin, JSON.stringify({ files }))

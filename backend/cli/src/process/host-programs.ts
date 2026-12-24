@@ -28,23 +28,52 @@ export namespace HostPrograms {
   const real = (value: string) => attempt(() => realpathSync.native(value)) ?? path.resolve(value)
 
   /** Whether a command can change where `value` leads: it, a folder above it or
-   * any link on the way is in a folder that commands can write in. */
+   * any link on the way is in a folder that commands can write in. The real
+   * spelling counts as well: on macOS, `/Users/Me` and `/users/me` are one folder. */
   function writable(value: string) {
     if (!path.isAbsolute(value)) return true
     const within = (at: string) => [...state.roots].some((root) => Filesystem.contains(root, at))
+    const split = (at: string) => at.split(path.sep).filter((part) => part && part !== ".")
     const step = (at: string, rest: string[], links: number): boolean => {
-      if (within(at) || links > 40) return true
+      if (within(at) || within(real(at)) || links > 40) return true
       const [next, ...after] = rest
       if (next === undefined) return false
+      if (next === "..") return step(path.dirname(at), after, links)
       const entry = path.join(at, next)
       const target = attempt(() => readlinkSync(entry))
       if (target === undefined) return step(entry, after, links)
-      const followed = path.resolve(at, target)
-      const top = path.parse(followed).root
-      return step(top, [...followed.slice(top.length).split(path.sep).filter(Boolean), ...after], links + 1)
+      return step(path.isAbsolute(target) ? path.parse(target).root : at, [...split(target), ...after], links + 1)
     }
-    const top = path.parse(value).root
-    return within(value) || step(top, path.normalize(value).slice(top.length).split(path.sep).filter(Boolean), 0)
+    return step(path.parse(value).root, split(value), 0)
+  }
+
+  /** Programs that this process starts by name. */
+  const NAMES = [
+    "git",
+    "gh",
+    "python3",
+    "tar",
+    "unzip",
+    "curl",
+    "bash",
+    "sh",
+    "less",
+    "npm",
+    "go",
+    "gem",
+    "dotnet",
+    "mix",
+  ]
+
+  /** A safe folder can hold a link into the project. A start by name follows it,
+   * so the folder that would answer for such a name goes as well. */
+  function answering(directories: string[]): string[] {
+    const bad = NAMES.map((name) => Bun.which(name, { PATH: directories.join(path.delimiter) }))
+      .filter((file): file is string => !!file && writable(file))
+      .map((file) => path.dirname(file))
+    if (!bad.length) return directories
+    const kept = directories.filter((directory) => !bad.includes(path.resolve(directory)))
+    return kept.length === directories.length ? [] : answering(kept)
   }
 
   /** Commands may write in these folders from now on. */
@@ -61,10 +90,8 @@ export namespace HostPrograms {
     if (!added.length && current === state.clean) return
     added.forEach((folder) => state.roots.add(folder))
     if (current !== state.clean) state.original = current
-    state.clean = state.original
-      .split(path.delimiter)
-      .filter((directory) => !writable(directory))
-      .join(path.delimiter)
+    const safe = state.original.split(path.delimiter).filter((directory) => !writable(directory))
+    state.clean = answering(safe).join(path.delimiter)
     process.env.PATH = state.clean
   }
 

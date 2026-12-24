@@ -1,3 +1,4 @@
+import os from "node:os"
 import path from "path"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
@@ -9,6 +10,7 @@ import { connectorRegistry } from "@/science/connectors/plugin"
 import type { ConnectorHit } from "@/science/connectors"
 import { classifyError } from "@/science/connectors/fetch-outcome"
 import { HostPrograms } from "@/process/host-programs"
+import { trial } from "@/sandbox/trial"
 
 /**
  * One literature surface over several scholarly sources.
@@ -463,14 +465,10 @@ export namespace Literature {
     tool: "pdftotext" | "pymupdf" | "pdf.js"
   }
 
-  /** `python -c` loads modules from its current folder first. In the project, an
-   * agent's command could write one, and it would run outside the sandbox.
-   * Python's -I would also hide a PyMuPDF that the user installed with --user. */
-  const OUTSIDE = path.parse(process.execPath).root
+  /** Where `pip install --user` puts PyMuPDF. */
+  const USER_SITE = [path.join(os.homedir(), ".local", "lib"), path.join(os.homedir(), "Library", "Python")]
 
   const which = HostPrograms.which
-  // PYTHONPATH can name a folder of the project as well.
-  const env = () => ({ ...process.env, PYTHONPATH: undefined })
   const python = () => which("python3") ?? which("python")
 
   /** Which PDF text extractor to use: a local one when this machine has it
@@ -480,13 +478,8 @@ export namespace Literature {
     if (which("pdftotext")) return "pdftotext"
     const binary = python()
     if (!binary) return "pdf.js"
-    const probe = Bun.spawn([binary, "-c", "import fitz"], {
-      cwd: OUTSIDE,
-      env: env(),
-      stdout: "ignore",
-      stderr: "ignore",
-    })
-    return (await probe.exited) === 0 ? "pymupdf" : "pdf.js"
+    const probe = await trial([binary, "-c", "import fitz"], { readable: USER_SITE }).catch(() => undefined)
+    return probe?.code === 0 ? "pymupdf" : "pdf.js"
   }
 
   async function bundled(pdf: string, signal?: AbortSignal): Promise<string[]> {
@@ -503,6 +496,31 @@ export namespace Literature {
     "sys.stdout.write('\\f'.join(page.get_text() for page in doc))",
   ].join("\n")
 
+  async function run(tool: "pdftotext" | "pymupdf", pdf: string, signal?: AbortSignal) {
+    if (tool === "pymupdf") {
+      // Python can load the project's code, so it runs in the sandbox.
+      const result = await trial([python() ?? "python3", "-c", PYMUPDF, pdf], {
+        readable: [...USER_SITE, path.dirname(pdf)],
+        maxBytes: 256 * 1024 * 1024,
+        timeoutMs: 5 * 60_000,
+        signal,
+      })
+      return { stdout: result.output, stderr: result.errors, code: result.code }
+    }
+    const proc = Bun.spawn([which("pdftotext") ?? "pdftotext", "-enc", "UTF-8", pdf, "-"], {
+      env: process.env,
+      stdout: "pipe",
+      stderr: "pipe",
+      signal,
+    })
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ])
+    return { stdout, stderr, code }
+  }
+
   export async function extract(file: string, signal?: AbortSignal): Promise<Extracted | undefined> {
     const pdf = path.resolve(file)
     const tool = await extractor()
@@ -512,16 +530,8 @@ export namespace Literature {
       while (pages.length && !pages[pages.length - 1]) pages.pop()
       return { pages, total, chars: pages.reduce((sum, page) => sum + page.length, 0), tool }
     }
-    const command =
-      tool === "pdftotext"
-        ? [which("pdftotext") ?? "pdftotext", "-enc", "UTF-8", pdf, "-"]
-        : [python() ?? "python3", "-c", PYMUPDF, pdf]
-    const proc = Bun.spawn(command, { cwd: OUTSIDE, env: env(), stdout: "pipe", stderr: "pipe", signal })
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ])
+    const { stdout, stderr, code } = await run(tool, pdf, signal)
+    signal?.throwIfAborted()
     if (code !== 0) throw new Error(`${tool} failed (exit ${code}): ${stderr.trim().slice(0, 300) || "no output"}`)
     const pages = stdout.split("\f").map((page) => page.replace(/[ \t]+\n/g, "\n").trim())
     // pdftotext ends every page with a form feed; PyMuPDF's are joined by one.

@@ -4,7 +4,9 @@ import path from "node:path"
 import { Instance } from "../../src/project/instance"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { SignInStorage } from "../../src/sign-in-storage"
+import { GlobTool } from "../../src/tool/glob"
 import { GrepTool } from "../../src/tool/grep"
+import { ListTool } from "../../src/tool/ls"
 import { sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 afterEach(() => Instance.disposeAll())
@@ -21,7 +23,7 @@ const ctx = {
 }
 
 /** Search `target` while a command replaces it with a link after the check. */
-async function swapped(target: string) {
+async function swapped(target: string, tool: "grep" | "glob" | "list" = "grep") {
   await using _sandbox = await sandboxedExecution()
   await using tmp = await tmpdir()
   const project = path.join(tmp.path, "project")
@@ -30,11 +32,16 @@ async function swapped(target: string) {
   await fs.mkdir(outside)
   await fs.writeFile(path.join(project, "data", "notes.txt"), "needle in the project")
   await fs.writeFile(path.join(outside, "notes.txt"), "needle outside")
+  await fs.writeFile(path.join(outside, "secret-name.txt"), "")
   return await Instance.provide({
     directory: project,
     fn: async () => {
-      const grep = await GrepTool.init()
-      const before = await grep.execute({ pattern: "needle", path: target }, ctx)
+      const search = async () => {
+        if (tool === "glob") return (await GlobTool.init()).execute({ pattern: "**/*", path: target }, ctx)
+        if (tool === "list") return (await ListTool.init()).execute({ path: path.join(project, target) }, ctx)
+        return (await GrepTool.init()).execute({ pattern: "needle", path: target }, ctx)
+      }
+      const before = await search()
       const original = SignInStorage.exclusions
       using _ = spyOn(SignInStorage, "exclusions").mockImplementation(async (root) => {
         const result = await original(root)
@@ -42,7 +49,7 @@ async function swapped(target: string) {
         await fs.symlink(path.join(outside, path.relative("data", target)), path.join(project, target))
         return result
       })
-      const after = await grep.execute({ pattern: "needle", path: target }, ctx).then(
+      const after = await search().then(
         (value) => value.output,
         (error) => String(error),
       )
@@ -57,5 +64,14 @@ test.skipIf(!Sandbox.available()).each(["data", "data/notes.txt"])(
     const result = await swapped(target)
     expect(result.before).toContain("needle in the project")
     expect(result.after).not.toContain("needle outside")
+  },
+)
+
+test.skipIf(!Sandbox.available()).each(["glob", "list"] as const)(
+  "%s does not show names through a link that replaces the folder after the check",
+  async (tool) => {
+    const result = await swapped("data", tool)
+    expect(result.before).toContain("notes.txt")
+    expect(result.after).not.toContain("secret-name.txt")
   },
 )

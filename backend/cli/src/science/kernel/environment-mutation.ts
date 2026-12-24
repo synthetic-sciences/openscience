@@ -80,24 +80,12 @@ async function pythonProbe(binary: string): Promise<PythonProbe | undefined> {
     `names = ${JSON.stringify(PYTHON_PACKAGES)}`,
     'print(json.dumps({"major": sys.version_info.major, "minor": sys.version_info.minor, "packages": {name: importlib.util.find_spec(name) is not None for name in names}}))',
   ].join("\n")
-  if (!HostPrograms.trusted(binary)) {
-    // From the project's own environment: a command can change what it starts.
-    const tried = await trial([binary, "-I", "-c", code])
-    if (tried.code !== 0) return
-    return PythonProbe.safeParse({ ...JSON.parse(tried.output), binary }).data
-  }
-  const proc = Bun.spawn([binary, "-I", "-c", code], { stdout: "pipe", stderr: "ignore" })
-  const timer = setTimeout(() => proc.kill(), 3_000)
-  const output = await new Response(proc.stdout)
-    .text()
+  const tried = await trial([binary, "-I", "-c", code], { timeoutMs: 3_000 }).catch(() => undefined)
+  if (tried?.code !== 0) return
+  const output = await Promise.resolve(tried.output)
     .then((text) => JSON.parse(text) as unknown)
     .catch(() => undefined)
-  const exit = await proc.exited.catch(() => -1)
-  clearTimeout(timer)
-  if (exit !== 0) return
-  const parsed = PythonProbe.safeParse({ ...(typeof output === "object" && output ? output : {}), binary })
-  if (!parsed.success) return
-  return parsed.data
+  return PythonProbe.safeParse({ ...(typeof output === "object" && output ? output : {}), binary }).data
 }
 
 export async function selectPython(candidates: string[]): Promise<string | undefined> {

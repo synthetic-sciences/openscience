@@ -105,13 +105,14 @@ export const GrepTool = Tool.define("grep", {
     // Exclusions exist only for a folder, and a file search path cannot be a
     // working directory. Output paths stay absolute either way.
     const cwd = profile.globs.length ? searchPath : path.parse(searchPath).root
-    using search = await RunSearch.wrap([rgPath, ...args], cwd, {
+    using search = await RunSearch.wrapper({
       sessionID: ctx.sessionID,
       target: searchPath,
       authorization: authorized?.authorization,
-    })
+    })([rgPath, ...args], cwd)
     const proc = Bun.spawn(search.argv, {
       cwd: search.cwd,
+      env: process.env,
       stdout: "pipe",
       stderr: "pipe",
       signal: ctx.abort,

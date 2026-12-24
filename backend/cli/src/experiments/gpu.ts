@@ -61,7 +61,7 @@ export namespace GpuInventory {
         "--query-gpu=index,name,memory.total,memory.used,utilization.gpu,temperature.gpu",
         "--format=csv,noheader,nounits",
       ],
-      { stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+      { env: process.env, stdin: "ignore", stdout: "pipe", stderr: "ignore" },
     )
     const result = await ProcessOutput.collect(proc, { maxBytes: 64 * 1024, timeoutMs: 5_000 }).catch(() => undefined)
     cache.at = Date.now()

@@ -431,11 +431,13 @@ export const StudyTool = Tool.define("study", {
     }
 
     if (params.action === "preflight" || params.action === "replay" || params.action === "start") {
-      // The stored root was real when the study was created.
-      if ((await Filesystem.canonical(current.root)) !== current.root)
-        throw new Error(`The study root ${current.root} was replaced by a link. Restore the folder first.`)
-      const cwd = await inside(current.root, params.cwd)
-      if (!cwd) throw new Error("cwd must stay inside the study root")
+      // Against the stored root, which was real when the study was created: one
+      // lookup then also finds a root that a link replaced.
+      const cwd = await Filesystem.canonical(path.resolve(current.root, params.cwd ?? ""))
+      if (!cwd || !Filesystem.contains(current.root, cwd))
+        throw new Error(
+          `cwd must stay inside the study root ${current.root}. If that path goes through a link, create the study again with the real folder as its root.`,
+        )
       const original = await (async () => {
         if (params.action === "start") return
         if (!params.manifest_path) throw new Error("Pass the exported manifest_path.")

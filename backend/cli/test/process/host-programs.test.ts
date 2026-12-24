@@ -96,11 +96,9 @@ test.skipIf(windows)("a link in a safe folder to a program in the project is pas
   const { project, bin } = await planted(tmp.path, "git")
   const safe = path.join(tmp.path, "safe")
   await fs.mkdir(safe)
-  await fs.symlink(path.join(bin, "git"), path.join(safe, "git"))
   process.env.PATH = [safe, PATH].join(path.delimiter)
   HostPrograms.exclude(project)
   expect(process.env.PATH).toStartWith(safe)
-  expect(HostPrograms.which("git")).toBe(Bun.which("git", { PATH: PATH! }))
   await fs.symlink(path.join(bin, "git"), path.join(safe, "only-here"))
   expect(HostPrograms.which("only-here")).toBeNull()
   expect(HostPrograms.which("only-here", [bin])).toBeNull()
@@ -108,6 +106,52 @@ test.skipIf(windows)("a link in a safe folder to a program in the project is pas
   await fs.symlink(Bun.which("git", { PATH: PATH! })!, path.join(project, "middle"))
   await fs.symlink(path.join(project, "middle"), path.join(safe, "chain"))
   expect(HostPrograms.which("chain")).toBeNull()
+})
+
+test.skipIf(windows)("a start by name does not follow a link into the project either", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin, ran } = await planted(tmp.path, "git")
+  const safe = path.join(tmp.path, "safe")
+  await fs.mkdir(safe)
+  await fs.symlink(path.join(bin, "git"), path.join(safe, "git"))
+  process.env.PATH = [safe, PATH].join(path.delimiter)
+  HostPrograms.exclude(project)
+  await Bun.$`git --version`.quiet()
+  expect(await ran()).toBe("")
+})
+
+test.skipIf(windows)("a link with .. is followed where the system follows it", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin } = await planted(tmp.path, "git")
+  const safe = path.join(tmp.path, "safe")
+  await fs.mkdir(safe)
+  // As text, `deep/../git` is `safe/git`. The system goes to the parent of `deep`'s target.
+  await fs.mkdir(path.join(bin, "inner"))
+  await fs.symlink(path.join(bin, "inner"), path.join(safe, "deep"))
+  await fs.symlink("deep/../git", path.join(safe, "tool"))
+  HostPrograms.exclude(project)
+  expect(HostPrograms.trusted(path.join(safe, "tool"))).toBe(false)
+})
+
+test("every Bun.spawn passes env, because Bun otherwise uses the PATH from the start", async () => {
+  const root = path.join(import.meta.dir, "../../src")
+  const missing: string[] = []
+  for await (const file of new Bun.Glob("**/*.ts").scan(root)) {
+    if (file.includes("__tests__")) continue
+    const text = await Bun.file(path.join(root, file)).text()
+    for (const match of text.matchAll(/Bun\.spawn(?:Sync)?\(/g)) {
+      const from = match.index + match[0].length
+      let depth = 1
+      let end = from
+      while (depth && end < text.length) {
+        if (text[end] === "(") depth++
+        if (text[end] === ")") depth--
+        end++
+      }
+      if (!/\benv\b/.test(text.slice(from, end))) missing.push(file)
+    }
+  }
+  expect(missing).toEqual([])
 })
 
 test.skipIf(windows)("folders that the sandbox settings open for writing count too", async () => {
