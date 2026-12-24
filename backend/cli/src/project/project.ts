@@ -132,7 +132,7 @@ export namespace Project {
     return Filesystem.contains(root, target)
   }
 
-  async function records(worktree: string) {
+  async function stored() {
     // A failure to enumerate is not proof there are no projects. Swallowing it
     // mints a second identity for a worktree that already has one and skips
     // adoptLegacy, stranding the folder's sessions under the old id. Storage.list
@@ -144,11 +144,11 @@ export namespace Project {
         project: await Storage.read<Info>(key).catch(() => undefined),
       })),
     )
-    return projects.filter((record): record is { id: string; project: Info } => {
-      const project = record.project
-      if (!project?.worktree) return false
-      return canonicalize(project.worktree) === worktree
-    })
+    return projects.filter((record): record is { id: string; project: Info } => !!record.project?.worktree)
+  }
+
+  async function records(worktree: string) {
+    return (await stored()).filter((record) => canonicalize(record.project.worktree) === worktree)
   }
 
   async function alias(id: string, projectID: string) {
@@ -321,9 +321,20 @@ export namespace Project {
         // reports: a command can set `core.worktree`, or write a `.git` file
         // that leads to another repository, for the next start to follow.
         const common = await GitFolder.shared(sandbox)
-        const worktree = common ? canonicalize(path.dirname(common)) : sandbox
+        if (!common) return { sandbox, worktree: sandbox, vcs: "git" as const }
+        if (path.basename(common) === ".git") {
+          return { sandbox, worktree: canonicalize(path.dirname(common)), vcs: "git" as const }
+        }
+        // Beside a git folder with another name (a submodule, a bare repository)
+        // there is no main checkout, and commands may be able to put such a
+        // folder where its parent is a place they cannot use. So the checkout is
+        // its own project, unless a stored one lists it: a worktree that
+        // OpenScience made, or a project from before this rule.
+        const owner = (await stored()).find((record) =>
+          record.project.sandboxes?.some((folder) => canonicalize(folder) === sandbox),
+        )
 
-        return { sandbox, worktree, vcs: "git" as const }
+        return { sandbox, worktree: owner ? canonicalize(owner.project.worktree) : sandbox, vcs: "git" as const }
       }
 
       // No `.git` anywhere up the tree — treat the opened directory itself

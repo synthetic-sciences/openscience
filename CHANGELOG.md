@@ -22,6 +22,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - A sandboxed command can no longer uncover a hidden credential file inside the project by renaming a folder above it.
 
+- A command can no longer make OpenScience open another folder as the project. It could set `core.worktree` in the project's git config, or write a `.git` file that leads to another repository, and after the next start commands could write there. A project's folder and git folder now come from the checkout itself. A repository made with `git init --separate-git-dir` becomes a project of its own, and git needs its git folder connected to work in the sandbox.
+
+- When a command closes a git folder with `chmod`, so that its settings cannot be protected, the next command does not start, and the message says how to restore the permissions.
+
 - With the sandbox on, the Repository tab works in a linked worktree whose main repository is in another folder. It failed with `gitfile does not point to a valid repository`.
 
 - Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Resetting a worktree no longer reads the name of the default branch as a git option.

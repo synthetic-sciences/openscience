@@ -5,6 +5,7 @@ import z from "zod"
 import { NamedError } from "@synsci/util/error"
 import { Global } from "../global"
 import { Instance } from "../project/instance"
+import { Vcs } from "../project/vcs"
 import { InstanceBootstrap } from "../project/bootstrap"
 import { Project } from "../project/project"
 import { Storage } from "../storage/storage"
@@ -291,6 +292,10 @@ export namespace Worktree {
   export const create = fn(CreateInput.optional(), async (input) => {
     if (Instance.project.vcs !== "git") {
       throw new NotGitError({ message: "Worktrees are only supported for git projects" })
+    }
+    // Git would follow a planted `.git` file and add the worktree to another repository.
+    if (!(await Vcs.metadataRoot())) {
+      throw new NotGitError({ message: "This project's .git leads to a repository that belongs to another folder" })
     }
 
     const root = path.join(Global.Path.data, "worktree", Instance.project.id)
