@@ -36,6 +36,17 @@ export namespace HostPath {
     return resolved
   }
 
+  /** `allow`, for a path that must also stay in the folder `within`. That is a
+   * real path the caller recorded, not looked up again: a command can swap
+   * that folder too, and a place outside the project may have no rule. */
+  async function resolve(target: string, access: "read" | "write", within?: string) {
+    const resolved = await allow(target, access)
+    if (within !== undefined && !Filesystem.contains(within, resolved)) {
+      throw new Error(`${target} cannot be used: it now leads outside ${within}.`)
+    }
+    return resolved
+  }
+
   /** Whether `target` is, or leads to, a path that this run hides. */
   export async function hidden(target: string) {
     if (!RunPaths.active()) return false
@@ -43,8 +54,9 @@ export namespace HostPath {
     return resolved !== undefined && RunPaths.refuses(resolved, "read") !== undefined
   }
 
-  /** Open a file of any size to read it once. */
-  export async function open(target: string): Promise<Source> {
+  /** Open a file of any size to read it once. With rules, `within` is the real
+   * folder it must be in. */
+  export async function open(target: string, options: { within?: string } = {}): Promise<Source> {
     const file = Bun.file(target)
     if (!RunPaths.active()) {
       const info = await fs.stat(target)
@@ -56,7 +68,7 @@ export namespace HostPath {
         close: async () => {},
       }
     }
-    const source = await SafeFileIO.open(await allow(target, "read"))
+    const source = await SafeFileIO.open(await resolve(target, "read", options.within))
     return {
       size: source.size,
       type: file.type,
@@ -97,13 +109,14 @@ export namespace HostPath {
     await fs.writeFile(destination, (await open(source)).stream())
   }
 
-  /** Copy a file to a place the agent can swap. */
-  export async function copyIn(source: string, target: string) {
+  /** Copy a file to a place the agent can swap. With rules, `within` is the
+   * real folder it must land in. */
+  export async function copyIn(source: string, target: string, options: { within?: string } = {}) {
     if (!RunPaths.active()) {
       await fs.mkdir(path.dirname(target), { recursive: true })
       return fs.copyFile(source, target)
     }
-    const resolved = await allow(target, "write")
+    const resolved = await resolve(target, "write", options.within)
     await SafeFileIO.replace(resolved, Bun.file(source).stream())
   }
 }

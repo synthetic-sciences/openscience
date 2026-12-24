@@ -617,6 +617,9 @@ export namespace ComputeJobs {
     return error instanceof Error && error.message.startsWith("Timed out waiting for another OpenScience process")
   }
   const logsOf = (root: string) => path.join(root, "jobs")
+  /** Remote outputs that this run did not allow in the project. Only a person
+   * can fetch them: no command may write here. */
+  const refusedOf = (root: string, id: string) => path.join(logsOf(root), `${id}.refused`)
   const eventsOf = (root: string, id: string) => path.join(logsOf(root), `${id}.events.log`)
   const exitOf = (root: string, id: string) => path.join(logsOf(root), `${id}.exit`)
   const keyOf = (root: string, id: string) => `${root}\0${id}`
@@ -1816,7 +1819,7 @@ export namespace ComputeJobs {
     if (RunPaths.refuses(canonical, "read")) return
     const stat = await fs.stat(canonical).catch(() => undefined)
     if (!stat?.isFile()) return
-    const source = await HostPath.open(canonical)
+    const source = await HostPath.open(canonical, { within: root })
     return Artifact.parse({
       path: relative.split(path.sep).join("/"),
       size: source.size,
@@ -1953,17 +1956,22 @@ export namespace ComputeJobs {
   type Delivery = { files: ModalAdapter.Result["outputs"]; refused: string[] }
 
   /** The part of a job result that names the outputs this run did not allow. */
-  function refusal(refused: string[]) {
-    return { capture_error: refused.length ? `Not delivered: ${refused.join(" ")}` : undefined }
+  function refusal(refused: string[], keep: string) {
+    return {
+      capture_error: refused.length
+        ? `Not delivered: ${refused.join(" ")} A person can fetch them from ${keep}`
+        : undefined,
+    }
   }
 
-  /** Put the outputs in place. One that this run refuses is left out and
+  /** Put the outputs in place. One that this run refuses goes to `keep` and is
    * reported, so it does not cost the caller the other results. */
   async function deliver(
     root: string,
     found: ModalAdapter.Result["outputs"],
     expected: string[],
     required: boolean,
+    keep: string,
   ): Promise<Delivery> {
     const missing = expected.filter((pattern) => {
       if (!required) return false
@@ -1988,7 +1996,7 @@ export namespace ComputeJobs {
         throw new Error(`Modal output checksum changed during delivery: ${file.path}`)
       }
       const target = path.resolve(root, file.path)
-      const refused = await HostPath.copyIn(source, target).then(
+      const refused = await HostPath.copyIn(source, target, { within: root }).then(
         () => undefined,
         (error) => {
           if (error instanceof RunPaths.RefusedError) return new RunPaths.RefusedError(file.path, error.rule).message
@@ -1996,10 +2004,14 @@ export namespace ComputeJobs {
         },
       )
       if (refused) {
+        // The staging folder and the remote copy are both removed after this.
+        const kept = path.join(keep, file.path)
+        await fs.mkdir(path.dirname(kept), { recursive: true, mode: 0o700 })
+        await fs.rename(source, kept)
         delivery.refused.push(refused)
         continue
       }
-      const copied = await HostPath.open(target)
+      const copied = await HostPath.open(target, { within: root })
       const sha256 = await digest(copied.stream())
       if (copied.size !== file.size || (file.sha256 && sha256 !== file.sha256)) {
         throw new Error(`Modal output copy failed integrity verification: ${file.path}`)
@@ -2175,7 +2187,7 @@ export namespace ComputeJobs {
     await Promise.all(
       [...unique.values()].map(async (item) => {
         const source = path.resolve(job.cwd!, item.path)
-        const content = await HostPath.open(source)
+        const content = await HostPath.open(source, { within: job.cwd })
         const version = await ArtifactStore.save({
           projectID,
           sessionID,
@@ -2184,11 +2196,9 @@ export namespace ComputeJobs {
           kind: item.path === value.checkpoint?.path ? "compute-checkpoint" : "compute-output",
           content,
           captureQuality: "exact",
+          expected: item,
           title: path.basename(item.path),
         }).finally(content.close)
-        if (version.current.sha256 !== item.sha256 || version.current.size !== item.size) {
-          throw new Error(`Immutable artifact verification failed for ${item.path}`)
-        }
         saved.set(item.path, {
           ...item,
           artifact_id: version.id,
@@ -2444,7 +2454,7 @@ export namespace ComputeJobs {
         stdout: archive,
         timeout: 300_000,
       })
-      const delivery = await SshAdapter.deliver(archive, job.cwd)
+      const delivery = await SshAdapter.deliver(archive, job.cwd, { keep: refusedOf(scope.root, job.id) })
       const delivered = Artifact.array().parse(delivery.files)
       const missing = missingSshOutputs(job, [...delivered, ...delivery.refused])
       if (missing.length) {
@@ -2461,7 +2471,13 @@ export namespace ComputeJobs {
         ),
         checkpoint,
       })
-      return { ...captured, ...refusal(delivery.refused.map((item) => item.message)) }
+      return {
+        ...captured,
+        ...refusal(
+          delivery.refused.map((item) => item.message),
+          refusedOf(scope.root, job.id),
+        ),
+      }
     } finally {
       await fs.rm(archive, { force: true })
     }
@@ -3105,10 +3121,16 @@ export namespace ComputeJobs {
     if (!finished) return
     if (job.artifact_patterns?.length || job.checkpoint_path) {
       const expected = [...(job.artifact_patterns ?? []), ...(job.checkpoint_path ? [job.checkpoint_path] : [])]
-      const received = await deliver(job.cwd!, result.outputs, expected, result.code === 0)
+      const received = await deliver(
+        job.cwd!,
+        result.outputs,
+        expected,
+        result.code === 0,
+        refusedOf(scope.root, job.id),
+      )
         .then(async (delivery) => ({
           ...(await captureModal(job, delivery.files)),
-          ...refusal(delivery.refused),
+          ...refusal(delivery.refused, refusedOf(scope.root, job.id)),
         }))
         .then((captured) => ({ ok: true as const, captured }))
         .catch((error) => ({ ok: false as const, error }))
@@ -3271,13 +3293,17 @@ export namespace ComputeJobs {
           log: async (value) => event(scope.root, job.id, value),
           output: async (value, mode) => (mode === "append" ? appendSnapshot(log, value) : snapshot(log, value)),
         }))
-    const delivery = await deliver(job.cwd!, result.outputs, expected, false)
+    const delivery = await deliver(job.cwd!, result.outputs, expected, false, refusedOf(scope.root, job.id))
     const captured = await captureModal(job, delivery.files)
     await change(scope.root, (jobs) => {
       const index = jobs.findIndex((item) => item.id === job.id)
       if (index < 0 || jobs[index]!.lifecycle?.delivery !== "pending") return
       const delivered = move(jobs[index]!, { type: "deliver" })
-      const updated = Job.parse({ ...delivered, ...captured, ...refusal(delivery.refused) })
+      const updated = Job.parse({
+        ...delivered,
+        ...captured,
+        ...refusal(delivery.refused, refusedOf(scope.root, job.id)),
+      })
       jobs[index] = Job.parse({ ...updated, provenance: provenance(updated) })
     })
   }
@@ -4491,6 +4517,7 @@ export namespace ComputeJobs {
         fs.rm(path.join(logsOf(scope.root), `${id}.log`), { force: true }),
         fs.rm(eventsOf(scope.root, id), { force: true }),
         fs.rm(exitOf(scope.root, id), { force: true }),
+        fs.rm(refusedOf(scope.root, id), { recursive: true, force: true }),
       ]),
     )
     return removed.length

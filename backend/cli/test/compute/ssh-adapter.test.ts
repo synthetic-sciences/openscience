@@ -6,6 +6,7 @@ import path from "node:path"
 import { SshAdapter } from "../../src/compute/ssh/adapter"
 import { SafeDirectoryIO } from "../../src/file/safe-directory-io"
 import { RunPaths } from "../../src/sandbox/run-paths"
+import { Filesystem } from "../../src/util/filesystem"
 import { tmpdir } from "../fixture/fixture"
 
 afterEach(() => RunPaths.reset())
@@ -465,7 +466,12 @@ test("SSH output delivery leaves out a path that this run hides or keeps read-on
     ["data/new.txt", "remote\n", "data/new.txt is read-only in this run"],
     ["private/new/answer.txt", "remote\n", "private/new/answer.txt is hidden in this run"],
   ] as const) {
-    const delivered = await SshAdapter.deliver(await archive(tmp.path, name, content), workspace)
+    const packed = await archive(tmp.path, name, content)
+    // Without a place to keep it, the refused output would be lost.
+    await expect(SshAdapter.deliver(packed, workspace)).rejects.toThrow(message)
+    const keep = path.join(tmp.path, "kept")
+    const delivered = await SshAdapter.deliver(packed, workspace, { keep })
+    expect(await fs.readFile(path.join(keep, name), "utf8")).toBe(content)
     expect(delivered.files).toEqual([])
     expect(delivered.refused).toEqual([{ path: name, message: expect.stringContaining(message) }])
   }
@@ -477,26 +483,52 @@ test("SSH output delivery leaves out a path that this run hides or keeps read-on
   expect((await SshAdapter.deliver(allowed, workspace)).files.map((item) => item.path)).toEqual(["results/value.txt"])
 })
 
-test("SSH output delivery stops when the workspace is swapped after its check", async () => {
+test("SSH output delivery applies a rule to the real spelling of a path", async () => {
   if (process.platform === "win32") return
   await using tmp = await tmpdir()
-  const parent = path.join(tmp.path, "parent")
-  await fs.mkdir(path.join(parent, "workspace"), { recursive: true })
-  await fs.mkdir(path.join(tmp.path, "data", "workspace"), { recursive: true })
-  RunPaths.set({ read: ["data"] }, tmp.path)
-  const packed = await archive(tmp.path, "value.txt", "remote\n")
-  const locate = SafeDirectoryIO.locate
-  using _spy = spyOn(SafeDirectoryIO, "locate").mockImplementation(async (target) => {
-    const found = await locate(target)
-    if (target === path.join(parent, "workspace")) {
-      await fs.rename(parent, path.join(tmp.path, "moved"))
-      await fs.symlink(path.join(tmp.path, "data"), parent)
-    }
-    return found
-  })
-  await expect(SshAdapter.deliver(packed, path.join(parent, "workspace"))).rejects.toThrow("destination changed")
-  expect(await fs.readdir(path.join(tmp.path, "data", "workspace"))).toEqual([])
+  const workspace = path.join(tmp.path, "workspace")
+  await Bun.write(path.join(workspace, "config.yaml"), "a: 1\n")
+  RunPaths.set({ read: ["config.yaml"] }, workspace)
+  // On a disk that ignores letter case, both names are one file.
+  const canonical = Filesystem.canonical
+  using _spy = spyOn(Filesystem, "canonical").mockImplementation((target) =>
+    canonical(target.replace("Config.yaml", "config.yaml")),
+  )
+  const keep = path.join(tmp.path, "kept")
+  const delivered = await SshAdapter.deliver(await archive(tmp.path, "Config.yaml", "remote"), workspace, { keep })
+  expect(delivered.files).toEqual([])
+  expect(delivered.refused.map((item) => item.path)).toEqual(["Config.yaml"])
+  expect(await fs.readdir(workspace)).toEqual(["config.yaml"])
 })
+
+for (const when of ["before", "after"] as const) {
+  test(`SSH output delivery stops when a folder above the workspace is swapped ${when} its check`, async () => {
+    if (process.platform === "win32") return
+    await using tmp = await tmpdir()
+    const parent = path.join(tmp.path, "parent")
+    const workspace = path.join(parent, "workspace")
+    const outside = path.join(tmp.path, "outside")
+    await fs.mkdir(workspace, { recursive: true })
+    await fs.mkdir(path.join(outside, "workspace"), { recursive: true })
+    await fs.mkdir(path.join(tmp.path, "data"))
+    RunPaths.set({ read: ["data"] }, tmp.path)
+    const packed = await archive(tmp.path, "value.txt", "remote\n")
+    const swap = async () => {
+      await fs.rename(parent, path.join(tmp.path, "moved"))
+      await fs.symlink(outside, parent)
+    }
+    const locate = SafeDirectoryIO.locate
+    using _spy = spyOn(SafeDirectoryIO, "locate").mockImplementation(async (target) => {
+      const found = await locate(target)
+      if (when === "after" && target === workspace) await swap()
+      return found
+    })
+    if (when === "before") await swap()
+    await expect(SshAdapter.deliver(packed, workspace)).rejects.toThrow("destination changed")
+    // No rule names this folder, so only the check of the place itself protects it.
+    expect(await fs.readdir(path.join(outside, "workspace"))).toEqual([])
+  })
+}
 
 test("does not package an approved SSH input that this run hides", async () => {
   if (process.platform === "win32") return

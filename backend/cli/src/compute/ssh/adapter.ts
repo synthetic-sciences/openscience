@@ -10,6 +10,7 @@ import { TrustedExecutable } from "../../process/trusted-executable"
 import { SafeDirectoryIO } from "../../file/safe-directory-io"
 import { HostPath } from "../../sandbox/host-path"
 import { RunPaths } from "../../sandbox/run-paths"
+import { Filesystem } from "../../util/filesystem"
 import { ProcessInput } from "@/util/process-input"
 
 export namespace SshAdapter {
@@ -1781,9 +1782,16 @@ finally:
     throw new Error(detail || "SSH output installation broker failed")
   }
 
-  /** Put the outputs in place. One that this run refuses is left out and
+  /** Put the outputs in place. One that this run refuses goes to `keep` and is
    * reported, so it does not cost the caller the other results. */
-  export async function deliver(archive: string, root: string, options: OperationOptions = {}) {
+  export async function deliver(
+    archive: string,
+    root: string,
+    options: OperationOptions & {
+      /** Where a refused output goes, as the remote copy is released later. */
+      keep?: string
+    } = {},
+  ) {
     const parsed: unknown = JSON.parse(
       (await member(archive, "manifest.json", { ...options, maxBytes: MANIFEST_BYTES })).toString("utf8"),
     )
@@ -1815,15 +1823,27 @@ finally:
     // The broker below follows no symlink under the root, so these are the
     // real paths it writes. It also proves that it opened this same root.
     const top = RunPaths.active() ? await fs.realpath(root) : root
+    // The job recorded a real path, so another one means a swapped folder.
+    if (RunPaths.active() && top !== path.resolve(root)) {
+      throw new Error("SSH output destination changed during delivery")
+    }
     const place = RunPaths.active() ? await SafeDirectoryIO.locate(top) : undefined
-    const refused = files.flatMap((item) => {
-      const rule = RunPaths.refuses(path.join(top, item.path), "write")
-      return rule ? [{ path: item.path, message: new RunPaths.RefusedError(item.path, rule).message }] : []
-    })
+    const refused: { path: string; message: string }[] = []
+    if (RunPaths.active()) {
+      for (const item of files) {
+        const target = path.join(top, item.path)
+        // The disk may ignore letter case, so check the name it really has. A
+        // broken link has none, and the broker does not follow it.
+        const rule = RunPaths.refuses((await Filesystem.canonical(target)) ?? target, "write")
+        if (rule) refused.push({ path: item.path, message: new RunPaths.RefusedError(item.path, rule).message })
+      }
+    }
+    const { keep } = options
+    if (refused.length && !keep) throw new Error(refused.map((item) => item.message).join(" "))
     const allowed = files.filter((item) => !refused.some((entry) => entry.path === item.path))
     const staging = await fs.mkdtemp(path.join(path.dirname(archive), "ssh-delivery-"))
     try {
-      for (const item of allowed) {
+      for (const item of files) {
         options.signal?.throwIfAborted()
         const staged = path.resolve(staging, item.path)
         if (staging !== staged && !staged.startsWith(`${staging}${path.sep}`)) {
@@ -1835,6 +1855,11 @@ finally:
         if (info.size !== item.size || (await hash(staged, options.signal, item.size)) !== item.sha256) {
           throw new Error(`SSH output failed integrity verification: ${item.path}`)
         }
+      }
+      for (const item of refused) {
+        const target = path.join(keep!, item.path)
+        await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 })
+        await fs.rename(path.join(staging, item.path), target)
       }
       await install(top, staging, allowed, { ...options, identity: place && `${place.dev}:${place.ino}` })
       return { files: allowed.map((item) => ({ ...item, modified_at: new Date().toISOString() })), refused }

@@ -115,6 +115,22 @@ describe.skipIf(process.platform === "win32")("HostPath with the paths of one ru
     expect((await fs.readdir(tmp.path)).toSorted()).toEqual(["kept", "work"])
   })
 
+  test("keeps a read and a write inside the folder that the caller names", async () => {
+    await using tmp = await tmpdir()
+    const at = await setup(tmp.path, "read")
+    await Bun.write(path.join(tmp.path, "outside", "file"), "outside")
+    await fs.symlink(path.join(tmp.path, "outside"), path.join(at.work, "link"))
+    const file = path.join(at.work, "link", "file")
+    const within = at.work
+    await expect(HostPath.open(file, { within })).rejects.toThrow("outside")
+    await expect(HostPath.copyIn(at.file, file, { within })).rejects.toThrow("outside")
+    // The named folder itself can be the one that was swapped.
+    await expect(HostPath.open(file, { within: path.join(at.work, "link") })).rejects.toThrow("outside")
+    expect(await fs.readFile(file, "utf8")).toBe("outside")
+    await HostPath.copyIn(at.file, path.join(at.work, "copy"), { within })
+    expect(await fs.readFile(path.join(at.work, "copy"), "utf8")).toBe("allowed")
+  })
+
   test("does not replace a file that the person made read-only", async () => {
     await using tmp = await tmpdir()
     const at = await setup(tmp.path, "read")
