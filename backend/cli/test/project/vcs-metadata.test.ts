@@ -5,6 +5,7 @@ import path from "path"
 import { Instance } from "../../src/project/instance"
 import { Vcs } from "../../src/project/vcs"
 import { Storage } from "../../src/storage/storage"
+import { Worktree } from "../../src/worktree"
 import { tmpdir } from "../fixture/fixture"
 
 const git = (cwd: string, ...args: string[]) => {
@@ -167,6 +168,22 @@ describe("the git folder of a project", () => {
     await Storage.write(["project", id], { id, worktree: folder, vcs: "git", sandboxes: [sub], time })
     const found = await Instance.provide({ directory: sub, fn: () => [Instance.worktree, Instance.project.id] })
     expect(found).toEqual([sub, id])
+  })
+
+  test("gives a worktree that OpenScience makes in a submodule the same project", async () => {
+    await using tmp = await tmpdir()
+    const root = fs.realpathSync(tmp.path)
+    const main = path.join(root, "main")
+    repository(main)
+    repository(path.join(root, "other"))
+    git(main, "submodule", "add", "-q", path.join(root, "other"), "sub")
+    const made = await Instance.provide({
+      directory: path.join(main, "sub"),
+      fn: async () => ({ id: Instance.project.id, directory: (await Worktree.create({ name: "extra" })).directory }),
+    })
+    await Instance.disposeAll()
+    const found = await Instance.provide({ directory: made.directory, fn: () => Instance.project.id })
+    expect(found).toBe(made.id)
   })
 
   test("is found for a worktree with relative links", async () => {
