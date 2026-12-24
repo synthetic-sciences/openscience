@@ -321,9 +321,20 @@ export namespace Project {
         // reports: a command can set `core.worktree`, or write a `.git` file
         // that leads to another repository, for the next start to follow.
         const common = await GitFolder.shared(sandbox)
-        const worktree = common ? canonicalize(path.dirname(common)) : sandbox
+        if (!common) return { sandbox, worktree: sandbox, vcs: "git" as const }
+        // The main checkout is the folder whose own `.git` this is. Beside a git
+        // folder with another name (a submodule, a bare repository) there is
+        // none, and commands may be able to put such a folder where its parent
+        // is a place they cannot use. Only a project that already has this
+        // checkout keeps that parent.
+        const main = canonicalize(path.dirname(common))
+        const known =
+          path.basename(common) === ".git" ||
+          (await records(main)).some((record) =>
+            record.project.sandboxes?.some((folder) => canonicalize(folder) === sandbox),
+          )
 
-        return { sandbox, worktree, vcs: "git" as const }
+        return { sandbox, worktree: known ? main : sandbox, vcs: "git" as const }
       }
 
       // No `.git` anywhere up the tree — treat the opened directory itself

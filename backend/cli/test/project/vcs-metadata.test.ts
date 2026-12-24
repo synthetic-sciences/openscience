@@ -4,6 +4,7 @@ import fs from "fs"
 import path from "path"
 import { Instance } from "../../src/project/instance"
 import { Vcs } from "../../src/project/vcs"
+import { Storage } from "../../src/storage/storage"
 import { tmpdir } from "../fixture/fixture"
 
 const git = (cwd: string, ...args: string[]) => {
@@ -106,6 +107,24 @@ describe("the git folder of a project", () => {
     git(self, "config", "core.worktree", ".")
     fs.writeFileSync(path.join(self, ".git"), "gitdir: .\n")
     expect(await roots(self)).toEqual([self, self])
+
+    // Opened at a subfolder, with the folder above as the git folder.
+    const sub = path.join(self, "sub")
+    fs.mkdirSync(sub)
+    git(self, "config", "core.worktree", "sub")
+    fs.writeFileSync(path.join(sub, ".git"), "gitdir: ..\n")
+    expect(await roots(sub)).toEqual([sub, sub])
+
+    // A git folder in another folder that commands may write.
+    const outside = path.join(root, "granted", "results")
+    fs.mkdirSync(outside, { recursive: true })
+    git(outside, "init", "-q", "--bare", ".")
+    git(outside, "config", "core.bare", "false")
+    const owner = path.join(root, "owner")
+    fs.mkdirSync(owner)
+    git(outside, "config", "core.worktree", owner)
+    fs.writeFileSync(path.join(owner, ".git"), `gitdir: ${outside}\n`)
+    expect(await roots(owner)).toEqual([owner, owner])
   })
 
   test("is found for a repository, a linked worktree and a submodule", async () => {
@@ -132,6 +151,22 @@ describe("the git folder of a project", () => {
     await Instance.disposeAll()
     git(path.join(main, "sub"), "sparse-checkout", "set", "docs")
     expect(await metadata(path.join(main, "sub"))).toBe(path.join(main, ".git", "modules", "sub"))
+  })
+
+  test("keeps the project that a submodule already belongs to", async () => {
+    await using tmp = await tmpdir()
+    const root = fs.realpathSync(tmp.path)
+    const main = path.join(root, "main")
+    repository(main)
+    repository(path.join(root, "other"))
+    git(main, "submodule", "add", "-q", path.join(root, "other"), "sub")
+    const sub = path.join(main, "sub")
+    const folder = path.join(main, ".git", "modules")
+    const time = { created: 1, updated: 1, activity: 1 }
+    const id = "prj_kept_submodule"
+    await Storage.write(["project", id], { id, worktree: folder, vcs: "git", sandboxes: [sub], time })
+    const found = await Instance.provide({ directory: sub, fn: () => [Instance.worktree, Instance.project.id] })
+    expect(found).toEqual([sub, id])
   })
 
   test("is found for a worktree with relative links", async () => {
