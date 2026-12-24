@@ -67,7 +67,9 @@ describe("the git folder of a project", () => {
     }
 
     // Here the project's own place on disk looks like that of a linked worktree.
-    const named = project("worktrees")
+    const bare = project("bare")
+    git(bare, "init", "-q", "--bare")
+    const named = project("bare/worktrees")
     git(named, "init", "-q")
     fs.writeFileSync(path.join(named, ".git", "commondir"), "../..")
     fs.writeFileSync(path.join(named, ".git", "gitdir"), path.join(named, ".git"))
