@@ -35,6 +35,42 @@ openscience run --format json --auto-approve --workspace project \
 
 Use a clearly scoped project and request. The command's ability to run still depends on installed tools, account access, and applicable policy.
 
+## Set which files a run can reach
+
+A run can use its project folder and its scratch folder. These options of `openscience run` change that for one run, on Linux and macOS. Each takes a file or a folder, and you can repeat it.
+
+| Option | Effect |
+| --- | --- |
+| `--sandbox-read <path>` | The run can read the path, but not write in it. |
+| `--sandbox-read-write <path>` | The run can read and write in the path. |
+| `--sandbox-hide <path>` | The run cannot read or write the path. |
+
+```bash
+openscience run --auto-approve \
+  --sandbox-read /data/task \
+  --sandbox-read-write /runs/7/shared \
+  --sandbox-read /runs/7/shared/config.yaml \
+  --sandbox-hide /runs/7/shared/private \
+  "Improve the model"
+```
+
+The rules apply to commands, notebooks, file tools, local compute jobs and delegated workers. No approval card appears for these paths. When one path is inside another, `--sandbox-hide` always wins; otherwise the most specific path wins. A folder approved during the run never makes a `--sandbox-read` path writable.
+
+The run does not start when a path is missing or too broad (such as your home folder), when the sandbox is off or not available, or with `--attach`. If a `--sandbox-read` or `--sandbox-hide` path goes through a link that a command could replace, the error gives the real path to use.
+
+The paths are not saved. To continue such a session, use `openscience run --session <id>` with the options again; without them, OpenScience can show the session but does not continue it, and an interrupted run does not resume by itself. A run with these options also does not continue other sessions or their jobs, and has no browser or visual tools.
+
+SSH and Modal jobs stay available. A hidden file is not uploaded. A job output with the name of a hidden or read-only file is not written there: the job result names it and the folder on this computer that keeps it.
+
+Know these limits:
+
+- The name of a hidden folder can be visible. Its content is not.
+- Name a folder, not a single file, when another program replaces that file during the run.
+- If a command removes the permissions of a folder above one of these paths, later commands do not start until you restore them.
+- An SSH host that shares this computer's disk can read a hidden folder there.
+- A hidden file that was committed is still readable in the git history.
+- An approved network command can reach other servers on this computer, which do not know these rules.
+
 ## Read events
 
 Each event has `type`, `timestamp` in milliseconds, and `sessionID`. Events from a worker session carry that session's id and a `parentID` naming the session that dispatched it; root events have no `parentID`.

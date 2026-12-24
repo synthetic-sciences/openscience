@@ -8,6 +8,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox, so they do not work on Windows. A session that ran with them continues only through `openscience run --session` with the options again.
+
+- Connecting another folder to a conversation no longer cancels its running SSH or Modal job.
+
 - While the sandbox is on, commands and the agent's file tools can no longer change `.git/hooks` or `.git/config`, or redirect git to other settings. A command could leave a hook there that ran later, outside the sandbox. Commits, new branches and stashes work as before. Inside the sandbox, `git config`, `git remote add` and `git submodule update --init` now fail; `git push -u`, `git branch -m` and `git branch -d` do their work but do not save the config. Worktrees inside the project can be added and removed. The agent is told so. Setting the remote and pushing from the Repository tab still work.
 
 - The agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from the agent's commands. A branch the agent starts from a remote branch no longer tracks it.
