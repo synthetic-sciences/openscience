@@ -2,6 +2,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import z from "zod"
 import { Log } from "@/util/log"
+import { Filesystem } from "@/util/filesystem"
 import { GitOutput } from "@/util/git-output"
 import { Instance } from "./instance"
 import { FileWatcher } from "@/file/watcher"
@@ -56,6 +57,8 @@ export namespace Vcs {
     if (!common || common === marker) return common
     if (common !== git) {
       // A linked worktree: its folder in the repository holds the way back.
+      // One inside this checkout proves nothing, as commands can write there.
+      if (Filesystem.contains(worktree, git)) return
       const back = await line(path.join(git, "gitdir"))
       const linked = path.dirname(git) === path.join(common, "worktrees")
       return linked && back && (await real(path.resolve(git, back))) === marker ? common : undefined

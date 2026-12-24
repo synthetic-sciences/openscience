@@ -65,6 +65,13 @@ describe("the git folder of a project", () => {
       const found = await metadata(directory)
       expect([path.basename(directory), found?.startsWith(victim) ?? false]).toEqual([path.basename(directory), false])
     }
+
+    // Here the project's own place on disk looks like that of a linked worktree.
+    const named = project("worktrees")
+    git(named, "init", "-q")
+    fs.writeFileSync(path.join(named, ".git", "commondir"), "../..")
+    fs.writeFileSync(path.join(named, ".git", "gitdir"), path.join(named, ".git"))
+    expect(await metadata(named)).toBeUndefined()
   })
 
   test("is found for a repository, a linked worktree and a submodule", async () => {
