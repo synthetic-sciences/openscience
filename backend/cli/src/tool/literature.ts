@@ -3,7 +3,9 @@ import fs from "node:fs/promises"
 import z from "zod"
 import { Papers } from "@/research/papers"
 import { Literature } from "@/research/literature"
+import { Global } from "@/global"
 import { HostPath } from "@/sandbox/host-path"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Tool } from "./tool"
 import { WebFetchTool } from "./webfetch"
@@ -64,19 +66,19 @@ interface Cached {
 
 async function readCache(dir: string, key: string): Promise<Cached | undefined> {
   const text = path.join(dir, `${key}.txt`)
-  const meta = await HostPath.allow(path.join(dir, `${key}.json`), "read")
-  const body = await Bun.file(await HostPath.allow(text, "read"))
-    .text()
-    .catch(() => undefined)
+  // A cache that leads to a refused file is an error, not an empty cache.
+  await HostPath.allow(path.join(dir, `${key}.json`), "read")
+  await HostPath.allow(text, "read")
+  const body = await HostPath.text(text).catch(() => undefined)
   if (body === undefined) return undefined
-  const info = (await Bun.file(meta)
-    .json()
+  const info = (await HostPath.text(path.join(dir, `${key}.json`))
+    .then((value) => JSON.parse(value))
     .catch(() => ({}))) as Partial<Cached>
   return { pages: body.split(PAGE_SEPARATOR), pdf: info.pdf, pdfSha256: info.pdfSha256, text, kind: info.kind ?? "pdf" }
 }
 
 async function writeCache(dir: string, key: string, value: Omit<Cached, "text">) {
-  await fs.mkdir(dir, { recursive: true })
+  await HostPath.directory(dir)
   const text = path.join(dir, `${key}.txt`)
   await HostPath.write(text, value.pages.join(PAGE_SEPARATOR))
   await HostPath.write(
@@ -106,13 +108,32 @@ async function download(url: string, key: string, dir: string, ctx: Tool.Context
   if (!info?.path) return { kind: "webpage" as const, text: result.output }
   // The broker reports the file relative to the session workspace root.
   const staged = path.isAbsolute(info.path) ? info.path : path.join(path.dirname(dir), info.path)
-  const target = await HostPath.allow(path.join(dir, `${key}.pdf`), "write")
+  const target = path.join(dir, `${key}.pdf`)
+  if (RunPaths.active()) {
+    await HostPath.write(target, await HostPath.read(staged))
+    await HostPath.remove(staged).catch(() => {})
+    return { kind: "pdf" as const, path: target, contentType: info.contentType, sha256: info.sha256 }
+  }
   await fs.mkdir(dir, { recursive: true })
   await fs.rename(staged, target).catch(async () => {
     await fs.copyFile(staged, target)
     await fs.unlink(staged).catch(() => {})
   })
   return { kind: "pdf" as const, path: target, contentType: info.contentType, sha256: info.sha256 }
+}
+
+/** The PDF tools open the path again themselves, so give them a private copy
+ * that no command of the run can swap. */
+async function extract(pdf: string, signal: AbortSignal) {
+  if (!RunPaths.active()) return Literature.extract(pdf, signal)
+  const folder = await fs.mkdtemp(path.join(Global.Path.cache, "paper-"))
+  try {
+    const copy = path.join(folder, "paper.pdf")
+    await HostPath.copyOut(pdf, copy)
+    return await Literature.extract(copy, signal)
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true })
+  }
 }
 
 const parameters = z.object({
@@ -323,7 +344,7 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
     const loaded = await (async (): Promise<Cached | { kind: "closed" } | { kind: "downloaded"; pdf: string }> => {
       if (cached) return cached
       if (reference.kind === "file") {
-        const extracted = await Literature.extract(reference.path, ctx.abort)
+        const extracted = await extract(reference.path, ctx.abort)
         if (!extracted) return { kind: "downloaded", pdf: reference.path }
         const text = await writeCache(dir, resolved.key, {
           pages: extracted.pages,
@@ -368,7 +389,7 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
         const text = await writeCache(dir, resolved.key, { pages, kind: "webpage" })
         return { kind: "webpage", pages, text }
       }
-      const extracted = await Literature.extract(got.path, ctx.abort)
+      const extracted = await extract(got.path, ctx.abort)
       if (!extracted) return { kind: "downloaded", pdf: got.path }
       const text = await writeCache(dir, resolved.key, {
         pages: extracted.pages,

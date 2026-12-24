@@ -1,6 +1,6 @@
-import fs from "node:fs/promises"
 import { Bus } from "@/bus"
 import { Instance } from "@/project/instance"
+import { HostPath } from "@/sandbox/host-path"
 import { Log } from "@/util/log"
 import { Session } from "@/session"
 import { Storage } from "@/storage/storage"
@@ -188,7 +188,7 @@ export namespace NotebookTracker {
   }
 
   async function apply(versions: Map<string, Version>, key: string, saved: Saved) {
-    const text = await fs.readFile(saved.file, "utf8").catch(() => undefined)
+    const text = await HostPath.text(saved.file).catch(() => undefined)
     if (text === undefined) return
     const cells = parseCodeCells(saved.file, text)
     const previous = versions.get(key)

@@ -9,6 +9,7 @@ import { ModalAdapter } from "../../src/compute/modal/adapter"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
+import { SafeFileIO } from "../../src/file/safe-io"
 import { OpenScience } from "../../src/openscience"
 import { RunPaths } from "../../src/sandbox/run-paths"
 import { Sandbox } from "../../src/sandbox/sandbox"
@@ -3081,6 +3082,45 @@ describe("ComputeJobs with the paths of one run", () => {
     })
   })
 
+  test.skipIf(!Sandbox.available())(
+    "stores no hidden bytes when an output is swapped between hash and save",
+    async () => {
+      await using tmp = await tmpdir()
+      await using _sandbox = await sandboxedExecution()
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          await trustProject()
+          const session = await Session.create({})
+          const workspace = await SessionFilesystem.workspace(session.id)
+          const file = path.join(workspace, "out.txt")
+          await Bun.write(path.join(workspace, "private", "a.txt"), "SECRET")
+          await Bun.write(file, "result")
+          RunPaths.set({ hide: ["private"] }, workspace)
+          const reads = { value: 0 }
+          using _barrier = SafeFileIO.testing({
+            afterReadStat: async (target) => {
+              // The first read is for the checksum, the second is for the store.
+              if (target !== file || ++reads.value !== 2) return
+              await fs.rm(file)
+              await fs.symlink("private/a.txt", file)
+            },
+          })
+          const options = { root: path.join(tmp.path, "state"), workspace }
+          const target = { kind: "local" as const }
+          const job = await ComputeJobs.start(
+            { name: "capture", command: "true", target, sessionID: session.id, artifacts: ["out.txt"] },
+            options,
+          )
+          const finished = await ComputeJobs.wait(job.id, { ...options, timeout: 10_000 })
+          expect(reads.value).toBe(2)
+          expect(finished.capture_error).toBeDefined()
+          expect(await ArtifactStore.listSessionVersions(Instance.project.id, session.id)).toEqual([])
+        },
+      })
+    },
+  )
+
   test("refuses a job at the plan when it names an output that cannot be kept", async () => {
     await using tmp = await tmpdir()
     await Instance.provide({
@@ -3110,7 +3150,7 @@ describe("ComputeJobs with the paths of one run", () => {
     })
   })
 
-  test("does not put a delivered Modal output over a hidden or read-only file", async () => {
+  test("delivers the other Modal outputs when a file is hidden or read-only", async () => {
     for (const [rule, name] of [
       ["read", "config.yaml"],
       ["hide", "private/answer.txt"],
@@ -3158,11 +3198,13 @@ describe("ComputeJobs with the paths of one run", () => {
         },
       })
       const finished = await ComputeJobs.wait(job.id, { ...options, timeout: 5_000 })
-      expect(finished.capture_error).toContain(rule === "hide" ? "is hidden in this run" : "is read-only in this run")
-      expect(finished.lifecycle).toMatchObject({ delivery: "failed", recoverable: true })
+      expect(finished.capture_error).toContain(
+        `Not delivered: ${name} is ${rule === "hide" ? "hidden" : "read-only"} in this run`,
+      )
+      expect(finished.lifecycle).toMatchObject({ delivery: "complete" })
+      expect(finished.artifacts?.map((item) => item.path)).toEqual(["good.txt"])
       expect(await Bun.file(kept.file).text()).toBe("local")
-      // Nothing is delivered in part.
-      expect(await Bun.file(path.join(kept.cwd, "good.txt")).exists()).toBe(false)
+      expect(await Bun.file(path.join(kept.cwd, "good.txt")).text()).toBe("good")
       RunPaths.reset()
     }
   })

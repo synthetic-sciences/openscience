@@ -610,7 +610,7 @@ export namespace Deliverables {
     if (!stat.isFile()) return { path: name, problems: ["is not a regular file"] }
     if (stat.size === 0) return { path: name, problems: ["is empty"] }
     if (stat.size > MAX_BYTES) return { path: name, problems: [] }
-    const bytes = new Uint8Array(await fs.readFile(file))
+    const bytes = new Uint8Array(await HostPath.read(file))
     const problems = await parseCheck(file, bytes, header)
     const ext = path.extname(file).toLowerCase()
     const textual = [

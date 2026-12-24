@@ -491,9 +491,7 @@ export namespace Acceptance {
     })
     const hits: string[] = []
     for (const file of files) {
-      const text = await Bun.file(file)
-        .text()
-        .catch(() => "")
+      const text = await HostPath.text(file).catch(() => "")
       // A binary file is not where a banned keyword lives.
       if (!text || text.includes("\u0000")) continue
       const lines = text.split("\n")

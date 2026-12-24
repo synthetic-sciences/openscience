@@ -1,16 +1,32 @@
-import { constants as FS } from "node:fs"
 import fs from "node:fs/promises"
+import path from "node:path"
+import { SafeDirectoryIO } from "../file/safe-directory-io"
+import { SafeFileIO } from "../file/safe-io"
 import { Filesystem } from "../util/filesystem"
 import { RunPaths } from "./run-paths"
 
 /**
  * The rules of `RunPaths` for a file that OpenScience reads or writes itself,
- * at a path the agent can choose or replace with a symlink. Without such rules
- * every function here leaves the path as it is.
+ * at a path the agent can choose or replace with a symlink.
+ *
+ * A command that still runs can swap a folder for a link after any check of
+ * its name. So these functions do not check a path and let the caller open it:
+ * they resolve it, apply the rules, and then reach the file without following
+ * a link. Without such rules they do what the plain file calls do.
  */
 export namespace HostPath {
-  /** The real path behind `target`, when this run allows `access` to it. Use
-   * the returned path, so a symlink changed after the check is not followed. */
+  export interface Source {
+    size: number
+    /** The MIME type of the file name. */
+    type: string
+    mtimeMs: number
+    /** Call this once. The file is closed at the end of the stream. */
+    stream(): ReadableStream<Uint8Array>
+    close(): Promise<void>
+  }
+
+  /** The real path behind `target`, when this run allows `access` to it. For a
+   * refusal before work starts; to read or write, use the functions below. */
   export async function allow(target: string, access: "read" | "write") {
     if (!RunPaths.active()) return target
     const resolved = await Filesystem.canonical(target)
@@ -27,9 +43,67 @@ export namespace HostPath {
     return resolved !== undefined && RunPaths.refuses(resolved, "read") !== undefined
   }
 
-  export async function write(target: string, content: string) {
-    if (!RunPaths.active()) return fs.writeFile(target, content)
-    const flag = FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC | (FS.O_NOFOLLOW ?? 0)
-    return fs.writeFile(await allow(target, "write"), content, { flag })
+  /** Open a file of any size to read it once. */
+  export async function open(target: string): Promise<Source> {
+    const file = Bun.file(target)
+    if (!RunPaths.active()) {
+      const info = await fs.stat(target)
+      return {
+        size: info.size,
+        type: file.type,
+        mtimeMs: info.mtimeMs,
+        stream: () => file.stream(),
+        close: async () => {},
+      }
+    }
+    const source = await SafeFileIO.open(await allow(target, "read"))
+    return {
+      size: source.size,
+      type: file.type,
+      mtimeMs: source.mtimeMs,
+      stream: () => source.stream(),
+      close: source.close,
+    }
+  }
+
+  export async function read(target: string): Promise<Buffer> {
+    if (!RunPaths.active()) return fs.readFile(target)
+    return (await SafeFileIO.read(await allow(target, "read"))).bytes
+  }
+
+  export async function text(target: string) {
+    return (await read(target)).toString("utf8")
+  }
+
+  /** With rules, the file appears whole and its missing folders are made. */
+  export async function write(target: string, content: string | Uint8Array, options: { mode?: number } = {}) {
+    if (!RunPaths.active()) return fs.writeFile(target, content, options)
+    await SafeFileIO.replace(await allow(target, "write"), content, options)
+  }
+
+  export async function directory(target: string, options: { mode?: number } = {}) {
+    if (RunPaths.active()) return SafeDirectoryIO.ensureDirectory(await allow(target, "write"), options.mode)
+    await fs.mkdir(target, { recursive: true, ...options })
+  }
+
+  export async function remove(target: string) {
+    if (!RunPaths.active()) return fs.unlink(target)
+    await SafeDirectoryIO.unlinkFile(await allow(target, "write"))
+  }
+
+  /** Copy a file the agent can swap to a folder only OpenScience uses. */
+  export async function copyOut(source: string, destination: string) {
+    if (!RunPaths.active()) return fs.copyFile(source, destination)
+    await fs.writeFile(destination, (await open(source)).stream())
+  }
+
+  /** Copy a file to a place the agent can swap. */
+  export async function copyIn(source: string, target: string) {
+    if (!RunPaths.active()) {
+      await fs.mkdir(path.dirname(target), { recursive: true })
+      return fs.copyFile(source, target)
+    }
+    const resolved = await allow(target, "write")
+    await SafeFileIO.replace(resolved, Bun.file(source).stream())
   }
 }

@@ -1,7 +1,7 @@
-import fs from "node:fs/promises"
 import path from "node:path"
 import { HarnessState } from "@/harness/state"
 import { Instance } from "@/project/instance"
+import { HostPath } from "@/sandbox/host-path"
 import { ExecutionHistory } from "../execution/history"
 import { NotebookEvents } from "../execution/events"
 import { parseCodeCells, type CodeCell } from "./cells"
@@ -130,7 +130,7 @@ export namespace NotebookDelivery {
     const cells: Record<string, CodeCell[]> = {}
     for (const notebook of note.rendered ?? []) {
       const file = path.resolve(Instance.worktree, notebook)
-      const text = await fs.readFile(file, "utf8").catch(() => undefined)
+      const text = await HostPath.text(file).catch(() => undefined)
       if (text !== undefined) cells[notebook] = parseCodeCells(file, text)
     }
     return {

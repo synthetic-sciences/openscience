@@ -240,12 +240,12 @@ export async function frameToResult(raw: RawResult): Promise<ExecuteResult> {
   if (raw.imgPath) {
     // The agent's own code can print this line, so the path is not trusted.
     try {
-      const bytes = await Bun.file(await HostPath.allow(raw.imgPath, "read")).arrayBuffer()
-      const b64 = Buffer.from(bytes).toString("base64")
+      const bytes = await HostPath.read(raw.imgPath)
+      const b64 = bytes.toString("base64")
       if (b64) outputs.push({ type: "display", data: { "image/png": b64 } })
     } catch {}
     try {
-      unlinkSync(await HostPath.allow(raw.imgPath, "write"))
+      await HostPath.remove(raw.imgPath)
     } catch {}
   }
   if (raw.ok && raw.messages) {

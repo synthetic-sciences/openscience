@@ -1816,21 +1816,22 @@ export namespace ComputeJobs {
     if (RunPaths.refuses(canonical, "read")) return
     const stat = await fs.stat(canonical).catch(() => undefined)
     if (!stat?.isFile()) return
-    const hash = new Bun.CryptoHasher("sha256")
-    for await (const chunk of createReadStream(canonical)) hash.update(chunk)
+    const source = await HostPath.open(canonical)
     return Artifact.parse({
       path: relative.split(path.sep).join("/"),
-      size: stat.size,
-      sha256: hash.digest("hex"),
-      modified_at: stat.mtime.toISOString(),
+      size: source.size,
+      sha256: await digest(source.stream()),
+      modified_at: new Date(source.mtimeMs).toISOString(),
     })
   }
 
-  async function checksum(file: string) {
+  async function digest(content: AsyncIterable<Uint8Array>) {
     const hash = new Bun.CryptoHasher("sha256")
-    for await (const chunk of createReadStream(file)) hash.update(chunk)
+    for await (const chunk of content) hash.update(chunk)
     return hash.digest("hex")
   }
+
+  const checksum = (file: string) => digest(createReadStream(file))
 
   async function artifacts(root: string, patterns: string[]): Promise<Artifact[]> {
     const files = new Set<string>()
@@ -1949,12 +1950,21 @@ export namespace ComputeJobs {
     }
   }
 
+  type Delivery = { files: ModalAdapter.Result["outputs"]; refused: string[] }
+
+  /** The part of a job result that names the outputs this run did not allow. */
+  function refusal(refused: string[]) {
+    return { capture_error: refused.length ? `Not delivered: ${refused.join(" ")}` : undefined }
+  }
+
+  /** Put the outputs in place. One that this run refuses is left out and
+   * reported, so it does not cost the caller the other results. */
   async function deliver(
     root: string,
     found: ModalAdapter.Result["outputs"],
     expected: string[],
     required: boolean,
-  ): Promise<void> {
+  ): Promise<Delivery> {
     const missing = expected.filter((pattern) => {
       if (!required) return false
       const glob = new Bun.Glob(pattern.split(path.sep).join("/"))
@@ -1962,8 +1972,7 @@ export namespace ComputeJobs {
     })
     if (missing.length)
       throw new Error(`Modal did not produce declared output${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}`)
-    // All of them first, so a refused output does not leave half a delivery.
-    for (const file of found) await HostPath.allow(path.resolve(root, file.path), "write")
+    const delivery: Delivery = { files: [], refused: [] }
     for (const file of found) {
       await outputPath(root, file.path, "Modal output")
       const source = await Filesystem.canonical(file.staging)
@@ -1978,14 +1987,26 @@ export namespace ComputeJobs {
       if (file.sha256 && (await checksum(source)) !== file.sha256) {
         throw new Error(`Modal output checksum changed during delivery: ${file.path}`)
       }
-      const target = await HostPath.allow(path.resolve(root, file.path), "write")
-      await fs.mkdir(path.dirname(target), { recursive: true })
-      await fs.copyFile(source, target)
-      const copied = await fs.stat(target)
-      if (copied.size !== file.size || (file.sha256 && (await checksum(target)) !== file.sha256)) {
+      const target = path.resolve(root, file.path)
+      const refused = await HostPath.copyIn(source, target).then(
+        () => undefined,
+        (error) => {
+          if (error instanceof RunPaths.RefusedError) return new RunPaths.RefusedError(file.path, error.rule).message
+          throw error
+        },
+      )
+      if (refused) {
+        delivery.refused.push(refused)
+        continue
+      }
+      const copied = await HostPath.open(target)
+      const sha256 = await digest(copied.stream())
+      if (copied.size !== file.size || (file.sha256 && sha256 !== file.sha256)) {
         throw new Error(`Modal output copy failed integrity verification: ${file.path}`)
       }
+      delivery.files.push(file)
     }
+    return delivery
   }
 
   const lockfiles = [
@@ -2154,16 +2175,17 @@ export namespace ComputeJobs {
     await Promise.all(
       [...unique.values()].map(async (item) => {
         const source = path.resolve(job.cwd!, item.path)
+        const content = await HostPath.open(source)
         const version = await ArtifactStore.save({
           projectID,
           sessionID,
           sourcePath: item.path,
           filename: path.basename(item.path),
           kind: item.path === value.checkpoint?.path ? "compute-checkpoint" : "compute-output",
-          content: Bun.file(await HostPath.allow(source, "read")),
+          content,
           captureQuality: "exact",
           title: path.basename(item.path),
-        })
+        }).finally(content.close)
         if (version.current.sha256 !== item.sha256 || version.current.size !== item.size) {
           throw new Error(`Immutable artifact verification failed for ${item.path}`)
         }
@@ -2397,7 +2419,7 @@ export namespace ComputeJobs {
     await snapshot(path.join(logsOf(scope.root), `${job.id}.log`), value.stdout.toString("utf8"))
   }
 
-  function missingSshOutputs(job: Job, found: Artifact[]) {
+  function missingSshOutputs(job: Job, found: { path: string }[]) {
     const expected = [...(job.artifact_patterns ?? []), ...(job.checkpoint_path ? [job.checkpoint_path] : [])]
     return expected.filter((pattern) => {
       const glob = new Bun.Glob(pattern.split(path.sep).join("/"))
@@ -2422,8 +2444,9 @@ export namespace ComputeJobs {
         stdout: archive,
         timeout: 300_000,
       })
-      const delivered = Artifact.array().parse(await SshAdapter.deliver(archive, job.cwd))
-      const missing = missingSshOutputs(job, delivered)
+      const delivery = await SshAdapter.deliver(archive, job.cwd)
+      const delivered = Artifact.array().parse(delivery.files)
+      const missing = missingSshOutputs(job, [...delivered, ...delivery.refused])
       if (missing.length) {
         throw new Error(
           `SSH job did not produce declared output${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}`,
@@ -2432,12 +2455,13 @@ export namespace ComputeJobs {
       const checkpoint = job.checkpoint_path
         ? delivered.find((item) => item.path === job.checkpoint_path!.split(path.sep).join("/"))
         : undefined
-      return versionCapture(job, {
+      const captured = await versionCapture(job, {
         artifacts: delivered.filter((item) =>
           (job.artifact_patterns ?? []).some((pattern) => new Bun.Glob(pattern).match(item.path)),
         ),
         checkpoint,
       })
+      return { ...captured, ...refusal(delivery.refused.map((item) => item.message)) }
     } finally {
       await fs.rm(archive, { force: true })
     }
@@ -2508,7 +2532,6 @@ export namespace ComputeJobs {
       jobs[index] = Job.parse({
         ...delivered,
         ...captured,
-        capture_error: undefined,
         provenance: provenance(delivered),
       })
     })
@@ -3083,7 +3106,10 @@ export namespace ComputeJobs {
     if (job.artifact_patterns?.length || job.checkpoint_path) {
       const expected = [...(job.artifact_patterns ?? []), ...(job.checkpoint_path ? [job.checkpoint_path] : [])]
       const received = await deliver(job.cwd!, result.outputs, expected, result.code === 0)
-        .then(() => captureModal(job, result.outputs))
+        .then(async (delivery) => ({
+          ...(await captureModal(job, delivery.files)),
+          ...refusal(delivery.refused),
+        }))
         .then((captured) => ({ ok: true as const, captured }))
         .catch((error) => ({ ok: false as const, error }))
       if (!received.ok) {
@@ -3245,13 +3271,13 @@ export namespace ComputeJobs {
           log: async (value) => event(scope.root, job.id, value),
           output: async (value, mode) => (mode === "append" ? appendSnapshot(log, value) : snapshot(log, value)),
         }))
-    await deliver(job.cwd!, result.outputs, expected, false)
-    const captured = await captureModal(job, result.outputs)
+    const delivery = await deliver(job.cwd!, result.outputs, expected, false)
+    const captured = await captureModal(job, delivery.files)
     await change(scope.root, (jobs) => {
       const index = jobs.findIndex((item) => item.id === job.id)
       if (index < 0 || jobs[index]!.lifecycle?.delivery !== "pending") return
       const delivered = move(jobs[index]!, { type: "deliver" })
-      const updated = Job.parse({ ...delivered, ...captured, capture_error: undefined })
+      const updated = Job.parse({ ...delivered, ...captured, ...refusal(delivery.refused) })
       jobs[index] = Job.parse({ ...updated, provenance: provenance(updated) })
     })
   }

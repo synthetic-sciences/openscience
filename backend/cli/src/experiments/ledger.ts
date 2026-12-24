@@ -1,4 +1,3 @@
-import fs from "node:fs/promises"
 import path from "node:path"
 import { HostPath } from "@/sandbox/host-path"
 import { Experiments } from "."
@@ -155,7 +154,7 @@ export namespace StudyLedger {
     const { study, ideas, runs, best, baseline } = overview
     const root = study.root
     await check(root)
-    await fs.mkdir(root, { recursive: true })
+    await HostPath.directory(root)
     await Promise.all([
       HostPath.write(path.join(root, "study.md"), studyMarkdown(study, best, baseline)),
       HostPath.write(path.join(root, "ideas.md"), ideasMarkdown(study, ideas, runs)),

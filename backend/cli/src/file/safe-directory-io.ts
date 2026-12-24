@@ -7,6 +7,7 @@ import util from "node:util"
 import { dlopen, FFIType, toArrayBuffer, type Pointer } from "bun:ffi"
 import { WindowsSafeIO } from "./windows-safe-io"
 import { Log } from "../util/log"
+import { RunPaths } from "../sandbox/run-paths"
 
 /**
  * Handle-relative writes for paths whose parent directory can be renamed by a
@@ -57,6 +58,7 @@ export namespace SafeDirectoryIO {
     openat(dir: number, name: Buffer, flags: number, mode: number): number
     mkdirat(dir: number, name: Buffer, mode: number): number
     linkat(fromDir: number, from: Buffer, toDir: number, to: Buffer, flags: number): number
+    renameat(fromDir: number, from: Buffer, toDir: number, to: Buffer): number
     renameNoReplace(fromDir: number, from: Buffer, toDir: number, to: Buffer): number
     renameSwap(fromDir: number, from: Buffer, toDir: number, to: Buffer): number
     unlinkat(dir: number, name: Buffer, flags: number): number
@@ -72,6 +74,7 @@ export namespace SafeDirectoryIO {
   const EEXIST = 17
   const EINTR = 4
   const ENOENT = 2
+  const EACCES = 13
   const O_CLOEXEC = process.platform === "darwin" ? 0x01000000 : 0x00080000
   const RENAME_EXCL = 0x4
   const RENAME_NOREPLACE = 0x1
@@ -102,6 +105,10 @@ export namespace SafeDirectoryIO {
           },
           mkdirat: {
             args: [FFIType.i32, FFIType.ptr, FFIType.u32],
+            returns: FFIType.i32,
+          },
+          renameat: {
+            args: [FFIType.i32, FFIType.ptr, FFIType.i32, FFIType.ptr],
             returns: FFIType.i32,
           },
           linkat: {
@@ -157,6 +164,7 @@ export namespace SafeDirectoryIO {
       openat: symbols.openat as Native["openat"],
       mkdirat: symbols.mkdirat as Native["mkdirat"],
       linkat: symbols.linkat as Native["linkat"],
+      renameat: symbols.renameat as Native["renameat"],
       renameNoReplace: (fromDir, from, toDir, to) =>
         exclusive(fromDir, from, toDir, to, process.platform === "darwin" ? RENAME_EXCL : RENAME_NOREPLACE),
       renameSwap: (fromDir, from, toDir, to) => exclusive(fromDir, from, toDir, to, RENAME_SWAP),
@@ -318,6 +326,42 @@ export namespace SafeDirectoryIO {
     }
   }
 
+  /**
+   * Prove that `target`, reached from the root without following any link, is
+   * the object that was opened. Checks of a path by name each look it up again,
+   * so a process that swaps a folder for a link can pass every one of them.
+   * Only a run with its own paths needs this: there a command may not reach a
+   * file that OpenScience itself can.
+   */
+  export async function confirm(target: string, opened: { dev: FileIdentity.Value; ino: FileIdentity.Value }) {
+    if (!RunPaths.active()) return
+    const found = await locate(target)
+    if (!FileIdentity.same(found, opened)) {
+      throw new Error(`Refusing to access ${target}: the path changed during access`)
+    }
+  }
+
+  /** The object at `target`, reached from the root without following a link. */
+  export async function locate(target: string) {
+    const api = native()
+    // On Linux, O_PATH needs only search permission, as an ordinary lookup does.
+    const flags = FS.O_NOFOLLOW | O_CLOEXEC | (process.platform === "linux" ? 0x200000 : FS.O_RDONLY | FS.O_NONBLOCK)
+    const root = await fs.open("/", FS.O_RDONLY | FS.O_DIRECTORY | O_CLOEXEC)
+    const held: number[] = []
+    try {
+      const segments = path.resolve(target).split("/").filter(Boolean)
+      for (const [index, segment] of segments.entries()) {
+        const folder = index < segments.length - 1 ? FS.O_DIRECTORY : 0
+        const parent = held.at(-1) ?? root.fd
+        held.push(invoke("openat", target, () => api.openat(parent, name(segment), flags | folder, 0)))
+      }
+      const info = await stat(held.at(-1) ?? root.fd)
+      return { dev: info.dev, ino: info.ino }
+    } finally {
+      await Promise.all([root.close(), ...held.map(close)])
+    }
+  }
+
   async function openExisting(directory: string): Promise<Directory> {
     const expected = path.resolve(directory)
     const canonical = await fs.realpath(expected)
@@ -335,6 +379,7 @@ export namespace SafeDirectoryIO {
         close: () => handle.close(),
       }
       await verify(result)
+      await confirm(expected, result.before)
       return result
     } catch (error) {
       await handle.close()
@@ -359,9 +404,9 @@ export namespace SafeDirectoryIO {
     }
   }
 
-  async function child(parent: Directory, segment: string, expected: string): Promise<Directory> {
+  async function child(parent: Directory, segment: string, expected: string, mode: number): Promise<Directory> {
     const api = native()
-    const created = attempt(() => api.mkdirat(parent.fd, name(segment), 0o755))
+    const created = attempt(() => api.mkdirat(parent.fd, name(segment), mode))
     if (!created.ok && created.errno !== EEXIST) throw error("mkdirat", expected, created.errno)
     if (created.ok) await sync(parent.fd, true)
     const fd = invoke("openat", expected, () =>
@@ -382,7 +427,7 @@ export namespace SafeDirectoryIO {
     }
   }
 
-  async function directory(target: string): Promise<Directory> {
+  async function directory(target: string, mode = 0o755): Promise<Directory> {
     const expected = path.resolve(path.dirname(target))
     const missing: string[] = []
     const cursor = { value: expected }
@@ -401,7 +446,7 @@ export namespace SafeDirectoryIO {
     const current = { value: initial }
     try {
       for (const segment of missing) {
-        const next = await child(current.value, segment, path.join(current.value.expected, segment))
+        const next = await child(current.value, segment, path.join(current.value.expected, segment), mode)
         const prior = current.value
         current.value = next
         await prior.close()
@@ -654,9 +699,77 @@ export namespace SafeDirectoryIO {
     }
   }
 
-  export async function ensureDirectory(target: string): Promise<void> {
+  /** Write a file whole, over whatever regular file has the name. The content
+   * can be a stream, so its size is not limited by memory. */
+  export async function put(
+    target: string,
+    content: string | Uint8Array | AsyncIterable<Uint8Array>,
+    options: Pick<Options, "afterVerify"> & { mode?: number } = {},
+  ) {
+    const api = native()
+    const resolved = direct(target)
+    const parent = await directory(resolved.path)
+    try {
+      await verify(parent)
+      await options.afterVerify?.(resolved.path)
+      const mode = (await writable(parent, resolved.file, resolved.path)) ?? options.mode ?? 0o666 & ~process.umask()
+      const staged = basename(`.openscience-write-${crypto.randomUUID()}.tmp`)
+      const fd = invoke("openat", staged, () =>
+        api.openat(parent.fd, name(staged), FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW | O_CLOEXEC, 0o600),
+      )
+      try {
+        try {
+          if (typeof content === "string") await writeAll(fd, Buffer.from(content))
+          else if (content instanceof Uint8Array) await writeAll(fd, content)
+          else for await (const chunk of content) await writeAll(fd, chunk)
+          await chmod(fd, mode)
+          await sync(fd)
+        } finally {
+          await close(fd)
+        }
+        // A rename replaces a link with this name; it does not follow it.
+        invoke("rename", resolved.path, () => api.renameat(parent.fd, name(staged), parent.fd, name(resolved.file)))
+      } catch (cause) {
+        unlink(parent, staged)
+        throw cause
+      }
+      await sync(parent.fd, true)
+    } finally {
+      await parent.close()
+    }
+  }
+
+  /** The mode of the regular file that a write replaces, if there is one. */
+  async function writable(parent: Directory, file: string, target: string) {
+    const held = await openEntry(parent, file, target).catch((cause: NodeJS.ErrnoException) => {
+      if (cause.code === "ENOENT") return
+      throw cause
+    })
+    if (!held) return
+    try {
+      const mode = (await stat(held.fd)).mode & 0o777
+      if (held.entry.type !== "file") throw new Error(`Only regular files can be replaced: ${target}`)
+      // A rename needs no permission on the file itself; a plain write does.
+      if (!(mode & 0o200)) throw error("write", target, EACCES)
+      return mode
+    } finally {
+      await held.close()
+    }
+  }
+
+  export async function unlinkFile(target: string) {
+    const resolved = direct(target)
+    const parent = await openExisting(resolved.parent)
+    try {
+      unlink(parent, resolved.file)
+    } finally {
+      await parent.close()
+    }
+  }
+
+  export async function ensureDirectory(target: string, mode?: number): Promise<void> {
     if (process.platform === "win32") return WindowsSafeIO.ensureDirectory(target)
-    const opened = await directory(path.join(path.resolve(target), ".openscience-directory"))
+    const opened = await directory(path.join(path.resolve(target), ".openscience-directory"), mode)
     try {
       await verify(opened)
     } finally {

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { HostPath } from "@/sandbox/host-path"
+import { RunPaths } from "@/sandbox/run-paths"
 
 /**
  * The tracking SDK a training script imports. It is plain Python with no
@@ -275,8 +276,9 @@ def login(*args, **kwargs):
    * it, the idea. The file is left alone when its bytes already match, and
    * otherwise appears whole through a rename. */
   async function place(file: string, content: string) {
-    const current = await fs.readFile(file, "utf8").catch(() => undefined)
+    const current = await HostPath.text(file).catch(() => undefined)
     if (current === content) return
+    if (RunPaths.active()) return HostPath.write(file, content)
     const temp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`
     await fs.writeFile(temp, content)
     await fs.rename(temp, file)
@@ -285,13 +287,13 @@ def login(*args, **kwargs):
   /** Write the SDK into a workspace and return the PYTHONPATH entries. */
   export async function materialize(workspace: string, options: { shim: boolean }) {
     const root = path.join(workspace, DIRECTORY)
-    const track = await HostPath.allow(path.join(root, "openscience_track"), "write")
-    await fs.mkdir(track, { recursive: true })
+    const track = path.join(root, "openscience_track")
+    await HostPath.directory(track)
     await place(path.join(track, "__init__.py"), PYTHON)
     const entries = [DIRECTORY]
     if (options.shim) {
-      const shim = await HostPath.allow(path.join(root, "shim"), "write")
-      await fs.mkdir(shim, { recursive: true })
+      const shim = path.join(root, "shim")
+      await HostPath.directory(shim)
       await place(path.join(shim, "wandb.py"), WANDB_SHIM)
       entries.push(`${DIRECTORY}/shim`)
     }

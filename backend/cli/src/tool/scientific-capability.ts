@@ -1,5 +1,4 @@
 import crypto from "node:crypto"
-import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { JobBroker } from "@/compute/job-broker"
@@ -389,7 +388,7 @@ export const ScientificCapabilityTool = Tool.define<typeof ScientificCapabilityP
           `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
         )
         const folder = path.join(await SessionFilesystem.workspace(ctx.sessionID), relative)
-        await fs.mkdir(await HostPath.allow(folder, "write"), { recursive: true, mode: 0o700 })
+        await HostPath.directory(folder, { mode: 0o700 })
         const proposal = await CapabilityRegistry.compileSmoke(item.id, args.target!, relative)
         const { action: _action, ...input } = proposal.input
         const tool = await compute()

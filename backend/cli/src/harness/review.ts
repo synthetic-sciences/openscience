@@ -126,7 +126,7 @@ export namespace Review {
       for (const root of roots) {
         const file = await reachable(root, name)
         if (!file) continue
-        const text = await fs.readFile(file, "utf8").catch(() => undefined)
+        const text = await HostPath.text(file).catch(() => undefined)
         if (text === undefined) continue
         if (prose(text)) out.push({ name, text })
         break
@@ -182,8 +182,7 @@ export namespace Review {
         out.push({ name, status: "directory" })
         continue
       }
-      const text =
-        found.stat.size <= OTHER_CHARS ? await fs.readFile(found.file, "utf8").catch(() => undefined) : undefined
+      const text = found.stat.size <= OTHER_CHARS ? await HostPath.text(found.file).catch(() => undefined) : undefined
       const printable = text !== undefined && !/[\u0000-\u0008\u000e-\u001f]/.test(text)
       out.push({ name, status: `exists, ${found.stat.size} bytes`, text: printable ? text : undefined })
     }

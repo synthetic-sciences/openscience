@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "path"
 import { Acceptance, AcceptanceUnit } from "../../../src/harness/acceptance"
 import { HarnessState } from "../../../src/harness/state"
+import { SafeFileIO } from "../../../src/file/safe-io"
 import { RunPaths } from "../../../src/sandbox/run-paths"
 import { Bus } from "../../../src/bus"
 import { PermissionNext } from "../../../src/permission/next"
@@ -334,4 +335,20 @@ test("the banned-token search does not read a hidden file", async () => {
   expect(await search(".")).toBeUndefined()
   for (const scope of ["proof", "private/answer.lean"])
     expect((await search(scope))?.detail).toBe("the directory does not exist")
+})
+
+test("a file swapped for a hidden one after the listing is not searched", async () => {
+  await using tmp = await tmpdir()
+  const file = path.join(tmp.path, "proof", "main.lean")
+  await Bun.write(file, "theorem ok : True := trivial")
+  await Bun.write(path.join(tmp.path, "private", "answer.lean"), "sorry")
+  RunPaths.set({ hide: ["private"] }, tmp.path)
+  using _barrier = SafeFileIO.testing({
+    afterReadStat: async () => {
+      await fs.rm(file)
+      await fs.symlink("../private/answer.lean", file)
+    },
+  })
+  expect(await Acceptance.grep({ tokens: ["sorry"], scope: "proof" }, tmp.path)).toBeUndefined()
+  expect((await fs.lstat(file)).isSymbolicLink()).toBe(true)
 })

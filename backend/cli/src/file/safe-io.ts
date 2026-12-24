@@ -104,6 +104,7 @@ export namespace SafeFileIO {
       ) {
         throw new Error(`Refusing to access ${filepath}: the file identity changed during access`)
       }
+      await SafeDirectoryIO.confirm(expected, before)
       if (options?.maxBytes !== undefined && before.size > options.maxBytes) {
         throw new LimitError(options.maxBytes, before.size)
       }
@@ -280,6 +281,16 @@ export namespace SafeFileIO {
       afterVerify: hooks.value?.afterDirectoryVerify,
       afterReplaceMutation: hooks.value?.afterReplaceMutation,
     })
+  }
+
+  /** Write a file whole, whether or not it exists. Unlike `write`, this does
+   * not compare what it replaces with an approved version. */
+  export function replace(
+    filepath: string,
+    content: string | Uint8Array | AsyncIterable<Uint8Array>,
+    options: { mode?: number } = {},
+  ) {
+    return SafeDirectoryIO.put(filepath, content, { ...options, afterVerify: hooks.value?.afterDirectoryVerify })
   }
 
   export function inspect(filepath: string) {

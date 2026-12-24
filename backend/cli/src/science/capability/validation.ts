@@ -3,6 +3,7 @@ import fs, { type FileHandle } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { JobBroker } from "@/compute/job-broker"
+import { SafeDirectoryIO } from "@/file/safe-directory-io"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Filesystem } from "@/util/filesystem"
 import type { CapabilityManifest } from "./schema"
@@ -172,6 +173,7 @@ async function snapshotArtifact(
     ) {
       throw changed(relative)
     }
+    await SafeDirectoryIO.confirm(target, before)
     if (!Number.isSafeInteger(before.size) || before.size < 0) throw changed(relative)
     if (before.size > max) throw new Error(`Capability artifact exceeds its ${max}-byte contract: ${relative}`)
 

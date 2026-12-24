@@ -7,6 +7,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { File } from "@/file"
 import { FileWatcher } from "@/file/watcher"
 import { Instance } from "@/project/instance"
+import { HostPath } from "@/sandbox/host-path"
 
 /**
  * Attributes saves of notebook-like files to the person, the agent, or something
@@ -43,7 +44,7 @@ export namespace NotebookSaves {
   }
 
   async function hash(file: string) {
-    const bytes = await fs.readFile(file).catch(() => undefined)
+    const bytes = await HostPath.read(file).catch(() => undefined)
     return bytes ? digest(bytes) : undefined
   }
 
