@@ -5,8 +5,8 @@ import { Session } from "../session"
 import { SessionFilesystem } from "@/session/filesystem"
 import type { MessageV2 } from "@/session/message-v2"
 import DESCRIPTION from "./recall.txt"
-import { recallProject } from "./recall-project"
-import { listSessions, openSession } from "./recall-session"
+import { searchProject } from "./recall-project"
+import { listSessions, openSession, searchSession } from "./recall-session"
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024
 const EXCERPT = 240
@@ -66,55 +66,49 @@ export const RecallTool = Tool.define("recall", {
       .string()
       .min(1)
       .optional()
-      .describe("Open this past session: an overview of its turns, or exact turns with from_turn and to_turn."),
-    from_turn: z.number().int().min(1).optional().describe("With session: first turn to read in full."),
-    to_turn: z.number().int().min(1).optional().describe("With session: last turn to read in full."),
+      .describe("A past session's ID. Alone: open it. With pattern: search only that session."),
+    from: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Start here. Copy it from an earlier recall result: a message ID to read or search a session from that point, or a session ID to continue a project search or list.",
+      ),
     scope: z
       .enum(["all", "history", "outputs", "project"])
       .optional()
       .describe(
-        "history: this session's earlier messages and tool results, including compacted ones. outputs: this session's saved full tool outputs. all (default): both. project: completed visible exchanges in other sessions of this project, in any of its folders.",
+        "history: this session's earlier messages and tool results, including compacted ones. outputs: this session's saved full tool outputs. all (default): both. project: the other sessions of this project, in any of its folders. Not needed with session.",
       ),
-    cursor: z
-      .string()
-      .uuid()
-      .optional()
-      .describe("Project scope only: pass the previous nextCursor with the same pattern to continue the search."),
     limit: z.number().int().min(1).max(100).optional().describe("Matches or sessions to return (default 20)."),
   }),
   async execute(params, ctx) {
     const limit = params.limit ?? 20
-    if (params.session) {
-      if (params.pattern || params.scope || params.cursor) throw new Error("Pass either session or pattern, not both.")
-      await askProject(ctx)
-      return openSession({
-        sessionID: ctx.sessionID,
-        target: params.session,
-        from: params.from_turn,
-        to: params.to_turn,
-      })
-    }
-    if (params.from_turn !== undefined || params.to_turn !== undefined) throw new Error("Turns need a session.")
+    const from = params.from
     const source = params.pattern
-    if (!source) {
-      if (params.scope !== "project") throw new Error('Pass a pattern, a session, or scope "project" to list sessions.')
-      if (params.cursor) throw new Error("A recall cursor requires the pattern it came from.")
-      await askProject(ctx)
-      return listSessions({ sessionID: ctx.sessionID, limit })
-    }
     const pattern = (() => {
+      if (!source) return
       try {
         return new RegExp(source, "gi")
       } catch (error) {
         throw new Error(`Invalid pattern: ${error instanceof Error ? error.message : String(error)}`)
       }
     })()
-    const scope = params.scope ?? "all"
-    if (params.cursor && scope !== "project") throw new Error("A recall cursor requires project scope.")
-    if (scope === "project") {
+    if (params.session) {
       await askProject(ctx)
-      return recallProject(pattern, limit, ctx.sessionID, ctx.abort, { cursor: params.cursor })
+      const input = { sessionID: ctx.sessionID, target: params.session, from, abort: ctx.abort }
+      return pattern ? searchSession({ ...input, pattern, limit }) : openSession(input)
     }
+    if (from?.startsWith("msg_")) throw new Error("from is a message here: pass its session too.")
+    if (params.scope === "project") {
+      await askProject(ctx)
+      return pattern
+        ? searchProject({ pattern, limit, sessionID: ctx.sessionID, abort: ctx.abort, from })
+        : listSessions({ sessionID: ctx.sessionID, limit, from })
+    }
+    if (from) throw new Error('from needs a session or scope "project".')
+    if (!pattern) throw new Error('Pass a pattern, a session, or scope "project" to list sessions.')
+    const scope = params.scope ?? "all"
     const matches: Match[] = []
 
     if (scope !== "outputs") {
