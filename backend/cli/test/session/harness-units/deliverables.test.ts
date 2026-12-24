@@ -4,6 +4,7 @@ import path from "path"
 import type { PluginInput } from "@synsci/plugin"
 import { Deliverables, DeliverablesUnit } from "../../../src/harness/deliverables"
 import { HarnessState } from "../../../src/harness/state"
+import { RunPaths } from "../../../src/sandbox/run-paths"
 import { Instance } from "../../../src/project/instance"
 import { Session } from "../../../src/session"
 import { SessionFilesystem } from "../../../src/session/filesystem"
@@ -11,7 +12,10 @@ import { SessionLoopState } from "../../../src/session/loop-state"
 import { Identifier } from "../../../src/id/id"
 import { tmpdir } from "../../fixture/fixture"
 
-afterEach(() => HarnessState.reset())
+afterEach(() => {
+  HarnessState.reset()
+  RunPaths.reset()
+})
 
 describe("Deliverables.headers", () => {
   test("a header the request states for a CSV, fenced or inline, alone or above example rows", () => {
@@ -672,4 +676,20 @@ describe("DeliverablesUnit", () => {
       },
     })
   })
+})
+
+test("a hidden output does not exist for the check", async () => {
+  await using tmp = await tmpdir()
+  await fs.mkdir(path.join(tmp.path, "private"))
+  await Bun.write(path.join(tmp.path, "private", "answer.csv"), "a,b\nTODO,1\n")
+  await fs.symlink("private", path.join(tmp.path, "out"))
+  RunPaths.set({ hide: ["private"] }, tmp.path)
+  const outside = path.join(tmp.path, "project")
+  await fs.mkdir(outside)
+  for (const [root, name] of [
+    [tmp.path, "private/answer.csv"],
+    [tmp.path, "out/answer.csv"],
+    [outside, path.join(tmp.path, "out", "answer.csv")],
+  ] as const)
+    expect((await Deliverables.checkIn([root], name)).problems).toEqual(["does not exist"])
 })

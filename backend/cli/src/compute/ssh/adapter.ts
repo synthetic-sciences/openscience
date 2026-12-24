@@ -7,6 +7,7 @@ import path from "node:path"
 import type { Readable } from "node:stream"
 import type { ModalAdapter } from "../modal/adapter"
 import { TrustedExecutable } from "../../process/trusted-executable"
+import { RunPaths } from "../../sandbox/run-paths"
 import { ProcessInput } from "@/util/process-input"
 
 export namespace SshAdapter {
@@ -1650,6 +1651,8 @@ finally:
         ) {
           throw new Error(`SSH input changed after approval: ${file.path}`)
         }
+        // An earlier process, without this run's rules, may have approved it.
+        RunPaths.assert(current, "read")
         const target = path.resolve(work, file.path)
         if (work !== target && !target.startsWith(`${work}${path.sep}`))
           throw new Error(`SSH input escaped staging: ${file.path}`)
@@ -1795,6 +1798,12 @@ finally:
     }
     if (files.reduce((sum, item) => sum + item.size, 0) > 20 * 1024 * 1024 * 1024) {
       throw new Error("SSH outputs exceed the 20 GiB recovery limit")
+    }
+    if (RunPaths.active()) {
+      // The broker below follows no symlink under the root, so these are the
+      // real paths it writes.
+      const top = await fs.realpath(root)
+      for (const item of files) RunPaths.assert(path.join(top, item.path), "write")
     }
     const staging = await fs.mkdtemp(path.join(path.dirname(archive), "ssh-delivery-"))
     try {

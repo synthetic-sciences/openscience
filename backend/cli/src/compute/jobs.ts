@@ -13,6 +13,8 @@ import { OpenScience } from "../openscience"
 import { KernelEnvironmentMutation } from "../science/kernel/environment-mutation"
 import { Shell } from "../shell/shell"
 import { Instance } from "../project/instance"
+import { HostPath } from "../sandbox/host-path"
+import { RunPaths } from "../sandbox/run-paths"
 import { Sandbox } from "../sandbox/sandbox"
 import { Filesystem } from "../util/filesystem"
 import { FileLease } from "../util/file-lease"
@@ -1811,6 +1813,7 @@ export namespace ComputeJobs {
     if (!canonical || !Filesystem.contains(root, canonical)) {
       throw new Error(`Artifact path escapes the project workspace: ${file}`)
     }
+    if (RunPaths.refuses(canonical, "read")) return
     const stat = await fs.stat(canonical).catch(() => undefined)
     if (!stat?.isFile()) return
     const hash = new Bun.CryptoHasher("sha256")
@@ -1834,6 +1837,7 @@ export namespace ComputeJobs {
     for (const pattern of patterns) {
       const glob = new Bun.Glob(pattern)
       for await (const file of glob.scan({ cwd: root, dot: true, onlyFiles: true })) {
+        if (await HostPath.hidden(path.resolve(root, file))) continue
         files.add(file)
         if (files.size >= 200) break
       }
@@ -1857,7 +1861,15 @@ export namespace ComputeJobs {
     }
   }
 
-  async function outputs(root: string, patterns: string[], checkpoint?: string): Promise<void> {
+  /** `access` is what happens to an output here: a local job's is read, a
+   * remote job's is written. A file that is named, and that this run does not
+   * allow, stops the job before it costs anything. */
+  async function outputs(
+    root: string,
+    patterns: string[],
+    checkpoint: string | undefined,
+    access: "read" | "write",
+  ): Promise<void> {
     for (const pattern of patterns) {
       await outputPath(root, pattern.replace(/[*?[{].*$/, "output"), "Artifact pattern")
       const base = prefix(pattern)
@@ -1865,6 +1877,8 @@ export namespace ComputeJobs {
       await outputPath(root, base, "Artifact pattern")
     }
     if (checkpoint) await outputPath(root, checkpoint, "Checkpoint path")
+    const named = [...patterns.filter((pattern) => !/[*?[{]/.test(pattern)), ...(checkpoint ? [checkpoint] : [])]
+    for (const file of named) await HostPath.allow(path.resolve(root, file), access)
   }
 
   async function modal(input: Request, cwd: string, context?: ModalAdapter.Config): Promise<ModalPlan.Prepared> {
@@ -1876,7 +1890,7 @@ export namespace ComputeJobs {
     const timeout = input.resources?.time_minutes ?? context.timeoutMinutes
     if (timeout > 24 * 60) throw new Error("Modal jobs are limited to 24 hours")
     const patterns = [...(input.artifacts ?? []), ...(input.checkpoint ? [input.checkpoint] : [])]
-    await outputs(cwd, input.artifacts ?? [], input.checkpoint)
+    await outputs(cwd, input.artifacts ?? [], input.checkpoint, "write")
     return ModalPlan.prepare({
       purpose: input.purpose ?? input.name,
       command: input.command,
@@ -1948,6 +1962,8 @@ export namespace ComputeJobs {
     })
     if (missing.length)
       throw new Error(`Modal did not produce declared output${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}`)
+    // All of them first, so a refused output does not leave half a delivery.
+    for (const file of found) await HostPath.allow(path.resolve(root, file.path), "write")
     for (const file of found) {
       await outputPath(root, file.path, "Modal output")
       const source = await Filesystem.canonical(file.staging)
@@ -1962,7 +1978,7 @@ export namespace ComputeJobs {
       if (file.sha256 && (await checksum(source)) !== file.sha256) {
         throw new Error(`Modal output checksum changed during delivery: ${file.path}`)
       }
-      const target = path.resolve(root, file.path)
+      const target = await HostPath.allow(path.resolve(root, file.path), "write")
       await fs.mkdir(path.dirname(target), { recursive: true })
       await fs.copyFile(source, target)
       const copied = await fs.stat(target)
@@ -2144,7 +2160,7 @@ export namespace ComputeJobs {
           sourcePath: item.path,
           filename: path.basename(item.path),
           kind: item.path === value.checkpoint?.path ? "compute-checkpoint" : "compute-output",
-          content: Bun.file(source),
+          content: Bun.file(await HostPath.allow(source, "read")),
           captureQuality: "exact",
           title: path.basename(item.path),
         })
@@ -2167,6 +2183,7 @@ export namespace ComputeJobs {
 
   async function capture(job: Job): Promise<Pick<Job, "artifacts" | "checkpoint">> {
     const cwd = path.resolve(job.cwd ?? process.cwd())
+    if (job.checkpoint_path) await HostPath.allow(path.resolve(cwd, job.checkpoint_path), "read")
     const [found, checkpoint] = await Promise.all([
       artifacts(cwd, job.artifact_patterns ?? []),
       job.checkpoint_path ? fingerprint(cwd, job.checkpoint_path) : undefined,
@@ -3531,7 +3548,7 @@ export namespace ComputeJobs {
           `Local compute working directory must be inside the session workspace: ${parsed.cwd ?? requested}`,
         )
       }
-      await outputs(cwd, parsed.artifacts ?? [], parsed.checkpoint)
+      await outputs(cwd, parsed.artifacts ?? [], parsed.checkpoint, "read")
       const value = {
         provider: "local" as const,
         name: parsed.name,
@@ -3566,7 +3583,7 @@ export namespace ComputeJobs {
     const hostID = parsed.target.host_id
     const host = options.hosts?.find((item) => item.id === hostID)
     if (!host) throw new Error("The selected SSH compute profile was not found")
-    await outputs(cwd, parsed.artifacts ?? [], parsed.checkpoint)
+    await outputs(cwd, parsed.artifacts ?? [], parsed.checkpoint, "write")
     return (
       await SshPlan.prepare({
         id: "approved-job",
@@ -3640,7 +3657,8 @@ export namespace ComputeJobs {
     if (remote && parsed.approval !== remote.plan.digest) {
       throw new Error("The SSH run must be approved using its current plan digest")
     }
-    if (parsed.target.kind !== "modal") await outputs(cwd!, parsed.artifacts ?? [], parsed.checkpoint)
+    if (parsed.target.kind !== "modal")
+      await outputs(cwd!, parsed.artifacts ?? [], parsed.checkpoint, host ? "write" : "read")
     await currentAuthority(authority)
     const spec =
       parsed.target.kind === "modal"

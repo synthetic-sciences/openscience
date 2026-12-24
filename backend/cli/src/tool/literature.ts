@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import z from "zod"
 import { Papers } from "@/research/papers"
 import { Literature } from "@/research/literature"
+import { HostPath } from "@/sandbox/host-path"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Tool } from "./tool"
 import { WebFetchTool } from "./webfetch"
@@ -63,8 +64,8 @@ interface Cached {
 
 async function readCache(dir: string, key: string): Promise<Cached | undefined> {
   const text = path.join(dir, `${key}.txt`)
-  const meta = path.join(dir, `${key}.json`)
-  const body = await Bun.file(text)
+  const meta = await HostPath.allow(path.join(dir, `${key}.json`), "read")
+  const body = await Bun.file(await HostPath.allow(text, "read"))
     .text()
     .catch(() => undefined)
   if (body === undefined) return undefined
@@ -77,8 +78,8 @@ async function readCache(dir: string, key: string): Promise<Cached | undefined> 
 async function writeCache(dir: string, key: string, value: Omit<Cached, "text">) {
   await fs.mkdir(dir, { recursive: true })
   const text = path.join(dir, `${key}.txt`)
-  await Bun.write(text, value.pages.join(PAGE_SEPARATOR))
-  await Bun.write(
+  await HostPath.write(text, value.pages.join(PAGE_SEPARATOR))
+  await HostPath.write(
     path.join(dir, `${key}.json`),
     JSON.stringify({
       pdf: value.pdf,
@@ -105,8 +106,8 @@ async function download(url: string, key: string, dir: string, ctx: Tool.Context
   if (!info?.path) return { kind: "webpage" as const, text: result.output }
   // The broker reports the file relative to the session workspace root.
   const staged = path.isAbsolute(info.path) ? info.path : path.join(path.dirname(dir), info.path)
+  const target = await HostPath.allow(path.join(dir, `${key}.pdf`), "write")
   await fs.mkdir(dir, { recursive: true })
-  const target = path.join(dir, `${key}.pdf`)
   await fs.rename(staged, target).catch(async () => {
     await fs.copyFile(staged, target)
     await fs.unlink(staged).catch(() => {})
@@ -280,6 +281,7 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
     const resolved = await Literature.resolve(reference, ctx.abort)
     ctx.abort.throwIfAborted()
     const dir = path.join(await SessionFilesystem.workspace(ctx.sessionID), "papers")
+    await HostPath.allow(dir, "write")
     const maxChars = MAX_CHARS
 
     const heading = [

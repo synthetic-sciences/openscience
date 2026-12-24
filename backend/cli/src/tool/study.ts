@@ -8,6 +8,7 @@ import { KillCriteria } from "@/experiments/kill"
 import { StudyLedger } from "@/experiments/ledger"
 import { StudyReplay } from "@/experiments/replay"
 import { TrackingSDK } from "@/experiments/sdk"
+import { HostPath } from "@/sandbox/host-path"
 import { SessionFilesystem } from "@/session/filesystem"
 import { ComputeJobTool } from "./compute-job"
 import { runSummary } from "./experiments"
@@ -277,6 +278,9 @@ export const StudyTool = Tool.define("study", {
       const base = await studyBase(ctx.sessionID)
       const root = params.root ? path.resolve(base, params.root) : base
       if (path.relative(base, root).startsWith("..")) throw new Error("root must stay inside the working folder")
+      // Before the study is recorded: one whose files are refused cannot run.
+      await StudyLedger.check(root)
+      await HostPath.allow(path.join(root, TrackingSDK.DIRECTORY), "write")
       const criteria = KillCriteria.parse(params.kill_criteria ?? "")
       if (criteria.unparsed.length) {
         throw new Error(

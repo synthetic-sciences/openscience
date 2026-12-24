@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import { spawn } from "node:child_process"
 import type { Hooks, Plugin } from "@synsci/plugin"
 import { Instance } from "@/project/instance"
+import { HostPath } from "@/sandbox/host-path"
 import { Session } from "@/session"
 import { Agent } from "@/agent/agent"
 import { MessageV2 } from "@/session/message-v2"
@@ -475,7 +476,7 @@ export namespace Acceptance {
    * as file:line, skipping build output and hidden directories. */
   export async function grep(entry: Banned, root: string): Promise<Failure | undefined> {
     const scope = path.isAbsolute(entry.scope) ? entry.scope : path.join(root, entry.scope)
-    const info = await fs.stat(scope).catch(() => undefined)
+    const info = (await HostPath.hidden(scope)) ? undefined : await fs.stat(scope).catch(() => undefined)
     if (!info) return { what: `banned tokens under ${scope}`, detail: "the directory does not exist" }
     const files = info.isDirectory() ? await walk(scope) : [scope]
     const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -530,6 +531,7 @@ export namespace Acceptance {
     for (const entry of entries) {
       if (SKIP_DIRS.has(entry.name)) continue
       const full = path.join(dir, entry.name)
+      if (await HostPath.hidden(full)) continue
       if (entry.isDirectory()) out.push(...(await walk(full, depth + 1)))
       else if (entry.isFile()) {
         const size = await fs

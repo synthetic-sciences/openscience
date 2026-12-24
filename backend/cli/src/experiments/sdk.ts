@@ -1,5 +1,6 @@
 import fs from "node:fs/promises"
 import path from "node:path"
+import { HostPath } from "@/sandbox/host-path"
 
 /**
  * The tracking SDK a training script imports. It is plain Python with no
@@ -284,12 +285,14 @@ def login(*args, **kwargs):
   /** Write the SDK into a workspace and return the PYTHONPATH entries. */
   export async function materialize(workspace: string, options: { shim: boolean }) {
     const root = path.join(workspace, DIRECTORY)
-    await fs.mkdir(path.join(root, "openscience_track"), { recursive: true })
-    await place(path.join(root, "openscience_track", "__init__.py"), PYTHON)
+    const track = await HostPath.allow(path.join(root, "openscience_track"), "write")
+    await fs.mkdir(track, { recursive: true })
+    await place(path.join(track, "__init__.py"), PYTHON)
     const entries = [DIRECTORY]
     if (options.shim) {
-      await fs.mkdir(path.join(root, "shim"), { recursive: true })
-      await place(path.join(root, "shim", "wandb.py"), WANDB_SHIM)
+      const shim = await HostPath.allow(path.join(root, "shim"), "write")
+      await fs.mkdir(shim, { recursive: true })
+      await place(path.join(shim, "wandb.py"), WANDB_SHIM)
       entries.push(`${DIRECTORY}/shim`)
     }
     return entries

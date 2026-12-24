@@ -1,6 +1,8 @@
 import path from "path"
 import fs from "node:fs/promises"
 import type { Hooks, Plugin } from "@synsci/plugin"
+import { HostPath } from "@/sandbox/host-path"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -575,6 +577,7 @@ export namespace Deliverables {
   }
 
   async function presence(name: string): Promise<Check> {
+    if (await HostPath.hidden(name)) return { path: name, problems: ["does not exist"] }
     const link = await fs.lstat(name).catch(() => undefined)
     if (!link) return { path: name, problems: ["does not exist"] }
     if (link.isSymbolicLink()) return { path: name, problems: ["is a symlink, not a regular file"] }
@@ -593,12 +596,14 @@ export namespace Deliverables {
     const outside = { path: name, problems: ["is outside allowed output roots"] }
     if (!allowed || (!Filesystem.contains(path.resolve(root), target) && !Filesystem.contains(allowed, target)))
       return outside
+    const file = await Filesystem.canonical(target)
+    // What a parser says about a hidden file would tell the agent what is in it.
+    if (file && RunPaths.refuses(file, "read")) return { path: name, problems: ["does not exist"] }
     // lstat, not stat: a symlink to a good file satisfies stat and is still
     // rejected by anything that opens deliverables with O_NOFOLLOW or asks for
     // a regular file, which is the common contract for collected outputs.
     const link = await fs.lstat(target).catch(() => undefined)
     if (link?.isSymbolicLink()) return { path: name, problems: ["is a symlink, not a regular file"] }
-    const file = await Filesystem.canonical(target)
     if (!file || !Filesystem.contains(allowed, file)) return outside
     const stat = await fs.stat(file).catch(() => undefined)
     if (!stat) return { path: name, problems: ["does not exist"] }

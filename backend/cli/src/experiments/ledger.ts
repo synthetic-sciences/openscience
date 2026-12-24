@@ -1,5 +1,6 @@
 import fs from "node:fs/promises"
 import path from "node:path"
+import { HostPath } from "@/sandbox/host-path"
 import { Experiments } from "."
 
 /**
@@ -142,17 +143,24 @@ export namespace StudyLedger {
     return [`# ${study.name}: lessons`, "", study.lessons || "No lessons recorded yet.", ""].join("\n")
   }
 
+  /** The agent can replace a study file with a symlink: check all of them, so
+   * the study is written whole or not at all. */
+  export async function check(root: string) {
+    for (const name of FILES) await HostPath.allow(path.join(root, name), "write")
+  }
+
   export async function render(studyID: string, input?: { projectID?: string }) {
     const overview = await Experiments.overview(studyID, input)
     if (!overview) return
     const { study, ideas, runs, best, baseline } = overview
     const root = study.root
+    await check(root)
     await fs.mkdir(root, { recursive: true })
     await Promise.all([
-      fs.writeFile(path.join(root, "study.md"), studyMarkdown(study, best, baseline)),
-      fs.writeFile(path.join(root, "ideas.md"), ideasMarkdown(study, ideas, runs)),
-      fs.writeFile(path.join(root, "results.tsv"), resultsTsv(study, runs, ideas)),
-      fs.writeFile(path.join(root, "lessons.md"), lessonsMarkdown(study)),
+      HostPath.write(path.join(root, "study.md"), studyMarkdown(study, best, baseline)),
+      HostPath.write(path.join(root, "ideas.md"), ideasMarkdown(study, ideas, runs)),
+      HostPath.write(path.join(root, "results.tsv"), resultsTsv(study, runs, ideas)),
+      HostPath.write(path.join(root, "lessons.md"), lessonsMarkdown(study)),
     ])
   }
 }

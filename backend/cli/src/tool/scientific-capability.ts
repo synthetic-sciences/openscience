@@ -4,6 +4,7 @@ import path from "node:path"
 import z from "zod"
 import { JobBroker } from "@/compute/job-broker"
 import { BioNemoHosted, BioNemoInputs } from "@/science/bionemo"
+import { HostPath } from "@/sandbox/host-path"
 import { CapabilityEvidence } from "@/science/capability/evidence"
 import { CapabilityRegistry } from "@/science/capability/registry"
 import { CapabilityRuntime } from "@/science/capability/runtime"
@@ -387,10 +388,8 @@ export const ScientificCapabilityTool = Tool.define<typeof ScientificCapabilityP
           item.id,
           `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
         )
-        await fs.mkdir(path.join(await SessionFilesystem.workspace(ctx.sessionID), relative), {
-          recursive: true,
-          mode: 0o700,
-        })
+        const folder = path.join(await SessionFilesystem.workspace(ctx.sessionID), relative)
+        await fs.mkdir(await HostPath.allow(folder, "write"), { recursive: true, mode: 0o700 })
         const proposal = await CapabilityRegistry.compileSmoke(item.id, args.target!, relative)
         const { action: _action, ...input } = proposal.input
         const tool = await compute()

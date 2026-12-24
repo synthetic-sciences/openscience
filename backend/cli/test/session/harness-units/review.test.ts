@@ -3,6 +3,7 @@ import fs from "fs/promises"
 import path from "path"
 import { Review } from "../../../src/harness/review"
 import { HarnessState } from "../../../src/harness/state"
+import { RunPaths } from "../../../src/sandbox/run-paths"
 import { Instance } from "../../../src/project/instance"
 import { Session } from "../../../src/session"
 import { SessionPrompt } from "../../../src/session/prompt"
@@ -297,4 +298,24 @@ describe("ReviewUnit in the loop", () => {
       fixture.instance.stop(true)
     }
   })
+})
+
+test("a deliverable that leads to a hidden file counts as missing", async () => {
+  await using tmp = await tmpdir()
+  const text = "The treated group shows a higher median than the control group in every replicate. ".repeat(40)
+  await fs.mkdir(path.join(tmp.path, "private"))
+  await fs.writeFile(path.join(tmp.path, "private", "notes.md"), text)
+  await fs.symlink(path.join(tmp.path, "private", "notes.md"), path.join(tmp.path, "report.md"))
+  const request = "Write the report to `report.md`."
+  expect(await Review.reports([tmp.path], ["report.md"], request)).toHaveLength(1)
+  RunPaths.set({ hide: ["private"] }, tmp.path)
+  try {
+    expect(await Review.reports([tmp.path], ["report.md"], request)).toEqual([])
+    expect(await Review.others([tmp.path], ["report.md", "private/notes.md"], [])).toEqual([
+      { name: "report.md", status: "missing" },
+      { name: "private/notes.md", status: "missing" },
+    ])
+  } finally {
+    RunPaths.reset()
+  }
 })

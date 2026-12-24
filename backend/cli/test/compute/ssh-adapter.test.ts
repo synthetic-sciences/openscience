@@ -1,9 +1,13 @@
-import { expect, spyOn, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { SshAdapter } from "../../src/compute/ssh/adapter"
+import { RunPaths } from "../../src/sandbox/run-paths"
+import { tmpdir } from "../fixture/fixture"
+
+afterEach(() => RunPaths.reset())
 
 test("accepts only Slurm COMPLETED 0:0 as a successful terminal result", async () => {
   expect(await SshAdapter.slurm("COMPLETED", "0:0")).toMatchObject({ state: "done", code: 0 })
@@ -441,4 +445,53 @@ test("SSH output delivery is idempotent but never replaces different workspace b
   expect((await SshAdapter.deliver(archivePath, workspace)).map((item) => item.path)).toEqual(["results/value.txt"])
   expect(await fs.readFile(target, "utf8")).toBe("remote-result\n")
   await fs.rm(root, { recursive: true, force: true })
+})
+
+test("SSH output delivery refuses a path that this run hides or keeps read-only", async () => {
+  if (process.platform === "win32") return
+  await using tmp = await tmpdir()
+  const workspace = path.join(tmp.path, "workspace")
+  await fs.mkdir(path.join(workspace, "private"), { recursive: true })
+  await fs.mkdir(path.join(workspace, "data"))
+  await fs.writeFile(path.join(workspace, "config.yaml"), "a: 1\n")
+  RunPaths.set({ read: ["config.yaml", "data"], hide: ["private"] }, workspace)
+
+  // The same bytes too: "already there" would tell the agent what a hidden file holds.
+  const same = await archive(tmp.path, "config.yaml", "a: 1\n")
+  await expect(SshAdapter.deliver(same, workspace)).rejects.toThrow("is read-only in this run")
+  const added = await archive(tmp.path, "data/new.txt", "remote\n")
+  await expect(SshAdapter.deliver(added, workspace)).rejects.toThrow("is read-only in this run")
+  const hidden = await archive(tmp.path, "private/new/answer.txt", "remote\n")
+  await expect(SshAdapter.deliver(hidden, workspace)).rejects.toThrow("is hidden in this run")
+  expect(await fs.readFile(path.join(workspace, "config.yaml"), "utf8")).toBe("a: 1\n")
+  expect(await fs.readdir(path.join(workspace, "data"))).toEqual([])
+  expect(await fs.readdir(path.join(workspace, "private"))).toEqual([])
+
+  const allowed = await archive(tmp.path, "results/value.txt", "remote\n")
+  expect((await SshAdapter.deliver(allowed, workspace)).map((item) => item.path)).toEqual(["results/value.txt"])
+})
+
+test("does not package an approved SSH input that this run hides", async () => {
+  if (process.platform === "win32") return
+  await using tmp = await tmpdir()
+  const source = path.join(tmp.path, "input.txt")
+  await fs.writeFile(source, "approved\n")
+  const sha256 = crypto.createHash("sha256").update("approved\n").digest("hex")
+  RunPaths.set({ hide: [source] }, tmp.path)
+  await expect(
+    SshAdapter.archive(
+      {
+        id: "hidden-upload",
+        owner: "owner",
+        root: "/remote/job",
+        cwd: ".",
+        command: "true",
+        scheduler: "none",
+        outputs: [],
+        uploads: [{ path: "input.txt", canonical: source, size: 9, sha256 }],
+      },
+      tmp.path,
+    ),
+  ).rejects.toThrow(RunPaths.RefusedError)
+  expect(await fs.readdir(tmp.path)).toEqual(["input.txt"])
 })

@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -10,6 +10,7 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { OpenScience } from "../../src/openscience"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { ExecutionAuthority } from "../../src/project/execution"
 import { ArtifactStore } from "../../src/artifact/store"
@@ -96,6 +97,8 @@ async function hostDescendantPID(job: ComputeJobs.Job, options: StartOptions, re
   if (!resolved) throw new Error(`Could not resolve sandbox PID ${reportedPID} below compute leader ${stored.pid}`)
   return resolved
 }
+
+afterEach(() => RunPaths.reset())
 
 describe("ComputeJobs command adapters", () => {
   const host = {
@@ -3031,6 +3034,136 @@ describe("ComputeJobs project boundaries", () => {
       expect(await Bun.file(outside).exists()).toBe(false)
     } finally {
       await fs.rm(outside, { force: true })
+    }
+  })
+})
+
+describe("ComputeJobs with the paths of one run", () => {
+  // A run with such paths needs the sandbox, so its jobs do too.
+  test.skipIf(!Sandbox.available())("does not capture a hidden output", async () => {
+    await using tmp = await tmpdir()
+    await using _sandbox = await sandboxedExecution()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await trustProject()
+        const session = await Session.create({})
+        const workspace = await SessionFilesystem.workspace(session.id)
+        for (let index = 0; index < 205; index++)
+          await Bun.write(path.join(workspace, "private", `${index}.txt`), "hidden")
+        await Bun.write(path.join(workspace, "results.txt"), "result")
+        await fs.symlink("private/0.txt", path.join(workspace, "link.txt"))
+        await fs.symlink("private/0.txt", path.join(workspace, "requirements.txt"))
+        RunPaths.set({ hide: ["private"] }, workspace)
+        const options = { root: path.join(tmp.path, "state"), workspace }
+        const run = async (output: { artifacts?: string[]; checkpoint?: string; command?: string }) => {
+          const target = { kind: "local" as const }
+          const job = await ComputeJobs.start(
+            { name: "capture", command: "true", target, sessionID: session.id, ...output },
+            options,
+          )
+          return ComputeJobs.wait(job.id, { ...options, timeout: 10_000 })
+        }
+
+        const none = await run({ artifacts: ["private/*"] })
+        expect(none.capture_error).toBeUndefined()
+        expect(none.artifacts).toEqual([])
+        // The recorded lockfiles hold a checksum, which would confirm a guess.
+        expect(none.reproducibility?.lockfiles).toEqual([])
+        // Hidden files do not use up the limit of 200 outputs either.
+        const all = await run({ artifacts: ["**/*.txt"] })
+        expect(all.artifacts?.map((item) => item.path)).toEqual(["results.txt"])
+        // The job can make the link after the plan was checked.
+        const linked = await run({ checkpoint: "model.txt", command: "ln -s private/0.txt model.txt" })
+        expect(linked.checkpoint).toBeUndefined()
+        expect(linked.capture_error).toContain("is hidden in this run")
+      },
+    })
+  })
+
+  test("refuses a job at the plan when it names an output that cannot be kept", async () => {
+    await using tmp = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await trustProject()
+        const session = await Session.create({})
+        const workspace = await SessionFilesystem.workspace(session.id)
+        await Bun.write(path.join(workspace, "private", "answer.txt"), "hidden")
+        await Bun.write(path.join(workspace, "config.yaml"), "a: 1\n")
+        RunPaths.set({ hide: ["private"], read: ["config.yaml"] }, workspace)
+        const options = { root: path.join(tmp.path, "state"), workspace, modal }
+        const base = { name: "outputs", command: "true", sessionID: session.id }
+        const local = { ...base, target: { kind: "local" as const } }
+        const remote = { ...base, target: { kind: "modal" as const }, gpu: "none" }
+        for (const value of [local, remote]) {
+          for (const output of [{ checkpoint: "private/answer.txt" }, { artifacts: ["private/answer.txt"] }])
+            await expect(ComputeJobs.plan({ ...value, ...output }, options)).rejects.toThrow("is hidden in this run")
+          await ComputeJobs.plan({ ...value, artifacts: ["private/*", "results/*"] }, options)
+        }
+        // A local job may collect a read-only file; a remote one would replace it.
+        await ComputeJobs.plan({ ...local, artifacts: ["config.yaml"] }, options)
+        await expect(ComputeJobs.plan({ ...remote, artifacts: ["config.yaml"] }, options)).rejects.toThrow(
+          "is read-only in this run",
+        )
+      },
+    })
+  })
+
+  test("does not put a delivered Modal output over a hidden or read-only file", async () => {
+    for (const [rule, name] of [
+      ["read", "config.yaml"],
+      ["hide", "private/answer.txt"],
+      ["read", "link.yaml"],
+    ] as const) {
+      await using tmp = await tmpdir()
+      const root = path.join(tmp.path, "state")
+      const staging = path.join(tmp.path, "staging", "result")
+      await Bun.write(staging, "remote")
+      const good = path.join(tmp.path, "staging", "good")
+      await Bun.write(good, "good")
+      const kept = { file: "", cwd: "" }
+      const provider = modalProvider({
+        run: async (_context, spec, hooks) => {
+          await hooks.created(`sandbox-${spec.id}`)
+          kept.cwd = spec.project
+          kept.file = path.join(spec.project, name === "link.yaml" ? "config.yaml" : name)
+          await Bun.write(kept.file, "local")
+          if (name === "link.yaml") await fs.symlink(kept.file, path.join(spec.project, name))
+          RunPaths.set({ [rule]: [rule === "hide" ? path.dirname(kept.file) : kept.file] })
+          return {
+            code: 0,
+            outputs: [
+              { path: "good.txt", staging: good, size: 4 },
+              { path: name, staging, size: 6 },
+            ],
+          }
+        },
+      })
+      const request = {
+        name: "delivery",
+        command: "true",
+        target: { kind: "modal" as const },
+        gpu: "none",
+        artifacts: ["**/*"],
+      }
+      const options = { root, workspace: tmp.path, modal, credentials, provider }
+      const job = await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          await trustProject()
+          const session = await Session.create({})
+          const plan = await ComputeJobs.plan({ ...request, sessionID: session.id }, options)
+          return ComputeJobs.start({ ...request, sessionID: session.id, approval: plan.digest }, options)
+        },
+      })
+      const finished = await ComputeJobs.wait(job.id, { ...options, timeout: 5_000 })
+      expect(finished.capture_error).toContain(rule === "hide" ? "is hidden in this run" : "is read-only in this run")
+      expect(finished.lifecycle).toMatchObject({ delivery: "failed", recoverable: true })
+      expect(await Bun.file(kept.file).text()).toBe("local")
+      // Nothing is delivered in part.
+      expect(await Bun.file(path.join(kept.cwd, "good.txt")).exists()).toBe(false)
+      RunPaths.reset()
     }
   })
 })

@@ -3,6 +3,8 @@ import fs from "fs/promises"
 import z from "zod"
 import ignore from "ignore"
 import { Filesystem } from "../../util/filesystem"
+import { HostPath } from "../../sandbox/host-path"
+import { RunPaths } from "../../sandbox/run-paths"
 import type { ModalAdapter } from "./adapter"
 import { ModalUpload } from "./upload"
 import { ComputeSecrets } from "../secrets"
@@ -155,6 +157,20 @@ export namespace ModalPlan {
     })
   }
 
+  const GLOB = /[*?[\]{}]/
+
+  /** A pattern leaves hidden files out without a word, but naming one is a
+   * mistake that the caller must hear about. */
+  async function assertNamed(project: string, patterns: string[]) {
+    if (!RunPaths.active()) return
+    for (const pattern of patterns) {
+      const target = path.resolve(project, pattern)
+      if (GLOB.test(pattern) && !(await Filesystem.exists(target))) continue
+      const canonical = await Filesystem.canonical(target)
+      if (canonical) RunPaths.assert(canonical, "read")
+    }
+  }
+
   function requestsDirectory(pattern: string, glob: Bun.Glob, directory: string) {
     if (pattern === directory || pattern.startsWith(`${directory}/`)) return true
     return ["file", "file.txt", "file.py", "nested/file", "nested/file.txt", "nested/file.py"].some((probe) =>
@@ -197,6 +213,7 @@ export namespace ModalPlan {
   ) {
     const project = await Filesystem.canonical(root)
     if (!project) throw new Error(`${label} project directory is unavailable: ${root}`)
+    RunPaths.assert(project, "read")
     const files = new Map<string, Omit<ModalAdapter.File, "sha256"> & { snapshot: ModalUpload.Snapshot }>()
     const found = new Set<string>()
     const excluded = new Set((options.exclude ?? []).map(posix))
@@ -204,10 +221,12 @@ export namespace ModalPlan {
       if (path.isAbsolute(pattern) || pattern.split(/[\\/]/).includes("..")) {
         throw new Error(`${label} upload pattern must stay inside the project: ${pattern}`)
       }
+      await assertNamed(project, [pattern])
       const scan = new Bun.Glob(pattern).scan({ cwd: project, dot: true, onlyFiles: true, followSymlinks: true })
       for await (const file of scan) {
         const relative = posix(file)
         if (excluded.has(relative) || internal(relative)) continue
+        if (await HostPath.hidden(path.resolve(project, relative))) continue
         if (options.denied === "skip" && forbidden(relative)) continue
         found.add(relative)
         if (found.size > ModalUpload.COUNT_LIMIT) {
@@ -226,6 +245,7 @@ export namespace ModalPlan {
       if (!canonical || !Filesystem.contains(project, canonical)) {
         throw new Error(`${label} upload escaped the project: ${relative}`)
       }
+      if (RunPaths.refuses(canonical, "read")) continue
       const resolved = posix(path.relative(project, canonical))
       const canonicalIgnored =
         resolved === relative ? excludes.has(resolved) : (await ignored(project, [resolved])).has(resolved)
@@ -254,7 +274,7 @@ export namespace ModalPlan {
     }
     // A pattern with no glob character names one file: that file may be
     // large, and the approval shows it by path, size and hash.
-    const named = new Set(patterns.filter((pattern) => !/[*?[\]{}]/.test(pattern)).map(posix))
+    const named = new Set(patterns.filter((pattern) => !GLOB.test(pattern)).map(posix))
     const bytes = ModalUpload.validate(candidates, label, { named })
     const result: ModalAdapter.File[] = []
     for (const file of candidates) {
@@ -284,18 +304,27 @@ export namespace ModalPlan {
   ) {
     const project = await Filesystem.canonical(root)
     if (!project) throw new Error(`${label} project directory is unavailable: ${root}`)
+    RunPaths.assert(project, "read")
     const globs = uploadPatterns(patterns, label)
     const excluded = new Set((options.exclude ?? []).map(posix))
     const prefix = posix(options.prefix?.trim() || "")
     if (path.posix.isAbsolute(prefix) || prefix.split("/").includes("..")) {
       throw new Error(`${label} prefix must stay inside the project: ${options.prefix}`)
     }
+    await assertNamed(
+      project,
+      globs.flatMap(({ pattern }) => {
+        if (!prefix) return [pattern]
+        return pattern.startsWith(`${prefix}/`) ? [pattern.slice(prefix.length + 1)] : []
+      }),
+    )
 
     const found: string[] = []
     const visit = async (directory: string, relative = ""): Promise<void> => {
       const entries = await fs.readdir(directory, { withFileTypes: true })
       for (const entry of entries) {
         const current = relative ? `${relative}/${entry.name}` : entry.name
+        if (await HostPath.hidden(path.join(directory, entry.name))) continue
         // Project snapshots contain ordinary files only. Do not traverse or
         // preserve links, sockets, devices, or other filesystem capabilities.
         if (entry.isSymbolicLink()) {
@@ -347,6 +376,7 @@ export namespace ModalPlan {
       if (!canonical || !Filesystem.contains(project, canonical)) {
         throw new Error(`${label} upload escaped the project: ${relative}`)
       }
+      if (RunPaths.refuses(canonical, "read")) continue
       const snapshot = await ModalUpload.inspect(canonical, label)
       candidates.push({
         path: relative,
