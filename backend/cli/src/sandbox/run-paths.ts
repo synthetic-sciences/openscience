@@ -49,6 +49,20 @@ export namespace RunPaths {
 
   const state: { entries?: readonly Entry[]; own: readonly string[] } = { own: [] }
 
+  /** Whether this user could put something else at `link`: by writing in a folder
+   * above it, or by first making one that they own writable. Whether commands
+   * may write there now does not matter, as a folder can be approved later. */
+  function replaceable(link: string): boolean {
+    const folder = path.dirname(link)
+    if (fs.statSync(folder).uid === process.getuid?.()) return true
+    try {
+      fs.accessSync(folder, fs.constants.W_OK)
+      return true
+    } catch {
+      return folder !== path.dirname(folder) && replaceable(folder)
+    }
+  }
+
   /** Record the flags. Call it once, before project config or plugins load. */
   export function set(input: Partial<Record<Rule, string[]>>, cwd = process.cwd()) {
     if (state.entries) throw new Error("The sandbox paths of this run are already set")
@@ -62,6 +76,12 @@ export namespace RunPaths {
         if (!resolved) throw new InvalidError(`${flag}: the path is too broad. Name a folder or file inside it.`)
         const other = seen.get(resolved)
         if (other && other !== rule) throw new InvalidError(`${flag}: --sandbox-${other} names the same path.`)
+        const link = rule !== "read-write" && Sandbox.symlinks([typed]).find((item) => replaceable(item.path))
+        if (link) {
+          throw new InvalidError(
+            `${flag}: ${link.path} is a link that a command could replace. Use the real path instead: ${resolved}`,
+          )
+        }
         seen.set(resolved, rule)
         return Object.freeze({ rule, path: resolved, typed })
       }),
