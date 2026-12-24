@@ -8,7 +8,9 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
-- When opening a long past conversation with recall, the agent can follow a structured next step to read a shortened turn in order. The full output fits within 32 KiB.
+- Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Resetting a worktree no longer reads the name of the default branch as a git option.
+
+- When opening a long past conversation with recall, the agent can follow a structured next step to read a shortened turn in order. Exact-turn and step-retrieval output fits within 32 KiB.
 
 - The OpenScience homepage links to the FrontierML benchmark for autonomous ML research.
 
