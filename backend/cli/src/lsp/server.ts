@@ -4,7 +4,7 @@ import os from "os"
 import { Global } from "../global"
 import { Log } from "../util/log"
 import { BunProc } from "../bun"
-import { $ as bunShell, readableStreamToText } from "bun"
+import { $ as bunShell } from "bun"
 import fs from "fs/promises"
 import fsSync from "fs"
 import { Filesystem } from "../util/filesystem"
@@ -18,6 +18,8 @@ import { Sandbox } from "../sandbox/sandbox"
 import { AuthoritySignal } from "../project/authority-signal"
 import { WindowsJobLauncher } from "../process/windows-job-launcher"
 import { SafeFileIO } from "../file/safe-io"
+import { trial } from "@/sandbox/trial"
+import { HostPrograms } from "@/process/host-programs"
 
 interface LaunchContext {
   root: string
@@ -173,17 +175,17 @@ export namespace LSPServer {
     if (Array.isArray(commandOrOptions)) {
       return Bun.spawn(commandOrOptions, {
         ...options,
-        env: environment(options?.env),
+        env: { ...environment(options?.env), PATH: process.env.PATH },
       })
     }
     return Bun.spawn({
       ...commandOrOptions,
-      env: environment(commandOrOptions?.env),
+      env: { ...environment(commandOrOptions?.env), PATH: process.env.PATH },
     })
   }) as typeof Bun.spawn
 
   const $: typeof bunShell = ((strings: TemplateStringsArray, ...expressions: any[]) =>
-    bunShell(strings, ...expressions).env(environment())) as typeof bunShell
+    bunShell(strings, ...expressions).env({ ...environment(), PATH: process.env.PATH })) as typeof bunShell
 
   const pathExists = async (p: string) =>
     fs
@@ -457,9 +459,7 @@ export namespace LSPServer {
 
       if (lintBin) {
         const project = await projectBinary(lintBin)
-        const proc = bunSpawn([lintBin, "--help"], { stdout: "pipe" })
-        await proc.exited
-        const help = await readableStreamToText(proc.stdout)
+        const help = (await trial([lintBin, "--help"])).output
         if (help.includes("--lsp")) {
           return {
             process: await spawn(lintBin, ["--lsp"], {
@@ -832,7 +832,7 @@ export namespace LSPServer {
           await $`mix deps.get && mix compile && mix elixir_ls.release2 -o release`
             .quiet()
             .cwd(path.join(Global.Path.bin, "elixir-ls-master"))
-            .env({ MIX_ENV: "prod", ...OpenScience.kernelEnv(process.env) })
+            .env({ MIX_ENV: "prod", ...OpenScience.kernelEnv(process.env), PATH: process.env.PATH })
 
           log.info(`installed elixir-ls`, {
             path: elixirLsPath,
@@ -1068,7 +1068,7 @@ export namespace LSPServer {
 
       // If sourcekit-lsp not found, check if xcrun is available
       // This is specific to macOS where sourcekit-lsp is typically installed with Xcode
-      const xcrun = Bun.which("xcrun")
+      const xcrun = HostPrograms.which("xcrun")
       if (!xcrun) return
       await projectBinary(xcrun)
 
@@ -1379,7 +1379,8 @@ export namespace LSPServer {
     root: NearestRoot(["pom.xml", "build.gradle", "build.gradle.kts", ".project", ".classpath"]),
     extensions: [".java"],
     async spawn(root) {
-      const java = Bun.which("java")
+      // Its version is read outside the sandbox.
+      const java = HostPrograms.which("java")
       if (!java) {
         log.error("Java 21 or newer is required to run the JDTLS. Please install it first.")
         return

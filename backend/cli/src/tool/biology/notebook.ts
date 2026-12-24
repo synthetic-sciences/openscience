@@ -13,6 +13,7 @@ import { AuthoritySignal } from "@/project/authority-signal"
 import { AuthorityProcessLedger } from "@/project/authority-process"
 import { WindowsJobLauncher } from "@/process/windows-job-launcher"
 import { BiologyKernelLifecycle } from "./kernel-lifecycle"
+import { trial } from "@/sandbox/trial"
 
 const KERNEL_SCRIPT = `
 import sys, json, io, traceback, os, re
@@ -364,9 +365,7 @@ function executeInKernel(
 async function findPython(): Promise<string> {
   for (const bin of ["python3", "python"]) {
     try {
-      const proc = Bun.spawn([bin, "--version"], { stdout: "pipe", stderr: "pipe" })
-      await proc.exited
-      if (proc.exitCode === 0) return bin
+      if ((await trial([bin, "--version"])).code === 0) return bin
     } catch {}
   }
   throw new Error("Python not found. Install Python 3.10+ to use the notebook tool.")

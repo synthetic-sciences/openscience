@@ -4,6 +4,7 @@ import path from "path"
 import fs from "fs"
 import { spawn, spawnSync, type ChildProcess } from "child_process"
 import { WindowsJobLauncher } from "../process/windows-job-launcher"
+import { HostPrograms } from "@/process/host-programs"
 
 const SIGKILL_TIMEOUT_MS = 200
 
@@ -267,7 +268,7 @@ export namespace Shell {
     if (process.platform === "darwin") {
       if (exists("/bin/zsh")) return "/bin/zsh"
     }
-    const bash = Bun.which("bash")
+    const bash = HostPrograms.which("bash")
     if (bash) return bash
     if (exists("/bin/bash")) return "/bin/bash"
     return "/bin/sh"
@@ -291,7 +292,7 @@ export namespace Shell {
    * everywhere else. Bash when it is installed; the person's shell otherwise. */
   export const forTool = lazy(() => {
     if (process.platform === "win32") return acceptable()
-    const bash = Bun.which("bash") ?? (exists("/bin/bash") ? "/bin/bash" : undefined)
+    const bash = HostPrograms.which("bash") ?? (exists("/bin/bash") ? "/bin/bash" : undefined)
     return bash ?? acceptable()
   })
 }

@@ -8,6 +8,7 @@ import { fromInverted } from "@/science/connectors/literature/shared"
 import { connectorRegistry } from "@/science/connectors/plugin"
 import type { ConnectorHit } from "@/science/connectors"
 import { classifyError } from "@/science/connectors/fetch-outcome"
+import { HostPrograms } from "@/process/host-programs"
 
 /**
  * One literature surface over several scholarly sources.
@@ -467,7 +468,7 @@ export namespace Literature {
    * Python's -I would also hide a PyMuPDF that the user installed with --user. */
   const OUTSIDE = path.parse(process.execPath).root
 
-  const which = (command: string) => Bun.which(command, { PATH: process.env.PATH ?? "" })
+  const which = HostPrograms.which
   const python = () => which("python3") ?? which("python")
 
   /** Which PDF text extractor to use: a local one when this machine has it

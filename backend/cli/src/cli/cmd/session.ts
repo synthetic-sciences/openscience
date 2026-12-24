@@ -6,6 +6,7 @@ import { Locale } from "../../util/locale"
 import { Flag } from "../../flag/flag"
 import { EOL } from "os"
 import path from "path"
+import { HostPrograms } from "@/process/host-programs"
 
 function pagerCmd(): string[] {
   const lessOptions = ["-R", "-S"]
@@ -14,7 +15,7 @@ function pagerCmd(): string[] {
   }
 
   // user could have less installed via other options
-  const lessOnPath = Bun.which("less")
+  const lessOnPath = HostPrograms.which("less")
   if (lessOnPath) {
     if (Bun.file(lessOnPath).size) return [lessOnPath, ...lessOptions]
   }
@@ -24,7 +25,7 @@ function pagerCmd(): string[] {
     if (Bun.file(less).size) return [less, ...lessOptions]
   }
 
-  const git = Bun.which("git")
+  const git = HostPrograms.which("git")
   if (git) {
     const less = path.join(git, "..", "..", "usr", "bin", "less.exe")
     if (Bun.file(less).size) return [less, ...lessOptions]

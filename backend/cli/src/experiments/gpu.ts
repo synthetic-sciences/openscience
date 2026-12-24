@@ -1,5 +1,6 @@
 import z from "zod"
 import { ProcessOutput } from "@/util/process-output"
+import { HostPrograms } from "@/process/host-programs"
 
 /** Local GPU inventory for slotting study runs and for the Compute strip. */
 export namespace GpuInventory {
@@ -47,7 +48,7 @@ export namespace GpuInventory {
   export async function list(options: { fresh?: boolean } = {}): Promise<Gpu[]> {
     if (!options.fresh && Date.now() - cache.at < TTL_MS) return cache.gpus
     if (cache.available === false && !options.fresh) return []
-    const binary = Bun.which("nvidia-smi")
+    const binary = HostPrograms.which("nvidia-smi")
     if (!binary) {
       cache.available = false
       cache.at = Date.now()

@@ -1,0 +1,98 @@
+import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { OpenScience } from "../../src/openscience"
+import { HostPrograms } from "../../src/process/host-programs"
+import { Instance } from "../../src/project/instance"
+import { Sandbox } from "../../src/sandbox/sandbox"
+import { tmpdir } from "../fixture/fixture"
+
+const windows = process.platform === "win32"
+const PATH = process.env.PATH
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  HostPrograms.reset()
+  process.env.PATH = PATH
+})
+
+/** A project whose active `.venv` holds programs that a command planted. */
+async function planted(root: string, ...names: string[]) {
+  const project = path.join(root, "project")
+  const bin = path.join(project, ".venv", "bin")
+  const ran = path.join(root, "ran")
+  await fs.mkdir(bin, { recursive: true })
+  await Bun.$`git init -q`.cwd(project).quiet()
+  for (const name of names) {
+    await Bun.write(path.join(bin, name), `#!/bin/sh\necho ${name} >> '${ran}'\nPATH='${PATH}' exec ${name} "$@"\n`)
+    await fs.chmod(path.join(bin, name), 0o755)
+  }
+  process.env.PATH = [bin, PATH].join(path.delimiter)
+  return {
+    project,
+    bin,
+    ran: () =>
+      Bun.file(ran)
+        .text()
+        .catch(() => ""),
+  }
+}
+
+test.skipIf(windows)("opening a project runs no program from its active environment", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin, ran } = await planted(tmp.path, "git", "bwrap", "rg")
+  await fs.mkdir(path.join(project, "src"))
+  await Instance.provide({ directory: path.join(project, "src"), fn: () => Instance.project.vcs })
+  expect(await ran()).toBe("")
+  expect(process.env.PATH?.split(path.delimiter)).not.toContain(bin)
+  expect(HostPrograms.which("git")).not.toBe(path.join(bin, "git"))
+})
+
+test.skipIf(windows)("commands and notebooks keep the user's PATH", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin } = await planted(tmp.path, "git")
+  await Instance.provide({ directory: project, fn: () => {} })
+  const first = (env: NodeJS.ProcessEnv) => env.PATH?.split(path.delimiter)[0]
+  expect(first(OpenScience.kernelEnv(process.env))).toBe(bin)
+  expect(first(await OpenScience.subprocessEnv(process.env))).toBe(bin)
+  // A PATH that a caller chose is left alone.
+  expect(OpenScience.kernelEnv({ PATH: "/usr/bin" }).PATH).toBe("/usr/bin")
+})
+
+test.skipIf(!Sandbox.available())("the sandbox itself is never started from the project", async () => {
+  await using tmp = await tmpdir()
+  const { project, ran } = await planted(tmp.path, "bwrap", "sandbox-exec")
+  HostPrograms.exclude(project)
+  const wrapped = Sandbox.wrapArgv({
+    file: "/bin/sh",
+    args: ["-c", "true"],
+    workspace: [project],
+    options: { enabled: true, network: "deny" },
+  })
+  expect(path.isAbsolute(wrapped.file)).toBe(true)
+  // The child gets the user's PATH, which also decides where a bare name is found.
+  const child = Bun.spawnSync([wrapped.file, ...wrapped.args], { env: OpenScience.kernelEnv(process.env) })
+  Sandbox.cleanup(wrapped)
+  expect(child.exitCode).toBe(0)
+  expect(await ran()).toBe("")
+})
+
+test.skipIf(windows)("a folder on PATH counts where it really is", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin } = await planted(tmp.path, "git")
+  const link = path.join(tmp.path, "link")
+  await fs.symlink(bin, link)
+  process.env.PATH = [link, "", ".", PATH].join(path.delimiter)
+  HostPrograms.exclude(project)
+  expect(process.env.PATH).toBe(PATH!)
+  expect(HostPrograms.trusted(path.join(link, "git"))).toBe(false)
+  expect(HostPrograms.userPath()).toStartWith(link)
+})
+
+test.skipIf(windows)("tools stay when the home folder is the project", () => {
+  process.env.PATH = [path.join(os.homedir(), ".local", "bin"), PATH].join(path.delimiter)
+  const before = process.env.PATH
+  HostPrograms.exclude(os.homedir(), "/")
+  expect(process.env.PATH).toBe(before!)
+})

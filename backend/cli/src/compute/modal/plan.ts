@@ -6,6 +6,7 @@ import { Filesystem } from "../../util/filesystem"
 import type { ModalAdapter } from "./adapter"
 import { ModalUpload } from "./upload"
 import { ComputeSecrets } from "../secrets"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace ModalPlan {
   const DENY = new Set([
@@ -163,7 +164,7 @@ export namespace ModalPlan {
   }
 
   async function ignored(root: string, files: string[]) {
-    const git = Bun.which("git")
+    const git = HostPrograms.which("git")
     const repository = await fs.stat(path.join(root, ".git")).then(
       () => true,
       () => false,

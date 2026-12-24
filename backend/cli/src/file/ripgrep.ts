@@ -8,6 +8,7 @@ import { lazy } from "@synsci/util/lazy"
 
 import { ZipReader, BlobReader, BlobWriter } from "@zip.js/zip.js"
 import { Log } from "@/util/log"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace Ripgrep {
   const log = Log.create({ service: "ripgrep" })
@@ -122,7 +123,7 @@ export namespace Ripgrep {
   )
 
   const state = lazy(async () => {
-    let filepath = Bun.which("rg")
+    let filepath = HostPrograms.which("rg")
     if (filepath) return { filepath }
     filepath = path.join(Global.Path.bin, "rg" + (process.platform === "win32" ? ".exe" : ""))
 

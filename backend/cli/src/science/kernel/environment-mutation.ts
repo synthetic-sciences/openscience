@@ -9,6 +9,8 @@ import { constants, mkdirSync } from "node:fs"
 import { access, readdir, realpath } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
+import { HostPrograms } from "@/process/host-programs"
+import { trial } from "@/sandbox/trial"
 
 const PythonProbe = z.object({
   binary: z.string(),
@@ -52,7 +54,7 @@ async function pythonCandidates() {
       ? await readdir("/Library/Frameworks/Python.framework/Versions", { withFileTypes: true }).catch(() => [])
       : []
   const dirs = [
-    ...(process.env.PATH ?? "").split(path.delimiter),
+    ...HostPrograms.userPath().split(path.delimiter).filter(path.isAbsolute),
     ...versions
       .filter((item) => item.isDirectory())
       .map((item) => `/Library/Frameworks/Python.framework/Versions/${item.name}/bin`),
@@ -78,6 +80,12 @@ async function pythonProbe(binary: string): Promise<PythonProbe | undefined> {
     `names = ${JSON.stringify(PYTHON_PACKAGES)}`,
     'print(json.dumps({"major": sys.version_info.major, "minor": sys.version_info.minor, "packages": {name: importlib.util.find_spec(name) is not None for name in names}}))',
   ].join("\n")
+  if (!HostPrograms.trusted(binary)) {
+    // From the project's own environment: a command can change what it starts.
+    const tried = await trial([binary, "-I", "-c", code])
+    if (tried.code !== 0) return
+    return PythonProbe.safeParse({ ...JSON.parse(tried.output), binary }).data
+  }
   const proc = Bun.spawn([binary, "-I", "-c", code], { stdout: "pipe", stderr: "ignore" })
   const timer = setTimeout(() => proc.kill(), 3_000)
   const output = await new Response(proc.stdout)

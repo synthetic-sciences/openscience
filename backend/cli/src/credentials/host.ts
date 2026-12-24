@@ -2,6 +2,7 @@ import os from "node:os"
 import path from "node:path"
 import fs from "node:fs/promises"
 import { Log } from "../util/log"
+import { HostPrograms } from "@/process/host-programs"
 
 /**
  * Credentials the machine already holds for publishing destinations: the
@@ -26,7 +27,7 @@ export namespace HostCredentials {
   const EXTRA_BIN = ["/opt/homebrew/bin", "/usr/local/bin", path.join(os.homedir(), ".local", "bin")]
 
   function locate(file: string) {
-    return Bun.which(file) ?? Bun.which(file, { PATH: EXTRA_BIN.join(path.delimiter) }) ?? undefined
+    return HostPrograms.which(file) ?? Bun.which(file, { PATH: EXTRA_BIN.join(path.delimiter) }) ?? undefined
   }
 
   async function run(file: string, args: string[], timeoutMs = 4_000): Promise<string | undefined> {

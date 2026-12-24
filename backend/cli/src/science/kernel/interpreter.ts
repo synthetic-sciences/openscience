@@ -3,6 +3,7 @@ import { constants } from "node:fs"
 import path from "node:path"
 import z from "zod"
 import type { KernelStartOptions } from "./types"
+import { HostPrograms } from "@/process/host-programs"
 
 export const KernelEnvironmentName = z
   .string()
@@ -64,7 +65,7 @@ export async function pythonEnvironment(projectRoot: string, input?: string): Pr
       environmentName,
       env: {
         VIRTUAL_ENV: path.dirname(candidate.bin),
-        PATH: [candidate.bin, process.env.PATH].filter(Boolean).join(path.delimiter),
+        PATH: [candidate.bin, HostPrograms.userPath()].filter(Boolean).join(path.delimiter),
       },
     }
   }

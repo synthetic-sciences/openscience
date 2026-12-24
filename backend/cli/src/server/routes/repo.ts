@@ -111,6 +111,8 @@ async function run(
           cwd,
           env: {
             ...OpenScience.kernelEnv(process.env),
+            // Not the project's git: this one gets credentials.
+            PATH: process.env.PATH,
             ...credentials,
             ...guards(credentials),
           },

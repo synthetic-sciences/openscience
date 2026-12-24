@@ -34,6 +34,7 @@ import { DataRootBarrier } from "../global/data-root-barrier"
 import { SecretFile } from "../util/secret-file"
 import { ProcessOutput } from "../util/process-output"
 import { ComputeSecrets } from "./secrets"
+import { HostPrograms } from "@/process/host-programs"
 
 export class ComputeJobsCorruptError extends Error {
   constructor(
@@ -978,6 +979,7 @@ export namespace ComputeJobs {
             ].flatMap((key) => (env[key] ? [[key, env[key]]] : [])),
           )
           if (agent) transport.SSH_AUTH_SOCK = agent
+          if (process.env.PATH) transport.PATH = process.env.PATH
           // This is OpenScience's fixed, host-key-pinned broker transport, not
           // project-authored code. Session sandboxes intentionally deny all
           // network access, so applying them here would make every approved
@@ -1714,7 +1716,7 @@ export namespace ComputeJobs {
     const planned = Sandbox.wrapArgv({
       file: Shell.posix(),
       args: (selectedPath) => {
-        const value = quote(selectedPath ?? runtime?.env.PATH ?? process.env.PATH ?? "")
+        const value = quote(selectedPath ?? runtime?.env.PATH ?? HostPrograms.userPath())
         // Native Windows PATH uses semicolons and drive letters. Git Bash's
         // login shell needs its POSIX spelling after startup resets PATH.
         const restore =
@@ -2708,9 +2710,11 @@ export namespace ComputeJobs {
         // The broker owns SSH authentication. A selected identity is supplied
         // only as a validated -i path; arbitrary shell credentials and user
         // ssh_config execution remain unavailable.
-        env: agent
-          ? { ...OpenScience.kernelEnv(process.env), SSH_AUTH_SOCK: agent }
-          : OpenScience.kernelEnv(process.env),
+        env: {
+          ...OpenScience.kernelEnv(process.env),
+          PATH: process.env.PATH,
+          ...(agent ? { SSH_AUTH_SOCK: agent } : {}),
+        },
         detached,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],

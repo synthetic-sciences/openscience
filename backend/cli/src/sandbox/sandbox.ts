@@ -7,6 +7,7 @@ import { Log } from "@/util/log"
 import { Shell } from "@/shell/shell"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
+import { HostPrograms } from "@/process/host-programs"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -138,10 +139,10 @@ export namespace Sandbox {
 
   const detected = lazy<Backend>(() => {
     if (process.platform === "darwin") {
-      return Bun.which("sandbox-exec") ? "seatbelt" : "none"
+      return HostPrograms.which("sandbox-exec") ? "seatbelt" : "none"
     }
     if (process.platform === "linux") {
-      const bin = Bun.which("bwrap")
+      const bin = HostPrograms.which("bwrap")
       if (!bin) return "none"
       return probeBubblewrap(bin) ? "bubblewrap" : "none"
     }
@@ -245,7 +246,9 @@ export namespace Sandbox {
     // Windows Python installations carry DLLs beside python.exe and cannot
     // rely on privileged symlink creation. Keep their selected directory first.
     if (process.platform === "win32") {
-      return [path.dirname(runtime.python), runtime.path ?? process.env.PATH].filter(Boolean).join(path.delimiter)
+      return [path.dirname(runtime.python), runtime.path ?? HostPrograms.userPath()]
+        .filter(Boolean)
+        .join(path.delimiter)
     }
     const bin = path.join(temporary, "runtime", "bin")
     fs.mkdirSync(bin, { recursive: true })
@@ -255,7 +258,7 @@ export namespace Sandbox {
     for (const name of ["python", "python3"]) {
       fs.writeFileSync(path.join(bin, name), wrapper, { flag: "wx", mode: 0o700 })
     }
-    return [bin, runtime.path ?? process.env.PATH].filter(Boolean).join(path.delimiter)
+    return [bin, runtime.path ?? HostPrograms.userPath()].filter(Boolean).join(path.delimiter)
   }
 
   function withTempEnvironment(argv: string[], temporary: string, runtimePath?: string) {
@@ -464,7 +467,7 @@ export namespace Sandbox {
         }
       }
     }
-    for (const value of (process.env.PATH ?? "").split(path.delimiter)) {
+    for (const value of HostPrograms.userPath().split(path.delimiter)) {
       add(value)
       if (path.isAbsolute(value)) installation(value)
     }
@@ -866,15 +869,22 @@ export namespace Sandbox {
     return args
   }
 
+  function launcher(name: string) {
+    const file = HostPrograms.which(name)
+    if (!file) throw new UnavailableError(`${name} is no longer on PATH outside the folders that commands can change`)
+    return file
+  }
+
   /** Wrap an arbitrary argv under the active backend, or null when unavailable. */
   function specForArgv(argv: string[], policy: Policy): Spec | null {
+    // By full path: the child gets the user's PATH, and a bare name is looked up there.
     switch (backend()) {
       case "seatbelt":
-        return { file: "sandbox-exec", args: ["-p", seatbeltProfile(policy), ...argv] }
+        return { file: launcher("sandbox-exec"), args: ["-p", seatbeltProfile(policy), ...argv] }
       case "bubblewrap": {
         // Bubblewrap can only mount over what exists; Seatbelt matches names.
         const prepared = { ...policy, protected: GitGuard.prepare(policy.protected ?? []) }
-        return { file: "bwrap", args: [...bubblewrapArgs(prepared), "--", ...argv] }
+        return { file: launcher("bwrap"), args: [...bubblewrapArgs(prepared), "--", ...argv] }
       }
       default:
         return null
