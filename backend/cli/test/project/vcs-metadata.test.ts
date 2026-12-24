@@ -97,6 +97,15 @@ describe("the git folder of a project", () => {
     fs.mkdirSync(pointer)
     fs.writeFileSync(path.join(pointer, ".git"), `gitdir: ${victim}/.git\n`)
     expect(await roots(pointer)).toEqual([pointer, pointer])
+
+    // The checkout is its own git folder, whose parent would be the project.
+    const self = path.join(root, "self")
+    fs.mkdirSync(self)
+    git(self, "init", "-q", "--bare", ".")
+    git(self, "config", "core.bare", "false")
+    git(self, "config", "core.worktree", ".")
+    fs.writeFileSync(path.join(self, ".git"), "gitdir: .\n")
+    expect(await roots(self)).toEqual([self, self])
   })
 
   test("is found for a repository, a linked worktree and a submodule", async () => {
