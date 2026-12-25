@@ -72,6 +72,7 @@ export async function openUrl(url: string): Promise<boolean> {
   for (const launcher of launchers(url)) {
     if (await run(launcher)) return true
   }
-  log.warn("no launcher opened the url", { url })
+  // Not the whole URL: a sign-in link carries the state of its flow.
+  log.warn("no launcher opened the url", { origin: URL.canParse(url) ? new URL(url).origin : undefined })
   return false
 }

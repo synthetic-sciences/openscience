@@ -235,6 +235,12 @@ test.skipIf(windows)("a program planted on the PATH from the start does not run"
     console.log((await $\`echo built in\`.text()).trim())
     await $\`git --version\`.quiet()
     await $\`cat /dev/null\`.quiet()
+    const name = "git"
+    console.log((await $\`\${["probe", "in list"]}\`.text()).trim())
+    console.log((await $\`\${{ raw: "probe raw" }}\`.text()).trim())
+    await $\`\${name} --version\`.quiet()
+    await $\`\${[name, "--version"]}\`.quiet()
+    await $\`\${{ raw: "git --version" }}\`.quiet()
     await $\`cp /nonexistent/a /nonexistent/b\`.quiet().nothrow()
     GitIdentity.file?.()
     spawnSync("tar", ["--version"], { env: process.env })
@@ -246,7 +252,7 @@ test.skipIf(windows)("a program planted on the PATH from the start does not run"
   })
   const [output, errors] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
   expect(errors).toBe("")
-  expect(output.trim().split("\n")).toEqual(["safe a b", "safe two", "1", "built in"])
+  expect(output.trim().split("\n")).toEqual(["safe a b", "safe two", "1", "built in", "safe in list", "safe raw"])
   expect(await ran()).toBe("")
 })
 
