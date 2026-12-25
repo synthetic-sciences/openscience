@@ -158,6 +158,10 @@ jobs:
               test/sandbox
               test/tool/git-protection.test.ts
               test/tool/bash-sandbox.test.ts
+              test/tool/grep-links.test.ts
+              test/process/host-programs.test.ts
+              test/experiments/study-links.test.ts
+              test/science/literature-extractor.test.ts
           - name: Windows
             runner: windows-latest
             command: >-
