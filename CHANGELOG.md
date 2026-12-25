@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Undo, the list of changed files and file diffs no longer hang in projects with many files or large changes.
+
 - Security: Python checks that OpenScience makes itself, such as looking for PyMuPDF or testing a named environment, now run in the sandbox. A Python with an editable install loads code from the project, and an approved package install can replace an environment's Python. A task environment can no longer be named `Python` or `R`, because macOS treats that as the built-in one.
 
 - Security: the paper cache and the agent's search no longer follow a link that a sandboxed command puts in the place of a file or folder. Such a link could show the agent a file outside the folders it may read. While the sandbox is on, the agent's searches run in it too.
