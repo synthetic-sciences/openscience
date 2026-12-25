@@ -14,6 +14,7 @@ import { Global } from "@/global"
 import { DataRootBarrier } from "@/global/data-root-barrier"
 import { ToolOutputPath } from "@/tool/tool-output-path"
 import { SignInStorage } from "@/sign-in-storage"
+import { GitIdentity } from "@/sandbox/git-identity"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { CONTROL_PLANE_ENV_PREFIXES } from "@/util/control-plane-env"
@@ -27,6 +28,7 @@ import {
 } from "./synced-env-policy"
 import { WorkspaceCredentials } from "./workspace-credentials"
 import { RouteState } from "@/session/route-state"
+import { HostPrograms } from "@/process/host-programs"
 
 const log = Log.create({ service: "openscience" })
 
@@ -1625,7 +1627,7 @@ export namespace OpenScience {
     platform: NodeJS.Platform = process.platform,
   ): Record<string, string> {
     const result: Record<string, string> = {}
-    for (const [key, value] of Object.entries(filterControlPlaneEnv(env, platform))) {
+    for (const [key, value] of Object.entries(filterControlPlaneEnv(HostPrograms.environment(env), platform))) {
       if (isAtlasManagedKey(value) || managedProxyPath(value)) continue
       const safe = SAFE_ENV_PREFIXES.some((prefix) => (prefix.endsWith("_") ? key.startsWith(prefix) : key === prefix))
       if (safe || SAFE_ENV_KEYS.has(key)) result[key] = value
@@ -1638,7 +1640,7 @@ export namespace OpenScience {
     platform: NodeJS.Platform = process.platform,
   ): Record<string, string> {
     const result: Record<string, string> = {}
-    for (const [key, value] of Object.entries(filterControlPlaneEnv(env, platform))) {
+    for (const [key, value] of Object.entries(filterControlPlaneEnv(HostPrograms.environment(env), platform))) {
       const runtime =
         SAFE_ENV_PREFIXES.some((prefix) => (prefix.endsWith("_") ? key.startsWith(prefix) : key === prefix)) ||
         KERNEL_RUNTIME_KEYS.has(key)
@@ -1662,7 +1664,7 @@ export namespace OpenScience {
       {
         ...filterEnvForKernel(env, platform),
         GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: os.devNull,
+        GIT_CONFIG_GLOBAL: GitIdentity.file(),
         GIT_TERMINAL_PROMPT: "0",
         ...overlay,
       },
@@ -1732,7 +1734,7 @@ export namespace OpenScience {
     const merged = {
       ...mergeByokEnv(filterEnvForSubprocess(env), resolved.auth),
       GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: os.devNull,
+      GIT_CONFIG_GLOBAL: GitIdentity.file(),
       GIT_TERMINAL_PROMPT: "0",
     }
     return { env: merged, overlay: inheritedOverlay(merged, resolved) }

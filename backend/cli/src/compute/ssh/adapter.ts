@@ -7,6 +7,7 @@ import path from "node:path"
 import type { Readable } from "node:stream"
 import type { ModalAdapter } from "../modal/adapter"
 import { TrustedExecutable } from "../../process/trusted-executable"
+import { ProcessInput } from "@/util/process-input"
 
 export namespace SshAdapter {
   export type Scheduler = "none" | "slurm" | "pbs"
@@ -1403,7 +1404,7 @@ finally:
       env: env(),
       stdio: ["pipe", "pipe", "pipe"],
     })
-    child.stdin?.end(`${line}\n`)
+    ProcessInput.send(child.stdin, `${line}\n`)
     const result = await collect(child, { timeoutMs: 5_000, maxStdoutBytes: 64 * 1024 })
     if (result.code !== 0)
       throw new Error(result.error || result.stderr || "SSH host key fingerprint could not be computed")
@@ -1670,7 +1671,7 @@ finally:
         fs.writeFile(path.join(root, "control.py"), CONTROL, { mode: 0o700 }),
         fs.writeFile(path.join(root, "supervisor.py"), SUPERVISOR, { mode: 0o700 }),
       ])
-      const proc = spawn("tar", ["-cf", tar, "-C", root, "."], { stdio: ["ignore", "pipe", "pipe"] })
+      const proc = spawn("tar", ["-cf", tar, "-C", root, "."], { env: process.env, stdio: ["ignore", "pipe", "pipe"] })
       const result = await collect(proc, { ...options, maxStdoutBytes: 1 })
       if (result.code !== 0) {
         throw new Error(`Could not package SSH inputs: ${result.error || result.stderr || `tar exited ${result.code}`}`)
@@ -1709,7 +1710,10 @@ finally:
     const script = path.join(root, "control.py")
     try {
       await fs.writeFile(script, CONTROL, { mode: 0o700 })
-      const proc = spawn("python3", [script, "__slurm", state, exit], { stdio: ["ignore", "pipe", "pipe"] })
+      const proc = spawn("python3", ["-I", "-S", script, "__slurm", state, exit], {
+        env: process.env,
+        stdio: ["ignore", "pipe", "pipe"],
+      })
       const result = await collect(proc, { timeoutMs: 5_000, maxStdoutBytes: 64 * 1024 })
       if (result.code !== 0) throw new Error(result.error || result.stderr || "Slurm state parser failed")
       return parse<Result>(result.stdout)
@@ -1726,6 +1730,7 @@ finally:
     const output = options.target ? await fs.open(options.target, "wx", 0o600) : undefined
     try {
       const proc = spawn("tar", ["-xOf", archive, "--", name], {
+        env: process.env,
         stdio: ["ignore", "pipe", "pipe"],
       })
       const result = await collect(proc, {
@@ -1752,10 +1757,13 @@ finally:
   }
 
   async function install(root: string, staging: string, files: Manifest["files"], options: OperationOptions) {
-    const proc = spawn("python3", ["-c", BROKER, root, staging], {
+    // -I: no modules from the current folder, the project, where a sandboxed
+    // command could have written one. -S: none from an editable install of it.
+    const proc = spawn("python3", ["-I", "-S", "-c", BROKER, root, staging], {
+      env: process.env,
       stdio: ["pipe", "pipe", "pipe"],
     })
-    proc.stdin?.end(JSON.stringify({ files }))
+    ProcessInput.send(proc.stdin, JSON.stringify({ files }))
     const result = await collect(proc, { ...options, maxStdoutBytes: 4 * 1024 })
     if (result.code === 0) return
     const detail = (result.error || result.stderr)

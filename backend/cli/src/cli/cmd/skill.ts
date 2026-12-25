@@ -23,7 +23,13 @@ async function openInEditor(initial: string): Promise<string> {
   const file = path.join(os.tmpdir(), `openscience-skill-${Date.now()}.md`)
   await Bun.write(file, initial)
   const parts = editor.split(" ").filter(Boolean)
-  const proc = Bun.spawn({ cmd: [...parts, file], stdin: "inherit", stdout: "inherit", stderr: "inherit" })
+  const proc = Bun.spawn({
+    cmd: [...parts, file],
+    env: process.env,
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  })
   await proc.exited
   const out = await Bun.file(file).text()
   await fs.rm(file, { force: true }).catch(() => {})

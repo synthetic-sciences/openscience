@@ -1,5 +1,5 @@
-import fs from "node:fs/promises"
 import path from "node:path"
+import { SafeFileIO } from "@/file/safe-io"
 import { Experiments } from "."
 
 /**
@@ -147,12 +147,12 @@ export namespace StudyLedger {
     if (!overview) return
     const { study, ideas, runs, best, baseline } = overview
     const root = study.root
-    await fs.mkdir(root, { recursive: true })
+    await SafeFileIO.ensureDirectory(root)
     await Promise.all([
-      fs.writeFile(path.join(root, "study.md"), studyMarkdown(study, best, baseline)),
-      fs.writeFile(path.join(root, "ideas.md"), ideasMarkdown(study, ideas, runs)),
-      fs.writeFile(path.join(root, "results.tsv"), resultsTsv(study, runs, ideas)),
-      fs.writeFile(path.join(root, "lessons.md"), lessonsMarkdown(study)),
+      SafeFileIO.put(path.join(root, "study.md"), studyMarkdown(study, best, baseline)),
+      SafeFileIO.put(path.join(root, "ideas.md"), ideasMarkdown(study, ideas, runs)),
+      SafeFileIO.put(path.join(root, "results.tsv"), resultsTsv(study, runs, ideas)),
+      SafeFileIO.put(path.join(root, "lessons.md"), lessonsMarkdown(study)),
     ])
   }
 }

@@ -8,6 +8,40 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- Security: Python checks that OpenScience makes itself, such as looking for PyMuPDF or testing a named environment, now run in the sandbox. A Python with an editable install loads code from the project, and an approved package install can replace an environment's Python. A task environment can no longer be named `Python` or `R`, because macOS treats that as the built-in one.
+
+- Security: the paper cache and the agent's search no longer follow a link that a sandboxed command puts in the place of a file or folder. Such a link could show the agent a file outside the folders it may read. While the sandbox is on, the agent's searches run in it too.
+
+- Security: the study tool no longer writes through a link in the project. A sandboxed command could replace a study's folder or one of its files with a link, and the study tool then wrote the study's files at the place it pointed to.
+
+- Security: the R notebook no longer opens a file that R code names. R code could print a path as the result's plot, and OpenScience read that file, showed it to the agent and deleted it. R now sends the plot itself.
+
+- Plots made in the R notebook appear again.
+
+- Security: OpenScience no longer starts programs from folders that sandboxed commands can write in. When it was started with the project's `.venv` active, a command could put a program named `git`, `bwrap` or `python3` in `.venv/bin`, and OpenScience then ran it outside the sandbox. Commands, notebooks and terminals still use the `PATH` you gave, with your `.venv` first. A program that exists only in the project, such as a local model server, is no longer started outside the sandbox.
+
+- While the sandbox is on, commands and the agent's file tools can no longer change `.git/hooks` or `.git/config`, or redirect git to other settings. A command could leave a hook there that ran later, outside the sandbox. Commits, new branches and stashes work as before. Inside the sandbox, `git config`, `git remote add` and `git submodule update --init` now fail; `git push -u`, `git branch -m` and `git branch -d` do their work but do not save the config. Worktrees inside the project can be added and removed. The agent is told so. Setting the remote and pushing from the Repository tab still work.
+
+- The agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from the agent's commands. A branch the agent starts from a remote branch no longer tracks it.
+
+- Reads of a repository that an experiment ran in now happen in the sandbox.
+
+- In a project that is a subfolder of its repository, a changed file no longer shows as completely new.
+
+- Undo points saved at the same moment, for example by several subagents, no longer fail.
+
+- Listing changed files, saving an undo point and recording provenance no longer look inside repositories nested in the project. The config of one that a command created could start a program outside the sandbox.
+
+- A sandboxed command can no longer uncover a hidden credential file inside the project by renaming a folder above it.
+
+- A command can no longer make OpenScience open another folder as the project. It could set `core.worktree` in the project's git config, or write a `.git` file that leads to another repository, and after the next start commands could write there. A project's folder and git folder now come from the checkout itself. A repository made with `git init --separate-git-dir` becomes a project of its own, and git needs its git folder connected to work in the sandbox.
+
+- Reading a PDF and saving the results of an SSH job no longer load Python modules from the project folder. A command could write such a module there, and it ran outside the sandbox.
+
+- When a command closes a git folder with `chmod`, so that its settings cannot be protected, the next command does not start, and the message says how to restore the permissions.
+
+- With the sandbox on, the Repository tab works in a linked worktree whose main repository is in another folder. It failed with `gitfile does not point to a valid repository`.
+
 - When your own provider account, such as OpenRouter, does not have enough credits, the error title now names that provider ("Not enough OpenRouter credits"). It was titled "Ace is paused" even when Ace was not in use.
 
 - Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Resetting a worktree no longer reads the name of the default branch as a git option.
@@ -21,6 +55,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - The bar at the top of Compute now counts jobs running on this computer and includes their memory and CPU. With the Linux sandbox on, kernels and commands also show what they really use, not only the small sandbox wrapper.
 
 - A forked conversation reuses the provider's cache of the conversation it was copied from, so its first reply no longer pays full price to read the copied history again. In our tests, about 99% of the first request came from cache with Anthropic and OpenAI, up from about 52% and 0%.
+
+- When a compute helper program such as `ssh-keygen` exits before it reads its input, OpenScience reports that failure instead of stopping with `EPIPE: broken pipe`.
 
 - On Linux systems where `/usr/sbin` is a link to `bin` (Arch, Fedora 42 and later) and `PATH` contains it, sandboxed processes start again. Python kernels, local MCP servers and commands failed with `bwrap: Can't mount on symlink destination /usr/sbin`.
 

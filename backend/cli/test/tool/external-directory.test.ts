@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "path"
 import type { Tool } from "../../src/tool/tool"
@@ -8,7 +8,7 @@ import type { PermissionNext } from "../../src/permission/next"
 import { Filesystem } from "../../src/util/filesystem"
 import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
-import { tmpdir } from "../fixture/fixture"
+import { forgetProjects, tmpdir } from "../fixture/fixture"
 
 const baseCtx: Omit<Tool.Context, "ask"> = {
   sessionID: "test",
@@ -19,6 +19,9 @@ const baseCtx: Omit<Tool.Context, "ask"> = {
   messages: [],
   metadata: () => {},
 }
+
+// These tests open /tmp as a project.
+afterAll(forgetProjects)
 
 describe("tool.assertExternalDirectory", () => {
   test("no-ops for empty target", async () => {

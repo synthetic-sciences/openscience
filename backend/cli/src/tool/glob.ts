@@ -6,6 +6,7 @@ import DESCRIPTION from "./glob.txt"
 import { Ripgrep } from "../file/ripgrep"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
 import { SignInStorage } from "../sign-in-storage"
+import { RunSearch } from "../sandbox/run-search"
 
 export const GlobTool = Tool.define("glob", {
   description: DESCRIPTION,
@@ -44,6 +45,7 @@ export const GlobTool = Tool.define("glob", {
       cwd: search,
       glob: [params.pattern, ...profile.globs],
       signal: ctx.abort,
+      wrap: RunSearch.wrapper({ sessionID: ctx.sessionID, target: search, authorization: authorized?.authorization }),
     })) {
       if (profile.hides(file)) continue
       if (files.length >= limit) {

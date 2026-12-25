@@ -6,12 +6,13 @@ import { StringDecoder } from "node:string_decoder"
 import { Tool } from "./tool"
 import path from "path"
 import DESCRIPTION from "./bash.txt"
+import { GitGuard } from "@/sandbox/git-guard"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
 import { lazy } from "@synsci/util/lazy"
 import { Language } from "web-tree-sitter"
 
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import { fileURLToPath } from "url"
 import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"
@@ -571,7 +572,14 @@ export const BashTool = Tool.define("bash", async () => {
               // Re-sanitize at the final process boundary too: runtime/cache
               // overlays must never restore a managed token or re-pair a
               // user's key with the Ace managed proxy after subprocessEnv ran.
-              env: { ...KernelEnvironmentMutation.subprocessEnv(runtime, { ...env, ...cache }), ...credentialEnv },
+              env: {
+                ...KernelEnvironmentMutation.subprocessEnv(runtime, {
+                  ...env,
+                  ...cache,
+                  ...(sandbox.sandboxed ? GitGuard.messages(env) : {}),
+                }),
+                ...credentialEnv,
+              },
               stdio: ["ignore", "pipe", "pipe"],
               detached: process.platform !== "win32",
             })
@@ -719,6 +727,13 @@ export const BashTool = Tool.define("bash", async () => {
 
       if (sandbox.warning) {
         resultMetadata.push(sandbox.warning)
+      }
+
+      if (
+        sandbox.sandboxed &&
+        GitGuard.refused(`${summary.preview}\n${heads.stderr.current()}`, `${cwd}\n${params.command}`)
+      ) {
+        resultMetadata.push(GitGuard.RULE)
       }
 
       if (timedOut) {

@@ -3,7 +3,7 @@ import fs from "fs/promises"
 import crypto from "crypto"
 import { Filesystem } from "../util/filesystem"
 import path from "path"
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import { Storage } from "../storage/storage"
 import { Log } from "../util/log"
 import { Flag } from "@/flag/flag"
@@ -21,6 +21,8 @@ import type { SessionWorkspace } from "@/session/workspace"
 import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
 import { isDeepStrictEqual } from "node:util"
+import { GitFolder } from "./git-folder"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace Project {
   const log = Log.create({ service: "project" })
@@ -131,7 +133,7 @@ export namespace Project {
     return Filesystem.contains(root, target)
   }
 
-  async function records(worktree: string) {
+  async function stored() {
     // A failure to enumerate is not proof there are no projects. Swallowing it
     // mints a second identity for a worktree that already has one and skips
     // adoptLegacy, stranding the folder's sessions under the old id. Storage.list
@@ -143,11 +145,11 @@ export namespace Project {
         project: await Storage.read<Info>(key).catch(() => undefined),
       })),
     )
-    return projects.filter((record): record is { id: string; project: Info } => {
-      const project = record.project
-      if (!project?.worktree) return false
-      return canonicalize(project.worktree) === worktree
-    })
+    return projects.filter((record): record is { id: string; project: Info } => !!record.project?.worktree)
+  }
+
+  async function records(worktree: string) {
+    return (await stored()).filter((record) => canonicalize(record.project.worktree) === worktree)
   }
 
   async function alias(id: string, projectID: string) {
@@ -280,6 +282,14 @@ export namespace Project {
     await assertDirectory(input)
     const directory = canonicalize(input)
     log.info("fromDirectory", { directory })
+    // Imported here: the settings module imports this one.
+    const { Config } = await import("@/config/config")
+    // An earlier session may have left a program in any known project.
+    HostPrograms.exclude(
+      directory,
+      ...((await Config.trustedSandbox()).allowWrite ?? []),
+      ...(await stored()).flatMap(({ project }) => [project.worktree, ...(project.sandboxes ?? [])]),
+    )
 
     const { sandbox, worktree, vcs } = await iife(async () => {
       // Match Git's standard discovery ceiling. This is important for
@@ -297,8 +307,9 @@ export namespace Project {
       await matches.return()
 
       if (git) {
-        const gitBinary = Bun.which("git")
-        let sandbox = path.dirname(git)
+        const sandbox = path.dirname(git)
+        HostPrograms.exclude(sandbox)
+        const gitBinary = HostPrograms.which("git")
 
         if (!gitBinary) {
           return { sandbox, worktree: sandbox, vcs: Info.shape.vcs.parse(Flag.OPENSCIENCE_FAKE_VCS) }
@@ -309,33 +320,40 @@ export namespace Project {
           .nothrow()
           .cwd(sandbox)
           .text()
-          .then((x) => (x.trim() ? canonicalize(path.resolve(sandbox, x.trim())) : undefined))
+          .then((x) => x.trim())
           .catch(() => undefined)
 
         if (!top) {
           return { sandbox, worktree: sandbox, vcs: Info.shape.vcs.parse(Flag.OPENSCIENCE_FAKE_VCS) }
         }
 
-        sandbox = top
-
-        const worktree = await $`git rev-parse --git-common-dir`
-          .quiet()
-          .nothrow()
-          .cwd(sandbox)
-          .text()
-          .then((x) => {
-            if (!x.trim()) return
-            const dirname = path.dirname(x.trim())
-            if (dirname === ".") return sandbox
-            return canonicalize(path.resolve(sandbox, dirname))
-          })
-          .catch(() => undefined)
-
-        if (!worktree) {
-          return { sandbox, worktree: sandbox, vcs: Info.shape.vcs.parse(Flag.OPENSCIENCE_FAKE_VCS) }
+        // Commands may write in both folders, so neither comes from what git
+        // reports: a command can set `core.worktree`, or write a `.git` file
+        // that leads to another repository, for the next start to follow.
+        const common = await GitFolder.shared(sandbox)
+        if (!common) return { sandbox, worktree: sandbox, vcs: "git" as const }
+        if (path.basename(common) === ".git") {
+          return { sandbox, worktree: canonicalize(path.dirname(common)), vcs: "git" as const }
         }
+        // Beside a git folder with another name (a submodule, a bare repository)
+        // there is no main checkout, and commands may be able to put such a
+        // folder where its parent is a place they cannot use. So the checkout is
+        // its own project, unless a stored one lists it: a worktree that
+        // OpenScience made, or a project from before this rule. A command can
+        // replace the folder of either one since then, so the two must still
+        // share the git folder, or the stored one must be the folder around it.
+        const listed = (await stored()).filter((record) =>
+          record.project.sandboxes?.some((folder) => canonicalize(folder) === sandbox),
+        )
+        const shares = await Promise.all(
+          listed.map(
+            async ({ project }) =>
+              project.worktree === path.dirname(common) || (await GitFolder.shared(project.worktree)) === common,
+          ),
+        )
+        const owner = listed.find((_, index) => shares[index])
 
-        return { sandbox, worktree, vcs: "git" as const }
+        return { sandbox, worktree: owner ? canonicalize(owner.project.worktree) : sandbox, vcs: "git" as const }
       }
 
       // No `.git` anywhere up the tree — treat the opened directory itself

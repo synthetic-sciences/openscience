@@ -1,6 +1,7 @@
 import path from "node:path"
 import z from "zod"
 import { GitOutput } from "@/util/git-output"
+import { GitRead } from "@/sandbox/git-read"
 import type { Experiments } from "."
 
 /** The replay recipe contains only source identities and explicitly declared inputs.
@@ -65,17 +66,39 @@ export namespace StudyReplay {
   async function git(cwd: string) {
     const commit = await GitOutput.text(["rev-parse", "--verify", "HEAD"], cwd)
     if (!commit) return
-    // A project's own fsmonitor command never runs for this read.
-    const diff = await GitOutput.run(
-      ["-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--binary", "HEAD", "--", "."],
+    const diff = await GitRead.run(
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "diff",
+        "--ignore-submodules=dirty",
+        "--submodule=short",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--binary",
+        "HEAD",
+        "--",
+        ".",
+      ],
       cwd,
       {
         maxBytes: 4 * 1024 * 1024,
       },
     )
     if (diff.code !== 0 || diff.timedOut || diff.truncated) return
-    const names = await GitOutput.run(
-      ["-c", "core.fsmonitor=false", "diff", "--name-only", "--relative", "-z", "HEAD", "--", "."],
+    const names = await GitRead.run(
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "diff",
+        "--ignore-submodules=dirty",
+        "--name-only",
+        "--relative",
+        "-z",
+        "HEAD",
+        "--",
+        ".",
+      ],
       cwd,
     )
     return {

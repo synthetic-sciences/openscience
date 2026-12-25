@@ -17,6 +17,7 @@ import { DARWIN_RESPONSIBILITY_ACTIVATION_SUFFIX } from "../../../process/darwin
 import { WindowsJobLauncher } from "../../../process/windows-job-launcher"
 import { Shell } from "../../../shell/shell"
 import { FileLease } from "../../../util/file-lease"
+import { HostPrograms } from "@/process/host-programs"
 
 const log = Log.create({ service: "settings-local" })
 
@@ -295,7 +296,7 @@ export const LocalModelsRoutes = lazy(() =>
       const runtimes = await Promise.all(
         Object.entries(LocalProvider.RUNTIME_COMMANDS).map(async ([id, cmd]) => {
           const preset = LocalProvider.PRESETS.find((p) => p.id === id)
-          const installed = !!Bun.which(cmd.bin)
+          const installed = !!HostPrograms.which(cmd.bin)
           const models = preset ? await LocalProvider.probe(preset.baseURL, preset.apiKey) : null
           return {
             id,
@@ -319,7 +320,7 @@ export const LocalModelsRoutes = lazy(() =>
       const preset = LocalProvider.PRESETS.find((p) => p.id === id)
       if (!cmd || !preset) return c.json({ error: `Unknown or non-startable runtime: ${id}` }, 400)
 
-      const executable = Bun.which(cmd.bin)
+      const executable = HostPrograms.which(cmd.bin)
       if (!executable) {
         return c.json({ id, running: false, installed: false, install: cmd.install }, 200)
       }
@@ -390,7 +391,7 @@ export const LocalModelsRoutes = lazy(() =>
       ),
       async (c) => {
         const body = c.req.valid("json")
-        const executable = Bun.which("ssh")
+        const executable = HostPrograms.which("ssh")
         if (!executable) return c.json({ error: "OpenSSH is not installed on this machine." }, 400)
 
         const runtime = `ssh:${body.host}:${body.remotePort}:${body.localPort}`
