@@ -316,7 +316,7 @@
     "@solidjs/router": "0.16.3",
     "@tailwindcss/vite": "4.3.5",
     "@tsconfig/bun": "1.0.9",
-    "@tsconfig/node22": "22.0.6",
+    "@tsconfig/node22": "22.0.8",
     "@types/bun": "1.4.5",
     "@types/luxon": "3.7.1",
     "@types/node": "22.20.7",
@@ -954,7 +954,7 @@
 
     "@tsconfig/bun": ["@tsconfig/bun@1.0.9", "", {}, "sha512-4M0/Ivfwcpz325z6CwSifOBZYji3DFOEpY6zEUt0+Xi2qRhzwvmqQN9XAHJh3OVvRJuAqVTLU2abdCplvp6mwQ=="],
 
-    "@tsconfig/node22": ["@tsconfig/node22@22.0.6", "", {}, "sha512-/5thavHAnWDZwH2H6eEn/T8pBEBhtuKaWGMslsj82kJfvzQgOgEMK7X4goBbIUjgVtAzPTtM9Ml64LA0uxO6Iw=="],
+    "@tsconfig/node22": ["@tsconfig/node22@22.0.8", "", {}, "sha512-l0JRIZDVOduDmdmT2785f5vjfJFggs3myL09gg+kH3m8TOM90Xk36kIpMEef6ZFYb4RmkeCEP600HuoGtZvHTA=="],
 
     "@turbo/darwin-64": ["@turbo/darwin-64@2.11.13", "", { "os": "darwin", "cpu": "x64" }, "sha512-5IT29i4j55E5O66+la7L8Y46ut7dFaNZqrgUIYYNtcpMt9Ql7aYnSQb/6tZ+prE2AfX1RBCAtRJE41txS2rG3w=="],
 
