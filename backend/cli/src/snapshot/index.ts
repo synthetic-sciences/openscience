@@ -8,6 +8,7 @@ import { Config } from "../config/config"
 import { Instance } from "../project/instance"
 import { Scheduler } from "../scheduler"
 import { FileLease } from "../util/file-lease"
+import { GitOutput } from "../util/git-output"
 import { Filesystem } from "../util/filesystem"
 import { SnapshotSafeIO } from "./safe-io"
 
@@ -51,10 +52,10 @@ export namespace Snapshot {
     if (cfg.snapshot === false) return
     const git = gitdir()
     if (!(await ready(git))) return
-    const result = await $`git --git-dir ${git} --work-tree ${Instance.worktree} gc --prune=${prune}`
-      .quiet()
-      .cwd(Instance.directory)
-      .nothrow()
+    const result = await GitOutput.all(
+      ["--git-dir", git, "--work-tree", Instance.worktree, "gc", `--prune=${prune}`],
+      Instance.directory,
+    )
     if (result.exitCode !== 0) {
       log.warn("cleanup failed", {
         exitCode: result.exitCode,
@@ -123,21 +124,32 @@ export namespace Snapshot {
       // Only prune our private undo index, never the project's real index or
       // working files. Existing historical objects are left untouched.
       const tracked = paths.map((value) => (value ? `:(top,literal)${value}` : ":(top)**"))
-      const removed =
-        await $`git --git-dir ${git} --work-tree ${Instance.worktree} rm -r -f --cached --ignore-unmatch -- ${tracked}`
-          .quiet()
-          .cwd(Instance.directory)
-          .nothrow()
+      const removed = await GitOutput.all(
+        [
+          "--git-dir",
+          git,
+          "--work-tree",
+          Instance.worktree,
+          "rm",
+          "-r",
+          "-f",
+          "--cached",
+          "--ignore-unmatch",
+          "--",
+          ...tracked,
+        ],
+        Instance.directory,
+      )
       if (removed.exitCode !== 0) return false
     }
     // Git runs `git status` inside a repository in the index, which starts what
     // its config names, and a sandboxed command can put one there. Take those out
     // of our private index first: git adds them again without looking inside.
     // As bytes, since a name need not be valid UTF-8.
-    const listed = await $`git --git-dir ${git} --work-tree ${Instance.worktree} ls-files --stage -z`
-      .quiet()
-      .cwd(Instance.worktree)
-      .nothrow()
+    const listed = await GitOutput.all(
+      ["--git-dir", git, "--work-tree", Instance.worktree, "ls-files", "--stage", "-z"],
+      Instance.worktree,
+    )
     const nested = listed.stdout
       .toString("latin1")
       .split("\0")
@@ -153,16 +165,16 @@ export namespace Snapshot {
       if (removed.exitCode !== 0) return false
     }
     if (listed.exitCode !== 0) return false
-    let result = await $`git --git-dir ${git} --work-tree ${Instance.worktree} add -A -- . ${excluded}`
-      .quiet()
-      .cwd(Instance.directory)
-      .nothrow()
+    let result = await GitOutput.all(
+      ["--git-dir", git, "--work-tree", Instance.worktree, "add", "-A", "--", ".", ...excluded],
+      Instance.directory,
+    )
     if (result.exitCode !== 0) {
       log.warn("add failed, retrying", { exitCode: result.exitCode, stderr: result.stderr.toString() })
-      result = await $`git --git-dir ${git} --work-tree ${Instance.worktree} add -A -- . ${excluded}`
-        .quiet()
-        .cwd(Instance.directory)
-        .nothrow()
+      result = await GitOutput.all(
+        ["--git-dir", git, "--work-tree", Instance.worktree, "add", "-A", "--", ".", ...excluded],
+        Instance.directory,
+      )
     }
     if (result.exitCode !== 0) {
       log.error("add failed", { exitCode: result.exitCode, stderr: result.stderr.toString() })
@@ -234,11 +246,29 @@ export namespace Snapshot {
     await using _ = await stage(git)
     if (!(await stageAll(git))) throw new Error("Could not stage the project before computing its snapshot patch.")
     const excluded = await exclusions()
-    const result =
-      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --ignore-submodules=dirty --no-ext-diff --no-renames --name-only -z ${hash} -- . ${excluded}`
-        .quiet()
-        .cwd(Instance.directory)
-        .nothrow()
+    const result = await GitOutput.all(
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.quotepath=false",
+        "--git-dir",
+        git,
+        "--work-tree",
+        Instance.worktree,
+        "diff",
+        "--ignore-submodules=dirty",
+        "--no-ext-diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        hash,
+        "--",
+        ".",
+        ...excluded,
+      ],
+      Instance.directory,
+    )
 
     // If git diff fails, return empty patch
     if (result.exitCode !== 0) {
@@ -248,8 +278,8 @@ export namespace Snapshot {
 
     return {
       hash,
-      files: result
-        .text()
+      files: result.stdout
+        .toString()
         .split("\0")
         .filter(Boolean)
         .map((x) => path.join(Instance.worktree, x)),
@@ -279,15 +309,15 @@ export namespace Snapshot {
   }
 
   async function listTree(git: string, hash: string) {
-    const listing = await $`git --git-dir ${git} --work-tree ${Instance.worktree} ls-tree -r -z ${hash}`
-      .quiet()
-      .cwd(Instance.worktree)
-      .nothrow()
+    const listing = await GitOutput.all(
+      ["--git-dir", git, "--work-tree", Instance.worktree, "ls-tree", "-r", "-z", hash],
+      Instance.worktree,
+    )
     if (listing.exitCode !== 0) {
       throw new Error(`Could not read snapshot ${hash}: ${listing.stderr.toString().trim() || "unknown Git error"}`)
     }
     const entries = new Map<string, TreeEntry>()
-    for (const line of listing.text().split("\0")) {
+    for (const line of listing.stdout.toString().split("\0")) {
       const tab = line.indexOf("\t")
       if (tab < 0) continue
       const [mode, type, sha] = line.slice(0, tab).split(" ")
@@ -299,30 +329,48 @@ export namespace Snapshot {
 
   async function changedFiles(git: string, from: string, to: string) {
     const excluded = await exclusions()
-    const result =
-      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --no-ext-diff --no-renames --name-only -z ${from} ${to} -- . ${excluded}`
-        .quiet()
-        .cwd(Instance.directory)
-        .nothrow()
+    const result = await GitOutput.all(
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.quotepath=false",
+        "--git-dir",
+        git,
+        "--work-tree",
+        Instance.worktree,
+        "diff",
+        "--no-ext-diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        from,
+        to,
+        "--",
+        ".",
+        ...excluded,
+      ],
+      Instance.directory,
+    )
     if (result.exitCode !== 0) {
       throw new Error(`Could not compare project snapshots: ${result.stderr.toString().trim() || "unknown Git error"}`)
     }
-    return result.text().split("\0").filter(Boolean).map(worktreePath)
+    return result.stdout.toString().split("\0").filter(Boolean).map(worktreePath)
   }
 
   async function writeTree(git: string) {
     await using _ = await stage(git)
     if (!(await stageAll(git))) throw new Error("Could not stage the project before capturing its snapshot.")
-    const result = await $`git --git-dir ${git} --work-tree ${Instance.worktree} write-tree`
-      .quiet()
-      .cwd(Instance.directory)
-      .nothrow()
+    const result = await GitOutput.all(
+      ["--git-dir", git, "--work-tree", Instance.worktree, "write-tree"],
+      Instance.directory,
+    )
     if (result.exitCode !== 0) {
       throw new Error(
         `Could not capture the current project state: ${result.stderr.toString().trim() || "unknown Git error"}`,
       )
     }
-    return result.text().trim()
+    return result.stdout.toString().trim()
   }
 
   async function applyTree(hash: string, files: string[]): Promise<RevertResult> {
@@ -372,7 +420,7 @@ export namespace Snapshot {
         errors.push({ file: relative, message: "Submodule entries cannot be restored automatically." })
         continue
       }
-      const blob = await $`git --git-dir ${git} cat-file blob ${entry.sha}`.quiet().cwd(Instance.worktree).nothrow()
+      const blob = await GitOutput.all(["--git-dir", git, "cat-file", "blob", entry.sha], Instance.worktree)
       if (blob.exitCode !== 0) {
         skipped.push(relative)
         errors.push({
@@ -381,7 +429,7 @@ export namespace Snapshot {
         })
         continue
       }
-      plans.set(relative, { ...entry, content: blob.bytes() })
+      plans.set(relative, { ...entry, content: blob.stdout })
     }
 
     // Remove paths that should not exist before writing restored entries. Deep
@@ -486,11 +534,27 @@ export namespace Snapshot {
     await using _ = await stage(git)
     if (!(await stageAll(git))) throw new Error("Could not stage the project before computing its snapshot diff.")
     const excluded = await exclusions()
-    const result =
-      await $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --ignore-submodules=dirty --submodule=short --no-ext-diff ${hash} -- . ${excluded}`
-        .quiet()
-        .cwd(Instance.worktree)
-        .nothrow()
+    const result = await GitOutput.all(
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.quotepath=false",
+        "--git-dir",
+        git,
+        "--work-tree",
+        Instance.worktree,
+        "diff",
+        "--ignore-submodules=dirty",
+        "--submodule=short",
+        "--no-ext-diff",
+        hash,
+        "--",
+        ".",
+        ...excluded,
+      ],
+      Instance.worktree,
+    )
 
     if (result.exitCode !== 0) {
       log.warn("failed to get diff", {
@@ -502,7 +566,7 @@ export namespace Snapshot {
       return ""
     }
 
-    return result.text().trim()
+    return result.stdout.toString().trim()
   }
 
   export const FileDiff = z
@@ -521,26 +585,66 @@ export namespace Snapshot {
     const git = gitdir()
     const result: FileDiff[] = []
     const excluded = await exclusions()
-    for await (const line of $`git -c core.autocrlf=false -c core.quotepath=false --git-dir ${git} --work-tree ${Instance.worktree} diff --no-ext-diff --no-renames --numstat ${from} ${to} -- . ${excluded}`
-      .quiet()
-      .cwd(Instance.directory)
-      .nothrow()
-      .lines()) {
+    const listed = await GitOutput.all(
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.quotepath=false",
+        "--git-dir",
+        git,
+        "--work-tree",
+        Instance.worktree,
+        "diff",
+        "--no-ext-diff",
+        "--no-renames",
+        "--numstat",
+        from,
+        to,
+        "--",
+        ".",
+        ...excluded,
+      ],
+      Instance.directory,
+    )
+    for (const line of listed.stdout.toString().split("\n")) {
       if (!line) continue
       const [additions, deletions, file] = line.split("\t")
       const isBinaryFile = additions === "-" && deletions === "-"
       const before = isBinaryFile
         ? ""
-        : await $`git -c core.autocrlf=false --git-dir ${git} --work-tree ${Instance.worktree} show ${from}:${file}`
-            .quiet()
-            .nothrow()
-            .text()
+        : (
+            await GitOutput.all(
+              [
+                "-c",
+                "core.autocrlf=false",
+                "--git-dir",
+                git,
+                "--work-tree",
+                Instance.worktree,
+                "show",
+                `${from}:${file}`,
+              ],
+              Instance.worktree,
+            )
+          ).stdout.toString()
       const after = isBinaryFile
         ? ""
-        : await $`git -c core.autocrlf=false --git-dir ${git} --work-tree ${Instance.worktree} show ${to}:${file}`
-            .quiet()
-            .nothrow()
-            .text()
+        : (
+            await GitOutput.all(
+              [
+                "-c",
+                "core.autocrlf=false",
+                "--git-dir",
+                git,
+                "--work-tree",
+                Instance.worktree,
+                "show",
+                `${to}:${file}`,
+              ],
+              Instance.worktree,
+            )
+          ).stdout.toString()
       const added = isBinaryFile ? 0 : parseInt(additions)
       const deleted = isBinaryFile ? 0 : parseInt(deletions)
       result.push({
@@ -585,7 +689,7 @@ export namespace Snapshot {
       log.error("initialization failed", { exitCode: result.exitCode, stderr: result.stderr.toString() })
       return
     }
-    await $`git --git-dir ${git} config core.autocrlf false`.quiet().nothrow()
+    await GitOutput.all(["--git-dir", git, "config", "core.autocrlf", "false"], Instance.worktree)
     log.info("initialized")
     return git
   }

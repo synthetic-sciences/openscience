@@ -1416,3 +1416,28 @@ test("diffFull with whitespace changes", async () => {
     },
   })
 })
+
+test("undo points work in a project with a large file list", async () => {
+  // On Bun 1.3, which releases use, a `$` call with an output of this size
+  // hangs after a few tries, and then holds the lock for every later one.
+  await using tmp = await bootstrap()
+  const folder = path.join(tmp.path, "a-long-folder-name-that-makes-the-list-of-files-grow".repeat(3))
+  const files = Array.from({ length: 4000 }, (_, i) => path.join(folder, `file-${i}.txt`))
+  await fs.mkdir(folder)
+  await Promise.all(files.map((file, i) => fs.writeFile(file, `${i}`)))
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const before = await Snapshot.track()
+      expect(before).toBeTruthy()
+      for (let i = 0; i < 100; i++) expect(await Snapshot.track()).toBe(before)
+      await Promise.all(files.map((file) => fs.unlink(file)))
+      const patch = await Snapshot.patch(before!)
+      expect(patch.files.length).toBe(files.length)
+      expect((await Snapshot.diff(before!)).length).toBeGreaterThan(500_000)
+      const listed = patch.files.slice(0, 20)
+      await Snapshot.revert([{ hash: before!, files: listed }])
+      expect(await fs.readFile(listed[0]!, "utf8")).toMatch(/^\d+$/)
+    },
+  })
+}, 60_000)

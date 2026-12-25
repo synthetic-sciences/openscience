@@ -51,6 +51,30 @@ export namespace GitOutput {
     })
   }
 
+  /** The full output, however large. Use this and not Bun's `$` when the output
+   * grows with the project: on Bun 1.3 a `$` call never ends once a program has
+   * written more than about 130 KB. */
+  export async function all(args: string[], cwd: string) {
+    try {
+      const proc = Bun.spawn(["git", ...args], {
+        cwd,
+        env: withoutControlPlane(process.env),
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(proc.stdout).arrayBuffer(),
+        new Response(proc.stderr).arrayBuffer(),
+        proc.exited,
+      ])
+      return { exitCode, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) }
+    } catch (error) {
+      // No git, or no such folder: a failure like any other, for the caller to report.
+      return { exitCode: 127, stdout: Buffer.alloc(0), stderr: Buffer.from(String(error)) }
+    }
+  }
+
   export async function text(args: string[], cwd: string, options: Options = {}): Promise<string | undefined> {
     const result = await run(args, cwd, options).catch(() => undefined)
     if (!result || result.code !== 0 || result.timedOut || result.truncated) return
