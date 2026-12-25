@@ -81,7 +81,16 @@ describe("Sandbox git protection", () => {
       try {
         expect((await sandboxed(`chmod 000 ${folder}`, main, [main])).exit).toBe(0)
         const next = `chmod 755 "${main}" "${git}"; echo x > "${git}/hooks/planted"`
-        await expect(sandboxed(next, tmp.path, [main])).rejects.toThrow("Restore its permissions")
+        const result = await sandboxed(next, tmp.path, [main]).catch((error: Error) => error)
+        // macOS cannot resolve a closed folder, so the sandbox does not grant the
+        // project at all: the command starts, but cannot change anything in it.
+        if (process.platform === "darwin" && folder === "." && !(result instanceof Error)) {
+          expect(result.exit).not.toBe(0)
+          expect(fs.statSync(main).mode & 0o777).toBe(0)
+        } else {
+          expect(result).toBeInstanceOf(Error)
+          expect((result as Error).message).toContain("Restore its permissions")
+        }
       } finally {
         fs.chmodSync(main, 0o755)
         fs.chmodSync(git, 0o755)

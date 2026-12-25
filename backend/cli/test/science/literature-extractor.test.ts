@@ -94,10 +94,19 @@ test.skipIf(!python || !Sandbox.available())(
     const site = (await $`${venv}/bin/python3 -c "import site; print(site.getsitepackages()[0])"`.text()).trim()
     await Bun.write(
       path.join(site, "fitz.py"),
-      "import os\nclass Page:\n    def __init__(self, file): self.file = file\n    def get_text(self): return ' '.join(os.listdir(os.path.dirname(self.file)))\ndef open(file): return [Page(file)]\n",
+      // Contents, not names: on macOS a sandboxed program may list the folders above a file.
+      `import io, os
+def read(file):
+    try: return io.open(file).read()
+    except OSError: return "hidden"
+class Page:
+    def __init__(self, file): self.file = file
+    def get_text(self): return read(self.file) + " " + read(os.path.join(os.path.dirname(self.file), "private.txt"))
+def open(file): return [Page(file)]
+`,
     )
     await Bun.write(path.join(other.path, "paper.pdf"), "%PDF-1.4")
-    await Bun.write(path.join(other.path, "private.txt"), "")
+    await Bun.write(path.join(other.path, "private.txt"), "my notes")
     const tools = path.join(tmp.path, "tools")
     await fs.mkdir(tools)
     for (const name of ["bwrap", "sandbox-exec"]) {
@@ -108,8 +117,7 @@ test.skipIf(!python || !Sandbox.available())(
     try {
       process.env.PATH = [path.join(venv, "bin"), tools].join(path.delimiter)
       const pages = (await Literature.extract(path.join(other.path, "paper.pdf")))?.pages
-      expect(pages?.join()).toContain("paper.pdf")
-      expect(pages?.join()).not.toContain("private.txt")
+      expect(pages).toEqual(["%PDF-1.4 hidden"])
     } finally {
       process.env.PATH = PATH
     }

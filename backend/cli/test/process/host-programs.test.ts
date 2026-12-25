@@ -8,6 +8,7 @@ import { OpenScience } from "../../src/openscience"
 import { HostPrograms } from "../../src/process/host-programs"
 import { Instance } from "../../src/project/instance"
 import { Sandbox } from "../../src/sandbox/sandbox"
+import { Storage } from "../../src/storage/storage"
 import { Worktree } from "../../src/worktree"
 import { tmpdir, trustProject } from "../fixture/fixture"
 
@@ -175,6 +176,8 @@ test.skipIf(windows)("openscience pr starts this program, with the user's PATH a
     await fs.chmod(path.join(safe, name), 0o755)
   }
   process.env.PATH = [bin, safe, PATH].join(path.delimiter)
+  // Every known project counts, and another test file may have opened /tmp.
+  for (const key of await Storage.list(["project"])) await Storage.remove(key)
   const saved = { cwd: process.cwd(), execPath: process.execPath }
   try {
     process.chdir(project)
