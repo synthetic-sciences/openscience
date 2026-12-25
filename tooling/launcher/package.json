@@ -1,6 +1,6 @@
 {
   "name": "synsci",
-  "version": "2.0.156",
+  "version": "2.0.157",
   "description": "Launcher for OpenScience, the open-source AI research workspace",
   "license": "Apache-2.0",
   "type": "module",
