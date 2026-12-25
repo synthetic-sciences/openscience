@@ -1,5 +1,5 @@
 import { $ } from "bun"
-import { expect, test } from "bun:test"
+import { beforeEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Literature } from "../../src/research/literature"
@@ -7,9 +7,11 @@ import { SshAdapter } from "../../src/compute/ssh/adapter"
 import { Instance } from "../../src/project/instance"
 import { Sandbox } from "../../src/sandbox/sandbox"
 import { selectPython } from "../../src/science/kernel/environment-mutation"
-import { sandboxedExecution, tmpdir } from "../fixture/fixture"
+import { forgetProjects, sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 const python = Bun.which("python3")
+
+beforeEach(forgetProjects)
 
 test.skipIf(!python || process.platform === "win32")(
   "the PDF reader does not load Python modules from the project",

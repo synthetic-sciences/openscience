@@ -3,9 +3,11 @@ import * as fs from "fs/promises"
 import os from "os"
 import path from "path"
 import { Config } from "../../src/config/config"
+import { HostPrograms } from "../../src/process/host-programs"
 import { Instance } from "../../src/project/instance"
 import { ProjectTrust } from "../../src/project/trust"
 import { Session } from "../../src/session"
+import { Storage } from "../../src/storage/storage"
 
 // Strip null bytes from paths (defensive fix for CI environment issues)
 function sanitizePath(p: string): string {
@@ -50,6 +52,13 @@ export async function tmpdir<T>(options?: TmpDirOptions<T>) {
     extra: extra as T,
   }
   return result
+}
+
+/** Forget every project opened so far. OpenScience starts no program from a known
+ * project, so after a test that opens /tmp, no program in a tmpdir would start. */
+export async function forgetProjects() {
+  for (const key of await Storage.list(["project"])) await Storage.remove(key)
+  HostPrograms.reset()
 }
 
 export async function trustProject() {

@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -8,12 +8,13 @@ import { OpenScience } from "../../src/openscience"
 import { HostPrograms } from "../../src/process/host-programs"
 import { Instance } from "../../src/project/instance"
 import { Sandbox } from "../../src/sandbox/sandbox"
-import { Storage } from "../../src/storage/storage"
 import { Worktree } from "../../src/worktree"
-import { tmpdir, trustProject } from "../fixture/fixture"
+import { forgetProjects, tmpdir, trustProject } from "../fixture/fixture"
 
 const windows = process.platform === "win32"
 const PATH = process.env.PATH
+
+beforeEach(forgetProjects)
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -176,8 +177,6 @@ test.skipIf(windows)("openscience pr starts this program, with the user's PATH a
     await fs.chmod(path.join(safe, name), 0o755)
   }
   process.env.PATH = [bin, safe, PATH].join(path.delimiter)
-  // Every known project counts, and another test file may have opened /tmp.
-  for (const key of await Storage.list(["project"])) await Storage.remove(key)
   const saved = { cwd: process.cwd(), execPath: process.execPath }
   try {
     process.chdir(project)
@@ -213,6 +212,53 @@ test.skipIf(windows)("a link with .. is followed where the system follows it", a
   process.env.PATH = [entry, PATH].join(path.delimiter)
   HostPrograms.exclude(project)
   expect(process.env.PATH?.split(path.delimiter)).not.toContain(entry)
+})
+
+test.skipIf(windows)("a program planted on the PATH from the start does not run", async () => {
+  await using tmp = await tmpdir()
+  const { project, bin, ran } = await planted(tmp.path, "git", "tar", "probe")
+  const safe = path.join(tmp.path, "safe dir")
+  await Bun.write(path.join(safe, "probe"), "#!/bin/sh\necho safe $1\n")
+  await fs.chmod(path.join(safe, "probe"), 0o755)
+  const source = (file: string) => JSON.stringify(path.join(import.meta.dir, "../../src", file))
+  // A new process: Bun 1.3 keeps the PATH that a process starts with for every
+  // later search, so changing PATH in this one would not show the difference.
+  const code = `
+    const { HostPrograms } = await import(${source("process/host-programs.ts")})
+    const { $ } = await import(${source("process/host-shell.ts")})
+    const { GitIdentity } = await import(${source("sandbox/git-identity.ts")})
+    const { spawnSync } = await import("node:child_process")
+    HostPrograms.start(${JSON.stringify(project)})
+    console.log((await $\`probe ${"${'a b'}"}\`.text()).trim())
+    console.log((await $\` probe two | cat\`.quiet().nothrow().text()).trim())
+    console.log((await $\`absent-program\`.quiet().nothrow()).exitCode)
+    console.log((await $\`echo built in\`.text()).trim())
+    await $\`git --version\`.quiet()
+    GitIdentity.file?.()
+    spawnSync("tar", ["--version"], { env: process.env })
+    process.exit(0)`
+  const child = Bun.spawn([process.execPath, "-e", code], {
+    cwd: path.join(import.meta.dir, "../.."),
+    env: { ...process.env, PATH: [bin, safe, PATH].join(path.delimiter) },
+    stderr: "pipe",
+  })
+  const [output, errors] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+  expect(errors).toBe("")
+  expect(output.trim().split("\n")).toEqual(["safe a b", "safe two", "1", "built in"])
+  expect(await ran()).toBe("")
+})
+
+test("programs are not started by name with the PATH from the start", async () => {
+  const root = path.join(import.meta.dir, "../../src")
+  const wrong: string[] = []
+  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(root)) {
+    if (file.includes("__tests__") || file.endsWith("host-shell.ts")) continue
+    const text = await Bun.file(path.join(root, file)).text()
+    if (/import \{[^}]*\$[^}]*\} from "bun"|Bun\.\$/.test(text)) wrong.push(`${file}: use $ from host-shell`)
+    for (const match of text.matchAll(/\b(?:spawn|spawnSync|execFile|execFileSync)\(\s*"[\w-]+"[^]*?\)/g))
+      if (!/\benv\b/.test(text.slice(match.index, match.index + 400))) wrong.push(`${file}: ${match[0].slice(0, 60)}`)
+  }
+  expect(wrong).toEqual([])
 })
 
 test("every Bun.spawn passes env, because Bun otherwise uses the PATH from the start", async () => {

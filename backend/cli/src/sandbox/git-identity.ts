@@ -62,7 +62,7 @@ export namespace GitIdentity {
   async function read(cwd: string) {
     const args = ["config", "--global", "--includes", "--null", "--get-regexp", "^user\\.(name|email)$"]
     const found = await new Promise<string>((resolve) => {
-      execFile("git", args, { cwd, timeout: 2_000, killSignal: "SIGKILL" }, (error, stdout) =>
+      execFile("git", args, { cwd, env: process.env, timeout: 2_000, killSignal: "SIGKILL" }, (error, stdout) =>
         resolve(error ? "" : stdout),
       )
     })

@@ -1,5 +1,5 @@
-import { test, expect, mock, beforeEach } from "bun:test"
-import { EventEmitter } from "events"
+import { test, expect, mock, beforeEach, spyOn } from "bun:test"
+import * as OpenUrl from "../../src/util/open-url"
 
 const auth = await import("@modelcontextprotocol/sdk/client/auth.js")
 
@@ -11,21 +11,11 @@ let finishAuthCalls = 0
 let connectWithoutAuthorization = false
 let authorizationDelay = 0
 
-mock.module("open", () => ({
-  default: async (url: string) => {
-    openCalledWith = url
-    browserOpened.resolve(url)
-    // Return a mock subprocess that emits an error if openShouldFail is true
-    const subprocess = new EventEmitter()
-    if (openShouldFail) {
-      // Emit error asynchronously like a real subprocess would
-      setTimeout(() => {
-        subprocess.emit("error", new Error("spawn xdg-open ENOENT"))
-      }, 10)
-    }
-    return subprocess
-  },
-}))
+spyOn(OpenUrl, "openUrl").mockImplementation(async (url: string) => {
+  openCalledWith = url
+  browserOpened.resolve(url)
+  return !openShouldFail
+})
 
 // Mock UnauthorizedError
 class MockUnauthorizedError extends Error {

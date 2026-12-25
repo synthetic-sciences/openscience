@@ -55,6 +55,7 @@ test("killTreeSync uses blocking taskkill on Windows", () => {
     withPlatform("win32", () => Shell.killTreeSync(proc))
     expect(taskkill).toHaveBeenCalledTimes(1)
     expect(taskkill).toHaveBeenCalledWith("taskkill", ["/pid", "4321", "/f", "/t"], {
+      env: process.env,
       stdio: "ignore",
       windowsHide: true,
       timeout: 5_000,

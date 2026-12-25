@@ -4,7 +4,7 @@ import os from "os"
 import { Global } from "../global"
 import { Log } from "../util/log"
 import { BunProc } from "../bun"
-import { $ as bunShell } from "bun"
+import { $ as bunShell } from "@/process/host-shell"
 import fs from "fs/promises"
 import fsSync from "fs"
 import { Filesystem } from "../util/filesystem"
@@ -829,7 +829,12 @@ export namespace LSPServer {
             recursive: true,
           })
 
-          await $`mix deps.get && mix compile && mix elixir_ls.release2 -o release`
+          const mix = HostPrograms.which("mix")
+          if (!mix) {
+            log.error("mix is required to build elixir-ls")
+            return
+          }
+          await $`${mix} deps.get && ${mix} compile && ${mix} elixir_ls.release2 -o release`
             .quiet()
             .cwd(path.join(Global.Path.bin, "elixir-ls-master"))
             .env({ MIX_ENV: "prod", ...OpenScience.kernelEnv(process.env), PATH: process.env.PATH })

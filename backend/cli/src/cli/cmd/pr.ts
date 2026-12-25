@@ -1,7 +1,7 @@
 import { UI } from "../ui"
 import { cmd } from "./cmd"
 import { Instance } from "@/project/instance"
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import { fileURLToPath } from "node:url"
 import { HostPrograms } from "@/process/host-programs"
 import { isSourceRuntime } from "@/process/source-runtime"

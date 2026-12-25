@@ -1,4 +1,4 @@
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import path from "path"
 import fs from "fs/promises"
 import { Log } from "../util/log"

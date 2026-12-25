@@ -42,7 +42,7 @@ export namespace Shell {
     if (process.platform === "win32") {
       if (opts?.exited?.()) return
       await new Promise<void>((resolve) => {
-        const killer = spawn("taskkill", ["/pid", String(pid), "/f", "/t"], { stdio: "ignore" })
+        const killer = spawn("taskkill", ["/pid", String(pid), "/f", "/t"], { env: process.env, stdio: "ignore" })
         killer.once("exit", () => resolve())
         killer.once("error", () => resolve())
       })
@@ -182,6 +182,7 @@ export namespace Shell {
     if (process.platform === "win32") {
       try {
         spawnSync("taskkill", ["/pid", String(pid), "/f", "/t"], {
+          env: process.env,
           stdio: "ignore",
           windowsHide: true,
           timeout: 5_000,
