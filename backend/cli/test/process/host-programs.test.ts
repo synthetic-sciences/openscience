@@ -216,7 +216,7 @@ test.skipIf(windows)("a link with .. is followed where the system follows it", a
 
 test.skipIf(windows)("a program planted on the PATH from the start does not run", async () => {
   await using tmp = await tmpdir()
-  const { project, bin, ran } = await planted(tmp.path, "git", "tar", "probe")
+  const { project, bin, ran } = await planted(tmp.path, "git", "tar", "probe", "cat", "cp")
   const safe = path.join(tmp.path, "safe dir")
   await Bun.write(path.join(safe, "probe"), "#!/bin/sh\necho safe $1\n")
   await fs.chmod(path.join(safe, "probe"), 0o755)
@@ -230,10 +230,12 @@ test.skipIf(windows)("a program planted on the PATH from the start does not run"
     const { spawnSync } = await import("node:child_process")
     HostPrograms.start(${JSON.stringify(project)})
     console.log((await $\`probe ${"${'a b'}"}\`.text()).trim())
-    console.log((await $\` probe two | cat\`.quiet().nothrow().text()).trim())
+    console.log((await $\` probe two\`.quiet().nothrow().text()).trim())
     console.log((await $\`absent-program\`.quiet().nothrow()).exitCode)
     console.log((await $\`echo built in\`.text()).trim())
     await $\`git --version\`.quiet()
+    await $\`cat /dev/null\`.quiet()
+    await $\`cp /nonexistent/a /nonexistent/b\`.quiet().nothrow()
     GitIdentity.file?.()
     spawnSync("tar", ["--version"], { env: process.env })
     process.exit(0)`

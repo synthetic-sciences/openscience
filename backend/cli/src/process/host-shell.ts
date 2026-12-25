@@ -1,9 +1,9 @@
 import { $ as shell } from "bun"
 import { HostPrograms } from "./host-programs"
 
-/** Commands that Bun's shell runs itself. */
+/** Commands that Bun's shell runs itself. Not `cat` and `cp`: it starts those as programs. */
 const BUILTINS = new Set(
-  "basename cat cd cp dirname echo exit export false ls mkdir mv pwd rm seq touch true which yes".split(" "),
+  "basename cd dirname echo exit export false ls mkdir mv pwd rm seq touch true which yes".split(" "),
 )
 
 /**
