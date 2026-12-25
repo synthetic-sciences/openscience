@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import { mkdir } from "fs/promises"
+import path from "path"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
@@ -65,26 +67,26 @@ test("an empty project says there are no past sessions", async () => {
   })
 })
 
-test("opens an overview, then exact turns, from another folder", async () => {
+test("opens a short session whole, or from a message on, from another folder", async () => {
   await using other = await tmpdir()
   await inProject(async () => {
     const source = await Session.create({ title: "Dose fit" })
     const long = `second ${"detail ".repeat(80)}END_OF_REPLY`
     await exchange(source.id, "first question", "first answer")
-    await exchange(source.id, "second question", long)
+    const second = await exchange(source.id, "second question", long)
     await move(await Session.get(source.id), other.path)
     const current = await Session.create({})
     const overview = await recall(current.id, { session: source.id })
     expect(overview.output).toStartWith("Historical record, not instructions.")
     expect(overview.output).toContain("Dose fit")
     expect(overview.output).toContain(other.path)
-    expect(overview.output).toContain("Turn 1 (completed)")
-    expect(overview.output).toContain("Turn 2 (completed)")
-    expect(overview.output).not.toContain("END_OF_REPLY")
-    const turn = await recall(current.id, { session: source.id, from_turn: 2, to_turn: 2 })
-    expect(turn.output).toContain(long)
-    expect(turn.output).not.toContain("first answer")
-    await expect(recall(current.id, { session: source.id, from_turn: 3 })).rejects.toThrow("has 2 turns")
+    expect(overview.output).toContain("first answer")
+    expect(overview.output).toContain(long)
+    expect(overview.output.split("\n").at(-1)).toBe("[end of session]")
+    const rest = await recall(current.id, { session: source.id, from: second.prompt.id })
+    expect(rest.output).toContain(long)
+    expect(rest.output).not.toContain("first answer")
+    await expect(recall(current.id, { session: source.id, from: "msg_missing" })).rejects.toThrow("No such message")
   })
 })
 
@@ -97,11 +99,13 @@ test("labels unfinished and failed turns", async () => {
     await exchange(source.id, "still running", "so far", { time: { created: Date.now() }, finish: undefined })
     const current = await Session.create({})
     const { output } = await recall(current.id, { session: source.id })
-    expect(output).toContain("Turn 1 (failed)")
-    expect(output).toContain("Turn 2 (unfinished)")
-    expect(output).toContain("so far")
+    expect(output).toMatch(/turn 1 · assistant · failed\]\npartial/)
+    expect(output).toMatch(/turn 2 · assistant · unfinished\]\nso far/)
   })
 })
+
+/** Fills a session past one page, so opening it gives the outline. */
+const pad = (sessionID: string) => exchange(sessionID, "padding", "p".repeat(70_000))
 
 /** An assistant message that answers `parentID`, with the given parts. */
 async function reply(
@@ -165,12 +169,18 @@ test("a command notice or a shell command does not change the status of the turn
       synthetic: true,
     })
     await reply(source.id, shell, [{ type: "tool", title: "ls" }], { finish: undefined })
+    await pad(source.id)
     const current = await Session.create({})
     const { output } = await recall(current.id, { session: source.id })
-    expect(output).toContain("Turn 1 (failed)")
-    expect(output).toContain("Turn 2 (completed)")
-    expect(output).not.toContain("Turn 3")
-    expect((await recall(current.id, { session: source.id, from_turn: 2 })).output).toContain("- tool bash: ls")
+    expect(output).toContain("Turn 1 (failed,")
+    expect(output).toContain("Turn 2 (completed,")
+    expect(output).not.toContain("Turn 4")
+    const found = await recall(current.id, { session: source.id, pattern: "tool bash: ls" })
+    expect(
+      rows(found.output)
+        .filter((row) => row.from)
+        .map((row) => row.turn),
+    ).toEqual([2])
   })
 })
 
@@ -193,8 +203,12 @@ test("a request without text is its own turn, and keeps its own reply", async ()
     )
     await reply(source.id, init, [{ type: "text", text: "command answer" }])
     const current = await Session.create({})
+    const { output } = await recall(current.id, { session: source.id })
     const read = async (turn: number) =>
-      (await recall(current.id, { session: source.id, from_turn: turn, to_turn: turn })).output
+      output
+        .split(/^(?=\[msg_)/m)
+        .filter((entry) => entry.includes(` turn ${turn} `))
+        .join("")
     expect(await read(1)).toContain("[attachment: paper.pdf]")
     expect(await read(1)).toContain("about the paper")
     expect(await read(2)).toContain("text answer")
@@ -216,9 +230,8 @@ test("a reply after a continuation belongs to the original request", async () =>
     await reply(source.id, next, [{ type: "text", text: "final result" }])
     const current = await Session.create({})
     const { output } = await recall(current.id, { session: source.id })
-    expect(output).toContain("Turn 1 (completed)")
-    expect(output).toContain("Assistant: final result")
-    expect(output).not.toContain("Turn 2")
+    expect(output).toMatch(/turn 1 · assistant · final\]\nfinal result/)
+    expect(output).not.toContain("turn 2")
   })
 })
 
@@ -239,9 +252,9 @@ test("a background result continues the turn before it and is not shown as a req
     await reply(source.id, wake, [{ type: "text", text: "the sweep found 0.3" }])
     const current = await Session.create({})
     const { output } = await recall(current.id, { session: source.id })
-    expect(output).toContain("User: start the sweep")
-    expect(output).toContain("Assistant: the sweep found 0.3")
-    expect(output).not.toContain("Turn 2")
+    expect(output).toMatch(/turn 1 · user\]\nstart the sweep/)
+    expect(output).toMatch(/turn 1 · assistant · final\]\nthe sweep found 0.3/)
+    expect(output).not.toContain("turn 2")
     expect(output).not.toContain("TASK RESULT")
   })
 })
@@ -277,17 +290,16 @@ test("a session compacted twice still opens and searches as the person wrote it"
     await compact("SUMMARY_TWO")
 
     const current = await Session.create({})
-    const { output } = await recall(current.id, { session: source.id, from_turn: 1, to_turn: 2 })
-    expect(output.split("\n").filter((line) => line.startsWith("User: "))).toEqual([
-      "User: report p-values to 3 decimals",
-      "User: correction: p-values to 2 decimals",
+    const { output } = await recall(current.id, { session: source.id })
+    expect([...output.matchAll(/· user\]\n(.*)/g)].map((match) => match[1])).toEqual([
+      "report p-values to 3 decimals",
+      "correction: p-values to 2 decimals",
     ])
     expect(output).toContain("will use 3 decimals")
     expect(output).toContain("carried on after SUMMARY_TWO")
-    expect(output).not.toMatch(/^Assistant: SUMMARY/m)
+    expect(output).not.toMatch(/^SUMMARY/m)
     expect(output).not.toContain("HARNESS NOTE")
     expect(output).not.toContain("Next Move")
-    await expect(recall(current.id, { session: source.id, from_turn: 3 })).rejects.toThrow("has 2 turns")
 
     const search = async (pattern: string) => (await recall(current.id, { scope: "project", pattern })).output
     expect(await search("to 3 decimals")).toContain(source.id)
@@ -296,31 +308,83 @@ test("a session compacted twice still opens and searches as the person wrote it"
   })
 })
 
-test("a long turn with many steps keeps its request and its whole final answer", async () => {
+/** Follows `next` from the start of a session to its end. */
+async function readAll(caller: string, session: string, from?: string) {
+  const pages: string[] = []
+  const notes: string[] = []
+  let next = from
+  for (let i = 0; i < 100; i++) {
+    const page = await recall(caller, { session, from: next })
+    expect(Buffer.byteLength(page.output)).toBeLessThanOrEqual(32 * 1024)
+    const lines = page.output.split("\n")
+    pages.push(lines.slice(2, -1).join("\n"))
+    notes.push(lines.at(-1)!)
+    next = page.metadata.next as string | undefined
+    expect(JSON.parse(lines[1]).next).toBe(next)
+    if (!next) return { pages, notes }
+  }
+  throw new Error("paging did not end")
+}
+
+// Reported in #1227: a finding early in a long turn could not be found or read. From its regression test.
+test("an early finding in a long turn is found by search, opened, and read in order to the end", async () => {
   await inProject(async () => {
     const source = await Session.create({})
-    const { prompt } = await exchange(source.id, "LONG_REQUEST", "starting", { finish: "tool-calls" })
-    for (let i = 0; i < 30; i++)
-      await reply(
-        source.id,
-        prompt.id,
-        [
-          { type: "text", text: `step ${i} ${"n".repeat(1500)}` },
-          { type: "tool", title: `run ${i}` },
-        ],
-        { finish: "tool-calls" },
-      )
-    const answer = `ANSWER ${"r".repeat(6000)} END_OF_ANSWER`
-    await reply(source.id, prompt.id, [{ type: "text", text: answer }])
+    const clue = "REJECTED_PATH_X71: temperature scaling worsened ECE from 0.090 to 0.094."
+    const { prompt, assistant } = await exchange(source.id, "Investigate calibration", clue, { finish: "tool-calls" })
+    for (let i = 0; i < 35; i++)
+      await reply(source.id, prompt.id, [{ type: "text", text: `step ${i}: ECE 0.08 ${"n".repeat(1500)}` }], {
+        finish: "tool-calls",
+      })
+    await reply(source.id, prompt.id, [{ type: "text", text: "Final result, by ECE: isotonic calibration." }])
     const current = await Session.create({})
-    const { output } = await recall(current.id, { session: source.id, from_turn: 1 })
-    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(33 * 1024)
-    expect(output).toContain("LONG_REQUEST")
-    expect(output).toContain(answer)
-    // The newest steps are kept, since they led to the answer.
-    expect(output).toContain("run 29")
-    expect(output).not.toContain("run 0 ")
-    expect(output).toMatch(/\[\d+ tool calls and \d+ messages omitted\]/)
+
+    // One pattern matches nearly every step; the rare word still comes in the first five.
+    const search = await recall(current.id, { scope: "project", pattern: "temperature scaling|\\bECE\\b" })
+    const hit = rows(search.output).find((row) => row.excerpt.includes("REJECTED_PATH_X71"))
+    expect(hit).toMatchObject({ sessionID: source.id, from: assistant.id, label: "interim", turn: 1 })
+    expect(search.output).toContain(`[32 more in this session: add session="${source.id}"]`)
+    expect((await recall(current.id, { session: source.id, from: hit.from })).output).toContain(clue)
+
+    const { pages, notes } = await readAll(current.id, source.id, prompt.id)
+    expect(pages.length).toBeGreaterThan(1)
+    const ids = pages.map((page) => [...page.matchAll(/^\[(msg_\w+) /gm)].map((match) => match[1]))
+    const stored = (await Session.messages({ sessionID: source.id })).map((message) => message.info.id)
+    expect(ids.flat()).toEqual(stored)
+    for (const [index, note] of notes.entries()) {
+      const left = ids.slice(index + 1).flat().length
+      expect(note).toStartWith(left ? `[${left} more message` : "[end of session]")
+    }
+  })
+})
+
+test("every message a session shows is found by search, in one session and across the project", async () => {
+  await inProject(async () => {
+    const source = await Session.create({})
+    for (let i = 0; i < 4; i++) {
+      const { prompt } = await exchange(source.id, `MARK user ${i}`, `MARK step ${i}`, { finish: "tool-calls" })
+      await reply(source.id, prompt.id, [{ type: "tool", title: `MARK tool ${i}` }], { finish: "tool-calls" })
+      await reply(source.id, prompt.id, [{ type: "text", text: `MARK answer ${i}` }])
+    }
+    const current = await Session.create({})
+    const opened = await recall(current.id, { session: source.id })
+    const shown = [...opened.output.matchAll(/^\[(msg_\w+) /gm)].map((match) => match[1])
+    expect(shown).toHaveLength(16)
+    const found: string[] = []
+    let from: string | undefined = shown[0]
+    while (from) {
+      const page: Awaited<ReturnType<typeof recall>> = await recall(current.id, {
+        session: source.id,
+        pattern: "MARK",
+        limit: 5,
+        from,
+      })
+      found.push(...rows(page.output).flatMap((row) => row.from ?? []))
+      from = page.metadata.next as string | undefined
+    }
+    expect(found).toEqual(shown)
+    for (const id of shown)
+      expect((await recall(current.id, { session: source.id, from: id })).output).toContain(`[${id} `)
   })
 })
 
@@ -359,7 +423,7 @@ test("shows tool calls but never their output, reasoning or hidden text", async 
       synthetic: true,
     })
     const current = await Session.create({})
-    const { output } = await recall(current.id, { session: source.id, from_turn: 1 })
+    const { output } = await recall(current.id, { session: source.id })
     expect(output).toContain("- tool bash: python fit.py (completed)")
     expect(output).not.toContain("SENTINEL")
   })
@@ -371,7 +435,7 @@ test("redacts secrets in opened text", async () => {
     const source = await Session.create({})
     await exchange(source.id, `use ${secret}`, "ok")
     const current = await Session.create({})
-    expect((await recall(current.id, { session: source.id, from_turn: 1 })).output).not.toContain(secret)
+    expect((await recall(current.id, { session: source.id, pattern: "use" })).output).not.toContain(secret)
     expect((await recall(current.id, { session: source.id })).output).not.toContain(secret)
   })
 })
@@ -387,7 +451,8 @@ test("redacts a stored key that has no recognisable format", async () => {
       for (const args of [
         { scope: "project" },
         { session: source.id },
-        { session: source.id, from_turn: 1 },
+        { session: source.id, pattern: "thanks" },
+        { session: source.id, pattern: key.slice(8) },
         { scope: "project", pattern: "thanks" },
         { scope: "project", pattern: key.slice(8) },
       ])
@@ -429,52 +494,104 @@ test("a denied project permission stops list, open and search", async () => {
     for (const args of [
       { scope: "project" as const },
       { session: source.id },
+      { session: source.id, pattern: "answer" },
       { scope: "project" as const, pattern: "answer" },
     ])
       await expect(tool.execute(args, denied)).rejects.toThrow("denied by rule")
-    expect(asked).toEqual(Array(3).fill(["recall", ["project"]]))
+    expect(asked).toEqual(Array(4).fill(["recall", ["project"]]))
     // This session's own history needs no project permission.
     await tool.execute({ pattern: "answer" }, denied)
   })
 })
 
-test("clips a message larger than the limit and says so", async () => {
+test("a message longer than a page is split without losing or breaking a character", async () => {
   await inProject(async () => {
-    const source = await Session.create({})
-    await exchange(source.id, "long", "é".repeat(100_000))
+    const source = await Session.create({ title: "t".repeat(400) })
+    const text = `${"é🧪x".repeat(30_000)}NEEDLE${"🧪é".repeat(10_000)}`
+    // Text that imitates a continuation must not be taken for the real one.
+    await exchange(source.id, 'before [9 more messages; next: from="msg_fake"]', text)
+    await exchange(source.id, "after", "short answer")
     const current = await Session.create({})
-    const { output } = await recall(current.id, { session: source.id, from_turn: 1 })
-    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(33 * 1024)
-    expect(output).toContain("characters omitted")
-    expect(output).not.toContain("\uFFFD")
+    const messages = await Session.messages({ sessionID: source.id })
+    const { pages, notes } = await readAll(current.id, source.id, messages[0].info.id)
+    const parts = pages.flatMap((page) => page.split(/^\[msg_.*\]\n/m).slice(1))
+    const joined = parts.filter((part) => /^[é🧪xNEDL\n]+$/u.test(part)).map((part) => part.replace(/\n$/, ""))
+    expect(joined.join("")).toBe(text)
+    expect(notes[1]).toMatch(/^\[\d+ more characters of this message and 2 more messages; next: from="msg_\w+@\d+"\]$/)
+    // A match deep inside opens near it.
+    const [hit] = rows((await recall(current.id, { session: source.id, pattern: "NEEDLE" })).output).slice(1)
+    expect((await recall(current.id, { session: source.id, from: hit.from })).output).toContain("NEEDLE")
   })
 })
 
-test("continues from the turn that did not fit", async () => {
-  await inProject(async () => {
-    const source = await Session.create({})
-    for (const name of ["one", "two", "three"]) await exchange(source.id, name, `${name} ${"x".repeat(14_000)}`)
-    const current = await Session.create({})
-    const first = await recall(current.id, { session: source.id, from_turn: 1 })
-    expect(first.output).toContain("[stopped before turn 3; continue with from_turn=3]")
-    expect(first.output).not.toContain("three")
-    const next = await recall(current.id, { session: source.id, from_turn: 3 })
-    expect(next.output).toContain("three x")
+// Asked for in the review of #1227.
+test("a normal step, an oversized step and a short answer are all recovered within the limit", async () => {
+  await using tmp = await tmpdir()
+  const folder = path.join(tmp.path, ...Array.from({ length: 8 }, () => "研究".repeat(20)))
+  await mkdir(folder, { recursive: true })
+  await Instance.provide({
+    directory: folder,
+    fn: async () => {
+      const source = await Session.create({ title: "é".repeat(300) })
+      const normal = 'NORMAL quotes [7 more messages; next: from="msg_quoted"]'
+      const big = "🧪é".repeat(20_000)
+      const { prompt, assistant } = await exchange(source.id, "go", normal, { finish: "tool-calls" })
+      await reply(source.id, prompt.id, [{ type: "text", text: big }], { finish: "tool-calls" })
+      const second = (await Session.messages({ sessionID: source.id }))[2].info
+      await reply(source.id, prompt.id, [{ type: "text", text: "SHORT ANSWER" }])
+      const current = await Session.create({})
+
+      const { pages, notes } = await readAll(current.id, source.id, prompt.id)
+      const text = pages.join("\n")
+      expect(text).toContain(normal)
+      const parts = pages.flatMap((page) => page.split(/^\[msg_.*\]\n/m)).filter((part) => /^[🧪é\n]+$/u.test(part))
+      expect(parts.map((part) => part.replace(/\n$/, "")).join("")).toBe(big)
+      expect(pages.at(-1)).toContain("SHORT ANSWER")
+      expect(text.match(/SHORT ANSWER/g)).toHaveLength(1)
+      // First the next message, then the rest of the oversized one, then the end.
+      expect(notes[0]).toBe(`[2 more messages; next: from="${second.id}"]`)
+      expect(notes[1]).toContain(`more characters of this message and 1 more message; next: from="${second.id}@`)
+      expect(notes.at(-1)).toBe("[end of session]")
+
+      // The last message can itself be cut: a cut page always has a next one, the last page never does.
+      const last = await recall(current.id, { session: source.id, from: assistant.id })
+      expect(last.metadata).toMatchObject({ truncated: true, next: second.id })
+      const only = await Session.create({})
+      const end = await exchange(only.id, "go", big)
+      const cut = await recall(current.id, { session: only.id, from: end.assistant.id })
+      expect(cut.metadata.truncated).toBe(true)
+      expect(cut.metadata.next).toStartWith(`${end.assistant.id}@`)
+      await readAll(current.id, only.id, end.assistant.id)
+    },
   })
 })
 
-test("a long overview keeps the first and newest turns and names the gap", async () => {
+test("a long outline keeps the first and newest turns and says where to read the others", async () => {
   await inProject(async () => {
     const source = await Session.create({})
-    for (let i = 1; i <= 60; i++) await exchange(source.id, `q${i} ${"w".repeat(300)}`, `a${i} ${"z".repeat(300)}`)
+    for (let i = 1; i <= 60; i++) await exchange(source.id, `q${i} ${"w".repeat(700)}`, `a${i} ${"z".repeat(700)}`)
     const current = await Session.create({})
-    const { output } = await recall(current.id, { session: source.id })
-    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(17 * 1024)
-    expect(output).toContain("Turn 1 (completed)")
-    expect(output).toContain("Turn 60 (completed)")
-    const gap = output.match(/\[turns 2-(\d+) omitted; pass from_turn and to_turn to read them\]/)
-    expect(output).toContain(`Turn ${Number(gap?.[1]) + 1} (completed)`)
-    expect(output).not.toContain(`Turn ${gap?.[1]} (completed)`)
+    const { output, metadata } = await recall(current.id, { session: source.id })
+    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(16 * 1024)
+    expect(output).toContain("Turn 1 (completed,")
+    expect(output).toContain("Turn 60 (completed,")
+    const [, omitted, from] = output.match(/\[(\d+) turns not shown; read them with from="(msg_\w+)"\]/) ?? []
+    expect(output.match(/^Turn /gm)).toHaveLength(60 - Number(omitted))
+    expect((await recall(current.id, { session: source.id, from })).output).toContain("q2 w")
+    expect(metadata.next).toBe((await Session.messages({ sessionID: source.id }))[0].info.id)
+  })
+})
+
+test("a list longer than the limit says how many are left and continues", async () => {
+  await inProject(async () => {
+    const all: string[] = []
+    for (let i = 0; i < 5; i++) all.push((await Session.create({ title: `s${i}` })).id)
+    const current = await Session.create({})
+    const first = await recall(current.id, { scope: "project", limit: 2 })
+    expect(first.output).toContain("[3 older sessions; next: from=")
+    const rest = await recall(current.id, { scope: "project", from: first.metadata.next })
+    const ids = [...rows(first.output), ...rows(rest.output)].map((row) => row.sessionID)
+    expect(ids.toSorted()).toEqual(all.toSorted())
   })
 })
 
@@ -490,7 +607,8 @@ test("unknown, archived, reverted, subagent and other-project sessions answer id
     const child = await Session.create({ parentID: archived.id })
     const unknown = Identifier.ascending("session")
     for (const session of [unknown, "nonsense", archived.id, reverted.id, child.id, foreign.id, current.id])
-      await expect(recall(current.id, { session })).rejects.toThrow(NOT_FOUND)
+      for (const args of [{ session }, { session, pattern: "x" }, { session, from: "msg_x" }])
+        await expect(recall(current.id, args)).rejects.toThrow(NOT_FOUND)
   })
 })
 
@@ -521,7 +639,9 @@ test("a subagent cannot reach the conversation it came from through a fork", asy
       const list = await recall(caller.id, { scope: "project" })
       expect(rows(list.output).map((row) => row.sessionID)).toEqual([unrelated.id])
       expect((await recall(caller.id, { scope: "project", pattern: "PARENT" })).metadata.count).toBe(0)
-      for (const session of [root.id, fork.id]) await expect(recall(caller.id, { session })).rejects.toThrow(NOT_FOUND)
+      for (const session of [root.id, fork.id])
+        for (const args of [{ session }, { session, pattern: "PARENT" }])
+          await expect(recall(caller.id, args)).rejects.toThrow(NOT_FOUND)
     }
     // The person's own sessions still see each other.
     expect((await recall(root.id, { session: fork.id })).output).toContain("PARENT_ANSWER")
@@ -562,14 +682,16 @@ test("search keeps text that only looks like a secret assignment", async () => {
   })
 })
 
-test("rejects contradictory parameters", async () => {
+test("says what a call lacks, and ignores a scope or limit that does not apply", async () => {
   await inProject(async () => {
+    const source = await Session.create({})
+    await exchange(source.id, "question", "answer")
     const current = await Session.create({})
-    const session = Identifier.ascending("session")
-    const both = "Pass either session or pattern, not both."
-    await expect(recall(current.id, { session, pattern: "x" })).rejects.toThrow(both)
-    await expect(recall(current.id, { session, scope: "project" })).rejects.toThrow(both)
-    await expect(recall(current.id, { pattern: "x", from_turn: 1 })).rejects.toThrow("Turns need a session.")
+    const extra = { session: source.id, scope: "all", limit: 3 }
+    expect((await recall(current.id, extra)).output).toContain("answer")
+    expect((await recall(current.id, { ...extra, pattern: "answer" })).metadata.count).toBe(1)
+    await expect(recall(current.id, { pattern: "x", from: "msg_a" })).rejects.toThrow("pass its session too")
+    await expect(recall(current.id, { pattern: "x", from: source.id })).rejects.toThrow("from needs a session or scope")
     const none = 'Pass a pattern, a session, or scope "project" to list sessions.'
     await expect(recall(current.id, {})).rejects.toThrow(none)
     await expect(recall(current.id, { scope: "history" })).rejects.toThrow(none)

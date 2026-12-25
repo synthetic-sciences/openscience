@@ -45,34 +45,33 @@ When earlier work matters to a new task, ask the agent to search previous conver
 
 > Use recall to find the dataset and evaluation settings we chose in an earlier session of this project.
 
-The agent can call `recall` in three ways:
+The agent can call `recall` in these ways:
 
-- **List:** `scope: "project"` without a pattern returns recent sessions with their title, last update and folder.
-- **Open:** `session` with a session ID returns an overview of that session's turns. `from_turn` and `to_turn` return
-  those turns in full. Tool calls appear by name and status, without their output, and unfinished or failed turns are labelled.
-- **Search:** `scope: "project"` with a pattern returns matching excerpts.
+- **List:** `scope: "project"` returns recent sessions with their title, last update and folder.
+- **Search all:** `scope: "project"` with a `pattern` returns matching messages from every past session, up to five for each.
+- **Search one:** `session` with a session ID and a `pattern` searches that session.
+- **Open:** `session` alone returns the whole conversation, or an outline of its turns when it is long.
+- **Read on:** `session` with `from` returns the messages from that point, in order.
 
-All three cover every folder of the project, including its git worktrees, and never reach another project.
+`from` is copied from an earlier result. Whenever a result leaves something out, it says how much and gives the `from`
+that continues it. Search and open cover the same messages, so anything the agent can open it can also find.
+
+Replies are labelled `final`, `interim`, `failed` or `unfinished`, so a step on the way to an answer is not mistaken for
+the answer. Tool calls appear by name and status, without their output, and reasoning is never shown.
+
+These calls cover every folder of the project, including its git worktrees, and never reach another project.
 Subagents can use them too, but cannot see the conversation that started them.
 
-Matching excerpts arrive as tool results with source session and message IDs;
-conversation history is not automatically added to the system prompt. The tool's
+Results arrive as tool results; conversation history is not automatically added to the system prompt. The tool's
 default scope continues to search only the current session and its saved outputs.
 
-Project search visits the project's other sessions, newest
-first. It stops at the requested number of matches, at 16 KiB of output, or after
-about two seconds. The final line reports coverage and, if the search stopped
-early, why it stopped and how far it got. A partial search with no matches does
-not mean the fact was never mentioned. If you ask the agent to continue, it can pass the
-last result's `nextCursor` as `cursor` with the same regex and project scope. This
-continues inside the last session or message; omitting the cursor starts over.
-A cursor is single-use, tied to the requesting session, and expires after five idle
-minutes or a server restart.
+A project search visits the newest sessions first. It stops at the requested number of matches, at 16 KiB of output, or
+after about two seconds, and then says how many sessions it did not search. A partial search with no matches does not mean
+the fact was never mentioned.
 
-Simple identifier patterns such as `SEAL-\d{2}` and `RUN-[A-Z]{2,8}` search full
-visible messages, including across scan boundaries. Other expressions (for example,
-`BEGIN.*END`, groups or anchors) search only the first 65,536 UTF-16 units per
-message. The final line notes when a long message was limited to its prefix.
+Simple identifier patterns such as `SEAL-\d{2}` and `RUN-[A-Z]{2,8}` search whole messages. Other expressions (for
+example, `BEGIN.*END`, groups or anchors) search only the first 65,536 UTF-16 units of each message, and the result says
+when that cut a long message short.
 Only completed user/assistant exchanges qualify. Empty sessions do not count toward
 coverage; copied exchanges in forks are not returned twice. Subagent, archived and
 reverted sessions, failed or unfinished replies, compaction summaries, tool outputs,
@@ -183,16 +182,16 @@ The note lists, per cell, what you ran (with the result), the lines you edited a
 
 ## Choose model and research settings
 
-| Flag | Purpose |
-| --- | --- |
-| `--model <provider>/<model>`, `-m` | Select an exact configured model. |
-| `--agent <name>` | Select a primary agent; defaults to Research. |
-| `--variant <tier>` | Select a reasoning tier supported by that model. |
-| `--effort normal` or `--effort ultra` | Choose research breadth. |
-| `--bare` | Answer without tools; useful for testing a model connection. |
-| `--command <name>` | Run a custom command with the message as its arguments. |
-| `--format json` | Write one JSON event per line. |
-| `--workspace project` or `--workspace isolated` | Choose the tool workspace when creating a session. |
+| Flag                                            | Purpose                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| `--model <provider>/<model>`, `-m`              | Select an exact configured model.                            |
+| `--agent <name>`                                | Select a primary agent; defaults to Research.                |
+| `--variant <tier>`                              | Select a reasoning tier supported by that model.             |
+| `--effort normal` or `--effort ultra`           | Choose research breadth.                                     |
+| `--bare`                                        | Answer without tools; useful for testing a model connection. |
+| `--command <name>`                              | Run a custom command with the message as its arguments.      |
+| `--format json`                                 | Write one JSON event per line.                               |
+| `--workspace project` or `--workspace isolated` | Choose the tool workspace when creating a session.           |
 
 See [Models](/openscience/models) and [Research controls](/openscience/agents).
 
@@ -200,11 +199,11 @@ See [Models](/openscience/models) and [Research controls](/openscience/agents).
 
 An interactive terminal run can ask for permission. Without a terminal, permission prompts are rejected by default so a pipeline does not wait forever.
 
-| Flag | Behavior |
-| --- | --- |
-| `--deny-prompts` | Reject permission requests for this run. |
-| `--auto-approve` | Approve permission requests for this run and disable delegation. |
-| `--dangerously-skip-permissions` | Alias for `--auto-approve`. |
+| Flag                             | Behavior                                                         |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `--deny-prompts`                 | Reject permission requests for this run.                         |
+| `--auto-approve`                 | Approve permission requests for this run and disable delegation. |
+| `--dangerously-skip-permissions` | Alias for `--auto-approve`.                                      |
 
 The two policies are mutually exclusive. They do not persist as app settings.
 
@@ -212,12 +211,12 @@ Use automatic approval only for a task whose allowed work you have already revie
 
 ## Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| `0` | The turn completed. |
-| `1` | The session reported an error. |
-| `2` | A usage or configuration error prevented the request. |
-| `3` | A permission request or question was rejected. |
+| Code | Meaning                                               |
+| ---- | ----------------------------------------------------- |
+| `0`  | The turn completed.                                   |
+| `1`  | The session reported an error.                        |
+| `2`  | A usage or configuration error prevented the request. |
+| `3`  | A permission request or question was rejected.        |
 
 A completed turn is not proof that a scientific claim is correct. Inspect the output and run the relevant checks.
 

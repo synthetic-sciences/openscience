@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- The agent can find and read everything said in a project's past sessions. `recall` now also searches the steps on the way to an answer, can search inside one session, and opens a session at any message. Long results say how much is left and how to continue, so an early finding in a long task is no longer lost.
+
 - When your own provider account, such as OpenRouter, does not have enough credits, the error title now names that provider ("Not enough OpenRouter credits"). It was titled "Ace is paused" even when Ace was not in use.
 
 - Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Resetting a worktree no longer reads the name of the default branch as a git option.
