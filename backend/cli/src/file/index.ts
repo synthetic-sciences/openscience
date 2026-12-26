@@ -2,7 +2,7 @@ import { Vcs } from "../project/vcs"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import z from "zod"
-import { $ } from "@/process/host-shell"
+import { GitOutput } from "@/util/git-output"
 import { formatPatch, structuredPatch } from "diff"
 import { HTTPException } from "hono/http-exception"
 import path from "path"
@@ -455,12 +455,22 @@ export namespace File {
     // the same form `ls-files --others` already returns. Without it git prints
     // repository-root-relative paths, and re-relativizing a relative path
     // resolves it against the process working directory instead.
-    const diffOutput =
-      await $`git ${Vcs.repository()} -c core.quotepath=false diff --ignore-submodules=dirty --numstat -z --relative HEAD`
-        .cwd(Instance.directory)
-        .quiet()
-        .nothrow()
-        .text()
+    const diffOutput = (
+      await GitOutput.all(
+        [
+          ...Vcs.repository(),
+          "-c",
+          "core.quotepath=false",
+          "diff",
+          "--ignore-submodules=dirty",
+          "--numstat",
+          "-z",
+          "--relative",
+          "HEAD",
+        ],
+        Instance.directory,
+      )
+    ).stdout.toString()
 
     const changedFiles: Info[] = []
 
@@ -473,12 +483,12 @@ export namespace File {
       })
     }
 
-    const untrackedOutput =
-      await $`git ${Vcs.repository()} -c core.quotepath=false ls-files --others --exclude-standard -z`
-        .cwd(Instance.directory)
-        .quiet()
-        .nothrow()
-        .text()
+    const untrackedOutput = (
+      await GitOutput.all(
+        [...Vcs.repository(), "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", "-z"],
+        Instance.directory,
+      )
+    ).stdout.toString()
 
     for (const filepath of GitStatus.paths(untrackedOutput)) {
       try {
@@ -496,12 +506,23 @@ export namespace File {
     }
 
     // Get deleted files
-    const deletedOutput =
-      await $`git ${Vcs.repository()} -c core.quotepath=false diff --ignore-submodules=dirty --name-only --diff-filter=D -z --relative HEAD`
-        .cwd(Instance.directory)
-        .quiet()
-        .nothrow()
-        .text()
+    const deletedOutput = (
+      await GitOutput.all(
+        [
+          ...Vcs.repository(),
+          "-c",
+          "core.quotepath=false",
+          "diff",
+          "--ignore-submodules=dirty",
+          "--name-only",
+          "--diff-filter=D",
+          "-z",
+          "--relative",
+          "HEAD",
+        ],
+        Instance.directory,
+      )
+    ).stdout.toString()
 
     for (const filepath of GitStatus.paths(deletedOutput)) {
       changedFiles.push({
@@ -570,25 +591,43 @@ export namespace File {
       const relative = path.relative(Instance.directory, full)
       // A name can look like an option: a file in a folder called `--output=`
       // would otherwise have git write its diff over any file.
-      let diff =
-        await $`git ${Vcs.repository()} --literal-pathspecs diff --ignore-submodules=dirty --submodule=short --no-ext-diff --no-textconv -- ${relative}`
-          .cwd(Instance.directory)
-          .quiet()
-          .nothrow()
-          .text()
+      let diff = (
+        await GitOutput.all(
+          [
+            ...Vcs.repository(),
+            "--literal-pathspecs",
+            "diff",
+            "--ignore-submodules=dirty",
+            "--submodule=short",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--",
+            relative,
+          ],
+          Instance.directory,
+        )
+      ).stdout.toString()
       if (!diff.trim())
-        diff =
-          await $`git ${Vcs.repository()} --literal-pathspecs diff --staged --submodule=short --no-ext-diff --no-textconv -- ${relative}`
-            .cwd(Instance.directory)
-            .quiet()
-            .nothrow()
-            .text()
+        diff = (
+          await GitOutput.all(
+            [
+              ...Vcs.repository(),
+              "--literal-pathspecs",
+              "diff",
+              "--staged",
+              "--submodule=short",
+              "--no-ext-diff",
+              "--no-textconv",
+              "--",
+              relative,
+            ],
+            Instance.directory,
+          )
+        ).stdout.toString()
       if (diff.trim()) {
-        const original = await $`git ${Vcs.repository()} show --no-textconv HEAD:./${relative}`
-          .cwd(Instance.directory)
-          .quiet()
-          .nothrow()
-          .text()
+        const original = (
+          await GitOutput.all([...Vcs.repository(), "show", "--no-textconv", `HEAD:./${relative}`], Instance.directory)
+        ).stdout.toString()
         const patch = structuredPatch(relative, relative, original, content, "old", "new", {
           context: Infinity,
           ignoreWhitespace: true,

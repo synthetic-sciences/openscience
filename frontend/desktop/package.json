@@ -1,6 +1,6 @@
 {
   "name": "@synsci/desktop",
-  "version": "2.0.156",
+  "version": "2.0.157",
   "description": "The native OpenScience research workspace for macOS, Windows, and Linux.",
   "author": "Synthetic Sciences",
   "private": true,
