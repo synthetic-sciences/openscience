@@ -1,5 +1,6 @@
 import fs from "fs"
 import path from "path"
+import { HostPrograms } from "../process/host-programs"
 import { Filesystem } from "../util/filesystem"
 import { Sandbox } from "./sandbox"
 
@@ -87,6 +88,8 @@ export namespace RunPaths {
       }),
     )
     if (entries.length) state.entries = Object.freeze(entries)
+    // Another run may already have written there: start no program from it, from now on.
+    HostPrograms.exclude(...entries.filter((entry) => entry.rule === "read-write").map((entry) => entry.typed))
   }
 
   /** Name the folders the run itself works in: the project, its git directory

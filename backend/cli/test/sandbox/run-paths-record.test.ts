@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { HostPrograms } from "../../src/process/host-programs"
 import { RunPaths } from "../../src/sandbox/run-paths"
 import { tmpdir } from "../fixture/fixture"
 
@@ -53,6 +54,26 @@ describe("RunPaths", () => {
     expect(RunPaths.refuses(t.at("run/private/deep/x"), "read")).toBe("hide")
     expect(() => RunPaths.assert(t.at("run/private"), "read")).toThrow("is hidden in this run (--sandbox-hide)")
     expect(() => RunPaths.assert(t.at("data/x"), "write")).toThrow("is read-only in this run (--sandbox-read)")
+  })
+
+  test("no program is started from a writable folder, which an earlier run may have filled", async () => {
+    await using t = await tree()
+    const tool = t.at("run/bin/run-paths-tool")
+    fs.mkdirSync(path.dirname(tool))
+    fs.writeFileSync(tool, "#!/bin/sh\n", { mode: 0o755 })
+    const original = process.env.PATH
+    process.env.PATH = [path.dirname(tool), original].join(path.delimiter)
+    try {
+      expect(HostPrograms.which("run-paths-tool")).toBe(tool)
+      RunPaths.set({ "read-write": ["run"] }, t.root)
+      expect(HostPrograms.which("run-paths-tool")).toBeNull()
+      expect(process.env.PATH).not.toContain(path.dirname(tool))
+      // The agent's own commands still find it.
+      expect(HostPrograms.userPath()).toContain(path.dirname(tool))
+    } finally {
+      HostPrograms.reset()
+      process.env.PATH = original
+    }
   })
 
   test("resolves a path typed through a symlink and keeps both spellings", async () => {
