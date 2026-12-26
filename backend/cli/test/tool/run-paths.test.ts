@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { renameSync, symlinkSync } from "node:fs"
 import fs from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
+import { Config } from "../../src/config/config"
 import { Literature } from "../../src/research/literature"
 import { Instance } from "../../src/project/instance"
 import { SignInStorage } from "../../src/sign-in-storage"
@@ -21,9 +23,10 @@ import { NetworkCommands } from "../../src/tool/network-commands"
 import { PythonTool } from "../../src/tool/notebook"
 import { ReadTool } from "../../src/tool/read"
 import type { Tool } from "../../src/tool/tool"
+import { GitRead } from "../../src/sandbox/git-read"
 import { VisualChannel } from "../../src/visual/channel"
 import { WriteTool } from "../../src/tool/write"
-import { executionSession, sandboxedExecution, tmpdir } from "../fixture/fixture"
+import { executionSession, fullAccessExecution, sandboxedExecution, tmpdir } from "../fixture/fixture"
 
 afterEach(() => RunPaths.reset())
 
@@ -508,4 +511,43 @@ describe("processes and the paths of one run", () => {
       })
     },
   )
+})
+
+test.skipIf(!Sandbox.available())(
+  "a search works in a project below a home folder that is a git repository",
+  async () => {
+    await using _sandbox = await sandboxedExecution()
+    await using tmp = await tmpdir({ git: true })
+    const home = await fs.realpath(tmp.path)
+    const project = path.join(home, "work", "project")
+    await Bun.write(path.join(project, "a.txt"), "needle")
+    await Bun.write(path.join(project, "private", "b.txt"), "needle hidden")
+    using _ = spyOn(os, "homedir").mockReturnValue(home)
+    await Instance.provide({
+      directory: project,
+      fn: async () => {
+        expect(Instance.worktree).toBe(home)
+        const session = await executionSession()
+        RunPaths.set({ hide: ["private"] }, project)
+        const ctx = { sessionID: session.id, abort: AbortSignal.any([]), metadata: () => {}, ask: async () => {} }
+        const result = await (await GrepTool.init()).execute({ pattern: "needle", path: project }, ctx as never)
+        expect(result.output).toContain("a.txt")
+        expect(result.output).not.toContain("hidden")
+      },
+    })
+  },
+)
+
+test.skipIf(!Sandbox.available())("host helpers work when only this project uses the sandbox", async () => {
+  await using _off = await fullAccessExecution()
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      expect((await Config.trustedSandbox()).enabled).toBe(false)
+      await Bun.write(path.join(tmp.path, "private", "a.txt"), "x")
+      RunPaths.set({ hide: ["private"] }, tmp.path)
+      expect((await GitRead.run(["status", "--porcelain"], tmp.path)).code).toBe(0)
+    },
+  })
 })

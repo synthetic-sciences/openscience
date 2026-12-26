@@ -2182,7 +2182,10 @@ export namespace Config {
   }
 
   export async function trustedSandbox(): Promise<Sandbox> {
-    return trustedSandboxPolicy().then((value) => value.config)
+    const { config } = await trustedSandboxPolicy()
+    // A run with path rules started only because this project uses the sandbox,
+    // which it can do while the setting for all projects is off.
+    return RunPaths.active() ? { ...config, enabled: true } : config
   }
 
   /** Merge a patch into the GLOBAL `sandbox` config block, JSONC-preserving. The

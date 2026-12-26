@@ -43,8 +43,10 @@ export namespace RunSearch {
     ]
     const real = await Promise.all(known.map((item) => fs.realpath(item).catch(() => undefined)))
     const around = real.filter((item): item is string => !!item && Filesystem.contains(item, input.target))
+    // With path rules every search is sandboxed, and the sandbox shows no home folder.
+    const usable = RunPaths.active() ? around.filter((item) => !Sandbox.tooBroadToConfine(item)) : around
     // The outermost one: a root inside another may be a folder that a command can swap.
-    const outer = around.toSorted((a, b) => a.length - b.length)[0]
+    const outer = usable.toSorted((a, b) => a.length - b.length)[0]
     if (outer) return outer
     // Without a session there is no record of the approval, which named this folder.
     if (!input.sessionID.startsWith("ses_")) return input.target
