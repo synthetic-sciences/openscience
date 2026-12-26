@@ -1044,7 +1044,8 @@ export namespace MCP {
         }
       } catch (error) {
         const message =
-          error instanceof Sandbox.UnavailableError
+          // With a working sandbox the error itself names the path to repair.
+          error instanceof Sandbox.UnavailableError && !Sandbox.available()
             ? `${Sandbox.refusal(`local MCP server "${key}"`)} To keep isolation, connect to the server's remote MCP URL instead if it offers one.`
             : error instanceof Error
               ? error.message

@@ -13,6 +13,7 @@ import { withTimeout } from "../util/timeout"
 import { Instance } from "../project/instance"
 import { Filesystem } from "../util/filesystem"
 import { ProjectTrust } from "../project/trust"
+import { HostPath } from "../sandbox/host-path"
 
 const DIAGNOSTICS_DEBOUNCE_MS = 150
 const INITIALIZE_TIMEOUT_MS = 45_000
@@ -219,8 +220,7 @@ export namespace LSPClient {
       notify: {
         async open(input: { path: string }) {
           input.path = path.isAbsolute(input.path) ? input.path : path.resolve(Instance.directory, input.path)
-          const file = Bun.file(input.path)
-          const text = await file.text()
+          const text = await HostPath.text(input.path)
           const extension = path.extname(input.path)
           const languageId = LANGUAGE_EXTENSIONS[extension] ?? "plaintext"
           if (result.project) await ProjectTrust.require(Instance.project, "project_lsp")

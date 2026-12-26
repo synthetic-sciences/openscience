@@ -1,6 +1,7 @@
 import { constants as FS } from "node:fs"
 import fs, { type FileHandle } from "node:fs/promises"
 import path from "node:path"
+import { SafeDirectoryIO } from "../../file/safe-directory-io"
 
 export namespace ModalUpload {
   /** What a job may send without naming it: everything a glob or a staged
@@ -106,6 +107,7 @@ export namespace ModalUpload {
         ) {
           throw changed(file, label)
         }
+        await SafeDirectoryIO.confirm(expected, info)
         const snapshot = {
           size: info.size,
           dev: info.dev,

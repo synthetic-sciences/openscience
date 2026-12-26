@@ -6,6 +6,7 @@ import { Storage } from "@/storage/storage"
 import { Agent } from "@/agent/agent"
 import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
+import { HostPath } from "@/sandbox/host-path"
 import { Session } from "@/session"
 import { LLM } from "@/session/llm"
 import { Log } from "@/util/log"
@@ -109,6 +110,12 @@ export namespace Review {
     return sentences >= 15
   }
 
+  /** The reviewer's text goes back to the agent, so a deliverable that leads to
+   * a file this run hides is not there. */
+  function reachable(root: string, name: string) {
+    return HostPath.allow(path.isAbsolute(name) ? name : path.join(root, name), "read").catch(() => undefined)
+  }
+
   /** The report(s) among the deliverables: what the request framed as
    * written, read from where they landed, and prose on inspection. */
   export async function reports(roots: string[], deliverables: string[], request: string): Promise<Report[]> {
@@ -117,8 +124,9 @@ export namespace Review {
       if (!REPORT_EXTENSIONS.has(path.extname(name).toLowerCase())) continue
       if (!written(request, name)) continue
       for (const root of roots) {
-        const file = path.isAbsolute(name) ? name : path.join(root, name)
-        const text = await fs.readFile(file, "utf8").catch(() => undefined)
+        const file = await reachable(root, name)
+        if (!file) continue
+        const text = await HostPath.text(file).catch(() => undefined)
         if (text === undefined) continue
         if (prose(text)) out.push({ name, text })
         break
@@ -160,7 +168,8 @@ export namespace Review {
       if (named.has(name)) continue
       const found = await (async () => {
         for (const root of roots) {
-          const file = path.isAbsolute(name) ? name : path.join(root, name)
+          const file = await reachable(root, name)
+          if (!file) continue
           const stat = await fs.stat(file).catch(() => undefined)
           if (stat) return { file, stat }
         }
@@ -173,8 +182,7 @@ export namespace Review {
         out.push({ name, status: "directory" })
         continue
       }
-      const text =
-        found.stat.size <= OTHER_CHARS ? await fs.readFile(found.file, "utf8").catch(() => undefined) : undefined
+      const text = found.stat.size <= OTHER_CHARS ? await HostPath.text(found.file).catch(() => undefined) : undefined
       const printable = text !== undefined && !/[\u0000-\u0008\u000e-\u001f]/.test(text)
       out.push({ name, status: `exists, ${found.stat.size} bytes`, text: printable ? text : undefined })
     }

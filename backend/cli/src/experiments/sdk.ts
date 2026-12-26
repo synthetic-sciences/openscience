@@ -1,5 +1,5 @@
 import path from "node:path"
-import { SafeFileIO } from "@/file/safe-io"
+import { HostPath } from "@/sandbox/host-path"
 
 /**
  * The tracking SDK a training script imports. It is plain Python with no
@@ -273,12 +273,12 @@ def login(*args, **kwargs):
    * a file is left alone when its bytes match, and otherwise appears whole. */
   export async function materialize(workspace: string, options: { shim: boolean }) {
     const root = path.join(workspace, DIRECTORY)
-    await SafeFileIO.ensureDirectory(path.join(root, "openscience_track"))
-    await SafeFileIO.put(path.join(root, "openscience_track", "__init__.py"), PYTHON)
+    await HostPath.ensure(path.join(root, "openscience_track"))
+    await HostPath.put(path.join(root, "openscience_track", "__init__.py"), PYTHON)
     const entries = [DIRECTORY]
     if (options.shim) {
-      await SafeFileIO.ensureDirectory(path.join(root, "shim"))
-      await SafeFileIO.put(path.join(root, "shim", "wandb.py"), WANDB_SHIM)
+      await HostPath.ensure(path.join(root, "shim"))
+      await HostPath.put(path.join(root, "shim", "wandb.py"), WANDB_SHIM)
       entries.push(`${DIRECTORY}/shim`)
     }
     return entries

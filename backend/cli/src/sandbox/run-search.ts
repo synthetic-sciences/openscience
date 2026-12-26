@@ -6,13 +6,15 @@ import { SessionFilesystem } from "../session/filesystem"
 import { SignInStorage } from "../sign-in-storage"
 import { ToolOutputPath } from "../tool/tool-output-path"
 import { Filesystem } from "../util/filesystem"
+import { RunPaths } from "./run-paths"
 import { Sandbox } from "./sandbox"
 
 /**
  * Runs a search in the sandbox while the agent's commands run there too.
  * ripgrep opens its folder by name after the tool's check, and a command can put
  * a link to any other folder there in between. In the sandbox, a link out of the
- * allowed folders leads nowhere.
+ * allowed folders leads nowhere, and what this run hides is masked. So with path
+ * rules, a search never runs outside the sandbox.
  */
 export namespace RunSearch {
   export type Wrap = (
@@ -41,8 +43,10 @@ export namespace RunSearch {
     ]
     const real = await Promise.all(known.map((item) => fs.realpath(item).catch(() => undefined)))
     const around = real.filter((item): item is string => !!item && Filesystem.contains(item, input.target))
+    // With path rules every search is sandboxed, and the sandbox shows no home folder.
+    const usable = RunPaths.active() ? around.filter((item) => !Sandbox.tooBroadToConfine(item)) : around
     // The outermost one: a root inside another may be a folder that a command can swap.
-    const outer = around.toSorted((a, b) => a.length - b.length)[0]
+    const outer = usable.toSorted((a, b) => a.length - b.length)[0]
     if (outer) return outer
     // Without a session there is no record of the approval, which named this folder.
     if (!input.sessionID.startsWith("ses_")) return input.target
@@ -58,18 +62,25 @@ export namespace RunSearch {
       const direct = { argv, cwd, [Symbol.dispose]: () => {} }
       // One reading of the settings decides, and is enforced.
       const status = await ProjectAccess.status(Instance.project)
-      if (!ProjectAccess.sandboxed(status)) return direct
+      const rules = RunPaths.active()
+      if (!rules && !ProjectAccess.sandboxed(status)) return direct
       const shown = await root(input, status.sandbox.allowWrite ?? [])
       // The sandbox does not show the home folder or a system folder as a whole.
       // Whoever may read all of it gains little from a link, so search it directly.
-      if (Sandbox.tooBroadToConfine(shown)) return direct
+      if (!rules && Sandbox.tooBroadToConfine(shown)) return direct
       const wrapped = Sandbox.wrapArgv({
         file: "/bin/sh",
         args: ["-c", 'cd -- "$1" || exit 2; shift; exec "$@"', "sh", cwd, ...argv],
         workspace: [],
         readable: [shown, path.dirname(argv[0])],
         unreadable: SignInStorage.paths(),
-        options: { ...status.sandbox, onUnavailable: "error", network: "deny", allowWrite: [] },
+        options: {
+          ...status.sandbox,
+          ...(rules ? { enabled: true } : {}),
+          onUnavailable: "error",
+          network: "deny",
+          allowWrite: [],
+        },
       })
       return {
         argv: [wrapped.file, ...wrapped.args],
