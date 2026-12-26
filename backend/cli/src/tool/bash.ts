@@ -5,6 +5,7 @@ import { finished } from "node:stream/promises"
 import { StringDecoder } from "node:string_decoder"
 import { Tool } from "./tool"
 import path from "path"
+import { realpath } from "node:fs/promises"
 import DESCRIPTION from "./bash.txt"
 import { GitGuard } from "@/sandbox/git-guard"
 import { Log } from "../util/log"
@@ -184,6 +185,13 @@ const parser = lazy(async () => {
   return p
 })
 
+/** The real path that a new file at `target` would get. Nothing when its folder
+ * does not exist, as for text that is not a path. */
+async function created(target: string) {
+  const folder = await realpath(path.dirname(target)).catch(() => undefined)
+  return folder ? path.join(folder, path.basename(target)) : ""
+}
+
 // TODO: we may wanna rename this tool so it works better on other shells
 export const BashTool = Tool.define("bash", async () => {
   const shell = Shell.forTool()
@@ -283,12 +291,14 @@ export const BashTool = Tool.define("bash", async () => {
             .slice(1)
             .filter((arg) => !arg.startsWith("-") && !(command[0] === "chmod" && arg.startsWith("+")))
           for (const [index, arg] of operands.entries()) {
-            const resolved = await $`realpath ${arg}`
+            const printed = await $`realpath ${arg}`
               .cwd(cwd)
               .quiet()
               .nothrow()
               .text()
               .then((x) => x.trim())
+            // On macOS it prints nothing for a file that the command would create.
+            const resolved = printed || (RunPaths.active() ? await created(path.resolve(cwd, arg)) : "")
             log.info("resolved path", { arg, resolved })
             if (resolved) {
               // Git Bash on Windows returns Unix-style paths like /c/Users/...
