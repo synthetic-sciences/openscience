@@ -1,7 +1,5 @@
-import fs from "node:fs/promises"
 import path from "node:path"
 import { HostPath } from "@/sandbox/host-path"
-import { RunPaths } from "@/sandbox/run-paths"
 
 /**
  * The tracking SDK a training script imports. It is plain Python with no
@@ -269,32 +267,18 @@ def login(*args, **kwargs):
     return True
 `
 
-  /** Put one SDK file in place. Two runs of a study start seconds apart in
-   * the same root, and a Modal dispatch compares each upload's size against
-   * its approval right before uploading: a truncate-and-rewrite of identical
-   * bytes by the second start once failed the first run's dispatch and, with
-   * it, the idea. The file is left alone when its bytes already match, and
-   * otherwise appears whole through a rename. */
-  async function place(file: string, content: string) {
-    const current = await HostPath.text(file).catch(() => undefined)
-    if (current === content) return
-    if (RunPaths.active()) return HostPath.write(file, content)
-    const temp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`
-    await fs.writeFile(temp, content)
-    await fs.rename(temp, file)
-  }
-
-  /** Write the SDK into a workspace and return the PYTHONPATH entries. */
+  /** Write the SDK into a workspace and return the PYTHONPATH entries. Two runs
+   * of a study start seconds apart in the same root, and a Modal dispatch
+   * compares each upload's size against its approval right before uploading: so
+   * a file is left alone when its bytes match, and otherwise appears whole. */
   export async function materialize(workspace: string, options: { shim: boolean }) {
     const root = path.join(workspace, DIRECTORY)
-    const track = path.join(root, "openscience_track")
-    await HostPath.directory(track)
-    await place(path.join(track, "__init__.py"), PYTHON)
+    await HostPath.ensure(path.join(root, "openscience_track"))
+    await HostPath.put(path.join(root, "openscience_track", "__init__.py"), PYTHON)
     const entries = [DIRECTORY]
     if (options.shim) {
-      const shim = path.join(root, "shim")
-      await HostPath.directory(shim)
-      await place(path.join(shim, "wandb.py"), WANDB_SHIM)
+      await HostPath.ensure(path.join(root, "shim"))
+      await HostPath.put(path.join(root, "shim", "wandb.py"), WANDB_SHIM)
       entries.push(`${DIRECTORY}/shim`)
     }
     return entries

@@ -107,6 +107,19 @@ export namespace HostPath {
     await fs.mkdir(target, { recursive: true, ...options })
   }
 
+  /** Write a file that OpenScience owns, at a path that has no links. The rules
+   * are checked first. A link put there since then is refused, rules or not. */
+  export async function put(target: string, content: string | Uint8Array) {
+    await allow(target, "write")
+    await SafeFileIO.put(target, content)
+  }
+
+  /** The folder for such files. */
+  export async function ensure(target: string) {
+    await allow(target, "write")
+    await SafeFileIO.ensureDirectory(target)
+  }
+
   export async function remove(target: string) {
     if (!RunPaths.active()) return fs.unlink(target)
     await SafeDirectoryIO.unlinkFile(await allow(target, "write"))

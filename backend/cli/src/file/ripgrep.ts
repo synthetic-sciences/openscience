@@ -8,7 +8,8 @@ import { lazy } from "@synsci/util/lazy"
 
 import { ZipReader, BlobReader, BlobWriter } from "@zip.js/zip.js"
 import { Log } from "@/util/log"
-import { RunSearch } from "@/sandbox/run-search"
+import { HostPrograms } from "@/process/host-programs"
+import type { RunSearch } from "@/sandbox/run-search"
 
 export namespace Ripgrep {
   const log = Log.create({ service: "ripgrep" })
@@ -123,7 +124,7 @@ export namespace Ripgrep {
   )
 
   const state = lazy(async () => {
-    let filepath = Bun.which("rg")
+    let filepath = HostPrograms.which("rg")
     if (filepath) return { filepath }
     filepath = path.join(Global.Path.bin, "rg" + (process.platform === "win32" ? ".exe" : ""))
 
@@ -151,6 +152,7 @@ export namespace Ripgrep {
 
         const proc = Bun.spawn(args, {
           cwd: Global.Path.bin,
+          env: process.env,
           stderr: "pipe",
           stdout: "pipe",
         })
@@ -212,12 +214,12 @@ export namespace Ripgrep {
     follow?: boolean
     maxDepth?: number
     signal?: AbortSignal
-    /** From RunSearch.roots: search in the sandbox, which shows only these. */
-    roots?: string[]
+    /** How to start the search, for a search made for the agent. */
+    wrap?: RunSearch.Wrap
   }) {
     input.signal?.throwIfAborted()
 
-    const args = [await filepath(), "--files", "--glob=!.git/*", "--glob=!.openscience-trash/**"]
+    const args: [string, ...string[]] = [await filepath(), "--files", "--glob=!.git/*", "--glob=!.openscience-trash/**"]
     if (input.follow === true) args.push("--follow")
     if (input.hidden !== false) args.push("--hidden")
     if (input.noIgnore) args.push("--no-ignore")
@@ -239,9 +241,10 @@ export namespace Ripgrep {
       })
     }
 
-    using wrapped = input.roots ? await RunSearch.wrap(args, input.cwd, input.roots) : undefined
-    const proc = Bun.spawn(wrapped?.argv ?? args, {
-      cwd: wrapped ? undefined : input.cwd,
+    using search = await input.wrap?.(args, input.cwd)
+    const proc = Bun.spawn(search?.argv ?? args, {
+      cwd: search ? search.cwd : input.cwd,
+      env: process.env,
       stdout: "pipe",
       stderr: "ignore",
       signal: input.signal,

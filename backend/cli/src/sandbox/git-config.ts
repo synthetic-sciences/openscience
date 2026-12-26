@@ -1,4 +1,4 @@
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import fs from "fs/promises"
 import { constants } from "fs"
 import os from "os"

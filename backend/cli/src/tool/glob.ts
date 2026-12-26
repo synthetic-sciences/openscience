@@ -5,8 +5,8 @@ import { displayPath } from "./display-path"
 import DESCRIPTION from "./glob.txt"
 import { Ripgrep } from "../file/ripgrep"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
-import { RunSearch } from "../sandbox/run-search"
 import { SignInStorage } from "../sign-in-storage"
+import { RunSearch } from "../sandbox/run-search"
 
 export const GlobTool = Tool.define("glob", {
   description: DESCRIPTION,
@@ -45,7 +45,7 @@ export const GlobTool = Tool.define("glob", {
       cwd: search,
       glob: [params.pattern, ...profile.globs],
       signal: ctx.abort,
-      roots: await RunSearch.roots(ctx.sessionID, authorized?.authorization),
+      wrap: RunSearch.wrapper({ sessionID: ctx.sessionID, target: search, authorization: authorized?.authorization }),
     })) {
       if (profile.hides(file)) continue
       if (files.length >= limit) {

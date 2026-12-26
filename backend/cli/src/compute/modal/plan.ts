@@ -8,6 +8,7 @@ import { RunPaths } from "../../sandbox/run-paths"
 import type { ModalAdapter } from "./adapter"
 import { ModalUpload } from "./upload"
 import { ComputeSecrets } from "../secrets"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace ModalPlan {
   const DENY = new Set([
@@ -179,13 +180,14 @@ export namespace ModalPlan {
   }
 
   async function ignored(root: string, files: string[]) {
-    const git = Bun.which("git")
+    const git = HostPrograms.which("git")
     const repository = await fs.stat(path.join(root, ".git")).then(
       () => true,
       () => false,
     )
     if (git && repository && files.length) {
       const proc = Bun.spawn([git, "-C", root, "check-ignore", "--no-index", "-z", "--stdin"], {
+        env: process.env,
         stdin: new Blob([`${files.join("\0")}\0`]),
         stdout: "pipe",
         stderr: "ignore",

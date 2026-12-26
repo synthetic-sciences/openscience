@@ -1681,7 +1681,7 @@ finally:
         fs.writeFile(path.join(root, "control.py"), CONTROL, { mode: 0o700 }),
         fs.writeFile(path.join(root, "supervisor.py"), SUPERVISOR, { mode: 0o700 }),
       ])
-      const proc = spawn("tar", ["-cf", tar, "-C", root, "."], { stdio: ["ignore", "pipe", "pipe"] })
+      const proc = spawn("tar", ["-cf", tar, "-C", root, "."], { env: process.env, stdio: ["ignore", "pipe", "pipe"] })
       const result = await collect(proc, { ...options, maxStdoutBytes: 1 })
       if (result.code !== 0) {
         throw new Error(`Could not package SSH inputs: ${result.error || result.stderr || `tar exited ${result.code}`}`)
@@ -1720,7 +1720,10 @@ finally:
     const script = path.join(root, "control.py")
     try {
       await fs.writeFile(script, CONTROL, { mode: 0o700 })
-      const proc = spawn("python3", [script, "__slurm", state, exit], { stdio: ["ignore", "pipe", "pipe"] })
+      const proc = spawn("python3", ["-I", "-S", script, "__slurm", state, exit], {
+        env: process.env,
+        stdio: ["ignore", "pipe", "pipe"],
+      })
       const result = await collect(proc, { timeoutMs: 5_000, maxStdoutBytes: 64 * 1024 })
       if (result.code !== 0) throw new Error(result.error || result.stderr || "Slurm state parser failed")
       return parse<Result>(result.stdout)
@@ -1737,6 +1740,7 @@ finally:
     const output = options.target ? await fs.open(options.target, "wx", 0o600) : undefined
     try {
       const proc = spawn("tar", ["-xOf", archive, "--", name], {
+        env: process.env,
         stdio: ["ignore", "pipe", "pipe"],
       })
       const result = await collect(proc, {
@@ -1768,15 +1772,13 @@ finally:
     files: Manifest["files"],
     options: OperationOptions & { identity?: string },
   ) {
-    // -I: without it Python loads modules from the current folder, the project,
-    // where a sandboxed command could have written one.
-    const proc = spawn(
-      "python3",
-      ["-I", "-c", BROKER, root, staging, ...(options.identity ? [options.identity] : [])],
-      {
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    )
+    // -I: no modules from the current folder, the project, where a sandboxed
+    // command could have written one. -S: none from an editable install of it.
+    const args = ["-I", "-S", "-c", BROKER, root, staging, ...(options.identity ? [options.identity] : [])]
+    const proc = spawn("python3", args, {
+      env: process.env,
+      stdio: ["pipe", "pipe", "pipe"],
+    })
     ProcessInput.send(proc.stdin, JSON.stringify({ files }))
     const result = await collect(proc, { ...options, maxStdoutBytes: 4 * 1024 })
     if (result.code === 0) return

@@ -154,12 +154,12 @@ export namespace StudyLedger {
     const { study, ideas, runs, best, baseline } = overview
     const root = study.root
     await check(root)
-    await HostPath.directory(root)
+    await HostPath.ensure(root)
     await Promise.all([
-      HostPath.write(path.join(root, "study.md"), studyMarkdown(study, best, baseline)),
-      HostPath.write(path.join(root, "ideas.md"), ideasMarkdown(study, ideas, runs)),
-      HostPath.write(path.join(root, "results.tsv"), resultsTsv(study, runs, ideas)),
-      HostPath.write(path.join(root, "lessons.md"), lessonsMarkdown(study)),
+      HostPath.put(path.join(root, "study.md"), studyMarkdown(study, best, baseline)),
+      HostPath.put(path.join(root, "ideas.md"), ideasMarkdown(study, ideas, runs)),
+      HostPath.put(path.join(root, "results.tsv"), resultsTsv(study, runs, ideas)),
+      HostPath.put(path.join(root, "lessons.md"), lessonsMarkdown(study)),
     ])
   }
 }

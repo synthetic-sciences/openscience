@@ -87,6 +87,7 @@ export namespace PdfPage {
         String(page),
       ],
       {
+        env: process.env,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",

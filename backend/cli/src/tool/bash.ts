@@ -12,7 +12,7 @@ import { Instance } from "../project/instance"
 import { lazy } from "@synsci/util/lazy"
 import { Language } from "web-tree-sitter"
 
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import { fileURLToPath } from "url"
 import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"

@@ -1,5 +1,5 @@
 import { gitSafety } from "@/util/git-safety"
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"

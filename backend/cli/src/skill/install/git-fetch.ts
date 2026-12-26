@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, mkdir, stat, readdir, copyFile } from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import { runtimeRegexPass, classifierInjectionRegexPass } from "./review"
 import type { SkillEntry } from "./fetcher"
 

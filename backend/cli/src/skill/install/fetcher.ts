@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import type { ParsedSkillUrl } from "./namespace"
 
 export interface ScriptFile {

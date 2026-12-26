@@ -7,7 +7,6 @@ import { Instance } from "../project/instance"
 import path from "path"
 import fs from "node:fs/promises"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
-import { SafeFileIO } from "../file/safe-io"
 import { RunSearch } from "../sandbox/run-search"
 import { SignInStorage } from "../sign-in-storage"
 
@@ -100,21 +99,20 @@ export const GrepTool = Tool.define("grep", {
     // match from ripgrep's working directory, so it runs in the folder.
     const profile = await SignInStorage.exclusions(searchPath)
     for (const glob of profile.globs) args.push("--glob", glob)
-
-    // With path rules, one file is read here and given to ripgrep, and a folder
-    // is searched in the sandbox: ripgrep opens a name again after the check.
-    const roots = await RunSearch.roots(ctx.sessionID, authorized?.authorization)
-    const single = roots && (await fs.stat(searchPath).catch(() => undefined))?.isFile()
-    const source = single ? await SafeFileIO.open(searchPath) : undefined
-    args.push(source ? "-" : searchPath)
+    args.push(searchPath)
 
     ctx.abort.throwIfAborted()
-    using wrapped = roots && !source ? await RunSearch.wrap([rgPath, ...args], searchPath, roots) : undefined
-    const proc = Bun.spawn(wrapped?.argv ?? [rgPath, ...args], {
-      // Only with exclusions: they exist only for a folder, and a file search
-      // path cannot be a working directory. Output paths stay absolute either way.
-      cwd: profile.globs.length && !wrapped ? searchPath : undefined,
-      stdin: source ? new Response(source.stream()) : undefined,
+    // Exclusions exist only for a folder, and a file search path cannot be a
+    // working directory. Output paths stay absolute either way.
+    const cwd = profile.globs.length ? searchPath : path.parse(searchPath).root
+    using search = await RunSearch.wrapper({
+      sessionID: ctx.sessionID,
+      target: searchPath,
+      authorization: authorized?.authorization,
+    })([rgPath, ...args], cwd)
+    const proc = Bun.spawn(search.argv, {
+      cwd: search.cwd,
+      env: process.env,
       stdout: "pipe",
       stderr: "pipe",
       signal: ctx.abort,
@@ -158,8 +156,7 @@ export const GrepTool = Tool.define("grep", {
     for (const line of collected.lines) {
       if (!line) continue
 
-      const [name, lineNumStr, ...lineTextParts] = line.split("|")
-      const filePath = source ? searchPath : name
+      const [filePath, lineNumStr, ...lineTextParts] = line.split("|")
       if (!filePath || !lineNumStr || lineTextParts.length === 0) continue
 
       const lineNum = parseInt(lineNumStr, 10)

@@ -19,7 +19,12 @@ export namespace GitRead {
   /** No key of the app's, even unsandboxed: a filter gets this environment. The
    * person's git settings, such as `core.autocrlf`, apply where git can read them. */
   function environment(sandboxed: boolean) {
-    const env = { ...OpenScience.kernelEnv(process.env), GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" }
+    const env = {
+      ...OpenScience.kernelEnv(process.env),
+      PATH: process.env.PATH,
+      GIT_OPTIONAL_LOCKS: "0",
+      GIT_PAGER: "cat",
+    }
     if (sandboxed) return env
     const { GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM } = process.env
     return { ...env, GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM }

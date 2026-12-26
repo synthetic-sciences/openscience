@@ -3,7 +3,7 @@ import fs from "fs/promises"
 import crypto from "crypto"
 import { Filesystem } from "../util/filesystem"
 import path from "path"
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import { Storage } from "../storage/storage"
 import { Log } from "../util/log"
 import { Flag } from "@/flag/flag"
@@ -22,6 +22,7 @@ import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
 import { isDeepStrictEqual } from "node:util"
 import { GitFolder } from "./git-folder"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace Project {
   const log = Log.create({ service: "project" })
@@ -281,6 +282,14 @@ export namespace Project {
     await assertDirectory(input)
     const directory = canonicalize(input)
     log.info("fromDirectory", { directory })
+    // Imported here: the settings module imports this one.
+    const { Config } = await import("@/config/config")
+    // An earlier session may have left a program in any known project.
+    HostPrograms.exclude(
+      directory,
+      ...((await Config.trustedSandbox()).allowWrite ?? []),
+      ...(await stored()).flatMap(({ project }) => [project.worktree, ...(project.sandboxes ?? [])]),
+    )
 
     const { sandbox, worktree, vcs } = await iife(async () => {
       // Match Git's standard discovery ceiling. This is important for
@@ -298,8 +307,9 @@ export namespace Project {
       await matches.return()
 
       if (git) {
-        const gitBinary = Bun.which("git")
         const sandbox = path.dirname(git)
+        HostPrograms.exclude(sandbox)
+        const gitBinary = HostPrograms.which("git")
 
         if (!gitBinary) {
           return { sandbox, worktree: sandbox, vcs: Info.shape.vcs.parse(Flag.OPENSCIENCE_FAKE_VCS) }

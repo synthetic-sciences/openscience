@@ -12,6 +12,18 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Connecting another folder to a conversation no longer cancels its running SSH or Modal job.
 
+- Security: Python checks that OpenScience makes itself, such as looking for PyMuPDF or testing a named environment, now run in the sandbox. A Python with an editable install loads code from the project, and an approved package install can replace an environment's Python. A task environment can no longer be named `Python` or `R`, because macOS treats that as the built-in one.
+
+- Security: the paper cache and the agent's search no longer follow a link that a sandboxed command puts in the place of a file or folder. Such a link could show the agent a file outside the folders it may read. While the sandbox is on, the agent's searches run in it too.
+
+- Security: the study tool no longer writes through a link in the project. A sandboxed command could replace a study's folder or one of its files with a link, and the study tool then wrote the study's files at the place it pointed to.
+
+- Security: the R notebook no longer opens a file that R code names. R code could print a path as the result's plot, and OpenScience read that file, showed it to the agent and deleted it. R now sends the plot itself.
+
+- Plots made in the R notebook appear again.
+
+- Security: OpenScience no longer starts programs from folders that sandboxed commands can write in. When it was started with the project's `.venv` active, a command could put a program named `git`, `bwrap` or `python3` in `.venv/bin`, and OpenScience then ran it outside the sandbox. Commands, notebooks and terminals still use the `PATH` you gave, with your `.venv` first. A program that exists only in the project, such as a local model server, is no longer started outside the sandbox.
+
 - While the sandbox is on, commands and the agent's file tools can no longer change `.git/hooks` or `.git/config`, or redirect git to other settings. A command could leave a hook there that ran later, outside the sandbox. Commits, new branches and stashes work as before. Inside the sandbox, `git config`, `git remote add` and `git submodule update --init` now fail; `git push -u`, `git branch -m` and `git branch -d` do their work but do not save the config. Worktrees inside the project can be added and removed. The agent is told so. Setting the remote and pushing from the Repository tab still work.
 
 - The agent's commits carry the name and email from your global git config. They failed with "Please tell me who you are" unless the project had its own. The rest of that file stays hidden from the agent's commands. A branch the agent starts from a remote branch no longer tracks it.
@@ -33,6 +45,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - When a command closes a git folder with `chmod`, so that its settings cannot be protected, the next command does not start, and the message says how to restore the permissions.
 
 - With the sandbox on, the Repository tab works in a linked worktree whose main repository is in another folder. It failed with `gitfile does not point to a valid repository`.
+
+- When your own provider account, such as OpenRouter, does not have enough credits, the error title now names that provider ("Not enough OpenRouter credits"). It was titled "Ace is paused" even when Ace was not in use.
 
 - Opening a file inside a folder with a name such as `--output=` no longer lets git overwrite a file outside the project. Resetting a worktree no longer reads the name of the default branch as a git option.
 

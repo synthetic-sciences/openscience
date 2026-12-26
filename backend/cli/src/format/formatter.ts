@@ -1,9 +1,9 @@
-import { readableStreamToText } from "bun"
 import { BunProc } from "../bun"
 import { Instance } from "../project/instance"
 import { Filesystem } from "../util/filesystem"
 import { Flag } from "@/flag/flag"
 import { ProjectTrust } from "@/project/trust"
+import { trial } from "@/sandbox/trial"
 
 export interface Info {
   name: string
@@ -221,12 +221,7 @@ export const rlang: Info = {
 
     try {
       await projectBinary(airPath)
-      const proc = Bun.spawn([airPath, "--help"], {
-        stdout: "pipe",
-        stderr: "pipe",
-      })
-      await proc.exited
-      const output = await readableStreamToText(proc.stdout)
+      const { output } = await trial([airPath, "--help"])
 
       // Check for "Air: An R language server and formatter"
       const firstLine = output.split("\n")[0]
@@ -248,9 +243,7 @@ export const uvformat: Info = {
     const bin = Bun.which("uv")
     if (bin !== null) {
       await projectBinary(bin)
-      const proc = Bun.spawn([bin, "format", "--help"], { stderr: "pipe", stdout: "pipe" })
-      const code = await proc.exited
-      return code === 0
+      return (await trial([bin, "format", "--help"])).code === 0
     }
     return false
   },

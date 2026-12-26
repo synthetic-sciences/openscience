@@ -22,7 +22,7 @@ import { McpOAuthCallback, OAUTH_AUTHORIZATION_FAILED_MESSAGE, OAuthAuthorizatio
 import { McpAuth } from "./auth"
 import { BusEvent } from "../bus/bus-event"
 import { Bus } from "@/bus"
-import open from "open"
+import { openUrl } from "@/util/open-url"
 import { OpenScience } from "@/openscience"
 import { CredentialProcessLedger } from "@/credentials/process-ledger"
 import { CredentialRevocation } from "@/credentials/revocation"
@@ -1686,25 +1686,9 @@ export namespace MCP {
 
     if (options.openBrowser) {
       try {
-        const subprocess = await open(authorizationUrl)
-        // The open package spawns a detached process and returns immediately.
-        // We need to listen for errors which fire asynchronously:
-        // - "error" event: command not found (ENOENT)
-        // - "exit" with non-zero code: command exists but failed (e.g., no display)
-        await new Promise<void>((resolve, reject) => {
-          // Give the process a moment to fail if it's going to
-          const timeout = setTimeout(() => resolve(), 500)
-          subprocess.on("error", (error) => {
-            clearTimeout(timeout)
-            reject(error)
-          })
-          subprocess.on("exit", (code) => {
-            if (code !== null && code !== 0) {
-              clearTimeout(timeout)
-              reject(new Error(`Browser open failed with exit code ${code}`))
-            }
-          })
-        })
+        // A launcher can stay open as long as the browser, so only an early failure counts.
+        const opened = await Promise.race([openUrl(authorizationUrl), Bun.sleep(500).then(() => true)])
+        if (!opened) throw new Error("No program could open the browser")
       } catch (error) {
         // Browser opening failed (e.g., in remote/headless sessions like SSH, devcontainers)
         // Emit event so CLI can display the URL for manual opening

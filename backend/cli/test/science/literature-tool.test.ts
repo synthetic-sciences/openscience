@@ -129,6 +129,25 @@ describe("literature read", () => {
     expect(text.split("\f")).toHaveLength(2)
   })
 
+  test.skipIf(process.platform === "win32")("a planted link in the paper cache is not followed", async () => {
+    const pdf = path.join(dir, "paper.pdf")
+    await Bun.write(pdf, tinyPDF(["Hello from page one"]))
+    const first = await run({ action: "read", ref: pdf })
+    const text = String(first.result.metadata.text)
+    const secret = path.join(dir, "secret.txt")
+    await Bun.write(secret, "private words")
+    await fs.rm(text)
+    await fs.symlink(secret, text)
+    for (const refresh of [false, true]) {
+      const outcome = await run({ action: "read", ref: pdf, refresh }, first.sessionID).then(
+        (value) => value.result.output,
+        (error) => String(error),
+      )
+      expect(outcome).not.toContain("private words")
+    }
+    expect(await Bun.file(secret).text()).toBe("private words")
+  })
+
   test("a DOI without an open copy is reported as abstract only", async () => {
     route(
       () =>

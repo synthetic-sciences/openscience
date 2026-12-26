@@ -28,6 +28,7 @@ import {
 } from "./synced-env-policy"
 import { WorkspaceCredentials } from "./workspace-credentials"
 import { RouteState } from "@/session/route-state"
+import { HostPrograms } from "@/process/host-programs"
 
 const log = Log.create({ service: "openscience" })
 
@@ -1626,7 +1627,7 @@ export namespace OpenScience {
     platform: NodeJS.Platform = process.platform,
   ): Record<string, string> {
     const result: Record<string, string> = {}
-    for (const [key, value] of Object.entries(filterControlPlaneEnv(env, platform))) {
+    for (const [key, value] of Object.entries(filterControlPlaneEnv(HostPrograms.environment(env), platform))) {
       if (isAtlasManagedKey(value) || managedProxyPath(value)) continue
       const safe = SAFE_ENV_PREFIXES.some((prefix) => (prefix.endsWith("_") ? key.startsWith(prefix) : key === prefix))
       if (safe || SAFE_ENV_KEYS.has(key)) result[key] = value
@@ -1639,7 +1640,7 @@ export namespace OpenScience {
     platform: NodeJS.Platform = process.platform,
   ): Record<string, string> {
     const result: Record<string, string> = {}
-    for (const [key, value] of Object.entries(filterControlPlaneEnv(env, platform))) {
+    for (const [key, value] of Object.entries(filterControlPlaneEnv(HostPrograms.environment(env), platform))) {
       const runtime =
         SAFE_ENV_PREFIXES.some((prefix) => (prefix.endsWith("_") ? key.startsWith(prefix) : key === prefix)) ||
         KERNEL_RUNTIME_KEYS.has(key)

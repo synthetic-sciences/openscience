@@ -5,8 +5,8 @@ import * as path from "path"
 import DESCRIPTION from "./ls.txt"
 import { Ripgrep } from "../file/ripgrep"
 import { assertExternalDirectory, isAuthorizedPath, sessionToolDirectory } from "./external-directory"
-import { RunSearch } from "../sandbox/run-search"
 import { SignInStorage } from "../sign-in-storage"
+import { RunSearch } from "../sandbox/run-search"
 
 const IGNORE_PATTERNS = [
   "node_modules/",
@@ -107,8 +107,16 @@ export const ListTool = Tool.define("list", {
       .concat(params.ignore?.map((p) => `!${p}`) || [])
       .concat(profile.globs)
     const files = []
-    const roots = await RunSearch.roots(ctx.sessionID, authorized?.authorization)
-    for await (const file of Ripgrep.files({ cwd: searchPath, glob: ignoreGlobs, signal: ctx.abort, roots })) {
+    for await (const file of Ripgrep.files({
+      cwd: searchPath,
+      glob: ignoreGlobs,
+      signal: ctx.abort,
+      wrap: RunSearch.wrapper({
+        sessionID: ctx.sessionID,
+        target: searchPath,
+        authorization: authorized?.authorization,
+      }),
+    })) {
       if (profile.hides(file)) continue
       files.push(file)
       if (files.length >= LIMIT) break
