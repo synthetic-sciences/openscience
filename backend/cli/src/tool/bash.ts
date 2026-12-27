@@ -194,6 +194,9 @@ async function created(target: string) {
 }
 
 // TODO: we may wanna rename this tool so it works better on other shells
+/** Listed hosts that refused a session's command for want of a login: the next one asks. */
+const loginHosts = new Set<string>()
+
 export const BashTool = Tool.define("bash", async () => {
   const shell = Shell.forTool()
   log.info("bash tool using shell", { shell })
@@ -374,6 +377,7 @@ export const BashTool = Tool.define("bash", async () => {
         (!!network &&
           web &&
           !network.direct &&
+          ![...networkHosts].some((host) => loginHosts.has(`${ctx.sessionID} ${host}`)) &&
           authority.sandbox.enforced &&
           authority.sandbox.network === "allowlist" &&
           (await Network.listed([...networkHosts].flatMap((host) => [host, NetworkCommands.FILES[host] ?? host]))))
@@ -780,6 +784,20 @@ export const BashTool = Tool.define("bash", async () => {
         GitGuard.refused(`${summary.preview}\n${heads.stderr.current()}`, `${cwd}\n${params.command}`)
       ) {
         resultMetadata.push(GitGuard.RULE)
+      }
+
+      // A private repository on a listed host: the command ran without this
+      // computer's logins, which only an approval gives.
+      if (
+        network &&
+        listed &&
+        !RunPaths.hosts() &&
+        NetworkCommands.wantsLogin(`${summary.preview}\n${heads.stderr.current()}`)
+      ) {
+        for (const host of networkHosts) loginHosts.add(`${ctx.sessionID} ${host}`)
+        resultMetadata.push(
+          `${[...networkHosts].join(", ")} needs a login, and this command ran without one. Run it again: it then asks for approval and gets this computer's logins.`,
+        )
       }
 
       if (timedOut) {

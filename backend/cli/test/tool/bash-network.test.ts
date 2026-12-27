@@ -119,11 +119,12 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
     HostCredentials.forget()
     RunPaths.reset()
     await fs.rm(managed, { recursive: true, force: true })
+    await Network.unblock("listed.example")
     await Network.set(Network.defaults())
   })
 
   /** Run commands as an agent whose every request is approved, which is what --auto-approve does. */
-  async function run(network: "deny" | "allowlist", custom: string[], commands: string[]) {
+  async function run(network: "deny" | "allowlist", custom: string[], commands: string[], same = false) {
     await using tmp = await tmpdir({ git: true })
     await fs.mkdir(managed, { recursive: true })
     await Bun.write(path.join(managed, "openscience.json"), JSON.stringify({ sandbox: { network } }))
@@ -135,8 +136,9 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
         await Bun.$`git remote add keys git@github.com:acme/repo.git`.cwd(tmp.path).quiet()
         const bash = await BashTool.init()
         const results: { asked: boolean; checked: boolean; output: string }[] = []
+        const shared = await harness()
         for (const command of commands) {
-          const { ctx, requests } = await harness()
+          const { ctx, requests } = same ? shared : await harness()
           const result = await bash.execute(
             { command: `${command}; ${LOGIN}`, description: "Reach a host", workdir: tmp.path, timeout: 20_000 },
             ctx,
@@ -204,6 +206,22 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
       ["curl -sS -m 1 http://listed.example/", "pip download --no-index nothing-here"],
     )
     expect(results.map((result) => result.asked)).toEqual([true, true])
+  }, 60_000)
+
+  test("a listed host that wants a login says so, and the next try asks", async () => {
+    const [first, second] = await run(
+      "allowlist",
+      ["listed.example"],
+      // The words of git when it has no login. The host itself does not exist.
+      Array(2).fill(
+        "printf \"fatal: could not read Username for 'http://listed.example': terminal prompts disabled\\n\" >&2; git ls-remote http://listed.example/repo.git",
+      ),
+      true,
+    )
+    expect(first!.asked).toBe(false)
+    expect(first!.output).toContain("needs a login")
+    expect(second!.asked).toBe(true)
+    expect(second!.output).toContain("login=yes.")
   }, 60_000)
 
   test("without the setting, the list changes nothing", async () => {

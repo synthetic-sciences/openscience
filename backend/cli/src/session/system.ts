@@ -379,7 +379,7 @@ export namespace SystemPrompt {
       ]
     const page = await Network.allowlist()
     return [
-      `  Network for commands: ${page.join(", ") || "no hosts"} (subdomains included, ports 80 and 443, through the proxy in HTTPS_PROXY). A command that needs another host, SSH or a login asks for approval.`,
+      `  Network for commands: ${page.join(", ") || "no hosts"} (subdomains included, ports 80 and 443, through the proxy in HTTPS_PROXY). A recognized command (git, gh, hf, curl, installs) that needs another host, SSH or a login asks for approval; other programs get a 403 from the proxy.`,
     ]
   }
 

@@ -109,6 +109,9 @@ export namespace Egress {
   }
 
   function parse(head: string): Request | undefined {
+    // The next server may take a lone line feed for the end of a line, and then
+    // sees a header that was not looked at here.
+    if (/(^|[^\r])\n/.test(head)) return
     const [request = "", ...lines] = head.split("\r\n")
     const [method, target = "", version] = request.split(" ")
     if (!method || !version) return
@@ -120,18 +123,24 @@ export namespace Egress {
     const url = new URL(target)
     const to = authorityOf(url.host, 80)
     if (!to) return
-    const value = (name: string) => lines.find((line) => line.toLowerCase().startsWith(`${name}:`))?.split(":")[1]
+    // The name of each header. A space before the colon, or a line that continues
+    // the one above, does not hide it.
+    const named = (line: string) => line.split(":")[0]!.trim().toLowerCase()
+    const lengths = lines
+      .filter((line) => named(line) === "content-length")
+      .map((line) => line.split(":")[1]?.trim() ?? "")
+    if (lengths.length > 1 || lengths.some((length) => !/^\d{1,15}$/.test(length))) return
     return {
       ...to,
       // A client may send its next request, for another host, on the same
       // connection. That one must be checked as well, so this connection ends
       // after one request, and what follows its body is dropped.
-      body: value("transfer-encoding") ? Infinity : Number(value("content-length")?.trim() || 0) || 0,
+      body: lines.some((line) => named(line) === "transfer-encoding") ? Infinity : Number(lengths[0] ?? 0),
       head: [
         `${method} ${url.pathname}${url.search} ${version}`,
         `Host: ${url.host}`,
         "Connection: close",
-        ...lines.filter((line) => !/^(proxy-[^:]*|host|connection):/i.test(line)),
+        ...lines.filter((line) => !/^(proxy-.*|host|connection)$/.test(named(line))),
         "\r\n",
       ].join("\r\n"),
     }

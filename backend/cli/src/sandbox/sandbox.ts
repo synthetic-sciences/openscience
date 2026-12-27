@@ -306,9 +306,9 @@ while [ ! -e "$ready" ]; do
     echo "OpenScience could not start the network helper in the sandbox, so the command did not run." >&2
     exit 126
   fi
-  sleep 0.01
+  PATH="$PATH:/usr/bin:/bin" sleep 0.01
 done
-rm -f "$ready"
+PATH="$PATH:/usr/bin:/bin" rm -f "$ready"
 exec "$@"`
 
   /** Send the command's tools to the proxy, whatever proxy the user has. */

@@ -58,6 +58,10 @@ export namespace NetworkCommands {
     }
   }
 
+  /** Whether a command failed because it had no login for its host. */
+  export const wantsLogin = (output: string) =>
+    /could not read (Username|Password) for|Authentication failed for|GatedRepoError|401 Client Error/.test(output)
+
   const PUBLISH = new Set(["publish", "upload"])
 
   function stripEnv(command: string[]) {

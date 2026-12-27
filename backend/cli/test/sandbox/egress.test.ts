@@ -188,6 +188,27 @@ test("a second request on one plain HTTP connection does not reach the first hos
   expect(host.seen[0]!.text).toEndWith("\r\n\r\nabc")
 })
 
+test("a length that is not a number, and a hidden second Host, never leave", async () => {
+  const host = origin(hello)
+  const target = `host.example:${host.port}`
+  const socket = proxy(listed(["host.example"]))
+  for (const head of [
+    "Content-Length: -1\r\n",
+    "Content-Length: 3x\r\n",
+    "Content-Length: 1\r\nContent-Length: 30\r\n",
+    "X-One: 1\nHost: other.example\r\n",
+  ]) {
+    const reply = await talk({ unix: socket }, [
+      `POST http://${target}/ HTTP/1.1\r\n${head}\r\nGET / HTTP/1.1\r\nHost: other.example\r\n\r\n`,
+    ])
+    expect(reply, head).toStartWith("HTTP/1.1 400")
+  }
+  expect(host.seen).toHaveLength(0)
+  for (const head of ["Host : other.example\r\n", "X-One: 1\r\n Host: other.example\r\n"])
+    await talk({ unix: socket }, [`GET http://${target}/ HTTP/1.1\r\n${head}\r\n`])
+  expect(host.seen.map((item) => item.text).join("")).not.toContain("other.example")
+})
+
 test("a body that arrives in pieces during a slow check makes one connection", async () => {
   const host = origin(hello)
   const slow = listed(["host.example"])
