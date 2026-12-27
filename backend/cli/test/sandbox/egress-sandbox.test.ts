@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "child_process"
 import fs from "fs"
 import os from "os"
 import path from "path"
+import { HostPrograms } from "../../src/process/host-programs"
 import { EgressRules } from "../../src/sandbox/egress-rules"
 import { EgressRuntime } from "../../src/sandbox/egress-runtime"
 import { Sandbox } from "../../src/sandbox/sandbox"
@@ -176,6 +177,48 @@ except ChildProcessError: print("no child")'`)
       expect(EgressRuntime.route("bubblewrap")).not.toEqual(route)
     } finally {
       fs.rmSync(route.folder)
+    }
+  })
+
+  test.skipIf(backend !== "bubblewrap")("get another proxy when commands can now write around its folder", async () => {
+    const route = EgressRuntime.route("bubblewrap")
+    if (route.kind !== "socket") throw new Error("expected a socket")
+    const writable = spyOn(HostPrograms, "writable").mockImplementation((value) => value === path.dirname(route.folder))
+    try {
+      const next = EgressRuntime.route("bubblewrap")
+      if (next.kind !== "socket") throw new Error("expected a socket")
+      expect(path.dirname(next.folder)).not.toBe(path.dirname(route.folder))
+    } finally {
+      writable.mockRestore()
+    }
+  })
+
+  test.skipIf(backend !== "bubblewrap")("get another proxy when its socket or helper was replaced", () => {
+    for (const name of ["proxy.sock", "shim.js"]) {
+      const route = EgressRuntime.route("bubblewrap")
+      if (route.kind !== "socket") throw new Error("expected a socket")
+      const file = path.join(route.folder, name)
+      fs.renameSync(file, `${file}.old`)
+      fs.writeFileSync(file, "")
+      expect(EgressRuntime.route("bubblewrap"), name).not.toEqual(route)
+      fs.rmSync(route.folder, { recursive: true })
+    }
+  })
+
+  test("do not show the secret of the proxy in their arguments", () => {
+    const route = spyOn(EgressRuntime, "route").mockReturnValue(port)
+    const planned = plan("true")
+    try {
+      expect(planned.args!.join("\n")).not.toContain("s3cret")
+      const files = fs.readdirSync(planned.temporary!).map((name) => path.join(planned.temporary!, name))
+      const holder = files.find(
+        (file) => fs.statSync(file).isFile() && fs.readFileSync(file, "utf8").includes("s3cret"),
+      )
+      expect(planned.args).toContain(holder)
+      expect(fs.statSync(holder!).mode & 0o777).toBe(0o600)
+    } finally {
+      route.mockRestore()
+      Sandbox.cleanup(planned)
     }
   })
 

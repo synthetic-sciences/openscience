@@ -37,7 +37,7 @@ export const KernelEnvironment = z.object({
     requested: z.boolean(),
     enforced: z.boolean(),
     backend: z.enum(["seatbelt", "bubblewrap", "none"]),
-    network: z.enum(["allow", "deny"]),
+    network: z.enum(["allow", "deny", "allowlist"]),
     platform: z.string(),
     available: z.boolean(),
     tool: z.string().optional(),
@@ -120,7 +120,7 @@ export interface ExecuteOptions {
  * Kernel managers consume this snapshot instead of re-reading mutable config. */
 export interface KernelSandboxPolicy {
   readonly enabled: boolean
-  readonly network: "allow" | "deny"
+  readonly network: "allow" | "deny" | "allowlist"
   readonly allowWrite: readonly string[]
   readonly onUnavailable: "warn" | "error" | "allow"
 }

@@ -907,9 +907,11 @@ export namespace Config {
           "Run local terminals, kernels, and shell commands inside an OS sandbox (macOS Seatbelt / Linux bubblewrap) that confines writes to authorized project roots. Enabled by default; an explicit false selects full host access.",
         ),
       network: z
-        .enum(["allow", "deny"])
+        .enum(["allow", "deny", "allowlist"])
         .optional()
-        .describe("Whether sandboxed commands may reach the network. Default: deny."),
+        .describe(
+          "Whether sandboxed commands may reach the network. 'allowlist': only the hosts allowed in the Network settings, on ports 80 and 443. Default: deny.",
+        ),
       allowWrite: z
         .array(z.string())
         .optional()
@@ -2173,7 +2175,9 @@ export namespace Config {
         // New installations start in the low-friction contained mode. `false`
         // remains an explicit, durable Full access choice for existing users.
         enabled: policy.enabled ?? true,
-        network: policy.network ?? "deny",
+        // A run with a list of hosts limits its commands to them, whatever the user's
+        // own setting is. An administrator's deny stands, and stops the run at launch.
+        network: RunPaths.hosts() && managed?.network !== "deny" ? "allowlist" : (policy.network ?? "deny"),
         allowWrite: policy.allowWrite ?? [],
         onUnavailable: policy.onUnavailable ?? "error",
         requireProjectTrust: policy.requireProjectTrust ?? false,
@@ -2183,9 +2187,9 @@ export namespace Config {
 
   export async function trustedSandbox(): Promise<Sandbox> {
     const { config } = await trustedSandboxPolicy()
-    // A run with path rules started only because this project uses the sandbox,
+    // A run with rules started only because this project uses the sandbox,
     // which it can do while the setting for all projects is off.
-    return RunPaths.active() ? { ...config, enabled: true } : config
+    return RunPaths.flagged() ? { ...config, enabled: true } : config
   }
 
   /** Merge a patch into the GLOBAL `sandbox` config block, JSONC-preserving. The

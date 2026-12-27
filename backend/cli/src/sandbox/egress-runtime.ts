@@ -8,6 +8,7 @@ import { Log } from "@/util/log"
 import { Egress } from "./egress"
 import { EgressRules } from "./egress-rules"
 import * as Shim from "./egress-shim"
+import { RunPaths } from "./run-paths"
 
 const log = Log.create({ service: "sandbox.egress" })
 
@@ -23,14 +24,25 @@ export namespace EgressRuntime {
     /** macOS: a local port. */
     | { kind: "port"; port: number; secret: string }
 
-  export const SOCKET = "proxy.sock"
-  export const HELPER = "shim.js"
+  const { SOCKET, HELPER } = Shim
 
-  type Identity = Pick<fs.Stats, "dev" | "ino">
-  const state: { running?: { route: Route; identity?: Identity; stop: () => void } } = {}
+  /** `print`: which folder and files the route was made with. */
+  interface Running {
+    route: Route
+    print?: string
+    stop: () => void
+  }
+  const state: { running?: Running; left: Running[] } = { left: [] }
+
+  /** Fails when one of them is missing. */
+  const print = (folder: string) =>
+    [folder, path.join(folder, SOCKET), path.join(folder, HELPER)]
+      .map((file) => fs.lstatSync(file))
+      .map((stat) => `${stat.dev}:${stat.ino}`)
+      .join(" ")
 
   const options: Egress.Options = {
-    check: (host, port) => EgressRules.check(host, port),
+    check: (host, port) => EgressRules.check(host, port, RunPaths.hosts()),
     onEvent: (line) => log.info(line),
   }
 
@@ -55,7 +67,7 @@ export namespace EgressRuntime {
       server.unref()
       return {
         route: { kind: "socket" as const, folder: target },
-        identity: fs.lstatSync(target),
+        print: print(target),
         stop() {
           server.stop(true)
           clean()
@@ -74,27 +86,27 @@ export namespace EgressRuntime {
     return { route: { kind: "port" as const, port: server.port, secret }, stop: () => server.stop(true) }
   }
 
-  /** Whether the folder is still the one made here, with all that is in it. */
-  function intact(running: NonNullable<typeof state.running>) {
+  /** Whether the folder and what is in it are still those made here. */
+  function intact(running: Running) {
     if (running.route.kind !== "socket") return true
     try {
-      const now = fs.lstatSync(running.route.folder)
-      return (
-        now.dev === running.identity?.dev &&
-        now.ino === running.identity.ino &&
-        [SOCKET, HELPER].every((name) => fs.existsSync(path.join((running.route as { folder: string }).folder, name)))
-      )
+      return print(running.route.folder) === running.print
     } catch {
       return false
     }
   }
 
+  /** Commands get access to more folders while OpenScience runs, for example
+   * when a project is opened, so this is asked again for each command. */
+  const reachable = (route: Route) => route.kind === "socket" && HostPrograms.writable(path.dirname(route.folder))
+
   /** The way to the proxy, which is started when it does not run. Throws when it
    * cannot start; the command must then not run. */
   export function route(backend: "bubblewrap" | "seatbelt"): Route {
-    if (state.running && !intact(state.running)) {
-      log.warn("the proxy's folder is gone; starting a new proxy")
-      // Not removed: what is there now is not ours.
+    if (state.running && (!intact(state.running) || reachable(state.running.route))) {
+      log.warn("the proxy's folder was changed, or commands can write there; starting a new proxy")
+      // Not stopped: commands that already run may use it.
+      state.left.push(state.running)
       state.running = undefined
     }
     try {
@@ -108,9 +120,10 @@ export namespace EgressRuntime {
   }
 
   export function stop() {
-    const running = state.running
+    const all = [...state.left.splice(0), ...(state.running ? [state.running] : [])]
     state.running = undefined
-    if (running && intact(running)) running.stop()
+    // What is in a changed folder may not be ours to remove.
+    for (const running of all.filter(intact)) running.stop()
   }
 
   process.once("exit", stop)

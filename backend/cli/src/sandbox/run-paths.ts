@@ -2,11 +2,13 @@ import fs from "fs"
 import path from "path"
 import { HostPrograms } from "../process/host-programs"
 import { Filesystem } from "../util/filesystem"
+import { EgressRules } from "./egress-rules"
 import { Sandbox } from "./sandbox"
 
 /**
- * Extra sandbox paths for one `openscience run`: what its commands and file
- * tools may read or write beyond the project, and what they must not see.
+ * The sandbox flags of one `openscience run`: what its commands and file tools
+ * may read or write beyond the project, what they must not see, and the only
+ * hosts its commands may reach.
  *
  * The run command sets them from its flags and they last as long as the
  * process. Nothing in config, the HTTP API or the environment reaches them, and
@@ -48,7 +50,9 @@ export namespace RunPaths {
     }
   }
 
-  const state: { entries?: readonly Entry[]; own: readonly string[] } = { own: [] }
+  const state: { entries?: readonly Entry[]; hosts?: readonly EgressRules.Entry[]; own: readonly string[] } = {
+    own: [],
+  }
 
   /** Whether this user could put something else at `link`: by writing in a folder
    * above it, or by first making one that they own writable. Whether commands
@@ -65,8 +69,8 @@ export namespace RunPaths {
   }
 
   /** Record the flags. Call it once, before project config or plugins load. */
-  export function set(input: Partial<Record<Rule, string[]>>, cwd = process.cwd()) {
-    if (state.entries) throw new Error("The sandbox paths of this run are already set")
+  export function set(input: Partial<Record<Rule, string[]>> & { hosts?: string[] }, cwd = process.cwd()) {
+    if (flagged()) throw new Error("The sandbox paths of this run are already set")
     const seen = new Map<string, Rule>()
     const entries = RULES.flatMap((rule) =>
       (input[rule] ?? []).map((value) => {
@@ -87,7 +91,17 @@ export namespace RunPaths {
         return Object.freeze({ rule, path: resolved, typed })
       }),
     )
+    const hosts = (input.hosts ?? []).map((value) => {
+      try {
+        return Object.freeze(EgressRules.parse(value))
+      } catch (error) {
+        throw new InvalidError(
+          `--sandbox-allow-host ${value}: ${error instanceof Error ? error.message : String(error)}.`,
+        )
+      }
+    })
     if (entries.length) state.entries = Object.freeze(entries)
+    if (hosts.length) state.hosts = Object.freeze(hosts)
     // Another run may already have written there: start no program from it, from now on.
     HostPrograms.exclude(...entries.filter((entry) => entry.rule === "read-write").map((entry) => entry.typed))
   }
@@ -110,6 +124,17 @@ export namespace RunPaths {
   /** Whether this run has any such path. */
   export function active() {
     return state.entries !== undefined
+  }
+
+  /** The hosts that commands may reach, when the run has a list of its own. */
+  export function hosts(): readonly EgressRules.Entry[] | undefined {
+    return state.hosts
+  }
+
+  /** Whether the run has any rule at all, for paths or for hosts. Only the
+   * sandbox can enforce them, and a session that had them needs them again. */
+  export function flagged() {
+    return state.entries !== undefined || state.hosts !== undefined
   }
 
   export function entries(rule: Rule): readonly Entry[] {
@@ -147,6 +172,7 @@ export namespace RunPaths {
   /** Tests only. */
   export function reset() {
     state.entries = undefined
+    state.hosts = undefined
     state.own = []
   }
 }

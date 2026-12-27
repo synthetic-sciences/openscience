@@ -30,7 +30,9 @@ import { Instance } from "@/project/instance"
 import { Storage } from "@/storage/storage"
 import { ProjectAccess } from "@/project/access"
 import { Vcs } from "@/project/vcs"
+import { EgressRuntime } from "@/sandbox/egress-runtime"
 import { RunPaths } from "@/sandbox/run-paths"
+import { Sandbox } from "@/sandbox/sandbox"
 import { Filesystem } from "@/util/filesystem"
 
 const TOOL: Record<string, [string, string]> = {
@@ -105,6 +107,7 @@ export function takeRunPaths(
     sandboxRead?: string | string[]
     sandboxReadWrite?: string | string[]
     sandboxHide?: string | string[]
+    sandboxAllowHost?: string | string[]
     attach?: string
   },
   platform: NodeJS.Platform = process.platform,
@@ -114,8 +117,9 @@ export function takeRunPaths(
     read: list(args.sandboxRead),
     "read-write": list(args.sandboxReadWrite),
     hide: list(args.sandboxHide),
+    hosts: list(args.sandboxAllowHost),
   }
-  const used = RunPaths.RULES.find((rule) => input[rule].length)
+  const used = RunPaths.RULES.find((rule) => input[rule].length) ?? (input.hosts.length ? "allow-host" : undefined)
   if (!used) return
   if (args.attach !== undefined)
     throw new RunPaths.InvalidError(
@@ -136,17 +140,31 @@ async function ownFolders() {
  * covers a folder the run itself needs. Exported for tests. */
 export async function claimSandbox() {
   const flagged = RunPaths.RULES.flatMap((rule) => RunPaths.entries(rule))
-  const first = flagged[0]
-  if (!first) return
+  const hosts = RunPaths.hosts()
+  const flag = flagged[0]?.rule ?? (hosts && "allow-host")
+  if (!flag) return
   const status = await ProjectAccess.status(Instance.project)
   if (!status.sandboxStatus.available)
     throw new RunPaths.InvalidError(
-      `--sandbox-${first.rule} needs the sandbox, and this computer has no working sandbox: ${status.sandboxStatus.reason}.`,
+      `--sandbox-${flag} needs the sandbox, and this computer has no working sandbox: ${status.sandboxStatus.reason}.`,
     )
   if (!ProjectAccess.sandboxed(status))
     throw new RunPaths.InvalidError(
-      `--sandbox-${first.rule} needs the sandbox, and this project runs commands without it. Turn the sandbox on, or change the project's access from Full access.`,
+      `--sandbox-${flag} needs the sandbox, and this project runs commands without it. Turn the sandbox on, or change the project's access from Full access.`,
     )
+  if (hosts) {
+    if (status.sandbox.network !== "allowlist")
+      throw new RunPaths.InvalidError(
+        "--sandbox-allow-host cannot be used: an administrator of this computer denies commands the network.",
+      )
+    // Now, so that no model request is spent on a run whose commands cannot start.
+    const backend = Sandbox.backend()
+    try {
+      if (backend !== "none") EgressRuntime.route(backend)
+    } catch (error) {
+      throw new RunPaths.InvalidError(error instanceof Error ? error.message : String(error))
+    }
+  }
   // Every sandboxed command gets a private folder in here.
   const temp = await fs.realpath(os.tmpdir())
   for (const entry of flagged) {
@@ -161,7 +179,7 @@ export async function claimSandbox() {
 /** A session this process may continue: one without rules, or one that gets the
  * rules of this run and keeps the mark. */
 async function claimSession(sessionID: string) {
-  if (!RunPaths.active()) return Session.assertRunPathsOf(sessionID)
+  if (!RunPaths.flagged()) return Session.assertRunPathsOf(sessionID)
   await Storage.read(["session", Instance.project.id, sessionID]).catch((error) => {
     if (!Storage.NotFoundError.isInstance(error)) throw error
     throw new RunPaths.InvalidError(`Session not found: ${sessionID}`)
@@ -841,6 +859,11 @@ export const RunCommand = cmd({
       .option("sandbox-hide", {
         type: "string",
         describe: "file or folder this run must not read or write (repeatable)",
+      })
+      .option("sandbox-allow-host", {
+        type: "string",
+        describe:
+          "host that commands of this run may reach, and no other: pypi.org, *.pypi.org for its subdomains, or host:port (repeatable)",
       })
       .option("variant", {
         type: "string",

@@ -369,7 +369,7 @@ export namespace ComputeJobs {
         requested: z.boolean(),
         enforced: z.boolean(),
         backend: z.enum(["seatbelt", "bubblewrap", "none"]),
-        network: z.enum(["allow", "deny"]),
+        network: z.enum(["allow", "deny", "allowlist"]),
         warning: z.string().optional(),
       })
       .optional(),
@@ -843,7 +843,7 @@ export namespace ComputeJobs {
     // Loaded here because sessions import this module.
     if (!session?.runPaths || (await import("../session")).Session.heldByRun(session)) return
     throw new Error(
-      `No files were copied for this job: session ${job.authority.sessionID} ran with extra sandbox paths. Continue it with openscience run --session ${job.authority.sessionID} and its --sandbox-read, --sandbox-read-write and --sandbox-hide; retry_delivery then fetches a remote result.`,
+      `No files were copied for this job: session ${job.authority.sessionID} ran with --sandbox-* flags. Continue it with openscience run --session ${job.authority.sessionID} and the same --sandbox-* flags (--sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host); retry_delivery then fetches a remote result.`,
     )
   }
 
@@ -864,10 +864,8 @@ export namespace ComputeJobs {
    * cancel or deliver the job by rules it never had. */
   async function assertWithinRun(job: Job) {
     const owned = job.authority && (await import("../session")).Session.withinRun(job.authority.sessionID)
-    if (RunPaths.active() && !owned)
-      throw new Error(
-        `Compute job ${job.id} belongs to a session that is not part of this run with extra sandbox paths`,
-      )
+    if (RunPaths.flagged() && !owned)
+      throw new Error(`Compute job ${job.id} belongs to a session that is not part of this run with --sandbox-* flags`)
     await assertRunPaths(job)
   }
 

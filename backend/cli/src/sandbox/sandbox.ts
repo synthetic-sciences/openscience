@@ -7,6 +7,7 @@ import { Log } from "@/util/log"
 import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
 import { EgressRuntime } from "./egress-runtime"
+import * as EgressShim from "./egress-shim"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
 import { RunPaths } from "./run-paths"
@@ -297,7 +298,7 @@ export namespace Sandbox {
    */
   const START_HELPER = `
 ready=/tmp/.openscience-egress
-(cd / && /usr/bin/env -i BUN_BE_BUN=1 ${EGRESS}/bun ${EGRESS}/egress/${EgressRuntime.HELPER} ${EGRESS}/egress/${EgressRuntime.SOCKET} ${EGRESS_PORT} "$ready" </dev/null >/dev/null 2>&1 &)
+(cd / && /usr/bin/env -i BUN_BE_BUN=1 ${EGRESS}/bun ${EGRESS}/egress/${EgressShim.HELPER} ${EGRESS}/egress/${EgressShim.SOCKET} ${EGRESS_PORT} "$ready" </dev/null >/dev/null 2>&1 &)
 n=0
 while [ ! -e "$ready" ]; do
   n=$((n + 1))
@@ -311,29 +312,46 @@ rm -f "$ready"
 exec "$@"`
 
   /** Send the command's tools to the proxy, whatever proxy the user has. */
-  function withEgress(argv: string[], egress?: EgressRuntime.Route) {
+  function withEgress(argv: string[], temporary: string, egress?: EgressRuntime.Route) {
     if (!egress) return argv
-    const proxy =
-      egress.kind === "socket"
-        ? `http://127.0.0.1:${EGRESS_PORT}`
-        : `http://os:${egress.secret}@127.0.0.1:${egress.port}`
-    // What a command starts itself is in its own sandbox, so not behind the proxy.
-    const direct = "localhost,127.0.0.1,::1"
-    const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
-    const environment = [
-      ...both("http_proxy", proxy),
-      ...both("https_proxy", proxy),
-      ...both("all_proxy", ""),
-      ...both("no_proxy", direct),
-      // Node's own fetch looks at these variables only when told to.
-      "NODE_USE_ENV_PROXY=1",
-    ]
-    const command = ["/usr/bin/env", ...environment, ...argv]
-    return egress.kind === "socket" ? ["/bin/sh", "-c", START_HELPER, "sh", ...command] : command
+    const environment = (proxy: string) => {
+      const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
+      return [
+        ...both("http_proxy", proxy),
+        ...both("https_proxy", proxy),
+        ...both("all_proxy", ""),
+        // What a command starts itself is in its own sandbox, so not behind the proxy.
+        ...both("no_proxy", "localhost,127.0.0.1,::1"),
+        // Node's own fetch looks at these variables only when told to.
+        "NODE_USE_ENV_PROXY=1",
+      ]
+    }
+    if (egress.kind === "socket")
+      return [
+        "/bin/sh",
+        "-c",
+        START_HELPER,
+        "sh",
+        "/usr/bin/env",
+        ...environment(`http://127.0.0.1:${EGRESS_PORT}`),
+        ...argv,
+      ]
+    // Other users of this computer can read the arguments of a process, and the
+    // secret would let them use the proxy. The private temp folder is not theirs.
+    const file = path.join(temporary, "proxy-environment")
+    const proxy = `http://os:${egress.secret}@127.0.0.1:${egress.port}`
+    fs.writeFileSync(
+      file,
+      environment(proxy)
+        .map((line) => `export ${line}\n`)
+        .join(""),
+      { flag: "wx", mode: 0o600 },
+    )
+    return ["/bin/sh", "-c", '. "$1"; shift; exec "$@"', "sh", file, ...argv]
   }
 
-  function withTempEnvironment(argv: string[], temporary: string, runtimePath?: string) {
-    return [
+  function withTempEnvironment(argv: string[], temporary: string, policy: Policy, runtimePath?: string) {
+    const command = [
       "/usr/bin/env",
       `TMPDIR=${temporary}`,
       `TMP=${temporary}`,
@@ -346,6 +364,7 @@ exec "$@"`
       ...(runtimePath ? [`PATH=${runtimePath}`] : []),
       ...argv,
     ]
+    return withEgress(command, temporary, policy.egress)
   }
 
   /** Stable writable config/cache roots for tools launched through the shell.
@@ -752,7 +771,9 @@ exec "$@"`
     )
     const aliases = (inputs: string[]) => (rules ? [] : mountAliases(inputs))
     const sandbox = backend()
-    const listed = input.options.network === "allowlist" && input.escalateNetwork !== true
+    // A run with a list of hosts keeps to it, whoever approved the command.
+    const escalated = input.escalateNetwork === true && !RunPaths.hosts()
+    const listed = input.options.network === "allowlist" && !escalated
     return {
       writable,
       readable,
@@ -786,8 +807,8 @@ exec "$@"`
         }),
         temporary: input.temporary,
       },
-      network: (input.options.network ?? "allow") !== "deny" || input.escalateNetwork === true,
-      escalatedNetwork: input.escalateNetwork === true,
+      network: (input.options.network ?? "allow") !== "deny" || escalated,
+      escalatedNetwork: escalated,
       ...(listed && sandbox !== "none" ? { egress: EgressRuntime.route(sandbox) } : {}),
     }
   }
@@ -1129,14 +1150,14 @@ exec "$@"`
       case "seatbelt":
         return {
           file: launcher("sandbox-exec"),
-          args: ["-p", seatbeltProfile(policy), ...withEgress(argv, policy.egress)],
+          args: ["-p", seatbeltProfile(policy), ...argv],
         }
       case "bubblewrap": {
         // Bubblewrap can only mount over what exists; Seatbelt matches names.
         const prepared = { ...policy, protected: GitGuard.prepare(policy.protected ?? []) }
         return {
           file: launcher("bwrap"),
-          args: [...bubblewrapArgs(prepared), "--", ...withEgress(argv, policy.egress)],
+          args: [...bubblewrapArgs(prepared), "--", ...argv],
         }
       }
       default:
@@ -1160,7 +1181,7 @@ exec "$@"`
       const reason = available()
         ? "the sandbox is off, or one of those paths was moved, replaced or made unreadable"
         : describe().reason
-      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write or --sandbox-hide paths, which only the sandbox can enforce (${reason}).`
+      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write, --sandbox-hide or --sandbox-allow-host rules, which only the sandbox can enforce (${reason}).`
     }
     return `OpenScience did not start ${subject}: the sandbox is on, this machine has no sandbox backend (${describe().reason}), and Fallback behavior is set to Refuse. To run it without isolation, open Customize → Sandbox and set Fallback behavior to Warn & run, or turn off Sandbox agent commands (sandbox.onUnavailable or sandbox.enabled in the global config).`
   }
@@ -1173,7 +1194,7 @@ exec "$@"`
    * enforce.
    */
   function decide(options?: Options): { backend: Backend; warning?: string } {
-    if (RunPaths.active() && (options?.enabled !== true || backend() === "none")) throw new UnavailableError(refusal())
+    if (RunPaths.flagged() && (options?.enabled !== true || backend() === "none")) throw new UnavailableError(refusal())
     if (options?.enabled !== true) return { backend: "none" }
     const b = backend()
     if (b !== "none") return { backend: b }
@@ -1247,7 +1268,12 @@ exec "$@"`
         escalateNetwork: input.escalateNetwork,
       })
       const s = specForArgv(
-        withTempEnvironment([input.shell, "-c", input.command], temporary, runtimePath(temporary, input.runtime)),
+        withTempEnvironment(
+          [input.shell, "-c", input.command],
+          temporary,
+          policy,
+          runtimePath(temporary, input.runtime),
+        ),
         policy,
       )!
       log.info("sandboxing command", { backend: b, network: policy.network, writable: policy.writable.length })
@@ -1309,7 +1335,7 @@ exec "$@"`
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = specForArgv(withTempEnvironment([input.file, ...args], temporary, selectedPath), policy)!
+      const s = specForArgv(withTempEnvironment([input.file, ...args], temporary, policy, selectedPath), policy)!
       log.info("sandboxing process", { backend: b, network: policy.network, writable: policy.writable.length })
       return { file: s.file, args: s.args, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {
@@ -1449,7 +1475,7 @@ exec "$@"`
               { rule: "hide", path: hidden, typed: hidden },
             ],
           })
-          const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary), policy)!
+          const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary, policy), policy)!
           return await runAsync(spec.file, spec.args, root)
         } finally {
           cleanup({ temporary })

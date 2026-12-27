@@ -319,9 +319,9 @@ export namespace SessionPrompt {
    */
   export async function resumeInterrupted(now = Date.now()) {
     const resumed: string[] = []
-    // Another session must not work with the extra folders of this run. Nothing
+    // Another session must not work with the extra folders and hosts of this run. Nothing
     // is closed, so a process without them still picks it up.
-    if (RunPaths.active()) return resumed
+    if (RunPaths.flagged()) return resumed
     for await (const session of Session.list()) {
       if (state()[session.id] || pending().has(session.id)) continue
       if (now - session.time.updated > RESUME_WINDOW_MS) continue

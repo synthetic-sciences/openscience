@@ -72,4 +72,8 @@ async function shim() {
   await Bun.write(ready, "")
 }
 
+/** The files of the folder that the sandbox gets. */
+export const SOCKET = "proxy.sock"
+export const HELPER = "shim.js"
+
 export const source = `(${shim.toString()})()\n`
