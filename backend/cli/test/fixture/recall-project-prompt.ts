@@ -25,7 +25,8 @@ async function run() {
         .at(-1)
         ?.messages.filter((message) => message.role === "tool")
         .at(-1)
-      const cursor = /nextCursor: ([a-f\d-]{36})/.exec(JSON.stringify(lastResult?.content ?? ""))?.[1]
+      // The session the first search found, then a search inside it.
+      const session = /\\"sessionID\\+":\\+"(ses_\w+)/.exec(JSON.stringify(lastResult?.content ?? ""))?.[1]
       const chunk = (delta: Record<string, unknown>, finish: string | null) =>
         `data: ${JSON.stringify({
           id: "chatcmpl-recall",
@@ -46,10 +47,8 @@ async function run() {
                 function: {
                   name: "recall",
                   arguments: JSON.stringify({
-                    scope: "project",
+                    ...(session ? { session } : { scope: "project" }),
                     pattern: "codename|dataset",
-                    limit: requests.length === 1 ? 1 : 20,
-                    cursor,
                   }),
                 },
               },
@@ -157,13 +156,11 @@ async function run() {
         if (phase === "recall") {
           const output = JSON.stringify(requests[1].messages.filter((message) => message.role === "tool"))
           assert(output.includes("ORION-9") && output.includes("VisDrone"))
-          assert(output.includes("Stopped at the match limit"))
           const more = JSON.stringify(requests[2].messages.filter((message) => message.role === "tool").at(-1)?.content)
-          assert(more.includes("Searched") && more.includes("of"))
-          assert(!more.includes("nextCursor:") && more.includes("VisDrone"))
+          assert(more.includes("matching message") && more.includes("VisDrone"))
           assert.equal(calls.length, 2)
           assert.equal(calls[1].state.status, "completed")
-          if (calls[1].state.status === "completed") assert.equal(typeof calls[1].state.input.cursor, "string")
+          if (calls[1].state.status === "completed") assert.equal(typeof calls[1].state.input.session, "string")
           assert.equal(calls[0].tool, "recall")
           assert.equal(calls[0].state.status, "completed")
         } else assert.equal(calls.length, 0)
