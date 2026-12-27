@@ -142,6 +142,21 @@ openscience run --auto-approve \
 
 `--sandbox-allow-host none` closes the network of commands only. For a run that must reach nothing but its model provider, also deny `modal`, `remote_compute`, `provider_compute`, `webfetch`, `websearch`, `codesearch`, `literature`, `generate_image`, `drive_source`, `github_source` and `mcp`.
 
+### Variables and programs for commands
+
+Commands do not get the variables of the program that starts OpenScience, and OpenScience's own Python comes first in their `PATH`. To give them a variable, or to put a folder first in `PATH`, use these options. You can repeat both.
+
+```bash
+openscience run --auto-approve \
+  --sandbox-env VIRTUAL_ENV=/work/project/.venv \
+  --sandbox-path /work/project/.venv/bin \
+  -- "Run the tests"
+```
+
+They apply to commands, notebooks, local compute jobs and delegated workers, not to jobs on Modal or over SSH. The first `--sandbox-path` comes first. It gives no access: a folder outside the project also needs `--sandbox-read`.
+
+A run cannot set `PATH`, `HOME`, `SHELL`, the temporary folder, the variables that load code into every program (`LD_*`, `DYLD_*`, `BASH_ENV`), `GIT_*`, `OPENSCIENCE_*`, or proxy and certificate variables. Names that look like a secret, such as `HF_TOKEN`, are refused too, because other programs on the computer can read a command line.
+
 To choose how much a run uses delegated workers, use `--delegation`; `--delegation off` makes it work alone. Delegated workers have the same limits as the run.
 
 An unknown name stops the run, and the error lists all names. The names cover OpenScience's own tools: to stop a shell command such as `ssh` or `modal run`, close the network too. Like the other limits, `--deny` needs the sandbox, does not work with `--attach`, and must be given again to continue the session.

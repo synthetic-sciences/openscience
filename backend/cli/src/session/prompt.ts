@@ -3699,6 +3699,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
         throw new Error("Execution authority changed while the shell command was being prepared; retry it")
       }
       const sandbox = Sandbox.wrapArgv({
+        agent: true,
         file: shell,
         args: args ?? [],
         workspace: current.writable,

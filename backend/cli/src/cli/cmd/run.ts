@@ -33,6 +33,7 @@ import { Vcs } from "@/project/vcs"
 import { EgressRuntime } from "@/sandbox/egress-runtime"
 import { ToolVisibility } from "../../tool/visibility"
 import { RunPaths } from "@/sandbox/run-paths"
+import { HostPrograms } from "@/process/host-programs"
 import { Sandbox } from "@/sandbox/sandbox"
 import { Filesystem } from "@/util/filesystem"
 
@@ -109,6 +110,8 @@ export function takeRunPaths(
     sandboxReadWrite?: string | string[]
     sandboxHide?: string | string[]
     sandboxAllowHost?: string | string[]
+    sandboxEnv?: string | string[]
+    sandboxPath?: string | string[]
     deny?: string | string[]
     attach?: string
   },
@@ -122,7 +125,11 @@ export function takeRunPaths(
   }
   const hosts = list(args.sandboxAllowHost)
   const deny = list(args.deny)
-  const rule = RunPaths.RULES.find((rule) => input[rule].length) ?? (hosts.length ? "allow-host" : undefined)
+  const env = list(args.sandboxEnv)
+  const folders = list(args.sandboxPath)
+  const rule =
+    RunPaths.RULES.find((rule) => input[rule].length) ??
+    (hosts.length ? "allow-host" : env.length ? "env" : folders.length ? "path" : undefined)
   const used = rule ? `--sandbox-${rule}` : deny.length ? "--deny" : undefined
   if (!used) return
   if (args.attach !== undefined)
@@ -143,7 +150,7 @@ export function takeRunPaths(
     throw new RunPaths.InvalidError(
       "--deny network cannot be used together with a host in --sandbox-allow-host. The list alone already closes every other host.",
     )
-  RunPaths.set({ ...input, ...(hosts.length ? { hosts: none ? [] : hosts } : {}), deny })
+  RunPaths.set({ ...input, ...(hosts.length ? { hosts: none ? [] : hosts } : {}), deny, env, path: folders })
 }
 
 /** The folders every session of this run may write in. */
@@ -158,7 +165,9 @@ export async function claimSandbox() {
   const flagged = RunPaths.RULES.flatMap((rule) => RunPaths.entries(rule))
   const hosts = RunPaths.hosts()
   if (!RunPaths.flagged()) return
-  const rule = flagged[0]?.rule ?? (hosts && "allow-host")
+  const rule =
+    flagged[0]?.rule ??
+    (hosts ? "allow-host" : RunPaths.variables().length ? "env" : RunPaths.folders().length ? "path" : undefined)
   const flag = rule ? `--sandbox-${rule}` : "--deny"
   const status = await ProjectAccess.status(Instance.project)
   if (!status.sandboxStatus.available)
@@ -190,7 +199,24 @@ export async function claimSandbox() {
         `--sandbox-${entry.rule} ${entry.typed}: commands need the temporary folder ${temp}.`,
       )
   }
-  RunPaths.own(await ownFolders())
+  const own = await ownFolders()
+  RunPaths.own(own)
+  // A folder that commands cannot see would be skipped without a word, and
+  // another program of the same name would run.
+  const visible = [
+    ...own,
+    "/usr",
+    ...HostPrograms.userPath().split(path.delimiter).filter(Boolean),
+    ...(["read", "read-write"] as const).flatMap((rule) => RunPaths.entries(rule).flatMap((e) => [e.path, e.typed])),
+  ]
+  for (const folder of RunPaths.folders()) {
+    if (RunPaths.refuses(folder, "read"))
+      throw new RunPaths.InvalidError(`--sandbox-path ${folder}: --sandbox-hide hides this folder.`)
+    if (!visible.some((root) => Filesystem.contains(root, folder)))
+      throw new RunPaths.InvalidError(
+        `--sandbox-path ${folder}: commands cannot read this folder. Also give --sandbox-read ${folder}.`,
+      )
+  }
 }
 
 /** A session this process may continue: one without rules, or one that gets the
@@ -881,6 +907,14 @@ export const RunCommand = cmd({
         type: "string",
         describe:
           "host that commands of this run may reach, and no other: pypi.org, *.pypi.org for its subdomains, or host:port (repeatable); none for no host",
+      })
+      .option("sandbox-env", {
+        type: "string",
+        describe: "NAME=VALUE: a variable that commands of this run get; not for secrets (repeatable)",
+      })
+      .option("sandbox-path", {
+        type: "string",
+        describe: "folder that comes first in the PATH of commands of this run; it gives no access (repeatable)",
       })
       .option("deny", {
         type: "string",

@@ -310,3 +310,80 @@ describe.skipIf(process.platform === "win32")("folders approved before a run wit
     }
   })
 })
+
+describe.skipIf(process.platform === "win32")("--sandbox-env and --sandbox-path", () => {
+  test("refuse what a run may not set, and what cannot work", () => {
+    const refused = (value: string | string[], why: RegExp) =>
+      expect(() => takeRunPaths({ sandboxEnv: value }), String(value)).toThrow(why)
+    for (const name of ["HOME", "TMPDIR", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_CONFIG_GLOBAL", "BASH_ENV"])
+      refused(`${name}=x`, /cannot set/)
+    for (const name of ["https_proxy", "HTTPS_PROXY", "NO_PROXY", "OPENSCIENCE_PERMISSION", "SSL_CERT_FILE"])
+      refused(`${name}=x`, /cannot set/)
+    for (const name of ["OPENAI_API_KEY", "HF_TOKEN", "MODAL_TOKEN_ID", "db_password"]) refused(`${name}=x`, /secret/)
+    // The value may be a real one, so the error does not repeat it.
+    expect(() => takeRunPaths({ sandboxEnv: "HF_TOKEN=abc123" })).not.toThrow(/abc123/)
+    refused("PATH=/x", /--sandbox-path/)
+    for (const value of ["NAME", "=x", "1A=x", "A B=x", ""]) refused(value, /NAME=VALUE/)
+    refused(["A=1", "A=2"], /twice/)
+    expect(() => takeRunPaths({ sandboxPath: "/absent-folder" })).toThrow(/no such folder/)
+    expect(() => takeRunPaths({ sandboxPath: import.meta.path })).toThrow(/no such folder/)
+    expect(() => takeRunPaths({ sandboxEnv: "A=1", attach: "http://127.0.0.1:9" })).toThrow(/--sandbox-env.*--attach/)
+    expect(RunPaths.flagged()).toBe(false)
+
+    takeRunPaths({ sandboxEnv: ["TOKENIZERS_PARALLELISM=false", "EMPTY=", "TWO=a=b c"] })
+    expect(RunPaths.variables()).toEqual(["TOKENIZERS_PARALLELISM=false", "EMPTY=", "TWO=a=b c"])
+    expect(RunPaths.flagged()).toBe(true)
+  })
+
+  test.skipIf(!Sandbox.available())("needs a folder that commands can read", async () => {
+    await using outside = await tmpdir()
+    for (const [flags, why] of [
+      [{}, /--sandbox-read/],
+      [{ sandboxHide: outside.path }, /hides/],
+      [{ sandboxRead: outside.path }, undefined],
+    ] as const) {
+      RunPaths.reset()
+      await within(async () => {
+        takeRunPaths({ sandboxPath: outside.path, ...flags })
+        const claimed = claimSandbox()
+        if (why) await expect(claimed).rejects.toThrow(why)
+        else await claimed
+      })
+    }
+  })
+
+  test.skipIf(!Sandbox.available())("reach the processes of the agent only", () =>
+    within(async (directory) => {
+      const bin = path.join(directory, "own bin")
+      await fs.mkdir(bin)
+      await Bun.write(path.join(bin, "python3"), "#!/bin/sh\necho own-python\n")
+      await fs.chmod(path.join(bin, "python3"), 0o755)
+      takeRunPaths({ sandboxEnv: ["SCIENTIST_WORKER=1", "TWO=a b 'c' $HOME"], sandboxPath: bin })
+      const options = await Config.trustedSandbox()
+      const script = 'echo "$SCIENTIST_WORKER|$TWO|$(python3)|$PATH"'
+      const common = { workspace: [directory], options, runtime: { python: "/bin/true", path: "/usr/bin:/bin" } }
+      const output = (plan: { file: string; args?: string[] }) => {
+        expect(plan.file).not.toContain("SCIENTIST_WORKER")
+        return Bun.spawnSync([plan.file, ...(plan.args ?? [])], { cwd: directory })
+          .stdout.toString()
+          .trim()
+      }
+      const shell = { command: script, shell: "/bin/sh", cwd: directory }
+      const argv = { file: "/bin/sh", args: ["-c", script] }
+      for (const got of [
+        output(Sandbox.plan({ ...common, ...shell, agent: true })),
+        output(Sandbox.wrapArgv({ ...common, ...argv, agent: true })),
+      ]) {
+        expect(got).toStartWith(`1|a b 'c' $HOME|own-python|${bin}:`)
+        expect(got).toEndWith(":/usr/bin:/bin")
+      }
+      for (const got of [
+        output(Sandbox.plan({ ...common, ...shell })),
+        output(Sandbox.wrapArgv({ ...common, ...argv })),
+      ]) {
+        expect(got).toStartWith("|||")
+        expect(got).not.toContain(bin)
+      }
+    }),
+  )
+})

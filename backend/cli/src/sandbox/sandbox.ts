@@ -351,6 +351,17 @@ exec "$@"`
     return ["/bin/sh", "-c", '. "$1"; shift; exec "$@"', "sh", file, ...argv]
   }
 
+  /** What the run gives to the agent's own processes. Set inside the sandbox, so
+   * that nothing outside it, such as its launcher, ever sees the values. */
+  function withRunEnvironment(argv: string[]) {
+    const folders = RunPaths.folders()
+    const first = folders.length
+      ? ["/bin/sh", "-c", 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$@"', "sh", folders.join(path.delimiter)]
+      : []
+    const variables = RunPaths.variables()
+    return [...(variables.length ? ["/usr/bin/env", ...variables] : []), ...first, ...argv]
+  }
+
   function withTempEnvironment(argv: string[], temporary: string, policy: Policy, runtimePath?: string) {
     const command = [
       "/usr/bin/env",
@@ -1195,7 +1206,7 @@ exec "$@"`
       const reason = available()
         ? "the sandbox is off, or one of those paths was moved, replaced or made unreadable"
         : describe().reason
-      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host or --deny limits, which only the sandbox can enforce (${reason}).`
+      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host, --sandbox-env, --sandbox-path or --deny options, which only the sandbox can apply (${reason}).`
     }
     return `OpenScience did not start ${subject}: the sandbox is on, this machine has no sandbox backend (${describe().reason}), and Fallback behavior is set to Refuse. To run it without isolation, open Customize → Sandbox and set Fallback behavior to Warn & run, or turn off Sandbox agent commands (sandbox.onUnavailable or sandbox.enabled in the global config).`
   }
@@ -1247,6 +1258,8 @@ exec "$@"`
     options?: Options
     /** The user approved this command reaching the network (a push, an upload). */
     escalateNetwork?: boolean
+    /** A command, kernel or job of the agent: it gets --sandbox-env and --sandbox-path. */
+    agent?: boolean
   }): Plan {
     const { backend: b, warning } = decide(input.options)
     if (b === "none") {
@@ -1283,7 +1296,7 @@ exec "$@"`
       })
       const s = specForArgv(
         withTempEnvironment(
-          [input.shell, "-c", input.command],
+          input.agent ? withRunEnvironment([input.shell, "-c", input.command]) : [input.shell, "-c", input.command],
           temporary,
           policy,
           runtimePath(temporary, input.runtime),
@@ -1322,6 +1335,8 @@ exec "$@"`
     options?: Options
     /** The user asked for this network operation (a Repository-tab push). */
     escalateNetwork?: boolean
+    /** A command, kernel or job of the agent: it gets --sandbox-env and --sandbox-path. */
+    agent?: boolean
   }): Wrapped {
     const { backend: b, warning } = decide(input.options)
     if (b === "none" && !input.runtime) {
@@ -1349,7 +1364,8 @@ exec "$@"`
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const s = specForArgv(withTempEnvironment([input.file, ...args], temporary, policy, selectedPath), policy)!
+      const argv = input.agent ? withRunEnvironment([input.file, ...args]) : [input.file, ...args]
+      const s = specForArgv(withTempEnvironment(argv, temporary, policy, selectedPath), policy)!
       log.info("sandboxing process", { backend: b, network: policy.network, writable: policy.writable.length })
       return { file: s.file, args: s.args, sandboxed: true, backend: b, temporary, warning }
     } catch (error) {

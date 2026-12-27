@@ -305,20 +305,36 @@ test.skipIf(!Sandbox.available())(
       `(exec 3<>/dev/tcp/127.0.0.1/${host.port}) 2>/dev/null && echo net-open || echo net-closed`,
       `touch ${escaped} 2>/dev/null && echo write-open || echo write-closed`,
       "echo inside > inside.txt && cat inside.txt",
+      'echo "worker=$SCIENTIST_WORKER"; campaign 2>/dev/null',
     ].join("\n")
     for (const dir of [t.root, t.project]) await Bun.write(path.join(dir, "probe.sh"), probe)
     // The probe itself works: outside the sandbox everything is open.
     const open = await new Response(Bun.spawn(["bash", "probe.sh"], { cwd: t.root }).stdout).text()
-    expect(open).toBe("hidden-valuenet-open\nwrite-open\ninside\n")
+    expect(open).toBe("hidden-valuenet-open\nwrite-open\ninside\nworker=\n")
     await fs.rm(escaped)
+    await fs.mkdir(path.join(t.project, "bin"))
+    await Bun.write(path.join(t.project, "bin", "campaign"), "#!/bin/sh\necho own-campaign\n")
+    await fs.chmod(path.join(t.project, "bin", "campaign"), 0o755)
+    const given = ["--sandbox-env", "SCIENTIST_WORKER=1", "--sandbox-path", "bin"]
 
     const limits = ["--sandbox-hide", t.extra, "--sandbox-allow-host", "none", "--deny", "webfetch", "--deny", "modal"]
-    const run = await t.run(["--workspace", "project", "--auto-approve", "--delegation", "standard", ...limits, "go"])
+    const run = await t.run([
+      "--workspace",
+      "project",
+      "--auto-approve",
+      "--delegation",
+      "standard",
+      ...limits,
+      ...given,
+      "go",
+    ])
     expect(run.code, run.stderr).toBe(0)
     expect(state.output).toContain("net-closed")
     expect(state.output).toContain("write-closed")
     expect(state.output).toContain("inside")
     expect(state.output).not.toContain("hidden-value")
+    expect(state.output).toContain("worker=1")
+    expect(state.output).toContain("own-campaign")
     expect(state.worker).not.toContain("webfetch")
     expect(await Bun.file(escaped).exists()).toBe(false)
 

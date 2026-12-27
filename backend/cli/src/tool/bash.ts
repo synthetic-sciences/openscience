@@ -601,6 +601,7 @@ export const BashTool = Tool.define("bash", async () => {
           },
           options: current.sandbox,
           escalateNetwork: opened,
+          agent: true,
         })
         // Publishing credentials travel only with an approved network command,
         // added after the generic sanitizer so nothing else can smuggle them.

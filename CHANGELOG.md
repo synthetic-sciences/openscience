@@ -15,6 +15,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - `openscience run --deny modal` takes a permission away for one run, and no setting, agent rule or approval gives it back. Repeat it for more names. `--sandbox-allow-host none` closes the network of commands completely. A run with `--deny` or a `--sandbox-*` option also leaves out folders that you connected or approved before.
 
+- `openscience run --sandbox-env NAME=VALUE` gives a variable to the commands of one run, and `--sandbox-path <folder>` puts a folder first in their `PATH`. Before, commands got neither, so a program that starts OpenScience could not choose which Python or tool they use.
+
 - When something outside the agent stops a command, for example a change of the sandbox settings, the agent now reads that the command did not finish. Before, it saw an empty result that looked like a success.
 
 - In the sandbox, the caches of commands no longer appear in the project's `git status`.

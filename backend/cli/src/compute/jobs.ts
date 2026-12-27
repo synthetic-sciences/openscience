@@ -1819,9 +1819,13 @@ export namespace ComputeJobs {
       ? { ...authority.sandbox, enabled: true, network: "deny" as const }
       : authority.sandbox
     const planned = Sandbox.wrapArgv({
+      // A capability brings its own attested runtime, which nothing may change.
+      agent: !job.capability_execution,
       file: Shell.posix(),
       args: (selectedPath) => {
-        const value = quote(selectedPath ?? runtime?.env.PATH ?? HostPrograms.userPath())
+        const base = selectedPath ?? runtime?.env.PATH ?? HostPrograms.userPath()
+        const folders = job.capability_execution ? [] : RunPaths.folders()
+        const value = quote([...folders, base].join(path.delimiter))
         // Native Windows PATH uses semicolons and drive letters. Git Bash's
         // login shell needs its POSIX spelling after startup resets PATH.
         const restore =
@@ -1874,6 +1878,7 @@ export namespace ComputeJobs {
   ): Promise<string | undefined> {
     await currentAuthority(authority)
     const planned = Sandbox.wrapArgv({
+      agent: true,
       file: argv[0]!,
       args: argv.slice(1),
       workspace: authority.writable,
