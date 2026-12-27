@@ -3,6 +3,8 @@ import fs from "node:fs/promises"
 import path from "path"
 import { Acceptance, AcceptanceUnit } from "../../../src/harness/acceptance"
 import { HarnessState } from "../../../src/harness/state"
+import { SafeFileIO } from "../../../src/file/safe-io"
+import { RunPaths } from "../../../src/sandbox/run-paths"
 import { Bus } from "../../../src/bus"
 import { PermissionNext } from "../../../src/permission/next"
 import { Instance } from "../../../src/project/instance"
@@ -12,7 +14,10 @@ import { tmpdir, trustProject } from "../../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../../fixture/stress-provider"
 import type { PluginInput } from "@synsci/plugin"
 
-afterEach(() => HarnessState.reset())
+afterEach(() => {
+  HarnessState.reset()
+  RunPaths.reset()
+})
 
 test("detect reads build and test commands a request requires, with their directory", () => {
   const proof = Acceptance.detect(
@@ -317,4 +322,33 @@ test("a build command stated without a directory runs in the one project beneath
   } finally {
     process.env.PATH = previous
   }
+})
+
+test("the banned-token search does not read a hidden file", async () => {
+  await using tmp = await tmpdir()
+  await fs.mkdir(path.join(tmp.path, "private"))
+  await Bun.write(path.join(tmp.path, "private", "answer.lean"), "sorry\n")
+  await fs.symlink("private", path.join(tmp.path, "proof"))
+  const search = (scope: string) => Acceptance.grep({ tokens: ["sorry"], scope }, tmp.path)
+  expect((await search("."))?.detail).toContain("answer.lean:1")
+  RunPaths.set({ hide: ["private"] }, tmp.path)
+  expect(await search(".")).toBeUndefined()
+  for (const scope of ["proof", "private/answer.lean"])
+    expect((await search(scope))?.detail).toBe("the directory does not exist")
+})
+
+test("a file swapped for a hidden one after the listing is not searched", async () => {
+  await using tmp = await tmpdir()
+  const file = path.join(tmp.path, "proof", "main.lean")
+  await Bun.write(file, "theorem ok : True := trivial")
+  await Bun.write(path.join(tmp.path, "private", "answer.lean"), "sorry")
+  RunPaths.set({ hide: ["private"] }, tmp.path)
+  using _barrier = SafeFileIO.testing({
+    afterReadStat: async () => {
+      await fs.rm(file)
+      await fs.symlink("../private/answer.lean", file)
+    },
+  })
+  expect(await Acceptance.grep({ tokens: ["sorry"], scope: "proof" }, tmp.path)).toBeUndefined()
+  expect((await fs.lstat(file)).isSymbolicLink()).toBe(true)
 })

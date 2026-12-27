@@ -5,6 +5,7 @@ import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { Storage } from "@/storage/storage"
 import { Sandbox } from "@/sandbox/sandbox"
+import { RunPaths } from "@/sandbox/run-paths"
 import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
 import { NamedError } from "@synsci/util/error"
@@ -39,8 +40,20 @@ export namespace SessionFilesystem {
   // them apart from `permission` and `api` grants.
   /** `parent`: the lead session's working directory, shared with a delegated
    * child so its files land where the lead works. It is the one grant allowed
-   * to cross the per-session workspace boundary in both directions. */
-  export const Source = z.enum(["workspace", "project", "skill", "permission", "api", "tool", "handoff", "parent"])
+   * to cross the per-session workspace boundary in both directions.
+   * `run`: a path given to this one `openscience run` by its flags. It is added
+   * when grants are read and never stored. */
+  export const Source = z.enum([
+    "workspace",
+    "project",
+    "skill",
+    "permission",
+    "api",
+    "tool",
+    "handoff",
+    "parent",
+    "run",
+  ])
   export type Source = z.infer<typeof Source>
 
   export const Grant = z.object({
@@ -188,6 +201,46 @@ export namespace SessionFilesystem {
    * conversation and cannot be supplied to session-addressed HTTP routes. */
   export const projectActor = () => `project:${Instance.project.id}`
 
+  // Fixed for the process, because a bound authorization compares it.
+  const started = Math.round(performance.timeOrigin)
+
+  /** The extra files and folders of this run, as grants. Every session of the
+   * process has them. They must never reach a stored record: a session resumed
+   * later would keep access that nobody gave it. */
+  export function runGrants(): Grant[] {
+    return (["read", "read-write"] as const).flatMap((rule) =>
+      RunPaths.entries(rule).map((entry) => ({
+        id: `fsg_run_${crypto.createHash("sha256").update(`${rule}:${entry.path}`).digest("hex")}`,
+        path: entry.path,
+        access: rule === "read" ? "read" : "write",
+        scope: "session",
+        source: "run",
+        time: { created: started },
+      })),
+    )
+  }
+
+  /** Whether the flags of this run already give `access` to a canonical path. */
+  export function runGranted(target: string, access: Access) {
+    return (
+      !RunPaths.refuses(target, access) &&
+      runGrants().some((grant) => permits(grant, access) && Filesystem.contains(grant.path, target))
+    )
+  }
+
+  /** Refuse a canonical path that the flags of this run hide or keep read-only.
+   * No grant lifts this, one approved during the run included. */
+  export function assertRunPath(sessionID: string, target: string, access: Access) {
+    const rule = RunPaths.refuses(target, access)
+    if (!rule) return
+    throw new DeniedError({
+      sessionID,
+      path: target,
+      access,
+      message: new RunPaths.RefusedError(target, rule).message,
+    })
+  }
+
   async function brokerState(sessionID: string): Promise<State> {
     if (sessionID !== projectActor()) return state(sessionID)
     const shared = await project(sessionID)
@@ -206,6 +259,7 @@ export namespace SessionFilesystem {
           source: "project",
           time: { created: Instance.project.time.created },
         })),
+        ...runGrants(),
       ],
     }
   }
@@ -277,10 +331,12 @@ export namespace SessionFilesystem {
     await projectRoots(root, worktree)
   }
 
-  /** Private sign-ins and browser downloads: no grant reaches them,
-   * a project or connected folder above them included. Processes are kept out
-   * through OpenScience.kernelSensitivePaths(). */
-  async function assertNotSignInStorage(sessionID: string, target: string, access: Access) {
+  /** The rules of this run, and private sign-ins and browser downloads: no
+   * grant reaches them, a project or connected folder above them included.
+   * Processes are kept out of sign-ins and hidden paths through
+   * OpenScience.kernelSensitivePaths(). */
+  async function assertReachable(sessionID: string, target: string, access: Access) {
+    assertRunPath(sessionID, target, access)
     if (!(await SignInStorage.contains(target))) return
     throw new DeniedError({
       sessionID,
@@ -336,11 +392,7 @@ export namespace SessionFilesystem {
    * back instead. */
   function denial(record: State, target: string, access: Access) {
     const live = record.grants.filter((grant) => !grant.time.revoked && grant.scope !== "once")
-    const usable = [
-      ...new Set(
-        live.filter((grant) => (access === "write" ? grant.access === "write" : true)).map((grant) => grant.path),
-      ),
-    ]
+    const usable = [...new Set(live.filter((grant) => permits(grant, access)).map((grant) => grant.path))]
     const lead = live.find((grant) => grant.source === "handoff" && Filesystem.contains(grant.path, target))
     const handoff = lead
       ? ` ${lead.path} belongs to the lead session and is read-only here: write under this session's own workspace and hand files back with artifact(action="save_file", path=...).`
@@ -731,7 +783,7 @@ export namespace SessionFilesystem {
     scope: Scope
     source?: Source
   }) {
-    if (input.source === "tool" || input.source === "handoff") {
+    if (input.source === "tool" || input.source === "handoff" || input.source === "run") {
       throw new InvalidPathError({ path: input.path })
     }
     // Every project holds only its own folder access. The widest scope a
@@ -1020,6 +1072,9 @@ export namespace SessionFilesystem {
 
   function permits(grant: Grant, access: Access) {
     if (grant.time.consumed || grant.time.revoked) return false
+    // A folder connected earlier gives no more than this run's rules allow.
+    // What they leave open inside it has its own, more specific grant.
+    if (RunPaths.refuses(grant.path, access)) return false
     if (access === "write") return grant.access === "write"
     return grant.access === "read" || grant.access === "write"
   }
@@ -1033,7 +1088,7 @@ export namespace SessionFilesystem {
     const record = await brokerState(input.sessionID)
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, input.access)
-    await assertNotSignInStorage(input.sessionID, target, input.access)
+    await assertReachable(input.sessionID, target, input.access)
     const enclave = await managedToolOutput(target)
     const matches = record.grants
       .filter((grant) =>
@@ -1166,7 +1221,7 @@ export namespace SessionFilesystem {
     const target = await canonical(requested, workspaceGrant(record)?.path ?? record.directory).catch(() => undefined)
     if (!target) throw denied()
     assertPrivate(record, target, access)
-    await assertNotSignInStorage(binding.sessionID, target, access)
+    await assertReachable(binding.sessionID, target, access)
     const grant = record.grants.find((item) => item.id === binding.grantID)
     if (
       !grant ||
@@ -1201,7 +1256,7 @@ export namespace SessionFilesystem {
     const record = await state(input.sessionID)
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, input.access)
-    await assertNotSignInStorage(input.sessionID, target, input.access)
+    await assertReachable(input.sessionID, target, input.access)
     const enclave = await managedToolOutput(target)
     return record.grants.some(
       (grant) =>
@@ -1222,6 +1277,7 @@ export namespace SessionFilesystem {
     const record = await state(input.sessionID)
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, "write")
+    if (RunPaths.refuses(target, "write")) return true
     const grants = record.grants.filter((grant) => permits(grant, "read") && Filesystem.contains(grant.path, target))
     if (!grants.length) return false
     return !grants.some((grant) => permits(grant, "write"))
@@ -1235,9 +1291,10 @@ export namespace SessionFilesystem {
     const record = await state(input.sessionID)
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, "write")
-    await assertNotSignInStorage(input.sessionID, target, "write")
+    await assertReachable(input.sessionID, target, "write")
     if (!(await Instance.containsCanonicalPath(target))) return false
-    return !record.grants.some((grant) => Filesystem.contains(grant.path, target))
+    // A path of this run is no recorded choice about the project.
+    return !record.grants.some((grant) => grant.source !== "run" && Filesystem.contains(grant.path, target))
   }
 
   /**
@@ -1268,7 +1325,7 @@ export namespace SessionFilesystem {
     const result = State.parse({
       ...record,
       revision: record.revision + shared.revision - 1,
-      grants: [...record.grants, ...shared.grants],
+      grants: [...record.grants, ...shared.grants, ...runGrants()],
       workingRoot: record.workingRoot ?? shared.workingRoot,
     })
     await SessionWorkspace.revise(sessionID, result.revision)
@@ -1412,7 +1469,8 @@ export namespace SessionFilesystem {
   export async function revoke(sessionID: string, grantID: string) {
     return AuthoritySignal.exclusive(async () => {
       const current = await state(sessionID)
-      const target = current.grants.find((item) => item.id === grantID)
+      // A path of this run is not in any record and ends with the process.
+      const target = current.grants.find((item) => item.id === grantID && item.source !== "run")
       if (!target) throw new Storage.NotFoundError({ message: `Filesystem grant not found: ${grantID}` })
       const revoked = Date.now()
       if (target.source === "tool") {

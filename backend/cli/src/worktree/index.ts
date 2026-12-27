@@ -1,10 +1,11 @@
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 import fs from "fs/promises"
 import path from "path"
 import z from "zod"
 import { NamedError } from "@synsci/util/error"
 import { Global } from "../global"
 import { Instance } from "../project/instance"
+import { Vcs } from "../project/vcs"
 import { InstanceBootstrap } from "../project/bootstrap"
 import { Project } from "../project/project"
 import { Storage } from "../storage/storage"
@@ -292,6 +293,10 @@ export namespace Worktree {
     if (Instance.project.vcs !== "git") {
       throw new NotGitError({ message: "Worktrees are only supported for git projects" })
     }
+    // Git would follow a planted `.git` file and add the worktree to another repository.
+    if (!(await Vcs.metadataRoot())) {
+      throw new NotGitError({ message: "This project's .git leads to a repository that belongs to another folder" })
+    }
 
     const root = path.join(Global.Path.data, "worktree", Instance.project.id)
     await fs.mkdir(root, { recursive: true })
@@ -535,7 +540,7 @@ export namespace Worktree {
       throw new ResetFailedError({ message: errorText(subClean) || "Failed to clean submodules" })
     }
 
-    const status = await $`git status --porcelain=v1`.quiet().nothrow().cwd(worktreePath)
+    const status = await $`git status --ignore-submodules=dirty --porcelain=v1`.quiet().nothrow().cwd(worktreePath)
     if (status.exitCode !== 0) {
       throw new ResetFailedError({ message: errorText(status) || "Failed to read git status" })
     }

@@ -1,4 +1,5 @@
 import z from "zod"
+import { HostPrograms } from "@/process/host-programs"
 
 export const SELF_RESTART_ARG = "--openscience-self-restart"
 
@@ -55,7 +56,7 @@ export namespace SelfRestart {
       const prefix = value.command.slice(0, value.command.length - process.argv.slice(2).length)
       const helper = Bun.spawn([...prefix, SELF_RESTART_ARG, encode(value)], {
         cwd: value.cwd,
-        env: process.env,
+        env: HostPrograms.environment(process.env),
         detached: true,
         stdin: "ignore",
         stdout: "ignore",
@@ -74,7 +75,7 @@ export namespace SelfRestart {
     await wait(payload.parent)
     const child = Bun.spawn(payload.command, {
       cwd: payload.cwd,
-      env: { ...process.env, OPENSCIENCE_RESTARTED: "1" },
+      env: { ...HostPrograms.environment(process.env), OPENSCIENCE_RESTARTED: "1" },
       detached: true,
       stdin: "ignore",
       stdout: "ignore",

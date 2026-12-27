@@ -7,6 +7,7 @@ import { hideBin } from "yargs/helpers"
 import { RunCommand } from "./cli/cmd/run"
 import { GenerateCommand } from "./cli/cmd/generate"
 import { Log } from "./util/log"
+import { gitSafety } from "./util/git-safety"
 
 import { AgentCommand } from "./cli/cmd/agent"
 import { UpgradeCommand } from "./cli/cmd/upgrade"
@@ -43,6 +44,7 @@ import {
 import { Global } from "./global"
 import { disposeDataRootOperation, runDataRootMiddleware } from "./cli/cmd/cmd"
 import { purgeRetiredAtlasAgentInstall } from "./skill/retired-install"
+import { HostPrograms } from "./process/host-programs"
 import { SELF_RESTART_ARG, SelfRestart } from "./process/self-restart"
 import { DARWIN_UPDATE_SWAP_ARG, DarwinUpdateSwap } from "./process/darwin-update-swap"
 import { GracefulShutdown } from "./process/graceful-shutdown"
@@ -133,6 +135,7 @@ const cli = yargs(hideBin(process.argv))
   })
   .middleware(async (opts) => {
     const initialize = async () => {
+      HostPrograms.start()
       const capabilityCanary = command === "debug" && opts._[1] === "capability-canary"
       await Log.init({
         print: process.argv.includes("--print-logs"),
@@ -145,6 +148,9 @@ const cli = yargs(hideBin(process.argv))
       })
       process.env.AGENT = "1"
       process.env.OPENSCIENCE = "1"
+      // For git run by the app. Commands, kernels, the Terminal tab and MCP
+      // servers get a filtered environment without it.
+      Object.assign(process.env, gitSafety(process.env))
 
       Log.Default.info("openscience", {
         version: Installation.VERSION,

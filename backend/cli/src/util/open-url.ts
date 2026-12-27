@@ -50,7 +50,7 @@ export function launchers(url: string, options?: { platform?: NodeJS.Platform; e
 function run(launcher: Launcher) {
   return new Promise<boolean>((resolve) => {
     try {
-      const child = execFile(launcher.file, launcher.args, { windowsHide: true }, (error) => {
+      const child = execFile(launcher.file, launcher.args, { env: process.env, windowsHide: true }, (error) => {
         // A process that could not start has no exit status; one that ran
         // reports it through the error's code when it is not zero.
         if (error && typeof error.code !== "number") return resolve(false)
@@ -72,6 +72,7 @@ export async function openUrl(url: string): Promise<boolean> {
   for (const launcher of launchers(url)) {
     if (await run(launcher)) return true
   }
-  log.warn("no launcher opened the url", { url })
+  // Not the whole URL: a sign-in link carries the state of its flow.
+  log.warn("no launcher opened the url", { origin: URL.canParse(url) ? new URL(url).origin : undefined })
   return false
 }

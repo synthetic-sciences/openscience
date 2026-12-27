@@ -1,8 +1,8 @@
 import crypto from "node:crypto"
-import fs from "node:fs/promises"
 import path from "node:path"
 import { OpenScience } from "@/openscience"
 import { resolveCredentialFields } from "@/server/routes/settings/credentials"
+import { HostPath } from "@/sandbox/host-path"
 import { SessionFilesystem } from "@/session/filesystem"
 import {
   BioNemoHostedDispatch,
@@ -472,12 +472,12 @@ async function finalize(input: {
 }) {
   const relative = path.join("scientific-capabilities", `${input.id}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`)
   const root = path.join(await SessionFilesystem.workspace(input.sessionID), relative)
-  await fs.mkdir(root, { recursive: true, mode: 0o700 })
+  await HostPath.directory(root, { mode: 0o700 })
   const files = [path.join(root, "response.json")]
-  await Bun.write(files[0], JSON.stringify(input.parsed, null, 2), { mode: 0o600 })
+  await HostPath.write(files[0], JSON.stringify(input.parsed, null, 2), { mode: 0o600 })
   for (const [index, item] of artifacts(input.parsed).entries()) {
     const target = path.join(root, `artifact-${index + 1}.${item.extension}`)
-    await Bun.write(target, item.content, { mode: 0o600 })
+    await HostPath.write(target, item.content, { mode: 0o600 })
     files.push(target)
   }
   const completed = BioNemoHostedResult.parse({
@@ -493,20 +493,23 @@ async function finalize(input: {
     completed_at: new Date().toISOString(),
     root: relative.split(path.sep).join("/"),
     artifacts: await Promise.all(
-      files.map(async (file) => ({
-        path: path.relative(root, file).split(path.sep).join("/"),
-        size: (await fs.stat(file)).size,
-        sha256: new Bun.CryptoHasher("sha256").update(await Bun.file(file).arrayBuffer()).digest("hex"),
-        mime: file.endsWith(".json")
-          ? "application/json"
-          : file.endsWith(".pdb")
-            ? "chemical/x-pdb"
-            : file.endsWith(".cif")
-              ? "chemical/x-mmcif"
-              : file.endsWith(".sdf")
-                ? "chemical/x-mdl-sdfile"
-                : "text/plain",
-      })),
+      files.map(async (file) => {
+        const bytes = await HostPath.read(file)
+        return {
+          path: path.relative(root, file).split(path.sep).join("/"),
+          size: bytes.byteLength,
+          sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+          mime: file.endsWith(".json")
+            ? "application/json"
+            : file.endsWith(".pdb")
+              ? "chemical/x-pdb"
+              : file.endsWith(".cif")
+                ? "chemical/x-mmcif"
+                : file.endsWith(".sdf")
+                  ? "chemical/x-mdl-sdfile"
+                  : "text/plain",
+        }
+      }),
     ),
     provider_request_id: input.providerRequestID,
   })

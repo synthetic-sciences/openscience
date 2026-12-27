@@ -163,4 +163,58 @@ describe("tool.bash sandbox integration", () => {
       await fs.promises.rm(linked, { recursive: true, force: true })
     }
   }, 30_000)
+
+  test.skipIf(!Sandbox.available())("explains a refused change to git settings, and only that", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await using _sandbox = await sandboxedExecution()
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const ctx = await context()
+        const bash = await BashTool.init()
+        const run = (command: string) => bash.execute({ command, workdir: tmp.path, description: "git" }, ctx)
+        for (const command of [
+          "git config core.fsmonitor x",
+          "echo x > .git/hooks/post-commit; true",
+          "mv .git old",
+          "seq 1 2000; echo x > .git/hooks/post-commit",
+          "cd .git/hooks && echo x > post-commit",
+        ]) {
+          expect((await run(command)).output).toContain("The sandbox protects .git")
+        }
+        for (const command of [
+          "git status --short",
+          "cat /missing/.github/x",
+          "echo https://h/r.git; echo 'chown: x: Operation not permitted'",
+          "false",
+          'ls .git; d=/usr; touch "$d/x"',
+        ]) {
+          expect((await run(command)).output).not.toContain("The sandbox protects .git")
+        }
+      },
+    })
+  })
+
+  // The note about a refusal is found by its system message.
+  test.skipIf(!Sandbox.available())("prints system messages in English and keeps the rest of the locale", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await using _sandbox = await sandboxedExecution()
+    const before = process.env.LC_ALL
+    process.env.LC_ALL = "C.UTF-8"
+    try {
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          const ctx = await context()
+          const bash = await BashTool.init()
+          const command = 'echo "[$LC_ALL|$LC_MESSAGES|$LANG|$LC_CTYPE|$LC_TIME]"'
+          const result = await bash.execute({ command, description: "locale" }, ctx)
+          expect(result.output).toContain("[|C|C.UTF-8|C.UTF-8|C.UTF-8]")
+        },
+      })
+    } finally {
+      if (before === undefined) delete process.env.LC_ALL
+      else process.env.LC_ALL = before
+    }
+  })
 })

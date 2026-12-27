@@ -234,7 +234,8 @@ export namespace Server {
             else if (
               err.name === "SessionDirectoryMismatchError" ||
               err.name === "SessionDirectoryImmutableError" ||
-              err.name === "SessionWorkspaceMismatchError"
+              err.name === "SessionWorkspaceMismatchError" ||
+              err.name === "SessionRunPathsRequiredError"
             )
               status = 409
             else if (err.name === "ProjectUnknownError" || err.name === "ForeignSessionNotFoundError") status = 404

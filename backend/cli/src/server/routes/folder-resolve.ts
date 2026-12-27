@@ -172,7 +172,7 @@ async function findByName(name: string, hint: string, fingerprint: string[]) {
 
 function run(command: string, args: string[]): Promise<string> {
   return new Promise((resolveP, rejectP) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] })
+    const child = spawn(command, args, { env: process.env, stdio: ["ignore", "pipe", "pipe"] })
     let out = ""
     let err = ""
     child.stdout.on("data", (chunk) => (out += chunk.toString()))

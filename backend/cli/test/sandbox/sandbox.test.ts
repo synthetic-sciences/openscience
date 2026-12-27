@@ -671,7 +671,7 @@ describe("Sandbox.plan", () => {
     const p = Sandbox.plan({ ...base, options: { enabled: true } })
     if (Sandbox.available()) {
       expect(p.sandboxed).toBe(true)
-      expect(["sandbox-exec", "bwrap"]).toContain(p.file)
+      expect(["sandbox-exec", "bwrap"]).toContain(path.basename(p.file))
       expect(p.useShell).toBe(false)
       // the actual shell command lives at the tail of the argv
       expect(p.args).toContain("echo hi")

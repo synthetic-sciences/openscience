@@ -1,10 +1,13 @@
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
 import { tmpdir, trustProject } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
+
+afterEach(() => RunPaths.reset())
 
 /** Answers every request with one line. */
 function provider() {
@@ -162,6 +165,75 @@ test("a restart resumes the lead mid-turn, closes its orphaned Task call, and se
         // The old session was left alone.
         const old = await Session.messages({ sessionID: settled.id })
         expect(SessionPrompt.interrupted(old)).toBe(true)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+test("a session that ran with extra sandbox paths is never resumed on its own", async () => {
+  const fixture = provider()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await using extra = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const now = Date.now()
+        RunPaths.set({ hide: [extra.path] })
+        const lead = await Session.create({ workspace: "project" })
+        const worker = await Session.create({ parentID: lead.id })
+        await interruptedTurn(lead.id, tmp.path, worker.id, now - 60_000)
+        await interruptedTurn(worker.id, tmp.path, worker.id, now - 60_000)
+        RunPaths.reset()
+
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
+        await Bun.sleep(200)
+        expect(fixture.calls()).toBe(0)
+        // Its run may still be alive in another process: nothing is closed either.
+        expect(SessionPrompt.interrupted(await Session.messages({ sessionID: lead.id }))).toBe(true)
+        expect(SessionPrompt.interrupted(await Session.messages({ sessionID: worker.id }))).toBe(true)
+
+        // Another run has flags too, but perhaps not the ones this session had.
+        RunPaths.set({ read: [extra.path] })
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
+        await Bun.sleep(200)
+        expect(fixture.calls()).toBe(0)
+      },
+    })
+  } finally {
+    fixture.instance.stop(true)
+  }
+})
+
+test("a run with sandbox paths leaves an interrupted session for a normal process", async () => {
+  const fixture = provider()
+  try {
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(`${fixture.instance.url.origin}/v1`) })
+    await using extra = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      init: trustProject,
+      fn: async () => {
+        const now = Date.now()
+        const lead = await Session.create({ workspace: "project" })
+        const worker = await Session.create({ parentID: lead.id })
+        await interruptedTurn(lead.id, tmp.path, worker.id, now - 60_000)
+        await interruptedTurn(worker.id, tmp.path, worker.id, now - 60_000)
+
+        RunPaths.set({ "read-write": [extra.path] })
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([])
+        await Bun.sleep(200)
+        expect(fixture.calls()).toBe(0)
+        expect(SessionPrompt.interrupted(await Session.messages({ sessionID: worker.id }))).toBe(true)
+        RunPaths.reset()
+
+        expect(await SessionPrompt.resumeInterrupted(now)).toEqual([lead.id])
+        const deadline = Date.now() + 10_000
+        while (fixture.calls() === 0 && Date.now() < deadline) await Bun.sleep(50)
+        expect(fixture.calls()).toBeGreaterThan(0)
       },
     })
   } finally {

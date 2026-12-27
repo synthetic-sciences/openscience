@@ -5,6 +5,11 @@ import { spawn, spawnSync } from "child_process"
 import { lazy } from "@synsci/util/lazy"
 import { Log } from "@/util/log"
 import { Shell } from "@/shell/shell"
+import { Filesystem } from "@/util/filesystem"
+import { GitGuard } from "./git-guard"
+import { GitIdentity } from "./git-identity"
+import { RunPaths } from "./run-paths"
+import { HostPrograms } from "@/process/host-programs"
 
 const log = Log.create({ service: "sandbox" })
 
@@ -38,6 +43,9 @@ export namespace Sandbox {
     /** Readable roots that must remain unwritable even below a writable
      * ancestor (for example an exact scientific runtime inside a project). */
     readOnly?: string[]
+    /** Paths inside a writable root that stay unwritable even if a folder
+     * above them is renamed. They may not exist yet. */
+    protected?: string[]
     /** Exact ancestor directories that a resolver may enumerate while walking
      * toward an allowed subtree. Children are not made readable. */
     readableExact?: string[]
@@ -51,11 +59,29 @@ export namespace Sandbox {
     readOnlyAliases?: MountAlias[]
     writableAliases?: MountAlias[]
     unreadableAliases?: MountAlias[]
+    /** Set only when the run has paths of its own (see {@link RunPaths}). */
+    run?: RunRules
     /** Whether the sandboxed process may reach the network. */
     network: boolean
     /** The user approved this one command reaching the network: sockets are
      * allowed while filesystem confinement stays exactly as it is. */
     escalatedNetwork?: boolean
+  }
+
+  export interface RunRules {
+    /** The writable folders, and the read-only paths in them, from the outermost
+     * in: the last one that contains a path decides. */
+    limits: Array<{ path: string; write: boolean }>
+    /** The host's symlinks on the way to a granted folder. With the same links
+     * in the sandbox, every spelling leads to the one real path, so a rule on
+     * that path holds at all of them. A mount per spelling would need the rule
+     * repeated, and cannot be made where the link itself is visible. */
+    links: Array<{ path: string; target: string }>
+    /** What to mask. Bubblewrap needs the kind, and a second look at the disk
+     * while the mounts are listed could fail and leave one out. */
+    hidden: Array<{ path: string; folder: boolean }>
+    /** The private temp folder, which no rule applies to. */
+    temporary: string
   }
 
   export interface MountAlias {
@@ -133,10 +159,10 @@ export namespace Sandbox {
 
   const detected = lazy<Backend>(() => {
     if (process.platform === "darwin") {
-      return Bun.which("sandbox-exec") ? "seatbelt" : "none"
+      return HostPrograms.which("sandbox-exec") ? "seatbelt" : "none"
     }
     if (process.platform === "linux") {
-      const bin = Bun.which("bwrap")
+      const bin = HostPrograms.which("bwrap")
       if (!bin) return "none"
       return probeBubblewrap(bin) ? "bubblewrap" : "none"
     }
@@ -219,6 +245,7 @@ export namespace Sandbox {
   export function cleanup(input: Pick<Plan, "temporary"> | Pick<Wrapped, "temporary">): void {
     const temporary = input.temporary
     if (!temporary || !temporaryRoots.delete(temporary)) return
+    GitGuard.release()
     try {
       fs.rmSync(temporary, { recursive: true, force: true })
     } catch (error) {
@@ -231,6 +258,7 @@ export namespace Sandbox {
 
   process.once("exit", () => {
     for (const temporary of [...temporaryRoots]) cleanup({ temporary })
+    GitGuard.sweep(true)
   })
 
   function runtimePath(temporary: string, runtime?: { python?: string; path?: string }) {
@@ -238,7 +266,9 @@ export namespace Sandbox {
     // Windows Python installations carry DLLs beside python.exe and cannot
     // rely on privileged symlink creation. Keep their selected directory first.
     if (process.platform === "win32") {
-      return [path.dirname(runtime.python), runtime.path ?? process.env.PATH].filter(Boolean).join(path.delimiter)
+      return [path.dirname(runtime.python), runtime.path ?? HostPrograms.userPath()]
+        .filter(Boolean)
+        .join(path.delimiter)
     }
     const bin = path.join(temporary, "runtime", "bin")
     fs.mkdirSync(bin, { recursive: true })
@@ -248,7 +278,7 @@ export namespace Sandbox {
     for (const name of ["python", "python3"]) {
       fs.writeFileSync(path.join(bin, name), wrapper, { flag: "wx", mode: 0o700 })
     }
-    return [bin, runtime.path ?? process.env.PATH].filter(Boolean).join(path.delimiter)
+    return [bin, runtime.path ?? HostPrograms.userPath()].filter(Boolean).join(path.delimiter)
   }
 
   function withTempEnvironment(argv: string[], temporary: string, runtimePath?: string) {
@@ -285,10 +315,27 @@ export namespace Sandbox {
     }
   }
 
+  const unsearchable = (file: string, error: unknown) =>
+    new UnavailableError(
+      `OpenScience did not start this process: it cannot look up ${file} (${(error as NodeJS.ErrnoException).code}), so it cannot enforce the sandbox paths of this run. Check the permissions of the folders above it.`,
+    )
+
+  /** The kind of a path for a rule that must hold, or undefined when it is not there. */
+  function lookup(file: string) {
+    try {
+      return fs.statSync(file).isDirectory() ? "folder" : "file"
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+      throw unsearchable(file, error)
+    }
+  }
+
   /** Canonicalize an existing path or a nonexistent tail below its nearest
    * existing ancestor. Relative paths and broken symlink ancestors are
-   * ambiguous policy inputs and are dropped fail-closed. */
-  function canonicalPolicyPath(input: string): string | undefined {
+   * ambiguous policy inputs and are dropped fail-closed. With `strict`, a path
+   * that cannot be looked up is an error: a command can cause that with a
+   * `chmod`, and dropping a path to hide or keep read-only would open it. */
+  function canonicalPolicyPath(input: string, strict = false): string | undefined {
     if (!path.isAbsolute(input)) {
       log.warn("refusing a relative sandbox path", { path: input })
       return
@@ -301,6 +348,7 @@ export namespace Sandbox {
         break
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          if (strict) throw unsearchable(input, error)
           log.warn("refusing an unreadable sandbox path", { path: input, error })
           return
         }
@@ -314,6 +362,7 @@ export namespace Sandbox {
       const real = fs.realpathSync.native(cursor)
       return path.join(real, ...tail)
     } catch (error) {
+      if (strict && (error as NodeJS.ErrnoException).code !== "ENOENT") throw unsearchable(input, error)
       log.warn("refusing an ambiguous sandbox path", { path: input, error })
       return
     }
@@ -353,14 +402,95 @@ export namespace Sandbox {
     return [...out.values()]
   }
 
-  function dedupe(paths: string[]): string[] {
+  function dedupe(paths: string[], strict = false): string[] {
     const out = new Set<string>()
     for (const p of paths)
       if (p) {
-        const canonical = canonicalPolicyPath(p)
+        const canonical = canonicalPolicyPath(p, strict)
         if (canonical) out.add(canonical)
       }
     return [...out]
+  }
+
+  /** A policy's paths, canonical. With run rules they already are, and must not
+   * be looked up again: a command could make that fail and lose one. */
+  const settled = (policy: Policy, paths: string[] = []) => (policy.run ? paths : dedupe(paths))
+
+  /** The folders between a writable root and each guarded path. Guarding the
+   * path itself is not enough: renaming one of these would carry it away, which
+   * uncovers a hidden file and frees a protected name for a replacement. */
+  function pinnedAncestors(guardedPaths: string[], writable: string[]): string[] {
+    const result = new Set<string>()
+    for (const value of guardedPaths) {
+      const root = writable
+        .filter((item) => value.startsWith(item + path.sep))
+        .toSorted((a, b) => a.length - b.length)[0]
+      if (!root) continue
+      const parts = path.relative(root, path.dirname(value)).split(path.sep).filter(Boolean)
+      parts.forEach((_, index) => result.add(path.join(root, ...parts.slice(0, index + 1))))
+    }
+    return [...result].toSorted((a, b) => a.length - b.length)
+  }
+
+  const readlink = (file: string) => {
+    try {
+      return fs.readlinkSync(file)
+    } catch {
+      // Not a link, missing, or in a folder that this user cannot search.
+      return undefined
+    }
+  }
+
+  /** Every symlink that the system follows to reach `paths`, as it is now. */
+  export function symlinks(paths: string[]): RunRules["links"] {
+    const found = new Map<string, string>()
+    for (const input of paths.filter((value) => path.isAbsolute(value))) {
+      const parts = input.split(path.sep)
+      let cursor = path.parse(input).root
+      // As many links as Linux follows, so a loop ends.
+      for (let followed = 0; parts.length && followed < 40;) {
+        const next = path.join(cursor, parts.shift()!)
+        const target = readlink(next)
+        if (target === undefined) {
+          cursor = next
+          continue
+        }
+        found.set(next, target)
+        parts.unshift(...target.split(path.sep))
+        if (path.isAbsolute(target)) cursor = path.parse(target).root
+        followed++
+      }
+    }
+    return [...found].map(([path, target]) => ({ path, target }))
+  }
+
+  const changed = (entry: RunPaths.Entry) =>
+    new UnavailableError(
+      `OpenScience did not start this process: ${entry.typed} was given with --sandbox-${entry.rule}, and it is now missing or replaced. Put it back, or start the run again.`,
+    )
+
+  /** Stop unless the run's paths still lead where they did at launch. A command
+   * may have put a link in place of one, to reach what nobody granted. */
+  function assertUnchanged(rules: readonly RunPaths.Entry[]) {
+    for (const entry of rules) {
+      if ([entry.path, entry.typed].some((value) => canonicalPolicyPath(value, true) !== entry.path))
+        throw changed(entry)
+      // The host may delete a folder that commands write in: then there is just no grant.
+      if (entry.rule !== "read-write" && !lookup(entry.path)) throw changed(entry)
+    }
+  }
+
+  /** Put the run's rules in the order in which they apply. */
+  function runLimits(rules: readonly RunPaths.Entry[], writable: string[]): RunRules["limits"] {
+    const named = (rule: RunPaths.Rule) =>
+      rules
+        .filter((entry) => entry.rule === rule && writable.some((root) => Filesystem.contains(root, entry.path)))
+        .map((entry) => entry.path)
+    const open = [...new Set([...writable, ...named("read-write")])].filter(lookup)
+    return [
+      ...open.map((path) => ({ path, write: true })),
+      ...named("read").map((path) => ({ path, write: false })),
+    ].toSorted((a, b) => a.path.length - b.path.length)
   }
 
   function traversalRoots(paths: string[]): string[] {
@@ -441,7 +571,7 @@ export namespace Sandbox {
         }
       }
     }
-    for (const value of (process.env.PATH ?? "").split(path.delimiter)) {
+    for (const value of HostPrograms.userPath().split(path.delimiter)) {
       add(value)
       if (path.isAbsolute(value)) installation(value)
     }
@@ -480,7 +610,7 @@ export namespace Sandbox {
    * project under `$HOME/code/foo`) are fine — only the roots themselves are
    * refused.
    */
-  function tooBroadToConfine(p: string): boolean {
+  export function tooBroadToConfine(p: string): boolean {
     if (p === "/" || p === path.parse(p).root) return true
     const home = os.homedir()
     if (p === home) return true
@@ -524,42 +654,85 @@ export namespace Sandbox {
     options: Options
     /** Set only after the user approved this command reaching the network. */
     escalateNetwork?: boolean
+    /** Rules to apply in place of this run's own, for the self-test. */
+    rules?: readonly RunPaths.Entry[]
   }): Policy {
+    const rules = input.rules ?? (RunPaths.active() ? RunPaths.RULES.flatMap(RunPaths.entries) : undefined)
+    const strict = rules !== undefined
+    if (rules) assertUnchanged(rules)
     const writableInputs = [
       ...input.workspace,
       input.temporary,
       ...(input.options.allowWrite ?? []),
       ...(input.extraWritable ?? []),
     ]
-    const writable = dedupe(writableInputs).filter((p) => {
+    const writable = dedupe(writableInputs, strict).filter((p) => {
       if (tooBroadToConfine(p)) {
         log.warn("refusing to grant sandbox write access to an over-broad path", { path: p })
         return false
       }
-      return true
+      // Whoever asked for it, a grant cannot lift a rule of this run.
+      return p === input.temporary || !RunPaths.refuses(p, "write")
     })
-    const readableInputs = [
+    // Linux gives every sandbox its own /tmp, so a grant of /tmp itself exposes nothing in it.
+    const exposed = writable.filter((value) => value !== "/tmp")
+    // Found here rather than granted, so one that cannot be looked up is only left out.
+    const runtimeInputs = [
       ...runtimeReadRoots(input.entrypoints ?? []),
+      ...[GitIdentity.file()].filter((file) => file !== os.devNull),
+    ]
+    const grantedInputs = [
       ...input.workspace,
       ...(input.readable ?? []),
       ...(input.readOnly ?? []),
       ...(input.extraWritable ?? []),
       ...writable,
     ]
-    const readable = dedupe(readableInputs).filter((value) => !tooBroadToConfine(value))
+    const readableInputs = [...runtimeInputs, ...grantedInputs]
+    const readable = [...new Set([...dedupe(runtimeInputs), ...dedupe(grantedInputs, strict)])].filter(
+      (value) => !tooBroadToConfine(value),
+    )
     const readOnlyInputs = input.readOnly ?? []
-    const readOnly = dedupe(readOnlyInputs).filter((value) => !tooBroadToConfine(value))
+    const readOnly = dedupe(readOnlyInputs, strict).filter((value) => !tooBroadToConfine(value))
     const unreadableInputs = input.unreadable ?? []
+    const hide = (rules ?? []).filter((entry) => entry.rule === "hide")
+    const unreadable = [...new Set([...hide.map((entry) => entry.path), ...dedupe(unreadableInputs, strict)])].filter(
+      (value) => !tooBroadToConfine(value),
+    )
+    const aliases = (inputs: string[]) => (rules ? [] : mountAliases(inputs))
     return {
       writable,
       readable,
       readOnly,
+      // In a folder closed by a rule there is nothing left to protect, and nothing
+      // may be created there either, as GitGuard.prepare would. A rule on one of
+      // these paths alone changes nothing: `prepare` reads the others from the list.
+      protected: GitGuard.paths(exposed).filter(
+        (value) => ![value, path.dirname(value)].every((item) => RunPaths.refuses(item, "write")),
+      ),
       readableExact: traversalRoots(readable),
-      unreadable: dedupe(unreadableInputs).filter((value) => !tooBroadToConfine(value)),
-      readableAliases: mountAliases(readableInputs),
-      readOnlyAliases: mountAliases(readOnlyInputs),
-      writableAliases: mountAliases(writableInputs),
-      unreadableAliases: mountAliases(unreadableInputs),
+      unreadable,
+      readableAliases: aliases(readableInputs),
+      readOnlyAliases: aliases(readOnlyInputs),
+      writableAliases: aliases(writableInputs),
+      unreadableAliases: aliases(unreadableInputs),
+      run: rules && {
+        limits: runLimits(rules, exposed),
+        links: symlinks([
+          ...readableInputs,
+          ...readOnlyInputs,
+          ...writableInputs,
+          ...rules.filter((entry) => entry.rule !== "hide").map((entry) => entry.typed),
+        ]),
+        hidden: unreadable.flatMap((value) => {
+          const kind = lookup(value)
+          if (kind) return [{ path: value, folder: kind === "folder" }]
+          const entry = hide.find((item) => item.path === value)
+          if (entry) throw changed(entry)
+          return []
+        }),
+        temporary: input.temporary,
+      },
       network: (input.options.network ?? "allow") !== "deny" || input.escalateNetwork === true,
       escalatedNetwork: input.escalateNetwork === true,
     }
@@ -570,6 +743,24 @@ export namespace Sandbox {
   /** Escape a path for an SBPL double-quoted string literal. */
   function sbpl(p: string): string {
     return p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+  }
+
+  /** An SBPL pattern for a path and all below it, with its last name in any
+   * spelling that macOS could take for it: any mix of case, and, in a git
+   * directory, any name beyond ASCII. Git has none there, and macOS equates more
+   * letters than can be listed. The folders above exist, so Seatbelt sees those
+   * as they are. */
+  function anySpelling(p: string): string {
+    // Seatbelt may match bytes, so one character beyond ASCII can be several.
+    // A quote would end the pattern.
+    const exact = (char: string) => (/[^ -~]|"/.test(char) ? "[^/]+" : char.replace(/[\\^$.*+?()[\]{}|]/, "\\$&"))
+    const either = (char: string) =>
+      /[a-z]/i.test(char) ? `[${char.toLowerCase()}${char.toUpperCase()}]` : exact(char)
+    const parent = [...path.dirname(p)].map(exact).join("")
+    const name = [...path.basename(p)].map(either).join("")
+    // A `.git` pointer file lies among the project's own files.
+    const foreign = path.basename(p) === ".git" ? "" : "|[^/]*[^ -~][^/]*"
+    return `^${parent}/(${name}${foreign})(/|$)`
   }
 
   /** Add the macOS `/private/...` firmlink alias for /tmp,/var,/etc paths. */
@@ -601,21 +792,23 @@ export namespace Sandbox {
     // The one exception is a command the user approved for network access
     // (a push, a fetch, an upload): it runs with sockets but the same files.
     if (policy.escalatedNetwork) lines.push("(allow network*)", "(allow system-socket)")
-    const readable = withPrivateAliases(dedupe(policy.readable ?? []))
+    const readable = withPrivateAliases(settled(policy, policy.readable))
     if (readable.length) {
       lines.push(
         `(allow file-read* file-test-existence ${readable.map((value) => `(subpath "${sbpl(value)}")`).join(" ")})`,
       )
     }
-    const readableExact = withPrivateAliases(dedupe(policy.readableExact ?? []))
+    const readableExact = withPrivateAliases(settled(policy, policy.readableExact))
     if (readableExact.length) {
       lines.push(
         `(allow file-read* file-test-existence ${readableExact.map((value) => `(literal "${sbpl(value)}")`).join(" ")})`,
       )
     }
-    const unreadable = withPrivateAliases(dedupe(policy.unreadable ?? []))
+    const unreadable = withPrivateAliases(settled(policy, policy.unreadable))
     const unreadableRules = unreadable
       .map((value) => {
+        // One that is missing now may appear, with files in it, while the process runs.
+        if (policy.run) return `(subpath "${sbpl(value)}")`
         try {
           return fs.statSync(value).isDirectory() ? `(subpath "${sbpl(value)}")` : `(literal "${sbpl(value)}")`
         } catch {
@@ -624,21 +817,51 @@ export namespace Sandbox {
       })
       .join(" ")
     if (unreadableRules) lines.push(`(deny file-read* ${unreadableRules})`)
-    const writable = withPrivateAliases(dedupe(policy.writable))
+    const writable = withPrivateAliases(settled(policy, policy.writable))
     if (writable.length) {
       lines.push(`(allow file-write* ${writable.map((p) => `(subpath "${sbpl(p)}")`).join(" ")})`)
     }
     // Character devices tools legitimately write (null, tty, ptys, urandom, …).
     lines.push('(allow file-write* (subpath "/dev"))')
-    const readOnly = withPrivateAliases(dedupe(policy.readOnly ?? []))
+    const limits = policy.run?.limits ?? []
+    for (const limit of limits) {
+      const names = withPrivateAliases([limit.path]).map((value) => `(subpath "${sbpl(value)}")`)
+      lines.push(`(${limit.write ? "allow" : "deny"} file-write* ${names.join(" ")})`)
+    }
+    const readOnly = withPrivateAliases(settled(policy, policy.readOnly))
     if (readOnly.length) {
       lines.push(`(deny file-write* ${readOnly.map((value) => `(subpath "${sbpl(value)}")`).join(" ")})`)
+    }
+    const kept = [...(policy.protected ?? []), ...settled(policy, policy.unreadable)]
+    const roots = settled(policy, policy.writable)
+    // A writable root is no mount point here, so it needs the rule as well:
+    // these rules go by path, and none would match in a project moved elsewhere.
+    const pinned = withPrivateAliases([
+      ...roots.filter((root) => kept.some((value) => value.startsWith(root + path.sep))),
+      // The run's own folders too: a link in place of one would redirect the
+      // grant of the next process.
+      ...limits.map((limit) => limit.path),
+      ...pinnedAncestors([...kept, ...limits.map((limit) => limit.path)], roots),
+    ])
+    if (pinned.length) {
+      lines.push(`(deny file-write-unlink ${pinned.map((value) => `(literal "${sbpl(value)}")`).join(" ")})`)
+    }
+    const guarded = withPrivateAliases(policy.protected ?? [])
+    if (guarded.length) {
+      lines.push(`(deny file-write* ${guarded.map((value) => `(subpath "${sbpl(value)}")`).join(" ")})`)
+      // For a file that does not exist yet, Seatbelt sees the name as it was
+      // typed, and macOS would then open `COMMONDIR` as `commondir`.
+      lines.push(`(deny file-write* ${guarded.map((value) => `(regex #"${anySpelling(value)}")`).join(" ")})`)
     }
     // Seatbelt uses the last matching rule, so the sensitive write deny must
     // follow every broad writable-parent allow. These are host-managed
     // enclaves, not merely secrets to hide. Bubblewrap's later tmpfs/dev-null
     // masks enforce the same read/write property on Linux.
     if (unreadableRules) lines.push(`(deny file-write* ${unreadableRules})`)
+    if (policy.run) {
+      const temporary = withPrivateAliases([policy.run.temporary]).map((value) => `(subpath "${sbpl(value)}")`)
+      lines.push(`(allow file-read* file-write* ${temporary.join(" ")})`)
+    }
     return lines.join("\n")
   }
 
@@ -697,12 +920,31 @@ export namespace Sandbox {
     return args
   }
 
+  /** Cover what a run may not see. Bubblewrap stops when one cannot be covered. */
+  function runMasks(run: RunRules): string[] {
+    const inside = (value: string, folders: RunRules["hidden"]) =>
+      folders.some((item) => item.folder && item.path !== value && Filesystem.contains(item.path, value))
+    const masks = run.hidden.filter((item) => !inside(item.path, run.hidden))
+    return [
+      ...masks.flatMap((item) => (item.folder ? ["--tmpfs", item.path] : ["--ro-bind", "/dev/null", item.path])),
+      ...(inside(run.temporary, masks) ? ["--bind", run.temporary, run.temporary] : []),
+      // A write that seems to succeed and is then lost would mislead the agent.
+      ...masks.flatMap((item) => (item.folder ? ["--remount-ro", item.path] : [])),
+    ]
+  }
+
   export function bubblewrapArgs(policy: Policy): string[] {
     // Bubblewrap creates an empty tmpfs root. Populate only runtime and policy
     // grants; never bind the host root, even read-only, because doing so exposes
     // every same-user secret to arbitrary project code.
     const args = ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
     const runtime = linuxRuntimeMounts()
+    // First, so that a mount of a folder above one simply covers it. The
+    // runtime mounts bring their own links.
+    const system = ["/proc", "/dev", "/bin", "/sbin", "/lib", "/lib32", "/lib64", ...runtime]
+    for (const link of policy.run?.links ?? []) {
+      if (!system.some((value) => Filesystem.overlaps(value, link.path))) args.push("--symlink", link.target, link.path)
+    }
     for (const value of runtime) args.push("--ro-bind", value, value)
     args.push(...linuxRuntimeAliases())
     // A readable grant inside a runtime mount (a PATH entry such as /usr/sbin
@@ -711,7 +953,7 @@ export namespace Sandbox {
     // and Fedora 42 link /usr/sbin to bin, and bwrap refuses to mount on a
     // symlink destination, so no sandboxed process could start.
     const provided = (value: string) => runtime.some((root) => value === root || value.startsWith(root + path.sep))
-    for (const value of dedupe(policy.readable ?? [])) {
+    for (const value of settled(policy, policy.readable)) {
       if (!provided(value)) args.push("--ro-bind-try", value, value)
     }
     for (const alias of safeMountAliases(policy.readableAliases)) {
@@ -721,7 +963,7 @@ export namespace Sandbox {
       else if (!provided(alias.source)) args.push("--ro-bind-try", alias.source, alias.source)
     }
     const tmpRoots = new Set(dedupe(["/tmp"]))
-    for (const p of dedupe(policy.writable)) {
+    for (const p of settled(policy, policy.writable)) {
       // Skip only the /tmp mount root itself — it is provided as a fresh tmpfs and
       // re-binding host /tmp would defeat it. A workspace that lives *under* /tmp
       // still needs binding on top of the tmpfs, or its writes vanish.
@@ -734,14 +976,42 @@ export namespace Sandbox {
     for (const alias of safeMountAliases(policy.writableAliases)) {
       args.push("--bind-try", alias.source, alias.destination)
     }
+    const guarded = policy.protected ?? []
+    const hidden =
+      policy.run?.hidden.map((item) => item.path) ??
+      dedupe(policy.unreadable ?? []).filter((value) => fs.existsSync(value))
+    const names = (value: string) => [
+      value,
+      ...safeMountAliases(policy.writableAliases)
+        .filter((alias) => value.startsWith(alias.source + path.sep))
+        .map((alias) => path.join(alias.destination, path.relative(alias.source, value))),
+    ]
+    // A mount point cannot be renamed or removed, so each folder above a
+    // guarded path is mounted onto itself, at every name it is reachable by.
+    // The private /tmp is no host folder, so nothing is mounted from above a
+    // project that lies in it.
+    const roots = settled(policy, policy.writable).filter((value) => !tmpRoots.has(value))
+    const limits = policy.run?.limits ?? []
+    const writes = (value: string) =>
+      limits.findLast((limit) => Filesystem.contains(limit.path, value))?.write !== false
+    const pinned = pinnedAncestors([...guarded, ...hidden, ...limits.map((limit) => limit.path)], roots)
+    // A mount covers all that was mounted below it, so the outermost comes first.
+    const mounts = [...pinned.map((path) => ({ path, write: writes(path) })), ...limits]
+    for (const mount of mounts.toSorted((a, b) => a.path.length - b.path.length)) {
+      for (const name of names(mount.path)) args.push(mount.write ? "--bind" : "--ro-bind", mount.path, name)
+    }
+    for (const value of guarded) {
+      for (const name of names(value)) args.push("--ro-bind", value, name)
+    }
     // Re-apply immutable runtime mounts after every writable ancestor. A
     // writable project bind can otherwise hide an earlier nested ro-bind.
-    for (const value of dedupe(policy.readOnly ?? [])) args.push("--ro-bind-try", value, value)
+    for (const value of settled(policy, policy.readOnly)) args.push("--ro-bind-try", value, value)
     for (const alias of safeMountAliases(policy.readOnlyAliases)) {
       args.push("--ro-bind-try", alias.source, alias.destination)
     }
+    if (policy.run) args.push(...runMasks(policy.run))
     const unreadable = new Map<string, string>()
-    for (const value of dedupe(policy.unreadable ?? [])) unreadable.set(value, value)
+    for (const value of policy.run ? [] : dedupe(policy.unreadable ?? [])) unreadable.set(value, value)
     // A mask may safely name a broad source because only its file type is
     // consulted; the source is never mounted into the namespace.
     for (const alias of safeMountAliases(policy.unreadableAliases, true)) {
@@ -783,13 +1053,23 @@ export namespace Sandbox {
     return args
   }
 
+  function launcher(name: string) {
+    const file = HostPrograms.which(name)
+    if (!file) throw new UnavailableError(`${name} is no longer on PATH outside the folders that commands can change`)
+    return file
+  }
+
   /** Wrap an arbitrary argv under the active backend, or null when unavailable. */
   function specForArgv(argv: string[], policy: Policy): Spec | null {
+    // By full path: the child gets the user's PATH, and a bare name is looked up there.
     switch (backend()) {
       case "seatbelt":
-        return { file: "sandbox-exec", args: ["-p", seatbeltProfile(policy), ...argv] }
-      case "bubblewrap":
-        return { file: "bwrap", args: [...bubblewrapArgs(policy), "--", ...argv] }
+        return { file: launcher("sandbox-exec"), args: ["-p", seatbeltProfile(policy), ...argv] }
+      case "bubblewrap": {
+        // Bubblewrap can only mount over what exists; Seatbelt matches names.
+        const prepared = { ...policy, protected: GitGuard.prepare(policy.protected ?? []) }
+        return { file: launcher("bwrap"), args: [...bubblewrapArgs(prepared), "--", ...argv] }
+      }
       default:
         return null
     }
@@ -807,6 +1087,12 @@ export namespace Sandbox {
   /** What to tell the user when no backend exists and Fallback behavior is
    * Refuse: nothing was spawned, so the text must not suggest it ran. */
   export function refusal(subject = "this process"): string {
+    if (RunPaths.active()) {
+      const reason = available()
+        ? "the sandbox is off, or one of those paths was moved, replaced or made unreadable"
+        : describe().reason
+      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write or --sandbox-hide paths, which only the sandbox can enforce (${reason}).`
+    }
     return `OpenScience did not start ${subject}: the sandbox is on, this machine has no sandbox backend (${describe().reason}), and Fallback behavior is set to Refuse. To run it without isolation, open Customize → Sandbox and set Fallback behavior to Warn & run, or turn off Sandbox agent commands (sandbox.onUnavailable or sandbox.enabled in the global config).`
   }
 
@@ -814,9 +1100,11 @@ export namespace Sandbox {
    * Resolve which backend a command should use given the config. Returns
    * backend "none" (run unsandboxed) with an optional one-time warning, or the
    * active backend. Throws UnavailableError only when `onUnavailable: "error"`
-   * and no backend exists.
+   * and no backend exists, or when the run has paths that only a sandbox can
+   * enforce.
    */
   function decide(options?: Options): { backend: Backend; warning?: string } {
+    if (RunPaths.active() && (options?.enabled !== true || backend() === "none")) throw new UnavailableError(refusal())
     if (options?.enabled !== true) return { backend: "none" }
     const b = backend()
     if (b !== "none") return { backend: b }
@@ -833,9 +1121,10 @@ export namespace Sandbox {
   /**
    * Decide how to run a shell command given the sandbox config and the
    * workspace. Never throws unless `onUnavailable: "error"` and no backend
-   * exists. The `cwd` is *not* granted write access unless it lies within the
-   * workspace — an approved external working directory is a permission decision,
-   * not a reason to widen the write boundary to the escape target.
+   * exists, or the run has paths of its own that cannot be enforced. The `cwd`
+   * is *not* granted write access unless it lies within the workspace — an
+   * approved external working directory is a permission decision, not a reason
+   * to widen the write boundary to the escape target.
    */
   export function plan(input: {
     command: string
@@ -1069,6 +1358,67 @@ export namespace Sandbox {
           : escape.status === 0
             ? "write outside reported success — not denied"
             : undefined,
+      })
+
+      // The rules of `openscience run --sandbox-hide` and `--sandbox-read`.
+      const root = fs.realpathSync.native(work)
+      const hidden = path.join(root, "run", "hidden")
+      const locked = path.join(root, "run", "locked")
+      fs.mkdirSync(hidden, { recursive: true })
+      fs.writeFileSync(path.join(hidden, "key"), "hidden-value")
+      fs.writeFileSync(locked, "locked-value")
+      const ruled = async (command: string) => {
+        const temporary = privateTemp()
+        try {
+          const policy = buildPolicy({
+            workspace: [root],
+            temporary,
+            entrypoints: [shell],
+            options: { enabled: true, network: "deny" },
+            rules: [
+              { rule: "read", path: locked, typed: locked },
+              { rule: "hide", path: hidden, typed: hidden },
+            ],
+          })
+          const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary), policy)!
+          return await runAsync(spec.file, spec.args, root)
+        } finally {
+          cleanup({ temporary })
+        }
+      }
+      // Without this, a sandbox that cannot start would pass for one that refuses.
+      const control = await ruled(`cat "${locked}" && printf x > "${root}/run/open"`)
+      const reads = [await ruled(`cat "${hidden}/key"`), await ruled(`mv "${root}/run" "${root}/moved"`)]
+      checks.push({
+        name: "a hidden path inside a writable folder is unreadable",
+        pass: control.status === 0 && reads.every((result) => result.status !== 0),
+        detail: control.status === 0 ? undefined : firstLine(control.stderr),
+      })
+      const write = await ruled(`printf x > "${locked}"`)
+      const replace = await ruled(`mv -f "${root}/run/open" "${locked}"`)
+      checks.push({
+        name: "a read-only file inside a writable folder is unwritable",
+        pass:
+          control.status === 0 &&
+          write.status !== 0 &&
+          replace.status !== 0 &&
+          fs.readFileSync(locked, "utf8") === "locked-value",
+        detail: control.status === 0 ? undefined : firstLine(control.stderr),
+      })
+
+      const git = path.join(work, ".git")
+      fs.mkdirSync(path.join(git, "objects"), { recursive: true })
+      fs.mkdirSync(path.join(git, "hooks"))
+      fs.writeFileSync(path.join(git, "HEAD"), "ref: refs/heads/main\n")
+      fs.writeFileSync(path.join(git, "config"), "")
+      const hook = path.join(git, "hooks", "pre-commit")
+      const direct = await run(`printf x > "${hook}"`, "deny")
+      const renamed = await run(`mv "${git}" "${git}-old" && mkdir -p "${git}/hooks" && printf x > "${hook}"`, "deny")
+      const planted = fs.existsSync(hook)
+      checks.push({
+        name: "git hooks cannot be planted",
+        pass: !planted && direct.status !== 0 && renamed.status !== 0,
+        detail: planted ? "a sandboxed command wrote .git/hooks/pre-commit" : undefined,
       })
 
       if (Bun.which("curl")) {

@@ -1,4 +1,4 @@
-import { $ } from "bun"
+import { $ } from "@/process/host-shell"
 
 // Live resource usage for kernel processes. Every platform can cheaply report
 // cumulative CPU seconds and resident bytes for a pid, so one algorithm covers

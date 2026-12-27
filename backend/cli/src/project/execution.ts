@@ -8,6 +8,7 @@ import { Project } from "./project"
 import { ProjectTrust } from "./trust"
 import { ProjectAccess } from "./access"
 import { Vcs } from "./vcs"
+import { HostPrograms } from "@/process/host-programs"
 
 /**
  * The single process-execution authority for a project session.
@@ -185,6 +186,7 @@ export namespace ExecutionAuthority {
     const projectRoots = [Instance.directory, Instance.worktree]
     const processReadable = [...new Set([...readable, ...projectRoots, ...(metadata ? [metadata] : [])])]
     const processWritable = [...new Set([...writable, ...projectRoots, ...(metadata ? [metadata] : [])])]
+    HostPrograms.exclude(...processWritable, ...(access.sandbox.allowWrite ?? []))
     const generation = crypto
       .createHash("sha256")
       .update(

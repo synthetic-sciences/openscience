@@ -16,6 +16,7 @@ import { CopilotAuthPlugin } from "./copilot"
 import { ProjectTrust } from "../project/trust"
 import { State } from "../project/state"
 import { AuthoritySignal } from "../project/authority-signal"
+import { $ } from "@/process/host-shell"
 
 export namespace Plugin {
   const log = Log.create({ service: "plugin" })
@@ -76,7 +77,7 @@ export namespace Plugin {
       worktree: Instance.worktree,
       directory: Instance.directory,
       serverUrl: Server.url(),
-      $: Bun.$,
+      $,
       signal: controller.signal,
     }
 

@@ -1,4 +1,5 @@
 import z from "zod"
+import { RunPaths } from "../sandbox/run-paths"
 
 /** Client for the desktop shell's visual channel (the other side of the wire is
  * frontend/desktop/src/visual/channel.mjs). */
@@ -40,8 +41,11 @@ export namespace VisualChannel {
     return process.env.OPENSCIENCE_DESKTOP_VISUAL_MODE === "web"
   }
 
+  /** Not in a run with path rules: the shell is another process, which opens
+   * and writes project files without knowing them. */
   export function available() {
     return (
+      !RunPaths.active() &&
       !!process.env.OPENSCIENCE_DESKTOP_VISUAL_URL &&
       /^[0-9a-f]{64}$/.test(process.env.OPENSCIENCE_DESKTOP_VISUAL_TOKEN ?? "")
     )

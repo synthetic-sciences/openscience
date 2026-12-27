@@ -1,5 +1,7 @@
 import { $ } from "bun"
 import { expect, test } from "bun:test"
+import fs from "fs"
+import path from "path"
 import { Project } from "../../src/project/project"
 import { Server } from "../../src/server/server"
 import { fullAccessExecution, tmpdir } from "../fixture/fixture"
@@ -41,3 +43,23 @@ for (const tracked of [false, true]) {
     )
   }, 30_000)
 }
+
+test("a push whose upstream cannot be saved is still reported as pushed", async () => {
+  await using access = await fullAccessExecution()
+  await using local = await tmpdir({ git: true })
+  await using origin = await tmpdir()
+  await $`git init --bare ${origin.path}`.quiet()
+  await $`git branch -M main && git remote add origin ${origin.path}`.cwd(local.path).quiet()
+  const created = await Project.fromDirectory(local.path)
+  fs.writeFileSync(path.join(local.path, ".git", "config.lock"), "")
+  const response = await Server.internalFetch()("http://openscience.internal/api/repo/push", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-openscience-project": created.project.id },
+    body: JSON.stringify({ branch: "main" }),
+  })
+  expect(await response.json()).toMatchObject({
+    pushed: true,
+    output: expect.stringContaining("the upstream was not saved: Git config is locked"),
+  })
+  expect((await $`git --git-dir=${origin.path} rev-parse refs/heads/main`.quiet().nothrow()).exitCode).toBe(0)
+}, 30_000)

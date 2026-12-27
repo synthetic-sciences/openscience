@@ -31,8 +31,17 @@ import { ForeignImport } from "../../session/foreign/import"
 
 const log = Log.create({ service: "server" })
 
+/** The requests that continue a session but answer 200, 202 or 204, or write to
+ * it, before SessionPrompt is asked, which refuses every other one. */
+const CONTINUES = /\/(message|prompt_async|summarize|subagents\/[^/]+\/continue)$/
+
 export const SessionRoutes = lazy(() =>
   new Hono()
+    .use("/:sessionID/*", async (c, next) => {
+      if (c.req.method === "POST" && CONTINUES.test(c.req.path))
+        await Session.assertRunPathsOf(c.req.param("sessionID"))
+      return next()
+    })
     .route("/:sessionID/github", GitHubPublicationRoutes())
     .route("/:sessionID/subagents", SubagentRoutes())
     .post(

@@ -1,3 +1,4 @@
+import { SafeDirectoryIO } from "./safe-directory-io"
 import { FileIdentity } from "./identity"
 import crypto from "node:crypto"
 import nodefs, { constants as FS } from "node:fs"
@@ -374,6 +375,7 @@ export namespace SafeTrashIO {
         close: () => handle.close(),
       }
       await verify(result)
+      await SafeDirectoryIO.confirm(expected, result.before)
       return result
     } catch (cause) {
       await handle.close()

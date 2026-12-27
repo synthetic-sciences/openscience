@@ -12,6 +12,7 @@ import { DARWIN_RESPONSIBILITY_ACTIVATION_SUFFIX } from "../process/darwin-respo
 import { OpenScience } from "../openscience"
 import { Shell } from "../shell/shell"
 import { TrustedExecutable } from "../process/trusted-executable"
+import { ProcessInput } from "@/util/process-input"
 
 async function settings() {
   return (await import("../server/routes/settings/compute")).ComputeSettings
@@ -357,7 +358,7 @@ export namespace ProviderCli {
       })
       if (!registered) throw new Error(`${spec.cli} exited before durable ownership was established`)
       if (process.platform === "linux" && wrapped.release) await WindowsJobLauncher.release(wrapped.release, child.pid)
-      if (stdin) child.stdin!.end(stdin)
+      if (stdin) ProcessInput.send(child.stdin, stdin)
       return { id, child, detached, identity, release: wrapped.release, completion, stdout, stderr }
     } catch (error) {
       await stop(id, child, detached, identity).catch(() => undefined)
