@@ -1,5 +1,6 @@
 import path from "path"
 import fs from "fs/promises"
+import os from "os"
 import { BlockList, isIP } from "net"
 import { lookup } from "node:dns/promises"
 import { request as httpRequest } from "node:http"
@@ -623,6 +624,8 @@ export namespace Network {
     ["10.0.0.0", 8],
     ["100.64.0.0", 10],
     ["127.0.0.0", 8],
+    // Azure's platform endpoint, reachable only from inside a virtual machine.
+    ["168.63.129.16", 32],
     ["169.254.0.0", 16],
     ["172.16.0.0", 12],
     ["192.0.0.0", 24],
@@ -789,7 +792,10 @@ export namespace Network {
       throw new Error(`Could not safely resolve ${target.hostname}: ${error}`)
     }
     if (!addresses.length) throw new Error(`Could not safely resolve ${target.hostname}: no addresses returned`)
-    const blocked = addresses.find((address) => !addressPublic(address))
+    const own = new Set(
+      Object.values(os.networkInterfaces()).flatMap((list) => (list ?? []).map((item) => item.address)),
+    )
+    const blocked = addresses.find((address) => !addressPublic(address) || own.has(address))
     if (blocked) {
       const hint = /^198\.(?:18|19)\./.test(blocked)
         ? ". If a TUN proxy supplies synthetic DNS, exclude this host from fake-IP mapping or opt into OPENSCIENCE_DNS_RESOLVER=cloudflare."
@@ -797,6 +803,13 @@ export namespace Network {
       throw new PolicyError(`Network access to non-public address ${blocked} for ${target.hostname} is blocked${hint}`)
     }
     return addresses
+  }
+
+  /** The addresses of a host, looked up once. Throws when one of them is not
+   * public or belongs to this computer. Connect to an address given here, never
+   * to the name again: a second look-up can give another answer. */
+  export async function resolvePublic(host: string, resolveAddresses?: Resolver): Promise<readonly string[]> {
+    return assertPublicResolution(url(`https://${canonicalDomain(host)}`), resolveAddresses)
   }
 
   function redirected(status: number) {
