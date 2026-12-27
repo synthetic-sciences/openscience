@@ -22,14 +22,22 @@ afterEach(() => {
   Session.releaseRunPaths()
 })
 
-/** A model that answers every request with one line and keeps what it was asked. */
-function provider() {
+type Sent = {
+  tools?: { function: { name: string } }[]
+  messages: { role: string; content?: unknown }[]
+}
+type Call = { name: string; input: Record<string, unknown> }
+
+/** A model that answers with one line, or with the tool call that `script` gives, and keeps what it was asked. */
+function provider(script: (request: Sent) => Call | undefined = () => undefined) {
   const requests: string[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      requests.push(await request.text())
+      const text = await request.text()
+      requests.push(text)
+      const call = script(JSON.parse(text) as Sent)
       const chunk = (delta: object, finish: string | null) =>
         `data: ${JSON.stringify({
           id: "chatcmpl-run-paths",
@@ -39,8 +47,20 @@ function provider() {
           choices: [{ index: 0, delta, finish_reason: finish }],
           ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } } : {}),
         })}\n\n`
+      const answer = call
+        ? {
+            tool_calls: [
+              {
+                index: 0,
+                id: `call_${requests.length}`,
+                type: "function",
+                function: { name: call.name, arguments: JSON.stringify(call.input) },
+              },
+            ],
+          }
+        : { content: "Done." }
       return new Response(
-        chunk({ role: "assistant", content: "Done." }, null) + chunk({}, "stop") + "data: [DONE]\n\n",
+        chunk({ role: "assistant", ...answer }, null) + chunk({}, call ? "tool_calls" : "stop") + "data: [DONE]\n\n",
         { headers: { "content-type": "text/event-stream" } },
       )
     },
@@ -226,7 +246,6 @@ test.skipIf(!Sandbox.available())(
   async () => {
     using model = provider()
     await using t = await setup(model.url)
-    type Sent = { tools?: { function: { name: string } }[] }
     // The request for the session title has no tools.
     const names = () =>
       model.requests
@@ -254,6 +273,61 @@ test.skipIf(!Sandbox.available())(
     expect((await t.run([...session, "--deny", "moda", "go on"])).stderr).toContain("remote_compute")
     expect(model.requests).toHaveLength(asked)
     expect((await t.run([...session, ...limits, "go on"])).code).toBe(0)
+  },
+  90_000,
+)
+
+test.skipIf(!Sandbox.available())(
+  "a subagent has the limits of its run",
+  async () => {
+    using host = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") })
+    const offered = (request: Sent) => request.tools?.map((tool) => tool.function.name) ?? []
+    const state = { worker: [] as string[], output: "" }
+    using model = provider((request) => {
+      const tools = offered(request)
+      const result = request.messages.findLast((message) => message.role === "tool")
+      if (tools.includes("task"))
+        return result
+          ? undefined
+          : { name: "task", input: { description: "Probe", prompt: "Run the probe.", subagent_type: "biology" } }
+      if (!tools.includes("bash")) return
+      state.worker = tools
+      if (!result) return { name: "bash", input: { command: "bash probe.sh", description: "Probe" } }
+      state.output = JSON.stringify(result.content)
+    })
+    await using t = await setup(model.url)
+    await using outside = await tmpdir()
+    const escaped = path.join(outside.path, "file")
+    await Bun.write(path.join(t.extra, "secret.txt"), "hidden-value")
+    // In a file, so that only the sandbox can stop it: the text of a command is checked before it starts.
+    const probe = [
+      `cat ${t.extra}/secret.txt`,
+      `(exec 3<>/dev/tcp/127.0.0.1/${host.port}) 2>/dev/null && echo net-open || echo net-closed`,
+      `touch ${escaped} 2>/dev/null && echo write-open || echo write-closed`,
+      "echo inside > inside.txt && cat inside.txt",
+    ].join("\n")
+    for (const dir of [t.root, t.project]) await Bun.write(path.join(dir, "probe.sh"), probe)
+    // The probe itself works: outside the sandbox everything is open.
+    const open = await new Response(Bun.spawn(["bash", "probe.sh"], { cwd: t.root }).stdout).text()
+    expect(open).toBe("hidden-valuenet-open\nwrite-open\ninside\n")
+    await fs.rm(escaped)
+
+    const limits = ["--sandbox-hide", t.extra, "--sandbox-allow-host", "none", "--deny", "webfetch", "--deny", "modal"]
+    const run = await t.run(["--workspace", "project", "--auto-approve", "--delegation", "standard", ...limits, "go"])
+    expect(run.code, run.stderr).toBe(0)
+    expect(state.output).toContain("net-closed")
+    expect(state.output).toContain("write-closed")
+    expect(state.output).toContain("inside")
+    expect(state.output).not.toContain("hidden-value")
+    expect(state.worker).not.toContain("webfetch")
+    expect(await Bun.file(escaped).exists()).toBe(false)
+
+    // The other choice: the worker of a program works alone.
+    const asked = model.requests.length
+    expect((await t.run(["--auto-approve", "--delegation", "off", ...limits, "go"])).code).toBe(0)
+    const alone = model.requests.slice(asked).map((text) => JSON.parse(text) as Sent)
+    expect(alone.some((request) => offered(request).includes("bash"))).toBe(true)
+    expect(alone.flatMap(offered)).not.toContain("task")
   },
   90_000,
 )
