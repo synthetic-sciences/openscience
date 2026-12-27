@@ -30,7 +30,7 @@ export namespace HostPrograms {
   /** Whether a command can change where `value` leads: it, a folder above it or
    * any link on the way is in a folder that commands can write in. The real
    * spelling counts as well: on macOS, `/Users/Me` and `/users/me` are one folder. */
-  function writable(value: string) {
+  export function writable(value: string) {
     if (!path.isAbsolute(value)) return true
     const within = (at: string) => [...state.roots].some((root) => Filesystem.contains(root, at))
     const split = (at: string) => at.split(path.sep).filter((part) => part && part !== ".")

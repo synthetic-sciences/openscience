@@ -6,6 +6,7 @@ import { lazy } from "@synsci/util/lazy"
 import { Log } from "@/util/log"
 import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
+import { EgressRuntime } from "./egress-runtime"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
 import { RunPaths } from "./run-paths"
@@ -66,6 +67,8 @@ export namespace Sandbox {
     /** The user approved this one command reaching the network: sockets are
      * allowed while filesystem confinement stays exactly as it is. */
     escalatedNetwork?: boolean
+    /** The way to the proxy, for a command that may reach listed hosts only. */
+    egress?: EgressRuntime.Route
   }
 
   export interface RunRules {
@@ -98,7 +101,8 @@ export namespace Sandbox {
   /** User-facing config knobs (mirrors Config.Sandbox, kept dependency-free). */
   export interface Options {
     enabled?: boolean
-    network?: "allow" | "deny"
+    /** `allowlist`: only the allowed hosts, through the proxy of OpenScience. */
+    network?: "allow" | "deny" | "allowlist"
     allowWrite?: string[]
     onUnavailable?: "warn" | "error" | "allow"
   }
@@ -279,6 +283,53 @@ export namespace Sandbox {
       fs.writeFileSync(path.join(bin, name), wrapper, { flag: "wx", mode: 0o700 })
     }
     return [bin, runtime.path ?? HostPrograms.userPath()].filter(Boolean).join(path.delimiter)
+  }
+
+  /** Where the Linux sandbox has the way to the proxy. */
+  const EGRESS = "/run/openscience"
+  /** The helper's port. Each sandbox has its own network, so it is always free. */
+  const EGRESS_PORT = 3128
+
+  /**
+   * Start the helper, wait until it listens, then become the command. The two
+   * parentheses matter: the command would otherwise have a child that it did not
+   * start. `env -i` and `/`: nothing of the project or the user may configure it.
+   */
+  const START_HELPER = `
+ready=/tmp/.openscience-egress
+(cd / && /usr/bin/env -i BUN_BE_BUN=1 ${EGRESS}/bun ${EGRESS}/egress/${EgressRuntime.HELPER} ${EGRESS}/egress/${EgressRuntime.SOCKET} ${EGRESS_PORT} "$ready" </dev/null >/dev/null 2>&1 &)
+n=0
+while [ ! -e "$ready" ]; do
+  n=$((n + 1))
+  if [ "$n" -gt 500 ]; then
+    echo "OpenScience could not start the network helper in the sandbox, so the command did not run." >&2
+    exit 126
+  fi
+  sleep 0.01
+done
+rm -f "$ready"
+exec "$@"`
+
+  /** Send the command's tools to the proxy, whatever proxy the user has. */
+  function withEgress(argv: string[], egress?: EgressRuntime.Route) {
+    if (!egress) return argv
+    const proxy =
+      egress.kind === "socket"
+        ? `http://127.0.0.1:${EGRESS_PORT}`
+        : `http://os:${egress.secret}@127.0.0.1:${egress.port}`
+    // What a command starts itself is in its own sandbox, so not behind the proxy.
+    const direct = "localhost,127.0.0.1,::1"
+    const both = (name: string, value: string) => [`${name}=${value}`, `${name.toUpperCase()}=${value}`]
+    const environment = [
+      ...both("http_proxy", proxy),
+      ...both("https_proxy", proxy),
+      ...both("all_proxy", ""),
+      ...both("no_proxy", direct),
+      // Node's own fetch looks at these variables only when told to.
+      "NODE_USE_ENV_PROXY=1",
+    ]
+    const command = ["/usr/bin/env", ...environment, ...argv]
+    return egress.kind === "socket" ? ["/bin/sh", "-c", START_HELPER, "sh", ...command] : command
   }
 
   function withTempEnvironment(argv: string[], temporary: string, runtimePath?: string) {
@@ -700,6 +751,8 @@ export namespace Sandbox {
       (value) => !tooBroadToConfine(value),
     )
     const aliases = (inputs: string[]) => (rules ? [] : mountAliases(inputs))
+    const sandbox = backend()
+    const listed = input.options.network === "allowlist" && input.escalateNetwork !== true
     return {
       writable,
       readable,
@@ -735,6 +788,7 @@ export namespace Sandbox {
       },
       network: (input.options.network ?? "allow") !== "deny" || input.escalateNetwork === true,
       escalatedNetwork: input.escalateNetwork === true,
+      ...(listed && sandbox !== "none" ? { egress: EgressRuntime.route(sandbox) } : {}),
     }
   }
 
@@ -792,6 +846,9 @@ export namespace Sandbox {
     // The one exception is a command the user approved for network access
     // (a push, a fetch, an upload): it runs with sockets but the same files.
     if (policy.escalatedNetwork) lines.push("(allow network*)", "(allow system-socket)")
+    // The proxy asks for a secret there: any program here can reach a local port.
+    if (policy.egress?.kind === "port")
+      lines.push(`(allow network-outbound (remote tcp "localhost:${policy.egress.port}"))`)
     const readable = withPrivateAliases(settled(policy, policy.readable))
     if (readable.length) {
       lines.push(
@@ -1027,6 +1084,12 @@ export namespace Sandbox {
       if (fs.statSync(source).isDirectory()) args.push("--tmpfs", destination)
       else args.push("--ro-bind-try", "/dev/null", destination)
     }
+    // The folder, not the socket in it: a link in place of the socket would then
+    // lead nowhere. These are the last mounts, so nothing covers them.
+    if (policy.egress?.kind === "socket") {
+      args.push("--ro-bind", policy.egress.folder, `${EGRESS}/egress`)
+      args.push("--ro-bind", process.execPath, `${EGRESS}/bun`)
+    }
     // Bubblewrap creates missing destination ancestors in the empty root while
     // assembling nested mounts. Those directories are scaffolding, not policy
     // grants: for example, mounting /home/user/.bun read-only must not leave
@@ -1064,11 +1127,17 @@ export namespace Sandbox {
     // By full path: the child gets the user's PATH, and a bare name is looked up there.
     switch (backend()) {
       case "seatbelt":
-        return { file: launcher("sandbox-exec"), args: ["-p", seatbeltProfile(policy), ...argv] }
+        return {
+          file: launcher("sandbox-exec"),
+          args: ["-p", seatbeltProfile(policy), ...withEgress(argv, policy.egress)],
+        }
       case "bubblewrap": {
         // Bubblewrap can only mount over what exists; Seatbelt matches names.
         const prepared = { ...policy, protected: GitGuard.prepare(policy.protected ?? []) }
-        return { file: launcher("bwrap"), args: [...bubblewrapArgs(prepared), "--", ...argv] }
+        return {
+          file: launcher("bwrap"),
+          args: [...bubblewrapArgs(prepared), "--", ...withEgress(argv, policy.egress)],
+        }
       }
       default:
         return null
