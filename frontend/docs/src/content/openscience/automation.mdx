@@ -122,7 +122,7 @@ To close the network completely, use `--sandbox-allow-host none`. Commands then 
 openscience run --auto-approve \
   --sandbox-allow-host none \
   --deny modal --deny remote_compute --deny provider_compute \
-  --deny task --deny webfetch --deny external_directory \
+  --deny webfetch --deny external_directory \
   "Do the task in TASK.md"
 ```
 
@@ -141,6 +141,8 @@ openscience run --auto-approve \
 | `network`            | The network of commands, also for the hosts in **Settings → Network** |
 
 `--sandbox-allow-host none` closes the network of commands only. For a run that must reach nothing but its model provider, also deny `modal`, `remote_compute`, `provider_compute`, `webfetch`, `websearch`, `codesearch`, `literature`, `generate_image`, `drive_source`, `github_source` and `mcp`.
+
+To choose how much a run uses delegated workers, use `--delegation`; `--delegation off` makes it work alone. Delegated workers have the same limits as the run.
 
 An unknown name stops the run, and the error lists all names. The names cover OpenScience's own tools: to stop a shell command such as `ssh` or `modal run`, close the network too. Like the other limits, `--deny` needs the sandbox, does not work with `--attach`, and must be given again to continue the session.
 
