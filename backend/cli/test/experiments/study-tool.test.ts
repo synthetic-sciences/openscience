@@ -1,15 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
 import path from "node:path"
 import { Experiments } from "../../src/experiments"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { ExperimentsTool } from "../../src/tool/experiments"
 import { StudyTool } from "../../src/tool/study"
 import type { Tool } from "../../src/tool/tool"
 import { tmpdir, trustProject } from "../fixture/fixture"
 
-afterEach(() => Experiments.close())
+afterEach(() => {
+  RunPaths.reset()
+  Experiments.close()
+})
 
 type Asked = { permission: string; patterns?: string[]; always?: string[]; metadata?: Record<string, unknown> }
 
@@ -29,6 +34,36 @@ function context(sessionID: string, asked: Asked[] = []): Tool.Context {
 }
 
 describe("study and experiments tools", () => {
+  test("a study in a read-only folder is refused before it is recorded", async () => {
+    await using tmp = await tmpdir()
+    await fs.mkdir(path.join(tmp.path, "data"))
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        await trustProject()
+        const session = await Session.create({})
+        const study = await StudyTool.init()
+        RunPaths.set({ read: ["data"] }, tmp.path)
+        await expect(
+          study.execute(
+            {
+              action: "create",
+              name: "s",
+              purpose: "p",
+              metric: "val_loss",
+              direction: "minimize",
+              budget: { maxRuns: 1 },
+              root: "data",
+            },
+            context(session.id),
+          ),
+        ).rejects.toThrow("is read-only in this run")
+        expect(await Experiments.studyForSession(session.id)).toBeUndefined()
+        expect(await fs.readdir(path.join(tmp.path, "data"))).toEqual([])
+      },
+    })
+  })
+
   test("create, propose, status, record and conclude keep one study per session and render the ledger", async () => {
     await using tmp = await tmpdir()
     await Instance.provide({

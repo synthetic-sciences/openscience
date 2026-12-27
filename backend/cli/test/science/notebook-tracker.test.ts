@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../../src/project/instance"
@@ -12,7 +12,10 @@ import { NotebookSeen } from "../../src/science/notebook/seen"
 import { NotebookTracker, changedLines } from "../../src/science/notebook/tracker"
 import { NotebookDelivery } from "../../src/science/notebook/deliver"
 import "../../src/tool/notebook"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { executionSession, tmpdir } from "../fixture/fixture"
+
+afterEach(() => RunPaths.reset())
 
 const nb = (...sources: string[]) =>
   JSON.stringify({
@@ -600,3 +603,29 @@ test("a person run that times out or is aborted, stopping the kernel, records on
     },
   })
 }, 30_000)
+
+test("a notebook replaced by a link to a hidden file tells the agent nothing about it", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const file = path.join(tmp.path, "a.ipynb")
+      const mine = nb("a = 1")
+      await Bun.write(path.join(tmp.path, "private", "grader.ipynb"), nb("ANSWER = 42"))
+      await fs.writeFile(file, mine)
+      await NotebookTracker.remember(file, mine)
+      await NotebookSeen.markKnown(session.id, file, parseCodeCells(file, mine))
+      await ran(session.id, "a.ipynb", "id:c0", "a = 1")
+      RunPaths.set({ hide: ["private"] }, tmp.path)
+      await fs.rm(file)
+      await fs.symlink("private/grader.ipynb", file)
+      await NotebookTracker.handle({ file, actor: "outside" })
+      expect(await events(session.id)).toEqual([])
+      const pending = await NotebookDelivery.pending(session.id, false)
+      expect(pending?.text ?? "").not.toContain("ANSWER")
+      await pending?.told()
+      expect((await NotebookSeen.read(session.id)).seen["a.ipynb"]).toEqual({ "id:c0": codeHash("a = 1") })
+    },
+  })
+})

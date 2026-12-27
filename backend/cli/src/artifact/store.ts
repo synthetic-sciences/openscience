@@ -91,6 +91,8 @@ export namespace ArtifactStore {
     mimeType?: string
     messageID?: string
     captureQuality?: CaptureQuality
+    /** What the content must be. Other bytes are refused, not stored. */
+    expected?: { sha256: string; size: number }
     execution?: Omit<Execution, "id" | "artifactVersionID" | "createdAt">
   }
 
@@ -475,6 +477,10 @@ export namespace ArtifactStore {
     // stream itself so concurrent large saves cannot each observe the same
     // free bytes and collectively consume the safety reserve.
     const staged = await stage(input.content)
+    if (input.expected && (staged.sha256 !== input.expected.sha256 || staged.size !== input.expected.size)) {
+      await fs.rm(staged.file, { force: true })
+      throw new Error(`Immutable artifact verification failed for ${input.sourcePath}`)
+    }
     const db = await prepare()
     const target = blob(staged.sha256)
     const now = Date.now()

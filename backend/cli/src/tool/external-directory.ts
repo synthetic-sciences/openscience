@@ -106,6 +106,7 @@ export async function assertExternalDirectory(
 
   const canonical = await Filesystem.canonical(target)
   if (!canonical) throw new SessionFilesystem.InvalidPathError({ path: path.resolve(target) })
+  SessionFilesystem.assertRunPath(ctx.sessionID, canonical, options?.access ?? "read")
   // Private sign-ins: refused before any approval, a project or outside
   // folder above it included, and however the path was reached.
   if (await SignInStorage.contains(canonical)) {

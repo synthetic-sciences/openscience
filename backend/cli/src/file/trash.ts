@@ -14,6 +14,7 @@ import { SafeFileIO } from "./safe-io"
 import { SafeTrashIO } from "./safe-trash-io"
 import { Project } from "@/project/project"
 import { Log } from "@/util/log"
+import { RunPaths } from "@/sandbox/run-paths"
 
 /** Recoverable trash for source and workspace files. Recovery metadata stays
  * in the protected data root; new payloads stay beside their authorized source
@@ -236,7 +237,10 @@ export namespace FileTrash {
         .filter((value): value is string => !!value && value !== target && Filesystem.contains(value, target))
         .map(async (value) => ((await fs.stat(value).catch(() => undefined))?.isDirectory() ? value : undefined)),
     )
-    return candidates.filter((value): value is string => !!value).toSorted((a, b) => b.length - a.length)[0]
+    // The trash folder is made in the owner, so a read-only path of this run is none.
+    return candidates
+      .filter((value): value is string => !!value && !RunPaths.refuses(value, "write"))
+      .toSorted((a, b) => b.length - a.length)[0]
   }
 
   type AuthorizationScope = {

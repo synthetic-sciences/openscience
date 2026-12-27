@@ -8,6 +8,7 @@ import { Instance } from "../../src/project/instance"
 import { ProjectRoutes } from "../../src/server/routes/project"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { clearCache, resetRateLimits } from "../../src/science/connectors/http"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { executionSession, tmpdir } from "../fixture/fixture"
 import { tinyPDF } from "./fixtures/tiny-pdf"
 
@@ -36,6 +37,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  RunPaths.reset()
   globalThis.fetch = realFetch
   await fs.rm(dir, { recursive: true, force: true })
 })
@@ -217,6 +219,35 @@ describe("literature read", () => {
     expect(result.output).toContain("example.com: Request failed with status code: 403")
     expect(result.output).toContain("Open in principle")
     expect(result.output).toContain("do not retry this download")
+  })
+
+  test("the paper cache follows the paths of the run", async () => {
+    await fs.mkdir(path.join(dir, "data"))
+    await fs.mkdir(path.join(dir, "private"))
+    await Bun.write(path.join(dir, "private", "notes.txt"), "the hidden answer")
+    route((url) =>
+      url.includes("openalex.org")
+        ? new Response(GATED)
+        : new Response("<html><body><p>Page text</p></body></html>", { headers: { "content-type": "text/html" } }),
+    )
+    const first = await run({ action: "read", ref: "10.1000/gated.1" })
+    expect(first.result.metadata.status).toBe("webpage")
+    const workspace = await Instance.provide({
+      directory: dir,
+      fn: () => SessionFilesystem.workspace(first.sessionID),
+    })
+    const papers = path.join(workspace, "papers")
+    const text = (await fs.readdir(papers)).find((name) => name.endsWith(".txt"))!
+    RunPaths.set({ read: ["data"], hide: ["private"] }, dir)
+
+    await fs.rm(path.join(papers, text))
+    await fs.symlink(path.join(dir, "private", "notes.txt"), path.join(papers, text))
+    const again = () => run({ action: "read", ref: "10.1000/gated.1" }, first.sessionID)
+    await expect(again()).rejects.toThrow("is hidden in this run")
+    await fs.rm(papers, { recursive: true })
+    await fs.symlink(path.join(dir, "data"), papers)
+    await expect(again()).rejects.toThrow("is read-only in this run")
+    expect(await fs.readdir(path.join(dir, "data"))).toEqual([])
   })
 
   test("reopens a cited edition after a project restart and explains source changes and loss", async () => {

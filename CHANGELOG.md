@@ -8,6 +8,10 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox, so they do not work on Windows. A session that ran with them continues only through `openscience run --session` with the options again.
+
+- Connecting another folder to a conversation no longer cancels its running SSH or Modal job.
+
 - Undo, the list of changed files and file diffs no longer hang in projects with many files or large changes.
 
 - Security: Python checks that OpenScience makes itself, such as looking for PyMuPDF or testing a named environment, now run in the sandbox. A Python with an editable install loads code from the project, and an approved package install can replace an environment's Python. A task environment can no longer be named `Python` or `R`, because macOS treats that as the built-in one.

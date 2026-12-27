@@ -7,6 +7,10 @@ import path from "node:path"
 import type { Readable } from "node:stream"
 import type { ModalAdapter } from "../modal/adapter"
 import { TrustedExecutable } from "../../process/trusted-executable"
+import { SafeDirectoryIO } from "../../file/safe-directory-io"
+import { HostPath } from "../../sandbox/host-path"
+import { RunPaths } from "../../sandbox/run-paths"
+import { Filesystem } from "../../util/filesystem"
 import { ProcessInput } from "@/util/process-input"
 
 export namespace SshAdapter {
@@ -567,6 +571,10 @@ def descend(base, parts, create):
         raise
 
 rootfd = os.open(root, directory)
+if len(sys.argv) > 3:
+    opened = os.fstat(rootfd)
+    if sys.argv[3] != "%d:%d" % (opened.st_dev, opened.st_ino):
+        raise RuntimeError("SSH output destination changed during delivery")
 stagefd = os.open(staging, directory)
 try:
     for item in manifest["files"]:
@@ -1654,7 +1662,9 @@ finally:
         if (work !== target && !target.startsWith(`${work}${path.sep}`))
           throw new Error(`SSH input escaped staging: ${file.path}`)
         await fs.mkdir(path.dirname(target), { recursive: true })
-        await fs.copyFile(current, target)
+        // Checked here too: an earlier process, without this run's rules, may
+        // have approved the file.
+        await HostPath.copyOut(current, target)
         const info = await fs.stat(target)
         if (info.size !== file.size || (await hash(target, options.signal, file.size)) !== file.sha256) {
           throw new Error(`SSH input staging integrity check failed: ${file.path}`)
@@ -1756,10 +1766,16 @@ finally:
     }
   }
 
-  async function install(root: string, staging: string, files: Manifest["files"], options: OperationOptions) {
+  async function install(
+    root: string,
+    staging: string,
+    files: Manifest["files"],
+    options: OperationOptions & { identity?: string },
+  ) {
     // -I: no modules from the current folder, the project, where a sandboxed
     // command could have written one. -S: none from an editable install of it.
-    const proc = spawn("python3", ["-I", "-S", "-c", BROKER, root, staging], {
+    const args = ["-I", "-S", "-c", BROKER, root, staging, ...(options.identity ? [options.identity] : [])]
+    const proc = spawn("python3", args, {
       env: process.env,
       stdio: ["pipe", "pipe", "pipe"],
     })
@@ -1774,7 +1790,16 @@ finally:
     throw new Error(detail || "SSH output installation broker failed")
   }
 
-  export async function deliver(archive: string, root: string, options: OperationOptions = {}) {
+  /** Put the outputs in place. One that this run refuses goes to `keep` and is
+   * reported, so it does not cost the caller the other results. */
+  export async function deliver(
+    archive: string,
+    root: string,
+    options: OperationOptions & {
+      /** Where a refused output goes, as the remote copy is released later. */
+      keep?: string
+    } = {},
+  ) {
     const parsed: unknown = JSON.parse(
       (await member(archive, "manifest.json", { ...options, maxBytes: MANIFEST_BYTES })).toString("utf8"),
     )
@@ -1803,6 +1828,28 @@ finally:
     if (files.reduce((sum, item) => sum + item.size, 0) > 20 * 1024 * 1024 * 1024) {
       throw new Error("SSH outputs exceed the 20 GiB recovery limit")
     }
+    // The broker below follows no symlink under the root, so these are the
+    // real paths it writes. It also proves that it opened this same root.
+    const top = RunPaths.active() ? await fs.realpath(root) : root
+    // The job recorded a real path, so another one means a swapped folder.
+    if (RunPaths.active() && top !== path.resolve(root)) {
+      throw new Error("SSH output destination changed during delivery")
+    }
+    const place = RunPaths.active() ? await SafeDirectoryIO.locate(top) : undefined
+    const refused: { path: string; message: string }[] = []
+    if (RunPaths.active()) {
+      for (const item of files) {
+        const target = path.join(top, item.path)
+        // The broker writes at this name and follows no link. The disk may
+        // ignore letter case, so the name it really has must pass as well.
+        const found = await Filesystem.canonical(target)
+        const rule = RunPaths.refuses(target, "write") ?? (found && RunPaths.refuses(found, "write"))
+        if (rule) refused.push({ path: item.path, message: new RunPaths.RefusedError(item.path, rule).message })
+      }
+    }
+    const { keep } = options
+    if (refused.length && !keep) throw new Error(refused.map((item) => item.message).join(" "))
+    const allowed = files.filter((item) => !refused.some((entry) => entry.path === item.path))
     const staging = await fs.mkdtemp(path.join(path.dirname(archive), "ssh-delivery-"))
     try {
       for (const item of files) {
@@ -1818,8 +1865,13 @@ finally:
           throw new Error(`SSH output failed integrity verification: ${item.path}`)
         }
       }
-      await install(root, staging, files, options)
-      return files.map((item) => ({ ...item, modified_at: new Date().toISOString() }))
+      for (const item of refused) {
+        const target = path.join(keep!, item.path)
+        await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 })
+        await fs.rename(path.join(staging, item.path), target)
+      }
+      await install(top, staging, allowed, { ...options, identity: place && `${place.dev}:${place.ino}` })
+      return { files: allowed.map((item) => ({ ...item, modified_at: new Date().toISOString() })), refused }
     } finally {
       await fs.rm(staging, { recursive: true, force: true })
     }

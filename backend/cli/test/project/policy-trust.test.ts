@@ -61,7 +61,9 @@ test("untrusted project agent and permission policy cannot auto-grant external p
         metadata: { filesystem: { path: external.path, access: "read" } },
         ruleset: [{ permission: "external_directory", pattern: "*", action: "allow" }],
       })
-      await Bun.sleep(20)
+      // A reply before the question exists is ignored, and the request then never ends.
+      while (!(await PermissionNext.list()).some((item) => item.id === "permission_untrusted_external"))
+        await Bun.sleep(5)
       await PermissionNext.reply({ requestID: "permission_untrusted_external", reply: "reject" })
       await expect(request).rejects.toBeInstanceOf(PermissionNext.RejectedError)
       expect(

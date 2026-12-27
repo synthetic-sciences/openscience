@@ -5,6 +5,7 @@ import { Papers } from "@/research/papers"
 import { Literature } from "@/research/literature"
 import { privateCopy } from "@/file/private-copy"
 import { SafeFileIO } from "@/file/safe-io"
+import { HostPath } from "@/sandbox/host-path"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Tool } from "./tool"
 import { WebFetchTool } from "./webfetch"
@@ -73,12 +74,16 @@ const cached = (file: string) =>
 
 /** The PDF tools open the path again themselves, so they get a private copy. */
 async function extract(pdf: string, signal: AbortSignal) {
+  await HostPath.allow(pdf, "read")
   await using copy = await privateCopy(pdf, MAX_PAPER)
   return copy && (await Literature.extract(copy.file, signal))
 }
 
 async function readCache(dir: string, key: string): Promise<Cached | undefined> {
   const text = path.join(dir, `${key}.txt`)
+  // A cache that leads to a refused file is an error, not an empty cache.
+  await HostPath.allow(path.join(dir, `${key}.json`), "read")
+  await HostPath.allow(text, "read")
   const body = await cached(text)
   if (body === undefined) return undefined
   const meta = await cached(path.join(dir, `${key}.json`))
@@ -89,10 +94,10 @@ async function readCache(dir: string, key: string): Promise<Cached | undefined> 
 }
 
 async function writeCache(dir: string, key: string, value: Omit<Cached, "text">) {
-  await SafeFileIO.ensureDirectory(dir)
+  await HostPath.ensure(dir)
   const text = path.join(dir, `${key}.txt`)
-  await SafeFileIO.put(text, value.pages.join(PAGE_SEPARATOR))
-  await SafeFileIO.put(
+  await HostPath.put(text, value.pages.join(PAGE_SEPARATOR))
+  await HostPath.put(
     path.join(dir, `${key}.json`),
     JSON.stringify({
       pdf: value.pdf,
@@ -119,9 +124,10 @@ async function download(url: string, key: string, dir: string, ctx: Tool.Context
   if (!info?.path) return { kind: "webpage" as const, text: result.output }
   // The broker reports the file relative to the session workspace root.
   const staged = path.isAbsolute(info.path) ? info.path : path.join(path.dirname(dir), info.path)
-  await SafeFileIO.ensureDirectory(dir)
+  await HostPath.ensure(dir)
   const target = path.join(dir, `${key}.pdf`)
-  await SafeFileIO.put(target, (await SafeFileIO.read(staged, { maxBytes: MAX_PAPER })).bytes)
+  await HostPath.allow(staged, "read")
+  await HostPath.put(target, (await SafeFileIO.read(staged, { maxBytes: MAX_PAPER })).bytes)
   await fs.unlink(staged).catch(() => {})
   return { kind: "pdf" as const, path: target, contentType: info.contentType, sha256: info.sha256 }
 }
@@ -298,6 +304,7 @@ export const LiteratureTool = Tool.define<Contract, Record<string, unknown>>("li
     const resolved = await Literature.resolve(reference, ctx.abort)
     ctx.abort.throwIfAborted()
     const dir = path.join(await fs.realpath(await SessionFilesystem.workspace(ctx.sessionID)), "papers")
+    await HostPath.allow(dir, "write")
     const maxChars = MAX_CHARS
 
     const heading = [

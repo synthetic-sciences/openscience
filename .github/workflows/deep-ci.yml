@@ -159,6 +159,10 @@ jobs:
               test/tool/git-protection.test.ts
               test/tool/bash-sandbox.test.ts
               test/tool/grep-links.test.ts
+              test/tool/run-paths.test.ts
+              test/session/run-paths.test.ts
+              test/session/run-paths-continue.test.ts
+              test/cli/run-sandbox-paths.test.ts
               test/process/host-programs.test.ts
               test/experiments/study-links.test.ts
               test/science/literature-extractor.test.ts

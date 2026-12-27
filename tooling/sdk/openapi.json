@@ -28077,7 +28077,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -28225,7 +28226,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -28367,7 +28369,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -28485,7 +28488,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -28682,7 +28686,8 @@
                           "api",
                           "tool",
                           "handoff",
-                          "parent"
+                          "parent",
+                          "run"
                         ]
                       },
                       "time": {
@@ -36076,7 +36081,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -36326,7 +36332,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -36511,7 +36518,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -36805,7 +36813,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -63833,7 +63842,8 @@
                       "api",
                       "tool",
                       "handoff",
-                      "parent"
+                      "parent",
+                      "run"
                     ]
                   },
                   "time": {
@@ -69320,6 +69330,10 @@
           },
           "cacheKey": {
             "type": "string"
+          },
+          "runPaths": {
+            "type": "boolean",
+            "const": true
           },
           "summary": {
             "type": "object",

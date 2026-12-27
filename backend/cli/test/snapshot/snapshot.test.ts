@@ -1,11 +1,14 @@
-import { test, expect } from "bun:test"
+import { afterEach, test, expect } from "bun:test"
 import { $ } from "bun"
 import { Snapshot } from "../../src/snapshot"
 import { Instance } from "../../src/project/instance"
 import { tmpdir } from "../fixture/fixture"
 import { Global } from "../../src/global"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import fs from "fs/promises"
 import path from "path"
+
+afterEach(() => RunPaths.reset())
 
 async function bootstrap() {
   return tmpdir({
@@ -1413,6 +1416,77 @@ test("diffFull with whitespace changes", async () => {
       const whitespaceDiff = diffs[0]
       expect(whitespaceDiff.file).toBe("whitespace.txt")
       expect(whitespaceDiff.additions).toBeGreaterThan(0)
+    },
+  })
+})
+
+test("a hidden file is not staged, compared, restored or deleted", async () => {
+  await using tmp = await bootstrap()
+  const hidden = path.join(tmp.path, "run [1]", "private", "answer.txt")
+  await Bun.write(hidden, "hidden one")
+  await Bun.write(path.join(tmp.path, "run [1]", "notes.txt"), "notes")
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const git = path.join(Global.Path.data, "snapshot", Instance.project.id)
+      // An earlier run, without the flag, has the file in its snapshot.
+      const old = (await Snapshot.track())!
+      await Bun.write(hidden, "hidden two")
+      RunPaths.set({ hide: ["run [1]/private"] }, tmp.path)
+
+      const before = (await Snapshot.track())!
+      const names = await $`git --git-dir ${git} ls-tree -r --name-only ${before}`.text()
+      expect(names).toContain("run [1]/notes.txt")
+      expect(names).not.toContain("answer.txt")
+      await Bun.write(hidden, "hidden three")
+      await Bun.write(path.join(tmp.path, "a.txt"), "changed")
+      expect((await Snapshot.patch(old)).files).toEqual([path.join(tmp.path, "a.txt")])
+      expect(await Snapshot.diff(old)).not.toContain("answer.txt")
+      expect((await Snapshot.diffFull(old, before)).map((item) => item.file)).toEqual([])
+
+      const all = await Snapshot.restore(old)
+      expect(all).toMatchObject({ status: "applied", restored: ["a.txt"], removed: [], skipped: [] })
+      for (const snapshot of [old, before]) {
+        const named = await Snapshot.restore(snapshot, [hidden])
+        expect(named).toMatchObject({ status: "partial", restored: [], removed: [] })
+        expect(named.errors[0]?.message).toContain("is hidden in this run")
+      }
+      expect(await Bun.file(hidden).text()).toBe("hidden three")
+    },
+  })
+})
+
+test("a restore does not change a read-only file or a folder that holds a protected one", async () => {
+  await using tmp = await bootstrap()
+  const config = path.join(tmp.path, "config.yaml")
+  await Bun.write(config, "a: 1")
+  await Bun.write(path.join(tmp.path, "run"), "a file for now")
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const before = (await Snapshot.track())!
+      await Bun.write(config, "a: 2")
+      await fs.rm(path.join(tmp.path, "run"))
+      const hidden = path.join(tmp.path, "run", "private", "answer.txt")
+      await Bun.write(hidden, "hidden")
+      const added = path.join(tmp.path, "data", "added.txt")
+      await Bun.write(added, "added")
+      await Bun.write(path.join(tmp.path, "a.txt"), "changed")
+      RunPaths.set({ hide: ["run/private"], read: ["config.yaml", "data"] }, tmp.path)
+
+      // The restore would put the file `run` where the folder is, and drop the hidden file with it.
+      for (const result of [
+        await Snapshot.restore(before, [config, added, path.join(tmp.path, "run"), path.join(tmp.path, "a.txt")]),
+        await Snapshot.revert([{ hash: before, files: [config, added, path.join(tmp.path, "run")] }]),
+      ]) {
+        expect(result.status).toBe("partial")
+        expect(result.skipped.toSorted()).toEqual(["config.yaml", "data/added.txt", "run"])
+        expect(result.removed).toEqual([])
+      }
+      expect(await Bun.file(config).text()).toBe("a: 2")
+      expect(await Bun.file(added).text()).toBe("added")
+      expect(await Bun.file(hidden).text()).toBe("hidden")
+      expect(await Bun.file(path.join(tmp.path, "a.txt")).text()).toBe(tmp.extra.aContent)
     },
   })
 })
