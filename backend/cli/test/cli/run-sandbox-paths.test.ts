@@ -221,6 +221,43 @@ test.skipIf(!Sandbox.available())(
   90_000,
 )
 
+test.skipIf(!Sandbox.available())(
+  "a run with no host and denied tools does not offer them, and needs the limits again to go on",
+  async () => {
+    using model = provider()
+    await using t = await setup(model.url)
+    type Sent = { tools?: { function: { name: string } }[] }
+    // The request for the session title has no tools.
+    const names = () =>
+      model.requests
+        .map((request) => JSON.parse(request) as Sent)
+        .findLast((request) => request.tools?.length)!
+        .tools!.map((tool) => tool.function.name)
+    expect((await t.run(["do x"])).code).toBe(0)
+    expect(names()).toContain("task")
+    expect(names()).toContain("webfetch")
+
+    const limits = ["--sandbox-allow-host", "none", "--deny", "task", "--deny", "webfetch", "--deny", "modal"]
+    const first = await t.run([...limits, "do x"])
+    expect(first.stderr).toBe("")
+    expect(first.code).toBe(0)
+    expect(names()).toContain("bash")
+    expect(names()).not.toContain("task")
+    expect(names()).not.toContain("webfetch")
+    expect(model.requests.join()).toContain("Network for commands: none")
+
+    const asked = model.requests.length
+    const session = ["--session", JSON.parse(first.stdout.split("\n")[0]!).sessionID as string]
+    const refused = await t.run([...session, "go on"])
+    expect(refused.stderr).toContain("--deny")
+    expect(refused.code).toBe(RunEvents.ExitCode.usage)
+    expect((await t.run([...session, "--deny", "moda", "go on"])).stderr).toContain("remote_compute")
+    expect(model.requests).toHaveLength(asked)
+    expect((await t.run([...session, ...limits, "go on"])).code).toBe(0)
+  },
+  90_000,
+)
+
 describe.skipIf(!Sandbox.available())("the network of a run with allowed hosts", () => {
   const managed = process.env.OPENSCIENCE_TEST_MANAGED_CONFIG_DIR!
   afterEach(() => fs.rm(managed, { recursive: true, force: true }))

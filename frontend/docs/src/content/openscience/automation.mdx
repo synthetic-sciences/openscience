@@ -110,6 +110,36 @@ To use one list for all your sessions, see [Network commands and publishing](/op
 - Some hosts share their servers with other sites (a CDN). A listed host of this kind can also serve those sites.
 - Programs must use the proxy that `HTTPS_PROXY` names. `ssh`, `git` over SSH, and programs that ignore the proxy have no network. Use HTTPS addresses for `git`.
 - When OpenScience stops, a local job that continues in the background loses its network.
+
+To close the network completely, use `--sandbox-allow-host none`. Commands then reach no host, and no approval changes that.
+
+## Take permissions away from a run
+
+`--deny` takes a permission away for the whole run. You can repeat it. No setting, agent rule, saved approval or `--auto-approve` gives it back, and delegated workers do not have it either.
+
+```bash
+openscience run --auto-approve \
+  --sandbox-allow-host none \
+  --deny modal --deny remote_compute --deny provider_compute \
+  --deny task --deny webfetch --deny external_directory \
+  "Do the task in TASK.md"
+```
+
+| Name                 | What it stops                                                       |
+| -------------------- | ------------------------------------------------------------------- |
+| `modal`              | Modal jobs                                                          |
+| `remote_compute`     | SSH jobs and remote scientific capabilities                         |
+| `provider_compute`   | The compute tool of other providers                                 |
+| `task`               | Delegated workers                                                   |
+| `webfetch`           | Opening web pages                                                   |
+| `external_directory` | New folders that the agent asks for                                 |
+| `network`            | The network of commands, also for the hosts in **Settings → Network** |
+
+An unknown name stops the run, and the error lists all names. The names cover OpenScience's own tools: to stop a shell command such as `ssh` or `modal run`, close the network too. Like the other limits, `--deny` needs the sandbox, does not work with `--attach`, and must be given again to continue the session.
+
+## Folders from earlier approvals
+
+A run with `--deny` or any `--sandbox-*` option uses the project folder, its own session folder and the folders in its options. It leaves out folders that you connected or approved before. With `--auto-approve`, a new folder still opens when the agent asks for it, unless you add `--deny external_directory`.
 - A network that needs a company or university proxy is not supported yet.
 
 ## Read events

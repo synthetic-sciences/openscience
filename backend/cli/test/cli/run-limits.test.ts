@@ -1,0 +1,245 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { claimSandbox, takeRunPaths } from "../../src/cli/cmd/run"
+import { Config } from "../../src/config/config"
+import { PermissionNext } from "../../src/permission/next"
+import { HostPrograms } from "../../src/process/host-programs"
+import { Instance } from "../../src/project/instance"
+import { EgressRuntime } from "../../src/sandbox/egress-runtime"
+import { RunPaths } from "../../src/sandbox/run-paths"
+import { Sandbox } from "../../src/sandbox/sandbox"
+import { Session } from "../../src/session"
+import { SessionFilesystem } from "../../src/session/filesystem"
+import { TaskTool } from "../../src/tool/task"
+import { ToolVisibility } from "../../src/tool/visibility"
+import { fullAccessExecution, tmpdir } from "../fixture/fixture"
+
+afterEach(() => RunPaths.reset())
+
+const within = async (fn: (directory: string) => Promise<void>) => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({ directory: tmp.path, fn: () => fn(tmp.path) })
+}
+
+/** Commands reach the hosts of the Network page, as a user can set it. */
+async function listed(fn: () => Promise<void>) {
+  const before = await Config.trustedSandbox()
+  await Config.setSandbox({ enabled: true, network: "allowlist" })
+  try {
+    await fn()
+  } finally {
+    await Config.setSandbox({ enabled: before.enabled, network: before.network })
+  }
+}
+
+describe.skipIf(process.platform === "win32")("--sandbox-allow-host none", () => {
+  test("closes the network, whatever the setting is, and nothing opens it", async () => {
+    await listed(() =>
+      within(async (directory) => {
+        expect((await Config.trustedSandbox()).network).toBe("allowlist")
+        takeRunPaths({ sandboxAllowHost: "none" })
+        const options = await Config.trustedSandbox()
+        expect(options.network).toBe("deny")
+        if (!Sandbox.available()) return
+        const plan = Sandbox.wrapArgv({
+          file: "/bin/sh",
+          args: ["-c", "true"],
+          workspace: [directory],
+          escalateNetwork: true,
+          options,
+        })
+        expect(plan.args.join(" ")).toMatch(/--unshare-net|deny network/)
+        expect(plan.args.join(" ")).not.toContain("HTTPS_PROXY")
+      }),
+    )
+  })
+
+  test("stands alone", () => {
+    expect(() => takeRunPaths({ sandboxAllowHost: ["none", "pypi.org"] })).toThrow(/none/)
+    expect(RunPaths.flagged()).toBe(false)
+  })
+
+  test.skipIf(!Sandbox.available())("starts no proxy, also when an administrator denies the network", async () => {
+    const managed = process.env.OPENSCIENCE_TEST_MANAGED_CONFIG_DIR!
+    await fs.mkdir(managed, { recursive: true })
+    try {
+      await Bun.write(path.join(managed, "openscience.json"), JSON.stringify({ sandbox: { network: "deny" } }))
+      await EgressRuntime.stop()
+      await within(async () => {
+        takeRunPaths({ sandboxAllowHost: "none" })
+        await claimSandbox()
+      })
+    } finally {
+      await fs.rm(managed, { recursive: true, force: true })
+    }
+  })
+})
+
+describe.skipIf(process.platform === "win32")("--deny", () => {
+  const allow: PermissionNext.Ruleset = [
+    { permission: "*", pattern: "*", action: "allow" },
+    { permission: "modal", pattern: "*", action: "allow" },
+    { permission: "task", pattern: "biology", action: "allow" },
+  ]
+
+  test("stops the run for a name that does not exist, and names the ones that do", () => {
+    for (const name of ["remote-compute", "", "*", "write"])
+      expect(() => takeRunPaths({ deny: ["modal", name] }), name).toThrow(/remote_compute/)
+    expect(() => takeRunPaths({ deny: "modal", attach: "http://127.0.0.1:9" })).toThrow(/--deny.*--attach/)
+    expect(() => takeRunPaths({ deny: "network", sandboxAllowHost: "pypi.org" })).toThrow(/network/)
+    expect(RunPaths.flagged()).toBe(false)
+    takeRunPaths({ deny: "network", sandboxAllowHost: "none" })
+    expect(RunPaths.flagged()).toBe(true)
+  })
+
+  test("wins over every rule, whatever its pattern, and hides the tool", () => {
+    takeRunPaths({ deny: ["modal", "task", "edit"] })
+    expect(PermissionNext.evaluate("modal", "any", allow).action).toBe("deny")
+    expect(PermissionNext.evaluate("task", "biology", allow).action).toBe("deny")
+    expect(PermissionNext.evaluate("remote_compute", "any", allow).action).toBe("allow")
+    for (const tool of ["modal", "task", "write", "apply_patch"])
+      expect(ToolVisibility.enabled(tool, { permission: allow }), tool).toBe(false)
+    expect(ToolVisibility.enabled("bash", { permission: allow })).toBe(true)
+    RunPaths.reset()
+    expect(PermissionNext.evaluate("modal", "any", allow).action).toBe("allow")
+  })
+
+  test("refuses a request without asking anybody, in each access mode", () =>
+    within(async () => {
+      takeRunPaths({ deny: ["modal", "remote_compute", "network"] })
+      for (const mode of [undefined, "ask", "approve", "full"] as const)
+        for (const permission of ["modal", "remote_compute", "network", "web_egress"])
+          await expect(
+            PermissionNext.ask(
+              {
+                sessionID: "ses_test",
+                permission,
+                patterns: ["x"],
+                always: [],
+                metadata: { network: { listed: true } },
+                ruleset: allow,
+                mode,
+              },
+              AbortSignal.timeout(1000),
+            ),
+            `${mode} ${permission}`,
+          ).rejects.toBeInstanceOf(PermissionNext.DeniedError)
+    }))
+
+  test("task: refuses a subagent that a command starts, which no request covers", () =>
+    within(async () => {
+      takeRunPaths({ deny: "task" })
+      const tool = await TaskTool.init()
+      await expect(
+        tool.execute({ description: "x", prompt: "x", subagent_type: "explore" }, {
+          sessionID: (await Session.create({})).id,
+          messageID: "msg_test",
+          agent: "research",
+          abort: new AbortController().signal,
+          messages: [],
+          extra: { bypassAgentCheck: true },
+          metadata: () => {},
+          ask: async () => {},
+        } as unknown as Parameters<typeof tool.execute>[1]),
+      ).rejects.toBeInstanceOf(PermissionNext.DeniedError)
+    }))
+
+  test("network: closes the hosts of the Network page too", async () => {
+    await listed(() =>
+      within(async () => {
+        takeRunPaths({ deny: "network" })
+        expect((await Config.trustedSandbox()).network).toBe("deny")
+      }),
+    )
+  })
+
+  test("needs the sandbox", () =>
+    within(async () => {
+      await using _full = await fullAccessExecution()
+      takeRunPaths({ deny: "modal" })
+      await expect(claimSandbox()).rejects.toThrow(/--deny needs the sandbox/)
+    }))
+
+  test("knows every permission that the source asks for", async () => {
+    const root = path.resolve(import.meta.dir, "../../src")
+    const names = new Set<string>()
+    const glob = new Bun.Glob("{tool,session,compute,mcp,browser,study}/**/*.ts")
+    for await (const file of glob.scan({ cwd: root, absolute: true }))
+      for (const match of (await Bun.file(file).text()).matchAll(/permission: "([a-z_]+)"/g)) names.add(match[1]!)
+    expect(names.size).toBeGreaterThan(20)
+    expect([...names].filter((name) => !ToolVisibility.DENIABLE.includes(name))).toEqual([])
+  })
+})
+
+describe.skipIf(process.platform === "win32")("folders approved before a run with limits", () => {
+  test("are closed for its session, a continued one and a subagent; the run keeps its own", async () => {
+    await using outside = await tmpdir()
+    const root = await fs.realpath(outside.path)
+    for (const dir of ["connected", "approved", "out"]) await fs.mkdir(path.join(root, dir))
+    const at = (name: string) => path.join(root, name)
+    await within(async (directory) => {
+      const sessionID = (await Session.create({})).id
+      const child = (await Session.create({ parentID: sessionID })).id
+      await SessionFilesystem.connectProject({ path: at("connected"), access: "write" })
+      await SessionFilesystem.grant({
+        sessionID,
+        path: at("approved"),
+        access: "read",
+        scope: "session",
+        source: "permission",
+      })
+      await SessionFilesystem.shareWorkingDirectory({ parentSessionID: sessionID, childSessionID: child })
+      const allows = (id: string, target: string, access: "read" | "write" = "read") =>
+        SessionFilesystem.allows({ sessionID: id, path: target, access }).catch(() => false)
+      expect(await allows(sessionID, at("connected/x"), "write")).toBe(true)
+      expect(await allows(sessionID, at("approved/x"))).toBe(true)
+      expect(await allows(child, at("connected/x"), "write")).toBe(true)
+
+      takeRunPaths({ sandboxReadWrite: at("out") })
+      for (const id of [sessionID, child]) {
+        expect(await allows(id, at("connected/x"))).toBe(false)
+        expect(await allows(id, at("approved/x"))).toBe(false)
+        expect(await allows(id, at("out/x"), "write")).toBe(true)
+        expect(await allows(id, path.join(directory, "file"), "write")).toBe(true)
+        expect(await allows(id, path.join(await SessionFilesystem.workspace(id), "file"), "write")).toBe(true)
+        expect(await SessionFilesystem.processReadRoots(id)).not.toContain(at("connected"))
+        expect(await SessionFilesystem.toolDirectory(id)).not.toBe(at("connected"))
+      }
+
+      RunPaths.reset()
+      expect(await allows(sessionID, at("connected/x"), "write")).toBe(true)
+      expect(await allows(child, at("connected/x"), "write")).toBe(true)
+    })
+  })
+
+  test("keep a saved read-only limit inside the project", () =>
+    within(async (directory) => {
+      await fs.mkdir(path.join(directory, "fixed"))
+      const sessionID = (await Session.create({})).id
+      await SessionFilesystem.connectProject({ path: path.join(directory, "fixed"), access: "read" })
+      takeRunPaths({ deny: "modal" })
+      const grants = (await SessionFilesystem.list(sessionID)).filter((grant) => grant.source === "api")
+      expect(grants.map((grant) => grant.access)).toEqual(["read"])
+    }))
+
+  test("still give no program to run outside the sandbox", async () => {
+    await using outside = await tmpdir()
+    const bin = path.join(await fs.realpath(outside.path), "bin")
+    await fs.mkdir(bin)
+    const before = process.env.PATH
+    process.env.PATH = `${bin}${path.delimiter}${before}`
+    try {
+      await within(async () => {
+        const sessionID = (await Session.create({})).id
+        await SessionFilesystem.connectProject({ path: bin, access: "write" })
+        takeRunPaths({ deny: "modal" })
+        await SessionFilesystem.state(sessionID)
+        expect(process.env.PATH!.split(path.delimiter)).not.toContain(bin)
+      })
+    } finally {
+      process.env.PATH = before
+      HostPrograms.exclude()
+    }
+  })
+})

@@ -13,6 +13,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - Commands can reach a list of hosts and nothing else. `openscience run --sandbox-allow-host pypi.org` sets the list for one run, also with `--auto-approve`. For all sessions, choose **Only listed hosts** in Settings → Sandbox: commands then reach the hosts on the Network page without an approval card, and other hosts still ask. This computer, the local network and cloud metadata addresses stay closed. The default does not change: commands have no network until you approve it.
 
+- `openscience run --deny modal` takes a permission away for one run, and no setting, agent rule or approval gives it back. Repeat it for more names. `--sandbox-allow-host none` closes the network of commands completely. A run with `--deny` or a `--sandbox-*` option also leaves out folders that you connected or approved before.
+
 - Web tools no longer open a page at this computer's own public address, or at the Azure platform address `168.63.129.16`.
 
 - Connecting another folder to a conversation no longer cancels its running SSH or Modal job.

@@ -370,6 +370,7 @@ export namespace SystemPrompt {
 
   /** Which hosts sandboxed commands reach, when there is a list of them. */
   async function networkDetails(access: ProjectAccess.Status) {
+    if (RunPaths.offline()) return ["  Network for commands: none. No approval can open it in this run."]
     if (!ProjectAccess.sandboxed(access) || access.sandbox.network !== "allowlist") return []
     const run = RunPaths.hosts()
     const ports = "ports 80 and 443 when none is given"

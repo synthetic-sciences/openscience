@@ -9,6 +9,7 @@ import { Agent } from "../agent/agent"
 import { SessionPrompt } from "../session/prompt"
 import { Config } from "../config/config"
 import { PermissionNext } from "@/permission/next"
+import { RunPaths } from "@/sandbox/run-paths"
 import { observableToolStatus } from "@/session/tool-outcome"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Instance } from "@/project/instance"
@@ -616,6 +617,9 @@ export const TaskTool = Tool.define("task", async (ctx) => {
     },
     async execute(params: z.infer<typeof roleParameters>, ctx) {
       const entered = Date.now()
+      // A command template starts a subagent without the request below.
+      if (RunPaths.denied("task"))
+        throw new PermissionNext.DeniedError([], { permission: "task", patterns: [params.subagent_type] })
       if (publishingBrief(`${params.description}\n${params.prompt}`)) {
         throw new Error(
           "Publishing stays with the lead: pushes, releases and uploads use this session's approvals and credentials. Delegate preparation or verification if useful, then push or upload from here.",

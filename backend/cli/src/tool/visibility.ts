@@ -41,6 +41,15 @@ export namespace ToolVisibility {
     "browser",
   ])
 
+  /** What `openscience run --deny` may name: the permissions, and the tools that
+   * ask for none. `edit` covers every tool that changes files. */
+  export const DENIABLE: readonly string[] = [
+    ...new Set([
+      ...PermissionNext.KINDS,
+      ...[...DEFAULT].filter((name) => !["invalid", "write", "apply_patch"].includes(name)),
+    ]),
+  ].toSorted()
+
   /** Permission plus the message's per-tool overrides decide whether a tool
    * may be called at all; a denied tool is never offered. */
   export function enabled(

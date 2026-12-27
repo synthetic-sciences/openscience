@@ -7,8 +7,8 @@ import { Sandbox } from "./sandbox"
 
 /**
  * The sandbox flags of one `openscience run`: what its commands and file tools
- * may read or write beyond the project, what they must not see, and the only
- * hosts its commands may reach.
+ * may read or write beyond the project, what they must not see, the only hosts
+ * its commands may reach, and the permissions it does not have.
  *
  * The run command sets them from its flags and they last as long as the
  * process. Nothing in config, the HTTP API or the environment reaches them, and
@@ -50,7 +50,12 @@ export namespace RunPaths {
     }
   }
 
-  const state: { entries?: readonly Entry[]; hosts?: readonly EgressRules.Entry[]; own: readonly string[] } = {
+  const state: {
+    entries?: readonly Entry[]
+    hosts?: readonly EgressRules.Entry[]
+    denied?: ReadonlySet<string>
+    own: readonly string[]
+  } = {
     own: [],
   }
 
@@ -68,8 +73,12 @@ export namespace RunPaths {
     }
   }
 
-  /** Record the flags. Call it once, before project config or plugins load. */
-  export function set(input: Partial<Record<Rule, string[]>> & { hosts?: string[] }, cwd = process.cwd()) {
+  /** Record the flags. Call it once, before project config or plugins load.
+   * A list of `hosts` without a host means that commands reach none. */
+  export function set(
+    input: Partial<Record<Rule, string[]>> & { hosts?: string[]; deny?: string[] },
+    cwd = process.cwd(),
+  ) {
     if (flagged()) throw new Error("The sandbox paths of this run are already set")
     const seen = new Map<string, Rule>()
     const entries = RULES.flatMap((rule) =>
@@ -91,7 +100,7 @@ export namespace RunPaths {
         return Object.freeze({ rule, path: resolved, typed })
       }),
     )
-    const hosts = (input.hosts ?? []).map((value) => {
+    const hosts = input.hosts?.map((value) => {
       try {
         return Object.freeze(EgressRules.parse(value))
       } catch (error) {
@@ -101,7 +110,8 @@ export namespace RunPaths {
       }
     })
     if (entries.length) state.entries = Object.freeze(entries)
-    if (hosts.length) state.hosts = Object.freeze(hosts)
+    if (hosts) state.hosts = Object.freeze(hosts)
+    if (input.deny?.length) state.denied = new Set(input.deny)
     // Another run may already have written there: start no program from it, from now on.
     HostPrograms.exclude(...entries.filter((entry) => entry.rule === "read-write").map((entry) => entry.typed))
   }
@@ -131,10 +141,22 @@ export namespace RunPaths {
     return state.hosts
   }
 
-  /** Whether the run has any rule at all, for paths or for hosts. Only the
-   * sandbox can enforce them, and a session that had them needs them again. */
+  /** Whether the run was started without a permission. No setting, agent or
+   * approval gives it back. */
+  export function denied(permission: string) {
+    return state.denied?.has(permission) ?? false
+  }
+
+  /** Whether the commands of this run have no network, whatever is approved. */
+  export function offline() {
+    return state.hosts?.length === 0 || denied("network")
+  }
+
+  /** Whether the run has any limit at all. Only the sandbox can enforce them, a
+   * session that had them needs them again, and folders that were approved
+   * before do not count in such a run. */
   export function flagged() {
-    return state.entries !== undefined || state.hosts !== undefined
+    return state.entries !== undefined || state.hosts !== undefined || state.denied !== undefined
   }
 
   export function entries(rule: Rule): readonly Entry[] {
@@ -173,6 +195,7 @@ export namespace RunPaths {
   export function reset() {
     state.entries = undefined
     state.hosts = undefined
+    state.denied = undefined
     state.own = []
   }
 }

@@ -247,7 +247,7 @@ export namespace Session {
     }
     throw new RunPathsRequiredError({
       sessionID: session.id,
-      message: `Session ${session.id} ran with --sandbox-* flags, which are not stored. To continue it, give the flags again: openscience run --session ${session.id} with its --sandbox-read, --sandbox-read-write, --sandbox-hide and --sandbox-allow-host.`,
+      message: `Session ${session.id} ran with --sandbox-* or --deny flags, which are not stored. To continue it, give the flags again: openscience run --session ${session.id} with its --sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host and --deny.`,
     })
   }
 

@@ -774,7 +774,7 @@ exec "$@"`
     const aliases = (inputs: string[]) => (rules ? [] : mountAliases(inputs))
     const sandbox = backend()
     // A run with a list of hosts keeps to it, whoever approved the command.
-    const escalated = input.escalateNetwork === true && !RunPaths.hosts()
+    const escalated = input.escalateNetwork === true && !RunPaths.hosts() && !RunPaths.offline()
     const listed = input.options.network === "allowlist" && !escalated
     return {
       writable,
@@ -1179,11 +1179,11 @@ exec "$@"`
   /** What to tell the user when no backend exists and Fallback behavior is
    * Refuse: nothing was spawned, so the text must not suggest it ran. */
   export function refusal(subject = "this process"): string {
-    if (RunPaths.active()) {
+    if (RunPaths.flagged()) {
       const reason = available()
         ? "the sandbox is off, or one of those paths was moved, replaced or made unreadable"
         : describe().reason
-      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write, --sandbox-hide or --sandbox-allow-host rules, which only the sandbox can enforce (${reason}).`
+      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host or --deny limits, which only the sandbox can enforce (${reason}).`
     }
     return `OpenScience did not start ${subject}: the sandbox is on, this machine has no sandbox backend (${describe().reason}), and Fallback behavior is set to Refuse. To run it without isolation, open Customize → Sandbox and set Fallback behavior to Warn & run, or turn off Sandbox agent commands (sandbox.onUnavailable or sandbox.enabled in the global config).`
   }

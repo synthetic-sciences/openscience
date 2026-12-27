@@ -18,6 +18,7 @@ import { ProjectTrust } from "@/project/trust"
 import { ProjectAccess } from "@/project/access"
 import { ShellRisk } from "./shell-risk"
 import { NamedError } from "@synsci/util/error"
+import { RunPaths } from "@/sandbox/run-paths"
 import { BrowserGuard } from "@/browser/guard"
 import { BrowserSettings } from "@/settings/browser"
 import { Sites } from "@/browser/sites"
@@ -103,6 +104,11 @@ export namespace PermissionNext {
     "remote_compute",
     ...PERSON,
   ])
+
+  /** Every kind of permission a tool asks for. */
+  export const KINDS: readonly string[] = [
+    ...new Set([...PASSIVE, ...CONTAINED, ...RISKY, "bash", "browser", "drive_source", "github_source", "visual"]),
+  ]
 
   const ShellMetadata = z.object({
     shell: z.object({
@@ -1012,6 +1018,7 @@ export namespace PermissionNext {
   })
 
   export function evaluate(permission: string, pattern: string, ...rulesets: Ruleset[]): Rule {
+    if (RunPaths.denied(permission)) return { action: "deny", permission, pattern: "*" }
     const merged = merge(...rulesets)
     const match = merged.findLast(
       (rule) => Wildcard.match(permission, rule.permission) && Wildcard.match(pattern, rule.pattern),
@@ -1027,6 +1034,7 @@ export namespace PermissionNext {
     for (const tool of tools) {
       const permission = EDIT_TOOLS.includes(tool) ? "edit" : tool
 
+      if (RunPaths.denied(permission)) result.add(tool)
       const rule = ruleset.findLast((r) => Wildcard.match(permission, r.permission))
       if (!rule) continue
       if (rule.pattern === "*" && rule.action === "deny") result.add(tool)

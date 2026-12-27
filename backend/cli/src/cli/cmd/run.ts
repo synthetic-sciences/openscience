@@ -31,6 +31,7 @@ import { Storage } from "@/storage/storage"
 import { ProjectAccess } from "@/project/access"
 import { Vcs } from "@/project/vcs"
 import { EgressRuntime } from "@/sandbox/egress-runtime"
+import { ToolVisibility } from "../../tool/visibility"
 import { RunPaths } from "@/sandbox/run-paths"
 import { Sandbox } from "@/sandbox/sandbox"
 import { Filesystem } from "@/util/filesystem"
@@ -108,6 +109,7 @@ export function takeRunPaths(
     sandboxReadWrite?: string | string[]
     sandboxHide?: string | string[]
     sandboxAllowHost?: string | string[]
+    deny?: string | string[]
     attach?: string
   },
   platform: NodeJS.Platform = process.platform,
@@ -117,17 +119,31 @@ export function takeRunPaths(
     read: list(args.sandboxRead),
     "read-write": list(args.sandboxReadWrite),
     hide: list(args.sandboxHide),
-    hosts: list(args.sandboxAllowHost),
   }
-  const used = RunPaths.RULES.find((rule) => input[rule].length) ?? (input.hosts.length ? "allow-host" : undefined)
+  const hosts = list(args.sandboxAllowHost)
+  const deny = list(args.deny)
+  const rule = RunPaths.RULES.find((rule) => input[rule].length) ?? (hosts.length ? "allow-host" : undefined)
+  const used = rule ? `--sandbox-${rule}` : deny.length ? "--deny" : undefined
   if (!used) return
   if (args.attach !== undefined)
     throw new RunPaths.InvalidError(
-      `--sandbox-${used} cannot be used with --attach: the server is another process and would not apply it.`,
+      `${used} cannot be used with --attach: the server is another process and would not apply it.`,
     )
   if (platform === "win32")
-    throw new RunPaths.InvalidError(`--sandbox-${used} cannot be used on Windows, which has no OpenScience sandbox.`)
-  RunPaths.set(input)
+    throw new RunPaths.InvalidError(`${used} cannot be used on Windows, which has no OpenScience sandbox.`)
+  const unknown = deny.find((name) => !ToolVisibility.DENIABLE.includes(name))
+  if (unknown !== undefined)
+    throw new RunPaths.InvalidError(
+      `--deny ${unknown}: there is no such permission. Use one of: ${ToolVisibility.DENIABLE.join(", ")}.`,
+    )
+  const none = hosts.includes("none")
+  if (none && hosts.some((host) => host !== "none"))
+    throw new RunPaths.InvalidError("--sandbox-allow-host none cannot be used together with a host.")
+  if (deny.includes("network") && hosts.length && !none)
+    throw new RunPaths.InvalidError(
+      "--deny network cannot be used together with a host in --sandbox-allow-host. The list alone already closes every other host.",
+    )
+  RunPaths.set({ ...input, ...(hosts.length ? { hosts: none ? [] : hosts } : {}), deny })
 }
 
 /** The folders every session of this run may write in. */
@@ -141,18 +157,19 @@ async function ownFolders() {
 export async function claimSandbox() {
   const flagged = RunPaths.RULES.flatMap((rule) => RunPaths.entries(rule))
   const hosts = RunPaths.hosts()
-  const flag = flagged[0]?.rule ?? (hosts && "allow-host")
-  if (!flag) return
+  if (!RunPaths.flagged()) return
+  const rule = flagged[0]?.rule ?? (hosts && "allow-host")
+  const flag = rule ? `--sandbox-${rule}` : "--deny"
   const status = await ProjectAccess.status(Instance.project)
   if (!status.sandboxStatus.available)
     throw new RunPaths.InvalidError(
-      `--sandbox-${flag} needs the sandbox, and this computer has no working sandbox: ${status.sandboxStatus.reason}.`,
+      `${flag} needs the sandbox, and this computer has no working sandbox: ${status.sandboxStatus.reason}.`,
     )
   if (!ProjectAccess.sandboxed(status))
     throw new RunPaths.InvalidError(
-      `--sandbox-${flag} needs the sandbox, and this project runs commands without it. Turn the sandbox on, or change the project's access from Full access.`,
+      `${flag} needs the sandbox, and this project runs commands without it. Turn the sandbox on, or change the project's access from Full access.`,
     )
-  if (hosts) {
+  if (hosts?.length) {
     if (status.sandbox.network !== "allowlist")
       throw new RunPaths.InvalidError(
         "--sandbox-allow-host cannot be used: an administrator of this computer denies commands the network.",
@@ -863,7 +880,12 @@ export const RunCommand = cmd({
       .option("sandbox-allow-host", {
         type: "string",
         describe:
-          "host that commands of this run may reach, and no other: pypi.org, *.pypi.org for its subdomains, or host:port (repeatable)",
+          "host that commands of this run may reach, and no other: pypi.org, *.pypi.org for its subdomains, or host:port (repeatable); none for no host",
+      })
+      .option("deny", {
+        type: "string",
+        describe:
+          "permission this run does not have, whatever is configured or approved: modal, remote_compute, provider_compute, task, webfetch, external_directory, ... (repeatable)",
       })
       .option("variant", {
         type: "string",

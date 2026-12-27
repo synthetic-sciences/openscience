@@ -2177,7 +2177,11 @@ export namespace Config {
         enabled: policy.enabled ?? true,
         // A run with a list of hosts limits its commands to them, whatever the user's
         // own setting is. An administrator's deny stands, and stops the run at launch.
-        network: RunPaths.hosts() && managed?.network !== "deny" ? "allowlist" : (policy.network ?? "deny"),
+        network: RunPaths.offline()
+          ? "deny"
+          : RunPaths.hosts() && managed?.network !== "deny"
+            ? "allowlist"
+            : (policy.network ?? "deny"),
         allowWrite: policy.allowWrite ?? [],
         onUnavailable: policy.onUnavailable ?? "error",
         requireProjectTrust: policy.requireProjectTrust ?? false,
