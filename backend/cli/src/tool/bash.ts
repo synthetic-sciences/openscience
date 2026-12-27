@@ -608,7 +608,9 @@ export const BashTool = Tool.define("bash", async () => {
           ? await HostCredentials.publishEnv(sandbox.temporary, await HostCredentials.discover()).catch(() => ({}))
           : {}
         return OpenScience.withSubprocessEnv(process.env, async (env, overlay) => {
-          const cache = sandbox.sandboxed ? Sandbox.cacheEnvironment(current.scratch ?? current.workspace) : {}
+          const home = current.scratch ?? current.workspace
+          const cache = sandbox.sandboxed ? Sandbox.cacheEnvironment(home) : {}
+          if (sandbox.sandboxed) await Sandbox.ignoreCache(home)
           let child: ReturnType<typeof spawn>
           const wrapped = await CommandRuntime.wrap({
             file: sandbox.file,
@@ -814,6 +816,15 @@ export const BashTool = Tool.define("bash", async () => {
       // the text the model sees, not only in the metadata.
       if (proc.exitCode !== null && proc.exitCode !== 0 && !timedOut && !aborted) {
         resultMetadata.push(`Command exited with code ${proc.exitCode}`)
+      }
+
+      // Killed from outside this tool: another OpenScience process that changed
+      // the sandbox settings, for example, or the system when memory ran out.
+      if (proc.exitCode === null && !timedOut && !aborted) {
+        const signal = proc.signalCode ? ` (${proc.signalCode})` : ""
+        resultMetadata.push(
+          `The command was stopped before it finished${signal}, and not by this tool. Its output and its work can be incomplete: check before you rely on them, or run it again.`,
+        )
       }
 
       const notes =

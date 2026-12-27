@@ -10,6 +10,7 @@ import { EgressRuntime } from "./egress-runtime"
 import * as EgressShim from "./egress-shim"
 import { GitGuard } from "./git-guard"
 import { GitIdentity } from "./git-identity"
+import { SafeFileIO } from "@/file/safe-io"
 import { RunPaths } from "./run-paths"
 import { HostPrograms } from "@/process/host-programs"
 
@@ -383,6 +384,17 @@ exec "$@"`
       UV_CACHE_DIR: path.join(cache, "uv"),
       PYTHONPYCACHEPREFIX: path.join(cache, "pycache"),
     }
+  }
+
+  /** Keep those caches out of the project's git status, where an agent would read
+   * or commit them. Commands can write in this folder, so no link is followed;
+   * without the file the command runs all the same. */
+  export async function ignoreCache(workspace: string) {
+    const file = path.join(workspace, ".openscience", "cache", ".gitignore")
+    if (fs.existsSync(file) || RunPaths.refuses(file, "write")) return
+    await SafeFileIO.ensureDirectory(path.dirname(file))
+      .then(() => SafeFileIO.write(file, "*\n"))
+      .catch((error) => log.warn("could not keep the command caches out of git status", { error }))
   }
 
   const unsearchable = (file: string, error: unknown) =>
