@@ -33,5 +33,5 @@ test("sandbox enable takes the list of hosts as the network", async () => {
   )
   const text = (await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])).join("")
   expect(await child.exited, text).toBe(0)
-  expect(text).toContain("network   allowlist")
+  expect(text).toContain("network   only the hosts in Settings → Network")
 }, 40_000)
