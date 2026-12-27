@@ -197,16 +197,21 @@ test("a length that is not a number, and a hidden second Host, never leave", asy
     "Content-Length: 3x\r\n",
     "Content-Length: 1\r\nContent-Length: 30\r\n",
     "X-One: 1\nHost: other.example\r\n",
+    "Host : other.example\r\n",
+    "X-One: 1\r\n Host: other.example\r\n",
+    " Transfer-Encoding: chunked\r\n",
+    "X-One: 1\rHost: other.example\r\n",
+    "no colon\r\n",
   ]) {
     const reply = await talk({ unix: socket }, [
       `POST http://${target}/ HTTP/1.1\r\n${head}\r\nGET / HTTP/1.1\r\nHost: other.example\r\n\r\n`,
     ])
-    expect(reply, head).toStartWith("HTTP/1.1 400")
+    expect(reply, JSON.stringify(head)).toStartWith("HTTP/1.1 400")
   }
+  const lines = [`GET http://${target}/ HTTP/1.1\nHost: other.example`, `GET\nX http://${target}/ HTTP/1.1`]
+  for (const line of lines)
+    expect(await talk({ unix: socket }, [`${line}\r\n\r\n`]), JSON.stringify(line)).toStartWith("HTTP/1.1 400")
   expect(host.seen).toHaveLength(0)
-  for (const head of ["Host : other.example\r\n", "X-One: 1\r\n Host: other.example\r\n"])
-    await talk({ unix: socket }, [`GET http://${target}/ HTTP/1.1\r\n${head}\r\n`])
-  expect(host.seen.map((item) => item.text).join("")).not.toContain("other.example")
 })
 
 test("a body that arrives in pieces during a slow check makes one connection", async () => {

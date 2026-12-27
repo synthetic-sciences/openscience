@@ -109,12 +109,12 @@ export namespace Egress {
   }
 
   function parse(head: string): Request | undefined {
-    // The next server may take a lone line feed for the end of a line, and then
-    // sees a header that was not looked at here.
-    if (/(^|[^\r])\n/.test(head)) return
     const [request = "", ...lines] = head.split("\r\n")
+    // Only headers that every server reads in the same way: no space before the
+    // colon, no line that continues the one above, no lone CR or LF.
+    if (lines.some((line) => line !== "" && !/^[!#$%&'*+.^_`|~0-9a-z-]+:[^\r\n]*$/i.test(line))) return
     const [method, target = "", version] = request.split(" ")
-    if (!method || !version) return
+    if (!/^[A-Z-]+$/i.test(method ?? "") || !/^HTTP\/1\.[01]$/.test(version ?? "")) return
     if (method === "CONNECT") {
       const to = authorityOf(target, 443)
       return to && { ...to, body: Infinity }
@@ -123,9 +123,7 @@ export namespace Egress {
     const url = new URL(target)
     const to = authorityOf(url.host, 80)
     if (!to) return
-    // The name of each header. A space before the colon, or a line that continues
-    // the one above, does not hide it.
-    const named = (line: string) => line.split(":")[0]!.trim().toLowerCase()
+    const named = (line: string) => line.slice(0, line.indexOf(":")).toLowerCase()
     const lengths = lines
       .filter((line) => named(line) === "content-length")
       .map((line) => line.split(":")[1]?.trim() ?? "")
