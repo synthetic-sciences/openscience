@@ -50,8 +50,8 @@ export namespace EgressRuntime {
    * they could put another one in its place, and the next command would get it. */
   function folder() {
     const name = `egress-${process.pid}-`
-    // The system limits the path of a socket to about 100 bytes, and the data folder can be deep.
-    const parent = [Global.Path.state, os.tmpdir()].find(
+    // The system limits the path of a socket to about 100 bytes, and both the data folder and TMPDIR can be deep.
+    const parent = [Global.Path.state, os.tmpdir(), "/tmp"].find(
       (value) => Buffer.byteLength(path.join(value, `${name}XXXXXX`, SOCKET)) < 100 && !HostPrograms.writable(value),
     )
     if (!parent) throw new Error("no private folder with a short enough path")
