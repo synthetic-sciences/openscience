@@ -792,7 +792,7 @@ export const BashTool = Tool.define("bash", async () => {
         network &&
         listed &&
         !RunPaths.hosts() &&
-        NetworkCommands.wantsLogin(`${summary.preview}\n${heads.stderr.current()}`)
+        NetworkCommands.wantsLogin(network.commands, `${summary.preview}\n${heads.stderr.current()}`)
       ) {
         for (const host of networkHosts) loginHosts.add(`${ctx.sessionID} ${host}`)
         resultMetadata.push(

@@ -95,6 +95,17 @@ describe("network command detection", () => {
     ).toBe(true)
   })
 
+  test("believes a request for a login only from a program that can use one", () => {
+    const text = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+    const asks = (commands: string[], output = text) => NetworkCommands.wantsLogin(commands, output)
+    expect(asks(["git fetch origin"])).toBe(true)
+    expect(asks(["hf download acme/data"], "401 Client Error: Unauthorized")).toBe(true)
+    expect(asks(["git fetch origin"], "fatal: not a git repository")).toBe(false)
+    // A package's own script can print anything.
+    expect(asks(["pip install acme"])).toBe(false)
+    expect(asks(["git fetch origin", "npm ci"])).toBe(false)
+  })
+
   test("merges several networked commands in one script", () => {
     const detected = NetworkCommands.detect([
       ["git", "push", "origin", "main"],

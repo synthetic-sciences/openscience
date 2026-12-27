@@ -58,8 +58,11 @@ export namespace NetworkCommands {
     }
   }
 
-  /** Whether a command failed because it had no login for its host. */
-  export const wantsLogin = (output: string) =>
+  /** Whether these commands failed because they had no login for their host. A
+   * package's script can print the same words, so only the programs that use
+   * the login count. */
+  export const wantsLogin = (commands: string[], output: string) =>
+    commands.every((command) => /^(\S*\/)?(git|hf|huggingface-cli) /.test(command)) &&
     /could not read (Username|Password) for|Authentication failed for|GatedRepoError|401 Client Error/.test(output)
 
   const PUBLISH = new Set(["publish", "upload"])
