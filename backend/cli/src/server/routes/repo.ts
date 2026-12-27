@@ -34,6 +34,7 @@ import { Config } from "@/config/config"
 import { GitConfig } from "@/sandbox/git-config"
 import { Filesystem } from "@/util/filesystem"
 import { HostCredentials } from "@/credentials/host"
+import { RunPaths } from "../../sandbox/run-paths"
 import { Sandbox } from "@/sandbox/sandbox"
 import { OpenScience } from "@/openscience"
 import { CommandRuntime } from "@/science/command/registry"
@@ -97,9 +98,10 @@ async function run(
     })
     // A push the user clicked runs with the network and the machine's own
     // GitHub login (gh, or a saved credential), so it never prompts or hangs.
-    const credentials: Record<string, string> = network.publish
-      ? await HostCredentials.publishEnv(sandbox.temporary, await HostCredentials.discover()).catch(() => ({}))
-      : {}
+    const credentials: Record<string, string> =
+      network.publish && !RunPaths.hosts()
+        ? await HostCredentials.publishEnv(sandbox.temporary, await HostCredentials.discover()).catch(() => ({}))
+        : {}
     const wrapped = await CommandRuntime.wrap({
       file: sandbox.file,
       args: sandbox.args,

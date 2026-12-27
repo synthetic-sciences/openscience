@@ -36,6 +36,7 @@ import { AuthoritySignal } from "@/project/authority-signal"
 import { KernelEnvironmentMutation } from "@/science/kernel/environment-mutation"
 import { FileOutputReceipts } from "@/file/output-receipts"
 import { RunPaths } from "../sandbox/run-paths"
+import { Network } from "../settings/network"
 import { SafeDirectoryIO } from "../file/safe-directory-io"
 
 const MAX_METADATA_LENGTH = 30_000
@@ -344,7 +345,10 @@ export const BashTool = Tool.define("bash", async () => {
           return command[0] === "git" && index > 0 && command[index + 1] ? [path.resolve(cwd, command[index + 1]!)] : []
         }),
       ]
+      // Whether the list of allowed hosts can carry every remote as well.
+      let web = true
       for (const remote of network?.remotes ?? []) {
+        let found = false
         for (const repository of repositories) {
           const url = await $`git remote get-url ${remote}`
             .cwd(repository)
@@ -356,10 +360,24 @@ export const BashTool = Tool.define("bash", async () => {
           const host = NetworkCommands.hostOf(url)
           if (!host) continue
           networkHosts.add(host)
+          found = NetworkCommands.web(url)
           break
         }
+        web &&= found
       }
       if (network && networkHosts.size === 0) networkHosts.add("remote")
+      // A run with a list of hosts keeps to it: nothing is asked, and nothing
+      // more is given. With the setting, a command whose hosts are all listed
+      // needs no approval, and gets no logins. Any other one asks.
+      const listed =
+        RunPaths.hosts() !== undefined ||
+        (!!network &&
+          web &&
+          !network.direct &&
+          authority.sandbox.enforced &&
+          authority.sandbox.network === "allowlist" &&
+          (await Network.listed([...networkHosts].flatMap((host) => [host, NetworkCommands.FILES[host] ?? host]))))
+      const opened = !!network && !listed
 
       for (const [directory, access] of directories) {
         SessionFilesystem.assertRunPath(ctx.sessionID, directory, access)
@@ -434,7 +452,7 @@ export const BashTool = Tool.define("bash", async () => {
           },
         },
       })
-      if (network && authority.sandbox.enforced) {
+      if (network && opened && authority.sandbox.enforced) {
         const hosts = Array.from(networkHosts)
         await ctx.ask({
           permission: "network",
@@ -577,11 +595,11 @@ export const BashTool = Tool.define("bash", async () => {
             path: runtime.env?.PATH,
           },
           options: current.sandbox,
-          escalateNetwork: !!network,
+          escalateNetwork: opened,
         })
         // Publishing credentials travel only with an approved network command,
         // added after the generic sanitizer so nothing else can smuggle them.
-        const credentialEnv = network
+        const credentialEnv = opened
           ? await HostCredentials.publishEnv(sandbox.temporary, await HostCredentials.discover()).catch(() => ({}))
           : {}
         return OpenScience.withSubprocessEnv(process.env, async (env, overlay) => {

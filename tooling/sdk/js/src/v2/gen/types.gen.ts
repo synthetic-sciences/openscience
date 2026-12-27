@@ -754,7 +754,7 @@ export type EventProjectAccessChanged = {
       managed: boolean
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust: boolean
@@ -1817,7 +1817,7 @@ export type Pty = {
     writable: Array<string>
     sandbox: {
       enabled: boolean
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       allowWrite: Array<string>
       onUnavailable: "warn" | "error" | "allow"
       requireProjectTrust?: boolean
@@ -2677,9 +2677,9 @@ export type SandboxConfig = {
    */
   enabled?: boolean
   /**
-   * Whether sandboxed commands may reach the network. Default: deny.
+   * Whether sandboxed commands may reach the network. 'allowlist': only the hosts allowed in the Network settings, on ports 80 and 443. Default: deny.
    */
-  network?: "allow" | "deny"
+  network?: "allow" | "deny" | "allowlist"
   /**
    * Extra absolute paths — beyond the workspace and temp dirs — the sandbox may write to.
    */
@@ -6587,7 +6587,7 @@ export type SettingsComputeJobsListResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -6614,7 +6614,7 @@ export type SettingsComputeJobsListResponses = {
       requested: boolean
       enforced: boolean
       backend: "seatbelt" | "bubblewrap" | "none"
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       warning?: string
     }
     lifecycle?: {
@@ -7412,7 +7412,7 @@ export type SettingsComputeJobsStartResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -7439,7 +7439,7 @@ export type SettingsComputeJobsStartResponses = {
       requested: boolean
       enforced: boolean
       backend: "seatbelt" | "bubblewrap" | "none"
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       warning?: string
     }
     lifecycle?: {
@@ -8451,7 +8451,7 @@ export type SettingsComputeJobsRetryResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -8478,7 +8478,7 @@ export type SettingsComputeJobsRetryResponses = {
       requested: boolean
       enforced: boolean
       backend: "seatbelt" | "bubblewrap" | "none"
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       warning?: string
     }
     lifecycle?: {
@@ -9230,7 +9230,7 @@ export type SettingsComputeJobsReleaseResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -9257,7 +9257,7 @@ export type SettingsComputeJobsReleaseResponses = {
       requested: boolean
       enforced: boolean
       backend: "seatbelt" | "bubblewrap" | "none"
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       warning?: string
     }
     lifecycle?: {
@@ -10001,7 +10001,7 @@ export type SettingsComputeJobsCancelResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -10028,7 +10028,7 @@ export type SettingsComputeJobsCancelResponses = {
       requested: boolean
       enforced: boolean
       backend: "seatbelt" | "bubblewrap" | "none"
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       warning?: string
     }
     lifecycle?: {
@@ -10692,7 +10692,7 @@ export type PostSettingsLocalResponses = {
 export type PutSettingsSandboxData = {
   body?: {
     enabled?: boolean
-    network?: "allow" | "deny"
+    network?: "allow" | "deny" | "allowlist"
     allowWrite?: Array<string>
     onUnavailable?: "warn" | "error" | "allow"
     requireProjectTrust?: boolean
@@ -12656,7 +12656,7 @@ export type ProjectAccessGetResponses = {
     managed: boolean
     sandbox: {
       enabled: boolean
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       allowWrite: Array<string>
       onUnavailable: "warn" | "error" | "allow"
       requireProjectTrust: boolean
@@ -12714,7 +12714,7 @@ export type ProjectAccessUpdateResponses = {
     managed: boolean
     sandbox: {
       enabled: boolean
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       allowWrite: Array<string>
       onUnavailable: "warn" | "error" | "allow"
       requireProjectTrust: boolean
@@ -12799,7 +12799,7 @@ export type ProjectExecutionResponses = {
     writable: Array<string>
     sandbox: {
       enabled: boolean
-      network: "allow" | "deny"
+      network: "allow" | "deny" | "allowlist"
       allowWrite: Array<string>
       onUnavailable: "warn" | "error" | "allow"
       requireProjectTrust?: boolean
@@ -19761,7 +19761,7 @@ export type KernelsListResponses = {
           requested: boolean
           enforced: boolean
           backend: "seatbelt" | "bubblewrap" | "none"
-          network: "allow" | "deny"
+          network: "allow" | "deny" | "allowlist"
           platform: string
           available: boolean
           tool?: string
@@ -19806,7 +19806,7 @@ export type KernelsListResponses = {
         writable: Array<string>
         sandbox: {
           enabled: boolean
-          network: "allow" | "deny"
+          network: "allow" | "deny" | "allowlist"
           allowWrite: Array<string>
           onUnavailable: "warn" | "error" | "allow"
           requireProjectTrust?: boolean
@@ -19894,7 +19894,7 @@ export type KernelsRestartByIdResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -19939,7 +19939,7 @@ export type KernelsRestartByIdResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -20026,7 +20026,7 @@ export type KernelsStopByIdResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -20071,7 +20071,7 @@ export type KernelsStopByIdResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -20158,7 +20158,7 @@ export type KernelsInterruptByIdResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -20203,7 +20203,7 @@ export type KernelsInterruptByIdResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -20338,7 +20338,7 @@ export type KernelsStatusResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -20383,7 +20383,7 @@ export type KernelsStatusResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -20470,7 +20470,7 @@ export type KernelsRestartResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -20515,7 +20515,7 @@ export type KernelsRestartResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -20602,7 +20602,7 @@ export type KernelsStopResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -20647,7 +20647,7 @@ export type KernelsStopResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -20734,7 +20734,7 @@ export type KernelsInterruptResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -20779,7 +20779,7 @@ export type KernelsInterruptResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -20944,7 +20944,7 @@ export type NotebookKernelsResponses = {
           requested: boolean
           enforced: boolean
           backend: "seatbelt" | "bubblewrap" | "none"
-          network: "allow" | "deny"
+          network: "allow" | "deny" | "allowlist"
           platform: string
           available: boolean
           tool?: string
@@ -20989,7 +20989,7 @@ export type NotebookKernelsResponses = {
         writable: Array<string>
         sandbox: {
           enabled: boolean
-          network: "allow" | "deny"
+          network: "allow" | "deny" | "allowlist"
           allowWrite: Array<string>
           onUnavailable: "warn" | "error" | "allow"
           requireProjectTrust?: boolean
@@ -21077,7 +21077,7 @@ export type NotebookKernelRestartResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -21122,7 +21122,7 @@ export type NotebookKernelRestartResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -21209,7 +21209,7 @@ export type NotebookKernelStopResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -21254,7 +21254,7 @@ export type NotebookKernelStopResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -21341,7 +21341,7 @@ export type NotebookKernelInterruptResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -21386,7 +21386,7 @@ export type NotebookKernelInterruptResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -21522,7 +21522,7 @@ export type NotebookStatusResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -21567,7 +21567,7 @@ export type NotebookStatusResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -21655,7 +21655,7 @@ export type NotebookRestartResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -21700,7 +21700,7 @@ export type NotebookRestartResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -21788,7 +21788,7 @@ export type NotebookStopResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -21833,7 +21833,7 @@ export type NotebookStopResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean
@@ -21921,7 +21921,7 @@ export type NotebookInterruptResponses = {
         requested: boolean
         enforced: boolean
         backend: "seatbelt" | "bubblewrap" | "none"
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         platform: string
         available: boolean
         tool?: string
@@ -21966,7 +21966,7 @@ export type NotebookInterruptResponses = {
       writable: Array<string>
       sandbox: {
         enabled: boolean
-        network: "allow" | "deny"
+        network: "allow" | "deny" | "allowlist"
         allowWrite: Array<string>
         onUnavailable: "warn" | "error" | "allow"
         requireProjectTrust?: boolean

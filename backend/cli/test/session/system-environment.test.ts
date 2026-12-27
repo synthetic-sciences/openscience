@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionFilesystem } from "../../src/session/filesystem"
 import { SystemPrompt } from "../../src/session/system"
 import { sandboxedExecution, tmpdir } from "../fixture/fixture"
+import { RunPaths } from "../../src/sandbox/run-paths"
 import { Sandbox } from "../../src/sandbox/sandbox"
+import { Network } from "../../src/settings/network"
 import { ProjectAccess } from "../../src/project/access"
 import { ExecutionAuthority } from "../../src/project/execution"
 import { ProjectTrust } from "../../src/project/trust"
@@ -27,6 +31,39 @@ describe("session environment prompt", () => {
         await Session.remove(session.id)
       },
     })
+  })
+
+  test.skipIf(!Sandbox.available())("names the hosts that commands may reach, as a detail of the session", async () => {
+    const managed = process.env.OPENSCIENCE_TEST_MANAGED_CONFIG_DIR!
+    await using project = await tmpdir({ git: true })
+    const read = () =>
+      Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const session = await Session.create({})
+          return SystemPrompt.environment({ api: { id: "test" }, providerID: "test" }, session.id)
+        },
+      })
+    try {
+      const plain = await read()
+      expect(plain.session).not.toContain("Network")
+      await fs.mkdir(managed, { recursive: true })
+      await Bun.write(path.join(managed, "openscience.json"), JSON.stringify({ sandbox: { network: "allowlist" } }))
+      await Network.set({ allowlistEnabled: false, enabled: [], custom: ["pypi.org"] })
+      const setting = await read()
+      expect(setting.session).toContain("Network for commands: pypi.org")
+      expect(setting.session).toContain("asks for approval")
+      RunPaths.set({ hosts: ["*.example.org", "data.example.com:8443"] })
+      const run = await read()
+      expect(run.session).toContain("Network for commands: *.example.org, data.example.com:8443")
+      expect(run.session).toContain("No approval can add")
+      expect(run.session).not.toContain("pypi.org")
+      expect(run.rules).toBe(plain.rules)
+    } finally {
+      RunPaths.reset()
+      await Network.set(Network.defaults())
+      await fs.rm(managed, { recursive: true, force: true })
+    }
   })
 
   test("shows connected folders and tells the agent to work in place", async () => {

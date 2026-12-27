@@ -504,6 +504,13 @@ export namespace Network {
     return domains(await get())
   }
 
+  /** Whether a command with the list may reach all of these hosts. */
+  export async function listed(hosts: string[]): Promise<boolean> {
+    const page = await allowlist()
+    const open = await Promise.all(hosts.map(async (host) => domainAllowed(host, page) && !(await isBlocked(host))))
+    return open.every(Boolean)
+  }
+
   function url(raw: string): URL {
     let result: URL
     try {

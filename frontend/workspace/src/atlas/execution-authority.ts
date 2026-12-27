@@ -28,7 +28,7 @@ export interface ExecutionDecision {
   writable: string[]
   sandbox: {
     enabled: boolean
-    network: "allow" | "deny"
+    network: "allow" | "deny" | "allowlist"
     allowWrite: string[]
     onUnavailable: "warn" | "error" | "allow"
     requireProjectTrust?: boolean

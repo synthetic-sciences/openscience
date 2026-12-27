@@ -9266,7 +9266,8 @@
                                 "type": "string",
                                 "enum": [
                                   "allow",
-                                  "deny"
+                                  "deny",
+                                  "allowlist"
                                 ]
                               },
                               "allowWrite": {
@@ -9407,7 +9408,8 @@
                             "type": "string",
                             "enum": [
                               "allow",
-                              "deny"
+                              "deny",
+                              "allowlist"
                             ]
                           },
                           "warning": {
@@ -11912,7 +11914,8 @@
                               "type": "string",
                               "enum": [
                                 "allow",
-                                "deny"
+                                "deny",
+                                "allowlist"
                               ]
                             },
                             "allowWrite": {
@@ -12053,7 +12056,8 @@
                           "type": "string",
                           "enum": [
                             "allow",
-                            "deny"
+                            "deny",
+                            "allowlist"
                           ]
                         },
                         "warning": {
@@ -15737,7 +15741,8 @@
                               "type": "string",
                               "enum": [
                                 "allow",
-                                "deny"
+                                "deny",
+                                "allowlist"
                               ]
                             },
                             "allowWrite": {
@@ -15878,7 +15883,8 @@
                           "type": "string",
                           "enum": [
                             "allow",
-                            "deny"
+                            "deny",
+                            "allowlist"
                           ]
                         },
                         "warning": {
@@ -18415,7 +18421,8 @@
                               "type": "string",
                               "enum": [
                                 "allow",
-                                "deny"
+                                "deny",
+                                "allowlist"
                               ]
                             },
                             "allowWrite": {
@@ -18556,7 +18563,8 @@
                           "type": "string",
                           "enum": [
                             "allow",
-                            "deny"
+                            "deny",
+                            "allowlist"
                           ]
                         },
                         "warning": {
@@ -21093,7 +21101,8 @@
                               "type": "string",
                               "enum": [
                                 "allow",
-                                "deny"
+                                "deny",
+                                "allowlist"
                               ]
                             },
                             "allowWrite": {
@@ -21234,7 +21243,8 @@
                           "type": "string",
                           "enum": [
                             "allow",
-                            "deny"
+                            "deny",
+                            "allowlist"
                           ]
                         },
                         "warning": {
@@ -23603,7 +23613,8 @@
                     "type": "string",
                     "enum": [
                       "allow",
-                      "deny"
+                      "deny",
+                      "allowlist"
                     ]
                   },
                   "allowWrite": {
@@ -29163,7 +29174,8 @@
                           "type": "string",
                           "enum": [
                             "allow",
-                            "deny"
+                            "deny",
+                            "allowlist"
                           ]
                         },
                         "allowWrite": {
@@ -29336,7 +29348,8 @@
                           "type": "string",
                           "enum": [
                             "allow",
-                            "deny"
+                            "deny",
+                            "allowlist"
                           ]
                         },
                         "allowWrite": {
@@ -29625,7 +29638,8 @@
                           "type": "string",
                           "enum": [
                             "allow",
-                            "deny"
+                            "deny",
+                            "allowlist"
                           ]
                         },
                         "allowWrite": {
@@ -50253,7 +50267,8 @@
                                         "type": "string",
                                         "enum": [
                                           "allow",
-                                          "deny"
+                                          "deny",
+                                          "allowlist"
                                         ]
                                       },
                                       "platform": {
@@ -50455,7 +50470,8 @@
                                         "type": "string",
                                         "enum": [
                                           "allow",
-                                          "deny"
+                                          "deny",
+                                          "allowlist"
                                         ]
                                       },
                                       "allowWrite": {
@@ -50877,7 +50893,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -51079,7 +51096,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -51513,7 +51531,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -51715,7 +51734,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -52149,7 +52169,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -52351,7 +52372,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -52946,7 +52968,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -53148,7 +53171,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -53555,7 +53579,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -53757,7 +53782,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -54197,7 +54223,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -54399,7 +54426,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -54840,7 +54868,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -55042,7 +55071,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -55693,7 +55723,8 @@
                                         "type": "string",
                                         "enum": [
                                           "allow",
-                                          "deny"
+                                          "deny",
+                                          "allowlist"
                                         ]
                                       },
                                       "platform": {
@@ -55895,7 +55926,8 @@
                                         "type": "string",
                                         "enum": [
                                           "allow",
-                                          "deny"
+                                          "deny",
+                                          "allowlist"
                                         ]
                                       },
                                       "allowWrite": {
@@ -56317,7 +56349,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -56519,7 +56552,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -56953,7 +56987,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -57155,7 +57190,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -57589,7 +57625,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -57791,7 +57828,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -58397,7 +58435,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -58599,7 +58638,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -59006,7 +59046,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -59208,7 +59249,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -59654,7 +59696,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -59856,7 +59899,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -60303,7 +60347,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "platform": {
@@ -60505,7 +60550,8 @@
                                   "type": "string",
                                   "enum": [
                                     "allow",
-                                    "deny"
+                                    "deny",
+                                    "allowlist"
                                   ]
                                 },
                                 "allowWrite": {
@@ -66091,7 +66137,8 @@
                         "type": "string",
                         "enum": [
                           "allow",
-                          "deny"
+                          "deny",
+                          "allowlist"
                         ]
                       },
                       "allowWrite": {
@@ -69727,7 +69774,8 @@
                     "type": "string",
                     "enum": [
                       "allow",
-                      "deny"
+                      "deny",
+                      "allowlist"
                     ]
                   },
                   "allowWrite": {
@@ -71549,11 +71597,12 @@
             "type": "boolean"
           },
           "network": {
-            "description": "Whether sandboxed commands may reach the network. Default: deny.",
+            "description": "Whether sandboxed commands may reach the network. 'allowlist': only the hosts allowed in the Network settings, on ports 80 and 443. Default: deny.",
             "type": "string",
             "enum": [
               "allow",
-              "deny"
+              "deny",
+              "allowlist"
             ]
           },
           "allowWrite": {
