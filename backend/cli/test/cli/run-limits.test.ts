@@ -168,7 +168,12 @@ describe.skipIf(process.platform === "win32")("--deny", () => {
     for await (const file of glob.scan({ cwd: root, absolute: true }))
       for (const match of (await Bun.file(file).text()).matchAll(/permission: "([a-z_]+)"/g)) names.add(match[1]!)
     expect(names.size).toBeGreaterThan(20)
-    expect([...names].filter((name) => !ToolVisibility.DENIABLE.includes(name))).toEqual([])
+    // Two tool files that no registry offers still ask for these.
+    const unused = ["list", "todoread"]
+    expect([...names].filter((name) => ![...ToolVisibility.DENIABLE, ...unused].includes(name))).toEqual([])
+    // And offers no name that stops nothing.
+    for (const name of ["atlas", "atlas_write", "batch", "list", "planwrite", "research_contract", "todoread"])
+      expect(ToolVisibility.DENIABLE, name).not.toContain(name)
   })
 })
 
@@ -210,6 +215,46 @@ describe.skipIf(process.platform === "win32")("folders approved before a run wit
       RunPaths.reset()
       expect(await allows(sessionID, at("connected/x"), "write")).toBe(true)
       expect(await allows(child, at("connected/x"), "write")).toBe(true)
+    })
+  })
+
+  test("open again when they are approved during the run, also for a subagent", async () => {
+    await using outside = await tmpdir()
+    const root = await fs.realpath(outside.path)
+    for (const dir of ["before", "new", "shared"]) await fs.mkdir(path.join(root, dir))
+    const at = (name: string) => path.join(root, name)
+    await within(async () => {
+      const sessionID = (await Session.create({})).id
+      const approve = (name: string, scope: "session" | "project", access: "read" | "write" = "read") =>
+        SessionFilesystem.grant({ sessionID, path: at(name), access, scope, source: "permission" })
+      const allows = (id: string, target: string, access: "read" | "write" = "read") =>
+        SessionFilesystem.allows({ sessionID: id, path: target, access }).catch(() => false)
+      await approve("before", "session")
+
+      takeRunPaths({ deny: "modal" })
+      expect(await allows(sessionID, at("before/x"))).toBe(false)
+      // The same folder again gives the saved approval back, not a new one.
+      await approve("before", "session")
+      await approve("new", "project")
+      await approve("shared", "session", "write")
+      for (const name of ["before", "new", "shared"]) expect(await allows(sessionID, at(`${name}/x`)), name).toBe(true)
+
+      await SessionFilesystem.setWorkingRoot(sessionID, at("shared"))
+      const child = (await Session.create({ parentID: sessionID })).id
+      await SessionFilesystem.shareWorkingDirectory({ parentSessionID: sessionID, childSessionID: child })
+      expect(await allows(child, at("shared/x"), "write")).toBe(true)
+    })
+  })
+
+  test("still limit what the run may write there", async () => {
+    await using outside = await tmpdir()
+    const root = await fs.realpath(outside.path)
+    await within(async () => {
+      const sessionID = (await Session.create({})).id
+      await SessionFilesystem.connectProject({ path: root, access: "read" })
+      takeRunPaths({ deny: "modal" })
+      // No automatic approval turns a folder that the user made read-only into a writable one.
+      expect(await SessionFilesystem.restrictsWrite({ sessionID, path: path.join(root, "x") })).toBe(true)
     })
   })
 

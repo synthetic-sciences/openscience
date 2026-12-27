@@ -41,11 +41,14 @@ export namespace ToolVisibility {
     "browser",
   ])
 
+  // Permissions that no tool asks for any more: denying one would stop nothing.
+  const UNUSED = ["atlas", "atlas_write", "batch", "list", "planwrite", "research_contract", "todoread"]
+
   /** What `openscience run --deny` may name: the permissions, and the tools that
    * ask for none. `edit` covers every tool that changes files. */
   export const DENIABLE: readonly string[] = [
     ...new Set([
-      ...PermissionNext.KINDS,
+      ...PermissionNext.KINDS.filter((name) => !UNUSED.includes(name)),
       ...[...DEFAULT].filter((name) => !["invalid", "write", "apply_patch"].includes(name)),
     ]),
   ].toSorted()

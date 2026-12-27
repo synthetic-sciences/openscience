@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Config } from "../../src/config/config"
 import { ComputeJobs } from "../../src/compute/jobs"
 import { ModalAdapter } from "../../src/compute/modal/adapter"
 import { SshAdapter } from "../../src/compute/ssh/adapter"
@@ -309,11 +310,16 @@ type Flags = Parameters<typeof RunPaths.set>[0]
 async function remote(directory: string, state: string, data: string, launch?: Flags) {
   await trustProject()
   const session = await Session.create({ workspace: "project" })
-  const grant = await SessionFilesystem.grant({ sessionID: session.id, path: data, access: "write", scope: "session" })
+  const approve = () =>
+    SessionFilesystem.grant({ sessionID: session.id, path: data, access: "write", scope: "session" })
+  // A run that does not name the folder uses it only when it was approved during the run.
+  const during = launch && !Object.values(launch).flat().includes(data)
+  const before = during ? undefined : await approve()
   if (launch) {
     RunPaths.set(launch)
     await Session.claimRunPaths(session.id)
   }
+  const grant = before ?? (await approve())
   const authority = await stored(directory, path.join(state, "launch"), session.id)
   RunPaths.reset()
   Session.releaseRunPaths()
@@ -462,6 +468,35 @@ for (const [launch, next] of [
           expect((await t.until("ssh", t.reached)).status).toBe("running")
         },
       })
+    },
+  )
+}
+
+for (const limits of [{ hosts: [] }, { deny: ["modal"] }]) {
+  test.skipIf(process.platform === "win32")(
+    `remote jobs of a session with an approved folder go on in a run with ${Object.keys(limits)[0]}`,
+    async () => {
+      await using tmp = await project()
+      await using state = await tmpdir()
+      await using data = await tmpdir()
+      const before = await Config.trustedSandbox()
+      await Config.setSandbox({ network: "allow" })
+      try {
+        await Instance.provide({
+          directory: tmp.path,
+          fn: async () => {
+            using t = await remote(tmp.path, state.path, data.path)
+            RunPaths.set(limits)
+            await Session.claimRunPaths(t.session.id)
+            await ComputeJobs.list(t.options)
+            const delivered = await t.until("modal", (job) => job.lifecycle?.resource === "closed")
+            expect(delivered).toMatchObject({ status: "succeeded", exit_code: 0 })
+            expect((await t.until("ssh", t.reached)).status).toBe("running")
+          },
+        })
+      } finally {
+        await Config.setSandbox({ network: before.network })
+      }
     },
   )
 }

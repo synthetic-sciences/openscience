@@ -547,25 +547,37 @@ export namespace ComputeJobs {
   }
 
   async function currentAuthority(authority: ExecutionAuthority.Decision) {
-    const current = await Instance.provide({
+    const { current, closed } = await Instance.provide({
       directory: authority.directory ?? authority.workspace,
       projectID: authority.projectID,
-      fn: () =>
-        ExecutionAuthority.require({
+      fn: async () => {
+        const current = await ExecutionAuthority.require({
           projectID: authority.projectID,
           sessionID: authority.sessionID,
           capability: authority.capability,
-        }),
+        })
+        if (!RunPaths.flagged()) return { current, closed: [] }
+        const inForce = new Set((await SessionFilesystem.list(authority.sessionID)).map((grant) => grant.id))
+        const recorded = await SessionFilesystem.recorded(authority.sessionID)
+        return {
+          current,
+          closed: recorded.filter((grant) => !inForce.has(grant.id) && !grant.time.revoked && !grant.time.consumed),
+        }
+      },
     })
     // A folder that only this run's flags close was not taken away: the job goes
     // on, and what it delivers is checked file by file. Real losses still count.
-    const kept = (root: string, access: "read" | "write") => !RunPaths.refuses(root, access)
+    const kept = (root: string, access: "read" | "write") =>
+      !RunPaths.refuses(root, access) &&
+      !closed.some((grant) => grant.path === root && (access === "read" || grant.access === "write"))
     // The working folder is the newest one that can be written, so it moves when
     // the flags of a run close or no longer close one. That takes nothing away
     // while the stored one can still be written.
     const moved = current.writable.includes(authority.workspace) || !kept(authority.workspace, "write")
     const prepared = {
       ...authority,
+      // The limits of a run set the network of its commands; nobody changed the policy.
+      sandbox: RunPaths.flagged() ? { ...authority.sandbox, network: current.sandbox.network } : authority.sandbox,
       workspace: moved ? current.workspace : authority.workspace,
       readable: authority.readable.filter((root) => kept(root, "read")),
       writable: authority.writable.filter((root) => kept(root, "write")),
@@ -583,7 +595,7 @@ export namespace ComputeJobs {
   async function withoutRunPaths(authority: ExecutionAuthority.Decision): Promise<ExecutionAuthority.Decision> {
     const extra = new Set([...RunPaths.entries("read"), ...RunPaths.entries("read-write")].map((entry) => entry.path))
     if (!extra.size) return authority
-    const { grants } = await SessionFilesystem.state(authority.sessionID)
+    const grants = await SessionFilesystem.recorded(authority.sessionID)
     const own = grants.filter((grant) => grant.source !== "run" && !grant.time.revoked && !grant.time.consumed)
     const keep = (access: "read" | "write") => (root: string) =>
       !extra.has(root) || own.some((grant) => grant.path === root && (access === "read" || grant.access === "write"))

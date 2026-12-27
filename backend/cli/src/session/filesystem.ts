@@ -242,10 +242,19 @@ export namespace SessionFilesystem {
     })
   }
 
+  /** The grants approved while this process runs with limits. Approving a folder
+   * again gives the saved grant back, so its time does not tell. */
+  const approvedNow = new Set<string>()
+  function opened(grant: Grant) {
+    if (RunPaths.flagged()) approvedNow.add(grant.id)
+    return grant
+  }
+
   /** The grants that count in this run. One with limits keeps what every session
    * has of its own: the project, scratch folders, skills and tool output. A
    * folder that was approved or connected before is left out, also where a
-   * subagent inherited it. A saved read-only limit inside the project stays. */
+   * subagent inherited it, until it is approved again during the run. A saved
+   * read-only limit inside the project stays. */
   function inForce(grants: Grant[]) {
     if (!RunPaths.flagged()) return grants
     const kept = [
@@ -256,7 +265,8 @@ export namespace SessionFilesystem {
     const [own, saved] = [true, false].map((wanted) =>
       grants.filter(
         (grant) =>
-          (!["permission", "api", "parent", "handoff"].includes(grant.source) ||
+          (approvedNow.has(grant.id) ||
+            !["permission", "api", "parent", "handoff"].includes(grant.source) ||
             kept.some((value) => Filesystem.contains(value, grant.path))) === wanted,
       ),
     )
@@ -968,7 +978,7 @@ export namespace SessionFilesystem {
       draft.workingRoot = target
       draft.revision++
     })
-    const stored = result.grants.find((item) => item.id === grant.id) ?? grant
+    const stored = opened(result.grants.find((item) => item.id === grant.id) ?? grant)
     await changed(input.childSessionID, Instance.project.id, stored, true)
     return stored
   }
@@ -1038,7 +1048,7 @@ export namespace SessionFilesystem {
         draft.grants.push({ ...grant, scope: "installation" })
         draft.revision++
       })
-      const stored = result.grants.find((item) => item.id === grant.id) ?? grant
+      const stored = opened(result.grants.find((item) => item.id === grant.id) ?? grant)
       await changed(input.sessionID, Instance.project.id, stored)
       return stored
     }
@@ -1058,7 +1068,7 @@ export namespace SessionFilesystem {
         draft.grants.push({ ...grant, scope: "project" })
         draft.revision++
       })
-      const stored = result.grants.find((item) => item.id === grant.id) ?? grant
+      const stored = opened(result.grants.find((item) => item.id === grant.id) ?? grant)
       await changed(input.sessionID, Instance.project.id, stored, input.access === "write")
       return stored
     }
@@ -1084,7 +1094,7 @@ export namespace SessionFilesystem {
       draft.grants.push(grant)
       draft.revision++
     })
-    const stored = result.grants.find((item) => item.id === grant.id) ?? grant
+    const stored = opened(result.grants.find((item) => item.id === grant.id) ?? grant)
     await changed(
       input.sessionID,
       Instance.project.id,
@@ -1302,7 +1312,9 @@ export namespace SessionFilesystem {
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, "write")
     if (RunPaths.refuses(target, "write")) return true
-    const grants = record.grants.filter((grant) => permits(grant, "read") && Filesystem.contains(grant.path, target))
+    const grants = (await recorded(input.sessionID)).filter(
+      (grant) => permits(grant, "read") && Filesystem.contains(grant.path, target),
+    )
     if (!grants.length) return false
     return !grants.some((grant) => permits(grant, "write"))
   }
@@ -1318,7 +1330,9 @@ export namespace SessionFilesystem {
     await assertReachable(input.sessionID, target, "write")
     if (!(await Instance.containsCanonicalPath(target))) return false
     // A path of this run is no recorded choice about the project.
-    return !record.grants.some((grant) => grant.source !== "run" && Filesystem.contains(grant.path, target))
+    return !(await recorded(input.sessionID)).some(
+      (grant) => grant.source !== "run" && Filesystem.contains(grant.path, target),
+    )
   }
 
   /**
@@ -1338,6 +1352,14 @@ export namespace SessionFilesystem {
 
   export async function list(sessionID: string) {
     return state(sessionID).then((value) => value.grants)
+  }
+
+  /** Every grant on record, also the ones that do not count in a run with
+   * limits: they open nothing there, but what they restrict stays restricted,
+   * and a folder that is only left out was not taken away. */
+  export async function recorded(sessionID: string) {
+    const [record, shared] = await Promise.all([ensure(sessionID), project(sessionID)])
+    return [...record.grants, ...shared.grants, ...runGrants()]
   }
 
   export async function state(sessionID: string) {

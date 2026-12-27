@@ -440,13 +440,13 @@ describe("processes and the paths of one run", () => {
         const secret = path.join(project, "private/key.txt")
         await Bun.write(local, "local\n")
         await Bun.write(secret, "needle\n")
-        // The session may write in the parent folder; the run's rule is narrower.
-        await SessionFilesystem.grant({ sessionID: session.id, path: at("."), access: "write", scope: "session" })
         RunPaths.set({
           read: [local, at("data")],
           "read-write": [at("data/out")],
           hide: [path.join(project, "private")],
         })
+        // The session may write in the parent folder; the run's rule is narrower.
+        await SessionFilesystem.grant({ sessionID: session.id, path: at("."), access: "write", scope: "session" })
         RunPaths.own([project])
         const open = [path.join(project, "new.txt"), at("new.txt"), at("data/out/new.txt")]
         const closed = [local, at("data/a.txt"), at("data/new.txt")]

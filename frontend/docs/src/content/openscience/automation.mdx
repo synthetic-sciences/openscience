@@ -57,11 +57,11 @@ openscience run --auto-approve \
 To limit a run to the project, its scratch folder and the paths you name, deny every other folder:
 
 ```bash
-OPENSCIENCE_PERMISSION='{"external_directory":"deny"}' \
-  openscience run --auto-approve --sandbox-read /data/task "Improve the model"
+openscience run --auto-approve --deny external_directory \
+  --sandbox-read /data/task "Improve the model"
 ```
 
-Folders that you already approved for the project or connected in the app stay open. To be sure, give the run its own data folder with `OPENSCIENCE_DATA_DIR`. An `ask` or `allow` rule for `external_directory` in an agent's own settings also wins over this rule. Use `--sandbox-hide` for a folder that must stay private in every case.
+Folders that you approved or connected before the run stay closed.
 
 The rules apply to commands, notebooks, file tools, local compute jobs and delegated workers. No approval card appears for these paths. When one path is inside another, `--sandbox-hide` always wins; otherwise the most specific path wins. A folder approved during the run never makes a `--sandbox-read` path writable.
 
@@ -110,6 +110,7 @@ To use one list for all your sessions, see [Network commands and publishing](/op
 - Some hosts share their servers with other sites (a CDN). A listed host of this kind can also serve those sites.
 - Programs must use the proxy that `HTTPS_PROXY` names. `ssh`, `git` over SSH, and programs that ignore the proxy have no network. Use HTTPS addresses for `git`.
 - When OpenScience stops, a local job that continues in the background loses its network.
+- A network that needs a company or university proxy is not supported yet.
 
 To close the network completely, use `--sandbox-allow-host none`. Commands then reach no host, and no approval changes that.
 
@@ -125,14 +126,14 @@ openscience run --auto-approve \
   "Do the task in TASK.md"
 ```
 
-| Name                 | What it stops                                                       |
-| -------------------- | ------------------------------------------------------------------- |
-| `modal`              | Modal jobs                                                          |
-| `remote_compute`     | SSH jobs and remote scientific capabilities                         |
-| `provider_compute`   | The compute tool of other providers                                 |
-| `task`               | Delegated workers                                                   |
-| `webfetch`           | Opening web pages                                                   |
-| `external_directory` | New folders that the agent asks for                                 |
+| Name                 | What it stops                                                         |
+| -------------------- | --------------------------------------------------------------------- |
+| `modal`              | Modal jobs                                                            |
+| `remote_compute`     | SSH jobs and remote scientific capabilities                           |
+| `provider_compute`   | The compute tool of other providers                                   |
+| `task`               | Delegated workers                                                     |
+| `webfetch`           | Opening web pages                                                     |
+| `external_directory` | New folders that the agent asks for                                   |
 | `network`            | The network of commands, also for the hosts in **Settings → Network** |
 
 An unknown name stops the run, and the error lists all names. The names cover OpenScience's own tools: to stop a shell command such as `ssh` or `modal run`, close the network too. Like the other limits, `--deny` needs the sandbox, does not work with `--attach`, and must be given again to continue the session.
@@ -140,7 +141,6 @@ An unknown name stops the run, and the error lists all names. The names cover Op
 ## Folders from earlier approvals
 
 A run with `--deny` or any `--sandbox-*` option uses the project folder, its own session folder and the folders in its options. It leaves out folders that you connected or approved before. With `--auto-approve`, a new folder still opens when the agent asks for it, unless you add `--deny external_directory`.
-- A network that needs a company or university proxy is not supported yet.
 
 ## Read events
 
