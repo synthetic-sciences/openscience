@@ -1878,7 +1878,6 @@ export namespace ComputeJobs {
   ): Promise<string | undefined> {
     await currentAuthority(authority)
     const planned = Sandbox.wrapArgv({
-      agent: true,
       file: argv[0]!,
       args: argv.slice(1),
       workspace: authority.writable,

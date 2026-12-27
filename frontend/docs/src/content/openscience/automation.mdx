@@ -126,19 +126,19 @@ openscience run --auto-approve \
   "Do the task in TASK.md"
 ```
 
-| Name                 | What it stops                                                         |
-| -------------------- | --------------------------------------------------------------------- |
-| `modal`              | Modal jobs                                                            |
-| `remote_compute`     | SSH jobs and remote scientific capabilities                           |
-| `provider_compute`   | The compute tool of other providers                                   |
-| `task`               | Delegated workers                                                     |
-| `webfetch`           | Opening web pages                                                     |
-| `external_directory` | New folders that the agent asks for                                   |
-| `websearch`, `codesearch`, `literature` | Searches on the web, in code and in papers |
-| `generate_image` | Images from an image service |
-| `drive_source`, `github_source` | Files from a connected Google Drive or GitHub account |
-| `mcp` | All tools of your MCP servers |
-| `network`            | The network of commands, also for the hosts in **Settings → Network** |
+| Name                                    | What it stops                                                         |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `modal`                                 | Modal jobs                                                            |
+| `remote_compute`                        | SSH jobs and remote scientific capabilities                           |
+| `provider_compute`                      | The compute tool of other providers                                   |
+| `task`                                  | Delegated workers                                                     |
+| `webfetch`                              | Opening web pages                                                     |
+| `external_directory`                    | New folders that the agent asks for                                   |
+| `websearch`, `codesearch`, `literature` | Searches on the web, in code and in papers                            |
+| `generate_image`                        | Images from an image service                                          |
+| `drive_source`, `github_source`         | Files from a connected Google Drive or GitHub account                 |
+| `mcp`                                   | All tools of your MCP servers                                         |
+| `network`                               | The network of commands, also for the hosts in **Settings → Network** |
 
 `--sandbox-allow-host none` closes the network of commands only. For a run that must reach nothing but its model provider, also deny `modal`, `remote_compute`, `provider_compute`, `webfetch`, `websearch`, `codesearch`, `literature`, `generate_image`, `drive_source`, `github_source` and `mcp`.
 
@@ -153,7 +153,7 @@ openscience run --auto-approve \
   -- "Run the tests"
 ```
 
-They apply to commands, notebooks, local compute jobs and delegated workers, not to jobs on Modal or over SSH. The first `--sandbox-path` comes first. It gives no access: a folder outside the project also needs `--sandbox-read`.
+They apply to commands, notebooks, local compute jobs and delegated workers, not to jobs on Modal or over SSH. The first `--sandbox-path` comes first. It gives no access: a folder outside the project also needs `--sandbox-read`. A command that was approved for the network skips each folder that commands can write in, because such a command can use your Git login.
 
 A run cannot set `PATH`, `HOME`, `SHELL`, the temporary folder, the variables that load code into every program (`LD_*`, `DYLD_*`, `BASH_ENV`), `GIT_*`, `OPENSCIENCE_*`, or proxy and certificate variables. Names that look like a secret, such as `HF_TOKEN`, are refused too, because other programs on the computer can read a command line.
 

@@ -352,9 +352,11 @@ exec "$@"`
   }
 
   /** What the run gives to the agent's own processes. Set inside the sandbox, so
-   * that nothing outside it, such as its launcher, ever sees the values. */
-  function withRunEnvironment(argv: string[]) {
-    const folders = RunPaths.folders()
+   * that nothing outside it, such as its launcher, ever sees the values.
+   * A command with approved network can carry the user's publishing login, so
+   * no folder where a command could have put its own `git` comes first there. */
+  function withRunEnvironment(argv: string[], approved?: boolean) {
+    const folders = RunPaths.folders().filter((folder) => !approved || !HostPrograms.writable(folder))
     const first = folders.length
       ? ["/bin/sh", "-c", 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$@"', "sh", folders.join(path.delimiter)]
       : []
@@ -1296,7 +1298,9 @@ exec "$@"`
       })
       const s = specForArgv(
         withTempEnvironment(
-          input.agent ? withRunEnvironment([input.shell, "-c", input.command]) : [input.shell, "-c", input.command],
+          input.agent
+            ? withRunEnvironment([input.shell, "-c", input.command], input.escalateNetwork)
+            : [input.shell, "-c", input.command],
           temporary,
           policy,
           runtimePath(temporary, input.runtime),
@@ -1364,7 +1368,9 @@ exec "$@"`
         options: input.options!,
         escalateNetwork: input.escalateNetwork,
       })
-      const argv = input.agent ? withRunEnvironment([input.file, ...args]) : [input.file, ...args]
+      const argv = input.agent
+        ? withRunEnvironment([input.file, ...args], input.escalateNetwork)
+        : [input.file, ...args]
       const s = specForArgv(withTempEnvironment(argv, temporary, policy, selectedPath), policy)!
       log.info("sandboxing process", { backend: b, network: policy.network, writable: policy.writable.length })
       return { file: s.file, args: s.args, sandboxed: true, backend: b, temporary, warning }

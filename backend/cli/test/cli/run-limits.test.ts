@@ -352,6 +352,34 @@ describe.skipIf(process.platform === "win32")("--sandbox-env and --sandbox-path"
     }
   })
 
+  test.skipIf(!Sandbox.available())(
+    "an approved network command starts no program that commands can replace",
+    async () => {
+      await using tools = await tmpdir()
+      await within(async (directory) => {
+        const own = path.join(directory, "bin")
+        await fs.mkdir(own)
+        HostPrograms.exclude(directory)
+        takeRunPaths({ sandboxPath: [own, tools.path], sandboxRead: tools.path, sandboxEnv: "A=1" })
+        const plan = (escalateNetwork: boolean) =>
+          Sandbox.plan({
+            command: 'echo "$A|$PATH"',
+            shell: "/bin/sh",
+            cwd: directory,
+            workspace: [directory],
+            runtime: { path: "/usr/bin:/bin" },
+            options: { enabled: true, network: "deny" },
+            escalateNetwork,
+            agent: true,
+          }).args!
+        // Such a command can carry the user's publishing login, for a plain `git push`.
+        expect(plan(false)).toContain([own, tools.path].join(path.delimiter))
+        expect(plan(true)).toContain(tools.path)
+        expect(plan(true)).toContain("A=1")
+      })
+    },
+  )
+
   test.skipIf(!Sandbox.available())("reach the processes of the agent only", () =>
     within(async (directory) => {
       const bin = path.join(directory, "own bin")
