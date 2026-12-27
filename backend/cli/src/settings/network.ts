@@ -593,6 +593,12 @@ export namespace Network {
     return (await get()).blocked.includes(domain)
   }
 
+  /** Whether the blocked hosts are unknown, because their file cannot be read.
+   * `isBlocked` then says no; a caller that nobody watches must refuse instead. */
+  export async function blockedUnreadable(): Promise<boolean> {
+    return (await storedBlocked()).invalid === true
+  }
+
   export interface FetchPolicy {
     /** Called on every hop, the first included, before the blocked-host check
      * and authorize. Throwing refuses the request (the caller's own refusal
@@ -782,6 +788,18 @@ export namespace Network {
     return [...out, ...extra]
   }
 
+  /** Whether an address leads to this computer, in any spelling of it. */
+  function ownAddresses() {
+    const list = new BlockList()
+    for (const item of Object.values(os.networkInterfaces()).flatMap((items) => items ?? []))
+      list.addAddress(item.address.split("%")[0]!, item.family === "IPv6" ? "ipv6" : "ipv4")
+    return (address: string) => {
+      if (isIP(address) === 4) return list.check(address, "ipv4")
+      const embedded = embeddedV4(address)
+      return list.check(address, "ipv6") || (!!embedded && list.check(embedded, "ipv4"))
+    }
+  }
+
   async function assertPublicResolution(target: URL, resolveAddresses?: Resolver, signal?: AbortSignal) {
     let addresses: readonly string[]
     try {
@@ -792,10 +810,8 @@ export namespace Network {
       throw new Error(`Could not safely resolve ${target.hostname}: ${error}`)
     }
     if (!addresses.length) throw new Error(`Could not safely resolve ${target.hostname}: no addresses returned`)
-    const own = new Set(
-      Object.values(os.networkInterfaces()).flatMap((list) => (list ?? []).map((item) => item.address)),
-    )
-    const blocked = addresses.find((address) => !addressPublic(address) || own.has(address))
+    const own = ownAddresses()
+    const blocked = addresses.find((address) => !addressPublic(address) || own(address))
     if (blocked) {
       const hint = /^198\.(?:18|19)\./.test(blocked)
         ? ". If a TUN proxy supplies synthetic DNS, exclude this host from fake-IP mapping or opt into OPENSCIENCE_DNS_RESOLVER=cloudflare."

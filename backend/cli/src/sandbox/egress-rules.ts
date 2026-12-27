@@ -54,6 +54,8 @@ export namespace EgressRules {
       }
     })()
     if (!name) return { refused: `${host} is not a host name. Use the name of a host on the list of allowed hosts` }
+    if (await Network.blockedUnreadable())
+      return { refused: `${name} could not be checked, because the list of blocked sites cannot be read` }
     if (await Network.isBlocked(name)) return { refused: `${name} is blocked in the Network settings` }
     const page = entries ? [] : await Network.allowlist()
     const known = entries ? entries.some((entry) => covers(entry, name)) : Network.domainAllowed(name, page)

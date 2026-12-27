@@ -123,16 +123,28 @@ describe("EgressRules.check", () => {
     expect(lookups).toBe(1)
   })
 
-  test("a listed name that leads to a public address of this computer is refused", async () => {
-    const own = "93.184.216.99"
+  test.each([
+    ["93.184.216.99", "93.184.216.99"],
+    ["93.184.216.99", "::ffff:93.184.216.99"],
+    ["93.184.216.99", "64:ff9b::5db8:d863"],
+    ["2606:2800:220:1::5", "2606:2800:0220:0001:0:0:0:5"],
+  ])("a listed name that leads to this computer's own public address %s as %s is refused", async (own, address) => {
+    const family = own.includes(":") ? "IPv6" : "IPv4"
     const interfaces = spyOn(os, "networkInterfaces").mockReturnValue({
-      eth0: [{ address: own, netmask: "", family: "IPv4", mac: "", internal: false, cidr: null }],
+      eth0: [{ address: own, netmask: "", family, mac: "", internal: false, cidr: null, scopeid: 0 } as never],
     })
     try {
-      const verdict = await EgressRules.check("pypi.org", 443, entries("pypi.org"), async () => [own])
+      const verdict = await EgressRules.check("pypi.org", 443, entries("pypi.org"), async () => [address])
       expect(verdict).toHaveProperty("refused")
     } finally {
       interfaces.mockRestore()
     }
+  })
+
+  test("nothing is allowed while the blocked sites cannot be read", async () => {
+    await Bun.write(path.join(Global.Path.data, "settings", "blocked.json"), "{")
+    expect(await EgressRules.check("pypi.org", 443, entries("pypi.org"), resolved)).toEqual({
+      refused: "pypi.org could not be checked, because the list of blocked sites cannot be read",
+    })
   })
 })
