@@ -1312,9 +1312,10 @@ export namespace SessionFilesystem {
     const target = await canonical(input.path, workspaceGrant(record)?.path ?? record.directory)
     assertPrivate(record, target, "write")
     if (RunPaths.refuses(target, "write")) return true
-    const grants = (await recorded(input.sessionID)).filter(
-      (grant) => permits(grant, "read") && Filesystem.contains(grant.path, target),
-    )
+    const covers = (grant: Grant) => permits(grant, "read") && Filesystem.contains(grant.path, target)
+    const active = record.grants.filter(covers)
+    // One that does not count in this run can restrict, but not lift a restriction.
+    const grants = active.length ? active : (await recorded(input.sessionID)).filter(covers)
     if (!grants.length) return false
     return !grants.some((grant) => permits(grant, "write"))
   }

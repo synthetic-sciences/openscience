@@ -134,7 +134,13 @@ openscience run --auto-approve \
 | `task`               | Delegated workers                                                     |
 | `webfetch`           | Opening web pages                                                     |
 | `external_directory` | New folders that the agent asks for                                   |
+| `websearch`, `codesearch`, `literature` | Searches on the web, in code and in papers |
+| `generate_image` | Images from an image service |
+| `drive_source`, `github_source` | Files from a connected Google Drive or GitHub account |
+| `mcp` | All tools of your MCP servers |
 | `network`            | The network of commands, also for the hosts in **Settings → Network** |
+
+`--sandbox-allow-host none` closes the network of commands only. For a run that must reach nothing but its model provider, also deny `modal`, `remote_compute`, `provider_compute`, `webfetch`, `websearch`, `codesearch`, `literature`, `generate_image`, `drive_source`, `github_source` and `mcp`.
 
 An unknown name stops the run, and the error lists all names. The names cover OpenScience's own tools: to stop a shell command such as `ssh` or `modal run`, close the network too. Like the other limits, `--deny` needs the sandbox, does not work with `--attach`, and must be given again to continue the session.
 

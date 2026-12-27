@@ -501,6 +501,32 @@ for (const limits of [{ hosts: [] }, { deny: ["modal"] }]) {
   )
 }
 
+test.skipIf(process.platform === "win32")(
+  "a network that the user closed still cancels the remote jobs in a run that does not limit the network",
+  async () => {
+    await using tmp = await project()
+    await using state = await tmpdir()
+    await using data = await tmpdir()
+    const before = await Config.trustedSandbox()
+    await Config.setSandbox({ network: "allow" })
+    try {
+      await Instance.provide({
+        directory: tmp.path,
+        fn: async () => {
+          using t = await remote(tmp.path, state.path, data.path)
+          await Config.setSandbox({ network: "deny" })
+          RunPaths.set({ deny: ["modal"] })
+          await Session.claimRunPaths(t.session.id)
+          await ComputeJobs.list(t.options)
+          for (const id of ["modal", "ssh"]) await t.until(id, (job) => job.status === "cancelled")
+        },
+      })
+    } finally {
+      await Config.setSandbox({ network: before.network })
+    }
+  },
+)
+
 for (const launch of [undefined, "other", "read"] as const) {
   const how = { other: "with flags on another folder", read: "with --sandbox-read on it" }
   test.skipIf(process.platform === "win32")(

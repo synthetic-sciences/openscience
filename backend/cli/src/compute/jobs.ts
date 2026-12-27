@@ -576,8 +576,12 @@ export namespace ComputeJobs {
     const moved = current.writable.includes(authority.workspace) || !kept(authority.workspace, "write")
     const prepared = {
       ...authority,
-      // The limits of a run set the network of its commands; nobody changed the policy.
-      sandbox: RunPaths.flagged() ? { ...authority.sandbox, network: current.sandbox.network } : authority.sandbox,
+      // A list of hosts, or none, sets the network of this run's commands: nobody
+      // changed the policy. A job that had no network cannot lose it.
+      sandbox:
+        RunPaths.hosts() || RunPaths.offline() || (RunPaths.flagged() && authority.sandbox.network === "deny")
+          ? { ...authority.sandbox, network: current.sandbox.network }
+          : authority.sandbox,
       workspace: moved ? current.workspace : authority.workspace,
       readable: authority.readable.filter((root) => kept(root, "read")),
       writable: authority.writable.filter((root) => kept(root, "write")),

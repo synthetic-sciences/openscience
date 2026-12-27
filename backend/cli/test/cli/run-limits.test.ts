@@ -127,6 +127,14 @@ describe.skipIf(process.platform === "win32")("--deny", () => {
           ).rejects.toBeInstanceOf(PermissionNext.DeniedError)
     }))
 
+  test("covers each tool of OpenScience that reaches outside services", () => {
+    const names = ["websearch", "codesearch", "literature", "generate_image", "drive_source", "github_source", "mcp"]
+    takeRunPaths({ deny: names })
+    for (const name of names) expect(PermissionNext.evaluate(name, "any", allow).action, name).toBe("deny")
+    for (const tool of ["codesearch", "literature", "generate_image", "drive_source", "github_source"])
+      expect(ToolVisibility.enabled(tool, { permission: allow }), tool).toBe(false)
+  })
+
   test("task: refuses a subagent that a command starts, which no request covers", () =>
     within(async () => {
       takeRunPaths({ deny: "task" })
@@ -255,6 +263,20 @@ describe.skipIf(process.platform === "win32")("folders approved before a run wit
       takeRunPaths({ deny: "modal" })
       // No automatic approval turns a folder that the user made read-only into a writable one.
       expect(await SessionFilesystem.restrictsWrite({ sessionID, path: path.join(root, "x") })).toBe(true)
+    })
+  })
+
+  test("do not lift a read-only approval of this run", async () => {
+    await using outside = await tmpdir()
+    const root = await fs.realpath(outside.path)
+    await within(async () => {
+      const sessionID = (await Session.create({})).id
+      const target = { sessionID, path: path.join(root, "x") }
+      await SessionFilesystem.connectProject({ path: root, access: "write" })
+      takeRunPaths({ deny: "modal" })
+      expect(await SessionFilesystem.restrictsWrite(target)).toBe(false)
+      await SessionFilesystem.grant({ sessionID, path: root, access: "read", scope: "session", source: "permission" })
+      expect(await SessionFilesystem.restrictsWrite(target)).toBe(true)
     })
   })
 
