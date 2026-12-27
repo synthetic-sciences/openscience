@@ -27,7 +27,7 @@ export namespace EgressRuntime {
   const { SOCKET, HELPER } = Shim
 
   /** `print`: which folder and files the route was made with. */
-  interface Running {
+  export interface Running {
     route: Route
     print?: string
     stop: () => void
@@ -58,7 +58,7 @@ export namespace EgressRuntime {
     return fs.mkdtempSync(path.join(parent, name))
   }
 
-  function onSocket() {
+  function onSocket(options: Egress.Options): Running {
     const target = folder()
     const clean = () => fs.rmSync(target, { recursive: true, force: true })
     try {
@@ -79,11 +79,16 @@ export namespace EgressRuntime {
     }
   }
 
-  function onPort() {
+  function onPort(options: Egress.Options): Running {
     const secret = randomUUID()
     const server = Egress.serveProxy({ ...options, hostname: "127.0.0.1", port: 0, secret })
     server.unref()
     return { route: { kind: "port" as const, port: server.port, secret }, stop: () => server.stop(true) }
+  }
+
+  /** A proxy of its own, with its own rule. Only the self-test needs one. */
+  export function open(backend: "bubblewrap" | "seatbelt", rule: Egress.Options) {
+    return backend === "bubblewrap" ? onSocket(rule) : onPort(rule)
   }
 
   /** Whether the folder and what is in it are still those made here. */
@@ -110,7 +115,7 @@ export namespace EgressRuntime {
       state.running = undefined
     }
     try {
-      state.running ??= backend === "bubblewrap" ? onSocket() : onPort()
+      state.running ??= open(backend, options)
     } catch (error) {
       throw new Error(
         `OpenScience could not start the proxy that sandboxed commands need to reach the allowed hosts, so the command did not run: ${error instanceof Error ? error.message : error}`,

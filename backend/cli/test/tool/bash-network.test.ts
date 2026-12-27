@@ -134,7 +134,7 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
         await Bun.$`git remote add web https://github.com/acme/repo.git`.cwd(tmp.path).quiet()
         await Bun.$`git remote add keys git@github.com:acme/repo.git`.cwd(tmp.path).quiet()
         const bash = await BashTool.init()
-        const results: { asked: boolean; output: string }[] = []
+        const results: { asked: boolean; checked: boolean; output: string }[] = []
         for (const command of commands) {
           const { ctx, requests } = await harness()
           const result = await bash.execute(
@@ -142,7 +142,12 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
             ctx,
           )
           results.push({
-            asked: requests.some((request) => request.permission === "network"),
+            asked: requests.some(
+              (request) =>
+                request.permission === "network" && !(request.metadata.network as { listed?: boolean }).listed,
+            ),
+            // A listed host needs no approval, but a rule that denies it must still be asked about.
+            checked: requests.some((request) => request.permission === "network"),
             output: result.output,
           })
         }
@@ -160,6 +165,7 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
     )
     for (const result of results) {
       expect(result.asked).toBe(false)
+      expect(result.checked).toBe(true)
       expect(result.output).toContain("login=.")
     }
     expect(results[0]!.output).toContain("403")
@@ -185,6 +191,7 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
     )
     results.forEach((result, index) => {
       expect(result.asked, cases[index]![0]).toBe(cases[index]![1])
+      expect(result.checked, cases[index]![0]).toBe(true)
       expect(result.output, cases[index]![0]).toContain(cases[index]![1] ? "login=yes." : "login=.")
     })
   }, 90_000)

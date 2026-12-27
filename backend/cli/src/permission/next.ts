@@ -564,6 +564,8 @@ export namespace PermissionNext {
         ruleset.filter((r) => Wildcard.match(request.permission, r.permission)),
         { permission: request.permission, patterns: request.patterns },
       )
+    // The person's list of hosts for commands is the answer already.
+    if (request.permission === "network" && request.metadata.network?.listed === true) return
     if (mode !== "ask" && request.permission === "external_directory" && (await filesystem(request))) return
     signal?.throwIfAborted()
     if (evaluated.some((rule) => rule.action === "ask")) {

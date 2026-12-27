@@ -1901,6 +1901,33 @@ test("browser_confirm replies are each their own decision", async () => {
   })
 })
 
+test("a listed network request asks nobody, and a rule that denies the host still wins", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const ask = (host: string, listed: boolean, mode: "ask" | "approve" | "full") =>
+        PermissionNext.ask({
+          sessionID: "session_listed",
+          permission: "network",
+          patterns: [host],
+          always: [host],
+          metadata: { network: { host, hosts: [host], commands: ["curl"], ...(listed ? { listed: true } : {}) } },
+          mode,
+          ruleset: [
+            { permission: "network", pattern: "*", action: "ask" },
+            { permission: "network", pattern: "closed.example", action: "deny" },
+          ],
+        })
+      for (const mode of ["ask", "approve", "full"] as const) {
+        await ask("open.example", true, mode)
+        await expect(ask("closed.example", true, mode)).rejects.toBeInstanceOf(PermissionNext.DeniedError)
+      }
+      expect(await PermissionNext.list()).toEqual([])
+    },
+  })
+})
+
 test("web_egress honours a configured network deny for its host and records a rejected host as refused", async () => {
   const { BrowserGuard } = await import("../../src/browser/guard")
   await using tmp = await tmpdir({ git: true })

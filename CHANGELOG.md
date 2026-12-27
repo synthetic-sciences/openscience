@@ -11,6 +11,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 - The agent can find and read everything said in a project's past sessions. `recall` now also searches the steps on the way to an answer, can search inside one session, and opens a session at any message. Long results say how much is left and how to continue, so an early finding in a long task is no longer lost.
 - `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox, so they do not work on Windows. A session that ran with them continues only through `openscience run --session` with the options again.
 
+- Commands can reach a list of hosts and nothing else. `openscience run --sandbox-allow-host pypi.org` sets the list for one run, also with `--auto-approve`. For all sessions, choose **Only listed hosts** in Settings → Sandbox: commands then reach the hosts on the Network page without an approval card, and other hosts still ask. This computer, the local network and cloud metadata addresses stay closed. The default does not change: commands have no network until you approve it.
+
 - Connecting another folder to a conversation no longer cancels its running SSH or Modal job.
 
 - Undo, the list of changed files and file diffs no longer hang in projects with many files or large changes.

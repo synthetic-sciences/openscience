@@ -267,3 +267,18 @@ console.log(EgressRuntime.route("bubblewrap").folder)`
   },
   15_000,
 )
+
+test.skipIf(!Sandbox.available() || !Bun.which("curl"))(
+  "the self-test proves the list of hosts",
+  async () => {
+    const result = await Sandbox.selfTest()
+    for (const name of [
+      "a listed host is reached through the proxy",
+      "a host that is not listed is refused",
+      "a connection past the proxy is refused",
+    ])
+      expect(result.checks.find((check) => check.name === name)).toEqual({ name, pass: true, detail: undefined })
+    expect(result.ok).toBe(true)
+  },
+  30_000,
+)

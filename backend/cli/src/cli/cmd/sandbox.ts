@@ -72,8 +72,9 @@ const EnableCommand = cmd({
   builder: (yargs: Argv) =>
     yargs
       .option("network", {
-        choices: ["allow", "deny"] as const,
-        describe: "allow or deny network egress from sandboxed commands (default: deny)",
+        choices: ["allow", "deny", "allowlist"] as const,
+        describe:
+          "network of sandboxed commands: deny (default), or allowlist for only the hosts on the Network settings page",
       })
       .option("allow", {
         type: "string",
@@ -93,7 +94,7 @@ const EnableCommand = cmd({
       directory: process.cwd(),
       async fn() {
         const patch: Partial<Config.Sandbox> = { enabled: true }
-        if (args.network) patch.network = args.network as "allow" | "deny"
+        if (args.network) patch.network = args.network as "allow" | "deny" | "allowlist"
         if (args["on-unavailable"]) patch.onUnavailable = args["on-unavailable"] as "warn" | "error" | "allow"
         if (typeof args["require-project-trust"] === "boolean") {
           patch.requireProjectTrust = args["require-project-trust"]

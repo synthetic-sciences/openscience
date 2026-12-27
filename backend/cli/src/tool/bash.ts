@@ -452,14 +452,15 @@ export const BashTool = Tool.define("bash", async () => {
           },
         },
       })
-      if (network && opened && authority.sandbox.enforced) {
+      if (network && authority.sandbox.enforced) {
         const hosts = Array.from(networkHosts)
         await ctx.ask({
           permission: "network",
           patterns: hosts,
           always: hosts,
           metadata: {
-            network: { host: hosts[0], hosts, commands: network.commands },
+            // `listed`: nobody is asked, but a rule that denies the host still stops the command.
+            network: { host: hosts[0], hosts, commands: network.commands, ...(listed ? { listed } : {}) },
             shell: { command: params.command },
           },
         })

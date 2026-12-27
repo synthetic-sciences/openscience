@@ -726,6 +726,8 @@ exec "$@"`
     escalateNetwork?: boolean
     /** Rules to apply in place of this run's own, for the self-test. */
     rules?: readonly RunPaths.Entry[]
+    /** The way to a proxy other than this process's own, for the self-test. */
+    egress?: EgressRuntime.Route
   }): Policy {
     const rules = input.rules ?? (RunPaths.active() ? RunPaths.RULES.flatMap(RunPaths.entries) : undefined)
     const strict = rules !== undefined
@@ -809,7 +811,7 @@ exec "$@"`
       },
       network: (input.options.network ?? "allow") !== "deny" || escalated,
       escalatedNetwork: escalated,
-      ...(listed && sandbox !== "none" ? { egress: EgressRuntime.route(sandbox) } : {}),
+      ...(listed && sandbox !== "none" ? { egress: input.egress ?? EgressRuntime.route(sandbox) } : {}),
     }
   }
 
@@ -1462,18 +1464,15 @@ exec "$@"`
       fs.mkdirSync(hidden, { recursive: true })
       fs.writeFileSync(path.join(hidden, "key"), "hidden-value")
       fs.writeFileSync(locked, "locked-value")
-      const ruled = async (command: string) => {
+      const under = async (command: string, input: Pick<Parameters<typeof buildPolicy>[0], "rules" | "egress">) => {
         const temporary = privateTemp()
         try {
           const policy = buildPolicy({
             workspace: [root],
             temporary,
             entrypoints: [shell],
-            options: { enabled: true, network: "deny" },
-            rules: [
-              { rule: "read", path: locked, typed: locked },
-              { rule: "hide", path: hidden, typed: hidden },
-            ],
+            options: { enabled: true, network: input.egress ? "allowlist" : "deny" },
+            ...input,
           })
           const spec = specForArgv(withTempEnvironment([shell, "-c", command], temporary, policy), policy)!
           return await runAsync(spec.file, spec.args, root)
@@ -1481,6 +1480,13 @@ exec "$@"`
           cleanup({ temporary })
         }
       }
+      const ruled = (command: string) =>
+        under(command, {
+          rules: [
+            { rule: "read", path: locked, typed: locked },
+            { rule: "hide", path: hidden, typed: hidden },
+          ],
+        })
       // Without this, a sandbox that cannot start would pass for one that refuses.
       const control = await ruled(`cat "${locked}" && printf x > "${root}/run/open"`)
       const reads = [await ruled(`cat "${hidden}/key"`), await ruled(`mv "${root}/run" "${root}/moved"`)]
@@ -1527,6 +1533,38 @@ exec "$@"`
             pass: control === "sandbox probe" && denied.status !== 0,
             detail: denied.status === 0 ? "loopback access succeeded despite backend deny-all" : undefined,
           })
+
+          // Its rule sends the listed name to the server above, so this needs no internet.
+          const proxy = EgressRuntime.open(b, {
+            check: async (host) =>
+              host === "listed.test" ? { addresses: ["127.0.0.1"] } : { refused: `${host} is not listed` },
+          })
+          try {
+            const get = (url: string, flags = "") =>
+              under(`curl -m 5 -sS -f ${flags} ${url} | grep -q "sandbox probe"`, { egress: proxy.route })
+            const listed = await get(`http://listed.test:${server.port}/`)
+            const reached = listed.status === 0
+            checks.push({
+              name: "a listed host is reached through the proxy",
+              pass: reached,
+              detail: reached ? undefined : firstLine(listed.stderr),
+            })
+            // Each needs the one above, or a proxy that does not work would pass for one that refuses.
+            const other = await get(`http://other.test:${server.port}/`)
+            checks.push({
+              name: "a host that is not listed is refused",
+              pass: reached && other.status !== 0,
+              detail: other.status === 0 ? "the proxy let it through" : undefined,
+            })
+            const past = await get(target, "--noproxy '*'")
+            checks.push({
+              name: "a connection past the proxy is refused",
+              pass: reached && past.status !== 0,
+              detail: past.status === 0 ? "the command reached a server without the proxy" : undefined,
+            })
+          } finally {
+            proxy.stop()
+          }
         } finally {
           server.stop(true)
         }

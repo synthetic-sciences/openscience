@@ -80,6 +80,38 @@ Know these limits:
 - A hidden file that was committed is still readable in the git history.
 - An approved network command can reach other servers on this computer, which do not know these rules.
 
+## Set which hosts a run can reach
+
+A command in a run has no network until a request is approved, and **`--auto-approve` approves each request**, which gives that command the full network. To limit a run to hosts that you name, use `--sandbox-allow-host`. You can repeat it.
+
+```bash
+openscience run --auto-approve \
+  --sandbox-allow-host pypi.org \
+  --sandbox-allow-host files.pythonhosted.org \
+  --sandbox-allow-host "*.example.org" \
+  --sandbox-allow-host data.example.com:8443 \
+  "Install the package and download the data"
+```
+
+| Value                   | What it opens                                                      |
+| ----------------------- | ------------------------------------------------------------------ |
+| `pypi.org`              | Only this host, on ports 80 and 443. Its subdomains stay closed.   |
+| `*.example.org`         | All subdomains, on ports 80 and 443, but not `example.org` itself. |
+| `data.example.com:8443` | This host on this port only.                                       |
+
+The list applies to commands, notebooks, local compute jobs and delegated workers. No approval card appears, no approval can open another host, and commands do not get this computer's GitHub, Hugging Face or SSH logins. A host that is blocked in **Settings → Network** stays closed. This computer, the local network and cloud metadata addresses always stay closed. The agent's own web tools, SSH jobs and Modal jobs do not use this list.
+
+The run does not start when an entry is an IP address, a URL, a local name or `*` alone, when the sandbox is off or not available, when an administrator sets the network of commands to `deny`, on Windows, or with `--attach`. Like the paths, the hosts are not saved: give the options again to continue the session.
+
+To use one list for all your sessions, see [Network commands and publishing](/openscience/permissions#network-commands-and-publishing). Know these limits for both:
+
+- A command can send data to a host on the list. With `github.com` on the list, it can write to any repository that it has a login for.
+- Variables that you export, such as `GH_TOKEN`, and keys that you save for commands are in the environment of each command.
+- Some hosts share their servers with other sites (a CDN). A listed host of this kind can also serve those sites.
+- Programs must use the proxy that `HTTPS_PROXY` names. `ssh`, `git` over SSH, and programs that ignore the proxy have no network. Use HTTPS addresses for `git`.
+- When OpenScience stops, a local job that continues in the background loses its network.
+- A network that needs a company or university proxy is not supported yet.
+
 ## Read events
 
 Each event has `type`, `timestamp` in milliseconds, and `sessionID`. Events from a worker session carry that session's id and a `parentID` naming the session that dispatched it; root events have no `parentID`.
