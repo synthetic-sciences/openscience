@@ -129,3 +129,26 @@ backend/cli/test/science/fixtures/fetch/crossref.json:generic-api-key:462
 backend/cli/test/science/fixtures/fetch/crossref.json:generic-api-key:473
 backend/cli/test/science/fixtures/fetch/crossref.json:generic-api-key:484
 backend/cli/test/science/fixtures/fetch/crossref.json:generic-api-key:495
+
+# The same verified false positives, at the lines they moved to when the skills' install commands were removed.
+backend/cli/skills/ml-training/unsloth/docs/fp8-rl.md:generic-api-key:142
+backend/cli/skills/ml-training/unsloth/docs/fp8-rl.md:generic-api-key:175
+backend/cli/skills/ml-training/unsloth/docs/glm-4.7-flash.md:generic-api-key:621
+backend/cli/skills/ml-training/unsloth/docs/glm-4.7-flash.md:generic-api-key:745
+backend/cli/skills/ml-training/unsloth/docs/glm-4.7-flash.md:generic-api-key:749
+backend/cli/skills/ml-training/unsloth/docs/glm-4.7-flash.md:generic-api-key:974
+backend/cli/skills/ml-training/unsloth/docs/glm-4.7-flash.md:generic-api-key:990
+backend/cli/skills/ml-training/unsloth/docs/kimi-k2.5.md:generic-api-key:164
+backend/cli/skills/ml-training/unsloth/docs/kimi-k2.5.md:generic-api-key:549
+backend/cli/skills/ml-training/unsloth/docs/kimi-k2.5.md:generic-api-key:553
+backend/cli/skills/ml-training/unsloth/docs/kimi-k2.5.md:generic-api-key:559
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:546
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:560
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:564
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:566
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:568
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:572
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:837
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:855
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:895
+backend/cli/skills/ml-training/unsloth/docs/qwen3-coder-next.md:generic-api-key:897
