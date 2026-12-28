@@ -220,11 +220,17 @@ export namespace NetworkCommands {
     const programs: string[] = []
     const folders: string[] = []
     const others: string[] = []
+    let moves = false
+    let fetches = false
     for (const node of all("command")) {
       const name = node.childForFieldName("name")?.text ?? ""
       const args = read(node)?.slice(1)
       if (known(name)) {
         programs.push(name)
+        const base = path.basename(name)
+        if (!args || !["git", "gh", "ssh"].includes(base) || (base === "gh" && args.includes("download")))
+          fetches = true
+        if (base === "git" && args?.includes("mv")) moves = true
         if (!args || !safe(path.basename(name), args)) others.push(node.text)
         for (const [index, arg] of (args ?? []).entries()) if (arg === "-C") folders.push(args![index + 1] ?? "")
         continue
@@ -236,15 +242,24 @@ export namespace NetworkCommands {
     }
 
     // The folder that the shell goes to must be the one that is examined.
-    if (folders.some((folder) => !/^[\w./@+][\w./@+-]*$/.test(folder))) others.push("a folder that is not a plain path")
-    // A git command must not meet settings that this same script has just written.
-    if (programs.some((name) => path.basename(name) === "git")) {
-      const file = all("file_redirect").find((node) => !/^\d*(>>?|&>)\s*\/dev\/null$|^\d*>&\d$/.test(node.text))
-      const fetched = all("command").find((node) =>
-        /^\S*(hf|huggingface-cli|scp|rsync|gh\b.*\bdownload)\b/.test(node.text),
-      )
-      if (file || fetched) others.push((file ?? fetched)!.text)
-    }
+    const plainPath = (folder: string) =>
+      /^[\w./@+][\w./@+-]*$/.test(folder) &&
+      !folder
+        .replace(/^(\.\.?\/)+/, "")
+        .split("/")
+        .slice(1)
+        .includes("..")
+    if (!folders.every(plainPath)) others.push("a folder that is not a plain path")
+    if (folders.length > 0 && moves) others.push("git mv")
+    // git, which gh starts too, must not meet settings that this same script has just written.
+    const git = programs.some((name) => ["git", "gh"].includes(path.basename(name)))
+    const files = all("file_redirect").filter(
+      (node) => !/^\d*(>>?|&>)\s*\/dev\/null$|^\d*>&\d$/.test(node.text) && !/^\d*<[^>]/.test(node.text),
+    )
+    // The answer of one gh command may go to a file.
+    const answer = programs.length === 1 && files.length === 1 && /^gh\s/.test(files[0]!.parent?.text ?? "")
+    if (git && files.length > 0 && !answer) others.push(files[0]!.text)
+    if (git && programs.length > 1 && fetches) others.push("a download")
 
     const loops = ["for_statement", "c_style_for_statement", "select_statement"].flatMap(all)
     const names = [

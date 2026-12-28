@@ -861,6 +861,21 @@ export const BashTool = Tool.define("bash", async () => {
         )
       }
 
+      // An installer that needs a private repository says only that git has no login.
+      if (
+        network &&
+        !RunPaths.hosts() &&
+        logins.programs.length === 0 &&
+        proc.exitCode !== 0 &&
+        /could not read Username|terminal prompts disabled|Permission denied \(publickey|Authentication failed for|Repository not found/i.test(
+          `${summary.preview}\n${heads.stderr.current()}`,
+        )
+      ) {
+        resultMetadata.push(
+          "Only git, gh, hf, ssh, scp and rsync get this computer's logins, because an installer runs code of the packages. For a private repository, run git clone in a command of its own, then install from that folder.",
+        )
+      }
+
       if (withheld.hooks) {
         resultMetadata.push(
           `The project's git hooks in ${withheld.hooks} did not run, because this command had this computer's logins. Commit, and run the checks of the project, in a command without git push, gh or hf.`,

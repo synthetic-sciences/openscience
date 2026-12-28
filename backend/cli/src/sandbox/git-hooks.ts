@@ -9,18 +9,25 @@ import { GitGuard } from "./git-guard"
 
 const real = (file: string) => realpath(file).catch(() => file)
 
-/** Ask git about the repository at `cwd`. Empty when there is none. */
+/** Ask git about the repository at `cwd`. Empty when there is none, or no such
+ * setting; undefined when git gives no answer. */
 function ask(cwd: string, ...args: string[]) {
   const git = HostPrograms.which("git")
-  const env = { ...process.env, ...gitSafety(process.env), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull }
-  return new Promise<string>((resolve) => {
-    if (!git) return resolve("")
-    execFile(
-      git,
-      args,
-      { cwd, env, maxBuffer: 256 * 1024 * 1024, timeout: 5_000, killSignal: "SIGKILL" },
-      (error, stdout) => resolve(error ? "" : stdout.trim()),
-    )
+  const env = {
+    ...process.env,
+    ...gitSafety(process.env),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: os.devNull,
+    LC_ALL: "C",
+  }
+  return new Promise<string | undefined>((resolve) => {
+    if (!git) return resolve(undefined)
+    const limits = { maxBuffer: 256 * 1024 * 1024, timeout: 5_000, killSignal: "SIGKILL" as const }
+    execFile(git, args, { cwd, env, ...limits }, (error, stdout, stderr) => {
+      if (!error) return resolve(stdout.replace(/\n$/, ""))
+      const none = stderr.includes("not a git repository") || (args[0] === "config" && error.code === 1)
+      resolve(none ? "" : undefined)
+    })
   })
 }
 
@@ -41,34 +48,40 @@ const PLAIN_SETTING =
  * the project is protected; the one of a repository that a command made is not.
  */
 export async function untrustedRepository(cwd: string, folders: string[], writable: string[]) {
-  // Each may be relative to one before it.
-  const places = folders.reduce(
-    (found, folder) => [...new Set([...found, ...found.map((from) => path.resolve(from, folder))])],
-    [cwd],
-  )
-  // A folder that is not there yet can only come from a `git clone` in the same
-  // command: nothing else in a command with a login writes files.
-  const waiting = places.filter((item) => existsSync(item))
+  // Each may be relative to one before it. The shell and git disagree on what is above a link.
+  const places = new Set([cwd])
+  for (const folder of folders) {
+    const found = await Promise.all(
+      [...places].map(async (from) => [path.resolve(from, folder), path.resolve(await real(from), folder)]),
+    )
+    for (const place of found.flat()) places.add(place)
+    if (places.size > 64) return cwd
+  }
+  // One that is not there can only come from a `git clone` in the same command:
+  // nothing else in a command with a login makes a repository.
+  const waiting = [...places].filter((item) => existsSync(item))
   const seen = new Set<string>()
   for (let place = waiting.pop(); place; place = waiting.pop()) {
-    if (seen.size > 64) return place
-    const [top, common] = (
-      await ask(place, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
-    ).split("\n")
-    if (!top || !common || seen.has(top)) continue
+    const common = await ask(place, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if (common === "") continue
+    if (!common || common.includes("\n") || seen.size > 64) return place
+    if (await changeable(common, "config", writable)) {
+      const settings = await ask(place, "config", "--list", "--show-scope", "--name-only")
+      const names = (settings ?? "").split("\n").filter((line) => line && !line.startsWith("command\t"))
+      if (names.length === 0 || !names.every((line) => PLAIN_SETTING.test(line.split("\t")[1] ?? ""))) return place
+    }
+    // Its own settings are known now, so they do not choose this folder.
+    const top = await ask(place, "rev-parse", "--path-format=absolute", "--show-toplevel")
+    if (!top || top.includes("\n")) return place
+    if (seen.has(top)) continue
     seen.add(top)
     // git also works in the repositories that are entries of this one.
-    const entries = (await ask(top, "ls-files", "--stage", "-z")).split("\0")
-    for (const entry of entries.filter((line) => line.startsWith("160000 "))) {
+    const entries = await ask(top, "ls-files", "--stage", "-z")
+    if (entries === undefined) return place
+    for (const entry of entries.split("\0").filter((line) => line.startsWith("160000 "))) {
       const inner = path.join(top, entry.slice(entry.indexOf("\t") + 1))
       if (existsSync(path.join(inner, ".git"))) waiting.push(inner)
     }
-    if (!(await changeable(common, "config", writable))) continue
-    const settings = (await ask(place, "config", "--list", "--show-scope", "--name-only")).split("\n")
-    const known = settings
-      .filter((line) => line && !line.startsWith("command\t"))
-      .map((line) => line.split("\t")[1] ?? "")
-    if (known.length === 0 || !known.every((name) => PLAIN_SETTING.test(name))) return place
   }
 }
 

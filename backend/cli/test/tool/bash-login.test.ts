@@ -158,6 +158,29 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
       expect(await run(`git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
     }))
 
+  test("reaches no repository that hides its settings behind another folder", () =>
+    project(async ({ directory, run }) => {
+      const make = async (name: string, ...settings: string[]) => {
+        const at = path.join(directory, name)
+        await Bun.$`git init -q ${at}`.quiet()
+        for (const setting of ["filter.x.clean=./x", ...settings])
+          await Bun.$`git -C ${at} config ${setting.split("=")[0]} ${setting.split("=")[1]}`.quiet()
+      }
+      await make("inner")
+      await make("pretender", `core.worktree=${directory}`)
+      await make("bare", "core.bare=true")
+      for (const folder of ["inner/.git", "pretender", "bare", "bare/.git"])
+        expect(await run(`git ls-remote ${REMOTE}; cd ${folder} && git status; ${SHOW}`), folder).toContain("github- ")
+    }))
+
+  test("an installer that needs a login is told how to go on", () =>
+    project(async ({ run }) => {
+      const words = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+      const output = await run(`echo "${words}"; pip install --no-index absent-package`)
+      expect(output).toContain("run git clone in a command of its own")
+      expect(await run("pip install --no-index absent-package")).not.toContain("git clone")
+    }))
+
   test("reaches no hook of a repository that is a folder", () =>
     project(async ({ directory, run }) => {
       const remote = path.join(directory, "remote.git")
@@ -189,6 +212,9 @@ test("scripts that get a login, and which", async () => {
     ["for f in a b; do git add $f; done; git push", "github"],
     ["export GIT_TERMINAL_PROMPT=0; LANG=C git push 2>&1 | tail -3", "github"],
     ["git fetch >/dev/null 2>&1; git push", "github"],
+    ["gh api repos/a/b > out.json", "github"],
+    ["gh release download v1 -D out", "github"],
+    ["cd ../x && git push", "github"],
     ["hf upload a b --repo-type dataset", "huggingface"],
     ["gh pr create --title x; ssh -p 22 me@host ls", "github,ssh"],
     ["rsync -avz -e 'ssh -p 22' a host:b", "ssh"],
@@ -304,6 +330,13 @@ test("scripts that get no login", async () => {
     "scp host:x inner/.git/config; git push",
     "hf download x --local-dir inner/.git; git push",
     "gh release download -D inner/.git; git push",
+    "gh release downl'oad' -D inner/.git; git push",
+    "gh release download -D inner/.git; gh pr create --title x",
+    "h'f' download x --local-dir inner/.git; git push",
+    "echo x > inner/.git/config; gh pr create --title x",
+    "echo x > inner/.git/config; gh api a",
+    "git mv a b && cd b && git push",
+    "cd link/../x && git push",
   ])
     if ((await services(script)) !== "none") open.push(script)
   expect(open).toEqual([])
