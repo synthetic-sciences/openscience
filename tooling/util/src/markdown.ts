@@ -20,16 +20,20 @@ const lines = (source: string) => {
     .map((raw) => ({ raw, text: raw.replace(/(?:\r\n|\n|\r)$/, "") }))
 }
 
+/** Index of the backtick run that closes a code span opened by `ticks`. A closing run
+ * must be exactly as long as the opening one; -1 means the opener is literal text. */
+const codeSpanEnd = (value: string, ticks: string, start: number) => {
+  for (let match = value.indexOf(ticks, start); match !== -1; match = value.indexOf(ticks, match + ticks.length))
+    if (value[match - 1] !== "`" && value[match + ticks.length] !== "`") return match
+  return -1
+}
+
 /** Hide HTML comments without changing source offsets. An image commented out of a
  * manuscript must not become a missing-figure finding or a preview asset. */
 const withoutComments = (source: string) => {
   if (!source.includes("<!--")) return source
   const state = { comment: false, code: "", fence: "", size: 0, offset: 0 }
-  const closes = (ticks: string, start: number) => {
-    for (let match = source.indexOf(ticks, start); match !== -1; match = source.indexOf(ticks, match + ticks.length))
-      if (source[match - 1] !== "`" && source[match + ticks.length] !== "`") return true
-    return false
-  }
+  const closes = (ticks: string, start: number) => codeSpanEnd(source, ticks, start) !== -1
   return lines(source)
     .map((line) => {
       const offset = state.offset
@@ -223,8 +227,8 @@ export function markdownImages(source: string): MarkdownImage[] {
     while (cursor.value < value.length) {
       if (value[cursor.value] === "`") {
         const ticks = /^`+/.exec(value.slice(cursor.value))?.[0] ?? "`"
-        const end = value.indexOf(ticks, cursor.value + ticks.length)
-        cursor.value = end < 0 ? value.length : end + ticks.length
+        const end = codeSpanEnd(value, ticks, cursor.value + ticks.length)
+        cursor.value = end < 0 ? cursor.value + ticks.length : end + ticks.length
         continue
       }
       if (value[cursor.value] !== "!" || value[cursor.value + 1] !== "[" || escaped(value, cursor.value)) {
