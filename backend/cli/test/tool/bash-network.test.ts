@@ -175,16 +175,17 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
 
   test("the setting asks only for what the list cannot answer", async () => {
     const local = "-o BatchMode=yes -o ConnectTimeout=1 -o ProxyCommand=false"
-    const cases: [command: string, asked: boolean][] = [
+    // Only git, gh, hf and the ssh programs get a login, and only when they stand alone.
+    const cases: [command: string, asked: boolean, login?: boolean][] = [
       ["pip download --no-index nothing-here", false],
       ["curl -sS -m 1 http://api.listed.example/", false],
       ["git ls-remote web --help", false],
       ["curl -sS -m 1 http://unlisted.example/", true],
       ["pip download --no-index nothing-here; curl -sS -m 1 http://unlisted.example/", true],
       ["curl -sS -m 1 $NOWHERE", true],
-      [`ssh ${local} me@listed.example true`, true],
+      [`ssh ${local} me@listed.example true`, true, true],
       [`GIT_SSH_COMMAND='ssh ${local}' git ls-remote keys`, true],
-      ["git ls-remote missing", true],
+      ["git ls-remote missing", true, true],
     ]
     const results = await run(
       "allowlist",
@@ -194,7 +195,7 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
     results.forEach((result, index) => {
       expect(result.asked, cases[index]![0]).toBe(cases[index]![1])
       expect(result.checked, cases[index]![0]).toBe(true)
-      expect(result.output, cases[index]![0]).toContain(cases[index]![1] ? "login=yes." : "login=.")
+      expect(result.output, cases[index]![0]).toContain(cases[index]![2] ? "login=yes." : "login=.")
     })
   }, 90_000)
 
@@ -227,6 +228,6 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
   test("without the setting, the list changes nothing", async () => {
     const [result] = await run("deny", ["pypi.org", "pythonhosted.org"], ["pip download --no-index nothing-here"])
     expect(result!.asked).toBe(true)
-    expect(result!.output).toContain("login=yes.")
+    expect(result!.output).toContain("login=.")
   }, 60_000)
 })

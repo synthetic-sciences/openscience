@@ -17,6 +17,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - `openscience run --sandbox-env NAME=VALUE` gives a variable to the commands of one run, and `--sandbox-path <folder>` puts a folder first in their `PATH`. Before, commands got neither, so a program that starts OpenScience could not choose which Python or tool they use.
 
+- An approved network command gives this computer's GitHub, Hugging Face and SSH logins only to `git`, `gh`, `hf` and the SSH programs, each its own, and only when no other program is in the command. Before, every program in it got them, for example the build script of a package, or a `git` that a project folder in `PATH` put first.
+
 - When something outside the agent stops a command, for example a change of the sandbox settings, the agent now reads that the command did not finish. Before, it saw an empty result that looked like a success.
 
 - In the sandbox, the caches of commands no longer appear in the project's `git status`.

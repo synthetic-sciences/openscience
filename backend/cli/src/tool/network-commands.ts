@@ -1,3 +1,5 @@
+import path from "node:path"
+
 /**
  * Recognize shell commands that need the network: pushes, fetches, uploads,
  * package installs, direct HTTP. The sandbox denies sockets by default, so
@@ -64,6 +66,38 @@ export namespace NetworkCommands {
   export const wantsLogin = (commands: string[], output: string) =>
     commands.every((command) => /^(\S*\/)?(git|hf|huggingface-cli) /.test(command)) &&
     /could not read (Username|Password) for|Authentication failed for|GatedRepoError|401 Client Error/.test(output)
+
+  const LOGINS: Record<string, "github" | "huggingface" | "ssh"> = {
+    git: "github",
+    gh: "github",
+    hf: "huggingface",
+    "huggingface-cli": "huggingface",
+    ssh: "ssh",
+    scp: "ssh",
+    sftp: "ssh",
+    rsync: "ssh",
+  }
+  /** What may stand beside them: these run no code of the project. */
+  const PLAIN = new Set(
+    "cd pwd echo printf true false : test [ set exit export sleep date ls cat head tail grep wc mkdir".split(" "),
+  )
+  /** Variables that choose which program, server or settings a command uses. */
+  const STEERING = /^(PATH|HOME|ENV|BASH_ENV|IFS|(LD|DYLD|GIT|GH|HF|SSH|XDG|CURL|PYTHON).*|.*PROXY)$/i
+
+  /**
+   * Which logins of this computer an approved script may have. Its programs all
+   * see them, so there are none when one of them could be, or run, code that
+   * the user did not see: a project script, or the build of a package.
+   * `other` is what stood in the way.
+   */
+  export function logins(commands: string[][], assigned: string[]) {
+    const names = commands.map((command) => command[0] ?? "")
+    const programs = names.filter((name) => path.basename(name) in LOGINS)
+    const other =
+      assigned.find((name) => STEERING.test(name)) ??
+      names.find((name) => !(path.basename(name) in LOGINS) && !PLAIN.has(name))
+    return { programs, services: new Set(programs.map((name) => LOGINS[path.basename(name)]!)), other }
+  }
 
   const PUBLISH = new Set(["publish", "upload"])
 

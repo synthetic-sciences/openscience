@@ -113,6 +113,13 @@ export namespace HostPrograms {
     return null
   }
 
+  /** The folders of these PATHs that no command can change, for a sandboxed
+   * command that carries a login. */
+  export function fixedPath(...paths: (string | undefined)[]) {
+    const folders = paths.flatMap((value) => value?.split(path.delimiter) ?? []).filter(Boolean)
+    return [...new Set(folders)].filter((folder) => !writable(folder) && !leading(folder)).join(path.delimiter)
+  }
+
   /** Whether the program at `file` may run outside the sandbox. */
   export function trusted(file: string) {
     return !writable(file)

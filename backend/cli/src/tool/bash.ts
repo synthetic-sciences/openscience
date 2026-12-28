@@ -25,6 +25,7 @@ import { Agent } from "../agent/agent"
 import { OpenScience } from "@/openscience"
 import { Sandbox } from "@/sandbox/sandbox"
 import { NetworkCommands } from "./network-commands"
+import { HostPrograms } from "@/process/host-programs"
 import { HostCredentials } from "@/credentials/host"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Filesystem } from "@/util/filesystem"
@@ -382,6 +383,10 @@ export const BashTool = Tool.define("bash", async () => {
           authority.sandbox.network === "allowlist" &&
           (await Network.listed([...networkHosts].flatMap((host) => [host, NetworkCommands.FILES[host] ?? host]))))
       const opened = !!network && !listed
+      const logins = NetworkCommands.logins(
+        parsed,
+        tree.rootNode.descendantsOfType("variable_assignment").map((node) => node?.child(0)?.text ?? ""),
+      )
 
       for (const [directory, access] of directories) {
         SessionFilesystem.assertRunPath(ctx.sessionID, directory, access)
@@ -577,6 +582,7 @@ export const BashTool = Tool.define("bash", async () => {
       let exited = false
       let aborted = false
       const stopped: { reason?: string } = {}
+      const withheld = { login: false }
       const { proc, command, kill, sandbox, completion, drain } = await AuthoritySignal.exclusive(async () => {
         const current = await ExecutionAuthority.require({
           projectID: Instance.project.id,
@@ -586,6 +592,18 @@ export const BashTool = Tool.define("bash", async () => {
         if (ExecutionAuthority.narrowed(prepared, current)) {
           throw new Error("Execution authority changed while the shell command was being prepared; retry it")
         }
+        // A command that gets a login finds its programs only where no command
+        // can put one. Without such a git, gh or hf it runs, but gets no login.
+        const fixed = HostPrograms.fixedPath(process.env.PATH, runtime.env?.PATH)
+        const login =
+          opened &&
+          !logins.other &&
+          logins.programs.length > 0 &&
+          logins.programs.every((name) => {
+            const file = path.isAbsolute(name) ? name : name === path.basename(name) && Bun.which(name, { PATH: fixed })
+            return !!file && HostPrograms.trusted(file)
+          })
+        withheld.login = opened && !login && logins.programs.length > 0
         // Build the wrapper only after the final authority check, while trust
         // and filesystem mutations are excluded through durable registration.
         const sandbox = Sandbox.plan({
@@ -597,7 +615,7 @@ export const BashTool = Tool.define("bash", async () => {
           unreadable: OpenScience.kernelSensitivePaths(),
           runtime: {
             python: runtime.binary ?? Bun.which("python3") ?? Bun.which("python") ?? undefined,
-            path: runtime.env?.PATH,
+            path: login ? fixed : runtime.env?.PATH,
           },
           options: current.sandbox,
           escalateNetwork: opened,
@@ -605,8 +623,14 @@ export const BashTool = Tool.define("bash", async () => {
         })
         // Publishing credentials travel only with an approved network command,
         // added after the generic sanitizer so nothing else can smuggle them.
-        const credentialEnv = opened
-          ? await HostCredentials.publishEnv(sandbox.temporary, await HostCredentials.discover()).catch(() => ({}))
+        const credentialEnv = login
+          ? {
+              ...(await HostCredentials.discover()
+                .then((found) => found.filter((item) => logins.services.has(item.service)))
+                .then((found) => HostCredentials.publishEnv(sandbox.temporary, found))
+                .catch(() => ({}))),
+              PATH: fixed,
+            }
           : {}
         return OpenScience.withSubprocessEnv(process.env, async (env, overlay) => {
           const home = current.scratch ?? current.workspace
@@ -817,6 +841,14 @@ export const BashTool = Tool.define("bash", async () => {
       // the text the model sees, not only in the metadata.
       if (proc.exitCode !== null && proc.exitCode !== 0 && !timedOut && !aborted) {
         resultMetadata.push(`Command exited with code ${proc.exitCode}`)
+      }
+
+      if (withheld.login && proc.exitCode !== 0) {
+        resultMetadata.push(
+          `This command did not get this computer's logins, because ${
+            logins.other ? `it also uses \`${logins.other}\`` : "its program is in a folder that commands can change"
+          }. If it failed for want of a login, run git, gh or hf in a command of its own.`,
+        )
       }
 
       // Killed from outside this tool: another OpenScience process that changed
