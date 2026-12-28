@@ -3,7 +3,7 @@ import { NotebookSeen } from "@/science/notebook/seen"
 import { NotebookTracker } from "@/science/notebook/tracker"
 import * as fs from "fs"
 import * as path from "path"
-import { pipeline } from "node:stream/promises"
+import { privateCopy } from "@/file/private-copy"
 import { Tool } from "./tool"
 import { displayPath } from "./display-path"
 import { LSP } from "../lsp"
@@ -17,7 +17,6 @@ import { readImageDimensions } from "../util/image"
 import { SafeFileIO } from "@/file/safe-io"
 import { Literature } from "../research/literature"
 import { PdfPage } from "../util/pdf-page"
-import { Global } from "../global"
 
 // A PDF is read a section at a time, whatever the context window: the whole
 // document in one request once filled a small one over and over.
@@ -50,29 +49,6 @@ function pageRanges(pages: number[]) {
     else ranges.push([page, page])
   }
   return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ")
-}
-
-/** A copy of the approved file for tools that take a path. They open it after
- * the check, when another process could have put a link to a file outside the
- * approved folder in its place. Nothing when the file does not exist. */
-async function privateCopy(filepath: string, maxBytes: number) {
-  const source = await SafeFileIO.open(filepath, { maxBytes }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return undefined
-    throw error
-  })
-  if (!source) return undefined
-  const folder = await fs.promises.mkdtemp(path.join(Global.Path.state, "pdf-")).catch(async (error) => {
-    await source.close()
-    throw error
-  })
-  const remove = () => fs.promises.rm(folder, { recursive: true, force: true })
-  const file = path.join(folder, "document.pdf")
-  // Bun 1.3 never finishes a `Bun.write` of a response over this stream.
-  await pipeline(source.stream(), fs.createWriteStream(file)).catch(async (error) => {
-    await remove()
-    throw error
-  })
-  return { file, [Symbol.asyncDispose]: remove }
 }
 
 /** One section of a PDF's text, or nothing when extraction fails. Lines are counted over the text with its page marks. */

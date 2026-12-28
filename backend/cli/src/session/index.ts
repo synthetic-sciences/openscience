@@ -28,7 +28,9 @@ import { KernelRuntime } from "@/science/kernel/registry"
 import { Project } from "@/project/project"
 import { NamedError } from "@synsci/util/error"
 import { SessionFilesystem } from "./filesystem"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SessionTraceStore } from "./trace-store"
+import { SessionCacheKey } from "./cache-key"
 import { UsageLogging } from "./usage-logging"
 import { SessionResearch } from "./research"
 import { AuthoritySignal } from "@/project/authority-signal"
@@ -74,6 +76,20 @@ export namespace Session {
         "Default tool directory: owned scratch or the existing project directory.",
       ),
       parentID: Identifier.schema("session").optional(),
+      /** The session this one was forked from, and the message the copy stops before. */
+      forkedFrom: z
+        .object({
+          sessionID: Identifier.schema("session"),
+          messageID: Identifier.schema("message").optional(),
+        })
+        .optional(),
+      /** The key providers use to route and cache this conversation. A fork
+       * keeps the key of the conversation it copied, so its first request is
+       * served from the cache the original wrote. Absent: the session's id. */
+      cacheKey: z.string().optional(),
+      /** The session ran with extra sandbox paths. The paths themselves are not
+       * stored, so only a run that names them again may continue it. */
+      runPaths: z.literal(true).optional(),
       summary: z
         .object({
           additions: z.number(),
@@ -156,6 +172,14 @@ export namespace Session {
     }),
   )
 
+  export const RunPathsRequiredError = NamedError.create(
+    "SessionRunPathsRequiredError",
+    z.object({
+      sessionID: Identifier.schema("session"),
+      message: z.string(),
+    }),
+  )
+
   export const DeletingError = NamedError.create(
     "SessionDeletingError",
     z.object({ sessionID: Identifier.schema("session") }),
@@ -193,6 +217,58 @@ export namespace Session {
   export async function assertDirectory(id: string) {
     if (validated().has(id)) return
     bind(await load(id))
+  }
+
+  /** The sessions a run with extra sandbox paths started or was told to continue. */
+  const claimed = new Set<string>()
+
+  /** Whether a session is in the hands of this run, or needs no such run. */
+  export function heldByRun(session: Pick<Info, "id" | "runPaths">) {
+    return !session.runPaths || claimed.has(session.id)
+  }
+
+  /** Whether this run may act for a session: any may, except that a run with
+   * extra sandbox paths is limited to the sessions it claimed. */
+  export function withinRun(id: string) {
+    return !RunPaths.active() || claimed.has(id)
+  }
+
+  /** Refuse to continue a session that had extra sandbox paths unless this run
+   * claimed it: having flags is not enough, they may differ from the ones it had.
+   * A run with such paths also refuses every other session, which must not work
+   * with its extra folders. */
+  export function assertRunPaths(session: Info) {
+    if (heldByRun(session)) {
+      if (withinRun(session.id)) return
+      throw new RunPathsRequiredError({
+        sessionID: session.id,
+        message: `Session ${session.id} is not part of this run, so it cannot use the run's sandbox paths.`,
+      })
+    }
+    throw new RunPathsRequiredError({
+      sessionID: session.id,
+      message: `Session ${session.id} ran with extra sandbox paths, which are not stored. To continue it, give the flags again: openscience run --session ${session.id} with its --sandbox-read, --sandbox-read-write and --sandbox-hide.`,
+    })
+  }
+
+  /** The same check by id. An unknown session passes; its caller reports that. */
+  export async function assertRunPathsOf(id: string) {
+    if (!Identifier.schema("session").safeParse(id).success) return
+    const session = await loadOptional(["session", Instance.project.id, id])
+    if (session) assertRunPaths(session)
+  }
+
+  /** Continue a session under this run's paths: mark it, and the workers it
+   * already has. Only the run command calls this, for the session it was given. */
+  export async function claimRunPaths(id: string) {
+    await update(id, (draft) => void (draft.runPaths = true), { touch: false })
+    claimed.add(id)
+    for (const child of await children(id)) await claimRunPaths(child.id)
+  }
+
+  /** Tests only: what another process would know. */
+  export function releaseRunPaths() {
+    claimed.clear()
   }
 
   export const Event = {
@@ -268,6 +344,8 @@ export namespace Session {
       const session = await createNext({
         directory: Instance.directory,
         title,
+        forkedFrom: { sessionID: original.id, ...(input.messageID ? { messageID: input.messageID } : {}) },
+        cacheKey: SessionCacheKey.of(original),
       })
       const all = await messages({ sessionID: input.sessionID })
       const end = input.messageID ? all.findIndex((msg) => msg.info.id >= input.messageID!) : -1
@@ -317,6 +395,14 @@ export namespace Session {
           })
         }
       }
+      // The first user message carries the session details as first sent. The
+      // fork repeats the parent's, so the provider serves the copied history
+      // from the cache the parent wrote; the loop then tells the agent the
+      // fork's own details as a change.
+      const parentContext = (await SessionTraceStore.read(input.sessionID).catch(() => undefined))?.sessionContext
+      const copiedHead = parentContext?.head ? idMap.get(parentContext.head) : undefined
+      if (parentContext && copiedHead)
+        await SessionTraceStore.recordSessionContext(session.id, { ...parentContext, head: copiedHead })
       return session
     },
   )
@@ -381,6 +467,8 @@ export namespace Session {
     permission?: PermissionNext.Ruleset
     workspace?: Workspace
     workingRoot?: SessionFilesystem.WorkingRoot
+    forkedFrom?: Info["forkedFrom"]
+    cacheKey?: string
   }) {
     const id = Identifier.descending("session", input.id)
     const directory = Project.canonicalize(input.directory)
@@ -414,6 +502,9 @@ export namespace Session {
         instanceDirectory: Project.canonicalize(Instance.directory),
       })
     }
+    const source = input.parentID ?? input.forkedFrom?.sessionID
+    const origin = source ? await loadOptional(["session", Instance.project.id, source]) : undefined
+    const marked = RunPaths.active() || origin?.runPaths
     const result: Info = {
       id,
       slug: Slug.create(),
@@ -422,6 +513,9 @@ export namespace Session {
       directory,
       workspace: input.workspace ?? "isolated",
       parentID: input.parentID,
+      forkedFrom: input.forkedFrom,
+      cacheKey: input.cacheKey,
+      ...(marked ? { runPaths: true as const } : {}),
       title: input.title ?? createDefaultTitle(!!input.parentID),
       permission: input.permission,
       time: {
@@ -450,6 +544,8 @@ export namespace Session {
       throw error
     })
     validated().add(result.id)
+    // A copy or worker of a session this run may not continue stays refused too.
+    if (RunPaths.active() && (!origin?.runPaths || claimed.has(origin.id))) claimed.add(result.id)
     await Project.touchActivity(result.projectID, result.time.created).catch((error) =>
       log.warn("project activity update failed", { error }),
     )

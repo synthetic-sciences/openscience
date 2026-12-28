@@ -3,6 +3,7 @@ import { condaLockSha256 } from "./conda-locks"
 import { CapabilityEvidence } from "./evidence"
 import { capabilityCondaPlatform, capabilityPlatform, coreScienceCondaLocks } from "./pack"
 import type { CapabilityManifest, CapabilityRuntime as Runtime } from "./schema"
+import { trial } from "@/sandbox/trial"
 
 const same = (left: readonly string[] | undefined, right: readonly string[]) =>
   JSON.stringify([...(left ?? [])].toSorted()) === JSON.stringify([...right].toSorted())
@@ -55,14 +56,9 @@ async function versions(binary: string, pins: readonly string[]) {
     `names = ${JSON.stringify(names)}`,
     "print(json.dumps({'python': platform.python_version(), 'packages': {name: importlib.metadata.version(name) for name in names}}, sort_keys=True))",
   ].join("\n")
-  const process = Bun.spawn([binary, "-I", "-c", code], { stdin: "ignore", stdout: "pipe", stderr: "pipe" })
-  const [stdout, stderr, exit] = await Promise.all([
-    new Response(process.stdout).text(),
-    new Response(process.stderr).text(),
-    process.exited,
-  ])
-  if (exit !== 0) throw new Error((stderr || stdout || `Runtime verification failed with exit ${exit}`).trim())
-  return JSON.parse(stdout) as { python: string; packages: Record<string, string> }
+  const { code: exit, output, errors } = await trial([binary, "-I", "-c", code], { timeoutMs: 60_000 })
+  if (exit !== 0) throw new Error((errors || output || `Runtime verification failed with exit ${exit}`).trim())
+  return JSON.parse(output) as { python: string; packages: Record<string, string> }
 }
 export namespace CapabilityRuntime {
   export async function doctor(manifest: CapabilityManifest, options: { verification?: "full" | "status" } = {}) {

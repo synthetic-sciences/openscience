@@ -7,6 +7,7 @@ import { Instance } from "../project/instance"
 import path from "path"
 import fs from "node:fs/promises"
 import { assertExternalDirectory, sessionToolDirectory } from "./external-directory"
+import { RunSearch } from "../sandbox/run-search"
 import { SignInStorage } from "../sign-in-storage"
 
 const MAX_LINE_LENGTH = 2000
@@ -101,10 +102,17 @@ export const GrepTool = Tool.define("grep", {
     args.push(searchPath)
 
     ctx.abort.throwIfAborted()
-    const proc = Bun.spawn([rgPath, ...args], {
-      // Only with exclusions: they exist only for a folder, and a file search
-      // path cannot be a working directory. Output paths stay absolute either way.
-      cwd: profile.globs.length ? searchPath : undefined,
+    // Exclusions exist only for a folder, and a file search path cannot be a
+    // working directory. Output paths stay absolute either way.
+    const cwd = profile.globs.length ? searchPath : path.parse(searchPath).root
+    using search = await RunSearch.wrapper({
+      sessionID: ctx.sessionID,
+      target: searchPath,
+      authorization: authorized?.authorization,
+    })([rgPath, ...args], cwd)
+    const proc = Bun.spawn(search.argv, {
+      cwd: search.cwd,
+      env: process.env,
       stdout: "pipe",
       stderr: "pipe",
       signal: ctx.abort,

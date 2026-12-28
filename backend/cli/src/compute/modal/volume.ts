@@ -12,6 +12,7 @@ import { DARWIN_RESPONSIBILITY_ACTIVATION_SUFFIX } from "../../process/darwin-re
 import { WindowsJobLauncher } from "../../process/windows-job-launcher"
 import { TrustedExecutable } from "../../process/trusted-executable"
 import { Shell } from "../../shell/shell"
+import { ProcessInput } from "@/util/process-input"
 
 export namespace ModalVolume {
   /** The Modal Python SDK the uv fallback installs. A system interpreter is
@@ -422,7 +423,7 @@ export namespace ModalVolume {
           if (process.platform === "linux" && wrapped.release) {
             await WindowsJobLauncher.release(wrapped.release, child.pid)
           }
-          if (stdin) child.stdin!.end(stdin)
+          if (stdin) ProcessInput.send(child.stdin, stdin)
           return { child, completion, stdout, stderr, id, detached, identity, release: wrapped.release }
         } catch (error) {
           await stop(id, child, detached, identity).catch(() => undefined)

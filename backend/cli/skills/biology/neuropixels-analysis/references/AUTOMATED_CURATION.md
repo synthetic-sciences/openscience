@@ -189,7 +189,8 @@ Track the same neurons across recording days.
 ### Installation
 
 ```bash
-pip install unitmatch
+pip install UnitMatchPy  # the Python version of UnitMatch
+# Do NOT `pip install unitmatch`: that PyPI name is an unrelated placeholder.
 # Or from source
 git clone https://github.com/EnnyvanBeest/UnitMatch.git
 ```
@@ -204,7 +205,9 @@ session_folders = [
     '/path/to/session3/kilosort/',
 ]
 
-from unitmatch import UnitMatch
+# Illustrative outline. The real UnitMatchPy API is a set of modules
+# (UnitMatchPy.default_params, UnitMatchPy.utils, ...): follow the demo
+# notebooks in the UnitMatch repository for the exact calls.
 
 # Run UnitMatch
 um = UnitMatch(session_folders)

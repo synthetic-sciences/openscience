@@ -1,7 +1,7 @@
 import { Project } from "@/project/project"
 import { Instance } from "@/project/instance"
 import { Flag } from "@/flag/flag"
-import { recallProject } from "@/tool/recall-project"
+import { automaticExcerpts } from "@/tool/recall-project"
 import { tracePayload } from "./trace-payload"
 import { MessageV2 } from "./message-v2"
 import { SessionLoopState } from "./loop-state"
@@ -30,12 +30,10 @@ export async function projectMemory(
     .sort((a, b) => b.length - a.length)
     .slice(0, 6)
   if (!terms.length) return
-  const result = await recallProject(new RegExp(terms.join("|"), "gi"), 3, user.info.sessionID, signal, {
-    automatic: true,
-  })
+  const rows = await automaticExcerpts(new RegExp(terms.join("|"), "gi"), 3, user.info.sessionID, signal)
   signal.throwIfAborted()
   const excerpts = []
-  for (const row of result.excerpts) {
+  for (const row of rows) {
     const safe = await tracePayload({ excerpt: row.excerpt })
     if (safe.excerpt !== row.excerpt) continue
     excerpts.push(row)

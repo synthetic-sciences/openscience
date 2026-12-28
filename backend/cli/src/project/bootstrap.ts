@@ -21,6 +21,7 @@ import { SessionFilesystem } from "../session/filesystem"
 import { ProjectTrust } from "./trust"
 import { ProjectAccess } from "./access"
 import { Pty } from "../pty"
+import { GitIdentity } from "@/sandbox/git-identity"
 import { KernelRuntime } from "@/science/kernel/registry"
 import { AuthoritySignal } from "./authority-signal"
 import { CommandRuntime } from "@/science/command/registry"
@@ -355,7 +356,10 @@ function scheduleWarmup() {
 
 export async function InstanceBootstrap() {
   Log.Default.info("bootstrapping", { directory: Instance.directory })
-  await Plugin.init()
+  await Promise.all([
+    Plugin.init(),
+    GitIdentity.init().catch((error) => Log.Default.warn("the git identity could not be read", { error })),
+  ])
   Format.init()
   Snapshot.init()
   Truncate.init()

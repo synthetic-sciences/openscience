@@ -81,6 +81,7 @@ import { HarnessState } from "@/harness/state"
 import { Toolset } from "./toolset"
 import { SessionTraceStore } from "./trace-store"
 import { SessionLoopState } from "./loop-state"
+import { RunPaths } from "@/sandbox/run-paths"
 import { SessionRestart } from "./restart"
 import { FileLease } from "@/util/file-lease"
 import { Global } from "@/global"
@@ -318,9 +319,16 @@ export namespace SessionPrompt {
    */
   export async function resumeInterrupted(now = Date.now()) {
     const resumed: string[] = []
+    // Another session must not work with the extra folders of this run. Nothing
+    // is closed, so a process without them still picks it up.
+    if (RunPaths.active()) return resumed
     for await (const session of Session.list()) {
       if (state()[session.id] || pending().has(session.id)) continue
       if (now - session.time.updated > RESUME_WINDOW_MS) continue
+      // Its rules ended with the process that had them, which may also still be
+      // running it. Leave it, workers included, to a run that is told to continue
+      // it.
+      if (session.runPaths) continue
       const messages = await Session.messages({ sessionID: session.id }).catch(() => [])
       if (!interrupted(messages)) continue
       const last = messages.at(-1)!
@@ -407,6 +415,7 @@ export namespace SessionPrompt {
     if (reservation && reservation !== preparation(input.sessionID)) throw new Session.BusyError(input.sessionID)
     assertPreparing(input.sessionID)
     const session = await Session.get(input.sessionID)
+    Session.assertRunPaths(session)
     assertPreparing(input.sessionID)
     await SessionRevert.cleanup(session)
     assertPreparing(input.sessionID)
@@ -2239,6 +2248,7 @@ export namespace SessionPrompt {
   export const loop = fn(Identifier.schema("session"), async (sessionID) => {
     assertPreparing(sessionID)
     const session = await Session.get(sessionID)
+    Session.assertRunPaths(session)
     await hooks.value?.beforeLoopAdmission?.({ sessionID })
     const abort = await AuthoritySignal.exclusive(async () => {
       assertPreparing(sessionID)
@@ -3513,6 +3523,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
   export type ShellInput = z.infer<typeof ShellInput>
   export async function shell(input: ShellInput) {
     const session = await Session.get(input.sessionID)
+    Session.assertRunPaths(session)
     const cwd = await SessionFilesystem.toolDirectory(input.sessionID)
     const authority = await ExecutionAuthority.require({
       projectID: Instance.project.id,
@@ -3954,7 +3965,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
 
   export async function command(input: CommandInput) {
     log.info("command", input)
-    await Session.assertDirectory(input.sessionID)
+    Session.assertRunPaths(await Session.get(input.sessionID))
 
     const config = await Config.get()
     const configured = config.command?.[input.command]

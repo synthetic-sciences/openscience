@@ -8,6 +8,7 @@ import "../../tool/notebook"
 import "../../tool/rkernel"
 import type { ExecuteResult, KernelOutput, KernelStartOptions } from "../../science/kernel/types"
 import { KernelRuntime, KernelStartupCancelled, KernelStatus, type KernelIdentity } from "../../science/kernel/registry"
+import { JobBroker } from "../../compute/job-broker"
 import { KernelMetrics } from "../../science/kernel/metrics"
 import { KernelHost } from "../../science/kernel/host"
 import { KernelEnvironmentMutation } from "../../science/kernel/environment-mutation"
@@ -223,9 +224,15 @@ function routes(surface: RouteSurface) {
         const host = await KernelHost.snapshot(caller)
         const live = KernelRuntime.list().filter((kernel) => kernel.active)
         const commands = CommandRuntime.list(Instance.project.id)
+        // Remote jobs hold nothing on this machine. An unreadable job store must
+        // not blank the figures for kernels and commands; its count is omitted.
+        const jobs = await JobBroker.local().catch(() => undefined)
+        const processes = (jobs ?? []).flatMap((job) => (job.pid === undefined ? [] : [job.pid]))
+        const idle = live.length === 0 && commands.length === 0 && processes.length === 0
         const samples = await KernelMetrics.sampleAll(`compute:${caller}`, [
           ...live.flatMap((kernel) => (kernel.process_id === null ? [] : [kernel.process_id])),
           ...commands.map((command) => command.process_id),
+          ...processes,
         ])
         const usage = [...samples.values()]
         const kernelUsage = live.flatMap((kernel) => {
@@ -240,7 +247,7 @@ function routes(surface: RouteSurface) {
           memory: {
             total: host.memory.total,
             available: host.memory.available,
-            ...(live.length === 0 && commands.length === 0
+            ...(idle
               ? { compute: 0 }
               : memory.length
                 ? { compute: memory.reduce((sum, item) => sum + (item.memory_bytes ?? 0), 0) }
@@ -254,7 +261,7 @@ function routes(surface: RouteSurface) {
           cpu: {
             cores: host.cpu.cores,
             ...(host.cpu.busy === undefined ? {} : { busy: host.cpu.busy }),
-            ...(live.length === 0 && commands.length === 0
+            ...(idle
               ? { compute: 0 }
               : cpu.length
                 ? { compute: cpu.reduce((sum, item) => sum + (item.cpu_percent ?? 0), 0) / 100 }
@@ -273,6 +280,9 @@ function routes(surface: RouteSurface) {
             live: commands.length,
             running: commands.length,
           },
+          ...(jobs === undefined
+            ? {}
+            : { jobs: { live: jobs.length, running: jobs.filter((job) => job.status === "running").length } }),
         })
       },
     )

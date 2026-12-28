@@ -4,10 +4,12 @@ import os from "os"
 import path from "path"
 import { ModalPlan } from "../../src/compute/modal/plan"
 import { ModalUpload } from "../../src/compute/modal/upload"
+import { RunPaths } from "../../src/sandbox/run-paths"
 
 const roots: string[] = []
 
 afterEach(async () => {
+  RunPaths.reset()
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })))
 })
 
@@ -306,5 +308,62 @@ describe("ModalPlan", () => {
     await expect(ModalPlan.prepare({ ...input(root), uploads: ["autoresearch_churn/train.py"] })).rejects.toThrow(
       /matched no files under the working directory.*relative to cwd/,
     )
+  })
+})
+
+describe("ModalPlan with the paths of one run", () => {
+  async function hidden() {
+    const root = await project()
+    await fs.mkdir(path.join(root, "private"))
+    await fs.writeFile(path.join(root, "private", "grader.py"), "answer = 42\n")
+    await fs.writeFile(path.join(root, "private", ".env"), "KEY=1\n")
+    await fs.symlink(path.join(root, "private", "grader.py"), path.join(root, "src", "link.py"))
+    RunPaths.set({ hide: ["private"] }, root)
+    return root
+  }
+
+  test("leaves a hidden file out of an upload, also through a symlink", async () => {
+    const root = await hidden()
+    for (const deniedUploads of ["error", "skip"] as const) {
+      const prepared = await ModalPlan.prepare({ ...input(root), uploads: ["**/*"], deniedUploads })
+      expect(prepared.files.map((file) => file.path)).toEqual(["src/train.py"])
+    }
+  })
+
+  test("refuses an upload that names a hidden path, in every denied mode", async () => {
+    const root = await hidden()
+    for (const deniedUploads of ["error", "skip"] as const) {
+      for (const name of ["private/grader.py", "./private/grader.py", "src/link.py", "private"]) {
+        await expect(ModalPlan.prepare({ ...input(root), uploads: ["src/*.py", name], deniedUploads })).rejects.toThrow(
+          RunPaths.RefusedError,
+        )
+      }
+    }
+  })
+
+  test("leaves a hidden folder out of staging and refuses one that is named", async () => {
+    const root = await hidden()
+    for (const denied of ["error", "skip"] as const) {
+      const staged = await ModalPlan.stagingFiles(root, ["**/*"], "Modal staging", { denied })
+      expect(staged.files.map((file) => file.path)).toEqual(["src/train.py"])
+      for (const name of ["private/grader.py", "src/link.py", "private"]) {
+        await expect(ModalPlan.stagingFiles(root, [name], "Modal staging", { denied })).rejects.toThrow(
+          RunPaths.RefusedError,
+        )
+      }
+      // SSH patterns start at the session root, above the staged folder.
+      const ssh = await ModalPlan.stagingFiles(root, ["job/**/*"], "SSH staging", { denied, prefix: "job" })
+      expect(ssh.files.map((file) => file.path)).toEqual(["src/train.py"])
+      await expect(
+        ModalPlan.stagingFiles(root, ["job/private/grader.py"], "SSH staging", { denied, prefix: "job" }),
+      ).rejects.toThrow(RunPaths.RefusedError)
+    }
+  })
+
+  test("refuses a hidden folder as the working directory", async () => {
+    const root = await hidden()
+    const cwd = path.join(root, "private")
+    await expect(ModalPlan.prepare({ ...input(cwd), uploads: ["**/*"] })).rejects.toThrow(RunPaths.RefusedError)
+    await expect(ModalPlan.stagingFiles(cwd, ["**/*"])).rejects.toThrow(RunPaths.RefusedError)
   })
 })

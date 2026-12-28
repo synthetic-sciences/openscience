@@ -48,9 +48,10 @@ import { ToolRetryGuard } from "@/session/tool-retry-guard"
 // The driver runs a REPL over blocking stdin. Real newlines here are real
 // newlines in the R source; `\\n` sequences are escaped newlines inside R string
 // literals. Results are framed by section markers (no JSON dependency in base R):
-// a header (OK / IMG path), then the captured stdout section, then the
-// warnings/messages/error section. The PNG is passed back by file path and read +
-// base64-encoded on the TS side, avoiding any base64 package requirement.
+// a header (OK / IMG), then the captured stdout section, then the
+// warnings/messages/error section. The PNG comes back as hex, which base R can
+// write. Never as a path: R code can print any path, and this process is not
+// sandboxed, so it must not open or delete a file that R names.
 const KERNEL_SCRIPT = `
 run_code <- function(code) {
   imgfile <- tempfile(fileext = ".png")
@@ -61,6 +62,8 @@ run_code <- function(code) {
     grDevices::png(filename = imgfile, width = 900, height = 650, res = 110)
     TRUE
   }, error = function(e2) FALSE))
+  # A file device records nothing by default, and recordPlot() below then sees no plot.
+  if (isTRUE(dev_ok)) try(grDevices::dev.control("enable"), silent = TRUE)
 
   msgs <- character(0)
   add_msg <- function(x) msgs[[length(msgs) + 1L]] <<- x
@@ -90,12 +93,14 @@ run_code <- function(code) {
     plotted <- tryCatch(length(grDevices::recordPlot()[[1]]) > 0L, error = function(e) FALSE)
     tryCatch(grDevices::dev.off(), error = function(e) NULL)
   }
-  imgpath <- ""
-  if (isTRUE(plotted) && file.exists(imgfile) && file.info(imgfile)$size > 0) {
-    imgpath <- imgfile
-  } else {
-    try(unlink(imgfile), silent = TRUE)
+  image <- ""
+  if (isTRUE(plotted) && file.exists(imgfile)) {
+    image <- tryCatch(
+      paste(readBin(imgfile, "raw", n = file.info(imgfile)$size), collapse = ""),
+      error = function(e) ""
+    )
   }
+  try(unlink(imgfile), silent = TRUE)
 
   msg_text <- paste(msgs, collapse = "\\n")
   if (!is.null(errmsg)) {
@@ -106,7 +111,7 @@ run_code <- function(code) {
 
   cat("__OPENSCIENCE_R_RESULT_START__\\n")
   cat("OK:", if (ok) "1" else "0", "\\n", sep = "")
-  cat("IMG:", imgpath, "\\n", sep = "")
+  cat("IMG:", image, "\\n", sep = "")
   cat("__OPENSCIENCE_R_OUT__\\n")
   cat(out_text)
   cat("\\n__OPENSCIENCE_R_MSG__\\n")
@@ -215,7 +220,7 @@ interface RawResult {
   ok: boolean
   stdout: string
   messages: string
-  imgPath: string
+  image: Buffer
 }
 
 function parseFrame(block: string): RawResult {
@@ -228,24 +233,14 @@ function parseFrame(block: string): RawResult {
   const stdout = msgIdx === -1 ? rest : rest.slice(0, msgIdx)
   const messages = msgIdx === -1 ? "" : rest.slice(msgIdx + msgMarker.length)
   const ok = /OK:1/.test(header)
-  const imgMatch = header.match(/IMG:(.*)/)
-  const imgPath = imgMatch?.[1]?.trim() ?? ""
-  return { ok, stdout, messages, imgPath }
+  const image = Buffer.from(header.match(/^IMG:([0-9a-f]+)$/m)?.[1] ?? "", "hex")
+  return { ok, stdout, messages, image }
 }
 
-async function frameToResult(raw: RawResult): Promise<ExecuteResult> {
+function frameToResult(raw: RawResult): ExecuteResult {
   const outputs: KernelOutput[] = []
   if (raw.stdout) outputs.push({ type: "stream", name: "stdout", data: { "text/plain": raw.stdout } })
-  if (raw.imgPath) {
-    try {
-      const bytes = await Bun.file(raw.imgPath).arrayBuffer()
-      const b64 = Buffer.from(bytes).toString("base64")
-      if (b64) outputs.push({ type: "display", data: { "image/png": b64 } })
-    } catch {}
-    try {
-      unlinkSync(raw.imgPath)
-    } catch {}
-  }
+  if (raw.image.length) outputs.push({ type: "display", data: { "image/png": raw.image.toString("base64") } })
   if (raw.ok && raw.messages) {
     outputs.push({ type: "stream", name: "stderr", data: { "text/plain": raw.messages } })
   }

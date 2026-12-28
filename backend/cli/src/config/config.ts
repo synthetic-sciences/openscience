@@ -25,6 +25,8 @@ import {
 import { Instance } from "../project/instance"
 import { LSPServer } from "../lsp/server"
 import { ConfigMarkdown } from "./markdown"
+import { RunPaths } from "@/sandbox/run-paths"
+import { HostPath } from "@/sandbox/host-path"
 import { existsSync } from "fs"
 import { Bus } from "@/bus"
 import { GlobalBus } from "@/bus/global"
@@ -358,6 +360,7 @@ export namespace Config {
       cwd: dir,
     })) {
       const md = await ConfigMarkdown.parse(item).catch(async (err) => {
+        if (err instanceof RunPaths.RefusedError) return undefined
         const message = ConfigMarkdown.FrontmatterError.isInstance(err)
           ? err.data.message
           : `Failed to parse command ${item}`
@@ -405,6 +408,7 @@ export namespace Config {
       cwd: dir,
     })) {
       const md = await ConfigMarkdown.parse(item).catch(async (err) => {
+        if (err instanceof RunPaths.RefusedError) return undefined
         const message = ConfigMarkdown.FrontmatterError.isInstance(err)
           ? err.data.message
           : `Failed to parse agent ${item}`
@@ -451,6 +455,7 @@ export namespace Config {
       cwd: dir,
     })) {
       const md = await ConfigMarkdown.parse(item).catch(async (err) => {
+        if (err instanceof RunPaths.RefusedError) return undefined
         const message = ConfigMarkdown.FrontmatterError.isInstance(err)
           ? err.data.message
           : `Failed to parse mode ${item}`
@@ -586,11 +591,21 @@ export namespace Config {
       type: z.literal("remote").describe("Type of MCP server connection"),
       url: z
         .string()
-        .superRefine((url, ctx) => {
-          const problem = McpUrl.endpointProblem(url)
-          if (problem) ctx.addIssue({ code: "custom", message: problem })
-        })
-        .describe("HTTPS URL of the remote MCP server"),
+        .describe(
+          "HTTPS URL of the remote MCP server. Plain HTTP is allowed for loopback hosts, and for other hosts with allowInsecureHttp",
+        ),
+      allowInsecureHttp: z
+        .boolean()
+        .optional()
+        .describe(
+          "Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.",
+        ),
+      insecureHttpOrigins: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Other plain-HTTP origins (http://host:port) that OAuth sign-in may use, such as a sign-in server in another container. Needs allowInsecureHttp. Tokens sent to these origins are not encrypted.",
+        ),
       enabled: z.boolean().optional().describe("Enable or disable the MCP server on startup"),
       headers: z.record(z.string(), z.string()).optional().describe("Headers to send with the request"),
       oauth: z
@@ -607,6 +622,21 @@ export namespace Config {
         .describe("Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds) if not specified."),
     })
     .strict()
+    .superRefine((value, ctx) => {
+      const problem = McpUrl.endpointProblem(value.url, { allowInsecureHttp: value.allowInsecureHttp })
+      if (problem) ctx.addIssue({ code: "custom", path: ["url"], message: problem })
+      const origins = value.insecureHttpOrigins ?? []
+      if (origins.length > 0 && value.allowInsecureHttp !== true)
+        ctx.addIssue({
+          code: "custom",
+          path: ["insecureHttpOrigins"],
+          message: "insecureHttpOrigins needs allowInsecureHttp: true",
+        })
+      origins.forEach((origin, index) => {
+        const message = McpUrl.insecureOriginProblem(origin)
+        if (message) ctx.addIssue({ code: "custom", path: ["insecureHttpOrigins", index], message })
+      })
+    })
     .meta({
       ref: "McpRemoteConfig",
     })
@@ -670,7 +700,8 @@ export namespace Config {
     const stored = (() => {
       if (previous?.type !== "remote") return undefined
       try {
-        return McpRemoteUrl.endpoint(previous.url).toString() === McpRemoteUrl.endpoint(value.url).toString()
+        return McpRemoteUrl.endpoint(previous.url, previous).toString() ===
+          McpRemoteUrl.endpoint(value.url, value).toString()
           ? previous
           : undefined
       } catch {
@@ -1618,12 +1649,10 @@ export namespace Config {
 
   async function loadFile(filepath: string): Promise<Info> {
     log.info("loading", { path: filepath })
-    let text = await Bun.file(filepath)
-      .text()
-      .catch((err) => {
-        if (err.code === "ENOENT") return
-        throw new JsonError({ path: filepath }, { cause: err })
-      })
+    let text = await HostPath.text(filepath).catch((err) => {
+      if (err.code === "ENOENT" || err instanceof RunPaths.RefusedError) return
+      throw new JsonError({ path: filepath }, { cause: err })
+    })
     if (!text) return {}
     text = await protectConfigText(text, filepath)
     if (!text) return {}
@@ -1720,18 +1749,16 @@ export namespace Config {
         let filePath = match[1]
         if (filePath.startsWith("~/")) filePath = path.join(os.homedir(), filePath.slice(2))
         const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(path.dirname(configFilepath), filePath)
-        const contents = await Bun.file(absolute)
-          .text()
-          .catch((error: NodeJS.ErrnoException) => {
-            const message = `bad file reference: "${reference}"`
-            if (error.code === "ENOENT") {
-              throw new InvalidError(
-                { path: configFilepath, message: `${message} ${absolute} does not exist` },
-                { cause: error },
-              )
-            }
-            throw new InvalidError({ path: configFilepath, message }, { cause: error })
-          })
+        const contents = await HostPath.text(absolute).catch((error: NodeJS.ErrnoException) => {
+          const message = `bad file reference: "${reference}"`
+          if (error.code === "ENOENT") {
+            throw new InvalidError(
+              { path: configFilepath, message: `${message} ${absolute} does not exist` },
+              { cause: error },
+            )
+          }
+          throw new InvalidError({ path: configFilepath, message }, { cause: error })
+        })
         // A function replacement: `$$`, `$&` and friends in the file are content, not patterns.
         resolved = resolved.replace(reference, () => contents.trim())
       }
@@ -2155,7 +2182,10 @@ export namespace Config {
   }
 
   export async function trustedSandbox(): Promise<Sandbox> {
-    return trustedSandboxPolicy().then((value) => value.config)
+    const { config } = await trustedSandboxPolicy()
+    // A run with path rules started only because this project uses the sandbox,
+    // which it can do while the setting for all projects is off.
+    return RunPaths.active() ? { ...config, enabled: true } : config
   }
 
   /** Merge a patch into the GLOBAL `sandbox` config block, JSONC-preserving. The

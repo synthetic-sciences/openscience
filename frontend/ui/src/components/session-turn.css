@@ -797,9 +797,36 @@
     justify-content: space-between;
     gap: 16px;
     padding: 8px 12px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    font-family: inherit;
     font-size: var(--font-size-small);
     font-weight: var(--font-weight-medium);
+    text-align: start;
     color: var(--text-base);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--surface-base-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  [data-slot="session-turn-changes-list"] {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+
+    &[hidden] {
+      display: none;
+    }
   }
 
   /* Every line of activity, tool rows included, shares the trace row's type:

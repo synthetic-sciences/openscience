@@ -19,6 +19,7 @@ import { NativeTex } from "./native-tex"
 import { PublicationReview } from "./review"
 import { SafeFileIO } from "./safe-io"
 import { Log } from "../util/log"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace PublicationFile {
   const log = Log.create({ service: "file.publication" })
@@ -100,7 +101,7 @@ export namespace PublicationFile {
   const outputLimit = 256 * 1024 * 1024
 
   export async function capabilities(): Promise<Capabilities> {
-    const options = { PATH: process.env.PATH }
+    const options = { PATH: HostPrograms.userPath() }
     const pandoc = Boolean(Bun.which("pandoc", options))
     const pdf =
       Bun.which("xelatex", options) ?? Bun.which("pdflatex", options) ?? Bun.which("typst", options) ?? undefined
@@ -317,7 +318,7 @@ ${body}
         if (prepared && current?.generation !== prepared.generation) {
           throw new Error("Publication execution authority changed while the converter was being prepared; retry it")
         }
-        const toolPath = process.env.PATH
+        const toolPath = HostPrograms.userPath()
         const converter = native ? NativeTex.compiler() : Bun.which("pandoc", { PATH: toolPath })
         const pdfEngine =
           !native && parsed.format === "pdf"

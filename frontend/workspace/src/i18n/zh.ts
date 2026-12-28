@@ -155,6 +155,9 @@ export const dict = {
   "settings.validation.string": "{{label}}中的 {{key}} 必须是字符串",
   "settings.validation.timeout": "超时时间必须是正整数，单位为毫秒",
   "settings.validation.command": "请输入启动命令",
+  "settings.validation.insecureOrigin": "明文 HTTP 登录地址无效：{{problem}}",
+  "settings.validation.insecureHttp":
+    "此 URL 使用明文 HTTP 连接到非 localhost 的主机。请勾选 URL 下方的“允许未加密的 HTTP”，或使用 https:// URL。",
   "settings.validation.remote":
     "远程地址无效。请使用 HTTPS（本机回环地址可用 HTTP），不要在地址中包含登录信息或片段。凭证应放在请求头中；不含凭证的工具选择参数可以保留。",
   "settings.validation.clientId": "请输入 OAuth 客户端 ID",
@@ -875,6 +878,12 @@ export const dict = {
   "settings.connectors.form.local.description": "启动受信任的命令，并在本地传入环境变量。",
   "settings.connectors.form.name": "名称",
   "settings.connectors.form.timeout": "请求超时（毫秒）",
+  "settings.connectors.form.insecureHttp": "允许未加密的 HTTP",
+  "settings.connectors.form.insecureOrigins": "明文 HTTP 登录地址（可选）",
+  "settings.connectors.form.insecureOrigins.hint":
+    "OAuth 登录可以通过明文 HTTP 访问此服务器自身的地址。如果登录服务器使用其他地址（例如另一个容器），请输入其源地址（http://host:port），每行一个。发送到该地址的令牌不会加密。",
+  "settings.connectors.form.insecureHttp.description":
+    "此 URL 使用明文 HTTP 连接到非 localhost 的主机。请求、请求头和令牌都不会加密。仅在可信网络中允许，例如容器主机或 Kubernetes Pod。",
   "settings.connectors.form.command": "命令",
   "settings.connectors.form.env": "环境变量（JSON）",
   "settings.connectors.form.env.masked":

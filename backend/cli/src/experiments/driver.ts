@@ -113,6 +113,7 @@ export namespace StudyDriver {
     if (!studies.length) return
     start()
     for (const study of studies) {
+      if (!(await allowed(study))) continue
       await Experiments.addEvent(study.id, "resumed", "server restarted; study clock resumed").catch(() => undefined)
     }
   }
@@ -121,6 +122,18 @@ export namespace StudyDriver {
     const entry = state()
     if (entry.timer) clearInterval(entry.timer)
     entry.timer = undefined
+  }
+
+  /** Whether this process may continue the study's session. One that ran with
+   * extra sandbox paths is left, with its study, to the run that has them. */
+  async function allowed(study: Experiments.Study) {
+    return Session.assertRunPathsOf(study.sessionID).then(
+      () => true,
+      (error) => {
+        if (!Session.RunPathsRequiredError.isInstance(error)) throw error
+        return false
+      },
+    )
   }
 
   async function tickAll() {
@@ -219,6 +232,8 @@ export namespace StudyDriver {
     try {
       const study = await Experiments.getStudy(studyID)
       if (!study || (study.status !== "running" && study.status !== "paused")) return
+      // Before any run is settled: its end is news for the session, told once.
+      if (!(await allowed(study))) return
       const now = deps().now?.() ?? Date.now()
       const running = await Experiments.listRuns({ studyID, status: "running" })
       const criteria = KillCriteria.parse(study.killCriteria)
@@ -536,6 +551,9 @@ export namespace StudyDriver {
   /** A directive from the user: stored on the study, then delivered as its
    * own wake-up, ahead of any cap. */
   export async function directive(studyID: string, text: string) {
+    // Refused before it is stored: only this process would know to deliver it.
+    const target = await Experiments.getStudy(studyID)
+    if (target) await Session.assertRunPathsOf(target.sessionID)
     const added = await Experiments.addDirective(studyID, text)
     if (!added) return
     const current = runtime(studyID)

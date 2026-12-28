@@ -912,6 +912,7 @@ export function SessionTurn(
     stepsExpanded: undefined as boolean | undefined,
     retrySeconds: 0,
     now: Date.now(),
+    changesOpen: false,
     diffsOpen: [] as string[],
     diffPreviewsExpanded: [] as string[],
     diffLimit: diffInit,
@@ -921,6 +922,11 @@ export function SessionTurn(
 
   const expanded = () => props.stepsExpanded ?? store.stepsExpanded ?? false
   const traceID = () => `session-turn-trace-${props.messageID}`
+  const changesID = () => `session-turn-changes-${props.messageID}`
+  const toggleChanges = () => {
+    props.onUserInteracted?.()
+    setStore("changesOpen", (open) => !open)
+  }
   const toggleSteps = () => {
     props.onUserInteracted?.()
     if (props.onStepsExpandedToggle) return props.onStepsExpandedToggle()
@@ -937,6 +943,7 @@ export function SessionTurn(
     on(
       () => message()?.id,
       () => {
+        setStore("changesOpen", false)
         setStore("diffsOpen", [])
         setStore("diffPreviewsExpanded", [])
         setStore("diffLimit", diffInit)
@@ -1251,136 +1258,150 @@ export function SessionTurn(
                     </Show>
                     <Show when={hasDiffs()}>
                       <div data-slot="session-turn-summary-section">
-                        <div data-slot="session-turn-changes-summary">
+                        <button
+                          type="button"
+                          data-slot="session-turn-changes-summary"
+                          aria-expanded={store.changesOpen}
+                          aria-controls={changesID()}
+                          onClick={toggleChanges}
+                        >
                           <span>
                             {messageDiffs().length} {messageDiffs().length === 1 ? "file changed" : "files changed"}
                           </span>
-                          <DiffChanges changes={messageDiffs()} />
-                        </div>
-                        <Accordion
-                          data-slot="session-turn-accordion"
-                          multiple
-                          value={store.diffsOpen}
-                          onChange={(value) => {
-                            if (!Array.isArray(value)) return
-                            setStore("diffsOpen", value)
-                          }}
-                        >
-                          <For each={messageDiffs().slice(0, store.diffLimit)}>
-                            {(diff, index) => {
-                              const previewID = () => `${props.messageID}-diff-preview-${index()}`
-                              const expanded = () => store.diffPreviewsExpanded.includes(diff.file!)
-                              const long = () => isLongDiffPreview(diff)
-                              const setExpanded = (value: boolean) => {
-                                setStore("diffPreviewsExpanded", (current) => {
-                                  if (value) return current.includes(diff.file!) ? current : [...current, diff.file!]
-                                  return current.filter((file) => file !== diff.file)
-                                })
-                              }
+                          <span data-slot="session-turn-accordion-actions">
+                            <DiffChanges changes={messageDiffs()} />
+                            <Icon name="chevron-grabber-vertical" size="small" />
+                          </span>
+                        </button>
+                        <div id={changesID()} data-slot="session-turn-changes-list" hidden={!store.changesOpen}>
+                          <Show when={store.changesOpen}>
+                            <Accordion
+                              data-slot="session-turn-accordion"
+                              multiple
+                              value={store.diffsOpen}
+                              onChange={(value) => {
+                                if (!Array.isArray(value)) return
+                                setStore("diffsOpen", value)
+                              }}
+                            >
+                              <For each={messageDiffs().slice(0, store.diffLimit)}>
+                                {(diff, index) => {
+                                  const previewID = () => `${props.messageID}-diff-preview-${index()}`
+                                  const expanded = () => store.diffPreviewsExpanded.includes(diff.file!)
+                                  const long = () => isLongDiffPreview(diff)
+                                  const setExpanded = (value: boolean) => {
+                                    setStore("diffPreviewsExpanded", (current) => {
+                                      if (value)
+                                        return current.includes(diff.file!) ? current : [...current, diff.file!]
+                                      return current.filter((file) => file !== diff.file)
+                                    })
+                                  }
 
-                              return (
-                                <Accordion.Item value={diff.file}>
-                                  <StickyAccordionHeader>
-                                    <Accordion.Trigger>
-                                      <div data-slot="session-turn-accordion-trigger-content">
-                                        <div data-slot="session-turn-file-info">
-                                          <FileIcon
-                                            node={{ path: diff.file, type: "file" }}
-                                            data-slot="session-turn-file-icon"
-                                          />
-                                          <div data-slot="session-turn-file-path">
-                                            <Show when={diff.file.includes("/")}>
-                                              <span data-slot="session-turn-directory">
-                                                {`\u202A${getDirectory(diff.file)}\u202C`}
-                                              </span>
-                                            </Show>
-                                            <span data-slot="session-turn-filename">{getFilename(diff.file)}</span>
+                                  return (
+                                    <Accordion.Item value={diff.file}>
+                                      <StickyAccordionHeader>
+                                        <Accordion.Trigger>
+                                          <div data-slot="session-turn-accordion-trigger-content">
+                                            <div data-slot="session-turn-file-info">
+                                              <FileIcon
+                                                node={{ path: diff.file, type: "file" }}
+                                                data-slot="session-turn-file-icon"
+                                              />
+                                              <div data-slot="session-turn-file-path">
+                                                <Show when={diff.file.includes("/")}>
+                                                  <span data-slot="session-turn-directory">
+                                                    {`\u202A${getDirectory(diff.file)}\u202C`}
+                                                  </span>
+                                                </Show>
+                                                <span data-slot="session-turn-filename">{getFilename(diff.file)}</span>
+                                              </div>
+                                            </div>
+                                            <div data-slot="session-turn-accordion-actions">
+                                              <DiffChanges changes={diff} />
+                                              <Icon name="chevron-grabber-vertical" size="small" />
+                                            </div>
                                           </div>
-                                        </div>
-                                        <div data-slot="session-turn-accordion-actions">
-                                          <DiffChanges changes={diff} />
-                                          <Icon name="chevron-grabber-vertical" size="small" />
-                                        </div>
-                                      </div>
-                                    </Accordion.Trigger>
-                                  </StickyAccordionHeader>
-                                  <Accordion.Content>
-                                    <div data-slot="session-turn-diff-content">
-                                      <div
-                                        id={previewID()}
-                                        data-slot="session-turn-diff-preview"
-                                        data-expanded={expanded() ? "true" : undefined}
-                                      >
-                                        <Show when={store.diffsOpen.includes(diff.file!)}>
-                                          <Dynamic
-                                            component={diffComponent}
-                                            before={{
-                                              name: diff.file!,
-                                              contents: diff.before!,
-                                            }}
-                                            after={{
-                                              name: diff.file!,
-                                              contents: diff.after!,
-                                            }}
-                                          />
-                                        </Show>
-                                      </div>
-                                      <Show when={long() || data.openFile}>
-                                        <div
-                                          data-slot="session-turn-diff-actions"
-                                          role="group"
-                                          aria-label={`Preview actions for ${diff.file}`}
-                                        >
-                                          <Show when={data.openFile}>
-                                            <Button
-                                              variant="ghost"
-                                              size="small"
-                                              icon="file"
-                                              onClick={() => data.openFile?.(diff.file!)}
+                                        </Accordion.Trigger>
+                                      </StickyAccordionHeader>
+                                      <Accordion.Content>
+                                        <div data-slot="session-turn-diff-content">
+                                          <div
+                                            id={previewID()}
+                                            data-slot="session-turn-diff-preview"
+                                            data-expanded={expanded() ? "true" : undefined}
+                                          >
+                                            <Show when={store.diffsOpen.includes(diff.file!)}>
+                                              <Dynamic
+                                                component={diffComponent}
+                                                before={{
+                                                  name: diff.file!,
+                                                  contents: diff.before!,
+                                                }}
+                                                after={{
+                                                  name: diff.file!,
+                                                  contents: diff.after!,
+                                                }}
+                                              />
+                                            </Show>
+                                          </div>
+                                          <Show when={long() || data.openFile}>
+                                            <div
+                                              data-slot="session-turn-diff-actions"
+                                              role="group"
+                                              aria-label={`Preview actions for ${diff.file}`}
                                             >
-                                              Open file
-                                            </Button>
-                                          </Show>
-                                          <Show when={long()}>
-                                            <Button
-                                              variant="ghost"
-                                              size="small"
-                                              icon={expanded() ? "collapse" : "expand"}
-                                              aria-expanded={expanded()}
-                                              aria-controls={previewID()}
-                                              onClick={() => setExpanded(!expanded())}
-                                            >
-                                              {expanded() ? "Compact preview" : "Expand preview"}
-                                            </Button>
+                                              <Show when={data.openFile}>
+                                                <Button
+                                                  variant="ghost"
+                                                  size="small"
+                                                  icon="file"
+                                                  onClick={() => data.openFile?.(diff.file!)}
+                                                >
+                                                  Open file
+                                                </Button>
+                                              </Show>
+                                              <Show when={long()}>
+                                                <Button
+                                                  variant="ghost"
+                                                  size="small"
+                                                  icon={expanded() ? "collapse" : "expand"}
+                                                  aria-expanded={expanded()}
+                                                  aria-controls={previewID()}
+                                                  onClick={() => setExpanded(!expanded())}
+                                                >
+                                                  {expanded() ? "Compact preview" : "Expand preview"}
+                                                </Button>
+                                              </Show>
+                                            </div>
                                           </Show>
                                         </div>
-                                      </Show>
-                                    </div>
-                                  </Accordion.Content>
-                                </Accordion.Item>
-                              )
-                            }}
-                          </For>
-                        </Accordion>
-                        <Show when={messageDiffs().length > store.diffLimit}>
-                          <Button
-                            data-slot="session-turn-accordion-more"
-                            variant="ghost"
-                            size="small"
-                            onClick={() => {
-                              const total = messageDiffs().length
-                              setStore("diffLimit", (limit) => {
-                                const next = limit + diffBatch
-                                if (next > total) return total
-                                return next
-                              })
-                            }}
-                          >
-                            {i18n.t("ui.sessionTurn.diff.showMore", {
-                              count: messageDiffs().length - store.diffLimit,
-                            })}
-                          </Button>
-                        </Show>
+                                      </Accordion.Content>
+                                    </Accordion.Item>
+                                  )
+                                }}
+                              </For>
+                            </Accordion>
+                            <Show when={messageDiffs().length > store.diffLimit}>
+                              <Button
+                                data-slot="session-turn-accordion-more"
+                                variant="ghost"
+                                size="small"
+                                onClick={() => {
+                                  const total = messageDiffs().length
+                                  setStore("diffLimit", (limit) => {
+                                    const next = limit + diffBatch
+                                    if (next > total) return total
+                                    return next
+                                  })
+                                }}
+                              >
+                                {i18n.t("ui.sessionTurn.diff.showMore", {
+                                  count: messageDiffs().length - store.diffLimit,
+                                })}
+                              </Button>
+                            </Show>
+                          </Show>
+                        </div>
                       </div>
                     </Show>
                     <Show when={!working() && generated().length > 0}>

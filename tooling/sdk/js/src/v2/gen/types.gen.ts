@@ -148,7 +148,7 @@ export type EventSessionFilesystemChanged = {
       path: string
       access: "read" | "write"
       scope: "once" | "session" | "project" | "installation"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -732,6 +732,13 @@ export type EventMessagePartRemoved = {
   }
 }
 
+export type EventVcsBranchUpdated = {
+  type: "vcs.branch.updated"
+  properties: {
+    branch?: string
+  }
+}
+
 export type EventProjectAccessChanged = {
   type: "project.access.changed"
   properties: {
@@ -759,13 +766,6 @@ export type EventProjectAccessChanged = {
       }
     }
     narrowing: boolean
-  }
-}
-
-export type EventVcsBranchUpdated = {
-  type: "vcs.branch.updated"
-  properties: {
-    branch?: string
   }
 }
 
@@ -1700,6 +1700,12 @@ export type Session = {
    */
   workspace?: "isolated" | "project"
   parentID?: string
+  forkedFrom?: {
+    sessionID: string
+    messageID?: string
+  }
+  cacheKey?: string
+  runPaths?: true
   summary?: {
     additions: number
     deletions: number
@@ -1896,8 +1902,8 @@ export type Event =
   | EventMessageRemoved
   | EventMessagePartUpdated
   | EventMessagePartRemoved
-  | EventProjectAccessChanged
   | EventVcsBranchUpdated
+  | EventProjectAccessChanged
   | EventPermissionAsked
   | EventPermissionCancelled
   | EventPermissionReplied
@@ -2626,9 +2632,17 @@ export type McpRemoteConfig = {
    */
   type: "remote"
   /**
-   * HTTPS URL of the remote MCP server
+   * HTTPS URL of the remote MCP server. Plain HTTP is allowed for loopback hosts, and for other hosts with allowInsecureHttp
    */
   url: string
+  /**
+   * Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.
+   */
+  allowInsecureHttp?: boolean
+  /**
+   * Other plain-HTTP origins (http://host:port) that OAuth sign-in may use, such as a sign-in server in another container. Needs allowInsecureHttp. Tokens sent to these origins are not encrypted.
+   */
+  insecureHttpOrigins?: Array<string>
   /**
    * Enable or disable the MCP server on startup
    */
@@ -12304,7 +12318,7 @@ export type ProjectFilesystemListResponses = {
       path: string
       access: "read" | "write"
       scope: "project"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -12354,7 +12368,7 @@ export type ProjectFilesystemConnectResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -12395,7 +12409,7 @@ export type ProjectFilesystemRevokeResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -12440,7 +12454,7 @@ export type ProjectFilesystemWorkingRootResponses = {
       path: string
       access: "read" | "write"
       scope: "project"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -12479,7 +12493,7 @@ export type ProjectWorkingRootsResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -14873,7 +14887,7 @@ export type SessionFilesystemListResponses = {
       path: string
       access: "read" | "write"
       scope: "once" | "session" | "project" | "installation"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -14944,7 +14958,7 @@ export type SessionFilesystemGrantResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number
@@ -14997,7 +15011,7 @@ export type SessionFilesystemWorkingRootResponses = {
       path: string
       access: "read" | "write"
       scope: "once" | "session" | "project" | "installation"
-      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+      source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
       time: {
         created: number
         consumed?: number
@@ -15066,7 +15080,7 @@ export type SessionFilesystemRevokeResponses = {
     path: string
     access: "read" | "write"
     scope: "once" | "session" | "project" | "installation"
-    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent"
+    source: "workspace" | "project" | "skill" | "permission" | "api" | "tool" | "handoff" | "parent" | "run"
     time: {
       created: number
       consumed?: number

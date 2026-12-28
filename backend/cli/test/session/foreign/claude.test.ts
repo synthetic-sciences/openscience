@@ -97,6 +97,8 @@ describe("ClaudeReader", () => {
       user("u1", null, "second question", 100),
       assistant("a1", "u1", [text("answer")], 101),
     ])
+    // Two writes in a row can get the same time from the file system.
+    await fs.utimes(path.join(root, "-work-proj", "older.jsonl"), new Date(t0), new Date(t0))
     const list = await ClaudeReader.create(root).list()
     expect(list.map((s) => s.id)).toEqual(["newer", "older"])
     expect(list[0].cwd).toBe("/work/proj")

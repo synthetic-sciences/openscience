@@ -253,7 +253,8 @@ export default function Landing() {
                 <p>
                   OpenScience leads every scientific benchmark we have run: Terminal-Bench Science, Terminal-Bench 4.0
                   (science), BiomniBench-DA, and OpenScience Bench, which measures end-to-end research. See the{" "}
-                  <a href="/benchmark">benchmark report</a>.
+                  <a href="/benchmark">benchmark report</a>. For autonomous ML research, see the{" "}
+                  <a href="https://frontierml.ai/">FrontierML benchmark</a>.
                 </p>
               </div>
               <div data-component="benchmarks">

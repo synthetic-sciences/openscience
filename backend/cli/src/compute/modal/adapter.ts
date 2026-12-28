@@ -12,6 +12,7 @@ import {
   type Sandbox,
 } from "modal"
 import { Filesystem } from "../../util/filesystem"
+import { RunPaths } from "../../sandbox/run-paths"
 import { ModalUpload } from "./upload"
 import { ModalVolume } from "./volume"
 
@@ -438,6 +439,8 @@ export namespace ModalAdapter {
       if (!current || current !== file.canonical || !Filesystem.contains(root, current)) {
         throw new Error(`Modal input changed or escaped the project before upload: ${file.path}`)
       }
+      // An earlier process, without this run's rules, may have approved it.
+      RunPaths.assert(current, "read")
       const snapshot = await ModalUpload.inspect(current)
       if (snapshot.size !== file.size) throw new Error(`Modal input changed after approval: ${file.path}`)
       result.push({ ...file, snapshot })

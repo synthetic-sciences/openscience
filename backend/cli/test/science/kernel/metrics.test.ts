@@ -225,6 +225,29 @@ describe("kernel metrics process-group summing", () => {
     expect(readings.has(999)).toBe(false)
   })
 
+  test("follows descendants into their own group, each counted for its nearest wanted ancestor", () => {
+    // Bubblewrap's --new-session moves the sandboxed work out of the wrapper's
+    // group, so the wanted group alone holds only the 2 MB wrapper.
+    const sandboxed = KernelMetrics.unix(
+      [
+        "100 100 0:00 2000 1", //      sandbox wrapper, the pid the runtime recorded
+        "101 101 0:00 1000 100", //    its namespace's PID 1, in a new session
+        "102 101 0:10 300000 101", //  the actual workload
+        "200 200 0:00 2000 102", //    another tracked runtime started below it
+        "201 201 0:20 50000 200",
+        "999 999 5:00 999999 1", //    an unrelated process on the host
+      ].join("\n"),
+    )
+
+    const readings = KernelMetrics.group(sandboxed, [100, 200])
+
+    expect(readings.get(100)?.members.map((member) => member.pid)).toEqual([100, 101, 102])
+    expect(readings.get(100)?.seconds).toBe(10)
+    expect(readings.get(100)?.memory_bytes).toBe(303_000 * 1024)
+    expect(readings.get(200)?.members.map((member) => member.pid)).toEqual([200, 201])
+    expect(readings.size).toBe(2)
+  })
+
   test("reports nothing for a pgid no row on the host belongs to", () => {
     const readings = KernelMetrics.group(rows, [100, 777])
 

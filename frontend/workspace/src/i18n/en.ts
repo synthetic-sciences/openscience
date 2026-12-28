@@ -156,6 +156,9 @@ export const dict = {
   "settings.validation.string": "{{label}}.{{key}} must be a string",
   "settings.validation.timeout": "Timeout must be a positive whole number of milliseconds",
   "settings.validation.command": "Command is required",
+  "settings.validation.insecureOrigin": "A plain-HTTP sign-in address is invalid: {{problem}}",
+  "settings.validation.insecureHttp":
+    "This URL uses plain HTTP to a host other than localhost. Select Allow unencrypted HTTP below the URL, or use an https:// URL.",
   "settings.validation.remote":
     "Remote URL is invalid. Use HTTPS (or loopback HTTP), without URL credentials or a fragment. Put credentials in headers; non-secret tool-selection query parameters are allowed.",
   "settings.validation.clientId": "OAuth client ID is required",
@@ -937,6 +940,12 @@ export const dict = {
   "settings.connectors.form.local.description": "Launch a trusted command and pass environment values locally.",
   "settings.connectors.form.name": "Name",
   "settings.connectors.form.timeout": "Request timeout (ms)",
+  "settings.connectors.form.insecureHttp": "Allow unencrypted HTTP",
+  "settings.connectors.form.insecureOrigins": "Plain-HTTP sign-in addresses (optional)",
+  "settings.connectors.form.insecureOrigins.hint":
+    "OAuth sign-in may use plain HTTP to this server's own address. If the sign-in server has another address, such as another container, enter its origin (http://host:port), one per line. Tokens sent there are not encrypted.",
+  "settings.connectors.form.insecureHttp.description":
+    "This URL uses plain HTTP to a host other than localhost. Requests, headers and tokens are sent without encryption. Allow it only on a network you trust, such as a container host or a Kubernetes pod.",
   "settings.connectors.form.command": "Command",
   "settings.connectors.form.env": "Environment (JSON)",
   "settings.connectors.form.env.masked":

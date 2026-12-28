@@ -91,6 +91,9 @@ export namespace ProjectAccess {
       })
   }
 
+  /** Whether the agent's work in the project is confined by an OS sandbox. */
+  export const sandboxed = (status: Status) => status.sandbox.enabled && status.sandboxStatus.available
+
   export async function status(project: Project.Info): Promise<Status> {
     const [saved, trust, sandboxPolicy] = await Promise.all([
       record(project),

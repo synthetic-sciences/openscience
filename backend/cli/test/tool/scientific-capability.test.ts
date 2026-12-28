@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
 import z from "zod"
 import { Instance } from "../../src/project/instance"
 import { CredentialsRoutes } from "../../src/server/routes/settings/credentials"
 import { executionSession, tmpdir } from "../fixture/fixture"
 import { ScientificCapabilityParameters, ScientificCapabilityTool } from "../../src/tool/scientific-capability"
 import { Global } from "../../src/global"
+import { RunPaths } from "../../src/sandbox/run-paths"
+import { SessionFilesystem } from "../../src/session/filesystem"
 import { BioNemoInputs } from "../../src/science/bionemo/schema"
 
 const context = {
@@ -317,5 +321,28 @@ describe("scientific_capability tool", () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+})
+
+test("a smoke run does not make its folder inside a read-only path", async () => {
+  await using tmp = await tmpdir({ git: true })
+  await fs.mkdir(path.join(tmp.path, "data"))
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await executionSession()
+      const workspace = await SessionFilesystem.workspace(session.id)
+      await fs.symlink(path.join(tmp.path, "data"), path.join(workspace, "scientific-capabilities"))
+      RunPaths.set({ read: ["data"] }, tmp.path)
+      try {
+        const tool = await ScientificCapabilityTool.init()
+        await expect(
+          tool.execute({ action: "smoke", id: "scipy", target: "modal" }, { ...context, sessionID: session.id }),
+        ).rejects.toThrow("is read-only in this run")
+      } finally {
+        RunPaths.reset()
+      }
+      expect(await fs.readdir(path.join(tmp.path, "data"))).toEqual([])
+    },
   })
 })

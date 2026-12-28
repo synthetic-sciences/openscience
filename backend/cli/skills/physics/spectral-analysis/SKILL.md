@@ -6,7 +6,7 @@ version: 1.0.0
 author: Synthetic Sciences
 license: MIT
 tags: [FFT, Spectral Analysis, PSD, Wavelets, Signal Processing, Frequency, Physics]
-dependencies: ["scipy>=1.11.0", "numpy>=1.24.0", "matplotlib>=3.7.0"]
+dependencies: ["scipy>=1.11.0", "numpy>=1.24.0", "matplotlib>=3.7.0", "PyWavelets>=1.4.0"]
 ---
 
 # Spectral Analysis
@@ -116,14 +116,14 @@ plt.savefig('spectrogram.png', dpi=150, bbox_inches='tight')
 ### 4. Wavelet Transform (Continuous)
 
 ```python
-from scipy.signal import cwt, morlet2
+import pywt
 
-# Continuous wavelet transform with Morlet wavelet
-widths = np.geomspace(1, 128, num=100)  # scale parameters
-cwtmatr = cwt(signal, morlet2, widths, w=6)
-
-# Convert scales to frequencies: f = w * fs / (2*pi*scale)
-frequencies = 6 * fs / (2 * np.pi * widths)
+# Continuous wavelet transform with a complex Morlet wavelet.
+# scipy.signal.cwt and morlet2 were removed in SciPy 1.15; use PyWavelets.
+widths = np.geomspace(5, 128, num=100)  # scale parameters
+cwtmatr, frequencies = pywt.cwt(signal, widths, 'cmor1.5-1.0',
+                                sampling_period=1/fs)
+# pywt.cwt returns the frequency [Hz] of each scale, so no manual conversion.
 
 fig, ax = plt.subplots(figsize=(10, 5))
 ax.pcolormesh(t, frequencies, np.abs(cwtmatr),

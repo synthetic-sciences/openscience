@@ -16,6 +16,7 @@ import { Skill } from "../skill"
 import { searchSkills } from "../skill/search"
 import { PermissionNext } from "../permission/next"
 import { ProjectAccess } from "../project/access"
+import { GitGuard } from "../sandbox/git-guard"
 import { ImageRoute } from "../tool/image-route"
 import { VisualChannel } from "../visual/channel"
 import { ModelFamily } from "../provider/family"
@@ -433,6 +434,7 @@ export namespace SystemPrompt {
             : "Use the project directory by default for local work. Preserve existing files and treat changes as durable project changes."
       } Reuse the selected folder's existing layout. Do not create an extra "OpenScience Research" root or mirror an attached project into Project files. Inspect a referenced plan subfolder without treating it as a new working location; keep outputs in the selected Working folder and existing project layout unless the user requests another location. Do not create a new project subfolder for an ordinary answer. Promote a file to Results only when the user requests a durable deliverable or a Result-only contract requires it.`,
       `The physical paths in this environment and in the session details are routing information. Use the human project name in conversation, not UUID directory components. Do not expose scratch, managed-project, or connected-folder paths in a generic greeting. Mention a path only when the user asks about location or when it is needed to complete their request.`,
+      ...(ProjectAccess.sandboxed(projectAccess) ? [GitGuard.RULE] : []),
       ...(units.rules ?? []),
     ].join("\n")
     const facts = [

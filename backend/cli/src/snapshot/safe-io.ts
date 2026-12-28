@@ -342,6 +342,7 @@ export namespace SnapshotSafeIO {
         close: () => handle.close(),
       }
       await verify(result)
+      await SafeDirectoryIO.confirm(expected, result.before)
       return result
     } catch (error) {
       await handle.close()

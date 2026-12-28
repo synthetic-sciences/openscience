@@ -28077,7 +28077,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -28225,7 +28226,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -28367,7 +28369,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -28485,7 +28488,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -28682,7 +28686,8 @@
                           "api",
                           "tool",
                           "handoff",
-                          "parent"
+                          "parent",
+                          "run"
                         ]
                       },
                       "time": {
@@ -36076,7 +36081,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -36326,7 +36332,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -36511,7 +36518,8 @@
                               "api",
                               "tool",
                               "handoff",
-                              "parent"
+                              "parent",
+                              "run"
                             ]
                           },
                           "time": {
@@ -36805,7 +36813,8 @@
                         "api",
                         "tool",
                         "handoff",
-                        "parent"
+                        "parent",
+                        "run"
                       ]
                     },
                     "time": {
@@ -63833,7 +63842,8 @@
                       "api",
                       "tool",
                       "handoff",
-                      "parent"
+                      "parent",
+                      "run"
                     ]
                   },
                   "time": {
@@ -65991,6 +66001,27 @@
           "properties"
         ]
       },
+      "Event.vcs.branch.updated": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "vcs.branch.updated"
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ]
+      },
       "Event.project.access.changed": {
         "type": "object",
         "properties": {
@@ -66135,27 +66166,6 @@
               "status",
               "narrowing"
             ]
-          }
-        },
-        "required": [
-          "type",
-          "properties"
-        ]
-      },
-      "Event.vcs.branch.updated": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "vcs.branch.updated"
-          },
-          "properties": {
-            "type": "object",
-            "properties": {
-              "branch": {
-                "type": "string"
-              }
-            }
           }
         },
         "required": [
@@ -69302,6 +69312,29 @@
             "type": "string",
             "pattern": "^ses.*"
           },
+          "forkedFrom": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses.*"
+              },
+              "messageID": {
+                "type": "string",
+                "pattern": "^msg.*"
+              }
+            },
+            "required": [
+              "sessionID"
+            ]
+          },
+          "cacheKey": {
+            "type": "string"
+          },
+          "runPaths": {
+            "type": "boolean",
+            "const": true
+          },
           "summary": {
             "type": "object",
             "properties": {
@@ -70031,10 +70064,10 @@
             "$ref": "#/components/schemas/Event.message.part.removed"
           },
           {
-            "$ref": "#/components/schemas/Event.project.access.changed"
+            "$ref": "#/components/schemas/Event.vcs.branch.updated"
           },
           {
-            "$ref": "#/components/schemas/Event.vcs.branch.updated"
+            "$ref": "#/components/schemas/Event.project.access.changed"
           },
           {
             "$ref": "#/components/schemas/Event.permission.asked"
@@ -71446,8 +71479,19 @@
             "const": "remote"
           },
           "url": {
-            "description": "HTTPS URL of the remote MCP server",
+            "description": "HTTPS URL of the remote MCP server. Plain HTTP is allowed for loopback hosts, and for other hosts with allowInsecureHttp",
             "type": "string"
+          },
+          "allowInsecureHttp": {
+            "description": "Allow a plain http:// URL to a non-loopback host, such as host.docker.internal, host.containers.internal or a Kubernetes service. Requests, headers and OAuth tokens to this server are not encrypted, so use it only on a network you trust.",
+            "type": "boolean"
+          },
+          "insecureHttpOrigins": {
+            "description": "Other plain-HTTP origins (http://host:port) that OAuth sign-in may use, such as a sign-in server in another container. Needs allowInsecureHttp. Tokens sent to these origins are not encrypted.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "enabled": {
             "description": "Enable or disable the MCP server on startup",

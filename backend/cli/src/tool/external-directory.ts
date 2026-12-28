@@ -4,6 +4,8 @@ import { Instance } from "../project/instance"
 import { Filesystem } from "../util/filesystem"
 import { SessionFilesystem } from "../session/filesystem"
 import { SignInStorage } from "../sign-in-storage"
+import { ProjectAccess } from "../project/access"
+import { GitGuard } from "../sandbox/git-guard"
 
 type Kind = "file" | "directory"
 
@@ -80,6 +82,21 @@ export async function sessionToolDirectory(ctx: Pick<Tool.Context, "sessionID">)
   return SessionFilesystem.toolDirectory(ctx.sessionID)
 }
 
+/** Refuse a write to git's hooks and settings while the sandbox is on. These
+ * writes happen in this process, so the OS sandbox that stops a shell command
+ * from changing them does not apply. A write made for the agent without
+ * `assertExternalDirectory` must call this itself. `file` is canonical. */
+export async function assertNotGitSettings(sessionID: string, file: string) {
+  if (!GitGuard.protects(file)) return
+  if (!ProjectAccess.sandboxed(await ProjectAccess.status(Instance.project))) return
+  throw new SessionFilesystem.DeniedError({
+    sessionID,
+    path: file,
+    access: "write",
+    message: `${file} was not changed. ${GitGuard.RULE}`,
+  })
+}
+
 export async function assertExternalDirectory(
   ctx: Tool.Context,
   target?: string,
@@ -89,6 +106,7 @@ export async function assertExternalDirectory(
 
   const canonical = await Filesystem.canonical(target)
   if (!canonical) throw new SessionFilesystem.InvalidPathError({ path: path.resolve(target) })
+  SessionFilesystem.assertRunPath(ctx.sessionID, canonical, options?.access ?? "read")
   // Private sign-ins: refused before any approval, a project or outside
   // folder above it included, and however the path was reached.
   if (await SignInStorage.contains(canonical)) {
@@ -99,6 +117,7 @@ export async function assertExternalDirectory(
       message: `${canonical} is private sign-in storage. The agent's tools cannot use it.`,
     })
   }
+  if (options?.access === "write") await assertNotGitSettings(ctx.sessionID, canonical)
   if (options?.bypass) return scope({ path: canonical })
 
   const workspace = ctx.sessionID.startsWith("ses_") ? await SessionFilesystem.workspace(ctx.sessionID) : undefined

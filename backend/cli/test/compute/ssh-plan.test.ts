@@ -3,10 +3,12 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { SshPlan } from "../../src/compute/ssh/plan"
+import { RunPaths } from "../../src/sandbox/run-paths"
 
 const roots: string[] = []
 
 afterEach(async () => {
+  RunPaths.reset()
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })))
 })
 
@@ -50,4 +52,17 @@ describe("SshPlan", () => {
     expect(first.plan.uploads).toEqual(second.plan.uploads)
     expect(first.plan.digest).toBe(second.plan.digest)
   })
+})
+
+test("a hidden file is left out of an SSH upload and refused by name", async () => {
+  const root = await workspace()
+  await fs.mkdir(path.join(root, "private"))
+  await fs.writeFile(path.join(root, "private", "grader.py"), "answer = 42\n")
+  RunPaths.set({ hide: ["private"] }, root)
+  const input = { id: "job", command: "python analysis.py", cwd: root, outputs: [], host }
+
+  const prepared = await SshPlan.prepare({ ...input, uploads: ["**/*"] })
+  expect(prepared.plan.uploads.map((file) => file.path)).toEqual(["analysis.py"])
+  expect(prepared.files.map((file) => file.path)).toEqual(["analysis.py"])
+  await expect(SshPlan.prepare({ ...input, uploads: ["private/grader.py"] })).rejects.toThrow(RunPaths.RefusedError)
 })

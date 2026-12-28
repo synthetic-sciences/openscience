@@ -94,10 +94,14 @@ openscience disconnect codex
 
 ### Connect an eligible Grok subscription
 
-Grok sign-in appears in **Models** only when the server operator has set
-`OPENSCIENCE_XAI_OAUTH_CLIENT_ID` to their own registered public client ID
-with xAI device authorization and Grok CLI access. Leave it unset on other
-installations. Never put a client secret or an API key in this setting.
+If **Grok** is missing from **Customize → Models**, your OpenScience server
+hasn't enabled subscription sign-in. You can still use a metered xAI API key
+under **Provider API keys → Add key → xAI**, or run `openscience keys add xai`.
+
+If you operate the server, set `OPENSCIENCE_XAI_OAUTH_CLIENT_ID` in its
+environment to your own public client ID registered with xAI for device
+authorization and Grok CLI access, then restart the server. Use this setting
+only for the registered client ID.
 
 Choose **Sign in** beside **Grok** or run `openscience keys add xai-subscription`.
 Enter the displayed code on the xAI verification page. Choose **Grok subscription**

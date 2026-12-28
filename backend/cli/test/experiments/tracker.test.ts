@@ -13,7 +13,7 @@ afterEach(() => Experiments.close())
 
 describe("tracking SDK files", () => {
   test("a second materialize leaves matching files untouched and replaces a differing one whole", async () => {
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-track-"))
+    const workspace = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "openscience-track-"))
     try {
       await TrackingSDK.materialize(workspace, { shim: true })
       const file = path.join(workspace, TrackingSDK.DIRECTORY, "openscience_track", "__init__.py")
@@ -42,7 +42,7 @@ describe("tracking SDK files", () => {
 
 describe("tracking SDK over stdout", () => {
   test.skipIf(!python)("a wandb-style script's records land in the store through the job log", async () => {
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-track-"))
+    const workspace = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "openscience-track-"))
     try {
       const entries = await TrackingSDK.materialize(workspace, { shim: true })
       expect(entries).toEqual([TrackingSDK.DIRECTORY, `${TrackingSDK.DIRECTORY}/shim`])
@@ -90,7 +90,7 @@ describe("tracking SDK over stdout", () => {
   })
 
   test.skipIf(!python)("wandb.init takes an argparse Namespace as its config", async () => {
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-track-"))
+    const workspace = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "openscience-track-"))
     try {
       const entries = await TrackingSDK.materialize(workspace, { shim: true })
       await fs.writeFile(
@@ -129,7 +129,7 @@ describe("tracking SDK over stdout", () => {
   })
 
   test.skipIf(!python)("wandb.run follows the active run, including across re-init", async () => {
-    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-track-"))
+    const workspace = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "openscience-track-"))
     try {
       const entries = await TrackingSDK.materialize(workspace, { shim: true })
       const script = path.join(workspace, "train.py")
@@ -176,7 +176,7 @@ describe("tracking SDK over stdout", () => {
   })
 
   test("parses only well-formed marked lines and survives partial writes", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openscience-track-"))
+    const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "openscience-track-"))
     try {
       const run = await Experiments.createRun({ projectID, name: "partial", source: "job" })
       const file = path.join(dir, "log")

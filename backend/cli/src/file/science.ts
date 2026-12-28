@@ -14,6 +14,7 @@ import { Sandbox } from "@/sandbox/sandbox"
 import { CommandRuntime } from "@/science/command/registry"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Shell } from "@/shell/shell"
+import { HostPrograms } from "@/process/host-programs"
 
 export namespace ScienceFile {
   const TOOL_TIMEOUT_MS = 20_000
@@ -220,7 +221,8 @@ print(json.dumps(result))
         details: {},
       }
     }
-    const bin = Bun.which("python3", { PATH: process.env.PATH }) ?? Bun.which("python", { PATH: process.env.PATH })
+    const bin =
+      Bun.which("python3", { PATH: HostPrograms.userPath() }) ?? Bun.which("python", { PATH: HostPrograms.userPath() })
     if (!bin) {
       return {
         ...base,
@@ -278,7 +280,7 @@ print(json.dumps(result))
         details: version ? { version } : {},
       }
     }
-    const bin = Bun.which("samtools", { PATH: process.env.PATH })
+    const bin = Bun.which("samtools", { PATH: HostPrograms.userPath() })
     if (!bin) {
       return {
         ...base,
@@ -396,6 +398,7 @@ print(json.dumps(result))
     }
     return {
       ...result,
+      PATH: HostPrograms.userPath(),
       HOME: scratch,
       TMPDIR: scratch,
       TMP: scratch,
