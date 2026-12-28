@@ -143,6 +143,19 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
       expect(await Bun.file(path.join(directory, ".husky", "stolen.txt")).exists()).toBe(false)
     }))
 
+  test("reaches a repository inside the project only while its settings start no program", () =>
+    project(async ({ directory, run }) => {
+      await Bun.$`git clone -q ${directory} inner`.cwd(directory).quiet()
+      const push = `cd inner && git ls-remote ${REMOTE}; ${SHOW}`
+      expect(await run(push)).toContain("github-set")
+      await Bun.$`git config filter.x.clean ./x`.cwd(path.join(directory, "inner")).quiet()
+      const output = await run(`${push}; false`)
+      expect(output).toContain("github- ")
+      expect(output).toContain("whose config can start a program")
+      expect(await run(`git -C inner ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
+      expect(await run(`git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github-set")
+    }))
+
   test("comes without the packages and settings that commands can write", () =>
     project(async ({ run }) => {
       const output = await run(`git ls-remote ${REMOTE}; echo "[$PYTHONPATH] $XDG_CONFIG_HOME $PYTHONPYCACHEPREFIX"`)
@@ -169,6 +182,14 @@ test("scripts that get a login, and which", async () => {
     ["rsync -avz -e 'ssh -p 22' a host:b", "ssh"],
     ["scp -o ConnectTimeout=1 a host:b", "ssh"],
     ["ssh host ls -F", "ssh"],
+    ["ssh host 'sbatch --config=x job.sh'", "ssh"],
+    ['git push origin "HEAD:$BRANCH" --force-with-lease', "github"],
+    ["git add -A && git commit --amend --no-edit && git push -f", "github"],
+    ["git clone --depth 1 -b main https://github.com/a/b && cd b && git status", "github"],
+    ["git add *.py; git add . ; git push", "github"],
+    ["set -euo pipefail; git fetch --prune origin; [ -d x ] && git pull --rebase", "github"],
+    ['gh pr create --title "$T" --body "$(cat body.md)"', "github"],
+    ["gh api repos/a/b/pulls --jq '.[].number' | head -5", "github"],
     ["git push origin $(git branch --show-current)", "github"],
     ["git commit -m \"$(cat <<'EOF'\nText with ./x\nEOF\n)\" && git push", "github"],
   ])
@@ -176,6 +197,7 @@ test("scripts that get a login, and which", async () => {
 })
 
 test("scripts that get no login", async () => {
+  const open: string[] = []
   for (const script of [
     "git push; pip install x",
     "git push; npm ci",
@@ -224,6 +246,36 @@ test("scripts that get no login", async () => {
     "gh repo clone a/b -- -c core.fsmonitor=./x",
     "EDITOR=./x git commit; git push",
     "git push $(./x)",
+    "git clone -u./x a:b",
+    "git clone -ccore.x=./x https://github.com/a/b",
+    "git clone -4ccore.x=./x https://github.com/a/b",
+    "git clone --template=./x https://github.com/a/b",
+    "git init --template ./x; git push",
+    "git clone --template ./x https://github.com/a/b",
+    "git push $'--receive-pack=./x'",
+    "git push {--receive-pack=./x,origin}",
+    "X='origin --receive-pack=./x'; git push $X",
+    'X=--receive-pack=./x; git push "$X"',
+    "for X in --receive-pack=./x; do git push $X; done",
+    "set -- --receive-pack=./x; git push $@",
+    "git push $(cat x)",
+    "git push *",
+    "git push; echo $((a[$X]))",
+    "git push; echo ${X@P}",
+    "ssh host -F ./x",
+    "ssh host -oProxyCommand=./x",
+    "ssh -vF./x host",
+    "ssh -I ./x.so host",
+    "ssh -4oProxyCommand=./x host",
+    "sftp -b ./x host",
+    "sftp host",
+    "ssh -4p 22 host -F./x",
+    "ssh -l me host -F ./x",
+    "rsync -a0e ./x a host:b",
+    "rsync -e./x a host:b",
+    "hf extensions exec x",
+    "gh x",
   ])
-    expect(await services(script), script).toBe("none")
+    if ((await services(script)) !== "none") open.push(script)
+  expect(open).toEqual([])
 })
