@@ -26,7 +26,7 @@ import { OpenScience } from "@/openscience"
 import { Sandbox } from "@/sandbox/sandbox"
 import { NetworkCommands } from "./network-commands"
 import { HostPrograms } from "@/process/host-programs"
-import { loginHooks, untrustedRepository } from "@/sandbox/git-hooks"
+import { loginHooks } from "@/sandbox/git-hooks"
 import { HostCredentials } from "@/credentials/host"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Filesystem } from "@/util/filesystem"
@@ -594,7 +594,7 @@ export const BashTool = Tool.define("bash", async () => {
         // A command that gets a login finds its programs only where no command
         // can put one. Without such a git, gh or hf it runs, but gets no login.
         const fixed = HostPrograms.fixedPath(process.env.PATH, runtime.env?.PATH)
-        const found =
+        const login =
           opened &&
           !logins.other &&
           logins.programs.length > 0 &&
@@ -602,9 +602,6 @@ export const BashTool = Tool.define("bash", async () => {
             const file = path.isAbsolute(name) ? name : name === path.basename(name) && Bun.which(name, { PATH: fixed })
             return !!file && HostPrograms.trusted(file)
           })
-        const repository = found && (await untrustedRepository(cwd, logins.folders, logins.cloned, current.writable))
-        const login = found && !repository
-        if (repository) logins.other = `the repository ${repository}, whose config can start a program`
         withheld.login = opened && !login && logins.programs.length > 0
         // Build the wrapper only after the final authority check, while trust
         // and filesystem mutations are excluded through durable registration.
@@ -629,7 +626,7 @@ export const BashTool = Tool.define("bash", async () => {
         if (login) {
           const tokens = (await HostCredentials.discover()).filter((item) => logins.services.has(item.service))
           const published = await HostCredentials.publishEnv(sandbox.temporary, tokens).catch(() => ({}))
-          const hooks = await loginHooks(cwd, current.writable, published)
+          const hooks = await loginHooks(cwd, published)
           withheld.hooks = hooks.skipped
           Object.assign(credentialEnv, hooks.env, {
             PATH: fixed,
@@ -856,8 +853,8 @@ export const BashTool = Tool.define("bash", async () => {
       if (withheld.login && proc.exitCode !== 0) {
         resultMetadata.push(
           `This command did not get this computer's logins, because ${
-            logins.other ? `it uses ${logins.other}` : "its program is in a folder that commands can change"
-          }. If it failed for want of a login, run git, gh or hf in a command of its own, with usual options and literal arguments.`,
+            logins.other ? `it also has \`${logins.other}\`` : "its program is in a folder that commands can change"
+          }. If it failed for want of a login, run git, gh or hf in a command of its own.`,
         )
       }
 

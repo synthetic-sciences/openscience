@@ -77,234 +77,54 @@ export namespace NetworkCommands {
     scp: "ssh",
     rsync: "ssh",
   }
-  const words = (text: string) => new Set(text.split(" "))
   /** What may stand beside them: these run no code of the project. */
-  const PLAIN = words("cd pwd echo printf true false : exit sleep date ls cat head tail grep wc mkdir set")
+  const PLAIN = new Set(
+    "cd pwd echo printf true false : exit sleep date ls cat head tail grep wc mkdir set export test [".split(" "),
+  )
   /** Variables that choose which program, server or settings a command uses. */
-  const STEERING =
-    /^(PATH|CDPATH|HOME|ENV|BASH.*|SHELL.*|IFS|TE?MP(DIR)?|\w*PATH|(LD|DYLD|GIT|GH|HF|HUGGING|SSH|SSL|OPENSSL|RSYNC|XDG|CURL|REQUESTS|PYTHON).*|.*PROXY|.*EDITOR|.*PAGER|VISUAL|BROWSER)$/i
+  const STEERING = /^(PATH|HOME|ENV|BASH_ENV|IFS|(LD|DYLD|GIT|GH|HF|SSH|XDG|PYTHON)_?.*|.*PROXY|.*EDITOR|.*PAGER)$/i
 
-  /** The only ones that a script may hand to its programs. */
-  const HARMLESS = /^(LANG|LC_\w+|TZ|TERM|CI|NO_COLOR|GIT_TERMINAL_PROMPT|HF_HUB_ENABLE_HF_TRANSFER)$/
-
-  // Lists of what is known to start no program of somebody's choice. An option
-  // that is missing here costs the login and nothing else, so when in doubt, leave it out.
-  const GIT = words(
-    "add am apply blame branch cat-file checkout cherry-pick clean clone commit describe diff fetch for-each-ref " +
-      "init lfs log ls-files ls-remote ls-tree merge merge-base mv pull push rebase remote reset restore " +
-      "rev-list rev-parse revert rm shortlog show show-ref stash status submodule switch tag version worktree",
-  )
-  const REWRITES = words(
-    "am apply checkout cherry-pick merge mv pull rebase reset restore revert stash submodule switch worktree",
-  )
-  const GIT_OPTIONS = words(
-    "abbrev-ref abort all allow-empty amend author autostash branch cached continue contains create date delete depth " +
-      "detach dry-run ff-only file follow-tags force force-if-includes force-with-lease get-url graph hard heads help " +
-      "include-untracked init keep-index list max-count merged message mixed name-only name-status no-checkout " +
-      "no-commit no-edit no-ff no-rebase no-single-branch no-tags no-track no-verify oneline onto ours porcelain " +
-      "progress prune quiet rebase recurse-submodules recursive remote set-upstream short show-current show-toplevel " +
-      "signoff since single-branch skip soft squash staged stat tags theirs track unshallow until verbose verify",
-  )
-  /** Commands with a short option that names a program or a setting, and the ones they may have. */
-  const GIT_SHORT: Record<string, RegExp> = { clone: /^-[qvlsnbo]$/, rebase: /^-[qvniXsS]$/ }
-  const GH = words(
-    "api auth cache gist issue label pr project release repo ruleset run search secret status variable workflow",
-  )
-  const HF = words(
-    "auth cache collections datasets download env jobs models repo repo-files repos spaces upload upload-large-folder version whoami",
-  )
-  const SSH_FLAGS: Record<string, RegExp> = { ssh: /^-([46CqTtv]+|p\d+)$/, scp: /^-([346BCpqrTv]+|P\d+)$/ }
-  const SSH_SETTINGS =
-    /^(BatchMode|Compression|ConnectTimeout|IdentitiesOnly|IdentityFile|LogLevel|Port|ServerAlive(CountMax|Interval)|StrictHostKeyChecking|User)[= ]/i
-  const RSYNC_OPTIONS = words(
-    "archive bwlimit checksum compress delete dry-run exclude exclude-from existing human-readable ignore-existing " +
-      "include include-from inplace itemize-changes mkpath partial progress recursive relative size-only stats times " +
-      "timeout update verbose",
-  )
-  /** Options whose value is a text for people, so that it may come from a variable or a command. */
-  const TEXTS = words("-m --message -t --title -b --body -n --notes --commit-message --commit-description")
-
-  const unquoted = (word: string) => word.replace(/["'\\]/g, "")
-  const long = (arg: string, known: Set<string>) => arg === "--" || known.has(arg.slice(2).split("=")[0]!)
-
-  /** Where the subcommand of git stands in its arguments, or -1. */
-  const subcommand = (args: string[]) =>
-    args.findIndex((arg, index) => !arg.startsWith("-") && !["-c", "-C"].includes(args[index - 1] ?? ""))
-
-  /** The words of a command when each is known to be one word, and no option in
-   * disguise. A text that is not known comes back empty. */
-  function read(command: Node) {
-    const nodes = command.children.filter((child) => child && child.type !== "variable_assignment").map((n) => n!)
-    const result: string[] = []
-    for (const [index, node] of nodes.entries()) {
-      const opaque = ["simple_expansion", "expansion", "command_substitution", "ansi_c_string", "arithmetic_expansion"]
-      const holds =
-        opaque.includes(node.type) || opaque.some((type) => node.descendantsOfType(type).some((found) => !!found))
-      const quoted = node.type === "string"
-      const described =
-        result[0] === "git"
-          ? /^(commit|tag|merge|stash)$/.test(result[1 + subcommand(result.slice(1))] ?? "")
-          : /^(gh|hf)$/.test(result[0] ?? "")
-      if (holds && quoted && described && TEXTS.has(result[index - 1] ?? "")) {
-        result.push("")
-        continue
-      }
-      // No option of `git add` starts a program.
-      if (index > 1 && result[0] === "git" && result[1] === "add") {
-        result.push("")
-        continue
-      }
-      // Git allows no branch that starts with a dash.
-      if (/^"?\$\(git (branch --show-current|rev-parse --abbrev-ref HEAD)\)"?$/.test(node.text)) {
-        result.push("branch")
-        continue
-      }
-      if (holds && !(quoted && /^"[\w./:@+]/.test(node.text))) return undefined
-      if (!quoted && node.type !== "raw_string" && !/^(["']*[\w./:@+~^=%-])/.test(node.text)) return undefined
-      if (!quoted && node.type !== "raw_string" && /^-.*[*?[{]/.test(node.text)) return undefined
-      result.push(unquoted(node.text))
-    }
-    return result
-  }
-
-  /** Whether git, gh, hf or ssh, called like this, start no program that the
-   * arguments, or a file that they name, choose. */
-  function safe(name: string, args: string[]): boolean {
-    if (args.some((arg) => arg.includes("::"))) return false
-    if (name === "git") {
-      const at = subcommand(args)
-      if (at === -1) return args.every((arg) => arg === "--version")
-      const global = args.slice(0, at).every((arg, index) => {
-        if (arg === "-c") return /^user\.(name|email)=/.test(args[index + 1]!)
-        return !arg.startsWith("-") || arg === "-C" || arg === "--no-pager"
-      })
-      const [sub, ...rest] = args.slice(at)
-      if (!global || !GIT.has(sub!) || (sub === "submodule" && rest.includes("foreach"))) return false
-      return rest.every((arg) => {
-        if (arg.startsWith("--")) return long(arg, GIT_OPTIONS)
-        return !arg.startsWith("-") || (GIT_SHORT[sub!]?.test(arg) ?? true)
-      })
-    }
-    if (name === "gh") return GH.has(args[0] ?? "") && !args.includes("--")
-    if (name === "hf" || name === "huggingface-cli") return HF.has(args[0] ?? "")
+  /** Whether an argument names a program to start. For the usual ways only:
+   * the person has read and approved the command. */
+  function starts(command: string[]) {
+    const name = path.basename(command[0] ?? "")
+    const args = command.slice(1).map((arg) => arg.replace(/["'\\]/g, ""))
+    const has = (pattern: RegExp) => args.some((arg) => pattern.test(arg))
+    if (name === "git")
+      return (
+        args.some((arg, index) => arg === "-c" && !/^user\.(name|email)=/.test(args[index + 1] ?? "")) ||
+        has(/^(--(config|exec|upload-pack|receive-pack)|ext::)/) ||
+        /^(submodule foreach|bisect run|rebase .*-x)\b/.test(args.join(" "))
+      )
+    if (name === "gh") return /^(alias|ext|extension)$/.test(args[0] ?? "")
     if (name === "rsync")
-      return args.every((arg, index) => {
-        if (arg.startsWith("--")) return long(arg, RSYNC_OPTIONS)
-        if (/^-[a-zA-Z0-9]*e$/.test(arg)) return /^ssh( -p ?\d+| -l ?\w+)*$/.test(args[index + 1] ?? "")
-        return !arg.startsWith("-") || /^-[avzrlptgoDhnucxHAXPSqmWRdi0-9]+$/.test(arg)
-      })
-    // ssh and scp. ssh reads options after the host too, up to the command for the other computer.
-    let host = false
-    for (let index = 0; index < args.length; index++) {
-      const arg = args[index]!
-      if (!arg.startsWith("-")) {
-        if (host && name === "ssh") return true
-        host = true
-        continue
-      }
-      if (["-i", "-l", name === "ssh" ? "-p" : "-P"].includes(arg)) index++
-      else if (arg.startsWith("-o")) {
-        if (!SSH_SETTINGS.test(arg.slice(2) || (args[++index] ?? ""))) return false
-      } else if (!SSH_FLAGS[name]!.test(arg)) return false
-    }
-    return true
+      return has(/^--rsh/) || args.some((arg, i) => /^-\w*e$/.test(arg) && !/^ssh\b/.test(args[i + 1] ?? ""))
+    if (name === "ssh" || name === "scp") return has(/^-[FS]|^(-o)?\w*(Command|Provider)[= ]/i)
+    return false
   }
 
   /**
    * Which logins of this computer an approved script may have. Its programs all
    * see them, so there are none when one of them could be, or run, code that
-   * the user did not see: a project script, or the build of a package. That
-   * holds for everything that is not recognized here as well.
-   * `other` is what stood in the way, `folders` where its git commands may work.
+   * the user did not see: a project script, or the build of a package.
+   * `other` is what stood in the way.
    */
   export function logins(root: Node) {
     const all = (type: string) => root.descendantsOfType(type).filter((node) => !!node)
-    const known = (name: string) => path.basename(name) in LOGINS
-    const programs: string[] = []
-    const folders: string[] = []
-    const others: string[] = []
-    const cloned: string[] = []
-    let rewritten = false
-    let fetches = false
-    const enter = (folder: string) => {
-      if (rewritten && !folders.includes(folder)) others.push("a folder that git may just have changed")
-      folders.push(folder)
-    }
-    for (const node of all("command")) {
-      const name = node.childForFieldName("name")?.text ?? ""
-      const args = read(node)?.slice(1)
-      if (known(name)) {
-        programs.push(name)
-        const base = path.basename(name)
-        if (!args || !["git", "gh", "ssh"].includes(base) || (base === "gh" && args.includes("download")))
-          fetches = true
-        if (args?.includes("clone")) cloned.push(path.basename(args.at(-1)!, ".git"))
-        if (!args || !safe(path.basename(name), args)) others.push(node.text)
-        for (const [index, arg] of (args ?? []).entries()) if (arg === "-C") enter(args![index + 1] ?? "")
-        // These change files of the project, so also what a folder name leads to.
-        if (args?.some((arg) => REWRITES.has(arg))) rewritten = true
-        continue
-      }
-      if (!PLAIN.has(name)) others.push(node.text)
-      if (name === "cd") enter(args?.length === 1 ? args[0]! : "~")
-      if (name === "printf" && (!args || args[0]?.startsWith("-"))) others.push(node.text)
-      if (name === "set" && !args?.every((arg) => /^([-+][euxo]+|pipefail)$/.test(arg))) others.push(node.text)
-    }
-
-    // The folder that the shell goes to must be the one that is examined.
-    const plainPath = (folder: string) =>
-      /^[\w./@+][\w./@+-]*$/.test(folder) &&
-      !folder
-        .replace(/^(\.\.?\/)+/, "")
-        .split("/")
-        .slice(1)
-        .includes("..")
-    if (!folders.every(plainPath)) others.push("a folder that is not a plain path")
-    const repeated = ["for_statement", "while_statement"].flatMap(all)
-    if (repeated.some((node) => /\bcd\b|\s-C\b/.test(node.text))) others.push("a loop that changes its folder")
-    // git, which gh starts too, must not meet settings that this same script has just written.
-    const git = programs.some((name) => ["git", "gh"].includes(path.basename(name)))
-    const files = all("file_redirect").filter(
-      (node) => !/^\d*(>>?|&>)\s*\/dev\/null$|^\d*>&\d$/.test(node.text) && !/^\d*<[^>]/.test(node.text),
+    const commands = all("command").map((node) =>
+      node.children.filter((child) => child && child.type !== "variable_assignment").map((child) => child!.text),
     )
-    // The answer of one gh command may go to a file.
-    const writer = files[0]?.parent?.childForFieldName("body")
-    const answer =
-      programs.length === 1 &&
-      files.length === 1 &&
-      repeated.length === 0 &&
-      writer?.type === "command" &&
-      writer.childForFieldName("name")?.text === "gh" &&
-      !files[0]!.text.includes(".git")
-    if (git && files.length > 0 && !answer) others.push(files[0]!.text)
-    if (git && programs.length > 1 && fetches) others.push("a download")
-
-    const loops = ["for_statement", "c_style_for_statement", "select_statement"].flatMap(all)
-    const names = [
-      ...all("variable_assignment").map((node) => node.child(0)?.text.split("[")[0] ?? ""),
-      ...loops.flatMap((node) => node.children.filter((child) => child?.type === "variable_name").map((n) => n!.text)),
-    ]
-    const handed = all("variable_assignment")
-      .filter((node) => ["command", "declaration_command"].includes(node.parent?.type ?? ""))
-      .map((node) => node.child(0)?.text ?? "")
-    const plain = new Set(["export", "variable_name", "variable_assignment"])
-    // The shell runs commands in the text of an index, a number or some ${...}.
-    const unread =
-      root.hasError ||
-      ["function_definition", "unset_command", "arithmetic_expansion", "c_style_for_statement", "subscript"].some(
-        (type) => all(type).length > 0,
-      ) ||
-      all("expansion").some((node) => !/^\$\{\w+(:?[-+]\w*)?\}$/.test(node.text)) ||
-      all("test_command").some(
-        (node) => node.text.startsWith("((") || /\s-(v|R|eq|ne|lt|le|gt|ge)\s/.test(node.text),
-      ) ||
-      all("declaration_command").some((node) => node.children.some((child) => child && !plain.has(child.type)))
-    const other = unread
-      ? "shell syntax that can change its programs"
-      : (handed.find((name) => !HARMLESS.test(name)) ??
-        names.find((name) => STEERING.test(name) && !HARMLESS.test(name)) ??
-        others[0]?.slice(0, 80))
-    return { programs, services: new Set(programs.map((name) => LOGINS[path.basename(name)]!)), folders, cloned, other }
+    const known = (command: string[]) => path.basename(command[0] ?? "") in LOGINS
+    const programs = commands.filter(known).map((command) => command[0]!)
+    const other =
+      all("variable_assignment")
+        .map((node) => node.child(0)?.text ?? "")
+        .find((name) => STEERING.test(name) && name !== "GIT_TERMINAL_PROMPT") ??
+      commands
+        .find((command) => (known(command) ? starts(command) : !PLAIN.has(command[0] ?? "")))
+        ?.join(" ")
+        .slice(0, 80)
+    return { programs, services: new Set(programs.map((name) => LOGINS[path.basename(name)]!)), other }
   }
 
   const PUBLISH = new Set(["publish", "upload"])
