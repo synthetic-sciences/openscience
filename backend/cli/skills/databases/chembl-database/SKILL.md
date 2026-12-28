@@ -38,9 +38,7 @@ This skill should be used when:
 
 The ChEMBL Python client is required for programmatic access:
 
-```bash
-uv pip install chembl_webresource_client
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic Usage Pattern
 

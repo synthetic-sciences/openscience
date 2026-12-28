@@ -24,9 +24,7 @@ metadata:
 Ray Train scales machine learning training from single GPU to multi-node clusters with minimal code changes.
 
 **Installation**:
-```bash
-pip install -U "ray[train]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Basic PyTorch training** (single node):
 

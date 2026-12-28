@@ -39,10 +39,7 @@ benchmark the actual image sizes, storage path, and processing chain.
 Use `uv add` in standalone examples; follow the user's existing project package manager when one
 is already configured.
 
-```bash
-uv add --extra-index-url=https://pypi.nvidia.com "cucim-cu12==26.6.*"    # For CUDA 12.x
-uv add --extra-index-url=https://pypi.nvidia.com "cucim-cu13==26.6.*"    # For CUDA 13.x
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 cuCIM wheels are also published directly to PyPI, so the extra index is optional.
 

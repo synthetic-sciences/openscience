@@ -1,5 +1,7 @@
 # Standard Neuropixels Analysis Workflow
 
+> **Do not install `neuropixels-analysis` from PyPI.** That name is a third-party placeholder, not this toolkit. The `npa` calls show the intended workflow only. Use the SpikeInterface equivalents or the scripts in this skill.
+
 Complete step-by-step guide for analyzing Neuropixels recordings from raw data to curated units.
 
 ## Overview

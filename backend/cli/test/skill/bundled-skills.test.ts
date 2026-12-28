@@ -26,3 +26,23 @@ test("Ray extras remain scalar dependency names", async () => {
   expect(train.data.dependencies[0]).toBe("ray[train]")
   expect(data.data.dependencies[0]).toBe("ray[data]")
 })
+
+test("no bundled skill installs a name that its project does not own on PyPI", async () => {
+  const names = [
+    "lamindb-clinical",
+    "lamindb-wetlab",
+    "pennylane-azure",
+    "fenics-dolfinx",
+    "dssp",
+    "neuropixels-analysis",
+    "spykingcircus",
+    "cosmic-cli",
+    "flashinfer",
+  ]
+  const install = new RegExp(`(?:pip3?\\s+install|uv\\s+add)\\s[^\\n#]*?(?<![\\w-])(?:${names.join("|")})(?![\\w-])`, "i")
+  const text = await Array.fromAsync(new Bun.Glob("**/*.{md,py,sh}").scan({ cwd: root, absolute: true }))
+  const found = await Promise.all(
+    text.map(async (file) => (install.test(await Bun.file(file).text()) ? path.relative(root, file) : undefined)),
+  )
+  expect(found.filter(Boolean)).toEqual([])
+})

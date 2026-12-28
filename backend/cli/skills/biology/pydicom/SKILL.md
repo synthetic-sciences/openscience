@@ -36,19 +36,11 @@ Use this skill when working with:
 
 Install pydicom and common dependencies:
 
-```bash
-uv pip install pydicom
-uv pip install pillow  # For image format conversion
-uv pip install numpy   # For pixel array manipulation
-uv pip install matplotlib  # For visualization
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For handling compressed DICOM files, additional packages may be needed:
 
-```bash
-uv pip install pylibjpeg pylibjpeg-libjpeg pylibjpeg-openjpeg  # JPEG compression
-uv pip install python-gdcm  # Alternative compression handler
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Core Workflows
 
@@ -407,7 +399,7 @@ Detailed reference information is available in the `references/` directory:
 ## Common Issues and Solutions
 
 **Issue: "Unable to decode pixel data"**
-- Solution: Install additional compression handlers: `uv pip install pylibjpeg pylibjpeg-libjpeg python-gdcm`
+- Solution: Install the additional compression handlers that the pydicom documentation names
 
 **Issue: "AttributeError" when accessing tags**
 - Solution: Check if attribute exists with `hasattr(ds, 'AttributeName')` or use `ds.get('AttributeName', default)`

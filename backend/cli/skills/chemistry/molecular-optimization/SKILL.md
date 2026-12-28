@@ -46,15 +46,11 @@ The core loop: **Analyze → Identify Liabilities → Generate Candidates → Ve
 
 ### Required dependencies
 
-```bash
-pip install rdkit-pypi numpy pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Optional dependencies
 
-```bash
-pip install PyTDC datamol
-```
+Install the packages that this section uses, from their confirmed official names.
 
 - **PyTDC**: Access to TDC ADMET predictors for enhanced property scoring
 - **datamol**: Convenient molecular manipulation utilities

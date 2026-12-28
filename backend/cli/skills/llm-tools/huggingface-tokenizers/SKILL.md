@@ -44,13 +44,7 @@ Fast, production-ready tokenizers with Rust performance and Python ease-of-use.
 
 ### Installation
 
-```bash
-# Install tokenizers
-pip install tokenizers
-
-# With transformers integration
-pip install tokenizers transformers
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Load pretrained tokenizer
 

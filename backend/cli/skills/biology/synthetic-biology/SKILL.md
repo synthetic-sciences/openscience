@@ -27,9 +27,7 @@ Synthetic Biology provides computational tools for designing and simulating engi
 
 ## Installation
 
-```bash
-uv pip install python-libsbml scipy biopython numpy pandas matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 
@@ -553,7 +551,7 @@ libsbml.writeSBMLToFile(doc, 'glycolysis.xml')
 **Solution:** Increase `max_step` or switch to stiff solver (`BDF`, `Radau`). Check parameter values for unreasonably large rates.
 
 **Problem:** python-libsbml not found after installation
-**Solution:** Use `pip install python-libsbml` (not `libsbml`). On some systems: `pip install python-libsbml-experimental`.
+**Solution:** Install the official `python-libsbml` package (not `libsbml`). Some systems need its experimental build.
 
 **Problem:** Codon optimization produces sequence with internal stop codons
 **Solution:** Verify protein sequence uses standard single-letter amino acid codes. Check for ambiguous residues (B, X, Z).

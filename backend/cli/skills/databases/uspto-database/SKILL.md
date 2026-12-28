@@ -218,9 +218,7 @@ PEDS provides comprehensive prosecution history including transaction events, st
 
 #### Installation
 
-```bash
-uv pip install uspto-opendata-python
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 #### Basic PEDS Usage
 

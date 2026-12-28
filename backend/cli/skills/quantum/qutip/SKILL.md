@@ -21,19 +21,11 @@ QuTiP provides comprehensive tools for simulating and analyzing quantum mechanic
 
 ## Installation
 
-```bash
-uv pip install qutip
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Optional packages for additional functionality:
 
-```bash
-# Quantum information processing (circuits, gates)
-uv pip install qutip-qip
-
-# Quantum trajectory viewer
-uv pip install qutip-qtrl
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Start
 

@@ -557,9 +557,7 @@ python3 scripts/decision_making_example.py
 ## Additional Notes
 
 **Installation:**
-```bash
-uv pip install pymoo
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Dependencies:** NumPy, SciPy, matplotlib, autograd (optional for gradient-based)
 

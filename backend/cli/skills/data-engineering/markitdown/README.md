@@ -31,13 +31,7 @@ MarkItDown is a Python tool that converts files and office documents to Markdown
 
 ## Installation
 
-```bash
-# Install with all features
-pip install 'markitdown[all]'
-
-# Or install specific features
-pip install 'markitdown[pdf,docx,pptx,xlsx]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

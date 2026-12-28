@@ -70,7 +70,7 @@ def load_fcs(fcs_path):
         Tuple of (channel_names, events_dataframe).
     """
     if flowio is None:
-        print("ERROR: flowio is required. Install: pip install flowio", file=sys.stderr)
+        print("ERROR: flowio is required. Install the official package", file=sys.stderr)
         sys.exit(1)
 
     fdata = flowio.FlowData(str(fcs_path))

@@ -675,9 +675,6 @@ df_materialized.export_hdf5('output.hdf5')
 ### Issue: Can't Read File from Cloud
 
 ```python
-# Install required libraries
-# pip install s3fs gcsfs adlfs
-
 # Verify credentials
 import s3fs
 fs = s3fs.S3FileSystem()

@@ -8,25 +8,11 @@ PennyLane is a cross-platform Python library for quantum computing, quantum mach
 
 Install PennyLane using uv:
 
-```bash
-uv pip install pennylane
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For specific device plugins (IBM, Amazon Braket, Google, Rigetti, etc.):
 
-```bash
-# IBM Qiskit
-uv pip install pennylane-qiskit
-
-# Amazon Braket
-uv pip install amazon-braket-pennylane-plugin
-
-# Google Cirq
-uv pip install pennylane-cirq
-
-# Rigetti
-uv pip install pennylane-rigetti
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Core Concepts
 

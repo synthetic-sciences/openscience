@@ -243,9 +243,7 @@ model = model.to(device)
 
 The detection script requires the following Python packages:
 
-```bash
-uv pip install psutil
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 All other functionality uses Python standard library modules (json, os, platform, subprocess, sys, pathlib).
 
@@ -271,7 +269,7 @@ All other functionality uses Python standard library modules (json, os, platform
 - Verify GPU is not in use by other processes
 
 **Script execution fails:**
-- Ensure psutil is installed: `uv pip install psutil`
+- Ensure psutil is installed
 - Check Python version compatibility (Python 3.6+)
 - Verify script has execute permissions: `chmod +x scripts/detect_resources.py`
 

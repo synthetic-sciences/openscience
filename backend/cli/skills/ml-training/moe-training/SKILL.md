@@ -34,16 +34,10 @@ Use MoE Training when you need to:
 ## Installation
 
 ```bash
-# DeepSpeed with MoE support
-pip install deepspeed>=0.6.0
-
 # Megatron-DeepSpeed for large-scale training
 git clone https://github.com/microsoft/Megatron-DeepSpeed
 cd Megatron-DeepSpeed
 pip install -r requirements.txt
-
-# Alternative: HuggingFace Transformers
-pip install transformers accelerate
 ```
 
 ## Quick Start

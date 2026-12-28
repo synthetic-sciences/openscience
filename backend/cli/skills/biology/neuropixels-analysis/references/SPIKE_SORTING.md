@@ -16,9 +16,7 @@ Comprehensive guide to spike sorting Neuropixels data.
 ## Kilosort4 (Recommended)
 
 ### Installation
-```bash
-pip install kilosort
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic Usage
 ```python
@@ -105,9 +103,7 @@ sorting = si.run_sorter(
 ## SpykingCircus2 (CPU-Only)
 
 ### Installation
-```bash
-pip install spykingcircus
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Usage
 ```python
@@ -124,9 +120,7 @@ sorting = si.run_sorter(
 ## Mountainsort5 (CPU-Only)
 
 ### Installation
-```bash
-pip install mountainsort5
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Usage
 ```python

@@ -160,7 +160,7 @@ def create_visual_timeline(timeline_data: Dict, output_file: Path, start_date: s
     """Create a visual Gantt-chart style timeline (requires matplotlib)."""
 
     if not HAS_MATPLOTLIB:
-        print("Error: matplotlib not installed. Install with: pip install matplotlib", file=sys.stderr)
+        print("Error: matplotlib not installed. Install the official package", file=sys.stderr)
         print("Generating text timeline instead...", file=sys.stderr)
         text_output = output_file.with_suffix('.txt')
         create_text_timeline(timeline_data, text_output)
@@ -317,7 +317,7 @@ Output formats:
   Visual: .png, .pdf, .svg (requires matplotlib)
 
 Note: Visual timeline generation requires matplotlib.
-  Install with: pip install matplotlib
+  Install the official package
         """,
     )
 

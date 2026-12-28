@@ -5,8 +5,6 @@
 ## Install
 
 ```bash
-uv pip install nf-core            # PyPI
-conda install -c bioconda nf-core
 nf-core --version
 ```
 

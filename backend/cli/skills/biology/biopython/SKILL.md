@@ -56,9 +56,7 @@ Biopython is organized into modular sub-packages, each addressing specific bioin
 
 Install Biopython using pip (requires Python 3 and NumPy):
 
-```python
-uv pip install biopython
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For NCBI database access, always set your email address (required by NCBI):
 

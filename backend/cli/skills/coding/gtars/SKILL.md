@@ -33,9 +33,7 @@ Use this skill when working with:
 
 Install gtars Python bindings:
 
-```bash
-uv uv pip install gtars
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### CLI Installation
 

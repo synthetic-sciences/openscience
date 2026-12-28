@@ -6,13 +6,7 @@ The dxpy library provides Python bindings to interact with the DNAnexus Platform
 
 ## Installation
 
-```bash
-# Install dxpy
-pip install dxpy
-
-# Or using conda
-conda install -c bioconda dxpy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Requirements**: Python 3.8 or higher
 

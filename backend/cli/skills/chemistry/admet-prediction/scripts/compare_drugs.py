@@ -22,7 +22,7 @@ try:
     from rdkit import Chem
     from rdkit.Chem import Descriptors, rdMolDescriptors, Crippen
 except ImportError:
-    print("ERROR: RDKit is required. Install with: pip install rdkit-pypi", file=sys.stderr)
+    print("ERROR: RDKit is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:

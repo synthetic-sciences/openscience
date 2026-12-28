@@ -35,7 +35,7 @@
 
 ### "ModuleNotFoundError: No module named 'unsloth'"
 - The `colab_finetune` tool installs Unsloth automatically
-- If running manual code, first run: `!pip install unsloth`
+- If running manual code, first install Unsloth from its official source
 
 ### Dataset loading fails
 - Verify the dataset ID exists on HuggingFace

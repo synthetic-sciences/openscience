@@ -24,9 +24,7 @@ metadata:
 bitsandbytes reduces LLM memory by 50% (8-bit) or 75% (4-bit) with <1% accuracy loss.
 
 **Installation**:
-```bash
-pip install bitsandbytes transformers accelerate
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **8-bit quantization** (50% memory reduction):
 ```python
@@ -159,9 +157,7 @@ QLoRA Fine-tuning:
 
 **Step 1: Install dependencies**
 
-```bash
-pip install bitsandbytes transformers peft accelerate datasets
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Step 2: Configure 4-bit base model**
 
@@ -342,9 +338,6 @@ Install matching CUDA version:
 ```bash
 # Check CUDA version
 nvcc --version
-
-# Install matching bitsandbytes
-pip install bitsandbytes --no-cache-dir
 ```
 
 **Issue: Model loading slow**

@@ -8,8 +8,6 @@
 
 **Fix**:
 ```bash
-pip install hqq
-
 # Verify installation
 python -c "import hqq; print(hqq.__version__)"
 ```
@@ -19,19 +17,7 @@ python -c "import hqq; print(hqq.__version__)"
 **Error**: `ImportError: Cannot import marlin backend`
 
 **Fix**:
-```bash
-# Install specific backend
-pip install hqq[marlin]
-
-# Or all backends
-pip install hqq[all]
-
-# For BitBlas
-pip install bitblas
-
-# For TorchAO
-pip install torchao
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### CUDA Version Mismatch
 
@@ -42,12 +28,6 @@ pip install torchao
 # Check CUDA version
 nvcc --version
 python -c "import torch; print(torch.version.cuda)"
-
-# Reinstall PyTorch with matching CUDA
-pip install torch --index-url https://download.pytorch.org/whl/cu121
-
-# Then reinstall hqq
-pip install hqq --force-reinstall
 ```
 
 ## Quantization Errors
@@ -173,8 +153,6 @@ else:
 
 **Fix**:
 ```bash
-pip install torchao
-
 # Verify
 python -c "import torchao; print('TorchAO installed')"
 ```
@@ -377,10 +355,7 @@ print(f"Degradation: {((quant_ppl - orig_ppl) / orig_ppl * 100):.1f}%")
 **Error**: `ValueError: Unknown quantization method: hqq`
 
 **Fix**:
-```bash
-# Update transformers
-pip install -U transformers>=4.36.0
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Error**: `AttributeError: 'HqqConfig' object has no attribute`
 
@@ -401,10 +376,7 @@ config = HqqConfig(
 **Error**: `ValueError: HQQ quantization not supported`
 
 **Fix**:
-```bash
-# Update vLLM
-pip install -U vllm>=0.3.0
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Usage**:
 ```python

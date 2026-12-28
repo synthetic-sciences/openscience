@@ -35,12 +35,6 @@ Use MLflow when you need to:
 ## Installation
 
 ```bash
-# Install MLflow
-pip install mlflow
-
-# Install with extras
-pip install mlflow[extras]  # Includes SQLAlchemy, boto3, etc.
-
 # Start MLflow UI
 mlflow ui
 

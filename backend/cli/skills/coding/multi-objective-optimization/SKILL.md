@@ -39,15 +39,11 @@ Based on:
 
 ## Installation
 
-```bash
-pip install rdkit-pypi numpy pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Optional
 
-```bash
-pip install matplotlib  # For Pareto front visualization
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Core Workflows
 

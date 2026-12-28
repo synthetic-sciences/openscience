@@ -107,7 +107,7 @@ A: This usually happens when you run out of system RAM.
 
 Q: exitcode: -7 while using deepspeed
 
-A: Try upgrading deepspeed w: pip install -U deepspeed
+A: Try upgrading deepspeed
 
 Q: AttributeError: ‘DummyOptim’ object has no attribute ‘step’
 
@@ -300,10 +300,7 @@ If you encounter installation issues, see our FAQ and Debugging Guide.
 **Examples:**
 
 Example 1 (bash):
-```bash
-pip3 install -U packaging setuptools wheel ninja
-pip3 install --no-build-isolation axolotl[flash-attn,deepspeed]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Example 2 (bash):
 ```bash
@@ -319,11 +316,7 @@ source .venv/bin/activate
 ```
 
 Example 4 (bash):
-```bash
-uv pip install packaging setuptools wheel
-uv pip install torch==2.6.0
-uv pip install awscli pydantic
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ---
 
@@ -442,11 +435,11 @@ Some of our chat_templates have been extended to support broader dataset types. 
 
 As of now, we do not truncate nor drop samples based on sequence_len as each arch has different ways to process non-text tokens. We are looking for help on this.
 
-Please make sure to install vision lib via pip install 'mistral-common[opencv]==1.8.5'
+Please make sure to install vision lib via the official package
 
-Please make sure to install vision lib via pip install 'mistral-common[opencv]==1.8.5'
+Please make sure to install vision lib via the official package
 
-Please make sure to install audio lib via pip3 install librosa==0.11.0 'mistral_common[audio]==1.8.3'
+Please make sure to install audio lib via the official package
 
 The Gemma3-1B model is a text-only model, so please train as regular text model.
 
@@ -454,9 +447,9 @@ For multi-modal 4B/12B/27B models, use the following config:
 
 The model’s initial loss and grad norm will be very high. We suspect this to be due to the Conv in the vision layers.
 
-Please make sure to install timm via pip3 install timm==1.0.17
+Please make sure to install timm via the official package
 
-Please make sure to install num2words via pip3 install num2words==0.5.14
+Please make sure to install num2words via the official package
 
 Please uninstall causal-conv1d via pip3 uninstall -y causal-conv1d
 
@@ -468,7 +461,7 @@ For image loading, you can use the following keys within content alongside "type
 
 For audio loading, you can use the following keys within content alongside "type": "audio":
 
-You may need to install librosa via pip3 install librosa==0.11.0.
+You may need to install librosa via the official package.
 
 This is not well tested at the moment. We welcome contributors!
 
@@ -645,7 +638,7 @@ Check out our GRPO cookbook.
 
 In the latest GRPO implementation, vLLM is used to significantly speedup trajectory generation during training. In this example, we’re using 4 GPUs - 2 for training, and 2 for vLLM:
 
-Make sure you’ve installed the correct version of vLLM by including it as an extra when installing axolotl, e.g. pip install axolotl[vllm].
+Make sure you’ve installed the correct version of vLLM by including it as an extra when installing axolotl.
 
 Your vLLM instance will now attempt to spin up, and it’s time to kick off training utilizing our remaining two GPUs. In another terminal, execute:
 
@@ -3069,9 +3062,6 @@ This project is licensed under the Apache 2.0 License - see the LICENSE file for
 
 Example 1 (bash):
 ```bash
-pip3 install -U packaging==23.2 setuptools==75.8.0 wheel ninja
-pip3 install --no-build-isolation axolotl[flash-attn,deepspeed]
-
 # Download example axolotl configs, deepspeed configs
 axolotl fetch examples
 axolotl fetch deepspeed_configs  # OPTIONAL
@@ -3446,7 +3436,6 @@ datasets:
 
 Example 3 (bash):
 ```bash
-pip3 install packaging
 pip3 install --no-build-isolation -e '.[flash-attn,deepspeed]'
 ```
 

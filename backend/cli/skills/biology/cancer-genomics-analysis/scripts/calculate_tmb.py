@@ -360,7 +360,7 @@ def parse_variants(vcf_path, min_af, min_depth):
     except ImportError:
         pass
     print("ERROR: Neither cyvcf2 nor pyvcf3 is installed.", file=sys.stderr)
-    print("Install one with: pip install cyvcf2  OR  pip install pyvcf3", file=sys.stderr)
+    print("Install the official package", file=sys.stderr)
     sys.exit(1)
 
 

@@ -48,15 +48,7 @@ Open-source AI observability and evaluation platform for LLM applications with t
 
 ### Installation
 
-```bash
-pip install arize-phoenix
-
-# With specific backends
-pip install arize-phoenix[embeddings]  # Embedding analysis
-pip install arize-phoenix-otel         # OpenTelemetry config
-pip install arize-phoenix-evals        # Evaluation framework
-pip install arize-phoenix-client       # Lightweight REST client
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Launch Phoenix server
 

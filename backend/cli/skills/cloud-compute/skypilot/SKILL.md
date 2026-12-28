@@ -50,8 +50,6 @@ Comprehensive guide to running ML workloads across clouds with automatic cost op
 ### Installation
 
 ```bash
-pip install "skypilot[aws,gcp,azure,kubernetes]"
-
 # Verify cloud credentials
 sky check
 ```

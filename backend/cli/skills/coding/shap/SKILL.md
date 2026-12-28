@@ -545,16 +545,7 @@ Includes: Mathematical foundations, proofs, comparisons, advanced topics.
 
 ## Installation
 
-```bash
-# Basic installation
-uv pip install shap
-
-# With visualization dependencies
-uv pip install shap matplotlib
-
-# Latest version
-uv pip install -U shap
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Dependencies**: numpy, pandas, scikit-learn, matplotlib, scipy
 

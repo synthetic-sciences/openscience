@@ -206,9 +206,6 @@ echo 'export OPENROUTER_API_KEY="sk-or-v1-your_key"' >> ~/.zshrc
 
 # Or drop it in a .env file at the project root
 echo "OPENROUTER_API_KEY=sk-or-v1-..." >> .env
-
-# The only Python dependency
-uv pip install requests
 ```
 
 Each iteration costs **two API calls**: one image generation and one vision review. A diagram that

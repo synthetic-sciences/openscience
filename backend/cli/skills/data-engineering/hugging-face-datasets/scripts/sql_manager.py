@@ -529,7 +529,7 @@ class HFDatasetSQL:
         try:
             from datasets import Dataset
         except ImportError:
-            raise ImportError("datasets library required for push_to_hub. Install with: pip install datasets")
+            raise ImportError("datasets library required for push_to_hub. Install the official package")
 
         # Execute query
         results = self.query(dataset_id, sql or "SELECT * FROM data", split=split, config=config)

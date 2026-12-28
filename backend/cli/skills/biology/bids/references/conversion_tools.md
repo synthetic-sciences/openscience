@@ -12,14 +12,7 @@ HeuDiConv is the most flexible DICOM-to-BIDS converter. It supports three usage 
 
 ### Installation
 
-```bash
-uv pip install heudiconv
-
-# HeuDiConv wraps dcm2niix for the actual conversion
-# dcm2niix is usually installed as a dependency, but can also be installed via:
-# conda install -c conda-forge dcm2niix
-# or: apt-get install dcm2niix
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Mode 1: ReproIn (Turnkey Conversion — Recommended for New Studies)
 
@@ -258,10 +251,7 @@ dcm2bids uses JSON configuration files instead of Python heuristics. Simpler for
 
 ### Installation
 
-```bash
-uv pip install dcm2bids
-# Also installs dcm2niix
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Workflow
 
@@ -394,11 +384,7 @@ BIDScoin provides a graphical interface and YAML-based configuration. Good for u
 
 ### Installation
 
-```bash
-uv pip install bidscoin
-# Optional: install with all plugin dependencies
-uv pip install "bidscoin[all]"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Workflow
 

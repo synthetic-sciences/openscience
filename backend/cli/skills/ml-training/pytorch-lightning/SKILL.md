@@ -24,9 +24,7 @@ metadata:
 PyTorch Lightning organizes PyTorch code to eliminate boilerplate while maintaining flexibility.
 
 **Installation**:
-```bash
-pip install lightning
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Convert PyTorch to Lightning** (3 steps):
 

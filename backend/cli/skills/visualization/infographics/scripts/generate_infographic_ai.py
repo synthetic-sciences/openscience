@@ -32,7 +32,7 @@ from typing import Optional, Dict, Any, List, Tuple
 try:
     import requests
 except ImportError:
-    print("Error: requests library not found. Install with: pip install requests")
+    print("Error: requests library not found. Install the official package")
     sys.exit(1)
 
 

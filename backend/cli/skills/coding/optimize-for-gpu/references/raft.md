@@ -24,15 +24,7 @@ RAFT (Reusable Accelerated Functions and Tools) is a RAPIDS library of GPU-accel
 Use `uv add` in standalone examples; follow the user's existing project package manager when one
 is already configured.
 
-```bash
-# pylibraft (core library)
-uv add --extra-index-url=https://pypi.nvidia.com "pylibraft-cu12==26.6.*"   # For CUDA 12.x
-uv add --extra-index-url=https://pypi.nvidia.com "pylibraft-cu13==26.6.*"   # For CUDA 13.x
-
-# raft-dask (multi-node multi-GPU support, optional)
-uv add --extra-index-url=https://pypi.nvidia.com "raft-dask-cu12==26.6.*"   # For CUDA 12.x
-uv add --extra-index-url=https://pypi.nvidia.com "raft-dask-cu13==26.6.*"   # For CUDA 13.x
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 pylibraft and raft-dask wheels (including the companion `libraft` wheel) are also published directly to PyPI, so the extra index is optional.
 

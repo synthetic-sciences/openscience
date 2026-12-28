@@ -1,5 +1,7 @@
 # Installation
 
+Match each package build to the installed CUDA version (12 or 13). CuPy 14 and later support only CUDA 12 and 13. cuGraph needs the NVIDIA package index (`https://pypi.nvidia.com`), because PyPI has only stub packages. Install cuSpatial only in a dedicated environment.
+
 Per-library install commands, CUDA version selection, and environment setup.
 
 Use `uv add` in standalone examples to match this repository's convention. If the user's project
@@ -8,54 +10,18 @@ already uses another package manager, follow that project rather than rewriting 
 RAPIDS packages below track RAPIDS 26.06 (June 2026): they require Python >= 3.11 and CUDA 12.x or 13.x. Every maintained RAPIDS package ships `-cu12` and `-cu13` wheel variants; the examples use `-cu12`, so substitute `-cu13` for CUDA 13 systems. Use the [RAPIDS release selector](https://docs.rapids.ai/install/) to confirm driver, Python, CUDA, and package compatibility. The NVIDIA extra index is included consistently because package availability differs; many packages are also mirrored directly on PyPI.
 
 ```bash
-# CuPy (choose the right CUDA version; CuPy 14+ supports CUDA 12/13 only)
-uv add "cupy-cuda12x==14.1.*"          # For CUDA 12.x
-uv add "cupy-cuda13x==14.1.*"          # For CUDA 13.x
-
-# Numba-CUDA compatibility path (maintenance mode; installs numba automatically)
-uv add "numba-cuda[cu12]==0.30.*"      # use [cu13] for CUDA 13
 # For new kernel projects, evaluate Numba-CUDA-MLIR and its migration guide first.
 
-# Warp (simulation, spatial computing, differentiable programming)
-uv add "warp-lang==1.15.*"              # CUDA 12 runtime included; CUDA 13 builds are on GitHub Releases only
-
-# cuDF (RAPIDS)
-uv add --extra-index-url=https://pypi.nvidia.com "cudf-cu12==26.6.*"
 # For cudf.pandas accelerator mode, that's all you need
 # Load it with: python -m cudf.pandas your_script.py
 
-# cuML (RAPIDS machine learning)
-uv add --extra-index-url=https://pypi.nvidia.com "cuml-cu12==26.6.*"
 # For cuml.accel accelerator mode (zero-change sklearn acceleration):
 # Load it with: python -m cuml.accel your_script.py
 
-# cuGraph (RAPIDS graph analytics) — NVIDIA index still required (PyPI has only stub packages)
-uv add --extra-index-url=https://pypi.nvidia.com "cugraph-cu12==26.6.*"    # Core cuGraph
-uv add --extra-index-url=https://pypi.nvidia.com "nx-cugraph-cu12==26.6.*" # NetworkX backend
 # For nx-cugraph zero-change NetworkX acceleration:
 # NX_CUGRAPH_AUTOCONFIG=True python your_script.py
 
-# KvikIO (high-performance GPU file IO)
-uv add --extra-index-url=https://pypi.nvidia.com "kvikio-cu12==26.6.*"
-# Optional: uv add "zarr==3.*"   # For Zarr GPU backend support
-
-# cuxfilter (interactive dashboards) — SUNSET: 26.06 is the final release
-uv add --extra-index-url=https://pypi.nvidia.com "cuxfilter-cu12==26.6.*"
 # Depends on cuDF — installs it automatically
-
-# cuCIM (RAPIDS image processing — scikit-image on GPU)
-uv add --extra-index-url=https://pypi.nvidia.com "cucim-cu12==26.6.*"
-
-# cuVS (RAPIDS vector search)
-uv add --extra-index-url=https://pypi.nvidia.com "cuvs-cu12==26.6.*"
-
-# cuSpatial (geospatial) — ARCHIVED: frozen at 25.04, pins cudf-cu12==25.4.*
-# Install only in a dedicated environment; NVIDIA index required
-uv add --extra-index-url=https://pypi.nvidia.com "cuspatial-cu12==25.4.*"
-
-# RAFT (low-level GPU primitives)
-uv add --extra-index-url=https://pypi.nvidia.com "pylibraft-cu12==26.6.*"   # Core primitives
-uv add --extra-index-url=https://pypi.nvidia.com "raft-dask-cu12==26.6.*"   # Multi-GPU support (optional)
 ```
 
 To check CUDA availability after installation:

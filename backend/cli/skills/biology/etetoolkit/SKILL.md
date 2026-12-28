@@ -367,18 +367,12 @@ for i in range(n):
 Install ETE toolkit:
 
 ```bash
-# Basic installation
-uv pip install ete3
-
 # With external dependencies for rendering (optional but recommended)
 # On macOS:
 brew install qt@5
 
 # On Ubuntu/Debian:
 sudo apt-get install python3-pyqt5 python3-pyqt5.qtsvg
-
-# For full features including GUI
-uv pip install ete3[gui]
 ```
 
 **First-time NCBI Taxonomy setup:**
@@ -544,13 +538,7 @@ Load these references when detailed information is needed:
 
 **Import errors:**
 
-```bash
-# If "ModuleNotFoundError: No module named 'ete3'"
-uv pip install ete3
-
-# For GUI and rendering issues
-uv pip install ete3[gui]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Rendering issues:**
 

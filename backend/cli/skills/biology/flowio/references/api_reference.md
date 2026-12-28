@@ -6,9 +6,7 @@ FlowIO is a Python library for reading and writing Flow Cytometry Standard (FCS)
 
 ## Installation
 
-```bash
-pip install flowio
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Supports Python 3.9 and later.
 

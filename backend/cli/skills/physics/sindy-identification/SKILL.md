@@ -31,9 +31,7 @@ Discover governing ODEs from time-series data using SINDy (Brunton et al., PNAS 
 
 ## Installation
 
-```bash
-pip install pysindy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

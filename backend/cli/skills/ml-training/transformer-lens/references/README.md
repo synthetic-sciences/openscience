@@ -16,9 +16,7 @@ This directory contains comprehensive reference materials for TransformerLens.
 
 ## Installation
 
-```bash
-pip install transformer-lens
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Basic Usage
 

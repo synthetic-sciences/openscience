@@ -105,12 +105,11 @@ Follow this for **tool-calling** use-cases:
 {% endstep %}
 
 {% step %}
-Download the model via (after installing `pip install huggingface_hub`). You can choose `UD-Q4_K_XL` or other quantized versions.
+Download the model via (after you install the Hugging Face Hub client). You can choose `UD-Q4_K_XL` or other quantized versions.
 
 {% code overflow="wrap" %}
 
 ```bash
-pip install -U huggingface_hub
 hf download unsloth/GLM-4.7-Flash-GGUF \
     --local-dir unsloth/GLM-4.7-Flash-GGUF \
     --include "*UD-Q2_K_XL*"
@@ -657,7 +656,7 @@ To deploy GLM-4.7-Flash for production, we use `llama-server` In a new terminal 
 
 {% endcode %}
 
-Then in a new terminal, after doing `pip install openai`, do:
+Then in a new terminal, after you install the OpenAI Python client, do:
 
 {% code overflow="wrap" %}
 
@@ -686,7 +685,6 @@ User asks a simple question: "What is 2+2?" The answer is 4. Provide answer.
 
 2 + 2 = 4.
 ```
-
 {% endcode %}
 
 ### :computer: GLM-4.7-Flash in vLLM
@@ -696,7 +694,6 @@ You can now use our new [FP8 Dynamic quant](https://huggingface.co/unsloth/GLM-4
 {% code overflow="wrap" %}
 
 ```bash
-uv pip install --upgrade --force-reinstall vllm --torch-backend=auto --extra-index-url https://wheels.vllm.ai/nightly/cu130
 uv pip install --upgrade --force-reinstall git+https://github.com/huggingface/transformers.git
 uv pip instrce-reinstall numba
 ```

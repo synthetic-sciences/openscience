@@ -48,10 +48,6 @@ COSMIC requires a free academic or paid commercial account for data access.
 3. Download the Cancer Gene Census CSV file
 4. Re-run this script with --input <downloaded_file.csv>
 
-Alternative: Use the COSMIC command-line tool:
-    pip install cosmic-cli
-    cosmic download --name CancerGeneCensus
-
 Expected CSV columns:
     Gene Symbol, Name, Entrez GeneId, Genome Location, Tier,
     Hallmark, Chr Band, Somatic, Germline, Tumour Types(Somatic),

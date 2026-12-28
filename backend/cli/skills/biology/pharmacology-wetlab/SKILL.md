@@ -28,9 +28,7 @@ Pharmacology Wet-Lab provides computational tools for analyzing data from pharma
 
 ## Installation
 
-```bash
-uv pip install opencv-python scipy pandas numpy matplotlib lifelines
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

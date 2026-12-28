@@ -13,7 +13,6 @@ nvcc --version
 
 # Install matching bitsandbytes
 pip uninstall bitsandbytes
-pip install bitsandbytes --no-cache-dir
 
 # Or compile from source for specific CUDA
 git clone https://github.com/TimDettmers/bitsandbytes.git
@@ -28,9 +27,6 @@ pip install .
 
 **Fix**:
 ```bash
-# Install triton (Linux only)
-pip install triton
-
 # Windows: Triton not supported, use CUDA backend
 # Set environment variable to disable triton
 export CUDA_VISIBLE_DEVICES=0
@@ -42,9 +38,6 @@ export CUDA_VISIBLE_DEVICES=0
 
 **Fix**:
 ```bash
-# Upgrade to latest PEFT
-pip install peft>=0.13.0 --upgrade
-
 # Check version
 python -c "import peft; print(peft.__version__)"
 ```

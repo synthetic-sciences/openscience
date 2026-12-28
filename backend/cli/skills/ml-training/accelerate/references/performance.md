@@ -176,9 +176,6 @@ accelerator = Accelerator(
 ### 5. Flash Attention
 
 ```python
-# Install flash-attn
-# pip install flash-attn
-
 from transformers import AutoModelForCausalLM
 
 model = AutoModelForCausalLM.from_pretrained(

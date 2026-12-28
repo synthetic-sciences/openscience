@@ -209,13 +209,7 @@ python scripts/convert_literature.py papers/ markdown/ --organize-by-year --crea
 
 ## Installation
 
-```bash
-# Full installation
-pip install 'markitdown[all]'
-
-# Selective installation
-pip install 'markitdown[pdf,docx,pptx,xlsx]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 
@@ -268,7 +262,7 @@ result = md.convert("presentation.pptx")
 
 ## Next Steps
 
-1. Install MarkItDown: `pip install 'markitdown[all]'`
+1. Install MarkItDown from its official source
 2. Read `QUICK_REFERENCE.md` for common tasks
 3. Try example scripts in `scripts/` directory
 4. Explore `SKILL.md` for comprehensive guide

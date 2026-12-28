@@ -28,19 +28,13 @@ The Hugging Face Transformers library provides access to thousands of pre-traine
 
 Install transformers and core dependencies:
 
-```bash
-uv pip install torch transformers datasets evaluate accelerate
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For vision tasks, add:
-```bash
-uv pip install timm pillow
-```
+Install the packages that this section uses, from their confirmed official names.
 
 For audio tasks, add:
-```bash
-uv pip install librosa soundfile
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Credential Setup
 

@@ -61,7 +61,6 @@ Published numbers can be wrong in secondary sources. Always verify from the orig
 ```bash
 # Download and parse the original paper
 wget -O paper.pdf "https://arxiv.org/pdf/XXXX.XXXXX"
-npm i -g @llamaindex/liteparse
 liteparse parse paper.pdf -o paper_parsed.md
 grep "nRMSE\|accuracy\|F1" paper_parsed.md
 ```

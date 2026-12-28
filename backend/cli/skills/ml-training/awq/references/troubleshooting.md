@@ -10,10 +10,6 @@
 ```bash
 # Check your CUDA version
 nvcc --version
-
-# Install matching autoawq
-pip install autoawq --extra-index-url https://download.pytorch.org/whl/cu118  # For CUDA 11.8
-pip install autoawq --extra-index-url https://download.pytorch.org/whl/cu121  # For CUDA 12.1
 ```
 
 ### Compute Capability Too Low
@@ -33,21 +29,14 @@ Older GPUs (GTX 10xx, V100) are not supported.
 **Error**: `ImportError: cannot import name 'AwqConfig'`
 
 **Fix**: AutoAWQ may downgrade transformers. Reinstall correct version:
-```bash
-pip install autoawq
-pip install transformers>=4.45.0 --upgrade
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Triton Not Found (Linux)
 
 **Error**: `ModuleNotFoundError: No module named 'triton'`
 
 **Fix**:
-```bash
-pip install triton
-# Or install with kernels
-pip install autoawq[kernels]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quantization Issues
 

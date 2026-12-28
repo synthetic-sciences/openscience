@@ -296,9 +296,6 @@ def apply_nm_mask(weight, importance, n=2, m=4):
 git clone https://github.com/locuslab/wanda
 cd wanda
 
-# Install dependencies
-pip install torch transformers datasets
-
 # Prune LLaMA-7B to 50% sparsity
 python main.py \
     --model meta-llama/Llama-2-7b-hf \

@@ -6,7 +6,7 @@ This script provides reusable functions for querying the Open Targets Platform
 GraphQL API. Use these functions to retrieve target, disease, drug, and
 association data.
 
-Dependencies: requests (pip install requests)
+Dependencies: requests (install the official package)
 """
 
 import requests

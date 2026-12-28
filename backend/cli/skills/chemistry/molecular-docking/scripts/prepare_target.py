@@ -34,13 +34,13 @@ try:
     from Bio.PDB.Polypeptide import is_aa
 except ImportError:
     sys.exit(
-        "ERROR: BioPython is required. Install with: pip install biopython"
+        "ERROR: BioPython is required. Install the official package"
     )
 
 try:
     import numpy as np
 except ImportError:
-    sys.exit("ERROR: NumPy is required. Install with: pip install numpy")
+    sys.exit("ERROR: NumPy is required. Install the official package")
 
 try:
     from scipy.spatial import ConvexHull

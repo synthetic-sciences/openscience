@@ -188,7 +188,7 @@ accelerate launch main.py \
 
 **Overview**: 1,889 tasks for evaluating computational efficiency of generated code.
 
-**Requirements**: `pip install lctk sortedcontainers`
+**Requirements**: the packages that the benchmark documentation names
 
 **Metric**: Beyond@k (efficiency-based)
 

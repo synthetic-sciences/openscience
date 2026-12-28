@@ -145,9 +145,9 @@ Works on any CPU with sufficient RAM. Expect 5–20× slower than GPU.
 
 | Package | Purpose | Install |
 | ------- | ------- | ------- |
-| jax | Flax backend | `uv pip install jax[cuda]` |
-| flax | Flax backend | `uv pip install flax` |
-| scikit-learn | XReg covariates | `uv pip install scikit-learn` |
+| jax | Flax backend | the official package |
+| flax | Flax backend | the official package |
+| scikit-learn | XReg covariates | the official package |
 
 ## Operating System Compatibility
 

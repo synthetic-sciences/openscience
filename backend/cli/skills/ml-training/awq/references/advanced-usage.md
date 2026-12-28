@@ -83,9 +83,7 @@ config = AwqConfig(bits=4, version="exllama")
 - **Use case**: Intel CPU/XPU acceleration
 - **Requirements**: Intel Extension for PyTorch, torch 2.4+
 
-```python
-pip install autoawq[cpu]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Group Size Configuration
 

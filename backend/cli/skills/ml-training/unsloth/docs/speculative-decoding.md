@@ -7,7 +7,6 @@ Speculative decoding in llama.cpp can be easily enabled via `llama-cli` and `lla
 ### Spec Decoding for GLM 4.7
 
 ```python
-# !pip install huggingface_hub hf_transfer
 import os
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0" # Can sometimes rate limit, so set to 0 to disable
 from huggingface_hub import snapshot_download

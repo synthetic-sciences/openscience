@@ -25,13 +25,13 @@ try:
     from rdkit import RDLogger
     RDLogger.logger().setLevel(RDLogger.ERROR)
 except ImportError:
-    print("ERROR: RDKit is required. Install with: pip install rdkit-pypi")
+    print("ERROR: RDKit is required. Install the official package")
     sys.exit(1)
 
 try:
     import numpy as np
 except ImportError:
-    print("WARNING: numpy not found. Install with: pip install numpy")
+    print("WARNING: numpy not found. Install the official package")
     np = None
 
 

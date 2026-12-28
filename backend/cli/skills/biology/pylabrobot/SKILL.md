@@ -93,9 +93,6 @@ Visualize and simulate laboratory protocols:
 To get started with PyLabRobot, install the package and initialize a liquid handler:
 
 ```python
-# Install PyLabRobot
-# uv pip install pylabrobot
-
 # Basic liquid handling setup
 from pylabrobot.liquid_handling import LiquidHandler
 from pylabrobot.liquid_handling.backends import STAR

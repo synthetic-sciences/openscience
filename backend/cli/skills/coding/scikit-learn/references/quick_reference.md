@@ -44,14 +44,7 @@ import matplotlib.pyplot as plt
 
 ## Installation
 
-```bash
-# Using uv (recommended)
-uv pip install scikit-learn
-
-# Optional dependencies
-uv pip install scikit-learn[plots]  # For plotting utilities
-uv pip install pandas numpy matplotlib seaborn  # Common companions
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Workflow Templates
 

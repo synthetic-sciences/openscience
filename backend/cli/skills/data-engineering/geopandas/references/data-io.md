@@ -27,7 +27,7 @@ For 2-4x faster reading, use Arrow:
 gdf = gpd.read_file("data.gpkg", use_arrow=True)
 ```
 
-Requires PyArrow: `uv pip install pyarrow`
+Requires PyArrow
 
 ### Filtering During Read
 
@@ -132,7 +132,7 @@ gdf.to_postgis("table_name", con=engine, if_exists='append')
 gdf.to_postgis("table_name", con=engine, if_exists='fail')
 ```
 
-Requires: `uv pip install psycopg2` or `uv pip install psycopg` and `uv pip install geoalchemy2`
+Requires a PostgreSQL driver and GeoAlchemy2
 
 ## File-like Objects
 

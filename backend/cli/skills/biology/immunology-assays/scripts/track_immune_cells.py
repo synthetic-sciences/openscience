@@ -511,7 +511,7 @@ def main():
     except ImportError:
         print(
             "ERROR: trackpy is required for trajectory linking. "
-            "Install with: pip install trackpy",
+            "Install the official package",
             file=sys.stderr,
         )
         sys.exit(1)

@@ -48,7 +48,6 @@ OpenAI's model that understands images from natural language.
 
 ```bash
 pip install git+https://github.com/openai/CLIP.git
-pip install torch torchvision ftfy regex tqdm
 ```
 
 ### Zero-shot classification

@@ -35,14 +35,11 @@ Install denario using uv (recommended):
 
 ```bash
 uv init
-uv add "denario[app]"
 ```
 
 Or using pip:
 
-```bash
-uv pip install "denario[app]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For Docker deployment or building from source, see `references/installation.md`.
 

@@ -47,20 +47,7 @@ The most popular framework for building LLM-powered applications.
 
 ### Installation
 
-```bash
-# Core library (Python 3.10+)
-pip install -U langchain
-
-# With OpenAI
-pip install langchain-openai
-
-# With Anthropic
-pip install langchain-anthropic
-
-# Common extras
-pip install langchain-community  # 500+ integrations
-pip install langchain-chroma     # Vector store
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project. LangChain requires Python 3.10 or later.
 
 ### Basic LLM usage
 

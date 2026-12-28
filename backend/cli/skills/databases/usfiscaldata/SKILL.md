@@ -25,9 +25,7 @@ Browse [54 datasets and 179 data tables](https://fiscaldata.treasury.gov/dataset
 
 ## Installation
 
-```bash
-uv pip install requests pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

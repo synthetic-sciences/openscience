@@ -7,9 +7,7 @@
 **Error**: `ModuleNotFoundError: No module named 'crewai_tools'`
 
 **Fix**:
-```bash
-pip install 'crewai[tools]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Python Version
 
@@ -31,9 +29,6 @@ pyenv local 3.11
 **Fix**: CrewAI migrated from Poetry to UV:
 ```bash
 crewai update
-
-# Or manually install UV
-pip install uv
 ```
 
 ## Agent Issues
@@ -301,13 +296,6 @@ def after_both(self):  # Waits for both
 ```python
 # Check available tools
 from crewai_tools import *
-
-# Install specific tool
-pip install 'crewai[tools]'
-
-# Some tools need extra deps
-pip install 'crewai-tools[selenium]'
-pip install 'crewai-tools[firecrawl]'
 ```
 
 ### API Key Missing

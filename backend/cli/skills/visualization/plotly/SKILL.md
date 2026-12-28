@@ -24,9 +24,7 @@ Python graphing library for creating interactive, publication-quality visualizat
 ## Quick Start
 
 Install Plotly:
-```bash
-uv pip install plotly
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Basic usage with Plotly Express (high-level API):
 ```python
@@ -153,9 +151,7 @@ fig.write_html('chart.html', include_plotlyjs='cdn')  # Smaller file
 ```
 
 **Static Images (requires kaleido):**
-```bash
-uv pip install kaleido
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ```python
 fig.write_image('chart.png')   # PNG
@@ -239,9 +235,7 @@ fig.update_layout(height=800, showlegend=False)
 
 For interactive web applications, use Dash (Plotly's web app framework):
 
-```bash
-uv pip install dash
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ```python
 import dash

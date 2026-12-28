@@ -35,9 +35,6 @@ conda create -n simpo python=3.10 && conda activate simpo
 git clone https://github.com/huggingface/alignment-handbook.git
 cd alignment-handbook
 python -m pip install .
-
-# Install Flash Attention 2
-python -m pip install flash-attn --no-build-isolation
 ```
 
 **Training** (Mistral 7B):

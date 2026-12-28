@@ -13,9 +13,7 @@ The ChEMBL database contains:
 
 ## Python Client Installation
 
-```bash
-pip install chembl_webresource_client
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Key Resources and Endpoints
 

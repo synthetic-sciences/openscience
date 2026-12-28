@@ -73,10 +73,7 @@ Visual review is a critical quality assurance step for presentations, allowing y
 The script uses PyMuPDF, a self-contained Python library - no poppler or other system software needed.
 
 **Installation**:
-```bash
-# PyMuPDF is included as a project dependency
-pip install pymupdf
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Basic Conversion**:
 ```bash
@@ -174,10 +171,7 @@ doc.close()
 ```
 
 **Install PyMuPDF**:
-```bash
-pip install pymupdf
-# No external dependencies needed!
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Systematic Visual Inspection
 

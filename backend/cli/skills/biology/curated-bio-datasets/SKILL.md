@@ -28,9 +28,7 @@ Curated Bio-Datasets provides a comprehensive guide to accessing and working wit
 
 ## Installation
 
-```bash
-uv pip install pandas requests networkx gseapy numpy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

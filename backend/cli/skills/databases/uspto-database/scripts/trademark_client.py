@@ -6,7 +6,7 @@ Provides functions for searching and retrieving trademark data using USPTO
 Trademark Status & Document Retrieval (TSDR) API.
 
 Requires:
-    - requests library: pip install requests
+    - requests library: install the official package
     - USPTO API key from https://account.uspto.gov/api-manager/
 
 Environment variables:

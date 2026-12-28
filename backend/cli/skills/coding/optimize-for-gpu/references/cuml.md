@@ -34,10 +34,7 @@ fallback behavior, and transfer cost; benchmark the complete pipeline on represe
 Use `uv add` in standalone examples; follow the user's existing project package manager when one
 is already configured.
 
-```bash
-uv add "cuml-cu12==26.6.*"    # For CUDA 12.x
-uv add "cuml-cu13==26.6.*"    # For CUDA 13.x
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 cuML wheels are published directly to PyPI (since RAPIDS 25.10) — the `--extra-index-url=https://pypi.nvidia.com` extra index is no longer required.
 

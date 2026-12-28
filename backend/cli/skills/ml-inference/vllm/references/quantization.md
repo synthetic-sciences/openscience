@@ -200,18 +200,12 @@ vllm serve MODEL --quantization fp8
 
 **AWQ**:
 ```bash
-# Install AutoAWQ
-pip install autoawq
-
 # Run quantization script
 python quantize_awq.py --model MODEL --output OUTPUT
 ```
 
 **GPTQ**:
 ```bash
-# Install AutoGPTQ
-pip install auto-gptq
-
 # Run quantization script
 python quantize_gptq.py --model MODEL --output OUTPUT
 ```

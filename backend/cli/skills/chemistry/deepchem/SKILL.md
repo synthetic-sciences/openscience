@@ -541,13 +541,7 @@ model = dc.models.GCNModel(batch_size=32)  # Instead of 128
 ### Issue 4: Import Errors
 **Problem**: Module not found errors.
 **Solution**: Ensure DeepChem is installed with required dependencies:
-```bash
-uv pip install deepchem
-# For PyTorch models
-uv pip install deepchem[torch]
-# For all features
-uv pip install deepchem[all]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Reference Documentation
 
@@ -581,19 +575,13 @@ Eight detailed end-to-end workflows:
 ## Installation Notes
 
 Basic installation:
-```bash
-uv pip install deepchem
-```
+Install the packages that this section uses, from their confirmed official names.
 
 For PyTorch models (GCN, GAT, etc.):
-```bash
-uv pip install deepchem[torch]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 For all features:
-```bash
-uv pip install deepchem[all]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 If import errors occur, the user may need specific dependencies. Check the DeepChem documentation for detailed installation instructions.
 

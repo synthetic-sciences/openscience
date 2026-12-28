@@ -26,9 +26,7 @@ Glycobiology provides lightweight computational tools for predicting and analyzi
 
 ## Installation
 
-```bash
-uv pip install biopython numpy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 No additional dependencies required — this skill uses pure Python.
 

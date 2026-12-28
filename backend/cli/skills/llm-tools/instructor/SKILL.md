@@ -33,15 +33,7 @@ Use Instructor when you need to:
 
 ## Installation
 
-```bash
-# Base installation
-pip install instructor
-
-# With specific providers
-pip install "instructor[anthropic]"  # Anthropic Claude
-pip install "instructor[openai]"     # OpenAI
-pip install "instructor[all]"        # All providers
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

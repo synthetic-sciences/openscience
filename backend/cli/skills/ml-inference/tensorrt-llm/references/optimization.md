@@ -204,9 +204,6 @@ trtllm-serve meta-llama/Meta-Llama-3-8B \
 ## Benchmarking
 
 ```bash
-# Install benchmark tool
-pip install tensorrt_llm[benchmark]
-
 # Run benchmark
 python benchmarks/python/benchmark.py \
     --model meta-llama/Meta-Llama-3-8B \

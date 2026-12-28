@@ -31,9 +31,6 @@ docker run --runtime=nvidia -it --rm --shm-size="10g" --cap-add=SYS_ADMIN \
 
 # Uninstall conflicts
 sudo pip uninstall xgboost transformer_engine flash_attn pynvml -y
-
-# Install OpenRLHF with vLLM
-pip install openrlhf[vllm]
 ```
 
 **PPO Training** (Hybrid Engine):

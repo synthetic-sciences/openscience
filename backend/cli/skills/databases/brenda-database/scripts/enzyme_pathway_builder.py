@@ -14,7 +14,7 @@ Key features:
 - Support for metabolic engineering and synthetic biology
 
 Installation:
-    uv pip install networkx matplotlib pandas
+    install the official package
 
 Usage:
     from scripts.enzyme_pathway_builder import find_pathway_for_product, build_retrosynthetic_tree
@@ -33,21 +33,21 @@ try:
     import networkx as nx
     NETWORKX_AVAILABLE = True
 except ImportError:
-    print("Warning: networkx not installed. Install with: uv pip install networkx")
+    print("Warning: networkx not installed. Install the official package")
     NETWORKX_AVAILABLE = False
 
 try:
     import pandas as pd
     PANDAS_AVAILABLE = True
 except ImportError:
-    print("Warning: pandas not installed. Install with: uv pip install pandas")
+    print("Warning: pandas not installed. Install the official package")
     PANDAS_AVAILABLE = False
 
 try:
     import matplotlib.pyplot as plt
     MATPLOTLIB_AVAILABLE = True
 except ImportError:
-    print("Warning: matplotlib not installed. Install with: uv pip install matplotlib")
+    print("Warning: matplotlib not installed. Install the official package")
     MATPLOTLIB_AVAILABLE = False
 
 try:

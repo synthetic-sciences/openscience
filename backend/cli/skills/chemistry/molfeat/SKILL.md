@@ -32,12 +32,7 @@ This skill should be used when working with:
 
 ## Installation
 
-```bash
-uv pip install molfeat
-
-# With all optional dependencies
-uv pip install "molfeat[all]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Optional dependencies for specific featurizers:**
 - `molfeat[dgl]` - GNN models (GIN variants)
@@ -494,10 +489,7 @@ Process in chunks or use streaming approaches for datasets > 100K molecules.
 
 ### Pretrained Model Dependencies
 Some models require additional packages. Install specific extras:
-```bash
-uv pip install "molfeat[transformer]"  # For ChemBERTa/ChemGPT
-uv pip install "molfeat[dgl]"          # For GIN models
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Reproducibility
 Save exact configurations and document versions:
