@@ -594,4 +594,11 @@ test("a run starts beside an agent file that is not valid, and says so", async (
   const text = await t.cli(["run", "--model", `${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_MODEL}`, "do x"])
   expect(text.code).toBe(0)
   expect(text.stderr + text.stdout).toContain(file)
+  // The default agent would do the work without the limits of this one.
+  const asked = await t.run(["--agent", "scout", "do x"])
+  expect(asked.code).toBe(2)
+  expect(asked.stdout + asked.stderr).toContain("skills: ")
+  await Bun.write(file, '---\nname: "sc\\eout"\ndescription: d\nskills:\n  x: true\n---\nBody')
+  const escaped = await t.cli(["run", "--model", `${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_MODEL}`, "do x"])
+  expect(escaped.stderr + escaped.stdout).toContain("sc\\x1bout")
 }, 90_000)

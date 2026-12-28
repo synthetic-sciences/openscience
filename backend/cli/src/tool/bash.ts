@@ -26,6 +26,7 @@ import { OpenScience } from "@/openscience"
 import { Sandbox } from "@/sandbox/sandbox"
 import { NetworkCommands } from "./network-commands"
 import { HostPrograms } from "@/process/host-programs"
+import { loginHooks } from "@/sandbox/git-hooks"
 import { HostCredentials } from "@/credentials/host"
 import { SessionFilesystem } from "@/session/filesystem"
 import { Filesystem } from "@/util/filesystem"
@@ -166,7 +167,8 @@ const resolveWasm = (asset: string) => {
   return fileURLToPath(url)
 }
 
-const parser = lazy(async () => {
+/** Exported for tests. */
+export const parser = lazy(async () => {
   const { Parser } = await import("web-tree-sitter")
   const { default: treeWasm } = await import("web-tree-sitter/web-tree-sitter.wasm" as string, {
     with: { type: "wasm" },
@@ -383,10 +385,7 @@ export const BashTool = Tool.define("bash", async () => {
           authority.sandbox.network === "allowlist" &&
           (await Network.listed([...networkHosts].flatMap((host) => [host, NetworkCommands.FILES[host] ?? host]))))
       const opened = !!network && !listed
-      const logins = NetworkCommands.logins(
-        parsed,
-        tree.rootNode.descendantsOfType("variable_assignment").map((node) => node?.child(0)?.text ?? ""),
-      )
+      const logins = NetworkCommands.logins(tree.rootNode)
 
       for (const [directory, access] of directories) {
         SessionFilesystem.assertRunPath(ctx.sessionID, directory, access)
@@ -582,7 +581,7 @@ export const BashTool = Tool.define("bash", async () => {
       let exited = false
       let aborted = false
       const stopped: { reason?: string } = {}
-      const withheld = { login: false }
+      const withheld: { login: boolean; hooks?: string } = { login: false }
       const { proc, command, kill, sandbox, completion, drain } = await AuthoritySignal.exclusive(async () => {
         const current = await ExecutionAuthority.require({
           projectID: Instance.project.id,
@@ -623,15 +622,23 @@ export const BashTool = Tool.define("bash", async () => {
         })
         // Publishing credentials travel only with an approved network command,
         // added after the generic sanitizer so nothing else can smuggle them.
-        const credentialEnv = login
-          ? {
-              ...(await HostCredentials.discover()
-                .then((found) => found.filter((item) => logins.services.has(item.service)))
-                .then((found) => HostCredentials.publishEnv(sandbox.temporary, found))
-                .catch(() => ({}))),
-              PATH: fixed,
-            }
-          : {}
+        const credentialEnv: Record<string, string> = {}
+        if (login) {
+          const found = (await HostCredentials.discover()).filter((item) => logins.services.has(item.service))
+          const published = await HostCredentials.publishEnv(sandbox.temporary, found).catch(() => ({}))
+          const hooks = await loginHooks(cwd, current.writable, published)
+          withheld.hooks = hooks.skipped
+          Object.assign(credentialEnv, hooks.env, {
+            PATH: fixed,
+            // `hf` is a Python program. It and gh also read packages, settings and
+            // compiled files from folders that commands can write in; not here.
+            PYTHONPATH: "",
+            PYTHONSAFEPATH: "1",
+          })
+          if (sandbox.sandboxed && sandbox.temporary)
+            for (const name of Object.keys(Sandbox.cacheEnvironment(sandbox.temporary)))
+              credentialEnv[name] = path.join(sandbox.temporary, "login", name.toLowerCase())
+        }
         return OpenScience.withSubprocessEnv(process.env, async (env, overlay) => {
           const home = current.scratch ?? current.workspace
           const cache = sandbox.sandboxed ? Sandbox.cacheEnvironment(home) : {}
@@ -848,6 +855,12 @@ export const BashTool = Tool.define("bash", async () => {
           `This command did not get this computer's logins, because ${
             logins.other ? `it also uses \`${logins.other}\`` : "its program is in a folder that commands can change"
           }. If it failed for want of a login, run git, gh or hf in a command of its own.`,
+        )
+      }
+
+      if (withheld.hooks) {
+        resultMetadata.push(
+          `The project's git hooks in ${withheld.hooks} did not run, because this command had this computer's logins. Commit, and run the checks of the project, in a command without git push, gh or hf.`,
         )
       }
 

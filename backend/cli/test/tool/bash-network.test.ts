@@ -183,7 +183,7 @@ describe.skipIf(!Sandbox.available())("tool.bash with a list of hosts", () => {
       ["curl -sS -m 1 http://unlisted.example/", true],
       ["pip download --no-index nothing-here; curl -sS -m 1 http://unlisted.example/", true],
       ["curl -sS -m 1 $NOWHERE", true],
-      [`ssh ${local} me@listed.example true`, true, true],
+      [`ssh ${local} me@listed.example true`, true],
       [`GIT_SSH_COMMAND='ssh ${local}' git ls-remote keys`, true],
       ["git ls-remote missing", true, true],
     ]

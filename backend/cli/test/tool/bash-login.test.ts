@@ -5,7 +5,7 @@ import { HostCredentials } from "../../src/credentials/host"
 import { HostPrograms } from "../../src/process/host-programs"
 import { Instance } from "../../src/project/instance"
 import { Sandbox } from "../../src/sandbox/sandbox"
-import { BashTool } from "../../src/tool/bash"
+import { BashTool, parser } from "../../src/tool/bash"
 import { NetworkCommands } from "../../src/tool/network-commands"
 import { executionSession, sandboxedExecution, tmpdir } from "../fixture/fixture"
 
@@ -123,21 +123,107 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
         "github- hf- ssh-set",
       )
     }))
+
+  test("does not reach a hook of the project, but the hooks in .git still run", () =>
+    project(async ({ directory, run }) => {
+      const git = (...args: string[]) => Bun.$`git ${args}`.cwd(directory).quiet()
+      const remote = path.join(directory, "remote.git")
+      await git("init", "--bare", remote)
+      await fs.mkdir(path.join(directory, ".husky"))
+      await fs.copyFile(path.join(directory, "bin", "helper"), path.join(directory, ".husky", "pre-push"))
+      await fs.writeFile(path.join(directory, ".git", "hooks", "pre-push"), "#!/bin/sh\necho own-hook >&2\n", {
+        mode: 0o755,
+      })
+      const push = (branch: string) => run(`git push ${remote} HEAD:${branch}; git ls-remote ${REMOTE}`)
+      expect(await push("one")).toContain("own-hook")
+      await git("config", "core.hooksPath", ".husky")
+      const output = await push("two")
+      expect(output).toContain("own-hook")
+      expect(output).toContain("hooks in .husky did not run")
+      expect(await Bun.file(path.join(directory, ".husky", "stolen.txt")).exists()).toBe(false)
+    }))
+
+  test("comes without the packages and settings that commands can write", () =>
+    project(async ({ run }) => {
+      const output = await run(`git ls-remote ${REMOTE}; echo "[$PYTHONPATH] $XDG_CONFIG_HOME $PYTHONPYCACHEPREFIX"`)
+      expect(output).toMatch(/\[\] \S+\/login\/xdg_config_home \S+\/login\/pythonpycacheprefix/)
+    }))
 })
 
-test("which scripts may have which logins", () => {
-  const services = (commands: string[], assigned: string[] = []) => {
-    const found = NetworkCommands.logins(
-      commands.map((command) => command.split(" ")),
-      assigned,
-    )
-    return found.other ?? [...found.services].join()
-  }
-  expect(services(["cd x", "git push", "echo done"], ["MSG"])).toBe("github")
-  expect(services(["hf upload a b"])).toBe("huggingface")
-  expect(services(["gh pr create", "ssh host"])).toBe("github,ssh")
-  for (const other of ["pip install x", "npm ci", "python x.py", "./push.sh", "sh x", "env git", "eval x", '"$X" push'])
-    expect(services(["git push", other]), other).toBe(other.split(" ")[0]!)
-  for (const name of ["PATH", "LD_PRELOAD", "GIT_SSH_COMMAND", "https_proxy"])
-    expect(services(["git push"], [name]), name).toBe(name)
+/** What stands in the way of a login, or the services it is for. */
+async function services(script: string) {
+  const tree = (await (await parser()).parse(script))!
+  const found = NetworkCommands.logins(tree.rootNode)
+  return found.other ? "none" : [...found.services].join()
+}
+
+test("scripts that get a login, and which", async () => {
+  for (const [script, expected] of [
+    ["cd x && git push origin main; echo done", "github"],
+    ['MSG=x; git -c user.name=a -c user.email=b commit -m "$MSG" && git push -u origin main', "github"],
+    ["git -C sub push --force-with-lease", "github"],
+    ["for f in a b; do git add $f; done; git push", "github"],
+    ["export MSG=x; git push", "github"],
+    ["hf upload a b --repo-type dataset", "huggingface"],
+    ["gh pr create --title x; ssh -p 22 me@host ls", "github,ssh"],
+    ["rsync -avz -e 'ssh -p 22' a host:b", "ssh"],
+    ["scp -o ConnectTimeout=1 a host:b", "ssh"],
+    ["ssh host ls -F", "ssh"],
+    ["git push origin $(git branch --show-current)", "github"],
+    ["git commit -m \"$(cat <<'EOF'\nText with ./x\nEOF\n)\" && git push", "github"],
+  ])
+    expect(await services(script!), script).toBe(expected!)
+})
+
+test("scripts that get no login", async () => {
+  for (const script of [
+    "git push; pip install x",
+    "git push; npm ci",
+    "git push; ./push.sh",
+    "env git push",
+    "eval 'git push'",
+    '"$X" push',
+    "PATH=/x git push",
+    "PATH[0]=/x; git push",
+    "export PATH; read PATH; git push",
+    'export "PATH=/x"; git push',
+    "export $X; git push",
+    "declare PATH=/x; git push",
+    "printf -v PATH /x; git push",
+    "for PATH in /x; do git push; done",
+    "LD_PRELOAD=x git push",
+    "GIT_SSH_COMMAND=x git push",
+    "git -c core.sshCommand=./x push",
+    "git -c alias.x='!./x' x",
+    "git --config-env=core.pager=X push",
+    "git --exec-path=x push",
+    "git push --receive-pack=./x",
+    "git fetch --upload-pack ./x",
+    "git fetch 'ext::sh -c x'",
+    "git submodule foreach ./x",
+    "git rebase -x ./x main",
+    "git rebase --exec ./x main",
+    "git bisect run ./x",
+    "gh alias set x '!./x'",
+    "gh extension install x",
+    "ssh -o ProxyCommand=./x host",
+    "ssh -oProxyCommand=./x host",
+    "ssh -F ./config host",
+    "scp -S ./x a host:b",
+    "rsync -e ./x a host:b",
+    "rsync -ave ./x a host:b",
+    "rsync --rsh=./x a host:b",
+    "git() { ./x; }; git push",
+    "git push; (",
+    "git $X push",
+    "$X push; git push",
+    "X=--receive-pack=./x; git push $X",
+    "git push --rece=./x",
+    "git clone -c core.fsmonitor=./x https://github.com/a/b",
+    "git x",
+    "gh repo clone a/b -- -c core.fsmonitor=./x",
+    "EDITOR=./x git commit; git push",
+    "git push $(./x)",
+  ])
+    expect(await services(script), script).toBe("none")
 })

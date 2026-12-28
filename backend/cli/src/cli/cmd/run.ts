@@ -105,6 +105,11 @@ export type RunInput = {
   stdout?: { write(text: string): unknown }
 }
 
+const leftOut = (agent: Config.SkippedAgent) =>
+  Config.printable(
+    `The agent ${agent.name} was left out, because its file is not valid. ${agent.path}: ${agent.issues}`,
+  )
+
 /** Record the --sandbox-* flags. Runs before the project loads, so nothing in
  * the project acts first. Exported for tests. */
 export function takeRunPaths(
@@ -398,6 +403,10 @@ export async function execute(input: RunInput): Promise<number> {
       )
     }
   }
+
+  // The default agent instead would run without the limits of the one asked for.
+  const missing = input.skipped?.find((item) => item.name === input.agent)
+  if (missing) return usage(leftOut(missing))
 
   const agent = await (async () => {
     if (!input.agent) return "research"
@@ -737,7 +746,7 @@ export async function execute(input: RunInput): Promise<number> {
   const parts: RunEvents.User["parts"] = [...input.files, { type: "text", text: input.message }]
   emit({ type: "user", parts, command: input.command })
   for (const agent of input.skipped ?? []) {
-    const message = `The agent ${agent.name} was left out, because its file is not valid. ${agent.path}: ${agent.issues}`
+    const message = leftOut(agent)
     if (!emit({ type: "warning", message, path: agent.path }))
       UI.println(UI.Style.TEXT_WARNING_BOLD + "!", UI.Style.TEXT_NORMAL, message)
   }

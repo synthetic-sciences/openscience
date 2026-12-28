@@ -413,6 +413,10 @@ export namespace Config {
   /** An agent file with a wrong field. Its agent is left out, whatever else defines it. */
   export type SkippedAgent = { name: string; path: string; issues: string; local: boolean }
 
+  /** The names of fields come from the file, and a terminal acts on control characters. */
+  export const printable = (text: string) =>
+    text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) => "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0"))
+
   async function loadAgent(dir: string, skipped: SkippedAgent[], local = false) {
     const result: Record<string, Agent> = {}
 
@@ -461,7 +465,12 @@ export namespace Config {
       if (BUILTIN_AGENTS.includes(config.name) || BUILTIN_AGENTS.includes(agentName))
         throw new InvalidError({ path: item, issues: parsed.error.issues }, { cause: parsed.error })
       const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")
-      skipped.push({ name: typeof config.name === "string" ? config.name : agentName, path: item, issues, local })
+      skipped.push({
+        name: typeof config.name === "string" ? config.name : agentName,
+        path: item,
+        issues,
+        local,
+      })
       log.warn("skipped an agent that is not valid", { agent: item, issues })
     }
     return result

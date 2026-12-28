@@ -1,4 +1,5 @@
 import path from "node:path"
+import type { Node } from "web-tree-sitter"
 
 /**
  * Recognize shell commands that need the network: pushes, fetches, uploads,
@@ -82,7 +83,64 @@ export namespace NetworkCommands {
     "cd pwd echo printf true false : test [ set exit export sleep date ls cat head tail grep wc mkdir".split(" "),
   )
   /** Variables that choose which program, server or settings a command uses. */
-  const STEERING = /^(PATH|HOME|ENV|BASH_ENV|IFS|(LD|DYLD|GIT|GH|HF|SSH|XDG|CURL|PYTHON).*|.*PROXY)$/i
+  const STEERING =
+    /^(PATH|HOME|ENV|BASH_ENV|IFS|(LD|DYLD|GIT|GH|HF|SSH|XDG|CURL|PYTHON).*|.*PROXY|.*EDITOR|.*PAGER|VISUAL|BROWSER)$/i
+
+  /** The git commands that can carry a login. Any other, an alias included, can
+   * be there to start a program. */
+  const GIT = new Set(
+    (
+      "add am apply blame branch cat-file checkout cherry-pick clean clone commit describe diff fetch for-each-ref " +
+      "help init lfs log ls-files ls-remote ls-tree merge merge-base mv pull push rebase remote reset restore " +
+      "rev-list rev-parse revert rm shortlog show show-ref stash status submodule switch tag version worktree"
+    ).split(" "),
+  )
+  /** The options of ssh that take the next word as their value. */
+  const SSH_VALUES = /^-[a-zA-Z0-9]*[BbcDEeFIiJLlmOopQRSWw]$/
+
+  const unquoted = (word: string) => word.replace(/["'\\]/g, "")
+
+  /** Whether the arguments of git, gh, hf or ssh make it start a program that
+   * they, or a file that they name, choose. */
+  function starts(command: string[]) {
+    const name = path.basename(command[0]!)
+    const args = command.slice(1).map(unquoted)
+    if (name === "git") {
+      const sub = args.findIndex((arg, index) => !arg.startsWith("-") && !["-c", "-C"].includes(args[index - 1] ?? ""))
+      if (sub === -1) return !args.every((arg) => arg === "--version" || arg === "--help")
+      const known = args.slice(0, sub).every((arg, index) => {
+        if (arg === "-c") return /^user\.(name|email)=/.test(args[index + 1]!)
+        return !arg.startsWith("-") || ["-C", "-P", "--no-pager"].includes(arg)
+      })
+      const rest = args.slice(sub + 1)
+      const cloned = args[sub] === "clone" && rest.some((arg) => /^(-[a-z]*[cu]|--conf.*)$/.test(arg.split("=")[0]!))
+      return (
+        !known ||
+        !GIT.has(args[sub]!) ||
+        cloned ||
+        (args[sub] === "submodule" && rest.includes("foreach")) ||
+        (args[sub] === "rebase" && rest.some((arg) => /^-[a-z]*x/.test(arg))) ||
+        // git takes a shortened option too: --rece is --receive-pack.
+        rest.some((arg) => /^--(ex?|exec?|rece.*|up?|upl.*)$/.test(arg.split("=")[0]!) || /^(ext|fake)::/.test(arg))
+      )
+    }
+    if (name === "gh")
+      return ["alias", "extension", "extensions", "ext", "config"].includes(args[0]!) || args.includes("--")
+    if (name === "rsync")
+      return args.some(
+        (arg, index) =>
+          (/^-[a-zA-Z]*e$/.test(arg) && !/^ssh( -[pl] ?\w+)*$/.test(args[index + 1] ?? "")) ||
+          /^(-[a-zA-Z]*e.+|--(rsh?|rsync-p).*)$/.test(arg),
+      )
+    if (name === "hf" || name === "huggingface-cli") return false
+    // What follows the host is a command for the other computer.
+    const host = args.findIndex((arg, index) => !arg.startsWith("-") && !SSH_VALUES.test(args[index - 1] ?? ""))
+    return (name === "ssh" && host !== -1 ? args.slice(0, host) : args).some(
+      (arg, index, all) =>
+        /^-[a-zA-Z0-9]*[DFS]/.test(arg.replace(/^-D/, name === "ssh" ? "" : "-D")) ||
+        (arg.startsWith("-o") && /command|include|provider/i.test(arg.slice(2) || (all[index + 1] ?? ""))),
+    )
+  }
 
   /**
    * Which logins of this computer an approved script may have. Its programs all
@@ -90,13 +148,36 @@ export namespace NetworkCommands {
    * the user did not see: a project script, or the build of a package.
    * `other` is what stood in the way.
    */
-  export function logins(commands: string[][], assigned: string[]) {
-    const names = commands.map((command) => command[0] ?? "")
-    const programs = names.filter((name) => path.basename(name) in LOGINS)
-    const other =
-      assigned.find((name) => STEERING.test(name)) ??
-      names.find((name) => !(path.basename(name) in LOGINS) && !PLAIN.has(name))
-    return { programs, services: new Set(programs.map((name) => LOGINS[path.basename(name)]!)), other }
+  export function logins(root: Node) {
+    const all = (type: string) => root.descendantsOfType(type).filter((node) => !!node)
+    const commands = all("command").map((node) =>
+      node.children.filter((child) => child && child.type !== "variable_assignment").map((child) => child!.text),
+    )
+    const known = (name = "") => path.basename(name) in LOGINS
+    const programs = commands.map((command) => command[0] ?? "").filter(known)
+    const services = new Set(programs.map((name) => LOGINS[path.basename(name)]!))
+
+    const assignments = all("variable_assignment")
+    const loops = ["for_statement", "c_style_for_statement", "select_statement"].flatMap(all)
+    const names = [
+      ...assignments.map((node) => node.child(0)?.text.split("[")[0] ?? ""),
+      ...loops.flatMap((node) => node.children.filter((child) => child?.type === "variable_name").map((n) => n!.text)),
+    ]
+    const plain = new Set(["export", "variable_name", "variable_assignment"])
+    // What could change a program, or hand it an option, without being read here.
+    const unread =
+      root.hasError ||
+      ["function_definition", "unset_command"].some((type) => all(type).length > 0) ||
+      all("declaration_command").some((node) => node.children.some((child) => child && !plain.has(child.type))) ||
+      assignments.some((node) => /^(-|(ext|fake)::)/.test(unquoted(node.text.slice(node.text.indexOf("=") + 1))))
+    const stands = (command: string[]) => {
+      if (known(command[0])) return starts(command)
+      return !PLAIN.has(command[0] ?? "") || (command[0] === "printf" && command[1]?.startsWith("-"))
+    }
+    const other = unread
+      ? "shell syntax that can change its programs"
+      : (names.find((name) => STEERING.test(name)) ?? commands.find(stands)?.join(" ").slice(0, 80))
+    return { programs, services, other }
   }
 
   const PUBLISH = new Set(["publish", "upload"])

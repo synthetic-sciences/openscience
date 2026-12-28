@@ -126,11 +126,14 @@ export namespace HostCredentials {
           ].join("\n"),
           { mode: 0o700 },
         )
-        env.GIT_CONFIG_COUNT = "2"
+        env.GIT_CONFIG_COUNT = "3"
+        // The empty one drops the helpers that a repository's own config names.
         env.GIT_CONFIG_KEY_0 = "credential.https://github.com.helper"
-        env.GIT_CONFIG_VALUE_0 = `!${helper}`
-        env.GIT_CONFIG_KEY_1 = "credential.https://github.com.useHttpPath"
-        env.GIT_CONFIG_VALUE_1 = "false"
+        env.GIT_CONFIG_VALUE_0 = ""
+        env.GIT_CONFIG_KEY_1 = "credential.https://github.com.helper"
+        env.GIT_CONFIG_VALUE_1 = `!${helper}`
+        env.GIT_CONFIG_KEY_2 = "credential.https://github.com.useHttpPath"
+        env.GIT_CONFIG_VALUE_2 = "false"
       }
     }
     // SSH remotes authenticate through the user's agent; host keys for a first
