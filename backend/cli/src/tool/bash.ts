@@ -602,7 +602,7 @@ export const BashTool = Tool.define("bash", async () => {
             const file = path.isAbsolute(name) ? name : name === path.basename(name) && Bun.which(name, { PATH: fixed })
             return !!file && HostPrograms.trusted(file)
           })
-        const repository = found && (await untrustedRepository(cwd, logins.folders, current.writable))
+        const repository = found && (await untrustedRepository(cwd, logins.folders, logins.cloned, current.writable))
         const login = found && !repository
         if (repository) logins.other = `the repository ${repository}, whose config can start a program`
         withheld.login = opened && !login && logins.programs.length > 0

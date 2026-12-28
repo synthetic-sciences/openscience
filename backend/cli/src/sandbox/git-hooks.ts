@@ -44,21 +44,22 @@ const PLAIN_SETTING =
 
 /**
  * The first of `folders`, seen from `cwd`, whose repository has a setting that
- * could start a program, and that a command could have put there. The config of
+ * could start a program, and that a command could have put there. `cloned` holds
+ * the names of the repositories that the command itself makes. The config of
  * the project is protected; the one of a repository that a command made is not.
  */
-export async function untrustedRepository(cwd: string, folders: string[], writable: string[]) {
+export async function untrustedRepository(cwd: string, folders: string[], cloned: string[], writable: string[]) {
   // Each may be relative to one before it. The shell and git disagree on what is above a link.
   const places = new Set([cwd])
   for (const folder of folders) {
     const found = await Promise.all(
       [...places].map(async (from) => [path.resolve(from, folder), path.resolve(await real(from), folder)]),
     )
+    // One that is not there can only be what a `git clone` in the same command makes.
+    if (!found.flat().some((place) => existsSync(place) || cloned.includes(path.basename(place)))) return folder
     for (const place of found.flat()) places.add(place)
     if (places.size > 64) return cwd
   }
-  // One that is not there can only come from a `git clone` in the same command:
-  // nothing else in a command with a login makes a repository.
   const waiting = [...places].filter((item) => existsSync(item))
   const seen = new Set<string>()
   for (let place = waiting.pop(); place; place = waiting.pop()) {

@@ -94,6 +94,9 @@ export namespace NetworkCommands {
       "init lfs log ls-files ls-remote ls-tree merge merge-base mv pull push rebase remote reset restore " +
       "rev-list rev-parse revert rm shortlog show show-ref stash status submodule switch tag version worktree",
   )
+  const REWRITES = words(
+    "am apply checkout cherry-pick merge mv pull rebase reset restore revert stash submodule switch worktree",
+  )
   const GIT_OPTIONS = words(
     "abbrev-ref abort all allow-empty amend author autostash branch cached continue contains create date delete depth " +
       "detach dry-run ff-only file follow-tags force force-if-includes force-with-lease get-url graph hard heads help " +
@@ -220,8 +223,13 @@ export namespace NetworkCommands {
     const programs: string[] = []
     const folders: string[] = []
     const others: string[] = []
-    let moves = false
+    const cloned: string[] = []
+    let rewritten = false
     let fetches = false
+    const enter = (folder: string) => {
+      if (rewritten && !folders.includes(folder)) others.push("a folder that git may just have changed")
+      folders.push(folder)
+    }
     for (const node of all("command")) {
       const name = node.childForFieldName("name")?.text ?? ""
       const args = read(node)?.slice(1)
@@ -230,13 +238,15 @@ export namespace NetworkCommands {
         const base = path.basename(name)
         if (!args || !["git", "gh", "ssh"].includes(base) || (base === "gh" && args.includes("download")))
           fetches = true
-        if (base === "git" && args?.includes("mv")) moves = true
+        if (args?.includes("clone")) cloned.push(path.basename(args.at(-1)!, ".git"))
         if (!args || !safe(path.basename(name), args)) others.push(node.text)
-        for (const [index, arg] of (args ?? []).entries()) if (arg === "-C") folders.push(args![index + 1] ?? "")
+        for (const [index, arg] of (args ?? []).entries()) if (arg === "-C") enter(args![index + 1] ?? "")
+        // These change files of the project, so also what a folder name leads to.
+        if (args?.some((arg) => REWRITES.has(arg))) rewritten = true
         continue
       }
       if (!PLAIN.has(name)) others.push(node.text)
-      if (name === "cd") folders.push(args?.length === 1 ? args[0]! : "~")
+      if (name === "cd") enter(args?.length === 1 ? args[0]! : "~")
       if (name === "printf" && (!args || args[0]?.startsWith("-"))) others.push(node.text)
       if (name === "set" && !args?.every((arg) => /^([-+][euxo]+|pipefail)$/.test(arg))) others.push(node.text)
     }
@@ -250,14 +260,22 @@ export namespace NetworkCommands {
         .slice(1)
         .includes("..")
     if (!folders.every(plainPath)) others.push("a folder that is not a plain path")
-    if (folders.length > 0 && moves) others.push("git mv")
+    const repeated = ["for_statement", "while_statement"].flatMap(all)
+    if (repeated.some((node) => /\bcd\b|\s-C\b/.test(node.text))) others.push("a loop that changes its folder")
     // git, which gh starts too, must not meet settings that this same script has just written.
     const git = programs.some((name) => ["git", "gh"].includes(path.basename(name)))
     const files = all("file_redirect").filter(
       (node) => !/^\d*(>>?|&>)\s*\/dev\/null$|^\d*>&\d$/.test(node.text) && !/^\d*<[^>]/.test(node.text),
     )
     // The answer of one gh command may go to a file.
-    const answer = programs.length === 1 && files.length === 1 && /^gh\s/.test(files[0]!.parent?.text ?? "")
+    const writer = files[0]?.parent?.childForFieldName("body")
+    const answer =
+      programs.length === 1 &&
+      files.length === 1 &&
+      repeated.length === 0 &&
+      writer?.type === "command" &&
+      writer.childForFieldName("name")?.text === "gh" &&
+      !files[0]!.text.includes(".git")
     if (git && files.length > 0 && !answer) others.push(files[0]!.text)
     if (git && programs.length > 1 && fetches) others.push("a download")
 
@@ -286,7 +304,7 @@ export namespace NetworkCommands {
       : (handed.find((name) => !HARMLESS.test(name)) ??
         names.find((name) => STEERING.test(name) && !HARMLESS.test(name)) ??
         others[0]?.slice(0, 80))
-    return { programs, services: new Set(programs.map((name) => LOGINS[path.basename(name)]!)), folders, other }
+    return { programs, services: new Set(programs.map((name) => LOGINS[path.basename(name)]!)), folders, cloned, other }
   }
 
   const PUBLISH = new Set(["publish", "upload"])

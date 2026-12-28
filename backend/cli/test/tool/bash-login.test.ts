@@ -153,6 +153,8 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
       expect(await run(`cd bin/.. && cd inner && git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
       expect(await run(`git -C inner ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
       expect(await run(`git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github-set")
+      expect(await run(`git ls-remote ${REMOTE}; cd absent; ${SHOW}`)).toContain("github- ")
+      expect(await run(`git clone ${REMOTE}; cd x; ${SHOW}`)).toContain("github-set")
       // As an entry of the project, git status works in it.
       await Bun.$`git add inner`.cwd(directory).quiet()
       expect(await run(`git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
@@ -215,6 +217,8 @@ test("scripts that get a login, and which", async () => {
     ["gh api repos/a/b > out.json", "github"],
     ["gh release download v1 -D out", "github"],
     ["cd ../x && git push", "github"],
+    ["cd x && git pull --rebase && git push", "github"],
+    ["git -C x pull; git -C x push", "github"],
     ["hf upload a b --repo-type dataset", "huggingface"],
     ["gh pr create --title x; ssh -p 22 me@host ls", "github,ssh"],
     ["rsync -avz -e 'ssh -p 22' a host:b", "ssh"],
@@ -337,6 +341,13 @@ test("scripts that get no login", async () => {
     "echo x > inner/.git/config; gh api a",
     "git mv a b && cd b && git push",
     "cd link/../x && git push",
+    "git pull && cd b && git push",
+    "gh pr checkout 1 && cd b && git push",
+    "for f in a b; do cd x; git push; done",
+    "while true; do git -C x push; done",
+    "for f in 1 2; do gh api a > x; done",
+    "gh api a | cat > x; gh --version",
+    "gh api a > inner/.git/config",
   ])
     if ((await services(script)) !== "none") open.push(script)
   expect(open).toEqual([])
