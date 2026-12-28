@@ -1,3 +1,4 @@
+import { BUILTIN_AGENTS } from "@/agent/builtin"
 import { Log } from "../util/log"
 import path from "path"
 import { pathToFileURL } from "url"
@@ -128,6 +129,7 @@ export namespace Config {
             stop: Global.Path.home,
           }),
         )
+    const skipped: SkippedAgent[] = []
     const homeSet = new Set(homeDirectories.map((dir) => path.resolve(dir)))
     for (const dir of homeDirectories) {
       for (const file of CONFIG_FILES) {
@@ -136,7 +138,7 @@ export namespace Config {
         execution = mergeConfigConcatArrays(execution, config)
       }
       const commands = await loadCommand(dir)
-      const agents = mergeDeep(await loadAgent(dir), await loadMode(dir))
+      const agents = mergeDeep(await loadAgent(dir, skipped), await loadMode(dir))
       const plugins = await loadPlugin(dir)
       result.command = mergeDeep(result.command ?? {}, commands)
       result.agent = mergeDeep(result.agent ?? {}, agents)
@@ -218,7 +220,7 @@ export namespace Config {
       }
 
       const commands = await loadCommand(dir)
-      const agents = await loadAgent(dir)
+      const agents = await loadAgent(dir, skipped, local)
       const modes = await loadMode(dir)
       const plugins = await loadPlugin(dir)
       result.command = mergeDeep(result.command ?? {}, commands)
@@ -250,6 +252,15 @@ export namespace Config {
       result = mergeConfigConcatArrays(result, inline)
       execution = mergeConfigConcatArrays(execution, inline)
       log.debug("loaded custom config from OPENSCIENCE_CONFIG_CONTENT")
+    }
+
+    // Another file can define the same agent. Without the wrong one it could do
+    // more than its author wanted, so the whole agent goes.
+    for (const item of skipped) {
+      for (const target of item.local ? [result] : [result, execution]) {
+        delete target.agent?.[item.name]
+        delete target.mode?.[item.name]
+      }
     }
 
     // Load managed config files LAST (highest priority) - enterprise admin-controlled.
@@ -322,6 +333,7 @@ export namespace Config {
       config: result,
       execution,
       directories,
+      skipped,
       executableDirectories: directories.filter((dir) => !projectSet.has(path.resolve(dir))),
       globalRevision: revision,
     }
@@ -398,7 +410,10 @@ export namespace Config {
   }
 
   const AGENT_GLOB = new Bun.Glob("{agent,agents}/**/*.md")
-  async function loadAgent(dir: string) {
+  /** An agent file with a wrong field. Its agent is left out, whatever else defines it. */
+  export type SkippedAgent = { name: string; path: string; issues: string; local: boolean }
+
+  async function loadAgent(dir: string, skipped: SkippedAgent[], local = false) {
     const result: Record<string, Agent> = {}
 
     for await (const item of AGENT_GLOB.scan({
@@ -440,7 +455,14 @@ export namespace Config {
         result[config.name] = parsed.data
         continue
       }
-      throw new InvalidError({ path: item, issues: parsed.error.issues }, { cause: parsed.error })
+      // A cloned project or another tool can bring such a file, which must not
+      // close OpenScience for the project. One that changes a built-in agent
+      // can be there to limit it, so that agent does not start without it.
+      if (BUILTIN_AGENTS.includes(config.name) || BUILTIN_AGENTS.includes(agentName))
+        throw new InvalidError({ path: item, issues: parsed.error.issues }, { cause: parsed.error })
+      const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")
+      skipped.push({ name: typeof config.name === "string" ? config.name : agentName, path: item, issues, local })
+      log.warn("skipped an agent that is not valid", { agent: item, issues })
     }
     return result
   }
@@ -2338,6 +2360,11 @@ export namespace Config {
     }
     if (input.mcp === undefined) return CredentialLifecycle.serialized(write)
     return CredentialLifecycle.mutate("mcp-config.update-global", write)
+  }
+
+  /** The agents that were left out, because their file is not valid. */
+  export async function skippedAgents() {
+    return state().then((x) => x.skipped)
   }
 
   export async function directories() {

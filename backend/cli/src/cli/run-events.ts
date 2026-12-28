@@ -26,6 +26,9 @@ export namespace RunEvents {
     error: z.object({ name: z.string(), data: z.record(z.string(), z.unknown()) }),
   })
 
+  /** Something that did not stop the run: an agent file that was left out. */
+  export const Warning = Base.extend({ type: z.literal("warning"), message: z.string(), path: z.string().optional() })
+
   export const UserPart = z.discriminatedUnion("type", [
     z.object({ type: z.literal("text"), text: z.string() }),
     z.object({ type: z.literal("file"), url: z.string(), filename: z.string().optional(), mime: z.string() }),
@@ -91,6 +94,7 @@ export namespace RunEvents {
     StepFinish,
     Text,
     Error,
+    Warning,
     User,
     Reasoning,
     Permission,

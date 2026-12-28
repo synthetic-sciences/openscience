@@ -19,6 +19,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 - An approved network command gives this computer's GitHub, Hugging Face and SSH logins only to `git`, `gh`, `hf` and the SSH programs, each its own, and only when no other program is in the command. Before, every program in it got them, for example the build script of a package, or a `git` that a project folder in `PATH` put first.
 
+- An agent file in `.openscience/agent/` with a field that is not valid no longer stops OpenScience for the whole project. That agent is left out, and `openscience run` shows a warning, also as a `warning` event with `--format json`. A file that changes a built-in agent must still be valid.
+
 - When something outside the agent stops a command, for example a change of the sandbox settings, the agent now reads that the command did not finish. Before, it saw an empty result that looked like a success.
 
 - In the sandbox, the caches of commands no longer appear in the project's `git status`.

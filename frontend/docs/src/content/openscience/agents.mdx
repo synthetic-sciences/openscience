@@ -20,10 +20,10 @@ Plan mode inspects the available material and prepares a plan. It does not carry
 
 ## Normal and Ultra effort
 
-| Effort | Use it for |
-| --- | --- |
-| Normal | Focused questions, a known analysis, or a small implementation. |
-| Ultra | Investigations where comparing additional approaches could change the conclusion. |
+| Effort | Use it for                                                                        |
+| ------ | --------------------------------------------------------------------------------- |
+| Normal | Focused questions, a known analysis, or a small implementation.                   |
+| Ultra  | Investigations where comparing additional approaches could change the conclusion. |
 
 Ultra can involve more work and model usage. It does not guarantee a better answer or a fixed number of parallel workers.
 
@@ -38,11 +38,11 @@ A model's reasoning tier is a separate setting; see [Models](/openscience/models
 
 In the research controls, delegation determines how readily OpenScience divides independent work:
 
-| Delegation | Behavior |
-| --- | --- |
-| Off | Keep the task with the lead agent. |
-| Auto | Delegate when separate work would help. |
-| High | Prefer more delegation when the task can benefit from it. |
+| Delegation | Behavior                                                  |
+| ---------- | --------------------------------------------------------- |
+| Off        | Keep the task with the lead agent.                        |
+| Auto       | Delegate when separate work would help.                   |
+| High       | Prefer more delegation when the task can benefit from it. |
 
 **Independence** controls how often the agent asks you to resolve choices:
 
@@ -162,7 +162,7 @@ openscience agent create
 openscience agent list
 ```
 
-The creation wizard produces a Markdown definition you can review and edit. Custom agents live in `.openscience/agent/` for a project or `~/.config/openscience/agent/` for your user account.
+The creation wizard produces a Markdown definition you can review and edit. Custom agents live in `.openscience/agent/` for a project or `~/.config/openscience/agent/` for your user account. When such a file has a field that is not valid, OpenScience leaves that agent out and `openscience run` shows a warning. A file that changes a built-in agent must be valid: OpenScience does not start without it, because it can hold a restriction.
 
 For a manually authored reviewer:
 

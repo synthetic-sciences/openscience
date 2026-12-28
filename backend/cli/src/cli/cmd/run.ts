@@ -32,6 +32,7 @@ import { ProjectAccess } from "@/project/access"
 import { Vcs } from "@/project/vcs"
 import { EgressRuntime } from "@/sandbox/egress-runtime"
 import { ToolVisibility } from "../../tool/visibility"
+import { Config } from "@/config/config"
 import { RunPaths } from "@/sandbox/run-paths"
 import { HostPrograms } from "@/process/host-programs"
 import { Sandbox } from "@/sandbox/sandbox"
@@ -92,6 +93,8 @@ export type RunInput = {
   delegation?: "off" | "light" | "standard" | "high"
   /** Model workers run on, provider/model. */
   workerModel?: string
+  /** Agents that this process left out. With --attach, only the server knows. */
+  skipped?: Config.SkippedAgent[]
   /** How the lead treats decision points; auto-approve defaults to autonomous. */
   autonomy?: "interactive" | "balanced" | "autonomous"
   /** Wall-clock budget for the work, in seconds. */
@@ -733,6 +736,11 @@ export async function execute(input: RunInput): Promise<number> {
 
   const parts: RunEvents.User["parts"] = [...input.files, { type: "text", text: input.message }]
   emit({ type: "user", parts, command: input.command })
+  for (const agent of input.skipped ?? []) {
+    const message = `The agent ${agent.name} was left out, because its file is not valid. ${agent.path}: ${agent.issues}`
+    if (!emit({ type: "warning", message, path: agent.path }))
+      UI.println(UI.Style.TEXT_WARNING_BOLD + "!", UI.Style.TEXT_NORMAL, message)
+  }
 
   // Headless runs keep delegation: child sessions stream into this run with
   // their parent ids and their usage rolls into `done`. A denied tool call
@@ -1065,6 +1073,7 @@ export const RunCommand = cmd({
         workerModel: args.workerModel,
         autonomy: args.autonomy,
         deadline: args.deadline,
+        skipped: args.attach ? [] : await Config.skippedAgents(),
       })
     }
 

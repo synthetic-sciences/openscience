@@ -178,6 +178,7 @@ Each event has `type`, `timestamp` in milliseconds, and `sessionID`. Events from
 | `tool_use`                   | A completed or failed tool call; inspect `part.state.status`. A `task` result carries the worker's answer in a `<task_result>` envelope.                         |
 | `permission`                 | The permission request and reply.                                                                                                                                |
 | `question`                   | A question the run answered on the agent's behalf, with the answers.                                                                                             |
+| `warning`                    | A `message` about something that did not stop the run, such as an agent file that is not valid, with its `path`.                                                 |
 | `error`                      | An error name and data.                                                                                                                                          |
 | `done`                       | Final `status`, `exitCode`, the root session's `tokens` and `cost`, and `children`: one entry per worker session with its `agent`, `model`, `tokens` and `cost`. |
 

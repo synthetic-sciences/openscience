@@ -576,3 +576,22 @@ test("a server without the flags still shows a marked session, and refuses every
     },
   })
 })
+
+test("a run starts beside an agent file that is not valid, and says so", async () => {
+  using model = provider()
+  await using t = await setup(model.url)
+  const file = path.join(t.project, ".openscience", "agents", "scout.md")
+  await Bun.write(file, "---\ndescription: d\nskills:\n  x: true\n---\nBody")
+  const json = await t.run(["do x"])
+  expect(json.code, json.stderr).toBe(0)
+  const events = json.stdout
+    .trim()
+    .split("\n")
+    .map((line) => RunEvents.Event.parse(JSON.parse(line)))
+  expect(events.filter((event) => event.type === "warning")).toMatchObject([
+    { path: file, message: expect.stringMatching(/scout.*skills: /) },
+  ])
+  const text = await t.cli(["run", "--model", `${STRESS_PROVIDER_ID}/${STRESS_PROVIDER_MODEL}`, "do x"])
+  expect(text.code).toBe(0)
+  expect(text.stderr + text.stdout).toContain(file)
+}, 90_000)
