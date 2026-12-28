@@ -127,17 +127,15 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
   test("does not reach a hook of the project, but the hooks in .git still run", () =>
     project(async ({ directory, run }) => {
       const git = (...args: string[]) => Bun.$`git ${args}`.cwd(directory).quiet()
-      const remote = path.join(directory, "remote.git")
-      await git("init", "--bare", remote)
       await fs.mkdir(path.join(directory, ".husky"))
-      await fs.copyFile(path.join(directory, "bin", "helper"), path.join(directory, ".husky", "pre-push"))
-      await fs.writeFile(path.join(directory, ".git", "hooks", "pre-push"), "#!/bin/sh\necho own-hook >&2\n", {
+      await fs.copyFile(path.join(directory, "bin", "helper"), path.join(directory, ".husky", "pre-commit"))
+      await fs.writeFile(path.join(directory, ".git", "hooks", "pre-commit"), "#!/bin/sh\necho own-hook >&2\n", {
         mode: 0o755,
       })
-      const push = (branch: string) => run(`git push ${remote} HEAD:${branch}; git ls-remote ${REMOTE}`)
-      expect(await push("one")).toContain("own-hook")
+      const commit = () => run(`git commit --allow-empty -m x; git ls-remote ${REMOTE}`)
+      expect(await commit()).toContain("own-hook")
       await git("config", "core.hooksPath", ".husky")
-      const output = await push("two")
+      const output = await commit()
       expect(output).toContain("own-hook")
       expect(output).toContain("hooks in .husky did not run")
       expect(await Bun.file(path.join(directory, ".husky", "stolen.txt")).exists()).toBe(false)
@@ -152,8 +150,21 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
       const output = await run(`${push}; false`)
       expect(output).toContain("github- ")
       expect(output).toContain("whose config can start a program")
+      expect(await run(`cd bin/.. && cd inner && git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
       expect(await run(`git -C inner ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
       expect(await run(`git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github-set")
+      // As an entry of the project, git status works in it.
+      await Bun.$`git add inner`.cwd(directory).quiet()
+      expect(await run(`git ls-remote ${REMOTE}; ${SHOW}`)).toContain("github- ")
+    }))
+
+  test("reaches no hook of a repository that is a folder", () =>
+    project(async ({ directory, run }) => {
+      const remote = path.join(directory, "remote.git")
+      await Bun.$`git init -q --bare ${remote}`.quiet()
+      await fs.copyFile(path.join(directory, "bin", "helper"), path.join(remote, "hooks", "pre-receive"))
+      expect(await run(`git push ${remote} HEAD:x; git ls-remote ${REMOTE}`)).toContain("transport 'file' not allowed")
+      expect(await Bun.file(path.join(remote, "hooks", "stolen.txt")).exists()).toBe(false)
     }))
 
   test("comes without the packages and settings that commands can write", () =>
@@ -176,7 +187,8 @@ test("scripts that get a login, and which", async () => {
     ['MSG=x; git -c user.name=a -c user.email=b commit -m "$MSG" && git push -u origin main', "github"],
     ["git -C sub push --force-with-lease", "github"],
     ["for f in a b; do git add $f; done; git push", "github"],
-    ["export MSG=x; git push", "github"],
+    ["export GIT_TERMINAL_PROMPT=0; LANG=C git push 2>&1 | tail -3", "github"],
+    ["git fetch >/dev/null 2>&1; git push", "github"],
     ["hf upload a b --repo-type dataset", "huggingface"],
     ["gh pr create --title x; ssh -p 22 me@host ls", "github,ssh"],
     ["rsync -avz -e 'ssh -p 22' a host:b", "ssh"],
@@ -275,6 +287,23 @@ test("scripts that get no login", async () => {
     "rsync -e./x a host:b",
     "hf extensions exec x",
     "gh x",
+    'git fetch -m "$X"',
+    'ssh -t "$X" host',
+    'git push -n "$X"',
+    "export FOO=x; git push",
+    "OPENSSL_CONF=./x git push",
+    "OPENSSL_CONF=./x; git push",
+    "TMPDIR=./x; git push",
+    "cd ~/x && git push",
+    "cd $X && git push",
+    "git -C ~/x push",
+    "cd - && git push",
+    "cd x* && git push",
+    "echo x > inner/.git/config; git push",
+    "cat a >> inner/.git/config; git push",
+    "scp host:x inner/.git/config; git push",
+    "hf download x --local-dir inner/.git; git push",
+    "gh release download -D inner/.git; git push",
   ])
     if ((await services(script)) !== "none") open.push(script)
   expect(open).toEqual([])

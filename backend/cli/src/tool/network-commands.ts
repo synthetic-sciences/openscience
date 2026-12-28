@@ -82,7 +82,10 @@ export namespace NetworkCommands {
   const PLAIN = words("cd pwd echo printf true false : exit sleep date ls cat head tail grep wc mkdir set")
   /** Variables that choose which program, server or settings a command uses. */
   const STEERING =
-    /^(PATH|CDPATH|HOME|ENV|BASH.*|SHELL.*|IFS|(LD|DYLD|GIT|GH|HF|SSH|RSYNC|XDG|CURL|PYTHON).*|.*PROXY|.*EDITOR|.*PAGER|VISUAL|BROWSER)$/i
+    /^(PATH|CDPATH|HOME|ENV|BASH.*|SHELL.*|IFS|TE?MP(DIR)?|\w*PATH|(LD|DYLD|GIT|GH|HF|HUGGING|SSH|SSL|OPENSSL|RSYNC|XDG|CURL|REQUESTS|PYTHON).*|.*PROXY|.*EDITOR|.*PAGER|VISUAL|BROWSER)$/i
+
+  /** The only ones that a script may hand to its programs. */
+  const HARMLESS = /^(LANG|LC_\w+|TZ|TERM|CI|NO_COLOR|GIT_TERMINAL_PROMPT|HF_HUB_ENABLE_HF_TRANSFER)$/
 
   // Lists of what is known to start no program of somebody's choice. An option
   // that is missing here costs the login and nothing else, so when in doubt, leave it out.
@@ -121,6 +124,10 @@ export namespace NetworkCommands {
   const unquoted = (word: string) => word.replace(/["'\\]/g, "")
   const long = (arg: string, known: Set<string>) => arg === "--" || known.has(arg.slice(2).split("=")[0]!)
 
+  /** Where the subcommand of git stands in its arguments, or -1. */
+  const subcommand = (args: string[]) =>
+    args.findIndex((arg, index) => !arg.startsWith("-") && !["-c", "-C"].includes(args[index - 1] ?? ""))
+
   /** The words of a command when each is known to be one word, and no option in
    * disguise. A text that is not known comes back empty. */
   function read(command: Node) {
@@ -131,7 +138,11 @@ export namespace NetworkCommands {
       const holds =
         opaque.includes(node.type) || opaque.some((type) => node.descendantsOfType(type).some((found) => !!found))
       const quoted = node.type === "string"
-      if (holds && quoted && TEXTS.has(result[index - 1] ?? "")) {
+      const described =
+        result[0] === "git"
+          ? /^(commit|tag|merge|stash)$/.test(result[1 + subcommand(result.slice(1))] ?? "")
+          : /^(gh|hf)$/.test(result[0] ?? "")
+      if (holds && quoted && described && TEXTS.has(result[index - 1] ?? "")) {
         result.push("")
         continue
       }
@@ -158,7 +169,7 @@ export namespace NetworkCommands {
   function safe(name: string, args: string[]): boolean {
     if (args.some((arg) => arg.includes("::"))) return false
     if (name === "git") {
-      const at = args.findIndex((arg, index) => !arg.startsWith("-") && !["-c", "-C"].includes(args[index - 1] ?? ""))
+      const at = subcommand(args)
       if (at === -1) return args.every((arg) => arg === "--version")
       const global = args.slice(0, at).every((arg, index) => {
         if (arg === "-c") return /^user\.(name|email)=/.test(args[index + 1]!)
@@ -219,10 +230,20 @@ export namespace NetworkCommands {
         continue
       }
       if (!PLAIN.has(name)) others.push(node.text)
-      if (name === "cd" && args?.length === 1) folders.push(args[0]!)
-      else if (name === "cd") others.push(node.text)
+      if (name === "cd") folders.push(args?.length === 1 ? args[0]! : "~")
       if (name === "printf" && (!args || args[0]?.startsWith("-"))) others.push(node.text)
       if (name === "set" && !args?.every((arg) => /^([-+][euxo]+|pipefail)$/.test(arg))) others.push(node.text)
+    }
+
+    // The folder that the shell goes to must be the one that is examined.
+    if (folders.some((folder) => !/^[\w./@+][\w./@+-]*$/.test(folder))) others.push("a folder that is not a plain path")
+    // A git command must not meet settings that this same script has just written.
+    if (programs.some((name) => path.basename(name) === "git")) {
+      const file = all("file_redirect").find((node) => !/^\d*(>>?|&>)\s*\/dev\/null$|^\d*>&\d$/.test(node.text))
+      const fetched = all("command").find((node) =>
+        /^\S*(hf|huggingface-cli|scp|rsync|gh\b.*\bdownload)\b/.test(node.text),
+      )
+      if (file || fetched) others.push((file ?? fetched)!.text)
     }
 
     const loops = ["for_statement", "c_style_for_statement", "select_statement"].flatMap(all)
@@ -230,6 +251,9 @@ export namespace NetworkCommands {
       ...all("variable_assignment").map((node) => node.child(0)?.text.split("[")[0] ?? ""),
       ...loops.flatMap((node) => node.children.filter((child) => child?.type === "variable_name").map((n) => n!.text)),
     ]
+    const handed = all("variable_assignment")
+      .filter((node) => ["command", "declaration_command"].includes(node.parent?.type ?? ""))
+      .map((node) => node.child(0)?.text ?? "")
     const plain = new Set(["export", "variable_name", "variable_assignment"])
     // The shell runs commands in the text of an index, a number or some ${...}.
     const unread =
@@ -244,7 +268,9 @@ export namespace NetworkCommands {
       all("declaration_command").some((node) => node.children.some((child) => child && !plain.has(child.type)))
     const other = unread
       ? "shell syntax that can change its programs"
-      : (names.find((name) => STEERING.test(name)) ?? others[0]?.slice(0, 80))
+      : (handed.find((name) => !HARMLESS.test(name)) ??
+        names.find((name) => STEERING.test(name) && !HARMLESS.test(name)) ??
+        others[0]?.slice(0, 80))
     return { programs, services: new Set(programs.map((name) => LOGINS[path.basename(name)]!)), folders, other }
   }
 

@@ -15,8 +15,11 @@ function ask(cwd: string, ...args: string[]) {
   const env = { ...process.env, ...gitSafety(process.env), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull }
   return new Promise<string>((resolve) => {
     if (!git) return resolve("")
-    execFile(git, args, { cwd, env, timeout: 2_000, killSignal: "SIGKILL" }, (error, stdout) =>
-      resolve(error ? "" : stdout.trim()),
+    execFile(
+      git,
+      args,
+      { cwd, env, maxBuffer: 256 * 1024 * 1024, timeout: 5_000, killSignal: "SIGKILL" },
+      (error, stdout) => resolve(error ? "" : stdout.trim()),
     )
   })
 }
@@ -43,10 +46,24 @@ export async function untrustedRepository(cwd: string, folders: string[], writab
     (found, folder) => [...new Set([...found, ...found.map((from) => path.resolve(from, folder))])],
     [cwd],
   )
-  if (places.length > 32) return cwd
-  for (const place of places.filter((item) => existsSync(item))) {
-    const common = await ask(place, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if (!common || !(await changeable(common, "config", writable))) continue
+  // A folder that is not there yet can only come from a `git clone` in the same
+  // command: nothing else in a command with a login writes files.
+  const waiting = places.filter((item) => existsSync(item))
+  const seen = new Set<string>()
+  for (let place = waiting.pop(); place; place = waiting.pop()) {
+    if (seen.size > 64) return place
+    const [top, common] = (
+      await ask(place, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+    ).split("\n")
+    if (!top || !common || seen.has(top)) continue
+    seen.add(top)
+    // git also works in the repositories that are entries of this one.
+    const entries = (await ask(top, "ls-files", "--stage", "-z")).split("\0")
+    for (const entry of entries.filter((line) => line.startsWith("160000 "))) {
+      const inner = path.join(top, entry.slice(entry.indexOf("\t") + 1))
+      if (existsSync(path.join(inner, ".git"))) waiting.push(inner)
+    }
+    if (!(await changeable(common, "config", writable))) continue
     const settings = (await ask(place, "config", "--list", "--show-scope", "--name-only")).split("\n")
     const known = settings
       .filter((line) => line && !line.startsWith("command\t"))
@@ -71,12 +88,24 @@ export async function loginHooks(cwd: string, writable: string[], env: Record<st
   const hooks = common && !(await changeable(common, "hooks", writable)) ? path.join(common, "hooks") : os.devNull
   const settings = { ...env, ...gitSafety(env) }
   const count = Number(settings.GIT_CONFIG_COUNT)
+  const added = [
+    ["core.hooksPath", hooks],
+    // Not into a repository that this command, or one before it, put in the project.
+    ["diff.ignoreSubmodules", "dirty"],
+    ["push.recurseSubmodules", "no"],
+  ]
   return {
     env: {
       ...settings,
-      GIT_CONFIG_COUNT: String(count + 1),
-      [`GIT_CONFIG_KEY_${count}`]: "core.hooksPath",
-      [`GIT_CONFIG_VALUE_${count}`]: hooks,
+      GIT_CONFIG_COUNT: String(count + added.length),
+      ...Object.fromEntries(
+        added.flatMap(([key, value], index) => [
+          [`GIT_CONFIG_KEY_${count + index}`, key],
+          [`GIT_CONFIG_VALUE_${count + index}`, value],
+        ]),
+      ),
+      // A push to a folder runs the hooks of the repository there.
+      GIT_ALLOW_PROTOCOL: "https:http:ssh:git",
     },
     skipped: configured && path.resolve(cwd, configured) !== hooks ? configured : undefined,
   }
