@@ -304,7 +304,7 @@ function AssistantTrace(props: {
         .flatMap((carrier) => data.store.part[carrier.id] ?? emptyParts)
         .filter((part) => part.type === "text" && agentMessage(part) !== undefined)
         .map((part) => ({ message: last, part })),
-    ).map((row) => (row.kind === "note" ? { ...row, label: `${row.label} (not read yet)` } : row))
+    ).map((row) => (row.kind === "note" ? { ...row, label: `Not read yet · ${row.label}` } : row))
   }
   const rows = createMemo(() => {
     const all = [...buildTraceRows(entries()), ...unread()]

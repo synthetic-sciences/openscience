@@ -2492,7 +2492,7 @@ describe("trace control", () => {
     await ready(() => host.querySelector('[data-kind="notice"] button') !== null)
     const detail = host.querySelector<HTMLButtonElement>('[data-kind="notice"] button')!
     expect(detail.textContent).toContain("Message from the parent agent: Use new.csv, not old.csv.")
-    expect(detail.textContent!.includes("not read yet")).toBe(!read)
+    expect(detail.textContent!.startsWith("Not read yet · ")).toBe(!read)
     detail.click()
     await ready(() => detail.getAttribute("aria-expanded") === "true")
     expect(host.querySelector('[data-kind="notice"] [data-slot="trace-note-text"]')?.textContent).toBe(said)
