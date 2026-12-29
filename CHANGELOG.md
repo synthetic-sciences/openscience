@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- In a Git project on a busy Linux computer, a sandboxed compute job or command no longer fails to start with `bwrap: Can't find source path …/.git/commondir`.
+
 - `openscience run` stays open for a compute job that the agent started, also when the agent ends its turn without waiting for the job. Before, the run ended as completed and stopped the job, and its result was lost. A subagent is now told to wait for its own compute jobs, so the main agent gets the result in its report.
 
 - `openscience run --stdin-messages` lets the program that started a run send more messages to its main agent while it works, one JSON object per line. The JSON output says for each message whether it was accepted or came too late.
