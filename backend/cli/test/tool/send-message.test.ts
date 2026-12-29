@@ -472,3 +472,60 @@ test("with only messages to subagents, a subagent gets the correction and cannot
     { to_subagent: true },
   )
 }, 30_000)
+
+const off = { to_subagent: false, to_parent: false, between_subagents: false }
+const single = [
+  { ...off, to_subagent: true },
+  { ...off, to_parent: true },
+  { ...off, between_subagents: true },
+]
+
+test.each(single)(
+  "every agent tries every direction, and only what is on arrives: %j",
+  async (allowed) => {
+    const ids = Promise.withResolvers<string[]>()
+    const down = Promise.withResolvers<void>()
+    const side = Promise.withResolvers<void>()
+    await run(
+      {
+        LEAD: async (request, turn) => {
+          if (turn === 1) return [start("ALPHA"), start("BETA")]
+          if (turn === 2) {
+            const started = [taskID(request, 0), taskID(request, 1)]
+            await until(() => started.every((id) => SessionPrompt.activeController(id)))
+            ids.resolve(started)
+            return send(started[0]!, "MESSAGE-DOWN")
+          }
+          down.resolve()
+          return "Done."
+        },
+        ALPHA: async (_, turn) => {
+          if (turn === 1) {
+            await down.promise
+            return [...send("parent", "MESSAGE-UP"), ...send((await ids.promise)[1]!, "MESSAGE-SIDE")]
+          }
+          side.resolve()
+          return "REPORT-A"
+        },
+        BETA: async (_, turn) => {
+          if (turn === 1) await side.promise
+          return "REPORT-B"
+        },
+      },
+      async ({ seen, id }) => {
+        const received = (name: string, text: string) => seen[name]!.some((request) => request.text.includes(text))
+        await until(() => received("LEAD", "REPORT-A") && received("LEAD", "REPORT-B"))
+        await idle(id)
+        expect({
+          to_subagent: received("ALPHA", "MESSAGE-DOWN"),
+          to_parent: received("LEAD", "MESSAGE-UP"),
+          between_subagents: received("BETA", "MESSAGE-SIDE"),
+        }).toEqual(allowed)
+        expect(seen.LEAD![0]!.tools.includes("send_message")).toBe(allowed.to_subagent)
+        expect(seen.ALPHA![0]!.tools.includes("send_message")).toBe(Object.values(allowed).includes(true))
+      },
+      allowed,
+    )
+  },
+  30_000,
+)

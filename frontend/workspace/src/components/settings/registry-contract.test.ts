@@ -43,6 +43,7 @@ describe("settings registry source contract", () => {
       "Usage",
       "Models",
       "Local models",
+      "Subagents",
       "Skills",
       "Tools",
       "Connectors",
@@ -52,7 +53,6 @@ describe("settings registry source contract", () => {
       "Network",
       "Browser",
       "Sandbox",
-      "Subagents",
       "Storage",
     ])
     expect(SETTINGS_SECTIONS.map((section) => section.label)).toEqual(["Account", "Models", "Research", "System"])

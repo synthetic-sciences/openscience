@@ -35,6 +35,7 @@ export const SETTINGS_PANEL_IDS = [
   "usage",
   "models",
   "local-models",
+  "subagents",
   "skills",
   "scientific-tools",
   "connectors",
@@ -44,7 +45,6 @@ export const SETTINGS_PANEL_IDS = [
   "network",
   "browser",
   "sandbox",
-  "subagents",
   "storage",
 ] as const
 
@@ -111,6 +111,13 @@ export const SETTINGS_PANELS: SettingsPanel[] = [
     section: "inference",
     component: lazy(() => import("./LocalModels")),
   },
+  {
+    id: "subagents",
+    title: "Subagents",
+    icon: "network",
+    section: "inference",
+    component: lazy(() => import("./SubagentsPanel")),
+  },
   // ── Capabilities ──
   {
     id: "skills",
@@ -175,13 +182,6 @@ export const SETTINGS_PANELS: SettingsPanel[] = [
     icon: "terminal-square",
     section: "runtime",
     component: lazy(() => import("./Sandbox")),
-  },
-  {
-    id: "subagents",
-    title: "Subagents",
-    icon: "network",
-    section: "runtime",
-    component: lazy(() => import("./SubagentsPanel")),
   },
   { id: "storage", title: "Storage", icon: "database", section: "runtime", component: lazy(() => import("./Storage")) },
 ]
