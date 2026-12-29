@@ -330,6 +330,8 @@ type Metadata = {
     count?: number
     job?: JobBroker.Job
     plan?: JobBroker.Plan
+    /** The job wakes this session when it ends; `openscience run` stays open for it. */
+    will_wake?: boolean
   }
   compute?: JobBroker.Plan & {
     name: string
@@ -1060,7 +1062,7 @@ export function createComputeJobTool(base?: JobBroker.Options) {
         const woken = await armWake(ctx, job.id, resolved)
         return {
           title: `Compute job: ${input.name}`,
-          metadata: complete,
+          metadata: { ...complete, compute_job: { ...complete.compute_job, will_wake: woken } },
           output: `${staged}Dispatched ${plan.provider} job ${job.id}. Status: ${job.status} after ${Math.round(settle.graceMs / 1000)} s.${
             woken
               ? " It will wake you with its outcome when it ends: continue with other work, or end your turn and the wake starts a new one. Use compute_job wait only if nothing else can proceed; do not poll with shell sleep."
@@ -1133,7 +1135,7 @@ export function createComputeJobTool(base?: JobBroker.Options) {
         const report = result.changed.includes("settled") ? await settledReport(result.job, state.resolved) : undefined
         return {
           title: `Compute job: ${result.job.name}`,
-          metadata: { compute_job: { action: input.action, job: result.job } },
+          metadata: { compute_job: { action: input.action, job: result.job, will_wake: woken } },
           output: json({
             ...(report ?? summary(result.job)),
             changed: result.changed,

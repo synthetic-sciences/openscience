@@ -209,6 +209,18 @@ function provider(options: { secret: string; hold?: () => Promise<void> }) {
       // The lead starts a slow local compute job and waits once; the wait
       // times out, the job wakes the lead when it settles, and the run must
       // still be alive to carry that turn.
+      // The lead ends its turn on the dispatch itself, without a wait.
+      if (prompt.includes("RUN_COMPUTE_DISPATCH")) {
+        if (prompt.includes("ended with status")) return text("RUN_COMPUTE_WOKE")
+        if (prompt.includes("Dispatched local job")) return text("The job is running; it will wake me.")
+        return call("compute_job", {
+          action: "start",
+          name: "Slow probe",
+          purpose: "Exercise the wake path.",
+          command: "sleep 6; echo COMPUTE_WAKE_DONE",
+          target: { kind: "local" },
+        })
+      }
       if (prompt.includes("RUN_COMPUTE_WAKE")) {
         if (prompt.includes("ended with status")) return text("RUN_COMPUTE_WOKE")
         if (prompt.includes("will_wake")) return text("Waiting for the job; it will wake me.")
@@ -806,6 +818,31 @@ describe("openscience run headless harness", () => {
       },
     })
   }, 30_000)
+
+  test("a dispatched compute job keeps the run alive when the lead ends its turn without a wait", async () => {
+    const stub = provider({ secret: "" })
+    servers.push(stub.server)
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(stub.baseURL) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: async () => {
+        await trustProject()
+        await Provider.invalidate()
+      },
+      fn: async () => {
+        using _grace = computeJobTesting({ settleGraceMs: 1_000 })
+        const client = sdk(tmp.path)
+        const sessionID = (await client.session.create({})).data!.id
+        const { out, code } = run({ sdk: client, sessionID, message: "RUN_COMPUTE_DISPATCH now", policy: "allow" })
+        expect(await code).toBe(0)
+        const events = out.events()
+        const texts = events.flatMap((event) => (event.type === "text" ? [event.part.text] : []))
+        expect(texts).toEqual(["The job is running; it will wake me.", "RUN_COMPUTE_WOKE"])
+        expect(events.at(-1)).toMatchObject({ type: "done", status: "completed" })
+        expect(stub.requests.at(-1)).toContain("ended with status succeeded")
+      },
+    })
+  }, 60_000)
 
   test("a compute job still running keeps the run alive, and its end wakes the lead", async () => {
     const stub = provider({ secret: "" })

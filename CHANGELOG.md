@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- `openscience run` stays open for a compute job that the agent started, also when the agent ends its turn without waiting for the job. Before, the run ended as completed and stopped the job, and its result was lost.
+
 - `openscience run --stdin-messages` lets the program that started a run send more messages to its main agent while it works, one JSON object per line. The JSON output says for each message whether it was accepted or came too late.
 
 - Settings has a **Subagents** page for worker models, limits and messages between agents. They were at the end of **General**.

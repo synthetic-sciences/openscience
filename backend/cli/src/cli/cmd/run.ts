@@ -541,6 +541,9 @@ export async function execute(input: RunInput): Promise<number> {
   const pendingBackground = new Set<string>()
   // Compute jobs the lead started and has not yet seen settle.
   const pendingCompute = new Set<string>()
+  // The wakes that arrived: a job that ends as its dispatch returns can wake
+  // the lead before the event of that dispatch is read.
+  const wakes: string[] = []
 
   const deadline = input.deadline ? Date.now() + input.deadline * 1000 : undefined
   const rootBusy = () =>
@@ -608,8 +611,10 @@ export async function execute(input: RunInput): Promise<number> {
         // The wake for a compute job arrives in this session as a synthetic
         // text part naming the job: it is the signal that the job is no longer
         // pending, whether it ended or could not be watched.
-        if (part.type === "text" && part.synthetic && pendingCompute.size > 0)
+        if (part.type === "text" && part.synthetic && part.text.startsWith("Compute job ")) {
+          wakes.push(part.text)
           for (const id of [...pendingCompute]) if (part.text.includes(id)) pendingCompute.delete(id)
+        }
 
         if (part.type === "tool" && (part.state.status === "completed" || part.state.status === "error")) {
           if (!claimToolPartEmission(emittedToolParts, part)) continue
@@ -617,14 +622,16 @@ export async function execute(input: RunInput): Promise<number> {
             const job = part.state.metadata?.jobId
             if (part.state.metadata?.background === true && typeof job === "string") pendingBackground.add(job)
           }
-          // A compute job outlives the turn that waited on it and wakes the
+          // A compute job outlives the turn that started it and wakes the
           // lead when it settles, so a run that ended at the lead's idle would
           // stop with the work still computing and the wake unheard. Only a
-          // wait that armed a wake is tracked, and the wake itself clears it.
+          // call that armed a wake is tracked, and the wake itself clears it.
           if (part.tool === "compute_job" && part.state.status === "completed") {
-            const job = (part.state.metadata as { compute_job?: { job?: { id?: unknown } } })?.compute_job?.job
-            if (typeof job?.id === "string" && part.state.output.includes('"will_wake": true'))
-              pendingCompute.add(job.id)
+            const call = (part.state.metadata as { compute_job?: { job?: { id?: unknown }; will_wake?: unknown } })
+              ?.compute_job
+            const id = call?.job?.id
+            if (typeof id === "string" && call?.will_wake === true && !wakes.some((text) => text.includes(id)))
+              pendingCompute.add(id)
           }
           if (emit({ type: "tool_use", part })) continue
           const [tool, color] = TOOL[part.tool] ?? [part.tool, UI.Style.TEXT_INFO_BOLD]
