@@ -113,6 +113,7 @@
     "nanoid": "3.3.18",
     "node-gyp": "12.4.0",
     "postcss": "8.5.23",
+    "parse5": "8.1.1",
     "proxy-addr": "2.0.8",
     "socket.io-parser": "4.2.7",
     "tar": "8.2.3",
