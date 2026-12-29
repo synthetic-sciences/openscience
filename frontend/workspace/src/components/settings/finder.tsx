@@ -59,7 +59,7 @@ const shortcuts: Choice[] = [
     anchor: "subagent-defaults",
     label: "Subagent defaults",
     scope: "This device",
-    terms: "subagents worker model allowance deadline",
+    terms: "subagents worker model allowance deadline messages between agents",
   },
   {
     id: "ace",

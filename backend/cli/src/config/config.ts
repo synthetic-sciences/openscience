@@ -2130,7 +2130,9 @@ export namespace Config {
     return Object.keys(config).every(
       (key) =>
         refreshOnly.has(key as keyof Info) ||
-        (key === "skills" && Object.keys(config.skills ?? {}).every((field) => field === "disabled")),
+        (key === "skills" && Object.keys(config.skills ?? {}).every((field) => field === "disabled")) ||
+        // The tool list is made for each step, so running agents get or lose the tool in their next one.
+        (key === "experimental" && Object.keys(config.experimental ?? {}).every((field) => field === "agent_messages")),
     )
   }
 

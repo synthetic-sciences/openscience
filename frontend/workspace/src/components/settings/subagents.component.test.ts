@@ -41,6 +41,7 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
   const refreshed = new Set<() => void>()
   const state = {
     settings,
+    experimental: undefined as Record<string, unknown> | undefined,
     providers: { connected: ["fixture"], all: [fixtureProvider()] } as { connected: string[]; all: unknown[] },
     status: { roles: [] } as unknown,
     statusFails: false,
@@ -109,11 +110,12 @@ async function mount(settings: Record<string, unknown> = {}, catalog?: Promise<v
           500,
         )
       if (state.reject) return json({ message: "Disk is read-only" }, 503)
-      const config = body as { subagents: Record<string, unknown> }
+      const config = body as { subagents: Record<string, unknown>; experimental?: Record<string, unknown> }
       state.settings = config.subagents
+      if (config.experimental) state.experimental = { ...state.experimental, ...config.experimental }
     }
     if (state.readError) return json({ message: "Config is unavailable" }, 503)
-    return json({ subagents: state.settings })
+    return json({ subagents: state.settings, experimental: state.experimental })
   })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
@@ -250,6 +252,26 @@ test("saving converts minutes and writes only user-global subagent defaults", as
   expect(app.state.requests.every((request) => request.directory === null)).toBe(true)
   expect(app.state.requests.every((request) => request.project === null)).toBe(true)
   expect(app.state.requests.some((request) => request.path === "/config")).toBe(false)
+})
+
+test("messages between agents are off until switched on, and a save that does not change them leaves them out", async () => {
+  const app = await mount()
+  const messages = () => app.host.querySelectorAll<HTMLInputElement>('input[role="switch"]')[1]!
+  const saved = async (count: number) => {
+    app.save()
+    await ready(() => app.state.writes.length === count && app.button("Save subagent defaults")?.disabled === false)
+    return (app.state.writes.at(-1) as { experimental?: unknown }).experimental
+  }
+  expect(app.host.textContent).toContain("Messages between agents")
+  expect(messages().checked).toBe(false)
+  messages().click()
+  expect(await saved(1)).toEqual({ agent_messages: true })
+  expect(messages().checked).toBe(true)
+  app.fill("Paid allowance (USD)", "3")
+  expect(await saved(2)).toBeUndefined()
+  messages().click()
+  expect(await saved(3)).toEqual({ agent_messages: false })
+  expect(messages().checked).toBe(false)
 })
 
 test("a failed save keeps all edits available for an explicit retry", async () => {

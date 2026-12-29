@@ -14,6 +14,25 @@ const log = Log.create({ service: "tool.send-message" })
  * each other come to an end. */
 const LIMIT = 20
 
+/** How long a subagent waits for its answer. After that it ends with the
+ * question in its report, and the parent can continue it with the answer. */
+const WAIT = 5 * 60_000
+
+/** Whether the parent is in a task call that returns only with this subagent's report. */
+async function blocked(parentID: string, childID: string) {
+  for await (const item of MessageV2.stream(parentID)) {
+    if (item.info.role !== "assistant") continue
+    return item.parts.some(
+      (part) =>
+        part.type === "tool" &&
+        part.tool === "task" &&
+        part.state.status === "running" &&
+        (part.state.metadata?.sessionId === childID || part.state.input.task_id === childID),
+    )
+  }
+  return false
+}
+
 function envelope(input: { from: string; reply: string; message: string; subagent: boolean }) {
   return [
     `<agent-message from="${input.from}">`,
@@ -54,6 +73,10 @@ export const SendMessageTool = Tool.define("send_message", {
   parameters: z.object({
     to: z.string().describe('"parent", or the task id of a subagent (ses_...). "list" shows who you can reach.'),
     message: z.string().trim().min(1).max(8_000).describe("The message, complete in itself"),
+    wait: z
+      .boolean()
+      .optional()
+      .describe('Only with to="parent": wait up to 5 minutes for the answer, when you cannot work without it.'),
   }),
   async execute(params, ctx) {
     const self = await Session.get(ctx.sessionID)
@@ -88,6 +111,12 @@ export const SendMessageTool = Tool.define("send_message", {
     if (sent >= LIMIT)
       return refuse(`you reached the limit of ${LIMIT} messages for this request. Finish with what you have.`)
 
+    const wait = params.wait === true && target.id === parent?.id
+    if (wait && (await blocked(target.id, self.id)))
+      return refuse(
+        "your parent waits for your report and cannot answer before you end. End now and put the question in your final answer: your parent can continue you with the answer.",
+      )
+
     const down = target.parentID === self.id
     const from = down ? "your parent agent" : `subagent ${self.id}`
     const text = envelope({
@@ -107,9 +136,22 @@ export const SendMessageTool = Tool.define("send_message", {
       return refuse(
         "this agent does not work now. If you have just started it, send the message again after your next step. If it has ended, call task with its task_id.",
       )
+    const title = target.id === parent?.id ? "to the parent agent" : `to "${target.title}"`
+    const metadata = { sent: true, sessionId: target.id }
+    if (wait) {
+      ctx.metadata({ title: `${title}, waiting for the answer`, metadata })
+      const answered = await SessionPrompt.heard({ sessionID: self.id, abort: ctx.abort, timeout: WAIT })
+      return {
+        title,
+        metadata,
+        output: answered
+          ? "Sent. A message arrived: read it below. If it is not your answer, do what it says and ask again if you still need the answer."
+          : "Sent, but no answer came in time. If you cannot work without it, end now and put the question in your final answer: your parent can continue you with the answer.",
+      }
+    }
     return {
-      title: target.id === parent?.id ? "to the parent agent" : `to "${target.title}"`,
-      metadata: { sent: true, sessionId: target.id },
+      title,
+      metadata,
       output: "Sent. The agent reads it in its next step. Continue your own work; do not wait for a reply.",
     }
   },

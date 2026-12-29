@@ -1,10 +1,12 @@
 import { beforeEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
+import { Config } from "../../src/config/config"
 import { WorkerSettings } from "../../src/config/worker-settings"
 import { Instance } from "../../src/project/instance"
 import { Plugin } from "../../src/plugin"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
+import { ToolRegistry } from "../../src/tool/registry"
 import { SendMessageTool } from "../../src/tool/send-message"
 import { tmpdir } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
@@ -312,4 +314,92 @@ test("a subagent that was stopped with its parent does not start the parent agai
     expect(seen.LEAD).toHaveLength(1)
     expect(JSON.stringify(await Session.messages({ sessionID: id }))).not.toContain("AFTER-STOP")
   })
+}, 30_000)
+
+const ask = [{ name: "send_message", input: { to: "parent", message: "WHICH-FILE?", wait: true } }]
+
+test("a subagent that waits gets the answer in the same run, also when the parent had ended its turn", async () => {
+  await run(
+    {
+      LEAD: (request, turn) => {
+        if (turn === 1) return [start("ALPHA")]
+        if (request.text.includes("WHICH-FILE?") && !request.text.includes("REPORT")) {
+          const sent = request.results.some((result) => result.includes("Sent."))
+          return sent ? "Answered." : send(taskID(request), "USE-NEW-CSV")
+        }
+        return "Done."
+      },
+      ALPHA: (_, turn) => (turn === 1 ? ask : "REPORT"),
+    },
+    async ({ seen, id }) => {
+      await until(() => seen.LEAD!.at(-1)!.text.includes("REPORT"))
+      await idle(id)
+      // Two calls: the question, and the answer read right after the wait.
+      expect(seen.ALPHA).toHaveLength(2)
+      expect(seen.ALPHA![1]!.text).toContain("USE-NEW-CSV")
+      expect(seen.ALPHA![1]!.results[0]).toContain("A message arrived")
+    },
+  )
+}, 30_000)
+
+test("a subagent does not wait for a parent that itself waits for its report", async () => {
+  await run(
+    {
+      LEAD: (_, turn) =>
+        turn === 1 ? [{ ...start("ALPHA"), input: { ...start("ALPHA").input, background: false } }] : "Done.",
+      ALPHA: (_, turn) => (turn === 1 ? ask : "The question is: WHICH-FILE?"),
+    },
+    async ({ seen, id }) => {
+      await idle(id)
+      expect(seen.ALPHA![1]!.results[0]).toContain("Not sent")
+      expect(seen.ALPHA![1]!.results[0]).toContain("final answer")
+      expect(seen.LEAD![1]!.results[0]).toContain("WHICH-FILE?")
+      expect(seen.LEAD![1]!.text).not.toContain("agent-message")
+    },
+  )
+}, 30_000)
+
+test("a wait ends without an answer when its time is over, and stops with the turn", async () => {
+  const outcome = Promise.withResolvers<unknown[]>()
+  await run(
+    {
+      LEAD: async () => {
+        const [session] = await Array.fromAsync(Session.list())
+        const wait = (abort: AbortSignal, timeout: number) =>
+          SessionPrompt.heard({ sessionID: session!.id, abort, timeout }).catch((error) => String(error))
+        const stop = new AbortController()
+        const stopped = wait(stop.signal, 10_000)
+        stop.abort(new Error("STOPPED"))
+        outcome.resolve([await wait(new AbortController().signal, 20), await stopped])
+        return "Done."
+      },
+    },
+    async () => expect(await outcome.promise).toEqual([false, "Error: STOPPED"]),
+  )
+}, 30_000)
+
+test("the switch in Settings changes the offered tools at once and leaves running work alone", async () => {
+  const disposed: string[] = []
+  const work = Instance.state(
+    () => ({}),
+    async () => void disposed.push("disposed"),
+  )
+  await using tmp = await tmpdir({ git: true })
+  try {
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const running = work()
+        expect(await ToolRegistry.ids()).not.toContain("send_message")
+        await Config.updateGlobal({ experimental: { agent_messages: true } })
+        expect(await ToolRegistry.ids()).toContain("send_message")
+        await Config.updateGlobal({ experimental: { agent_messages: false } })
+        expect(await ToolRegistry.ids()).not.toContain("send_message")
+        expect(work()).toBe(running)
+        expect(disposed).toEqual([])
+      },
+    })
+  } finally {
+    await Config.unsetGlobal(["experimental"])
+  }
 }, 30_000)

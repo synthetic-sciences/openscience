@@ -225,6 +225,8 @@ export namespace SessionPrompt {
           }[]
           /** Messages from other agents that the loop has not read yet. */
           told?: Promise<unknown>
+          /** A tool of the current step waits for such a message. */
+          heard?: PromiseWithResolvers<boolean>
           /** The loop has read its last message; only its cleanup is left. */
           ended?: boolean
         }
@@ -669,7 +671,26 @@ export namespace SessionPrompt {
       }
     })()
     active.told = Promise.allSettled([active.told, written])
+    active.heard?.resolve(true)
     return written
+  }
+
+  /** Wait until another agent has written to this running session. False when
+   * nothing came in time; rejects when the turn is stopped. */
+  export async function heard(input: { sessionID: string; abort: AbortSignal; timeout: number }) {
+    const active = state()[input.sessionID]
+    if (!active) return false
+    if (active.told) return true
+    const waiting = (active.heard ??= Promise.withResolvers<boolean>())
+    const limit = AbortSignal.any([input.abort, AbortSignal.timeout(input.timeout)])
+    const stop = () => waiting.resolve(false)
+    limit.addEventListener("abort", stop, { once: true })
+    if (limit.aborted) stop()
+    const result = await waiting.promise
+    limit.removeEventListener("abort", stop)
+    if (active.heard === waiting) active.heard = undefined
+    input.abort.throwIfAborted()
+    return result
   }
 
   /** Skills whose instructions a completed skill load already put into this

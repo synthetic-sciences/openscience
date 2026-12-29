@@ -107,10 +107,11 @@ function createDraft() {
   const [state, setState] = createStore<{
     fields: Fields
     enabled: boolean
+    messages: boolean
     deep: WorkerEntry[]
     fast: WorkerEntry[]
     /** Lists as last stored; the status route reports these, not unsaved edits. */
-    stored: { deep: WorkerEntry[]; fast: WorkerEntry[] }
+    stored: { deep: WorkerEntry[]; fast: WorkerEntry[]; messages: boolean }
     newer: boolean
     loaded: boolean
     loading: boolean
@@ -129,9 +130,10 @@ function createDraft() {
       walletCap: DEFAULT_WALLET_CAP.toString(),
     },
     enabled: SubagentDefaults.enabled,
+    messages: false,
     deep: [],
     fast: [],
-    stored: { deep: [], fast: [] },
+    stored: { deep: [], fast: [], messages: false },
     newer: false,
     loaded: false,
     loading: false,
@@ -163,10 +165,12 @@ export function Subagents(props: { services?: Services } = {}) {
   const apply = (config: Config & { subagents?: Settings }) => {
     const value = config.subagents
     setState("enabled", value?.enabled ?? SubagentDefaults.enabled)
+    const messages = config.experimental?.agent_messages === true
     setState({
+      messages,
       deep: value?.deep ?? [],
       fast: value?.fast ?? [],
-      stored: { deep: value?.deep ?? [], fast: value?.fast ?? [] },
+      stored: { deep: value?.deep ?? [], fast: value?.fast ?? [], messages },
     })
     setState("fields", {
       usd: (value?.usd ?? SubagentDefaults.usd).toString(),
@@ -313,7 +317,10 @@ export function Subagents(props: { services?: Services } = {}) {
       fast: state.fast,
       walletCap: fields.walletCap.trim() ? Number(fields.walletCap) : DEFAULT_WALLET_CAP,
     }
-    const config: Config & { subagents: Settings } = { subagents: settings }
+    const config: Config & { subagents: Settings } = {
+      subagents: settings,
+      ...(state.messages !== state.stored.messages ? { experimental: { agent_messages: state.messages } } : {}),
+    }
     setState({ saving: true, saved: false, error: undefined })
     void sdk.client.global.config
       .update({ config })
@@ -397,6 +404,20 @@ export function Subagents(props: { services?: Services } = {}) {
           "Added to the subscription allowance only with your approval.",
           true,
         )}
+        <Row>
+          <RowCopy
+            title="Messages between agents"
+            description="Experimental. The main agent and its subagents can correct and ask each other while they work. Each message can start model calls that you pay for."
+          />
+          <Switch
+            hideLabel
+            checked={state.messages}
+            disabled={!state.loaded || state.saving}
+            onChange={(messages) => setState({ messages, saved: false, dirty: true, error: undefined })}
+          >
+            Messages between agents
+          </Switch>
+        </Row>
       </Card>
       <div class="flex flex-col gap-4 mt-4">
         <p class="text-12-regular text-text-weak px-1">
