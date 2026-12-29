@@ -46,6 +46,8 @@ async function run(
   model: ReturnType<typeof provider>,
   input: Partial<RunInput>,
   seen: (event: RunEvents.Event, write: (line: string) => void) => void,
+  /** Runs before the run gets the answer to one of its own requests. */
+  answered?: (path: string, write: (line: string) => void) => Promise<void>,
 ) {
   await using tmp = await tmpdir({ git: true, config: stressProviderConfig(model.baseURL) })
   const pipe = new TransformStream<Uint8Array, Uint8Array>()
@@ -61,7 +63,15 @@ async function run(
     fn: async () => {
       const sdk = createOpenScienceClient({
         baseUrl: "http://openscience.internal",
-        fetch: Server.internalFetch(),
+        fetch: Object.assign(
+          async (...args: Parameters<typeof fetch>) => {
+            const request = new Request(...args)
+            const response = await Server.internalFetch()(request)
+            await answered?.(new URL(request.url).pathname, write)
+            return response
+          },
+          { preconnect: fetch.preconnect },
+        ),
         directory: tmp.path,
       })
       return execute({
@@ -135,6 +145,48 @@ test("a message at the very end is answered when it was accepted, else it is rep
     expect(result.events.at(-1)!.type).toBe("done")
   }
 }, 60_000)
+
+test("two messages in one step are answered together, and the run ends at once", async () => {
+  const both = Promise.withResolvers<void>()
+  const model = provider(async (_, turn) => {
+    if (turn === 1) await both.promise
+    return `ANSWER-${turn}`
+  })
+  const count = { accepted: 0 }
+  const result = await run(model, {}, (event, write) => {
+    if (event.type === "user") write(line("m1", "MESSAGE-ONE") + line("m2", "MESSAGE-TWO"))
+    if (event.type === "message" && ++count.accepted === 2) both.resolve()
+  })
+  expect(model.requests).toHaveLength(2)
+  expect(model.requests[1]).toContain("MESSAGE-ONE")
+  expect(model.requests[1]).toContain("MESSAGE-TWO")
+  const last = result.events.findLast((event) => event.type === "text")!
+  expect(result.events.at(-1)!.timestamp - last.timestamp).toBeLessThan(5_000)
+}, 30_000)
+
+test("a message that is accepted while the run looks for open requests is answered", async () => {
+  const accepted = Promise.withResolvers<void>()
+  const state = { answers: 0, sent: false }
+  const model = provider((prompt) => (prompt.includes("ONE-MORE") ? "SECOND-ANSWER" : "FIRST-ANSWER"))
+  const result = await run(
+    model,
+    {},
+    (event) => {
+      if (event.type === "text") state.answers++
+      if (event.type === "message") accepted.resolve()
+    },
+    async (path, write) => {
+      if (!path.endsWith("/message") || !state.answers || state.sent) return
+      state.sent = true
+      write(line("m1", "ONE-MORE"))
+      await accepted.promise
+    },
+  )
+  expect(state.sent).toBe(true)
+  expect(result.messages[0]).toMatchObject({ status: "accepted" })
+  expect(model.requests.at(-1)).toContain("ONE-MORE")
+  expect(result.events.findLast((event) => event.type === "text")).toMatchObject({ part: { text: "SECOND-ANSWER" } })
+}, 30_000)
 
 test("a run that never starts reports its waiting message as too late, before done", async () => {
   const model = provider(() => "NEVER")

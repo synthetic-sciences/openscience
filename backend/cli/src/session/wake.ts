@@ -47,12 +47,18 @@ export namespace SessionWake {
     return {}
   }
 
+  /** Whether the agent has answered a message. One reply answers all the
+   * messages that came before it, and names the newest. */
+  export function answered(messages: { info: { role: string; parentID?: string } }[], id: string) {
+    return messages.some((item) => item.info.role === "assistant" && (item.info.parentID ?? "") >= id)
+  }
+
   /** Run the session's loop until it has answered this message. */
   export async function answer(input: { sessionID: string; messageID: string }) {
     for (let attempt = 0; attempt < 3; attempt++) {
       await SessionPrompt.loop(input.sessionID).catch(() => undefined)
       const messages = await Session.messages({ sessionID: input.sessionID })
-      if (messages.some((item) => item.info.role === "assistant" && item.info.parentID === input.messageID)) return true
+      if (answered(messages, input.messageID)) return true
     }
     return false
   }

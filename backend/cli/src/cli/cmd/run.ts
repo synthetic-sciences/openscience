@@ -473,6 +473,8 @@ export async function execute(input: RunInput): Promise<number> {
   const begun = Promise.withResolvers<void>()
   // Messages from stdin on their way into the session.
   let writing = 0
+  // How many there were: one can arrive and be written during another check.
+  let writes = 0
 
   // The root session plus every descendant created by delegation; requests
   // from unrelated sessions on a shared server are left alone.
@@ -565,17 +567,19 @@ export async function execute(input: RunInput): Promise<number> {
     if (await rootBusy()) return true
     const messages = (await sdk.session.messages({ sessionID }).catch(() => undefined))?.data ?? []
     if ((messages.at(-1)?.info.id ?? "") > seen) return true
-    const answered = new Set(messages.flatMap((item) => (item.info.role === "assistant" ? [item.info.parentID] : [])))
-    return messages.some((item) => item.info.role === "user" && !answered.has(item.info.id))
+    const newest = messages.findLast((item) => item.info.role === "user")
+    return !!newest && !SessionWake.answered(messages, newest.info.id)
   }
   // Ends the run once the root has neither a turn running nor one starting;
   // a turn that started meanwhile ends the run at its own idle.
-  const guard = () =>
+  const guard = () => {
+    const before = writes
     setTimeout(async () => {
-      if (finished || (await rootBusy()) || writing > 0) return
+      if (finished || (await rootBusy()) || writes !== before) return
       finished = true
       controller.abort()
     }, IDLE_GRACE_MS.settled)
+  }
   const processor = (async () => {
     for await (const event of events.stream) {
       if (finished) break
@@ -719,7 +723,8 @@ export async function execute(input: RunInput): Promise<number> {
 
       if (event.type === "session.idle" && event.properties.sessionID === sessionID) {
         if (pendingBackground.size === 0 && pendingCompute.size === 0) {
-          if (!(await turnOwed()) && writing === 0) {
+          const before = writes
+          if (!(await turnOwed()) && writing === 0 && writes === before) {
             // From here on a message from stdin is too late.
             finished = true
             break
@@ -848,6 +853,7 @@ export async function execute(input: RunInput): Promise<number> {
     await begun.promise
     if (finished) return answer("too_late")
     writing++
+    writes++
     await SessionPrompt.prompt({
       sessionID,
       agent,
@@ -902,7 +908,7 @@ export async function execute(input: RunInput): Promise<number> {
   // its report. A worker quicker than the grace has already left the pending
   // set by now while the root is still busy on its report, so a busy root is
   // waited for too. Bounded by the run's deadline when it has one.
-  if (!settled && (pendingBackground.size > 0 || pendingCompute.size > 0 || (await turnOwed()))) {
+  if (!settled && (pendingBackground.size > 0 || pendingCompute.size > 0 || (await turnOwed()) || writing > 0)) {
     while (!settled) {
       if (deadline && Date.now() > deadline + IDLE_GRACE_MS.settled) break
       settled = await settle(processor, 5_000)

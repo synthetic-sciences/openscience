@@ -47,7 +47,7 @@ The agent reads the message in its next step, as a further request from you. Wit
 
 | Status     | Meaning                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------- |
-| `accepted` | The agent has the message. The run does not end before the agent answers it.              |
+| `accepted` | The agent has the message. The run does not end before the agent answers it, unless `--deadline` or an error ends it.              |
 | `too_late` | The run was already ending. The agent did not get the message.                            |
 | `failed`   | The line is not valid, or the message could not be saved. `error` gives the reason.        |
 
