@@ -2,7 +2,7 @@ import type { Part, ToolPart } from "@synsci/sdk/v2/client"
 import type { ResearchTraceEntry } from "./research-trace"
 import { collapsibleTracePart, settledCollapsible, traceFamily } from "./research-trace"
 import { toolChanges, writtenFiles, reasoningDisplayText } from "./tool-display"
-import { wakeLabel } from "./session-turn-carrier"
+import { agentMessage, wakeLabel } from "./session-turn-carrier"
 
 /**
  * The activity trace as a list of rows, the way Cursor presents work: one
@@ -113,6 +113,11 @@ export function buildTraceRows(entries: ResearchTraceEntry[]): TraceRow[] {
       const notebook = part.metadata?.["openscience.notebook"] as { label?: unknown } | undefined
       if (typeof notebook?.label === "string") {
         rows.push({ kind: "note", entry, text: part.text.trim(), label: notebook.label })
+        return
+      }
+      const message = agentMessage(part)
+      if (message !== undefined) {
+        rows.push({ kind: "note", entry, text: message, label: noteLabel(wakeLabel(part) ?? message) })
         return
       }
       const text = wakeLabel(part) ?? part.text.replace(/<\/?system-reminder[^>]*>/g, "").trim()

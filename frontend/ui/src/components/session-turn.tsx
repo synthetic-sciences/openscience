@@ -56,7 +56,7 @@ import { createStore } from "solid-js/store"
 import { createAutoScroll } from "../hooks"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { responseText } from "./session-turn-response"
-import { isContinuationCarrier } from "./session-turn-carrier"
+import { agentMessage, isContinuationCarrier } from "./session-turn-carrier"
 import { headerProgress, progressStatus } from "./session-turn-progress"
 import { elapsedLabel, visibleResearchTrace, type ResearchTraceEntry } from "./research-trace"
 import {
@@ -293,8 +293,21 @@ function AssistantTrace(props: {
   })
   // Expanded, the whole trace appears as rows, chronological, with narration
   // in place; collapsed, collapsedTraceRows keeps what the reader needs.
+  // A message from another agent that this one has not read yet has no reply to
+  // stand before, so it closes the trace until the next step reads it.
+  const unread = () => {
+    const last = props.messages.at(-1)
+    if (!props.working || !last) return []
+    return buildTraceRows(
+      (props.carriers ?? [])
+        .filter((carrier) => carrier.id > last.id)
+        .flatMap((carrier) => data.store.part[carrier.id] ?? emptyParts)
+        .filter((part) => part.type === "text" && agentMessage(part) !== undefined)
+        .map((part) => ({ message: last, part })),
+    ).map((row) => (row.kind === "note" ? { ...row, label: `${row.label} (not read yet)` } : row))
+  }
   const rows = createMemo(() => {
-    const all = buildTraceRows(entries())
+    const all = [...buildTraceRows(entries()), ...unread()]
     if (props.expanded) return all
     return collapsedTraceRows(all, {
       working: props.working,
