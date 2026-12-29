@@ -29,7 +29,7 @@ A job can specify a working directory, packages, resource requirements, output p
 
 ## Follow the job
 
-A job that finishes within 30 seconds of dispatch comes back in the same step: its outcome, the tail of its command output and what it delivered, so a short computation costs one tool call rather than a start, a wait, a logs and an artifacts call. A longer job is dispatched and wakes the conversation with its outcome when it ends, so the agent goes on with other work in the meantime instead of polling.
+A job that finishes within 30 seconds of dispatch comes back in the same step: its outcome, the tail of its command output and what it delivered, so a short computation costs one tool call rather than a start, a wait, a logs and an artifacts call. A longer job is dispatched and wakes the conversation with its outcome when it ends, so the agent goes on with other work in the meantime instead of polling. A subagent waits for its own jobs, because its last answer is its report to the main agent.
 
 Use the project **Compute** view or ask about the job identifier:
 
@@ -64,13 +64,13 @@ Some remote runs retain resources or outputs for recovery. After verifying deliv
 
 ## Diagnose failure before retrying
 
-| Symptom | Next check |
-| --- | --- |
-| No available target | [Compute setup](/openscience/compute) and [Remote compute](/openscience/remote-compute). |
-| Input file missing | Selected working directory and staged input paths. |
-| Package or executable missing | Target environment and installation plan. |
-| Command failed | Recent output, exit status, and minimal reproduction. |
-| Command succeeded but outputs are missing | Expected paths, delivery state, and retained outputs. |
-| Job seems stuck | Target status, scheduler queue, resource request, and timeout. |
+| Symptom                                   | Next check                                                                               |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| No available target                       | [Compute setup](/openscience/compute) and [Remote compute](/openscience/remote-compute). |
+| Input file missing                        | Selected working directory and staged input paths.                                       |
+| Package or executable missing             | Target environment and installation plan.                                                |
+| Command failed                            | Recent output, exit status, and minimal reproduction.                                    |
+| Command succeeded but outputs are missing | Expected paths, delivery state, and retained outputs.                                    |
+| Job seems stuck                           | Target status, scheduler queue, resource request, and timeout.                           |
 
 Record the failed attempt and job identifier so the next run can change the relevant condition instead of repeating it.

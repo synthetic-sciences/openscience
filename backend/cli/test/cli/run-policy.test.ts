@@ -209,6 +209,28 @@ function provider(options: { secret: string; hold?: () => Promise<void> }) {
       // The lead starts a slow local compute job and waits once; the wait
       // times out, the job wakes the lead when it settles, and the run must
       // still be alive to carry that turn.
+      // A subagent starts a job that outlives its dispatch, and does what the
+      // tool tells it: end its turn for a wake, or wait for the job.
+      if (prompt.includes("RUN_COMPUTE_CHILD")) {
+        const report = prompt.match(/CHILD_REPORT \w+/)?.[0]
+        if (report) return text(`RUN_CHILD_DONE ${report}`)
+        return done
+          ? text("RUN_CHILD_LOST")
+          : call("task", { description: "Run a probe", prompt: "CHILD_JOB run the probe", subagent_type: "ml" })
+      }
+      if (prompt.includes("CHILD_JOB")) {
+        const started = prompt.match(/Dispatched local job ([\w-]+)\./)
+        if (prompt.includes("succeeded")) return text("CHILD_REPORT finished")
+        if (prompt.includes("It will wake you")) return text("The job is running; it will wake me.")
+        if (started) return call("compute_job", { action: "wait", job_id: started[1], seconds: 60 })
+        return call("compute_job", {
+          action: "start",
+          name: "Slow probe",
+          purpose: "Exercise a job of a subagent.",
+          command: "sleep 4",
+          target: { kind: "local" },
+        })
+      }
       // The lead ends its turn on the dispatch itself, without a wait.
       if (prompt.includes("RUN_COMPUTE_DISPATCH")) {
         if (prompt.includes("ended with status")) return text("RUN_COMPUTE_WOKE")
@@ -840,6 +862,28 @@ describe("openscience run headless harness", () => {
         expect(texts).toEqual(["The job is running; it will wake me.", "RUN_COMPUTE_WOKE"])
         expect(events.at(-1)).toMatchObject({ type: "done", status: "completed" })
         expect(stub.requests.at(-1)).toContain("ended with status succeeded")
+      },
+    })
+  }, 60_000)
+
+  test("a subagent waits for its compute job, so its report has the result", async () => {
+    const stub = provider({ secret: "" })
+    servers.push(stub.server)
+    await using tmp = await tmpdir({ git: true, config: stressProviderConfig(stub.baseURL) })
+    await Instance.provide({
+      directory: tmp.path,
+      init: async () => {
+        await trustProject()
+        await Provider.invalidate()
+      },
+      fn: async () => {
+        using _grace = computeJobTesting({ settleGraceMs: 1_000 })
+        const client = sdk(tmp.path)
+        const sessionID = (await client.session.create({})).data!.id
+        const { out, code } = run({ sdk: client, sessionID, message: "RUN_COMPUTE_CHILD now", policy: "allow" })
+        expect(await code).toBe(0)
+        const texts = out.events().flatMap((event) => (event.type === "text" ? [event.part.text] : []))
+        expect(texts).toEqual(["CHILD_REPORT finished", "RUN_CHILD_DONE CHILD_REPORT finished"])
       },
     })
   }, 60_000)
