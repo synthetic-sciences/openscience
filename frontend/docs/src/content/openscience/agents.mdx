@@ -84,7 +84,7 @@ This is experimental and off by default. To turn it on, add this to `openscience
 }
 ```
 
-Agents then get `send_message`. The main agent can write to a worker that runs in the background, a worker can write to the agent that started it, and workers of the same agent can write to each other. The receiver reads the message in its next step; the sender does not wait. A worker's message also wakes a main agent that has ended its turn. A worker that has ended does not get the message, and the sender is told so. An agent can send at most 20 messages for one request, and each message can start model calls that you pay for.
+Agents then get `send_message`. The main agent can write to a worker that runs in the background, a worker can ask the agent that started it a question during its work (only the main agent can ask you), and workers of the same agent can write to each other. The receiver reads the message in its next step; the sender does not wait. A worker's message also wakes a main agent that has ended its turn. A worker that has ended does not get the message, and the sender is told so. An agent can send at most 20 messages for one request, and each message can start model calls that you pay for.
 
 Only the latest assistant message's text after its final tool call counts as the
 result; earlier progress text cannot make an unfinished worker look complete. A

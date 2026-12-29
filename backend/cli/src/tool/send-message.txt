@@ -1,4 +1,3 @@
-Send a short message to another agent of this task while it works: your parent agent, a subagent that you started in the background, or another subagent of the same parent.
-The receiver reads it in its next step. You do not get a reply here and must not wait for one: continue your own work. A reply arrives as a message.
-Use it for facts that change the other agent's work: a correction, a new constraint, a result it needs, a problem that you found. Do not send progress reports, thanks or questions about status.
+Send a message to another agent of this task while it works: a background subagent (after task has returned its id), your parent, or another subagent of the same parent. It is read in the receiver's next step. Do not wait for a reply: it arrives as a message.
+Your final answer is delivered to your parent automatically, so do not also send your results. Write to your parent only when you need an answer during your work, for example one that only the user can give: the parent can ask the user, you cannot.
 A subagent that has ended does not get the message: call task with its task_id instead.
