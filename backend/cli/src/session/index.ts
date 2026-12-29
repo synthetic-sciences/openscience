@@ -962,12 +962,10 @@ export namespace Session {
         if (!Number.isFinite(value) || value < 0) return 0
         return value
       }
-      // The SDK can use NaN for omitted cached usage. Sanitize before
-      // subtracting so an unknown cache count cannot erase known input.
-      const cacheReadInputTokens = safe(
-        input.usage.inputTokenDetails?.cacheReadTokens ?? input.usage.cachedInputTokens ?? 0,
-      )
+      // The SDK can use NaN for omitted cached usage. `reported` turns it into
+      // null, so an unknown cache count cannot erase known input.
       const observed = UsageLogging.reported(input.usage, input.metadata, input.model.providerID).usage
+      const cacheReadInputTokens = observed.cached_input_tokens ?? 0
       const cacheWriteInputTokens = observed.cache_creation_input_tokens ?? 0
 
       const excludesCachedTokens = !!(input.metadata?.["anthropic"] || input.metadata?.["bedrock"])
@@ -984,7 +982,7 @@ export namespace Session {
       const adjustedInputTokens = implicitWrite ? 0 : uncachedInputTokens
       const adjustedCacheWriteTokens = implicitWrite ? uncachedInputTokens : cacheWriteInputTokens
       const outputTokens = safe(input.usage.outputTokens ?? 0)
-      const reasoningTokens = safe(input.usage.outputTokenDetails?.reasoningTokens ?? input.usage.reasoningTokens ?? 0)
+      const reasoningTokens = observed.reasoning_tokens ?? 0
       // TokenUsage treats reasoning as a subset of output. Gemini
       // (candidatesTokenCount beside thoughtsTokenCount) and xAI chat
       // (completion_tokens beside reasoning_tokens) bill it outside

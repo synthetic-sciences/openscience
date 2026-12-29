@@ -695,6 +695,10 @@ export namespace SessionProcessor {
       part(callID: string) {
         return toolcalls[callID]
       },
+      /** A recorded call that no execution has picked up. */
+      unstarted() {
+        return Object.values(toolcalls).some((part) => part.state.status === "pending")
+      },
       claim(callID: string, name: string) {
         const canonical = InvalidCall.tool(name)
         const existing = names.get(callID)
@@ -1003,9 +1007,13 @@ export namespace SessionProcessor {
        * before the processor consumes the call event. The execution envelope
        * can prevent the action regardless of stream ordering.
        */
-      async guardRepeat(toolName: string, args: unknown, ask: Tool.Context["ask"]) {
+      async guardRepeat(toolCallID: string, toolName: string, args: unknown, ask: Tool.Context["ask"]) {
         if (toolName === "invalid") return
-        if (!isDoomLoop(await turnPartsNow(), toolName, args)) return
+        // Tools start at the provider finish, when the step's later calls are
+        // already recorded. Judge this call by the ones before it only.
+        const parts = await turnPartsNow()
+        const position = parts.findLastIndex((part) => part.type === "tool" && part.callID === toolCallID)
+        if (!isDoomLoop(position < 0 ? parts : parts.slice(0, position + 1), toolName, args)) return
         await ask({
           permission: "doom_loop",
           patterns: [toolName],
@@ -1149,6 +1157,7 @@ export namespace SessionProcessor {
                 ...request,
                 route: traceRoute,
                 trace: { messageID: input.assistantMessage.id, attempt: attempt + 1 },
+                acceptUnknownFinish: (step) => !requireCompletion || !incompleteStep(step),
                 onResponse: () => progress("waiting_first_token"),
                 onModelResolved: (model) => {
                   resolved.model = model
@@ -1292,6 +1301,8 @@ export namespace SessionProcessor {
                         },
                         metadata,
                       })
+                      // Some providers omit the terminal tool-result event.
+                      // Apply an outcome that settled before this part existed.
                       await toolOutcomes.running(part as MessageV2.ToolPart)
                     }
                   }
@@ -1474,6 +1485,9 @@ export namespace SessionProcessor {
                     overflow = true
                     input.assistantMessage.finish = "compact"
                   }
+                  // The SDK runs no local call after an abnormal finish. Say so
+                  // instead of ending the turn as if the model had answered.
+                  if (value.finishReason === "other" && toolOutcomes.unstarted()) throw new StreamIncompleteError()
                   break
 
                 case "text-start":

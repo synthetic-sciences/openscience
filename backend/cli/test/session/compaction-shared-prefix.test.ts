@@ -223,3 +223,69 @@ function system(body: Body) {
     .map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content)))
     .join("\n")
 }
+
+test.each([
+  ["text and a tool call", "## Objective\n- Answer questions", false],
+  ["only a tool call", "", true],
+])("a summary reply with %s", async (_name, summary, failed) => {
+  using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const text = JSON.stringify(((await request.json()) as Body).messages)
+      if (text.includes("title generator")) return reply("A title")
+      if (!text.includes("Output exactly this Markdown structure")) return reply("ANSWER")
+      const call = { index: 0, id: "call_1", type: "function", function: { name: "read", arguments: "{}" } }
+      return new Response(
+        `${summary ? chunk({ role: "assistant", content: summary }, null) : ""}${chunk({ tool_calls: [call] }, null)}${chunk({}, "tool_calls")}data: [DONE]\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+  await using tmp = await tmpdir({
+    git: true,
+    config: {
+      model: `${PROVIDER}/${MODEL}`,
+      small_model: `${PROVIDER}/${MODEL}`,
+      enabled_providers: [PROVIDER],
+      billing: { llm: "byok" as const },
+      compaction: { tailTurns: 1 },
+      provider: {
+        [PROVIDER]: {
+          name: "Prefix fixture",
+          npm: "@ai-sdk/openai-compatible",
+          env: [],
+          options: { apiKey: "local-only", baseURL: `${server.url.origin}/v1` },
+          models: { [MODEL]: { name: MODEL, tool_call: true, limit: { context: 128_000, output: 4_096 } } },
+        },
+      },
+    },
+  })
+  await Instance.provide({
+    directory: tmp.path,
+    init: async () => {
+      await trustProject()
+      await Provider.invalidate()
+    },
+    fn: async () => {
+      const session = await Session.create({ title: "Summary with a call" })
+      const model = { providerID: PROVIDER, modelID: MODEL }
+      for (const text of ["QUESTION:first", "QUESTION:second"])
+        await SessionPrompt.prompt({ sessionID: session.id, model, agent: "research", parts: [{ type: "text", text }] })
+      await SessionCompaction.create({
+        sessionID: session.id,
+        agent: "research",
+        model,
+        auto: false,
+        trigger: "manual",
+      })
+      await SessionPrompt.loop(session.id)
+      const record = (await Session.messages({ sessionID: session.id })).findLast(
+        (message) => message.info.role === "assistant" && message.info.summary,
+      )!
+      expect(record.info.role === "assistant" && !!record.info.error).toBe(failed)
+      expect(record.parts.some((part) => part.type === "tool")).toBe(false)
+      if (!failed) expect(record.parts.some((part) => part.type === "text" && part.text === summary)).toBe(true)
+    },
+  })
+})

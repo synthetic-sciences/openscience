@@ -138,7 +138,7 @@ export namespace SessionPrompt {
   export function toolInputSchema(model: Provider.Model, item: Tool.Contract & { id: string }) {
     // A model supplies input; defaults and transforms belong to validation.
     // Output schemas incorrectly mark defaulted input fields as required.
-    const schema = ProviderTransform.schema(model, Tool.schema(item.parameters, "input"))
+    const schema = ProviderTransform.schema(model, Tool.schema(item.parameters))
     return jsonSchema(schema as any, {
       validate(args) {
         return Tool.validate(item.id, item, args)
@@ -2539,7 +2539,7 @@ export namespace SessionPrompt {
         async execute(args, options) {
           const ctx = context(args, options)
           return input.processor.executeTool(options.toolCallId, item.id, args, async () => {
-            await input.processor.guardRepeat(item.id, args, ctx.ask)
+            await input.processor.guardRepeat(options.toolCallId, item.id, args, ctx.ask)
             return item.execute(args, ctx)
           })
         },
@@ -2562,7 +2562,7 @@ export namespace SessionPrompt {
       item.execute = async (args, opts) => {
         const ctx = context(args, opts)
         return input.processor.executeTool(opts.toolCallId, key, args, async () => {
-          await input.processor.guardRepeat(key, args, ctx.ask)
+          await input.processor.guardRepeat(opts.toolCallId, key, args, ctx.ask)
           return PlanMode.run(key, ctx.agent, async () => {
             await Plugin.trigger(
               "tool.execute.before",

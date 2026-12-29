@@ -166,7 +166,7 @@ async function surface(subagents: Record<string, unknown>) {
   let result: { description: string; schema: unknown } | undefined
   await fixture({ subagents }, async () => {
     const tool = await TaskTool.init()
-    result = { description: tool.description, schema: Tool.schema(tool.parameters, "output") }
+    result = { description: tool.description, schema: Tool.schema(tool.parameters) }
   })
   return result!
 }

@@ -8,16 +8,37 @@ import { SearchDedupe } from "@/session/search-dedupe"
 import { SubagentBudget } from "@/session/subagent-budget"
 
 export namespace Tool {
-  export function schema(parameters: z.ZodType, io: "input" | "output") {
-    const schema = z.toJSONSchema(parameters, { io })
-    // Zod 4.6 compacts nullable primitives to type arrays. Keep the anyOf
-    // form for providers that accept only a single string in type.
-    for (const field of Object.values(schema.properties ?? {})) {
-      if (typeof field !== "object" || !Array.isArray(field.type) || field.anyOf) continue
-      field.anyOf = field.type.map((type) => ({ type }))
-      delete field.type
-    }
+  export function schema(parameters: z.ZodType) {
+    const schema = z.toJSONSchema(parameters, { io: "input" })
+    expandTypes(schema)
     return { ...schema }
+  }
+
+  /** Zod 4.6 compacts nullable primitives to type arrays, after its override
+   * hook has run. Restore the anyOf form for providers that accept only a
+   * single string in type. Only schema positions are visited, so a literal
+   * default or example that looks like a schema stays as written. */
+  function expandTypes(node: z.core.JSONSchema._JSONSchema | undefined) {
+    if (typeof node !== "object") return
+    if (Array.isArray(node.type) && !node.anyOf) {
+      node.anyOf = node.type.map((type) => ({ type }))
+      delete node.type
+    }
+    const items = Array.isArray(node.items) ? node.items : [node.items]
+    for (const child of [
+      ...Object.values(node.properties ?? {}),
+      ...Object.values(node.patternProperties ?? {}),
+      ...Object.values(node.$defs ?? {}),
+      ...(node.anyOf ?? []),
+      ...(node.oneOf ?? []),
+      ...(node.allOf ?? []),
+      ...(node.prefixItems ?? []),
+      ...items,
+      node.additionalProperties,
+      node.propertyNames,
+      node.not,
+    ])
+      expandTypes(child)
   }
 
   interface Metadata {
