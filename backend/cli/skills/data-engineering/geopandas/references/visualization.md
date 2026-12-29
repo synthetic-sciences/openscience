@@ -34,7 +34,7 @@ gdf.plot(column='population', cmap='OrRd', legend=True)
 
 ### Classification Schemes
 
-Requires: `uv pip install mapclassify`
+Requires an additional package that the example imports or that GeoPandas names in its error message
 
 ```python
 # Quantiles
@@ -155,7 +155,7 @@ plt.show()
 
 ## Interactive Maps
 
-Requires: `uv pip install folium`
+Requires an additional package that the example imports or that GeoPandas names in its error message
 
 ```python
 # Create interactive map
@@ -195,7 +195,7 @@ gdf.boxplot(column='population', by='region')
 
 ## Basemaps with Contextily
 
-Requires: `uv pip install contextily`
+Requires an additional package that the example imports or that GeoPandas names in its error message
 
 ```python
 import contextily as ctx
@@ -215,7 +215,7 @@ plt.show()
 
 ## Cartographic Projections with CartoPy
 
-Requires: `uv pip install cartopy`
+Requires an additional package that the example imports or that GeoPandas names in its error message
 
 ```python
 import cartopy.crs as ccrs

@@ -49,10 +49,7 @@ Comprehensive guide to generating images with Stable Diffusion using the Hugging
 
 ### Installation
 
-```bash
-pip install diffusers transformers accelerate torch
-pip install xformers  # Optional: memory-efficient attention
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic text-to-image
 

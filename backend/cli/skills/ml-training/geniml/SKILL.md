@@ -23,15 +23,11 @@ Geniml is a Python package for building machine learning models on genomic inter
 
 Install geniml using uv:
 
-```bash
-uv uv pip install geniml
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For ML dependencies (PyTorch, etc.):
 
-```bash
-uv uv pip install 'geniml[ml]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Development version from GitHub:
 

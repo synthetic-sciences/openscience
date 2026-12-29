@@ -36,10 +36,7 @@ compatibility work, or features not yet available in the MLIR implementation.
 Use `uv add` in standalone examples; follow the user's existing project package manager when one
 is already configured.
 
-```bash
-uv add "numba-cuda[cu12]==0.30.*"    # For CUDA 12.x (pulls in numba and CUDA components)
-uv add "numba-cuda[cu13]==0.30.*"    # For CUDA 13.x
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 The NVIDIA `numba-cuda` package is the out-of-tree implementation of the established
 `numba.cuda` target (Numba's built-in target is deprecated). It keeps the `numba.cuda` namespace

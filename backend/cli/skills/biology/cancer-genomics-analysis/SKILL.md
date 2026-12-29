@@ -28,15 +28,10 @@ Cancer Genomics Analysis provides computational pipelines for processing and int
 
 ## Installation
 
-```bash
-uv pip install pyvcf3 cyvcf2 pysam scikit-learn networkx gseapy pandas numpy matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For command-line tools (optional):
-```bash
-# GATK, SnpEff, CNVkit are installed separately
-# conda install -c bioconda gatk4 snpeff cnvkit
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Start
 

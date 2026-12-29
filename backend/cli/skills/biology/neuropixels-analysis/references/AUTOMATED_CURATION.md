@@ -33,9 +33,6 @@ Bombcell classifies units into 4 categories:
 ### Installation
 
 ```bash
-# Python
-pip install bombcell
-
 # Or development version
 git clone https://github.com/Julie-Fabre/bombcell.git
 cd bombcell/py_bombcell
@@ -189,7 +186,6 @@ Track the same neurons across recording days.
 ### Installation
 
 ```bash
-pip install UnitMatchPy  # the Python version of UnitMatch
 # Do NOT `pip install unitmatch`: that PyPI name is an unrelated placeholder.
 # Or from source
 git clone https://github.com/EnnyvanBeest/UnitMatch.git

@@ -40,12 +40,6 @@ Use Model Merging when you need to:
 git clone https://github.com/arcee-ai/mergekit.git
 cd mergekit
 pip install -e .
-
-# Or via pip
-pip install mergekit
-
-# Optional: Transformer library
-pip install transformers torch
 ```
 
 ## Quick Start

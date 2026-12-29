@@ -45,12 +45,6 @@ High-performance serving framework for LLMs and VLMs with RadixAttention for aut
 ### Installation
 
 ```bash
-# pip install (recommended)
-pip install "sglang[all]"
-
-# With FlashInfer (faster, CUDA 11.8/12.1)
-pip install sglang[all] flashinfer -i https://flashinfer.ai/whl/cu121/torch2.4/
-
 # From source
 git clone https://github.com/sgl-project/sglang.git
 cd sglang

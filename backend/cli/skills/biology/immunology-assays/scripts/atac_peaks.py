@@ -66,8 +66,8 @@ def check_macs2():
         return version
     except FileNotFoundError:
         raise RuntimeError(
-            "MACS2 not found. Install with: pip install macs2\n"
-            "Or: conda install -c bioconda macs2"
+            "MACS2 not found. Install the official package\n"
+            "Or: install the official package"
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError("MACS2 version check timed out.")

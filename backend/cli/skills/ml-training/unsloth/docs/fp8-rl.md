@@ -108,18 +108,13 @@ os.environ["UNSLOTH_VLLM_STANDBY"] = "1"
 
 Simply update Unsloth or install Unsloth in a new virtual environment for H100, L4, RTX 50x, RTX 40x, H200s, B200s, and any NVIDIA GPU (consumer or data center grade) released after the RTX 4090.
 
-To update Unsloth: `pip install --upgrade --force-reinstall --no-cache-dir --no-deps unsloth unsloth_zoo`Or make a new environment:
+To update Unsloth, use its official install instructions. Or make a new environment:
 
 {% code overflow="wrap" %}
 
 ```bash
 python -m venv unsloth_env
 source unsloth_env/bin/activate
-
-pip install unsloth vllm
-pip install --pre torchao --index-url https://download.pytorch.org/whl/nightly/cu128 --force-reinstall
-pip install --pre fbgemm-gpu fbgemm-gpu-genai --index-url https://download.pytorch.org/whl/cu128 --force-reinstall
-pip install --upgrade numba numpy
 ```
 
 {% endcode %}

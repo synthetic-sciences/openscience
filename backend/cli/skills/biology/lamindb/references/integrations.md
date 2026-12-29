@@ -53,9 +53,6 @@ export AWS_SECRET_ACCESS_KEY=minioadmin
 ### Google Cloud Storage
 
 ```python
-# Install GCP extras
-pip install 'lamindb[gcp]'
-
 # Initialize with GCS
 lamin init --storage gs://my-bucket/path \
   --db postgresql://user:pwd@host:port/db
@@ -459,10 +456,9 @@ cell_types = bt.CellType.from_values(adata.obs.cell_type)
 Track wet lab experiments:
 
 ```python
-# Install wetlab module
-pip install 'lamindb[wetlab]'
-
 # Use wetlab registries
+# Do NOT install `lamindb-wetlab` from PyPI: that name is a third-party placeholder.
+# Confirm the current module name in the LaminDB documentation.
 import lamindb_wetlab as wetlab
 
 # Track experiments, samples, protocols
@@ -472,10 +468,9 @@ experiment = wetlab.Experiment(name="RNA-seq batch 1").save()
 ### Clinical Data (OMOP)
 
 ```python
-# Install clinical module
-pip install 'lamindb[clinical]'
-
 # Use OMOP common data model
+# Do NOT install `lamindb-clinical`: no such PyPI project exists.
+# Confirm the current module name in the LaminDB documentation.
 import lamindb_clinical as clinical
 
 # Track clinical data

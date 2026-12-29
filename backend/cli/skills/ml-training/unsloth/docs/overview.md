@@ -71,7 +71,7 @@ Install locally with pip (recommended) for Linux or WSL devices:
 
 
 Copy
-pip install unsloth
+Use the official install instructions of the project.
 Use our official Docker image: unsloth/unsloth. Read our Docker guide.
 
 For Windows install instructions, see here.

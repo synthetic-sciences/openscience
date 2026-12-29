@@ -48,9 +48,6 @@ NVIDIA's open-source library for optimizing LLM inference with state-of-the-art 
 # Docker (recommended)
 docker pull nvidia/tensorrt_llm:latest
 
-# pip install
-pip install tensorrt_llm==1.2.0rc3
-
 # Requires CUDA 13.0.0, TensorRT 10.13.2, Python 3.10-3.12
 ```
 

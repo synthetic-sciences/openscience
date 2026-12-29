@@ -7,7 +7,6 @@ The pyzotero CLI connects to your **local Zotero 7 installation** (not the remot
 ## Installation
 
 ```bash
-uv add "pyzotero[cli]"
 # or run without installing:
 uvx --from "pyzotero[cli]" pyzotero search -q "your query"
 ```

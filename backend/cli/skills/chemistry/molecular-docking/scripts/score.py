@@ -31,12 +31,12 @@ try:
     from rdkit.Chem import AllChem, rdmolops, Descriptors
     from rdkit import Geometry
 except ImportError:
-    sys.exit("ERROR: RDKit is required. Install with: pip install rdkit-pypi")
+    sys.exit("ERROR: RDKit is required. Install the official package")
 
 try:
     import numpy as np
 except ImportError:
-    sys.exit("ERROR: NumPy is required. Install with: pip install numpy")
+    sys.exit("ERROR: NumPy is required. Install the official package")
 
 # Optional: ProLIF for advanced interaction fingerprinting
 HAS_PROLIF = False

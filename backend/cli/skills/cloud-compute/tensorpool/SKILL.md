@@ -27,7 +27,6 @@ Use this skill for TensorPool cluster, job, and storage workflows. Treat provide
 For an independently authenticated user shell, install and inspect the CLI rather than guessing its version. This does not make a user-owned install eligible for the saved-key broker:
 
 ```bash
-python -m pip install tensorpool
 tp --help
 tp --no-input me
 ```

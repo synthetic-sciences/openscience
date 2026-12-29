@@ -17,9 +17,6 @@ Complete training guide based on DeepSpeed official documentation and production
 ### Requirements
 
 ```bash
-# Install DeepSpeed v0.6.0 or higher
-pip install deepspeed>=0.6.0
-
 # Clone Megatron-DeepSpeed
 git clone https://github.com/microsoft/Megatron-DeepSpeed
 cd Megatron-DeepSpeed

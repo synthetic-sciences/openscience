@@ -265,7 +265,6 @@ unsloth_inference(messages, temperature = 1.0, top_p = 0.95, top_k = 40, min_p =
 We first download GLM-4.7 via some Python code, then launch it via llama-server in a separate terminal:
 
 ```python
-# !pip install huggingface_hub hf_transfer
 import os
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
 from huggingface_hub import snapshot_download
@@ -306,7 +305,6 @@ unsloth_inference(messages, temperature = 0.7, top_p = 1.0, top_k = -1, min_p = 
 We first download Devstral 2 via some Python code, then launch it via llama-server:
 
 ```python
-# !pip install huggingface_hub hf_transfer
 import os
 os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
 from huggingface_hub import snapshot_download

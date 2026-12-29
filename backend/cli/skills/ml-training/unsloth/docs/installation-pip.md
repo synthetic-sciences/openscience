@@ -4,29 +4,21 @@
 
 **Install with pip (recommended) for the latest pip release:**
 
-```bash
-pip install unsloth
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 To use **uv**:
 
-```bash
-pip install --upgrade pip && pip install uv
-uv pip install unsloth
-```
+Install the packages that this section uses, from their confirmed official names.
 
 To install **vLLM and Unsloth** together, do:
 
-```bash
-uv pip install unsloth vllm
-```
+Install the packages that this section uses, from their confirmed official names.
 
 To install the **latest main branch** of Unsloth, do:
 
 {% code overflow="wrap" %}
 
 ```bash
-pip install unsloth
 pip uninstall unsloth unsloth_zoo -y && pip install --no-deps git+https://github.com/unslothai/unsloth_zoo.git && pip install --no-deps git+https://github.com/unslothai/unsloth.git
 ```
 
@@ -40,8 +32,6 @@ For **venv and virtual environments installs** to isolate your installation to n
 apt install python3.10-venv python3.11-venv python3.12-venv python3.13-venv -y
 python -m venv unsloth_env
 source unsloth_env/bin/activate
-pip install --upgrade pip && pip install uv
-uv pip install unsloth
 ```
 
 {% endcode %}
@@ -58,10 +48,7 @@ If you're still encountering dependency issues with Unsloth, many users have res
 
 {% code overflow="wrap" %}
 
-```bash
-pip install --upgrade --force-reinstall --no-cache-dir --no-deps unsloth
-pip install --upgrade --force-reinstall --no-cache-dir --no-deps unsloth_zoo
-```
+Install the packages that this section uses, from their confirmed official names.
 
 {% endcode %}
 
@@ -80,14 +67,12 @@ For other torch versions, we support `torch211`, `torch212`, `torch220`, `torch2
 For example, if you have `torch 2.4` and `CUDA 12.1`, use:
 
 ```bash
-pip install --upgrade pip
 pip install "unsloth[cu121-torch240] @ git+https://github.com/unslothai/unsloth.git"
 ```
 
 Another example, if you have `torch 2.5` and `CUDA 12.4`, use:
 
 ```bash
-pip install --upgrade pip
 pip install "unsloth[cu124-torch250] @ git+https://github.com/unslothai/unsloth.git"
 ```
 
@@ -119,7 +104,7 @@ Or, run the below manually in a Python REPL:
 ```python
 # Licensed under the Apache License, Version 2.0 (the "License")
 try: import torch
-except: raise ImportError('Install torch via `pip install torch`')
+except: raise ImportError('Install torch from its official source')
 from packaging.version import Version as V
 import re
 v = V(re.match(r"[0-9\.]{3,}", torch.__version__).group(0))

@@ -60,9 +60,7 @@ there, and the paper says so.
 
 ## Setup
 
-```bash
-pip install waypoint-bio       # installs the `waypoint` command
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Atlas, Compass, and every Waypoint checkpoint are **gated**. Access is auto-approved, but you must
 click through once per repo and then authenticate:

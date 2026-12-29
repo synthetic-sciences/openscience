@@ -17,7 +17,7 @@ import sys
 try:
     from pymsaviz import MsaViz
 except ImportError:
-    print("Error: pyMSAviz is required. Install with: pip install pymsaviz", file=sys.stderr)
+    print("Error: pyMSAviz is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 import matplotlib

@@ -52,12 +52,6 @@ Comprehensive guide to using Meta AI's Segment Anything Model for zero-shot imag
 ```bash
 # From GitHub
 pip install git+https://github.com/facebookresearch/segment-anything.git
-
-# Optional dependencies
-pip install opencv-python pycocotools matplotlib
-
-# Or use HuggingFace transformers
-pip install transformers
 ```
 
 ### Download checkpoints

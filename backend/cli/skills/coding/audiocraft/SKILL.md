@@ -50,14 +50,8 @@ Comprehensive guide to using Meta's AudioCraft for text-to-music and text-to-aud
 ### Installation
 
 ```bash
-# From PyPI
-pip install audiocraft
-
 # From GitHub (latest)
 pip install git+https://github.com/facebookresearch/audiocraft.git
-
-# Or use HuggingFace Transformers
-pip install transformers torch torchaudio
 ```
 
 ### Basic text-to-music (AudioCraft)

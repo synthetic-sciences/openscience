@@ -289,21 +289,15 @@ url = f"https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/{cid}/JSON?
 
 Install PubChemPy for Python-based access:
 
-```bash
-uv pip install pubchempy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For direct API access and bioactivity queries:
 
-```bash
-uv pip install requests
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Optional for data analysis:
 
-```bash
-uv pip install pandas
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Helper Scripts
 

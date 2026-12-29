@@ -303,9 +303,7 @@ plot_michaelis_menten("1.1.1.1", substrate="ethanol")
 
 ## Installation Requirements
 
-```bash
-uv pip install zeep requests pandas matplotlib seaborn
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Authentication Setup
 

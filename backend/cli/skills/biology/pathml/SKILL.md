@@ -86,13 +86,7 @@ Efficiently store and manage large pathology datasets using HDF5 format. PathML 
 
 ### Installation
 
-```bash
-# Install PathML
-uv pip install pathml
-
-# With optional dependencies for all features
-uv pip install pathml[all]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic Workflow Example
 

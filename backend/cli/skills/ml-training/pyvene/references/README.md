@@ -15,9 +15,7 @@ This directory contains comprehensive reference materials for pyvene.
 
 ## Installation
 
-```bash
-pip install pyvene
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Basic Usage
 

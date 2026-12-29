@@ -23,9 +23,7 @@ UMAP (Uniform Manifold Approximation and Projection) is a dimensionality reducti
 
 ### Installation
 
-```bash
-uv pip install umap-learn
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project. Parametric UMAP requires TensorFlow 2.x.
 
 ### Basic Usage
 
@@ -344,10 +342,7 @@ Parametric UMAP replaces direct embedding optimization with a learned neural net
 - Allows custom architectures (CNNs for images, RNNs for sequences)
 
 **Installation:**
-```bash
-uv pip install umap-learn[parametric_umap]
-# Requires TensorFlow 2.x
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Basic usage:**
 ```python

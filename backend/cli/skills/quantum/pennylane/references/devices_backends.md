@@ -107,10 +107,7 @@ def clifford_circuit():
 
 ### IBM Quantum (Qiskit)
 
-```bash
-# Install plugin
-uv pip install pennylane-qiskit
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ```python
 import pennylane as qml
@@ -143,10 +140,7 @@ def circuit():
 
 ### Amazon Braket
 
-```bash
-# Install plugin
-uv pip install amazon-braket-pennylane-plugin
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ```python
 # Use Braket simulators
@@ -175,10 +169,7 @@ dev = qml.device(
 
 ### Google Cirq
 
-```bash
-# Install plugin
-uv pip install pennylane-cirq
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ```python
 # Use Cirq simulator
@@ -198,10 +189,7 @@ dev = qml.device(
 
 ### Rigetti Forest
 
-```bash
-# Install plugin
-uv pip install pennylane-rigetti
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ```python
 # Use QVM (Quantum Virtual Machine)
@@ -213,10 +201,7 @@ dev = qml.device('rigetti.qpu', device='Aspen-M-3', shots=1000)
 
 ### Microsoft Azure Quantum
 
-```bash
-# Install plugin
-uv pip install pennylane-azure
-```
+There is no `pennylane-azure` project on PyPI. Do not install that name. Confirm the current Azure route in the PennyLane documentation.
 
 ```python
 # Use Azure simulators
@@ -241,10 +226,7 @@ dev = qml.device(
 
 ### IonQ
 
-```bash
-# Install plugin
-uv pip install pennylane-ionq
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ```python
 # Use IonQ hardware
@@ -505,9 +487,6 @@ dev2 = get_device(4)  # Returns same device
 ### JIT Compilation with Catalyst
 
 ```python
-# Install Catalyst
-# uv pip install pennylane-catalyst
-
 import pennylane as qml
 from catalyst import qjit
 

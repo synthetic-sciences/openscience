@@ -160,9 +160,7 @@ response = client.observation.fetch(
 ## Working with Pandas
 
 The API integrates seamlessly with Pandas. Install with Pandas support:
-```bash
-pip install "datacommons-client[Pandas]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Response objects can be converted to DataFrames for analysis:
 ```python

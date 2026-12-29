@@ -25,7 +25,6 @@ LlamaGuard is a 7-8B parameter model specialized for content safety classificati
 
 **Installation**:
 ```bash
-pip install transformers torch
 # Login to HuggingFace (required)
 huggingface-cli login
 ```

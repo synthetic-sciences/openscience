@@ -77,12 +77,11 @@ You can use the recommended parameters: `temperature=1.0`, `top_p=0.95`, `top_k=
 {% endstep %}
 
 {% step %}
-Download the model via (after installing `pip install huggingface_hub`). You can choose `UD-Q4_K_XL` or other quantized versions.
+Download the model via (after you install the Hugging Face Hub client). You can choose `UD-Q4_K_XL` or other quantized versions.
 
 {% code overflow="wrap" %}
 
 ```bash
-pip install -U huggingface_hub
 hf download unsloth/Qwen3-Coder-Next-GGUF \
     --local-dir unsloth/Qwen3-Coder-Next-GGUF \
     --include "*UD-Q4_K_XL*"
@@ -140,7 +139,7 @@ To deploy Qwen3-Coder-Next for production, we e `llama-server` In a new terminal
 
 {% endcode %}
 
-Then in a new terminal, after doing `pip install openai`, we can run the model:
+Then in a new terminal, after you install the OpenAI Python client, we can run the model:
 
 {% code overflow="wrap" %}
 
@@ -586,9 +585,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 uv venv unsloth_fp8 --python 3.12 --seed
 source unsloth_fp8/bin/activate
 
-uv pip install --upgrade --force-reinstall vm --torch-backend=auto --extra-index-url https://wheels.vllm.ai/nightly/cu130
 uv pip install --upgrade --force-reinstall git+https://github.com/huggingface/transformers.git
-uv pip install --force-reinstall numba
 ```
 
 {% endcode %}

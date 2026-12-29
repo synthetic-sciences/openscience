@@ -10,7 +10,7 @@
 * The official [Unsloth Docker image](https://hub.docker.com/r/unsloth/unsloth) `unsloth/unsloth` is available on Docker Hub
   * [docker](https://unsloth.ai/docs/get-started/install/docker "mention")
 * Unsloth works on [AMD](https://unsloth.ai/docs/get-started/fine-tuning-for-beginners/broken-reference) and [Intel](https://github.com/unslothai/unsloth/pull/2621) GPUs! Apple/Silicon/MLX is in the works
-* If you have different versions of torch, transformers etc., `pip install unsloth` will automatically install all the latest versions of those libraries so you don't need to worry about version compatibility.
+* If you have different versions of torch, transformers etc., the Unsloth install will automatically install all the latest versions of those libraries so you don't need to worry about version compatibility.
 * Your device should have `xformers`, `torch`, `BitsandBytes` and `triton` support.
 
 {% hint style="info" %}

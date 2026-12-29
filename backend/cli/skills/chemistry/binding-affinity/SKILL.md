@@ -79,10 +79,7 @@ Trigger phrases: "predict binding affinity", "estimate Kd", "score binding stren
 
 ### Required Dependencies
 
-```bash
-# Core (required for all modes)
-pip install rdkit-pypi biopython numpy scipy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### MM/GBSA capability boundary
 

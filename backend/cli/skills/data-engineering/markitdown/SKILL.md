@@ -86,9 +86,6 @@ For detailed guidance on creating schematics, refer to the scientific-schematics
 ### Installation
 
 ```bash
-# Install with all features
-pip install 'markitdown[all]'
-
 # Or from source
 git clone https://github.com/microsoft/markitdown.git
 cd markitdown
@@ -190,22 +187,7 @@ Find plugins on GitHub with hashtag: `#markitdown-plugin`
 
 Control which file formats you support:
 
-```bash
-# Install specific formats
-pip install 'markitdown[pdf, docx, pptx]'
-
-# All available options:
-# [all]                  - All optional dependencies
-# [pptx]                 - PowerPoint files
-# [docx]                 - Word documents
-# [xlsx]                 - Excel spreadsheets
-# [xls]                  - Older Excel files
-# [pdf]                  - PDF documents
-# [outlook]              - Outlook messages
-# [az-doc-intel]         - Azure Document Intelligence
-# [audio-transcription]  - WAV and MP3 transcription
-# [youtube-transcription] - YouTube video transcription
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Common Use Cases
 
@@ -449,9 +431,7 @@ print(result.text_content)
 ### Common Issues
 
 1. **Missing dependencies**: Install feature-specific packages
-   ```bash
-   pip install 'markitdown[pdf]'  # For PDF support
-   ```
+   Install the packages that this section uses, from their confirmed official names.
 
 2. **Binary file errors**: Ensure files are opened in binary mode
    ```python

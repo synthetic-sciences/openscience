@@ -241,13 +241,7 @@ for pdb_id, info in results.items():
 
 Install the official RCSB PDB Python API client:
 
-```bash
-# Current recommended package
-uv pip install rcsb-api
-
-# For legacy code (deprecated, use rcsb-api instead)
-uv pip install rcsbsearchapi
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 The `rcsb-api` package provides unified access to both Search and Data APIs through the `rcsbapi.search` and `rcsbapi.data` modules.
 

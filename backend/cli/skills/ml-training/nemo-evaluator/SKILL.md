@@ -24,9 +24,7 @@ metadata:
 NeMo Evaluator SDK evaluates LLMs across 100+ benchmarks from 18+ harnesses using containerized, reproducible evaluation with multi-backend execution (local Docker, Slurm HPC, Lepton cloud).
 
 **Installation**:
-```bash
-pip install nemo-evaluator-launcher
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Set API key and run evaluation**:
 ```bash

@@ -49,11 +49,7 @@ This skill should be used when working with:
 
 ### Installation
 
-```bash
-uv pip install torchdrug
-# Or with optional dependencies
-uv pip install torchdrug[full]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Quick Example
 

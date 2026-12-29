@@ -38,8 +38,6 @@ This skill should be used when:
 
 **Python SDK Installation:**
 ```python
-# Stable release
-uv pip install benchling-sdk
 # or with Poetry
 poetry add benchling-sdk
 ```

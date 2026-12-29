@@ -4,21 +4,7 @@ This document provides practical examples for common molfeat use cases.
 
 ## Installation
 
-```bash
-# Recommended: Using conda/mamba
-mamba install -c conda-forge molfeat
-
-# Alternative: Using pip
-pip install molfeat
-
-# With all optional dependencies
-pip install "molfeat[all]"
-
-# With specific dependencies
-pip install "molfeat[dgl]"          # For GNN models
-pip install "molfeat[graphormer]"   # For Graphormer
-pip install "molfeat[transformer]"  # For ChemBERTa, ChemGPT
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ---
 

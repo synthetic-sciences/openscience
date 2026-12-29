@@ -20,29 +20,7 @@ Comprehensive geospatial science skill covering GIS, remote sensing, spatial ana
 
 ## Installation
 
-```bash
-# Core Python stack (conda recommended)
-conda install -c conda-forge gdal rasterio fiona shapely pyproj geopandas
-
-# Remote sensing & ML (rsgislib is conda-forge only, not on PyPI)
-conda install -c conda-forge rsgislib
-uv pip install torchgeo earthengine-api
-uv pip install scikit-learn xgboost torch-geometric
-
-# Network & visualization
-uv pip install osmnx networkx folium keplergl
-uv pip install cartopy contextily mapclassify
-
-# Big data & cloud
-uv pip install xarray rioxarray dask-geopandas
-uv pip install pystac-client planetary-computer
-
-# Point clouds
-uv pip install laspy pylas open3d pdal
-
-# Databases
-conda install -c conda-forge postgis spatialite
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project. RSGISLib is on conda-forge only, not on PyPI.
 
 ## Quick Start
 

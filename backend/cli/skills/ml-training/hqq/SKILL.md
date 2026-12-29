@@ -47,15 +47,7 @@ Fast, calibration-free weight quantization supporting 8/4/3/2/1-bit precision wi
 
 ### Installation
 
-```bash
-pip install hqq
-
-# With specific backend
-pip install hqq[torch]      # PyTorch backend
-pip install hqq[torchao]    # TorchAO int4 backend
-pip install hqq[bitblas]    # BitBlas backend
-pip install hqq[marlin]     # Marlin backend
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic quantization
 

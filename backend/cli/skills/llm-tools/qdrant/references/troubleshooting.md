@@ -31,20 +31,12 @@ docker run -p 6334:6333 qdrant/qdrant
 **Error**: `ModuleNotFoundError: No module named 'qdrant_client'`
 
 **Fix**:
-```bash
-pip install qdrant-client
-
-# With specific version
-pip install qdrant-client>=1.12.0
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Error**: `grpc._channel._InactiveRpcError`
 
 **Fix**:
 ```bash
-# Install with gRPC support
-pip install 'qdrant-client[grpc]'
-
 # Or disable gRPC
 client = QdrantClient(host="localhost", port=6333, prefer_grpc=False)
 ```

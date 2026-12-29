@@ -359,13 +359,7 @@ with ThreadPoolExecutor(max_workers=4) as executor:
 ## Breaking Changes (v0.0.1 to v0.1.0)
 
 1. **Dependencies**: Now organized into optional feature groups
-   ```bash
-   # Old
-   pip install markitdown
-   
-   # New
-   pip install 'markitdown[all]'
-   ```
+   Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 2. **convert_stream()**: Now requires binary file-like object
    ```python

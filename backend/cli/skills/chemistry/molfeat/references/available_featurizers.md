@@ -263,12 +263,12 @@ Pre-trained GNN models from DGL-Life:
 
 Some featurizers require optional dependencies:
 
-- **DGL models** (gin-*, jtvae): `pip install "molfeat[dgl]"`
-- **Graphormer**: `pip install "molfeat[graphormer]"`
-- **Transformers** (ChemBERTa, ChemGPT, MolT5): `pip install "molfeat[transformer]"`
-- **FCD**: `pip install "molfeat[fcd]"`
-- **MAP4**: `pip install "molfeat[map4]"`
-- **All dependencies**: `pip install "molfeat[all]"`
+- **DGL models** (gin-*, jtvae): the official package
+- **Graphormer**: the official package
+- **Transformers** (ChemBERTa, ChemGPT, MolT5): the official package
+- **FCD**: the official package
+- **MAP4**: the official package
+- **All dependencies**: the official package
 
 ### Accessing All Available Models
 

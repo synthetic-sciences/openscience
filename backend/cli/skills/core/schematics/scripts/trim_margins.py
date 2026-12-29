@@ -22,7 +22,7 @@ from pathlib import Path
 try:
     from PIL import Image, ImageChops
 except ImportError:  # pragma: no cover - the starter environment ships Pillow
-    sys.stderr.write("Pillow is required: pip install pillow\n")
+    sys.stderr.write("Pillow is required: install the official package\n")
     sys.exit(2)
 
 

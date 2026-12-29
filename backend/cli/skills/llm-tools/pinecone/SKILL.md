@@ -46,9 +46,7 @@ The vector database for production AI applications.
 
 ### Installation
 
-```bash
-pip install pinecone-client
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic usage
 

@@ -214,9 +214,7 @@ This skill includes comprehensive reference documentation organized by functiona
 
 ## Installation
 
-```bash
-uv pip install pyhealth
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Requirements:**
 - Python ≥ 3.7

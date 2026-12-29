@@ -19,14 +19,14 @@ import time
 try:
     import torch
 except ImportError:
-    print("ERROR: PyTorch is not installed. Install with: pip install torch", file=sys.stderr)
+    print("ERROR: PyTorch is not installed. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:
     import esm
 except ImportError:
     print(
-        "ERROR: fair-esm is not installed. Install with: pip install fair-esm",
+        "ERROR: fair-esm is not installed. Install the official package",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -35,7 +35,7 @@ try:
     import numpy as np
 except ImportError:
     print(
-        "ERROR: NumPy is not installed. Install with: pip install numpy",
+        "ERROR: NumPy is not installed. Install the official package",
         file=sys.stderr,
     )
     sys.exit(1)

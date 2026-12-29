@@ -25,10 +25,7 @@ Unlike Numba CUDA (which gives you raw thread/block control) or CuPy (which repl
 
 ## Installation
 
-```bash
-uv add "warp-lang==1.15.*"              # PyPI wheels built with the CUDA 12.9 runtime
-# uv add "warp-lang[examples]==1.15.*"  # Includes USD and example dependencies
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Requires Python >= 3.10 and an NVIDIA driver >= 525 for the CUDA 12 wheels. CUDA 13.0 builds (driver >= 580) are published on the project's GitHub Releases page rather than PyPI.
 

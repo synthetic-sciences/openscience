@@ -12,13 +12,7 @@ The MCP server reads from your local Zotero installation — it does not use the
 
 ## Installation
 
-```bash
-# In a project
-uv add "pyzotero[mcp]"
-
-# As a standalone tool
-uv tool install "pyzotero[mcp]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Run without installing:
 

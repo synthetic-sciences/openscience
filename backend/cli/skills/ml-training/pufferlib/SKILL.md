@@ -429,9 +429,7 @@ env = pufferlib.make(
 
 ## Installation
 
-```bash
-uv pip install pufferlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Documentation
 

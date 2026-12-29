@@ -45,13 +45,7 @@ Facebook AI's library for billion-scale vector similarity search.
 
 ### Installation
 
-```bash
-# CPU only
-pip install faiss-cpu
-
-# GPU support
-pip install faiss-gpu
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic usage
 

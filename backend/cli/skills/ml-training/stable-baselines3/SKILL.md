@@ -277,7 +277,7 @@ model.learn(total_timesteps=10000)
 - **Memory errors**: Reduce `buffer_size` for off-policy algorithms or use fewer parallel environments
 - **Slow training**: Consider SubprocVecEnv for parallel environments
 - **Unstable training**: Try different algorithms, tune hyperparameters, or check reward scaling
-- **Import errors**: Ensure `stable_baselines3` is installed: `uv pip install stable-baselines3[extra]`
+- **Import errors**: Ensure `stable_baselines3` is installed
 
 ## Resources
 
@@ -294,11 +294,5 @@ model.learn(total_timesteps=10000)
 
 ## Installation
 
-```bash
-# Basic installation
-uv pip install stable-baselines3
-
-# With extra dependencies (Tensorboard, etc.)
-uv pip install stable-baselines3[extra]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 

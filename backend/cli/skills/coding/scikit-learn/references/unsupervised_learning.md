@@ -296,7 +296,7 @@ plt.title('t-SNE visualization')
 **UMAP (not in scikit-learn, but compatible)**
 - Uniform Manifold Approximation and Projection
 - Faster than t-SNE, preserves global structure better
-- Install: `uv pip install umap-learn`
+- Install it from its official source
 - Example:
 ```python
 from umap import UMAP

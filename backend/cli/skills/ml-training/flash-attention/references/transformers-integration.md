@@ -24,10 +24,7 @@ model = AutoModel.from_pretrained(
 ```
 
 **Install requirements**:
-```bash
-pip install transformers>=4.36
-pip install flash-attn --no-build-isolation
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Supported model architectures
 
@@ -245,9 +242,7 @@ print(f"Max diff: {diff:.6f}")  # Should be ~1e-3 to 1e-4
 ### Issue: ImportError during model loading
 
 Install flash-attn:
-```bash
-pip install flash-attn --no-build-isolation
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Or disable Flash Attention:
 ```python

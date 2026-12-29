@@ -11,17 +11,13 @@
 
 Install fluidsim using uv:
 
-```bash
-uv pip install fluidsim
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### With FFT Support (Required for Pseudospectral Solvers)
 
 Most fluidsim solvers use Fourier-based methods and require FFT libraries:
 
-```bash
-uv pip install "fluidsim[fft]"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 This installs fluidfft and pyfftw dependencies.
 
@@ -29,9 +25,7 @@ This installs fluidfft and pyfftw dependencies.
 
 For high-performance parallel computing:
 
-```bash
-uv pip install "fluidsim[fft,mpi]"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Note: This triggers local compilation of mpi4py.
 

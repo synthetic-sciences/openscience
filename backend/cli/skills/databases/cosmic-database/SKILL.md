@@ -39,9 +39,7 @@ COSMIC requires authentication for data downloads:
 - **Commercial users**: License required (contact QIAGEN)
 
 ### Python Requirements
-```bash
-uv pip install requests pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

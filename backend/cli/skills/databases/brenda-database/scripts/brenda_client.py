@@ -56,7 +56,7 @@ def _query(method, **filters):
         from zeep import Client, Settings
         from zeep.transports import Transport
     except ImportError as error:
-        raise ImportError("BRENDA SOAP requires zeep. Install it with: uv pip install zeep") from error
+        raise ImportError("BRENDA SOAP requires zeep. Install the official package") from error
     arguments = [email, hashlib.sha256(password.encode("utf-8")).hexdigest()]
     arguments.extend(f"{field}*{filters.get(field) or ''}" for field in _FIELDS[method])
     # BRENDA requests at most one call per second. Serialize callers as well as

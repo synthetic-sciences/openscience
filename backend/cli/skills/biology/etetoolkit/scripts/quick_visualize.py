@@ -13,7 +13,7 @@ from pathlib import Path
 try:
     from ete3 import Tree, TreeStyle, NodeStyle
 except ImportError:
-    print("Error: ete3 not installed. Install with: pip install ete3")
+    print("Error: ete3 not installed. Install the official package")
     sys.exit(1)
 
 

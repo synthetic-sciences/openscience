@@ -17,9 +17,6 @@ This document provides practical examples for both methods of adding evaluations
 # Navigate to skill directory
 cd hf_evaluation_skill
 
-# Install dependencies
-uv add huggingface_hub python-dotenv pyyaml requests
-
 # Configure environment variables
 cp examples/.env.example .env
 # Edit .env with your tokens

@@ -24,7 +24,7 @@ Solve partial differential equations using finite differences, spectral methods,
 
 ## Do NOT Use When
 
-- Complex 3D geometries with unstructured meshes (use FEniCS — `pip install fenics-dolfinx`)
+- Complex 3D geometries with unstructured meshes (use FEniCSx; its DOLFINx package is not on PyPI, so follow the official FEniCS install instructions)
 - Turbulent fluid dynamics on periodic domains (use `fluidsim`)
 - Already know it's an ODE system (use `ode-solver`)
 
@@ -224,9 +224,7 @@ plt.savefig('wave_spectral.png', dpi=150, bbox_inches='tight')
 
 For inverse problems or complex domains, use PINNs:
 
-```bash
-pip install deepxde  # uses TensorFlow or PyTorch backend
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ```python
 import deepxde as dde

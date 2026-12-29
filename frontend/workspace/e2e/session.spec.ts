@@ -179,3 +179,54 @@ test("opening project Compute from a new route keeps the draft route and surface
   await expect(page.getByRole("region", { name: "Project compute", exact: true })).toBeVisible()
   await expect.poll(async () => (await sdk.session.list()).data?.length ?? 0).toBe(before)
 })
+
+for (const action of ["menu", "rename"]) {
+  test(
+    "session " + action + " stays open when session details arrive after the list",
+    async ({ page, openSession }) => {
+      const requested = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      await page.route(/\/session(\?.*)?$/, async (route) => {
+        if (route.request().method() !== "GET" || route.request().isNavigationRequest()) return route.continue()
+        await requested.promise
+        await route.continue()
+      })
+      await page.route(/\/session\/ses_[^/?]+(\?.*)?$/, async (route) => {
+        if (route.request().method() !== "GET" || route.request().isNavigationRequest()) return route.continue()
+        requested.resolve()
+        const response = await route.fetch()
+        const session = await response.json()
+        await release.promise
+        // A visible change confirms the sidebar applied the response before we check the control.
+        await route.fulfill({ response, json: { ...session, time: { ...session.time, pinned: Date.now() } } })
+      })
+
+      const title = "Sidebar " + action
+      const row = page.locator('.session-sidebar__session[data-active="true"]')
+      const item = page.getByRole("menuitem", { name: "Publish task commit…" })
+      const editor = row.getByRole("textbox", { name: "Rename session" })
+      try {
+        await openSession(title)
+        await expect(row).toContainText(title)
+        if (action === "menu") {
+          await row.hover()
+          await row.getByRole("button", { name: "Session actions for " + title }).click()
+          await expect(item).toBeVisible()
+        } else {
+          await row.getByTitle("Double-click to rename").dblclick()
+          await editor.fill("Unsaved draft")
+        }
+      } finally {
+        requested.resolve()
+        release.resolve()
+      }
+      await expect(row).toHaveAttribute("data-pinned", "true")
+      if (action === "menu") await expect(item).toBeVisible()
+      else {
+        await expect(editor).toBeFocused()
+        await expect(editor).toHaveValue("Unsaved draft")
+      }
+      await page.keyboard.press("Escape")
+    },
+  )
+}

@@ -36,15 +36,6 @@ Use TensorBoard when you need to:
 ## Installation
 
 ```bash
-# Install TensorBoard
-pip install tensorboard
-
-# PyTorch integration
-pip install torch torchvision tensorboard
-
-# TensorFlow integration (TensorBoard included)
-pip install tensorflow
-
 # Launch TensorBoard
 tensorboard --logdir=runs
 # Access at http://localhost:6006

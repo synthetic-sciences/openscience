@@ -8,9 +8,6 @@
 
 **Solutions**:
 ```bash
-# Install from PyPI
-pip install audiocraft
-
 # Or from GitHub
 pip install git+https://github.com/facebookresearch/audiocraft.git
 
@@ -30,9 +27,6 @@ sudo apt-get install ffmpeg
 # macOS
 brew install ffmpeg
 
-# Windows (using conda)
-conda install -c conda-forge ffmpeg
-
 # Verify
 ffmpeg -version
 ```
@@ -46,12 +40,6 @@ ffmpeg -version
 # Check CUDA version
 nvcc --version
 python -c "import torch; print(torch.version.cuda)"
-
-# Install matching PyTorch
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
-
-# For CUDA 11.8
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu118
 ```
 
 ### xformers issues
@@ -60,9 +48,6 @@ pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu118
 
 **Solutions**:
 ```bash
-# Install xformers for memory efficiency
-pip install xformers
-
 # Or disable xformers
 export AUDIOCRAFT_USE_XFORMERS=0
 
@@ -481,7 +466,7 @@ print(f"Model device: {next(model.lm.parameters()).device}")
 |-------|-------|----------|
 | `CUDA out of memory` | Model too large | Use smaller model, reduce duration |
 | `ffmpeg not found` | FFmpeg not installed | Install FFmpeg |
-| `No module named 'audiocraft'` | Not installed | `pip install audiocraft` |
+| `No module named 'audiocraft'` | Not installed | the official package |
 | `RuntimeError: Expected 3D tensor` | Wrong input shape | Check tensor dimensions |
 | `KeyError: 'melody'` | Wrong model for melody | Use musicgen-melody |
 | `Sample rate mismatch` | Wrong audio format | Resample to model rate |

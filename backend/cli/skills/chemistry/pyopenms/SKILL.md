@@ -23,9 +23,7 @@ PyOpenMS provides Python bindings to the OpenMS library for computational mass s
 
 Install using uv:
 
-```bash
-uv uv pip install pyopenms
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Verify installation:
 

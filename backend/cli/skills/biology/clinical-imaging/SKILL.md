@@ -27,9 +27,7 @@ Clinical Imaging provides computational tools for analyzing clinical and physiol
 
 ## Installation
 
-```bash
-uv pip install nibabel SimpleITK scipy opencv-python scikit-image numpy pandas matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

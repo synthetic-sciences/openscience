@@ -177,11 +177,7 @@ See `references/theoretical-foundations.md` for detailed background on the mathe
 
 ## Installation
 
-```bash
-uv pip install scvi-tools
-# For GPU support
-uv pip install scvi-tools[cuda]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Best Practices
 

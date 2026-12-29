@@ -27,19 +27,7 @@ Generate publication-quality DNA and RNA diagrams for molecular biology, genomic
 
 All scripts require Python 3.9+ and the following packages:
 
-```bash
-# Core (required for all scripts)
-pip install biopython matplotlib
-
-# For plasmid maps and gene feature tracks
-pip install dna_features_viewer
-
-# For sequence logos
-pip install logomaker
-
-# Full installation
-pip install biopython matplotlib dna_features_viewer logomaker
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

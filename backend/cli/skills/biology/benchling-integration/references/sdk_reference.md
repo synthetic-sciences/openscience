@@ -5,14 +5,10 @@
 ### Installation
 
 ```bash
-# Stable release
-pip install benchling-sdk
-
 # With Poetry
 poetry add benchling-sdk
 
 # Pre-release/preview versions (not recommended for production)
-pip install benchling-sdk --pre
 poetry add benchling-sdk --allow-prereleases
 ```
 

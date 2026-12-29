@@ -49,7 +49,6 @@ If not set: add your Groq key in Customize → Models or export `GROQ_API_KEY` l
 ## Quick Start
 
 ```bash
-pip install groq
 export GROQ_API_KEY="gsk_..."   # https://console.groq.com/keys
 ```
 
@@ -355,6 +354,6 @@ def call_with_retry(messages, model="llama-3.3-70b-versatile", max_retries=3):
 - **Vision**: https://console.groq.com/docs/vision
 - **Speech-to-Text**: https://console.groq.com/docs/speech-to-text
 - **Structured Outputs**: https://console.groq.com/docs/structured-outputs
-- **Python SDK**: https://github.com/groq/groq-python (`pip install groq`)
+- **Python SDK**: https://github.com/groq/groq-python (the official package)
 - **Status**: https://status.groq.com
 - **LPU Architecture**: https://groq.com/blog/inside-the-lpu-deconstructing-groq-speed

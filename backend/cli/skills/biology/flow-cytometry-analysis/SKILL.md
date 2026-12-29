@@ -29,9 +29,7 @@ Flow Cytometry Analysis provides end-to-end computational workflows for analyzin
 
 ## Installation
 
-```bash
-uv pip install flowio fcsparser scipy numpy pandas matplotlib scikit-learn
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 
