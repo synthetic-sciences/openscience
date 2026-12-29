@@ -46,6 +46,14 @@ describe("SessionPrompt.toolInputSchema", () => {
     })
   })
 
+  test("advertises nullable task IDs with a single type per branch", () => {
+    const input = SessionPrompt.toolInputSchema(model, {
+      id: "task",
+      parameters: z.object({ task_id: z.string().nullish() }),
+    })
+    expect(input.jsonSchema.properties?.task_id).toEqual({ anyOf: [{ type: "string" }, { type: "null" }] })
+  })
+
   test("advertises accepted input rather than required defaulted output fields", async () => {
     const input = SessionPrompt.toolInputSchema(model, {
       id: "fixture",

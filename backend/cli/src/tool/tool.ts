@@ -8,6 +8,18 @@ import { SearchDedupe } from "@/session/search-dedupe"
 import { SubagentBudget } from "@/session/subagent-budget"
 
 export namespace Tool {
+  export function schema(parameters: z.ZodType, io: "input" | "output") {
+    const schema = z.toJSONSchema(parameters, { io })
+    // Zod 4.6 compacts nullable primitives to type arrays. Keep the anyOf
+    // form for providers that accept only a single string in type.
+    for (const field of Object.values(schema.properties ?? {})) {
+      if (typeof field !== "object" || !Array.isArray(field.type) || field.anyOf) continue
+      field.anyOf = field.type.map((type) => ({ type }))
+      delete field.type
+    }
+    return { ...schema }
+  }
+
   interface Metadata {
     [key: string]: any
   }

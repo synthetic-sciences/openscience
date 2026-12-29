@@ -138,7 +138,7 @@ export namespace SessionPrompt {
   export function toolInputSchema(model: Provider.Model, item: Tool.Contract & { id: string }) {
     // A model supplies input; defaults and transforms belong to validation.
     // Output schemas incorrectly mark defaulted input fields as required.
-    const schema = ProviderTransform.schema(model, z.toJSONSchema(item.parameters, { io: "input" }))
+    const schema = ProviderTransform.schema(model, Tool.schema(item.parameters, "input"))
     return jsonSchema(schema as any, {
       validate(args) {
         return Tool.validate(item.id, item, args)
