@@ -1607,6 +1607,10 @@ export namespace Config {
             .describe("Tools that should only be available to primary agents."),
           continue_loop_on_deny: z.boolean().optional().describe("Continue the agent loop when a tool call is denied"),
           plan_mode: z.boolean().optional().describe("Replace TodoWrite with PlanWrite and show plan panel in sidebar"),
+          agent_messages: z
+            .boolean()
+            .optional()
+            .describe("Let an agent and its subagents send messages to each other while they work"),
           mcp_timeout: z
             .number()
             .int()

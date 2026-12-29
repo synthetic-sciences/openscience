@@ -53,6 +53,7 @@ const TOOL: Record<string, [string, string]> = {
   literature: ["Literature", UI.Style.TEXT_DIM_BOLD],
   recall: ["Recall", UI.Style.TEXT_DIM_BOLD],
   task: ["Task", UI.Style.TEXT_INFO_BOLD],
+  send_message: ["Message", UI.Style.TEXT_INFO_BOLD],
   apply_patch: ["Patch", UI.Style.TEXT_SUCCESS_BOLD],
   python: ["Python", UI.Style.TEXT_DANGER_BOLD],
   compute_job: ["Job", UI.Style.TEXT_DANGER_BOLD],

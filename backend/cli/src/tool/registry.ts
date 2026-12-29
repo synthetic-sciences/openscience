@@ -56,6 +56,7 @@ import { Identifier } from "../id/id"
 import { RecallTool } from "./recall"
 import { NotebookRunsTool } from "./notebook-runs"
 import { WorkerStatusTool } from "./worker-status"
+import { SendMessageTool } from "./send-message"
 import { WorkerSettings } from "@/config/worker-settings"
 import { ToolVisibility } from "./visibility"
 import { researchSearchConfigured } from "./research-search"
@@ -194,6 +195,7 @@ export namespace ToolRegistry {
 
   async function all(): Promise<Tool.Info[]> {
     const custom = await state().then((x) => x.custom)
+    const messages = (await Config.get()).experimental?.agent_messages === true
 
     return [
       InvalidTool,
@@ -214,6 +216,7 @@ export namespace ToolRegistry {
       RecallTool,
       NotebookRunsTool,
       WorkerStatusTool,
+      ...(messages ? [SendMessageTool] : []),
       ...(Flag.OPENSCIENCE_EXPERIMENTAL_LSP_TOOL ? [LspTool] : []),
       ...(Flag.OPENSCIENCE_EXPERIMENTAL_PLAN_MODE && Flag.OPENSCIENCE_CLIENT === "cli"
         ? [PlanExitTool, PlanEnterTool]

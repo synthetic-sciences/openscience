@@ -223,6 +223,10 @@ export namespace SessionPrompt {
             resolve(input: MessageV2.WithParts): void
             reject(): void
           }[]
+          /** Messages from other agents that the loop has not read yet. */
+          told?: Promise<unknown>
+          /** The loop has read its last message; only its cleanup is left. */
+          ended?: boolean
         }
       > = {}
       return data
@@ -649,6 +653,25 @@ export namespace SessionPrompt {
     return message
   }
 
+  /** Give a working session a message from another agent. Its loop reads it in
+   * the next step, also when it is just giving its last answer. Returns the
+   * message id, or undefined when the session does not work (any more). */
+  export async function tell(input: { sessionID: string; text: string; metadata?: Record<string, unknown> }) {
+    const active = state()[input.sessionID]
+    if (!active || active.ended || active.abort.signal.aborted) return
+    const written = (async () => {
+      for await (const item of MessageV2.stream(input.sessionID)) {
+        if (item.info.role !== "user") continue
+        const user = item.info
+        const epoch = SessionLoopState.messageEpoch(user) ?? user.id
+        const message = await enqueue({ user, kind: "harness", epoch, text: input.text, metadata: input.metadata })
+        return message.id
+      }
+    })()
+    active.told = Promise.allSettled([active.told, written])
+    return written
+  }
+
   /** Skills whose instructions a completed skill load already put into this
    * epoch, by exact name. */
   function loadedSkills(messages: MessageV2.WithParts[]) {
@@ -1039,6 +1062,10 @@ export namespace SessionPrompt {
       SessionStatus.set(sessionID, { type: "busy" })
       log.info("loop", { step, sessionID })
       if (abort.aborted) break
+      const active = state()[sessionID]
+      const incoming = active?.told
+      if (active) active.told = undefined
+      await incoming
       let msgs = await readMessages()
 
       let lastUser: MessageV2.User | undefined
@@ -1269,6 +1296,8 @@ export namespace SessionPrompt {
           await enqueue({ user: lastUser, kind: "harness", epoch: turn, text: finish.message })
           continue
         }
+        // Another agent wrote while this answer was being finished.
+        if (state()[sessionID]?.told) continue
         log.info("exiting loop", { sessionID, bareMode })
         break
       }
@@ -2223,6 +2252,9 @@ export namespace SessionPrompt {
       if (result === "compact") await armedCompact()
       continue
     }
+    // No await may come between the check above and this: `tell` relies on it.
+    const ending = state()[sessionID]
+    if (ending?.abort.signal === abort) ending.ended = true
     const item = await (async () => {
       for (const delay of [0, 5, 20]) {
         if (delay) await Bun.sleep(delay)

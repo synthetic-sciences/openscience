@@ -1,0 +1,286 @@
+import { beforeEach, expect, spyOn, test } from "bun:test"
+import fs from "node:fs/promises"
+import { WorkerSettings } from "../../src/config/worker-settings"
+import { Instance } from "../../src/project/instance"
+import { Plugin } from "../../src/plugin"
+import { Session } from "../../src/session"
+import { SessionPrompt } from "../../src/session/prompt"
+import { tmpdir } from "../fixture/fixture"
+import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
+
+// Lists another test saved would send the subagents to another model.
+beforeEach(() => fs.rm(WorkerSettings.file(), { force: true }))
+
+type Request = { tools: string[]; text: string; results: string[] }
+type Reply = string | { name: string; input: Record<string, unknown> }[]
+type Script = (request: Request, turn: number) => Reply | Promise<Reply>
+
+/** Each agent is known by a word that only its own request or brief has. */
+function provider(scripts: Record<string, Script>, at: { directory: string }) {
+  const seen: Record<string, Request[]> = {}
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 60,
+    async fetch(http) {
+      const body = (await http.json()) as {
+        tools?: { function: { name: string } }[]
+        messages: { role: string; content?: unknown }[]
+      }
+      const own = body.messages.filter((message) => message.role === "user")
+      const text = JSON.stringify(own)
+      const request = {
+        tools: body.tools?.map((tool) => tool.function.name) ?? [],
+        text,
+        results: body.messages.filter((m) => m.role === "tool").map((m) => JSON.stringify(m.content)),
+      }
+      const who = request.tools.length ? Object.keys(scripts).find((name) => text.includes(`I am ${name}.`)) : undefined
+      const turns = who ? (seen[who] ??= []) : []
+      turns.push(request)
+      const reply = who
+        ? await Instance.provide({ directory: at.directory, fn: async () => scripts[who]!(request, turns.length) })
+        : "Title"
+      const chunk = (delta: object, finish: string | null) =>
+        `data: ${JSON.stringify({
+          id: "chatcmpl-messages",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: STRESS_PROVIDER_MODEL,
+          choices: [{ index: 0, delta, finish_reason: finish }],
+          ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } } : {}),
+        })}\n\n`
+      const delta =
+        typeof reply === "string"
+          ? { content: reply }
+          : {
+              tool_calls: reply.map((call, index) => ({
+                index,
+                id: `call_${crypto.randomUUID()}`,
+                type: "function",
+                function: { name: call.name, arguments: JSON.stringify(call.input) },
+              })),
+            }
+      return new Response(
+        chunk({ role: "assistant", ...delta }, null) +
+          chunk({}, typeof reply === "string" ? "stop" : "tool_calls") +
+          "data: [DONE]\n\n",
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+  return { seen, url: `${server.url.origin}/v1`, [Symbol.dispose]: () => void server.stop(true) }
+}
+
+const start = (name: string) => ({
+  name: "task",
+  input: { description: name, prompt: `I am ${name}.`, subagent_type: "biology", background: true },
+})
+const send = (to: string, message: string) => [{ name: "send_message", input: { to, message } }]
+const taskID = (request: Request, index = 0) => /ses_\w+/.exec(request.results[index]!)![0]
+
+async function until(check: () => unknown) {
+  for (let i = 0; i < 400; i++) {
+    if (await check()) return
+    await Bun.sleep(25)
+  }
+  throw new Error("The expected state was not reached")
+}
+
+async function run(scripts: Record<string, Script>, check: Check, on = true) {
+  const at = { directory: "" }
+  using model = provider(scripts, at)
+  await using tmp = await tmpdir({
+    git: true,
+    config: { ...stressProviderConfig(model.url), ...(on ? { experimental: { agent_messages: true } } : {}) },
+  })
+  at.directory = tmp.path
+  await Instance.provide({
+    directory: tmp.path,
+    fn: async () => {
+      const session = await Session.create({ title: "messages" })
+      await SessionPrompt.prompt({
+        sessionID: session.id,
+        model: { providerID: STRESS_PROVIDER_ID, modelID: STRESS_PROVIDER_MODEL },
+        parts: [{ type: "text", text: "I am LEAD." }],
+      })
+      await check({ seen: model.seen, id: session.id })
+    },
+  })
+}
+type Check = (input: { seen: Record<string, Request[]>; id: string }) => Promise<void>
+
+const idle = (id: string) => until(() => !SessionPrompt.activeController(id))
+
+test("the tool is not offered unless the setting is on", async () => {
+  await run(
+    { LEAD: () => "Done." },
+    async ({ seen }) => {
+      expect(seen.LEAD![0]!.tools).toContain("task")
+      expect(seen.LEAD![0]!.tools).not.toContain("send_message")
+    },
+    false,
+  )
+}, 30_000)
+
+test("the main agent writes to a subagent that is giving its last answer, and the subagent answers it", async () => {
+  const sent = Promise.withResolvers<void>()
+  const rules = { before: "" }
+  await run(
+    {
+      LEAD: async (request, turn) => {
+        if (turn === 1) return [start("ALPHA")]
+        if (turn === 2) {
+          await until(async () => SessionPrompt.activeController(taskID(request)))
+          rules.before = JSON.stringify((await Session.get(taskID(request))).permission)
+          return send(taskID(request), "USE-THE-NEW-FILE")
+        }
+        sent.resolve()
+        return "Done."
+      },
+      ALPHA: async (_, turn) => {
+        if (turn === 1) await sent.promise
+        return turn === 1 ? "OLD-REPORT" : "NEW-REPORT"
+      },
+    },
+    async ({ seen, id }) => {
+      await until(() => seen.LEAD!.length === 4)
+      await idle(id)
+      expect(seen.LEAD![2]!.results[1]).toContain("reads it in its next step")
+      expect(seen.ALPHA).toHaveLength(2)
+      expect(seen.ALPHA![0]!.text).not.toContain("USE-THE-NEW-FILE")
+      expect(seen.ALPHA![1]!.text).toContain("USE-THE-NEW-FILE")
+      expect(seen.ALPHA![1]!.text).toContain("not from the user")
+      expect(seen.LEAD![3]!.text).toContain("NEW-REPORT")
+      const child = await Session.get(taskID(seen.LEAD![2]!))
+      expect(JSON.stringify(child.permission)).toBe(rules.before)
+    },
+  )
+}, 30_000)
+
+test("a subagent wakes a parent that has ended its turn", async () => {
+  const idleParent = Promise.withResolvers<void>()
+  const woken = Promise.withResolvers<void>()
+  await run(
+    {
+      LEAD: (request, turn) => {
+        if (turn === 1) return [start("ALPHA")]
+        if (request.text.includes("FOUND-A-PROBLEM")) woken.resolve()
+        return "Done."
+      },
+      ALPHA: async (_, turn) => {
+        if (turn === 1) {
+          await idleParent.promise
+          return send("parent", "FOUND-A-PROBLEM")
+        }
+        await woken.promise
+        return "REPORT"
+      },
+    },
+    async ({ seen, id }) => {
+      await idle(id)
+      expect(seen.LEAD).toHaveLength(2)
+      idleParent.resolve()
+      await until(() => seen.LEAD!.length === 4)
+      await idle(id)
+      expect(seen.LEAD![2]!.text).toContain("FOUND-A-PROBLEM")
+      expect(seen.LEAD![2]!.text).not.toContain("REPORT")
+      expect(seen.LEAD![3]!.text).toContain("REPORT")
+    },
+  )
+}, 30_000)
+
+test("a subagent finds another subagent of the same parent and writes to it", async () => {
+  const sent = Promise.withResolvers<void>()
+  const ready = Promise.withResolvers<void>()
+  await run(
+    {
+      LEAD: (_, turn) => (turn === 1 ? [start("ALPHA"), start("BETA")] : "Done."),
+      ALPHA: async (request, turn) => {
+        if (turn === 1) {
+          await ready.promise
+          return send("list", "Who is there?")
+        }
+        if (turn === 2) return send(taskID(request), "FROM-ALPHA")
+        sent.resolve()
+        return "REPORT-A"
+      },
+      BETA: async (_, turn) => {
+        if (turn === 1) {
+          ready.resolve()
+          await sent.promise
+        }
+        return "REPORT-B"
+      },
+    },
+    async ({ seen, id }) => {
+      await until(() => seen.BETA?.length === 2)
+      await until(() => seen.LEAD!.at(-1)!.text.includes("REPORT-B"))
+      await idle(id)
+      expect(seen.ALPHA![1]!.results[0]).toContain("BETA")
+      expect(seen.ALPHA![1]!.results[0]).toContain("parent")
+      expect(seen.BETA![1]!.text).toContain("FROM-ALPHA")
+    },
+  )
+}, 30_000)
+
+test("a message to a subagent that has ended starts nothing", async () => {
+  await run(
+    {
+      LEAD: async (request, turn) => {
+        if (turn === 1) return [start("ALPHA")]
+        if (turn === 2) {
+          await until(
+            async () => (await Session.messages({ sessionID: taskID(request) })).at(-1)?.info.role === "assistant",
+          )
+          await idle(taskID(request))
+          return send(taskID(request), "TOO-LATE")
+        }
+        return "Done."
+      },
+      ALPHA: () => "REPORT",
+    },
+    async ({ seen, id }) => {
+      await until(() => seen.LEAD!.length >= 3)
+      await idle(id)
+      expect(seen.LEAD![2]!.results[1]).toContain("Not sent")
+      expect(seen.LEAD![2]!.results[1]).toContain("task_id")
+      expect(seen.ALPHA).toHaveLength(1)
+      const child = await Session.messages({ sessionID: taskID(seen.LEAD![2]!) })
+      expect(JSON.stringify(child)).not.toContain("TOO-LATE")
+    },
+  )
+}, 30_000)
+
+test("two agents cannot write to each other without end", async () => {
+  await run(
+    {
+      LEAD: (_, turn) => (turn === 1 ? [start("ALPHA")] : "Done."),
+      ALPHA: (request, turn) =>
+        request.results.at(-1)?.includes("limit") ? "REPORT" : send("parent", `Finding number ${turn}`),
+    },
+    async ({ seen, id }) => {
+      await until(() => seen.LEAD!.at(-1)!.text.includes("REPORT"))
+      await idle(id)
+      expect(seen.ALPHA).toHaveLength(22)
+      expect(seen.ALPHA!.at(-1)!.results.filter((result) => result.includes("Not sent"))).toHaveLength(1)
+    },
+  )
+}, 60_000)
+
+test("a message that arrives while the turn ends is answered, or refused, but never lost", async () => {
+  const state = { told: [] as (string | undefined)[] }
+  const trigger = Plugin.trigger
+  using _ = spyOn(Plugin, "trigger").mockImplementation((async (name: string, input: any, output: any) => {
+    const result = await (trigger as any)(name, input, output)
+    if (name === "loop.before_finish" && !state.told.length)
+      state.told.push(await SessionPrompt.tell({ sessionID: input.sessionID, text: "AT-THE-END" }))
+    return result
+  }) as typeof Plugin.trigger)
+  await run({ LEAD: () => "Done." }, async ({ seen, id }) => {
+    await idle(id)
+    expect(state.told[0]).toBeDefined()
+    expect(seen.LEAD).toHaveLength(2)
+    expect(seen.LEAD![1]!.text).toContain("AT-THE-END")
+    expect(await SessionPrompt.tell({ sessionID: id, text: "LATER" })).toBeUndefined()
+  })
+}, 30_000)

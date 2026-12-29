@@ -72274,6 +72274,10 @@
                 "description": "Replace TodoWrite with PlanWrite and show plan panel in sidebar",
                 "type": "boolean"
               },
+              "agent_messages": {
+                "description": "Let an agent and its subagents send messages to each other while they work",
+                "type": "boolean"
+              },
               "mcp_timeout": {
                 "description": "Timeout in milliseconds for model context protocol (MCP) requests",
                 "type": "integer",

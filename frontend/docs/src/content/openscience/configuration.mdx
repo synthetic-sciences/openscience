@@ -56,6 +56,7 @@ Use `/check-data data/samples.csv` in the workspace, or `openscience run --comma
 | `subagent_depth` | How many levels of workers may nest; default `1` (only the lead dispatches). |
 | `harness` | Switches for the harness units, all on by default: `redirect`, `deliverables`, `acceptance`, `unattended`, `review`, `budget`, `cost` (or `{ "max_usd": n }` for a soft spend ceiling), `headless-policy`, `durable-jobs`, `workers`. |
 | `compaction` | `auto` (default `true`), `prune` (default `true`), `recentImages`, and the experimental `pruneInputs`: when an old tool call is pruned, also shorten its long string arguments (a patch body, a script) to a preview in what the model re-reads; the stored call stays complete (default `false`). |
+| `experimental` | Features that are off by default and can change. `agent_messages` lets a main agent and its workers send messages to each other; see [Agents](/openscience/agents). |
 | `server.port` | Port for the local workspace or server. |
 | `autoupdate` | Update preference: `true`, `false`, or `"notify"`. |
 

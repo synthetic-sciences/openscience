@@ -2974,6 +2974,10 @@ export type Config = {
      */
     plan_mode?: boolean
     /**
+     * Let an agent and its subagents send messages to each other while they work
+     */
+    agent_messages?: boolean
+    /**
      * Timeout in milliseconds for model context protocol (MCP) requests
      */
     mcp_timeout?: number

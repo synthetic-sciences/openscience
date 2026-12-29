@@ -30,6 +30,7 @@ export namespace ToolVisibility {
     "recall",
     "notebook_runs",
     "worker_status",
+    "send_message",
     "todowrite",
     "task",
     "skill",
