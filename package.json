@@ -49,7 +49,7 @@
       "@solid-primitives/storage": "4.4.3",
       "@tailwindcss/vite": "4.3.5",
       "diff": "8.0.4",
-      "dompurify": "3.4.14",
+      "dompurify": "3.5.2",
       "ai": "5.0.119",
       "hono": "4.13.28",
       "hono-openapi": "1.1.2",
