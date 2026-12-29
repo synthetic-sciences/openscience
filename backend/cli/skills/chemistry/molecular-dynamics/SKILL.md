@@ -24,11 +24,7 @@ Molecular dynamics (MD) simulation computationally models the time evolution of 
 - **MDAnalysis** (https://mdanalysis.org/): Python library for reading, writing, and analyzing MD trajectories from all major simulation packages
 
 **Installation:**
-```bash
-conda install -c conda-forge openmm mdanalysis nglview
-# or
-uv pip install openmm mdanalysis
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## When to Use This Skill
 
@@ -428,7 +424,6 @@ def fix_pdb(input_pdb, output_pdb, ph=7.0):
 
 ```python
 # For ligand parameterization, use OpenFF toolkit or ACPYPE
-# uv pip install openff-toolkit
 from openff.toolkit import Molecule, ForceField as OFFForceField
 from openff.interchange import Interchange
 

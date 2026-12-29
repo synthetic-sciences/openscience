@@ -45,9 +45,6 @@ Unsupervised tokenizer that works on raw text without language-specific preproce
 ### Installation
 
 ```bash
-# Python
-pip install sentencepiece
-
 # C++ (requires CMake)
 git clone https://github.com/google/sentencepiece.git
 cd sentencepiece

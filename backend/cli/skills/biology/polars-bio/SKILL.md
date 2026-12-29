@@ -46,15 +46,11 @@ Use this skill when:
 
 Requires Python 3.11–3.14 (see [PyPI](https://pypi.org/project/polars-bio/)).
 
-```bash
-uv pip install "polars-bio==0.31.0"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For pandas compatibility (pandas ≥3.0):
 
-```bash
-uv pip install "polars-bio[pandas]==0.31.0"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Basic Overlap Example
 

@@ -33,9 +33,7 @@ The recommended way to access PEDS is through the `uspto-opendata-python` librar
 
 ### Installation
 
-```bash
-pip install uspto-opendata-python
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic Usage
 

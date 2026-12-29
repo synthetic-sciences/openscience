@@ -4,9 +4,7 @@
 
 Install the tools package:
 
-```bash
-pip install 'crewai[tools]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Search Tools
 

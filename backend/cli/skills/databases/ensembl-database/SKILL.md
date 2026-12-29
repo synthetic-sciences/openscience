@@ -238,9 +238,7 @@ def query_ensembl(endpoint, params=None, max_retries=3):
 
 ### Python Package (Recommended)
 
-```bash
-uv pip install ensembl_rest
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 The `ensembl_rest` package provides a Pythonic interface to all Ensembl REST API endpoints.
 
@@ -248,9 +246,7 @@ The `ensembl_rest` package provides a Pythonic interface to all Ensembl REST API
 
 No installation needed - use standard HTTP libraries like `requests`:
 
-```bash
-uv pip install requests
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Resources
 

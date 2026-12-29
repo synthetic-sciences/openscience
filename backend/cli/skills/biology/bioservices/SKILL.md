@@ -351,9 +351,7 @@ Load references when working with specific services or complex integration tasks
 
 ## Installation
 
-```bash
-uv pip install bioservices
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Dependencies are automatically managed. Package is tested on Python 3.9-3.12.
 

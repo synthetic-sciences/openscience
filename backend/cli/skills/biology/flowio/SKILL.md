@@ -35,9 +35,7 @@ This skill should be used when:
 
 ## Installation
 
-```bash
-uv pip install flowio
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Requires Python 3.9 or later.
 

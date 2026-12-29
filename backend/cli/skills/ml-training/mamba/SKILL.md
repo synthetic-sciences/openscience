@@ -24,15 +24,7 @@ metadata:
 Mamba is a state-space model architecture achieving O(n) linear complexity for sequence modeling.
 
 **Installation**:
-```bash
-# Install causal-conv1d (optional, for efficiency)
-pip install causal-conv1d>=1.4.0
-
-# Install Mamba
-pip install mamba-ssm
-# Or both together
-pip install mamba-ssm[causal-conv1d]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Prerequisites**: Linux, NVIDIA GPU, PyTorch 1.12+, CUDA 11.6+
 
@@ -214,16 +206,12 @@ model.gradient_checkpointing_enable()  # Enable checkpointing
 **Issue: Slow installation**
 
 Install binary wheels (not source):
-```bash
-pip install mamba-ssm --no-build-isolation
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Issue: Missing causal-conv1d**
 
 Install separately:
-```bash
-pip install causal-conv1d>=1.4.0
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Issue: Model not loading from HuggingFace**
 

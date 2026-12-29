@@ -41,9 +41,7 @@ TransformerLens is the de facto standard library for mechanistic interpretabilit
 
 ## Installation
 
-```bash
-pip install transformer-lens
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For development version:
 ```bash

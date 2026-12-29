@@ -46,9 +46,7 @@ Python framework for sentence and text embeddings using transformers.
 
 ### Installation
 
-```bash
-pip install sentence-transformers
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic usage
 

@@ -4,9 +4,7 @@ Plotly Express (px) is a high-level interface for creating data visualizations w
 
 ## Installation
 
-```bash
-uv pip install plotly
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Key Advantages
 

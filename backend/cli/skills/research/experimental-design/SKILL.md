@@ -44,9 +44,7 @@ This skill helps you choose among design types, generate the actual randomizatio
 
 ## Installation
 
-```bash
-uv pip install "numpy>=1.26" "pandas>=2.0" pyDOE3
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 `pyDOE3` is the maintained successor to pyDOE/pyDOE2 and supplies factorial,
 fractional-factorial, Plackett-Burman, central-composite, Box-Behnken, and

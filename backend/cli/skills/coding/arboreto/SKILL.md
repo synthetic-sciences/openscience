@@ -24,9 +24,7 @@ Arboreto is a computational library for inferring gene regulatory networks (GRNs
 ## Quick Start
 
 Install arboreto:
-```bash
-uv pip install arboreto
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Basic GRN inference:
 ```python
@@ -124,9 +122,7 @@ network = grnboost2(expression_data=matrix, client_or_address=client)
 
 ## Installation
 
-```bash
-uv pip install arboreto
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Dependencies**: scipy, scikit-learn, numpy, pandas, dask, distributed
 

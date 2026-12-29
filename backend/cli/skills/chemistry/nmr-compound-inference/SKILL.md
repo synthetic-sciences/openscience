@@ -31,9 +31,7 @@ Use this skill to analyze a local 1D NMR dataset, generate a figure and peak lis
 
 Install the dependencies into the active Python environment:
 
-```bash
-python3 -m pip install nmrglue numpy matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 This skill depends on the upstream `nmrglue` package and does not bundle the `nmrglue` source code.
 

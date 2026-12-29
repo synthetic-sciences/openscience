@@ -45,9 +45,7 @@ Individual neurons in neural networks are **polysemantic** - they activate in mu
 
 ## Installation
 
-```bash
-pip install sae-lens
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Requirements: Python 3.10+, transformer-lens>=2.0.0
 

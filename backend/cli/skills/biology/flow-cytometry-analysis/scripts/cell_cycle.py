@@ -77,7 +77,7 @@ def load_dna_channel(fcs_path, dna_channel):
 
     # FCS file
     if flowio is None:
-        print("ERROR: flowio is required to read FCS files. Install with: pip install flowio", file=sys.stderr)
+        print("ERROR: flowio is required to read FCS files. Install the official package", file=sys.stderr)
         sys.exit(1)
 
     fdata = flowio.FlowData(str(path))

@@ -29,7 +29,7 @@ try:
     from dotenv import load_dotenv
 except ImportError as e:
     print(f"Error: Missing required dependency: {e}")
-    print("Install with: uv add huggingface_hub pyyaml requests python-dotenv")
+    print("Install the official package")
     sys.exit(1)
 
 # Load environment variables

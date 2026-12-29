@@ -4,21 +4,13 @@
 
 For NVIDIA GPUs, use uv and run:
 
-```bash
-pip install --upgrade pip
-pip install uv
-uv pip install -U vllm --torch-backend=auto
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For AMD GPUs, please use the nightly Docker image: `rocm/vllm-dev:nightly`
 
 For the nightly branch for NVIDIA GPUs, run:
 
-```bash
-pip install --upgrade pip
-pip install uv
-uv pip install -U vllm --torch-backend=auto --extra-index-url https://wheels.vllm.ai/nightly
-```
+Install the packages that this section uses, from their confirmed official names.
 
 See [vLLM docs](https://docs.vllm.ai/en/stable/getting_started/installation) for more details
 

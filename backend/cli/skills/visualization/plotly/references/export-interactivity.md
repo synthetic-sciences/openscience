@@ -6,9 +6,7 @@
 
 Static image export requires Kaleido:
 
-```bash
-uv pip install kaleido
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Kaleido v1+ requires Chrome/Chromium on your system.
 

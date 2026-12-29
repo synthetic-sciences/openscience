@@ -143,15 +143,7 @@ Perform structure-based analysis including molecular similarity searches, proper
 ## Installation Requirements
 
 ### Python Packages
-```bash
-# The local XML helper uses only the Python standard library.
-# Install only the packages needed for the selected analysis:
-uv pip install lxml                 # XML parsing optimization
-uv pip install pandas               # Data manipulation
-uv pip install rdkit                # Chemical informatics (for similarity)
-uv pip install networkx             # Network analysis (for interactions)
-uv pip install scikit-learn         # ML/clustering (for chemical space)
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Account Setup
 Obtain an XML export through the user's authorized DrugBank access; the helper only

@@ -47,9 +47,6 @@ If not set: add your Weights & Biases key in Customize → Tools or export `WAND
 ## Installation
 
 ```bash
-# Install W&B
-pip install wandb
-
 # Login (creates API key)
 wandb login
 

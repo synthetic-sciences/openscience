@@ -160,9 +160,6 @@ Quantization support    | FP8, INT8    | AWQ/GPTQ/FP8 | vLLM more options
 **Step 1: Measure baseline**
 
 ```bash
-# Install benchmarking tool
-pip install locust
-
 # Run baseline benchmark
 vllm bench throughput \
   --model MODEL \

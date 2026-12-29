@@ -24,16 +24,7 @@ metadata:
 RWKV (RwaKuv) combines Transformer parallelization (training) with RNN efficiency (inference).
 
 **Installation**:
-```bash
-# Install PyTorch
-pip install torch --upgrade --extra-index-url https://download.pytorch.org/whl/cu121
-
-# Install dependencies
-pip install pytorch-lightning==1.9.5 deepspeed wandb ninja --upgrade
-
-# Install RWKV
-pip install rwkv
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Basic usage** (GPT mode + RNN mode):
 ```python

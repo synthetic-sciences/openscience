@@ -3,7 +3,7 @@
 If you're still encountering any issues with versions or dependencies, please use our [Docker image](installation-docker.md) which will have everything pre-installed.
 
 > **Try always to update Unsloth if you find any issues.**
-> `pip install --upgrade --force-reinstall --no-cache-dir --no-deps unsloth unsloth_zoo`
+> Use the official install instructions of the project.
 
 ## Fine-tuning a new model not supported by Unsloth?
 
@@ -179,10 +179,7 @@ os.environ["UNSLOTH_COMPILE_DISABLE"] = "1"
 
 Fix by upgrading:
 
-```bash
-pip install --upgrade --force-reinstall --no-cache-dir --no-deps unsloth unsloth_zoo
-pip install --upgrade --force-reinstall --no-cache-dir --no-deps transformers timm
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## NotImplementedError: A UTF-8 locale is required. Got ANSI
 

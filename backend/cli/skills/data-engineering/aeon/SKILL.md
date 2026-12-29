@@ -32,9 +32,7 @@ Apply this skill when:
 
 ## Installation
 
-```bash
-uv pip install aeon
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Capabilities
 

@@ -29,10 +29,7 @@ Qiskit is the world's most popular open-source quantum computing framework with 
 
 ### Installation
 
-```bash
-uv pip install qiskit
-uv pip install "qiskit[visualization]" matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### First Circuit
 

@@ -53,24 +53,7 @@ Apply this skill when:
 
 ## Installation
 
-```bash
-# Core BIDS querying library
-uv pip install pybids
-
-# BIDS validator (Deno-based, installed via PyPI wrapper)
-uv pip install bids-validator-deno
-# Alternative: install directly via Deno
-# deno install -g -A npm:bids-validator
-
-# DICOM-to-BIDS converters (install as needed)
-uv pip install heudiconv       # HeuDiConv - heuristic-based DICOM conversion
-uv pip install dcm2bids        # dcm2bids - config-file-based conversion
-# BIDScoin: uv pip install bidscoin
-
-# Useful companions
-uv pip install nibabel          # NIfTI/other neuroimaging file I/O
-uv pip install pydicom          # DICOM file reading (used by converters)
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

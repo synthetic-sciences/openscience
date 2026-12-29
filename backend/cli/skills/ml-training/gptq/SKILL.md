@@ -43,19 +43,7 @@ Post-training quantization method that compresses LLMs to 4-bit with minimal acc
 
 ### Installation
 
-```bash
-# Install AutoGPTQ
-pip install auto-gptq
-
-# With Triton (Linux only, faster)
-pip install auto-gptq[triton]
-
-# With CUDA extensions (faster)
-pip install auto-gptq --no-build-isolation
-
-# Full installation
-pip install auto-gptq transformers accelerate
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Load pre-quantized model
 

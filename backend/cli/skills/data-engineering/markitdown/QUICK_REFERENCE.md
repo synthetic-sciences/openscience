@@ -2,13 +2,7 @@
 
 ## Installation
 
-```bash
-# All features
-pip install 'markitdown[all]'
-
-# Specific formats
-pip install 'markitdown[pdf,docx,pptx,xlsx]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Basic Usage
 
@@ -277,9 +271,7 @@ Options:
 ## Troubleshooting
 
 ### Missing Dependencies
-```bash
-pip install 'markitdown[pdf]'  # Install PDF support
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Binary File Error
 ```python

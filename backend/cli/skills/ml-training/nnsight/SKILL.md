@@ -55,13 +55,7 @@ with model.trace("Hello world", remote=True):
 
 ## Installation
 
-```bash
-# Basic installation
-pip install nnsight
-
-# For vLLM support
-pip install "nnsight[vllm]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For remote NDIF execution, sign up at [login.ndif.us](https://login.ndif.us) for an API key.
 

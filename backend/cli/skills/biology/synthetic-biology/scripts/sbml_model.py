@@ -45,7 +45,7 @@ try:
     import libsbml
 except ImportError:
     print(
-        "ERROR: python-libsbml is required. Install with: pip install python-libsbml",
+        "ERROR: python-libsbml is required. Install the official package",
         file=sys.stderr,
     )
     sys.exit(1)

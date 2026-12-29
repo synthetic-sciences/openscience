@@ -166,8 +166,8 @@ LaminDB provides six interconnected capability areas, each documented in detail 
 ### 6. Setup and Deployment
 
 **Installation:**
-- Basic: `uv pip install lamindb`
-- With extras: `uv pip install 'lamindb[gcp,zarr,fcs]'`
+- Basic: the official package
+- With extras: the official package
 - Modules: bionty, wetlab, clinical
 
 **Instance types:**

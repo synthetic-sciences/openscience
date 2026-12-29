@@ -78,7 +78,7 @@ def load_cfse_channel(fcs_path, cfse_channel):
 
     # FCS file
     if flowio is None:
-        print("ERROR: flowio is required for FCS files. Install: pip install flowio", file=sys.stderr)
+        print("ERROR: flowio is required for FCS files. Install the official package", file=sys.stderr)
         sys.exit(1)
 
     fdata = flowio.FlowData(str(path))

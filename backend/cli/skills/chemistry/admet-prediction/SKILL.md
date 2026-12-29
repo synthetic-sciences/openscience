@@ -28,17 +28,13 @@ This skill provides a comprehensive suite of ADMET prediction tools built on RDK
 
 ### Required dependencies
 
-```bash
-pip install rdkit-pypi numpy pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
-`rdkit-pypi` provides the pure-Python RDKit wheel. On conda-based environments, use `conda install -c conda-forge rdkit` instead.
+`rdkit-pypi` provides the pure-Python RDKit wheel. On conda-based environments, use the official package instead.
 
 ### Optional dependencies
 
-```bash
-pip install PyTDC deepchem
-```
+Install the packages that this section uses, from their confirmed official names.
 
 - **PyTDC** (Therapeutics Data Commons): provides access to benchmark ADMET datasets and pre-trained models for endpoints like Caco-2, hERG, CYP inhibition, and clearance.
 - **DeepChem**: enables deep-learning-based ADMET models (e.g., graph neural networks for solubility and toxicity).

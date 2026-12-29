@@ -18,7 +18,7 @@ try:
     from PIL import Image
 except ImportError as e:
     print(f"Error: Required package not installed: {e}")
-    print("Install with: pip install pydicom pillow numpy")
+    print("Install the official package")
     sys.exit(1)
 
 

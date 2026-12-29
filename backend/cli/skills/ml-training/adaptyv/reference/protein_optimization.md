@@ -69,7 +69,6 @@ def check_cysteines(sequence):
 
 **Usage:**
 ```python
-# Install: uv pip install requests
 import requests
 
 def predict_solubility_netsolp(sequence):
@@ -215,7 +214,6 @@ for i, variant in enumerate(optimized_variants):
 
 **Usage:**
 ```python
-# Install: uv pip install fair-esm
 import torch
 from esm import pretrained
 
@@ -349,9 +347,6 @@ else:
 
 **Usage:**
 ```python
-# Requires structure (PDB file or AlphaFold prediction)
-# Install: uv pip install biopython
-
 from Bio.PDB import PDBParser, DSSP
 import numpy as np
 

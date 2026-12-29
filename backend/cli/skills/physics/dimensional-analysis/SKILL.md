@@ -97,7 +97,6 @@ pi_groups = buckingham_pi(variables, ['M', 'L', 'T'])
 ### 2. Unit Validation with pint
 
 ```python
-# pip install pint
 import pint
 ureg = pint.UnitRegistry()
 Q_ = ureg.Quantity

@@ -23,7 +23,7 @@ python run_enrichment.py gsea \
 # Preranked GSEA from an explicit ranked file with columns: gene,score
 python run_enrichment.py gsea --rnk ranked_genes.csv --outdir results/
 
-Requires: gseapy, pandas, matplotlib (uv pip install gseapy).
+Requires: gseapy, pandas, matplotlib (install the official package).
 Network access is needed for Enrichr / library downloads.
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ import pandas as pd
 try:
     import gseapy as gp
 except ImportError:
-    print("Error: gseapy not installed. Install with: uv pip install gseapy")
+    print("Error: gseapy not installed. Install the official package")
     sys.exit(1)
 
 DEFAULT_LIBRARIES = [

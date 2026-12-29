@@ -43,7 +43,6 @@ or scientific plotting. Those are different skills.
 
 ```bash
 uv venv --python 3.12 .venv-labcad
-uv pip install --python .venv-labcad/bin/python "build123d==0.11.1" "matplotlib>=3.8"
 ```
 
 build123d 0.11.1 requires Python >=3.10,<3.15 and pulls in the OpenCascade kernel through

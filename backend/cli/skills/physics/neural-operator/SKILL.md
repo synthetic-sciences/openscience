@@ -31,9 +31,7 @@ Neural operators learn mappings between function spaces — given an input funct
 
 ## Installation
 
-```bash
-pip install neuraloperator torch
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

@@ -82,9 +82,7 @@ Python scripts require:
 - `pyyaml` (optional): YAML input for decision trees
 
 Install with:
-```bash
-pip install pandas numpy scipy lifelines matplotlib pyyaml
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## References Included
 

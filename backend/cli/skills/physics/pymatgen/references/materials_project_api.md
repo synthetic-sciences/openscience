@@ -10,9 +10,7 @@ The Materials Project is a comprehensive database of computed materials properti
 
 The Materials Project API client is now in a separate package:
 
-```bash
-pip install mp-api
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Getting an API Key
 

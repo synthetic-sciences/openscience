@@ -14,8 +14,6 @@ source unsloth_env/bin/activate
 # Install Rust, outlines-core then SGLang
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source $HOME/.cargo/env && sudo apt-get install -y pkg-config libssl-dev
-pip install --upgrade pip && pip install uv
-uv pip install "sglang" && uv pip install unsloth
 ```
 
 For **Docker** setups run:
@@ -61,7 +59,6 @@ python3 -m sglang.launch_server \
 You can then use the OpenAI Chat completions library to call the model (in another terminal or using tmux):
 
 ```python
-# Install openai via pip install openai
 from openai import OpenAI
 import json
 openai_client = OpenAI(

@@ -724,7 +724,7 @@ The training use fp16 and runs on 1 node with 16 Nvidia V100 GPUs. The autotunin
 
 HF examples require installing the transformers package from source:
 
-The datasets package can be installed by pip install datasets
+The datasets package can be installed from its official source
 
 Below are the versions used in this test.
 
@@ -1221,9 +1221,7 @@ cd DeepSpeedExamples/
 ```
 
 Example 2 (unknown):
-```unknown
-pip install deepspeed[1bit_adam]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Example 3 (unknown):
 ```unknown
@@ -2309,9 +2307,7 @@ cd DeepSpeedExamples/
 ```
 
 Example 2 (unknown):
-```unknown
-pip install deepspeed[1bit_adam]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Example 3 (unknown):
 ```unknown
@@ -2707,9 +2703,7 @@ cd DeepSpeedExamples/
 ```
 
 Example 2 (unknown):
-```unknown
-pip install deepspeed[1bit_adam]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Example 3 (unknown):
 ```unknown
@@ -4066,9 +4060,7 @@ cd DeepSpeedExamples/
 ```
 
 Example 2 (unknown):
-```unknown
-pip install deepspeed[1bit_adam]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Example 3 (unknown):
 ```unknown
@@ -4480,9 +4472,7 @@ cd DeepSpeedExamples/
 ```
 
 Example 2 (unknown):
-```unknown
-pip install deepspeed[1bit_adam]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Example 3 (unknown):
 ```unknown
@@ -5027,7 +5017,7 @@ In this tutorial we describe how to enable DeepSpeed-Ulysses for Megatron-Deepsp
 
 If you’re interested in a newer version that works with HF Transformers, please see https://www.deepspeed.ai/tutorials/ulysses-alst-sequence-parallelism
 
-You will need to install DeepSpeed v0.10.2 or higher to use the DeepSpeed Sequence feature. Installing DeepSpeed is as simple as pip install deepspeed, see more details.
+You will need to install DeepSpeed v0.10.2 or higher to use the DeepSpeed Sequence feature. See the official install instructions for more details.
 
 Integrating DS-Seq into your training code is easy, and in this section we describe how to integrate DeepSpeed-Ulysses through our Megatron-DeepSpeed code repo.
 
@@ -6122,24 +6112,16 @@ Updated: October 28, 2020
 **Examples:**
 
 Example 1 (unknown):
-```unknown
-pip install deepspeed
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Example 2 (unknown):
-```unknown
-DS_BUILD_OPS=1 pip install deepspeed
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Example 3 (unknown):
-```unknown
-DS_BUILD_FUSED_LAMB=1 pip install deepspeed
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Example 4 (unknown):
-```unknown
-DS_BUILD_OPS=1 pip install deepspeed --global-option="build_ext" --global-option="-j8"
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ---
 
@@ -6174,7 +6156,7 @@ The training use fp16 and runs on 1 node with 16 Nvidia V100 GPUs. The autotunin
 
 HF examples require installing the transformers package from source:
 
-The datasets package can be installed by pip install datasets
+The datasets package can be installed from its official source
 
 Below are the versions used in this test.
 
@@ -6464,9 +6446,9 @@ Install gcc compiler DeepSpeed requires gcc-9 or above to build kernels on Intel
 
 Install numactl DeepSpeed use numactl for fine grain CPU core allocation for load-balancing, install numactl on your system. For example, on Ubuntu system, use the following command: sudo apt-get install numactl
 
-Install PyTorch pip install torch
+Install PyTorch from its official source
 
-Install DeepSpeed pip install deepspeed
+Install DeepSpeed from its official source
 
 DeepSpeed can launch on Intel Architecture CPU with default deepspeed command. However, for compute intensive workloads, Intel Architecture CPU works best when each worker process runs on different set of physical CPU cores, so worker process does not compete CPU cores with each other. To bind cores to each worker (rank), use the following command line switch for better performance.
 
@@ -6482,7 +6464,7 @@ Although not mandatory, Intel Extension for PyTorch and Intel oneCCL provide bet
 
 The following steps are to install oneCCL binding for PyTorch. This is suggested if you are running DeepSpeed on multiple CPU node, for better communication performance. On single node with multiple CPU socket, these steps are not needed.
 
-Install Intel oneCCL binding for PyTorch python -m pip install oneccl_bind_pt -f https://developer.intel.com/ipex-whl-stable-cpu
+Install Intel oneCCL binding for PyTorch from its official source
 
 Install Intel oneCCL, this will be used to build direct oneCCL kernels (CCLBackend kernels)
 
@@ -6512,7 +6494,7 @@ DeepSpeed has been verified on the following Huawei Ascend NPU products:
 
 The following steps outline the process for installing DeepSpeed on an Huawei Ascend NPU:
 
-Install PyTorch pip install torch torch_npu
+Install PyTorch from its official source
 
 You can view the installation results using the ds_report command, Here is an example:
 

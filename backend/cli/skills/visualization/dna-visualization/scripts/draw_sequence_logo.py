@@ -17,13 +17,13 @@ import sys
 try:
     from Bio import AlignIO
 except ImportError:
-    print("Error: BioPython is required. Install with: pip install biopython", file=sys.stderr)
+    print("Error: BioPython is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:
     import logomaker
 except ImportError:
-    print("Error: logomaker is required. Install with: pip install logomaker", file=sys.stderr)
+    print("Error: logomaker is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 import matplotlib

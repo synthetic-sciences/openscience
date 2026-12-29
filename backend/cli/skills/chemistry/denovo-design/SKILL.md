@@ -28,21 +28,15 @@ Use this skill when you need to:
 
 ## Installation
 
-```bash
-pip install rdkit-pypi datamol numpy pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Optional (for enhanced fragment design and structure-based approaches):
 
-```bash
-pip install scipy
-```
+Install the packages that this section uses, from their confirmed official names.
 
 For structure-based design with PDB parsing:
 
-```bash
-pip install biopython
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Choosing the Right Strategy
 

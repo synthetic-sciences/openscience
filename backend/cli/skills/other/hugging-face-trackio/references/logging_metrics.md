@@ -7,11 +7,7 @@
 
 ## Installation
 
-```bash
-pip install trackio
-# or
-uv pip install trackio
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core API
 

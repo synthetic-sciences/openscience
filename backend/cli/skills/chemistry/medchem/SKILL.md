@@ -31,9 +31,7 @@ This skill should be used when:
 
 ## Installation
 
-```bash
-uv pip install medchem
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Capabilities
 

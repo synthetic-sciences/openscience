@@ -24,9 +24,7 @@ metadata:
 TRL provides post-training methods for aligning language models with human preferences.
 
 **Installation**:
-```bash
-pip install trl transformers datasets peft accelerate
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Supervised Fine-Tuning** (instruction tuning):
 ```python

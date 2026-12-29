@@ -184,9 +184,7 @@ PubChemPy is a Python wrapper that simplifies PUG-REST API access.
 
 ### Installation
 
-```bash
-pip install pubchempy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Key Classes
 

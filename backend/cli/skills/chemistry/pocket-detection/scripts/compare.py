@@ -21,12 +21,12 @@ warnings.filterwarnings("ignore")
 try:
     from Bio.PDB import PDBParser, Superimposer
 except ImportError:
-    sys.exit("ERROR: BioPython is required. Install with: pip install biopython")
+    sys.exit("ERROR: BioPython is required. Install the official package")
 
 try:
     import numpy as np
 except ImportError:
-    sys.exit("ERROR: NumPy is required. Install with: pip install numpy")
+    sys.exit("ERROR: NumPy is required. Install the official package")
 
 # Import detect functions from detect.py in the same directory
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))

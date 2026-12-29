@@ -35,12 +35,6 @@ Use Knowledge Distillation when you need to:
 ## Installation
 
 ```bash
-# Standard transformers
-pip install transformers datasets accelerate
-
-# For training
-pip install torch deepspeed wandb
-
 # Optional: MiniLLM implementation
 git clone https://github.com/microsoft/LMOps
 cd LMOps/minillm

@@ -244,7 +244,6 @@ pdftk input.pdf rotate 1east output rotated.pdf
 
 ### Extract Text from Scanned PDFs
 ```python
-# Requires: uv pip install pytesseract pdf2image
 import pytesseract
 from pdf2image import convert_from_path
 

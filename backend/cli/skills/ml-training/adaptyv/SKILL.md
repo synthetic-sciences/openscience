@@ -41,9 +41,7 @@ ADAPTYV_API_KEY=your_api_key_here
 
 Install the required package using uv:
 
-```bash
-uv pip install requests python-dotenv
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic Usage
 

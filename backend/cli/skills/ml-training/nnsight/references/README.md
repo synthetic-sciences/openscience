@@ -17,13 +17,7 @@ This directory contains comprehensive reference materials for nnsight.
 
 ## Installation
 
-```bash
-# Basic installation
-pip install nnsight
-
-# For vLLM support
-pip install "nnsight[vllm]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Basic Usage
 

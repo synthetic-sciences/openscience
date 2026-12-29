@@ -184,14 +184,14 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
             : retry(() => client.session.get({ sessionID })).then((session) => {
                 if (!session.data) return
                 const data = snapshot(session.data)
+                const match = Binary.search(store.session, sessionID, (s) => s.id)
+                if (match.found) {
+                  setStore("session", match.index, reconcile(data))
+                  return
+                }
                 setStore(
                   "session",
                   produce((draft) => {
-                    const match = Binary.search(draft, sessionID, (s) => s.id)
-                    if (match.found) {
-                      draft[match.index] = data
-                      return
-                    }
                     draft.splice(match.index, 0, data)
                   }),
                 )

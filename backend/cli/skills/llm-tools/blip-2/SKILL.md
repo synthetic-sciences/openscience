@@ -50,13 +50,7 @@ Comprehensive guide to using Salesforce's BLIP-2 for vision-language tasks with 
 
 ### Installation
 
-```bash
-# HuggingFace Transformers (recommended)
-pip install transformers accelerate torch Pillow
-
-# Or LAVIS library (Salesforce official)
-pip install salesforce-lavis
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic image captioning
 

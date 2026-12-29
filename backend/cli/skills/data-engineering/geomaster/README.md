@@ -60,15 +60,10 @@ GeoMaster is a comprehensive geospatial science skill covering:
 See [SKILL.md](SKILL.md) for detailed installation instructions.
 
 ### Core Python Stack
-```bash
-conda install -c conda-forge gdal rasterio fiona shapely pyproj geopandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Remote Sensing
-```bash
-conda install -c conda-forge rsgislib   # conda-forge only, not on PyPI
-uv pip install torchgeo earthengine-api
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Examples
 

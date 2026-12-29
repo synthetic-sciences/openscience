@@ -46,9 +46,6 @@ verl is a flexible, efficient, and production-ready RL training library for larg
 ## Installation
 
 ```bash
-# Option 1: pip install
-pip install verl[vllm]  # or verl[sglang] for SGLang backend
-
 # Option 2: Docker (recommended for production)
 docker pull verlai/verl:vllm011.latest
 
@@ -228,7 +225,7 @@ python3 -m verl.trainer.main_ppo \
 Use this workflow for models >70B parameters or when you need expert parallelism.
 
 ### Prerequisites
-- [ ] Install Megatron-LM bridge: `pip install mbridge`
+- [ ] Install Megatron-LM bridge from its official source
 - [ ] Convert model to Megatron format
 - [ ] Multi-node cluster with NVLink/InfiniBand
 
@@ -352,10 +349,7 @@ trainer.async_weight_update=true
 **Symptoms**: Import errors or generation failures
 
 **Solution**: Use compatible versions:
-```bash
-pip install vllm>=0.8.5,<=0.12.0
-# Avoid vLLM 0.7.x (known bugs)
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ---
 

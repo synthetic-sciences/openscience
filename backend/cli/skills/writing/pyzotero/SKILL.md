@@ -52,11 +52,7 @@ See [references/authentication.md](references/authentication.md) for full setup 
 
 ## Installation
 
-```bash
-uv add pyzotero              # Web API client
-uv add "pyzotero[cli]"       # + local CLI (Zotero 7)
-uv add "pyzotero[mcp]"       # + MCP server for LLM clients (Zotero 7)
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

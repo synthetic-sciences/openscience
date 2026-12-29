@@ -25,14 +25,14 @@ try:
     )
     from rdkit.Chem.Scaffolds import MurckoScaffold
 except ImportError:
-    print("Error: RDKit is required. Install with: pip install rdkit-pypi", file=sys.stderr)
+    print("Error: RDKit is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:
     from PIL import Image, ImageDraw, ImageFont
     import io
 except ImportError:
-    print("Error: Pillow is required. Install with: pip install pillow", file=sys.stderr)
+    print("Error: Pillow is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 

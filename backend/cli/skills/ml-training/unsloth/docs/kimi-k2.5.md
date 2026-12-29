@@ -121,12 +121,11 @@ And finally offload all layers via `-ot ".ffn_.*_exps.=CPU"` This uses the least
 You can also customize the regex, for example `-ot "\.(6|7|8|9|[0-9][0-9]|[0-9][0-9][0-9])\.ffn_(gate|up|down)_exps.=CPU"` means to offload gate, up and down MoE layers but only from the 6th layer onwards.
 {% endhint %}
 
-3. Download the model via (after installing `pip install huggingface_hub hf_transfer` ). We recommend using our 2bit dynamic quant UD-Q2\_K\_XL to balance size and accuracy. All versions at: [huggingface.co/unsloth/Kimi-K2.5-GGUF](https://huggingface.co/unsloth/Kimi-K2.5-GGUF)
+3. Download the model via (after you install the Hugging Face Hub client ). We recommend using our 2bit dynamic quant UD-Q2\_K\_XL to balance size and accuracy. All versions at: [huggingface.co/unsloth/Kimi-K2.5-GGUF](https://huggingface.co/unsloth/Kimi-K2.5-GGUF)
 
 {% code overflow="wrap" %}
 
 ```bash
-pip install -U huggingface_hub
 hf download unsloth/Kimi-K2.5-GGUF \
     --local-dir unsloth/Kimi-K2.5-GGUF \
     --include "*UD-TQ1_0*" # Use "*UD-Q2_K_XL*" for Dynamic 2bit
@@ -529,7 +528,7 @@ LLAMA_SET_ROWS=1 ./llama.cpp/llama-server \
 
 {% endcode %}
 
-Then use OpenAI's Python library after `pip install openai` :
+Then use OpenAI's Python library after you install it:
 
 ```python
 from openai import OpenAI

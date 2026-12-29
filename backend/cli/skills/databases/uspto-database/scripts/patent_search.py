@@ -6,7 +6,7 @@ Provides functions for searching and retrieving patent data using the USPTO
 PatentSearch API (ElasticSearch-based system, replaced legacy PatentsView in May 2025).
 
 Requires:
-    - requests library: pip install requests
+    - requests library: install the official package
     - USPTO API key from https://account.uspto.gov/api-manager/
 
 Environment variables:

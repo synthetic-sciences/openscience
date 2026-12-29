@@ -43,9 +43,7 @@ ADAPTYV_API_KEY=your_api_key_here
 ```
 
 Install dependencies:
-```bash
-uv pip install requests python-dotenv
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Experiment Submission
 

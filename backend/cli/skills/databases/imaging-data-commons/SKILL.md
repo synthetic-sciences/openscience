@@ -300,18 +300,14 @@ See `references/dicomweb_guide.md` for endpoint URLs, code examples, supported o
 ## Installation and Setup
 
 **Required (for basic access):**
-```bash
-pip install --upgrade idc-index
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Important:** New IDC data release will always trigger a new version of `idc-index`. Always use `--upgrade` flag while installing, unless an older version is needed for reproducibility.
 
 **Tested with:** idc-index 0.11.7 (IDC data version v23)
 
 **Optional (for data analysis):**
-```bash
-pip install pandas numpy pydicom
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Core Capabilities
 
@@ -962,7 +958,7 @@ cc_by_data.to_csv('commercial_dataset_manifest_CC-BY_ONLY.csv', index=False)
 
 **Issue: `ModuleNotFoundError: No module named 'idc_index'`**
 - **Cause:** idc-index package not installed
-- **Solution:** Install with `pip install --upgrade idc-index`
+- **Solution:** Install with the official package
 
 **Issue: Download fails with connection timeout**
 - **Cause:** Network instability or large download size

@@ -24,9 +24,7 @@ metadata:
 lm-evaluation-harness evaluates LLMs across 60+ academic benchmarks using standardized prompts and metrics.
 
 **Installation**:
-```bash
-pip install lm-eval
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Evaluate any HuggingFace model**:
 ```bash
@@ -350,9 +348,7 @@ vLLM Evaluation:
 
 **Step 1: Install vLLM**
 
-```bash
-pip install vllm
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Step 2: Configure vLLM backend**
 
@@ -453,9 +449,7 @@ Verify model and tokenizer match:
 **Issue: HumanEval not executing code**
 
 Install execution dependencies:
-```bash
-pip install human-eval
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Enable code execution:
 ```bash

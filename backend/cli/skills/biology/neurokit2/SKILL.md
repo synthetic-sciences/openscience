@@ -277,14 +277,10 @@ Most `*_analyze()` functions automatically choose the appropriate mode.
 
 ## Installation
 
-```bash
-uv pip install neurokit2
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For development version:
-```bash
-uv pip install https://github.com/neuropsychology/NeuroKit/zipball/dev
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Common Workflows
 

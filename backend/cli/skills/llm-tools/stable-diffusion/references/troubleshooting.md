@@ -7,13 +7,7 @@
 **Error**: `ImportError: cannot import name 'cached_download' from 'huggingface_hub'`
 
 **Fix**:
-```bash
-# Update huggingface_hub
-pip install --upgrade huggingface_hub
-
-# Reinstall diffusers
-pip install --upgrade diffusers
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### xFormers installation fails
 
@@ -23,9 +17,6 @@ pip install --upgrade diffusers
 ```bash
 # Check CUDA version
 nvcc --version
-
-# Install matching xformers
-pip install xformers --index-url https://download.pytorch.org/whl/cu121  # For CUDA 12.1
 
 # Or build from source
 pip install -v -U git+https://github.com/facebookresearch/xformers.git@main#egg=xformers
@@ -42,7 +33,6 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 
 # Reinstall PyTorch with correct CUDA
 pip uninstall torch torchvision
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
 ```
 
 ## Memory Issues

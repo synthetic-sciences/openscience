@@ -189,9 +189,6 @@ vllm serve MODEL
 
 **Solution**:
 ```bash
-# Install flash attention
-pip install flash-attn --no-build-isolation
-
 # Or disable flash attention
 vllm serve MODEL --disable-flash-attn
 ```

@@ -34,7 +34,6 @@ Discover symbolic equations that fit data using PySR — a multi-population evol
 PySR requires Julia (auto-installed on first run):
 
 ```bash
-pip install pysr
 # First import will install Julia ~2 min
 python -c "import pysr; pysr.install()"
 ```

@@ -423,9 +423,7 @@ recent.to_csv('recent_papers.csv', index=False)
 To verify that the bioRxiv database skill is working correctly, run the comprehensive test suite.
 
 **Prerequisites:**
-```bash
-uv pip install requests
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Run tests:**
 ```bash

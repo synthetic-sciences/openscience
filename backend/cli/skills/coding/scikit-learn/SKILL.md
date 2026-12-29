@@ -25,16 +25,7 @@ This skill provides comprehensive guidance for machine learning tasks using scik
 
 ## Installation
 
-```bash
-# Install scikit-learn using uv
-uv uv pip install scikit-learn
-
-# Optional: Install visualization dependencies
-uv uv pip install matplotlib seaborn
-
-# Commonly used with
-uv uv pip install pandas numpy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## When to Use This Skill
 

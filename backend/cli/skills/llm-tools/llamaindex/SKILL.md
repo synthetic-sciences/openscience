@@ -48,15 +48,7 @@ The leading framework for connecting LLMs with your data.
 
 ### Installation
 
-```bash
-# Starter package (recommended)
-pip install llama-index
-
-# Or minimal core + specific integrations
-pip install llama-index-core
-pip install llama-index-llms-openai
-pip install llama-index-embeddings-openai
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### 5-line RAG example
 

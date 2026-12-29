@@ -22,7 +22,7 @@ warnings.filterwarnings("ignore")
 try:
     import numpy as np
 except ImportError:
-    sys.exit("ERROR: NumPy is required. Install with: pip install numpy")
+    sys.exit("ERROR: NumPy is required. Install the official package")
 
 try:
     import matplotlib
@@ -30,7 +30,7 @@ try:
     import matplotlib.pyplot as plt
     from matplotlib.patches import FancyBboxPatch
 except ImportError:
-    sys.exit("ERROR: matplotlib is required. Install with: pip install matplotlib")
+    sys.exit("ERROR: matplotlib is required. Install the official package")
 
 # ---------------------------------------------------------------------------
 # Residue categories for composition analysis

@@ -224,9 +224,7 @@ qc_grover = grover_algorithm(marked, iterations)
 ### Molecular Ground State Energy
 
 **Install Qiskit Nature:**
-```bash
-uv pip install qiskit-nature qiskit-nature-pyscf
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Example: H2 Molecule**
 ```python
@@ -314,9 +312,7 @@ excited_states = qeom.solve(problem)
 Quantum computers can compute kernel functions for machine learning.
 
 **Install Qiskit Machine Learning:**
-```bash
-uv pip install qiskit-machine-learning
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Example: Classification with Quantum Kernel**
 ```python
@@ -415,9 +411,7 @@ qnn = SamplerQNN(
 
 Standard implementations of quantum algorithms:
 
-```bash
-uv pip install qiskit-algorithms
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Available Algorithms:**
 - Amplitude Estimation
@@ -445,9 +439,7 @@ result = pe.estimate(unitary=unitary, state_preparation=initial_state)
 
 Optimization problem solvers:
 
-```bash
-uv pip install qiskit-optimization
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Supported Problems:**
 - Quadratic programs

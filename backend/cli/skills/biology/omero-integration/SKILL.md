@@ -125,9 +125,7 @@ Covers permissions, filesets, cross-group queries, delete operations, and other 
 
 ## Installation
 
-```bash
-uv pip install omero-py
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Requirements:**
 - Python 3.7+

@@ -24,9 +24,7 @@ metadata:
 nanoGPT is a simplified GPT implementation designed for learning and experimentation.
 
 **Installation**:
-```bash
-pip install torch numpy transformers datasets tiktoken wandb tqdm
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Train on Shakespeare** (CPU-friendly):
 ```bash
@@ -251,9 +249,7 @@ top_k = 200       # Add top-k sampling
 **Issue: Can't load GPT-2 weights**
 
 Install transformers:
-```bash
-pip install transformers
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Check model name:
 ```python

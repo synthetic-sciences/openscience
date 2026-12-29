@@ -7,9 +7,6 @@ This guide provides end-to-end examples for common Data Commons workflows.
 ## Installation and Setup
 
 ```bash
-# Install with Pandas support
-pip install "datacommons-client[Pandas]"
-
 # Set up API key for datacommons.org
 export DC_API_KEY="your_api_key_here"
 ```

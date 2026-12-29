@@ -20,9 +20,7 @@ Sign up and get your API token at: https://forge.evolutionaryscale.ai
 
 ### 2. Install ESM SDK
 
-```bash
-pip install esm
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 The Forge client is included in the standard ESM package.
 

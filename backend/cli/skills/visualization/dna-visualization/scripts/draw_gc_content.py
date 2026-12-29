@@ -18,7 +18,7 @@ import sys
 try:
     from Bio import SeqIO
 except ImportError:
-    print("Error: BioPython is required. Install with: pip install biopython", file=sys.stderr)
+    print("Error: BioPython is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 import matplotlib
