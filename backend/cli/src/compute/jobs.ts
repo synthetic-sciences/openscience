@@ -889,7 +889,7 @@ export namespace ComputeJobs {
     // Loaded here because sessions import this module.
     if (!session?.runPaths || (await import("../session")).Session.heldByRun(session)) return
     throw new Error(
-      `No files were copied for this job: session ${job.authority.sessionID} ran with --sandbox-* flags. Continue it with openscience run --session ${job.authority.sessionID} and the same --sandbox-* flags (--sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host); retry_delivery then fetches a remote result.`,
+      `No files were copied for this job: session ${job.authority.sessionID} ran with --sandbox-* or --deny flags. Continue it with openscience run --session ${job.authority.sessionID} and the same options (${RunPaths.OPTIONS}); retry_delivery then fetches a remote result.`,
     )
   }
 

@@ -17,6 +17,10 @@ import { Sandbox } from "./sandbox"
  * nobody gave it.
  */
 export namespace RunPaths {
+  /** The options that set the limits of one run, for messages that name them. */
+  export const OPTIONS =
+    "--sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host, --sandbox-env, --sandbox-path and --deny"
+
   export const RULES = ["read", "read-write", "hide"] as const
   export type Rule = (typeof RULES)[number]
 

@@ -1208,7 +1208,7 @@ exec "$@"`
       const reason = available()
         ? "the sandbox is off, or one of those paths was moved, replaced or made unreadable"
         : describe().reason
-      return `OpenScience did not start ${subject}: this run has --sandbox-read, --sandbox-read-write, --sandbox-hide, --sandbox-allow-host, --sandbox-env, --sandbox-path or --deny options, which only the sandbox can apply (${reason}).`
+      return `OpenScience did not start ${subject}: this run has limits that only the sandbox can apply (options ${RunPaths.OPTIONS}): ${reason}.`
     }
     return `OpenScience did not start ${subject}: the sandbox is on, this machine has no sandbox backend (${describe().reason}), and Fallback behavior is set to Refuse. To run it without isolation, open Customize → Sandbox and set Fallback behavior to Warn & run, or turn off Sandbox agent commands (sandbox.onUnavailable or sandbox.enabled in the global config).`
   }
