@@ -208,6 +208,9 @@ export namespace UsageLogging {
             object(metadata?.bedrock?.usage).cacheWriteInputTokens ??
             object(metadata?.venice?.usage).cacheCreationInputTokens ??
             object(object(metadata?.openrouter?.usage).promptTokensDetails).cacheWriteTokens ??
+            object(metadata?.openai?.usage).cacheWriteTokens ??
+            object(metadata?.azure?.usage).cacheWriteTokens ??
+            (provider ? object(metadata?.[provider]?.usage).cacheWriteTokens : undefined) ??
             metadata?.openai?.cacheCreationInputTokens ??
             metadata?.azure?.cacheCreationInputTokens ??
             (provider ? object(metadata?.[provider]).cacheCreationInputTokens : undefined),

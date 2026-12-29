@@ -1,0 +1,108 @@
+diff --git a/dist/index.d.mts b/dist/index.d.mts
+--- a/dist/index.d.mts
++++ b/dist/index.d.mts
+@@ -6,6 +6,7 @@
+ type XaiChatModelId = 'grok-4.6' | 'grok-4.7' | 'grok-4.5' | 'grok-4-1' | 'grok-4-1-fast-reasoning' | 'grok-4-1-fast-non-reasoning' | 'grok-4-fast-non-reasoning' | 'grok-4-fast-reasoning' | 'grok-4.20-0309-non-reasoning' | 'grok-4.20-0309-reasoning' | 'grok-4.20-multi-agent-0309' | 'grok-code-fast-1' | 'grok-4' | 'grok-4-0709' | 'grok-4-latest' | 'grok-3' | 'grok-3-latest' | 'grok-3-fast' | 'grok-3-fast-latest' | 'grok-3-mini' | 'grok-3-mini-latest' | 'grok-3-mini-fast' | 'grok-3-mini-fast-latest' | 'grok-2-vision-1212' | 'grok-2-vision' | 'grok-2-vision-latest' | 'grok-2-image-1212' | 'grok-2-image' | 'grok-2-image-latest' | 'grok-2-1212' | 'grok-2' | 'grok-2-latest' | 'grok-vision-beta' | 'grok-beta' | (string & {});
+ declare const xaiProviderOptions: _ai_sdk_provider_utils.LazySchema<{
+     reasoningEffort?: "low" | "medium" | "high" | "xhigh" | undefined;
++    serviceTier?: "default" | "priority" | undefined;
+     parallel_function_calling?: boolean | undefined;
+     searchParameters?: {
+         mode: "off" | "auto" | "on";
+@@ -58,6 +59,7 @@
+  */
+ declare const xaiResponsesProviderOptions: _ai_sdk_provider_utils.LazySchema<{
+     reasoningEffort?: "low" | "medium" | "high" | "xhigh" | undefined;
++    serviceTier?: "default" | "priority" | undefined;
+     store?: boolean | undefined;
+     previousResponseId?: string | undefined;
+     safetyIdentifier?: string | undefined;
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -6,6 +6,7 @@
+ type XaiChatModelId = 'grok-4.6' | 'grok-4.7' | 'grok-4.5' | 'grok-4-1' | 'grok-4-1-fast-reasoning' | 'grok-4-1-fast-non-reasoning' | 'grok-4-fast-non-reasoning' | 'grok-4-fast-reasoning' | 'grok-4.20-0309-non-reasoning' | 'grok-4.20-0309-reasoning' | 'grok-4.20-multi-agent-0309' | 'grok-code-fast-1' | 'grok-4' | 'grok-4-0709' | 'grok-4-latest' | 'grok-3' | 'grok-3-latest' | 'grok-3-fast' | 'grok-3-fast-latest' | 'grok-3-mini' | 'grok-3-mini-latest' | 'grok-3-mini-fast' | 'grok-3-mini-fast-latest' | 'grok-2-vision-1212' | 'grok-2-vision' | 'grok-2-vision-latest' | 'grok-2-image-1212' | 'grok-2-image' | 'grok-2-image-latest' | 'grok-2-1212' | 'grok-2' | 'grok-2-latest' | 'grok-vision-beta' | 'grok-beta' | (string & {});
+ declare const xaiProviderOptions: _ai_sdk_provider_utils.LazySchema<{
+     reasoningEffort?: "low" | "medium" | "high" | "xhigh" | undefined;
++    serviceTier?: "default" | "priority" | undefined;
+     parallel_function_calling?: boolean | undefined;
+     searchParameters?: {
+         mode: "off" | "auto" | "on";
+@@ -58,6 +59,7 @@
+  */
+ declare const xaiResponsesProviderOptions: _ai_sdk_provider_utils.LazySchema<{
+     reasoningEffort?: "low" | "medium" | "high" | "xhigh" | undefined;
++    serviceTier?: "default" | "priority" | undefined;
+     store?: boolean | undefined;
+     previousResponseId?: string | undefined;
+     safetyIdentifier?: string | undefined;
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -249,6 +249,7 @@
+        * `xhigh` is supported by `grok-4.6`.
+        */
+       reasoningEffort: import_v4.z.enum(["low", "medium", "high", "xhigh"]).optional(),
++      serviceTier: import_v4.z.enum(["default", "priority"]).optional(),
+       /**
+        * Whether to enable parallel function calling during tool use.
+        * When true, the model can call multiple functions in parallel.
+@@ -452,6 +453,7 @@
+       top_p: topP,
+       seed,
+       reasoning_effort: options.reasoningEffort,
++      service_tier: options.serviceTier,
+       // parallel function calling
+       parallel_function_calling: options.parallel_function_calling,
+       // response format
+@@ -1343,6 +1345,7 @@
+        * Defaults to `high` for models that support reasoning effort.
+        */
+       reasoningEffort: import_v45.z.enum(["low", "medium", "high", "xhigh"]).optional(),
++      serviceTier: import_v45.z.enum(["default", "priority"]).optional(),
+       /**
+        * Whether to store the input message(s) and model response for later retrieval.
+        * @default true
+@@ -1885,6 +1888,7 @@
+           } : { type: "json_object" }
+         }
+       },
++      ...options.serviceTier != null && { service_tier: options.serviceTier },
+       ...options.reasoningEffort != null && {
+         reasoning: { effort: options.reasoningEffort }
+       },
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -241,6 +241,7 @@
+        * `xhigh` is supported by `grok-4.6`.
+        */
+       reasoningEffort: z.enum(["low", "medium", "high", "xhigh"]).optional(),
++      serviceTier: z.enum(["default", "priority"]).optional(),
+       /**
+        * Whether to enable parallel function calling during tool use.
+        * When true, the model can call multiple functions in parallel.
+@@ -446,6 +447,7 @@
+       top_p: topP,
+       seed,
+       reasoning_effort: options.reasoningEffort,
++      service_tier: options.serviceTier,
+       // parallel function calling
+       parallel_function_calling: options.parallel_function_calling,
+       // response format
+@@ -1349,6 +1351,7 @@
+        * Defaults to `high` for models that support reasoning effort.
+        */
+       reasoningEffort: z5.enum(["low", "medium", "high", "xhigh"]).optional(),
++      serviceTier: z5.enum(["default", "priority"]).optional(),
+       /**
+        * Whether to store the input message(s) and model response for later retrieval.
+        * @default true
+@@ -1903,6 +1906,7 @@
+           } : { type: "json_object" }
+         }
+       },
++      ...options.serviceTier != null && { service_tier: options.serviceTier },
+       ...options.reasoningEffort != null && {
+         reasoning: { effort: options.reasoningEffort }
+       },

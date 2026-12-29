@@ -50,7 +50,7 @@
       "@tailwindcss/vite": "4.3.5",
       "diff": "8.0.4",
       "dompurify": "3.5.2",
-      "ai": "5.0.119",
+      "ai": "5.0.304",
       "hono": "4.13.28",
       "hono-openapi": "1.1.2",
       "fuzzysort": "3.1.0",
@@ -100,7 +100,6 @@
     "web-tree-sitter"
   ],
   "overrides": {
-    "@ai-sdk/provider-utils": "3.0.49",
     "@codemirror/state": "6.7.6",
     "@babel/core": "7.29.6",
     "@types/bun": "catalog:",
@@ -122,9 +121,8 @@
   "patchedDependencies": {
     "@openrouter/ai-sdk-provider@1.5.2": "tooling/patches/@openrouter%2Fai-sdk-provider@1.5.2.patch",
     "ghostty-web@0.3.0": "tooling/patches/ghostty-web@0.3.0.patch",
-    "@ai-sdk/anthropic@2.0.57": "tooling/patches/@ai-sdk%2Fanthropic@2.0.57.patch",
-    "@ai-sdk/openai@2.0.89": "tooling/patches/@ai-sdk%2Fopenai@2.0.89.patch",
-    "@ai-sdk/xai@2.0.51": "tooling/patches/@ai-sdk%2Fxai@2.0.51.patch",
+    "@ai-sdk/anthropic@2.0.119": "tooling/patches/@ai-sdk%2Fanthropic@2.0.119.patch",
+    "@ai-sdk/xai@2.0.107": "tooling/patches/@ai-sdk%2Fxai@2.0.107.patch",
     "gray-matter@4.0.3": "tooling/patches/gray-matter@4.0.3.patch"
   }
 }
