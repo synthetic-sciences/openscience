@@ -548,7 +548,10 @@ export namespace LLM {
         // after a provider error. Preserve usage, but never authorize those calls.
         if (seen.error) return controller.enqueue({ ...part, finishReason: "error" })
         if (input.textOnly && seen.call) {
-          if (seen.text) return controller.enqueue({ ...part, finishReason: "stop" })
+          // Only the call's own reason goes with it. A reply that was cut off or
+          // blocked must still say so, or a partial answer passes as complete.
+          if (seen.text)
+            return controller.enqueue(part.finishReason === "tool-calls" ? { ...part, finishReason: "stop" } : part)
           controller.enqueue({
             type: "error",
             error: new Error("The model called a tool when it had to answer in text, so there is no answer to use."),
@@ -556,8 +559,9 @@ export namespace LLM {
           return controller.enqueue({ ...part, finishReason: "error" })
         }
         // Some OpenAI-compatible servers never send a finish reason the adapter
-        // knows. The person vouches for such a server in the provider's options.
-        if (part.finishReason === "unknown" && seen.call && input.allowUnknownFinish)
+        // knows ("other" from the OpenRouter adapter when none arrived). The
+        // person vouches for such a server in the provider's options.
+        if ((part.finishReason === "unknown" || part.finishReason === "other") && seen.call && input.allowUnknownFinish)
           return controller.enqueue({ ...part, finishReason: "tool-calls" })
         controller.enqueue(part)
       },

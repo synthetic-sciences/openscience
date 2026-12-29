@@ -45,7 +45,8 @@ describe("finishGuard", () => {
 
   test.each([
     ["runs a call with no finish reason", [call, finish("unknown")], "tool-calls"],
-    ["still blocks an explicit abnormal finish", [call, finish("other")], "other"],
+    ["runs a call whose adapter reports a missing reason as other", [call, finish("other")], "tool-calls"],
+    ["still blocks a truncated call", [call, finish("length")], "length"],
     ["still blocks a call after an error", [call, error, finish("unknown")], "error"],
   ] as const)("a provider that opts out %s", async (_name, parts, expected) => {
     expect(reason(await pass([...parts], { textOnly: false, allowUnknownFinish: true }))).toBe(expected)
@@ -54,6 +55,13 @@ describe("finishGuard", () => {
   test("a text-only request keeps the answer and usage, and drops the call", async () => {
     expect(await pass([text, call, finish("tool-calls")], { textOnly: true })).toEqual([text, finish("stop")])
   })
+
+  test.each(["length", "content-filter", "unknown", "other", "error"] as const)(
+    "a text-only request does not hide that the answer ended with %s",
+    async (ending) => {
+      expect(await pass([text, call, finish(ending)], { textOnly: true })).toEqual([text, finish(ending)])
+    },
+  )
 
   test("a text-only request with only a tool call is an error, not an empty answer", async () => {
     const parts = await pass([call, finish("tool-calls")], { textOnly: true })
@@ -75,7 +83,7 @@ function chunk(delta: Record<string, unknown>, reason: string | null = null, cou
 }
 
 /** The first reply calls the tool and ends as `ending` says; the next answers. */
-async function run(ending: string, requireStreamCompletion?: boolean) {
+async function run(ending: string, requireStreamCompletion?: boolean, npm?: string) {
   const seen = { requests: 0, runs: 0 }
   using server = Bun.serve({
     hostname: "127.0.0.1",
@@ -104,6 +112,7 @@ async function run(ending: string, requireStreamCompletion?: boolean) {
         ...base.provider,
         [STRESS_PROVIDER_ID]: {
           ...provider,
+          ...(npm ? { npm } : {}),
           options: {
             ...provider.options,
             ...(requireStreamCompletion === undefined ? {} : { requireStreamCompletion }),
@@ -166,6 +175,21 @@ test.each(ENDINGS)("a tool call does not run after %s, and the turn says why", a
 
 test.each(ENDINGS)("a provider that opts out runs the tool call after %s", async (_name, ending) => {
   expect(await run(ending, false)).toEqual({ requests: 2, runs: 1, error: undefined })
+})
+
+test("the opt-out works for an adapter that reports a missing finish reason as other", async () => {
+  expect(await run("", false, "@openrouter/ai-sdk-provider")).toEqual({ requests: 2, runs: 1, error: undefined })
+})
+
+test("a tool call withheld because the provider reported an error is explained", async () => {
+  const result = await run(chunk({}, "insufficient_system_resource", true), undefined, "@ai-sdk/deepseek")
+  expect(result).toMatchObject({ requests: 1, runs: 0 })
+  expect(result.error).toMatchObject({
+    data: {
+      message: expect.not.stringContaining("requireStreamCompletion"),
+      metadata: { code: "provider_stream_incomplete" },
+    },
+  })
 })
 
 test("a provider that guarantees a final event runs nothing from a cut-off reply", async () => {

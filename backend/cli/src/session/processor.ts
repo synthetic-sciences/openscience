@@ -422,8 +422,9 @@ export namespace SessionProcessor {
 
   /** Raised when a model stream ends without the provider's final event. */
   export class StreamIncompleteError extends Error {
-    /** @param withheldTools the reply asked for tools, which did not run. */
-    constructor(readonly withheldTools = false) {
+    /** @param withheld why the tools the reply asked for did not run: its end
+     * was not confirmed, or the provider reported an error. */
+    constructor(readonly withheld?: "unconfirmed" | "error") {
       super("The model's reply ended before the provider finished it")
       this.name = "StreamIncompleteError"
     }
@@ -450,9 +451,12 @@ export namespace SessionProcessor {
   export function incompleteError(error: unknown) {
     if (!(error instanceof StreamIncompleteError)) return
     return new MessageV2.APIError({
-      message: error.withheldTools
-        ? "The model asked for a tool, but the provider did not confirm that the reply was complete, so the tool did not run. The connection was probably lost; resubmitting starts a new request. If this provider never sends a finish reason, set `requireStreamCompletion` to `false` in its options."
-        : "The model's reply ended before the provider finished it (the connection was probably lost). Partial output and completed tool results are kept; resubmitting starts a new request.",
+      message:
+        error.withheld === "error"
+          ? "The provider ended the model's reply with an error, so the tool it asked for did not run. Resubmitting starts a new request."
+          : error.withheld
+            ? "The model asked for a tool, but the provider did not confirm that the reply was complete, so the tool did not run. The connection was probably lost; resubmitting starts a new request. If this provider never sends a finish reason, set `requireStreamCompletion` to `false` in its options."
+            : "The model's reply ended before the provider finished it (the connection was probably lost). Partial output and completed tool results are kept; resubmitting starts a new request.",
       isRetryable: false,
       metadata: {
         code: "provider_stream_incomplete",
@@ -1490,7 +1494,8 @@ export namespace SessionProcessor {
                   }
                   // The SDK runs no local call without a confirmed finish. Say so
                   // instead of ending the turn as if the model had answered.
-                  if (value.finishReason === "other" && toolOutcomes.unstarted()) throw new StreamIncompleteError(true)
+                  if ((value.finishReason === "other" || value.finishReason === "error") && toolOutcomes.unstarted())
+                    throw new StreamIncompleteError(value.finishReason === "error" ? "error" : "unconfirmed")
                   break
 
                 case "text-start":

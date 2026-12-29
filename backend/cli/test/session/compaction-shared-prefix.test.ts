@@ -225,9 +225,12 @@ function system(body: Body) {
 }
 
 test.each([
-  ["text and a tool call", "## Objective\n- Answer questions", false],
-  ["only a tool call", "", true],
-])("a summary reply with %s", async (_name, summary, failed) => {
+  ["text and a tool call", "## Objective\n- Answer questions", "tool_calls", false],
+  ["only a tool call", "", "tool_calls", true],
+  ["text and a tool call, cut off at the output limit", "## Objective\n- Answer", "length", true],
+  ["text and a tool call, blocked by the content filter", "## Objective\n- Answer", "content_filter", true],
+  ["text and a tool call, but no final event", "## Objective\n- Answer", "", true],
+])("a summary reply with %s", async (_name, summary, ending, failed) => {
   using server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -237,7 +240,7 @@ test.each([
       if (!text.includes("Output exactly this Markdown structure")) return reply("ANSWER")
       const call = { index: 0, id: "call_1", type: "function", function: { name: "read", arguments: "{}" } }
       return new Response(
-        `${summary ? chunk({ role: "assistant", content: summary }, null) : ""}${chunk({ tool_calls: [call] }, null)}${chunk({}, "tool_calls")}data: [DONE]\n\n`,
+        `${summary ? chunk({ role: "assistant", content: summary }, null) : ""}${chunk({ tool_calls: [call] }, null)}${ending ? chunk({}, ending) : ""}data: [DONE]\n\n`,
         { headers: { "content-type": "text/event-stream" } },
       )
     },
@@ -255,7 +258,7 @@ test.each([
           name: "Prefix fixture",
           npm: "@ai-sdk/openai-compatible",
           env: [],
-          options: { apiKey: "local-only", baseURL: `${server.url.origin}/v1` },
+          options: { apiKey: "local-only", baseURL: `${server.url.origin}/v1`, requireStreamCompletion: true },
           models: { [MODEL]: { name: MODEL, tool_call: true, limit: { context: 128_000, output: 4_096 } } },
         },
       },
