@@ -1,6 +1,6 @@
 import type { Part, ToolPart } from "@synsci/sdk/v2/client"
 import type { ResearchTraceEntry } from "./research-trace"
-import { collapsibleTracePart, settledCollapsible, traceFamily } from "./research-trace"
+import { collapsibleTracePart, settledCollapsible, traceFamily, workerReport } from "./research-trace"
 import { toolChanges, writtenFiles, reasoningDisplayText } from "./tool-display"
 import { agentMessage, wakeLabel } from "./session-turn-carrier"
 
@@ -115,9 +115,9 @@ export function buildTraceRows(entries: ResearchTraceEntry[]): TraceRow[] {
         rows.push({ kind: "note", entry, text: part.text.trim(), label: notebook.label })
         return
       }
-      const message = agentMessage(part)
-      if (message !== undefined) {
-        rows.push({ kind: "note", entry, text: message, label: noteLabel(wakeLabel(part) ?? message), message: true })
+      const message = agentMessage(part) ?? (/^\s*<task\s/.test(part.text) ? workerReport(part.text) : undefined)
+      if (message) {
+        rows.push({ kind: "note", entry, text: message, label: noteLabel(wakeLabel(part) ?? part.text), message: true })
         return
       }
       const text = wakeLabel(part) ?? part.text.replace(/<\/?system-reminder[^>]*>/g, "").trim()

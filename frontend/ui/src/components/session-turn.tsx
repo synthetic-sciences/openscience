@@ -72,7 +72,7 @@ import {
 import { liveActivity } from "./session-turn-live"
 import { recoverable, turnError } from "./session-turn-error"
 import { Collapsible } from "./collapsible"
-import { MarkdownFileScope, useMarkdownFileResolvers } from "./markdown"
+import { Markdown, MarkdownFileScope, useMarkdownFileResolvers } from "./markdown"
 
 type Translator = (key: UiI18nKey, params?: UiI18nParams) => string
 
@@ -179,7 +179,7 @@ function TraceGroupRow(props: {
   /** `false`: the body alone (a burst of one call). `"label"`: the label
    *  alone, for a phase with nothing to open. */
   header?: boolean | "label"
-  /** What another agent wrote: the row carries the message icon. */
+  /** From another agent (a message, a worker's report): the row carries the message icon. */
   message?: boolean
   changes?: { additions: number; deletions: number }
   children: JSX.Element
@@ -397,7 +397,11 @@ function AssistantTrace(props: {
                 if (untrack(value).details || untrack(value).label !== undefined)
                   return (
                     <TraceGroupRow kind="notice" message={value().message} label={value().label ?? "Tool availability"}>
-                      <div data-slot="trace-note-text">{value().text}</div>
+                      <div data-slot="trace-note-text">
+                        <Show when={value().message} fallback={value().text}>
+                          <Markdown text={value().text} />
+                        </Show>
+                      </div>
                     </TraceGroupRow>
                   )
                 return (

@@ -252,6 +252,16 @@ export function parseTaskHandoff(value?: string): TaskHandoff {
   return { notes, text, outputs, headed: /^#{1,6}\s/.test(text) }
 }
 
+/** What a worker reported, from the message that carries its result to the
+ * lead: without the runtime's notes and command receipts, which are for the
+ * lead model and stay in the worker's own session. */
+export function workerReport(value: string) {
+  return parseTaskHandoff(value)
+    .text.replace(/^(?:(?:Runtime execution|Allowance check|Task completion): .*\n*)+/, "")
+    .replace(/(?:^|\n)Saved command receipts \([\s\S]*$/, "")
+    .trim()
+}
+
 export function pluralize(count: number, noun: string, plural = `${noun}s`) {
   return `${count} ${count === 1 ? noun : plural}`
 }
