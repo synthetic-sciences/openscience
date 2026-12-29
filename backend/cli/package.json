@@ -60,7 +60,7 @@
     "@ai-sdk/openai-compatible": "1.0.30",
     "@ai-sdk/perplexity": "2.0.23",
     "@ai-sdk/provider": "2.0.1",
-    "@ai-sdk/provider-utils": "3.0.20",
+    "@ai-sdk/provider-utils": "3.0.49",
     "@ai-sdk/togetherai": "1.0.31",
     "@ai-sdk/vercel": "1.0.31",
     "@ai-sdk/xai": "2.0.51",
