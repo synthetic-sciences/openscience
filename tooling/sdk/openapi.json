@@ -69208,6 +69208,80 @@
           "properties"
         ]
       },
+      "Event.compute.job.started": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "compute.job.started"
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "pid": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "sessionID",
+              "id",
+              "pid"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ]
+      },
+      "Event.compute.job.ended": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "compute.job.ended"
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "interrupted"
+                ]
+              }
+            },
+            "required": [
+              "sessionID",
+              "id",
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "properties"
+        ]
+      },
       "Event.mcp.tools.changed": {
         "type": "object",
         "properties": {
@@ -70182,6 +70256,12 @@
           },
           {
             "$ref": "#/components/schemas/Event.experiment.study.event"
+          },
+          {
+            "$ref": "#/components/schemas/Event.compute.job.started"
+          },
+          {
+            "$ref": "#/components/schemas/Event.compute.job.ended"
           },
           {
             "$ref": "#/components/schemas/Event.mcp.tools.changed"

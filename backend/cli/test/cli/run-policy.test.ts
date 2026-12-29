@@ -862,6 +862,16 @@ describe("openscience run headless harness", () => {
         expect(texts).toEqual(["The job is running; it will wake me.", "RUN_COMPUTE_WOKE"])
         expect(events.at(-1)).toMatchObject({ type: "done", status: "completed" })
         expect(stub.requests.at(-1)).toContain("ended with status succeeded")
+        const [begun, ...ended] = events.filter((event) => event.type === "job_started" || event.type === "job_ended")
+        expect(begun).toMatchObject({ type: "job_started", sessionID, pid: expect.any(Number) })
+        expect(ended).toEqual([
+          expect.objectContaining({
+            type: "job_ended",
+            sessionID,
+            id: (begun as { id: string }).id,
+            status: "succeeded",
+          }),
+        ])
       },
     })
   }, 60_000)
@@ -884,6 +894,12 @@ describe("openscience run headless harness", () => {
         expect(await code).toBe(0)
         const texts = out.events().flatMap((event) => (event.type === "text" ? [event.part.text] : []))
         expect(texts).toEqual(["CHILD_REPORT finished", "RUN_CHILD_DONE CHILD_REPORT finished"])
+        const jobs = out.events().filter((event) => event.type === "job_started" || event.type === "job_ended")
+        expect(jobs.map((event) => event.type)).toEqual(["job_started", "job_ended"])
+        for (const event of jobs) {
+          expect(event.sessionID).not.toBe(sessionID)
+          expect(event.parentID).toBe(sessionID)
+        }
       },
     })
   }, 60_000)

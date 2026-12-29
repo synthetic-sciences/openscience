@@ -1655,6 +1655,24 @@ export type EventExperimentStudyEvent = {
   }
 }
 
+export type EventComputeJobStarted = {
+  type: "compute.job.started"
+  properties: {
+    sessionID: string
+    id: string
+    pid: number
+  }
+}
+
+export type EventComputeJobEnded = {
+  type: "compute.job.ended"
+  properties: {
+    sessionID: string
+    id: string
+    status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted"
+  }
+}
+
 export type EventMcpToolsChanged = {
   type: "mcp.tools.changed"
   properties: {
@@ -1926,6 +1944,8 @@ export type Event =
   | EventExperimentStudyUpdated
   | EventExperimentIdeaUpdated
   | EventExperimentStudyEvent
+  | EventComputeJobStarted
+  | EventComputeJobEnded
   | EventMcpToolsChanged
   | EventMcpBrowserOpenFailed
   | EventCommandExecuted

@@ -7,6 +7,8 @@ import { finished } from "node:stream/promises"
 import path from "node:path"
 import os from "node:os"
 import z from "zod"
+import { Bus } from "../bus"
+import { BusEvent } from "../bus/bus-event"
 import { Global } from "../global"
 import { Log } from "../util/log"
 import { OpenScience } from "../openscience"
@@ -58,7 +60,7 @@ export class ComputeJobsCorruptError extends Error {
 }
 
 export namespace ComputeJobs {
-  const teardownLog = Log.create({ service: "compute-jobs" })
+  const logger = Log.create({ service: "compute-jobs" })
   export const Scheduler = z.enum(["none", "slurm", "pbs"])
   export type Scheduler = z.infer<typeof Scheduler>
 
@@ -322,6 +324,15 @@ export namespace ComputeJobs {
 
   export const Status = z.enum(["queued", "running", "succeeded", "failed", "cancelled", "interrupted"])
   export type Status = z.infer<typeof Status>
+
+  /** The process of a job on this computer started or ended. */
+  export const Event = {
+    Started: BusEvent.define(
+      "compute.job.started",
+      z.object({ sessionID: z.string(), id: z.string(), pid: z.number().int().positive() }),
+    ),
+    Ended: BusEvent.define("compute.job.ended", z.object({ sessionID: z.string(), id: z.string(), status: Status })),
+  }
 
   export const Job = z.object({
     id: z.string(),
@@ -801,6 +812,23 @@ export namespace ComputeJobs {
     throw new ComputeJobsCorruptError(filepath, preserved, error)
   }
 
+  /** Whether a process on this computer works on the job. */
+  function alive(job: Job) {
+    return job.pid !== undefined && !terminal.has(job.status)
+  }
+
+  function announce(job: Job) {
+    const sessionID = job.session_id ?? job.authority?.sessionID
+    if (!sessionID) return
+    const published =
+      job.pid !== undefined && alive(job)
+        ? Bus.publish(Event.Started, { sessionID, id: job.id, pid: job.pid })
+        : Bus.publish(Event.Ended, { sessionID, id: job.id, status: job.status })
+    void published.catch((error) =>
+      logger.warn("could not announce a compute job", { jobID: job.id, error: `${error}` }),
+    )
+  }
+
   async function change<T>(root: string, edit: (jobs: Job[]) => T | Promise<T>): Promise<T> {
     const prior = locks.get(root) ?? Promise.resolve()
     const task = prior
@@ -809,8 +837,10 @@ export namespace ComputeJobs {
         await using lease = await FileLease.acquire(`${metaOf(root)}.lock`)
         return await lease.during(async () => {
           const jobs = await read(root).catch((error) => preserve(root, error))
+          const before = new Set(jobs.filter(alive).map((job) => job.id))
           const result = await edit(jobs)
           await write(root, jobs)
+          for (const job of jobs) if (before.has(job.id) !== alive(job)) announce(job)
           return result
         })
       })
@@ -4529,7 +4559,7 @@ export namespace ComputeJobs {
         .catch((error) => preserve(root, error))
         .catch((error) => {
           if (!(error instanceof ComputeJobsCorruptError)) throw error
-          teardownLog.error("skipping unreadable compute history during credential teardown", {
+          logger.error("skipping unreadable compute history during credential teardown", {
             root,
             error: error.message,
           })

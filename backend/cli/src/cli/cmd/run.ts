@@ -585,6 +585,21 @@ export async function execute(input: RunInput): Promise<number> {
         event.properties.status.type !== "idle"
       )
         begun.resolve()
+      if (event.type === "compute.job.started" || event.type === "compute.job.ended") {
+        const id = event.properties.sessionID
+        if (id !== sessionID && (input.workers === false || !(await related(id)))) continue
+        const tag = { sessionID: id, ...(id === sessionID ? {} : { parentID: parentOf.get(id) }) }
+        if (event.type === "compute.job.started")
+          emit({ type: "job_started", id: event.properties.id, pid: event.properties.pid, ...tag })
+        else
+          emit({
+            type: "job_ended",
+            id: event.properties.id,
+            status: event.properties.status as RunEvents.JobEnded["status"],
+            ...tag,
+          })
+        continue
+      }
       if (event.type === "message.part.updated") {
         const part = event.properties.part
         if (part.sessionID !== sessionID) {
