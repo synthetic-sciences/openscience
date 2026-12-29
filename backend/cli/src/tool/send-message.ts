@@ -27,10 +27,12 @@ function envelope(input: { from: string; reply: string; message: string; subagen
 }
 
 /** Wake a parent that ended its turn and waits for its background subagents. */
-async function wake(input: { sessionID: string; text: string; label: string }) {
+async function wake(input: { sessionID: string; text: string; label: string; abort: AbortSignal }) {
   for await (const item of MessageV2.stream(input.sessionID)) {
     if (item.info.role !== "user") continue
     const user = item.info
+    // Stop on the parent stops its subagents too: do not start it again.
+    input.abort.throwIfAborted()
     void SessionPrompt.detached(() =>
       SessionWake.deliver({
         sessionID: input.sessionID,
@@ -98,7 +100,7 @@ export const SendMessageTool = Tool.define("send_message", {
     const delivered =
       (await SessionPrompt.tell({ sessionID: target.id, text, metadata: SessionWake.marker("worker", label) })) ||
       // Only the main agent may be woken: a subagent that ended has given its report.
-      (target.id === parent?.id && !target.parentID && (await wake({ sessionID: target.id, text, label })))
+      (target.id === parent?.id && !target.parentID && (await wake({ sessionID: target.id, text, label, abort: ctx.abort })))
     if (!delivered)
       return refuse(
         "this agent does not work now. If you have just started it, send the message again after your next step. If it has ended, call task with its task_id.",

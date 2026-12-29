@@ -5,6 +5,7 @@ import { Instance } from "../../src/project/instance"
 import { Plugin } from "../../src/plugin"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
+import { SendMessageTool } from "../../src/tool/send-message"
 import { tmpdir } from "../fixture/fixture"
 import { STRESS_PROVIDER_ID, STRESS_PROVIDER_MODEL, stressProviderConfig } from "../fixture/stress-provider"
 
@@ -282,5 +283,33 @@ test("a message that arrives while the turn ends is answered, or refused, but ne
     expect(seen.LEAD).toHaveLength(2)
     expect(seen.LEAD![1]!.text).toContain("AT-THE-END")
     expect(await SessionPrompt.tell({ sessionID: id, text: "LATER" })).toBeUndefined()
+  })
+}, 30_000)
+
+test("a subagent that was stopped with its parent does not start the parent again", async () => {
+  await run({ LEAD: () => "Done." }, async ({ seen, id }) => {
+    await idle(id)
+    const child = await Session.create({ parentID: id })
+    const stopped = new AbortController()
+    stopped.abort()
+    const tool = await SendMessageTool.init()
+    const call = tool.execute({ to: "parent", message: "AFTER-STOP" }, {
+      sessionID: child.id,
+      messageID: "msg_x",
+      agent: "biology",
+      abort: stopped.signal,
+      messages: [],
+      metadata: () => {},
+      ask: async () => {},
+    } as unknown as Parameters<typeof tool.execute>[1])
+    expect(
+      await call.then(
+        () => "sent",
+        () => "refused",
+      ),
+    ).toBe("refused")
+    await Bun.sleep(300)
+    expect(seen.LEAD).toHaveLength(1)
+    expect(JSON.stringify(await Session.messages({ sessionID: id }))).not.toContain("AFTER-STOP")
   })
 }, 30_000)
