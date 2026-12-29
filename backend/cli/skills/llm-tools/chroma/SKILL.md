@@ -47,13 +47,7 @@ The AI-native database for building LLM applications with memory.
 
 ### Installation
 
-```bash
-# Python
-pip install chromadb
-
-# JavaScript/TypeScript
-npm install chromadb @chroma-core/default-embed
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic usage (Python)
 

@@ -40,9 +40,7 @@ Based on:
 
 ### Required dependencies
 
-```bash
-pip install rdkit-pypi numpy pandas
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

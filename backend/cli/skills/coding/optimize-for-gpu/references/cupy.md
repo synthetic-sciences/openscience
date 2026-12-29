@@ -28,10 +28,7 @@ CuPy is a NumPy/SciPy-compatible array library for GPU-accelerated computing. It
 Use `uv add` in standalone examples; follow the user's existing project package manager when one
 is already configured.
 
-```bash
-uv add "cupy-cuda12x==14.1.*"    # For CUDA 12.x
-uv add "cupy-cuda13x==14.1.*"    # For CUDA 13.x
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 CuPy v14 (current) requires CUDA >= 12.0, Python >= 3.10, and NumPy >= 2.0 (it follows NumPy 2 type-promotion rules, NEP 50), and supports free-threaded Python. The `[ctk]` extra (e.g. `cupy-cuda13x[ctk]`) pulls the required CUDA runtime components from PyPI, so only the NVIDIA driver needs to be pre-installed.
 

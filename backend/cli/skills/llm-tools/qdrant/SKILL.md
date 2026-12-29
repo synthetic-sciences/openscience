@@ -50,9 +50,6 @@ High-performance vector database written in Rust for production RAG and semantic
 ### Installation
 
 ```bash
-# Python client
-pip install qdrant-client
-
 # Docker (recommended for development)
 docker run -p 6333:6333 -p 6334:6334 qdrant/qdrant
 

@@ -28,14 +28,10 @@ Microbial Dynamics provides computational tools for modeling and analyzing micro
 
 ## Installation
 
-```bash
-uv pip install scipy numpy pandas matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For genome annotation (optional):
-```bash
-# conda install -c bioconda prokka
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Start
 

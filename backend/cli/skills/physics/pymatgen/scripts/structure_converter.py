@@ -24,7 +24,7 @@ from typing import List
 try:
     from pymatgen.core import Structure
 except ImportError:
-    print("Error: pymatgen is not installed. Install with: pip install pymatgen")
+    print("Error: pymatgen is not installed. Install the official package")
     sys.exit(1)
 
 

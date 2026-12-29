@@ -13,9 +13,7 @@ This document provides detailed information about each file format supported by 
 - OCR for scanned documents (with dependencies)
 
 **Dependencies**:
-```bash
-pip install 'markitdown[pdf]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Best For**:
 - Scientific papers
@@ -55,9 +53,7 @@ result = md.convert("complex_layout.pdf")
 - Basic text formatting (bold, italic)
 
 **Dependencies**:
-```bash
-pip install 'markitdown[docx]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Best For**:
 - Research papers
@@ -88,9 +84,7 @@ result = md.convert("manuscript.docx")
 - Image descriptions (with AI)
 
 **Dependencies**:
-```bash
-pip install 'markitdown[pptx]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Best For**:
 - Presentations
@@ -132,10 +126,7 @@ result = md.convert("presentation.pptx")
 - Formula values (calculated)
 
 **Dependencies**:
-```bash
-pip install 'markitdown[xlsx]'  # Modern Excel
-pip install 'markitdown[xls]'   # Legacy Excel
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Best For**:
 - Data tables
@@ -170,9 +161,7 @@ result = md.convert("experimental_data.xlsx")
 - AI-powered image descriptions
 
 **Dependencies**:
-```bash
-pip install 'markitdown[all]'  # Includes image support
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Best For**:
 - Scanned documents
@@ -225,9 +214,7 @@ sudo apt-get install tesseract-ocr
 - Duration and technical info
 
 **Dependencies**:
-```bash
-pip install 'markitdown[audio-transcription]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Best For**:
 - Lecture recordings
@@ -288,9 +275,7 @@ result = md.convert("webpage.html")
 - Caption download
 
 **Dependencies**:
-```bash
-pip install 'markitdown[youtube-transcription]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Best For**:
 - Educational videos
@@ -435,9 +420,7 @@ result = md.convert("book.epub")
 - Metadata (from, to, subject, date)
 
 **Dependencies**:
-```bash
-pip install 'markitdown[outlook]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **Best For**:
 - Email archives

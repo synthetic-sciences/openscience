@@ -24,9 +24,7 @@ metadata:
 Accelerate simplifies distributed training to 4 lines of code.
 
 **Installation**:
-```bash
-pip install accelerate
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Convert PyTorch script** (4 lines):
 ```python
@@ -324,7 +322,7 @@ set_seed(42)
 
 **Launcher requirements**:
 - **DDP**: `torch.distributed.run` (built-in)
-- **DeepSpeed**: `deepspeed` (pip install deepspeed)
+- **DeepSpeed**: `deepspeed` (the official package)
 - **FSDP**: PyTorch 1.12+ (built-in)
 - **Megatron**: Custom setup
 

@@ -33,15 +33,7 @@ Use Outlines when you need to:
 
 ## Installation
 
-```bash
-# Base installation
-pip install outlines
-
-# With specific backends
-pip install outlines transformers  # Hugging Face models
-pip install outlines llama-cpp-python  # llama.cpp
-pip install outlines vllm  # vLLM for high-throughput
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

@@ -6,7 +6,7 @@ version: 1.0.0
 author: Orchestra Research
 license: MIT
 tags: [Data Processing, NeMo Curator, Data Curation, GPU Acceleration, Deduplication, Quality Filtering, NVIDIA, RAPIDS, PII Redaction, Multimodal, LLM Training Data]
-dependencies: [nemo-curator, cudf, dask, rapids]
+dependencies: [nemo-curator, dask]
 metadata:
   upstream: Orchestra-Research/AI-Research-SKILLs
   upstream-url: https://github.com/Orchestra-Research/AI-Research-SKILLs
@@ -44,16 +44,7 @@ NVIDIA's toolkit for preparing high-quality training data for LLMs.
 
 ### Installation
 
-```bash
-# Text curation (CUDA 12)
-uv pip install "nemo-curator[text_cuda12]"
-
-# All modalities
-uv pip install "nemo-curator[all_cuda12]"
-
-# CPU-only (slower)
-uv pip install "nemo-curator[cpu]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic text curation pipeline
 

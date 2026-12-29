@@ -33,12 +33,12 @@ try:
     from rdkit import Chem
     from rdkit.Chem import AllChem, rdmolops
 except ImportError:
-    sys.exit("ERROR: RDKit is required. Install with: pip install rdkit-pypi")
+    sys.exit("ERROR: RDKit is required. Install the official package")
 
 try:
     import numpy as np
 except ImportError:
-    sys.exit("ERROR: NumPy is required. Install with: pip install numpy")
+    sys.exit("ERROR: NumPy is required. Install the official package")
 
 # Optional dependencies
 HAS_VINA = False
@@ -570,8 +570,8 @@ def dock_vina(protein_pdb, ligands, output_dir,
     if not HAS_VINA:
         sys.exit(
             "ERROR: AutoDock Vina Python bindings not found.\n"
-            "Install with: pip install vina\n"
-            "Also install Meeko for PDBQT conversion: pip install meeko"
+            "Install the official package\n"
+            "Also install Meeko for PDBQT conversion: install the official package"
         )
 
     # Auto-detect center if not provided
@@ -859,7 +859,7 @@ def run_docking(protein_pdb, ligand_input, output_dir, method="auto",
         )
 
     if results is None:
-        sys.exit("ERROR: No docking method available. Install vina: pip install vina meeko")
+        sys.exit("ERROR: No docking method available. Install vina: install the official package")
 
     # Write scores CSV
     scores_csv = os.path.join(output_dir, "scores.csv")

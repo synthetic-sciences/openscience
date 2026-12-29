@@ -31,16 +31,7 @@ FluidSim is an object-oriented Python framework for high-performance computation
 
 Install fluidsim using uv with appropriate feature flags:
 
-```bash
-# Basic installation
-uv uv pip install fluidsim
-
-# With FFT support (required for most solvers)
-uv uv pip install "fluidsim[fft]"
-
-# With MPI for parallel computing
-uv uv pip install "fluidsim[fft,mpi]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Set environment variables for output directories (optional):
 

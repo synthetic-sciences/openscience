@@ -25,7 +25,7 @@ try:
     from tqdm import tqdm
 except ImportError as e:
     print(f"Error: Missing required package: {e}")
-    print("Install dependencies: pip install medchem datamol pandas tqdm")
+    print("Install dependencies: install the official package")
     sys.exit(1)
 
 

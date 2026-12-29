@@ -254,7 +254,7 @@ pipeline_results/
 | "Script not found" | Missing skill or wrong OPENSCIENCE_SKILLS_DIR | Set OPENSCIENCE_SKILLS_DIR to skills root or ensure skills are installed |
 | "Schema validation failed" | Upstream script produced unexpected output | Check the failed stage's output file manually |
 | "No pockets detected" | Protein too small or no clear cavity | Try `--skip pocket-detection` with manual `--pocket` coordinates |
-| "Docking failed" | Missing Vina binary or wrong PDB format | Install Vina: `pip install vina`, or use `--docking-method diffdock` |
+| "Docking failed" | Missing Vina binary or wrong PDB format | Install Vina from its official source, or use `--docking-method diffdock` |
 | "No analogs generated" | Input ligand too complex or invalid SMILES | Check ligand parses in RDKit: `python -c "from rdkit import Chem; print(Chem.MolFromSmiles('...'))"` |
 
 ## Related Skills

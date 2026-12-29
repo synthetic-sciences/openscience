@@ -14,7 +14,7 @@ Key features:
 - Export data in various formats
 
 Installation:
-    uv pip install zeep requests pandas
+    install the official package
 
 Usage:
     from scripts.brenda_queries import search_enzymes_by_substrate, compare_across_organisms
@@ -35,21 +35,21 @@ try:
     from zeep.exceptions import Fault, TransportError
     ZEEP_AVAILABLE = True
 except ImportError:
-    print("Warning: zeep not installed. Install with: uv pip install zeep")
+    print("Warning: zeep not installed. Install the official package")
     ZEEP_AVAILABLE = False
 
 try:
     import requests
     REQUESTS_AVAILABLE = True
 except ImportError:
-    print("Warning: requests not installed. Install with: uv pip install requests")
+    print("Warning: requests not installed. Install the official package")
     REQUESTS_AVAILABLE = False
 
 try:
     import pandas as pd
     PANDAS_AVAILABLE = True
 except ImportError:
-    print("Warning: pandas not installed. Install with: uv pip install pandas")
+    print("Warning: pandas not installed. Install the official package")
     PANDAS_AVAILABLE = False
 
 try:

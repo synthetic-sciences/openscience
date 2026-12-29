@@ -74,9 +74,7 @@ Visit https://llamahub.ai for 300+ connectors:
 
 ### Install from LlamaHub
 
-```bash
-pip install llama-index-readers-notion
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ```python
 from llama_index.readers.notion import NotionPageReader

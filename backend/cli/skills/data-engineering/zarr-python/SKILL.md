@@ -23,15 +23,10 @@ Zarr is a Python library for storing large N-dimensional arrays with chunking an
 
 ### Installation
 
-```bash
-uv pip install zarr
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Requires Python 3.11+. For cloud storage support, install additional packages:
-```python
-uv pip install s3fs  # For S3
-uv pip install gcsfs  # For Google Cloud Storage
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Basic Array Creation
 

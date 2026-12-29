@@ -36,12 +36,7 @@ Use this skill when:
 
 ## Installation
 
-```bash
-uv pip install anndata
-
-# With optional dependencies
-uv pip install anndata[dev,test,doc]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Quick Start
 

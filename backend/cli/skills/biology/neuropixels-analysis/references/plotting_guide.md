@@ -1,5 +1,7 @@
 # Plotting Guide
 
+> **Do not install `neuropixels-analysis` from PyPI.** That name is a third-party placeholder, not this toolkit. The `npa` calls show the intended workflow only. Use the SpikeInterface equivalents or the scripts in this skill.
+
 Comprehensive guide for creating publication-quality visualizations from Neuropixels data.
 
 ## Setup

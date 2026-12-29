@@ -39,7 +39,7 @@ try:
     import networkx as nx
 except ImportError:
     print(
-        "Error: networkx is required. Install with: pip install networkx",
+        "Error: networkx is required. Install the official package",
         file=sys.stderr,
     )
     sys.exit(1)

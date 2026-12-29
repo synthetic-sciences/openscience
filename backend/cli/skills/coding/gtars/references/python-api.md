@@ -4,13 +4,7 @@ Comprehensive reference for gtars Python bindings.
 
 ## Installation
 
-```bash
-# Install gtars Python package
-uv pip install gtars
-
-# Or with pip
-pip install gtars
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Classes
 

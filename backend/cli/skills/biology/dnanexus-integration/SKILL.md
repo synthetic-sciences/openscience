@@ -262,9 +262,7 @@ Often you'll need multiple capabilities together (e.g., app development + config
 
 ### Install dxpy
 
-```bash
-uv pip install dxpy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Login to DNAnexus
 

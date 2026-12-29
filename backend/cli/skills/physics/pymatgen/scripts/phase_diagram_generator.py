@@ -24,13 +24,13 @@ try:
     from pymatgen.core import Composition
     from pymatgen.analysis.phase_diagram import PhaseDiagram, PDPlotter
 except ImportError:
-    print("Error: pymatgen is not installed. Install with: pip install pymatgen")
+    print("Error: pymatgen is not installed. Install the official package")
     sys.exit(1)
 
 try:
     from mp_api.client import MPRester
 except ImportError:
-    print("Error: mp-api is not installed. Install with: pip install mp-api")
+    print("Error: mp-api is not installed. Install the official package")
     sys.exit(1)
 
 
@@ -173,7 +173,7 @@ def main():
         epilog="""
 Requirements:
   - Materials Project API key (set MP_API_KEY environment variable)
-  - mp-api package: pip install mp-api
+  - mp-api package: install the official package
 
 Examples:
   %(prog)s Li-Fe-O

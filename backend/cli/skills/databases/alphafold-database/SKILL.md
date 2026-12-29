@@ -210,9 +210,6 @@ For large-scale analyses, use Google Cloud datasets:
 **Google Cloud Storage:**
 
 ```bash
-# Install gsutil
-uv pip install gsutil
-
 # List available data
 gsutil ls gs://public-datasets-deepmind-alphafold-v4/
 
@@ -380,19 +377,7 @@ print(df)
 
 ### Python Libraries
 
-```bash
-# Install Biopython for structure access
-uv pip install biopython
-
-# Install requests for API access
-uv pip install requests
-
-# For visualization and analysis
-uv pip install numpy matplotlib pandas scipy
-
-# For Google Cloud access (optional)
-uv pip install google-cloud-bigquery gsutil
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### 3D-Beacons API Alternative
 

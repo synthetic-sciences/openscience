@@ -25,9 +25,6 @@ TorchTitan is PyTorch's official platform for large-scale LLM pretraining with c
 
 **Installation**:
 ```bash
-# From PyPI (stable)
-pip install torchtitan
-
 # From source (latest features, requires PyTorch nightly)
 git clone https://github.com/pytorch/torchtitan
 cd torchtitan

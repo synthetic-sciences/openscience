@@ -34,9 +34,7 @@ This skill should be used when:
 ## Quick Start
 
 ### Installation
-```bash
-uv pip install pysam
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic Examples
 

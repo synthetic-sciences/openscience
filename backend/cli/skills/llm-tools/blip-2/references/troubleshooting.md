@@ -8,12 +8,6 @@
 
 **Solutions**:
 ```bash
-# Install transformers with vision support
-pip install transformers[vision] accelerate
-
-# Or install all optional dependencies
-pip install transformers accelerate torch Pillow scipy
-
 # Verify installation
 python -c "from transformers import Blip2ForConditionalGeneration; print('OK')"
 ```
@@ -28,13 +22,6 @@ python -c "from transformers import Blip2ForConditionalGeneration; print('OK')"
 git clone https://github.com/salesforce/LAVIS.git
 cd LAVIS
 pip install -e .
-
-# Or specific version
-pip install salesforce-lavis==1.0.2
-
-# Install dependencies separately if issues persist
-pip install omegaconf iopath timm webdataset
-pip install salesforce-lavis --no-deps
 ```
 
 ### CUDA version mismatch
@@ -46,12 +33,6 @@ pip install salesforce-lavis --no-deps
 # Check CUDA version
 nvcc --version
 python -c "import torch; print(torch.version.cuda)"
-
-# Install matching PyTorch
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
-
-# For CUDA 11.8
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu118
 ```
 
 ## Model Loading Issues

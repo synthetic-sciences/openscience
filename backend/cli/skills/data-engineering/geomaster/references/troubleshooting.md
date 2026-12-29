@@ -9,17 +9,10 @@ Solutions to common geospatial problems and debugging strategies.
 ```bash
 # Problem: "gdal-config not found" or rasterio install fails
 
-# Solution 1: Use conda (recommended)
-conda install -c conda-forge gdal rasterio
-
 # Solution 2: System packages (Ubuntu/Debian)
 sudo apt-get install gdal-bin libgdal-dev
 export CPLUS_INCLUDE_PATH=/usr/include/gdal
 export C_INCLUDE_PATH=/usr/include/gdal
-uv pip install rasterio
-
-# Solution 3: Wheel files
-uv pip install rasterio --find-links=https://gis.wheelwrights.com/
 
 # Verify installation
 python -c "from osgeo import gdal; print(gdal.__version__)"
@@ -29,18 +22,12 @@ python -c "import rasterio; print(rasterio.__version__)"
 ### Python Binding Issues
 
 ```bash
-# Problem: "DLL load failed" on Windows
-# Solution: Reinstall with conda
-conda install -c conda-forge --force-reinstall gdal rasterio fiona
-
 # Problem: "Symbol not found" on macOS
 # Solution: Rebuild from source or use conda
 brew install gdal
-uv pip install rasterio --no-binary rasterio
 
 # Problem: GEOS errors
 brew install geos
-uv pip install shapely --no-binary shapely
 ```
 
 ## Runtime Errors
@@ -353,7 +340,7 @@ image_clean = s2_image.updateMask(cloud_mask.Not())
 | `Invalid projection` | Unknown CRS code | Check EPSG code, use `CRS.from_user_input()` |
 | `Empty geometry` | Null geometries | `gdf = gdf[~gdf.geometry.is_empty]` |
 | `Bounds error` | Coordinates out of range | Filter invalid coordinates |
-| `DLL load failed` | GDAL not installed | Use conda: `conda install gdal` |
+| `DLL load failed` | GDAL not installed | Install GDAL with conda |
 | `Symbol not found` | Library linking issue | Reinstall with binary wheels or conda |
 | `Self-intersection` | Invalid polygon | Buffer(0) or make_valid() |
 

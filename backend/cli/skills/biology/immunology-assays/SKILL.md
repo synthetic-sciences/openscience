@@ -27,14 +27,10 @@ Immunology Assays provides computational tools for analyzing data from common im
 
 ## Installation
 
-```bash
-uv pip install scipy scikit-image opencv-python numpy pandas matplotlib
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For ATAC-seq (optional):
-```bash
-# conda install -c bioconda macs2 homer
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Start
 

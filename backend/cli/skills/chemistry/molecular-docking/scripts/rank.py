@@ -24,7 +24,7 @@ warnings.filterwarnings("ignore")
 try:
     import numpy as np
 except ImportError:
-    sys.exit("ERROR: NumPy is required. Install with: pip install numpy")
+    sys.exit("ERROR: NumPy is required. Install the official package")
 
 
 # ---------------------------------------------------------------------------

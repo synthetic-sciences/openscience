@@ -34,15 +34,11 @@ This skill should be used when:
 
 Install PyTDC using pip:
 
-```bash
-uv pip install PyTDC
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 To upgrade to the latest version:
 
-```bash
-uv pip install PyTDC --upgrade
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Core dependencies (automatically installed):
 - numpy, pandas, tqdm, seaborn, scikit_learn, fuzzywuzzy

@@ -48,8 +48,6 @@ Development platform for debugging, evaluating, and monitoring language models a
 ### Installation
 
 ```bash
-pip install langsmith
-
 # Set environment variables
 export LANGSMITH_API_KEY="your-api-key"
 export LANGSMITH_TRACING=true

@@ -6,9 +6,7 @@ The Latch SDK enables defining serverless bioinformatics workflows using Python 
 ## Installation
 
 Install the Latch SDK:
-```bash
-python3 -m pip install latch
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Prerequisites:**
 - Docker must be installed and running locally

@@ -17,7 +17,7 @@ Usage:
     )
 
 Requirements:
-    - requests library: pip install requests
+    - requests library: install the official package
     - Valid COSMIC account credentials (register at cancer.sanger.ac.uk/cosmic)
 """
 

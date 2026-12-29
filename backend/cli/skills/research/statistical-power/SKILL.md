@@ -44,12 +44,7 @@ For choosing and converting effect sizes — usually the hardest part — see `r
 
 Use **uv**. Pin versions in production; unpinned is fine for exploration.
 
-```bash
-uv pip install "statsmodels>=0.14.6" "scipy>=1.11" "pingouin>=0.6" "numpy>=1.26" matplotlib pandas
-# For simulation-based power of advanced models (optional, add as needed):
-uv pip install lifelines            # survival
-# mixed models and GLMs come with statsmodels
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Compatibility note:** use `statsmodels>=0.14.6` with `scipy>=1.11` to avoid `_lazywhere` import errors on SciPy 1.16+. Pingouin 0.5+ renamed power-function arguments to match the names used below.
 

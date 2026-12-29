@@ -23,14 +23,10 @@ Provides comprehensive access to the Data Commons Python API v2 for querying sta
 
 Install the Data Commons Python client with Pandas support:
 
-```bash
-uv pip install "datacommons-client[Pandas]"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For basic usage without Pandas:
-```bash
-uv pip install datacommons-client
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Core Capabilities
 

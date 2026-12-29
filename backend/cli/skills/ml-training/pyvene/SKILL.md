@@ -42,9 +42,7 @@ pyvene is Stanford NLP's library for performing causal interventions on PyTorch 
 
 ## Installation
 
-```bash
-pip install pyvene
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Standard import:
 ```python

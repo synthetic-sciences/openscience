@@ -107,7 +107,7 @@ def generate_image(
     try:
         import requests
     except ImportError:
-        print("Error: 'requests' library not found. Install with: pip install requests")
+        print("Error: 'requests' library not found. Install the official package")
         sys.exit(1)
 
     # Resolve the key: explicit arg → OpenScience-injected BYOK env var → .env.

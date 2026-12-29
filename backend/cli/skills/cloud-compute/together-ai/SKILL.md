@@ -51,9 +51,7 @@ If not set: add your Together AI key in Customize → Models or export `TOGETHER
 
 ### Install
 
-```python
-pip install together openai
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Set API Key
 
@@ -334,9 +332,6 @@ client.fine_tuning.cancel(id="ft-abc123")
 ### CLI Fine-Tuning
 
 ```bash
-# Install CLI
-pip install --upgrade together
-
 # Upload data
 together files upload training_data.jsonl
 
@@ -632,9 +627,6 @@ print(response.content)
 The `together` CLI provides direct access from the terminal.
 
 ```bash
-# Install
-pip install --upgrade together
-
 # Set API key
 export TOGETHER_API_KEY="your-api-key"
 

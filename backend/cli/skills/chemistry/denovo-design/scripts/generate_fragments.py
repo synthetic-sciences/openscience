@@ -25,7 +25,7 @@ try:
     from rdkit import RDLogger
     RDLogger.logger().setLevel(RDLogger.ERROR)
 except ImportError:
-    print("ERROR: RDKit is required. Install with: pip install rdkit-pypi")
+    print("ERROR: RDKit is required. Install the official package")
     sys.exit(1)
 
 

@@ -17,7 +17,7 @@ try:
     from Bio.PDB import PDBParser
     from Bio.PDB.DSSP import DSSP
 except ImportError:
-    print("Error: BioPython is required. Install with: pip install biopython", file=sys.stderr)
+    print("Error: BioPython is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 import matplotlib
@@ -57,7 +57,7 @@ def get_secondary_structure(pdb_path, chain_id):
             dssp = DSSP(model, pdb_path, dssp="dssp")
         except Exception as e:
             print(f"Error running DSSP: {e}", file=sys.stderr)
-            print("Install DSSP: apt-get install dssp / conda install -c salilab dssp", file=sys.stderr)
+            print("Install DSSP: apt-get install dssp (Debian and Ubuntu)", file=sys.stderr)
             sys.exit(1)
 
     residues = []

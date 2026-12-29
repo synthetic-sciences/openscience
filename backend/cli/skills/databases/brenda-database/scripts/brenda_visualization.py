@@ -14,7 +14,7 @@ Key features:
 - Support for pathway visualization
 
 Installation:
-    uv pip install matplotlib seaborn pandas numpy
+    install the official package
 
 Usage:
     from scripts.brenda_visualization import plot_kinetic_parameters, plot_michaelis_menten
@@ -34,7 +34,7 @@ try:
     import pandas as pd
     PANDAS_AVAILABLE = True
 except ImportError:
-    print("Warning: pandas not installed. Install with: uv pip install pandas")
+    print("Warning: pandas not installed. Install the official package")
     PANDAS_AVAILABLE = False
 
 try:

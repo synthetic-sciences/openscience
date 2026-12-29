@@ -37,17 +37,7 @@ This skill should be used when:
 
 ### Installation
 
-```bash
-# Core pymatgen
-uv pip install pymatgen
-
-# With Materials Project API access
-uv pip install pymatgen mp-api
-
-# Optional dependencies for extended functionality
-uv pip install pymatgen[analysis]  # Additional analysis tools
-uv pip install pymatgen[vis]       # Visualization tools
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Basic Structure Operations
 
@@ -655,9 +645,7 @@ Pymatgen integrates seamlessly with:
 ## Troubleshooting
 
 **Import errors**: Install missing dependencies
-```bash
-uv pip install pymatgen[analysis,vis]
-```
+Install the packages that this section uses, from their confirmed official names.
 
 **API key not found**: Set MP_API_KEY environment variable
 ```bash

@@ -39,9 +39,7 @@ Datamol is a Python library that provides a lightweight, Pythonic abstraction la
 
 Guide users to install datamol:
 
-```bash
-uv pip install datamol
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Import convention**:
 ```python

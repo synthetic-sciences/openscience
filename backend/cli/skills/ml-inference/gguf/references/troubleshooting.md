@@ -32,16 +32,7 @@ make GGML_CUDA=1
 **Error**: `ERROR: Failed building wheel for llama-cpp-python`
 
 **Fix**:
-```bash
-# Install build dependencies
-pip install cmake scikit-build-core
-
-# For CUDA support
-CMAKE_ARGS="-DGGML_CUDA=on" pip install llama-cpp-python --force-reinstall --no-cache-dir
-
-# For Metal (macOS)
-CMAKE_ARGS="-DGGML_METAL=on" pip install llama-cpp-python --force-reinstall --no-cache-dir
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Error**: `ImportError: libcudart.so.XX: cannot open shared object file`
 
@@ -52,7 +43,6 @@ export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH
 
 # Or reinstall with correct CUDA version
 pip uninstall llama-cpp-python
-CUDACXX=/usr/local/cuda/bin/nvcc CMAKE_ARGS="-DGGML_CUDA=on" pip install llama-cpp-python
 ```
 
 ## Conversion Issues
@@ -362,9 +352,6 @@ response = client.chat.completions.create(
 # Rebuild with Metal
 make clean
 make GGML_METAL=1
-
-# Python bindings
-CMAKE_ARGS="-DGGML_METAL=on" pip install llama-cpp-python --force-reinstall
 ```
 
 ### Incorrect Memory Usage on M1/M2

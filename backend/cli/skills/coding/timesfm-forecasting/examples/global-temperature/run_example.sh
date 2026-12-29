@@ -11,7 +11,7 @@
 #
 # Prerequisites:
 #   - Python 3.10+
-#   - timesfm[torch] installed: uv pip install "timesfm[torch]"
+#   - timesfm[torch] installed from its official source
 #   - matplotlib, pandas, numpy
 
 set -e

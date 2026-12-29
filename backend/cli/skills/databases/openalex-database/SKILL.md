@@ -35,9 +35,7 @@ client = OpenAlexClient(email="your-email@example.edu")
 
 Install required package using uv:
 
-```bash
-uv pip install requests
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 No API key required - OpenAlex is completely open.
 

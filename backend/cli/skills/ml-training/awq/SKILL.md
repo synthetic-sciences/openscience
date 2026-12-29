@@ -44,16 +44,7 @@ metadata:
 
 ### Installation
 
-```bash
-# Default (Triton kernels)
-pip install autoawq
-
-# With optimized CUDA kernels + Flash Attention
-pip install autoawq[kernels]
-
-# Intel CPU/XPU optimization
-pip install autoawq[cpu]
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Requirements**: Python 3.8+, CUDA 11.8+, Compute Capability 7.5+
 

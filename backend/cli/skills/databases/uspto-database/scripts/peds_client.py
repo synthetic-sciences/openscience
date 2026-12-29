@@ -6,7 +6,7 @@ Provides functions for retrieving patent examination data using the
 uspto-opendata-python library.
 
 Requires:
-    - uspto-opendata-python: pip install uspto-opendata-python
+    - uspto-opendata-python: install the official package
 
 Note: This script provides a simplified interface to PEDS data.
 For full functionality, use the uspto-opendata-python library directly.
@@ -23,7 +23,7 @@ try:
 except ImportError:
     HAS_USPTO_LIB = False
     print("Warning: uspto-opendata-python not installed.", file=sys.stderr)
-    print("Install with: pip install uspto-opendata-python", file=sys.stderr)
+    print("Install the official package", file=sys.stderr)
 
 
 class PEDSHelper:
@@ -241,7 +241,7 @@ Examples:
     )
 
     if not HAS_USPTO_LIB:
-        parser.error("uspto-opendata-python library not installed. Install with: pip install uspto-opendata-python")
+        parser.error("uspto-opendata-python library not installed. Install the official package")
 
     # Main operation arguments (mutually exclusive)
     group = parser.add_mutually_exclusive_group(required=True)

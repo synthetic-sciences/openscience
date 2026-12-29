@@ -159,7 +159,7 @@ still pending. Report the whole path back to a working call rather than the raw 
 
 ```python
 DEEPSPOTM_HELP = (
-    "DeepSpot-M is unavailable. Install it with `uv pip install deepspotm==1.0.0`, request "
+    "DeepSpot-M is unavailable. Install version 1.0.0 from its official source, request "
     "access to the gated weights at https://huggingface.co/ratschlab/DeepSpotM, then "
     "authenticate with `huggingface-cli login`."
 )

@@ -174,8 +174,6 @@ log_likes_1 = sampler.get_log_prob(discard=1000, flat=True)
 print(f"Model 1: max log(L) = {np.max(log_likes_1):.2f}")
 print(f"         mean log(L) = {np.mean(log_likes_1):.2f}")
 
-# For proper Bayes factors, use dynesty:
-# pip install dynesty
 # from dynesty import NestedSampler
 # sampler = NestedSampler(log_likelihood, prior_transform, ndim)
 # sampler.run_nested()

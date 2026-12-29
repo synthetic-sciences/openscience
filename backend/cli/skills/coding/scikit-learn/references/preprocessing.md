@@ -148,7 +148,6 @@ print(f"Classes: {le.classes_}")
 ### Target Encoding (using category_encoders)
 
 ```python
-# Install: uv pip install category-encoders
 from category_encoders import TargetEncoder
 
 encoder = TargetEncoder()

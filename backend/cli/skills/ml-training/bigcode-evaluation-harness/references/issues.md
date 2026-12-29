@@ -13,9 +13,6 @@ Solutions to frequently encountered problems with BigCode Evaluation Harness.
 # Check your CUDA version
 nvidia-smi
 
-# Install matching PyTorch (example for CUDA 11.8)
-pip install torch --index-url https://download.pytorch.org/whl/cu118
-
 # Then install harness
 pip install -e .
 ```
@@ -32,7 +29,6 @@ conda activate ds1000
 
 # Install specific dependencies
 pip install -e ".[ds1000]"
-pip install torch==1.12.1+cu116 --extra-index-url https://download.pytorch.org/whl/cu116
 
 # Set environment variables
 export TF_CPP_MIN_LOG_LEVEL=3

@@ -13,9 +13,6 @@ import torch
 print(torch.cuda.is_available())
 print(torch.version.cuda)
 
-# Install PyTorch with CUDA
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
-
 # If CUDA works but SAM doesn't use it
 sam = sam_model_registry["vit_h"](checkpoint="sam_vit_h_4b8939.pth")
 sam.to("cuda")  # Explicitly move to GPU
@@ -44,13 +41,7 @@ python -c "from segment_anything import sam_model_registry; print('OK')"
 **Error**: `ModuleNotFoundError: No module named 'cv2'` or similar
 
 **Solutions**:
-```bash
-# Install all optional dependencies
-pip install opencv-python pycocotools matplotlib onnxruntime onnx
-
-# For pycocotools on Windows
-pip install pycocotools-windows
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Model Loading Issues
 
@@ -336,9 +327,6 @@ def generate_masks_lazy(image_paths):
 
 **Solutions**:
 ```bash
-# Install correct ONNX version
-pip install onnx==1.14.0 onnxruntime==1.15.0
-
 # Use correct opset version
 python scripts/export_onnx_model.py \
     --checkpoint sam_vit_h_4b8939.pth \

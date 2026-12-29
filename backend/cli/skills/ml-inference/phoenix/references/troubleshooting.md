@@ -8,8 +8,6 @@
 
 **Fix**:
 ```bash
-pip install arize-phoenix
-
 # Verify installation
 python -c "import phoenix as px; print(px.__version__)"
 ```
@@ -23,14 +21,6 @@ python -c "import phoenix as px; print(px.__version__)"
 # Create clean environment
 python -m venv venv
 source venv/bin/activate
-
-# Install Phoenix
-pip install arize-phoenix
-
-# If using specific features
-pip install arize-phoenix[embeddings]
-pip install arize-phoenix-otel
-pip install arize-phoenix-evals
 ```
 
 ### Version Conflicts with OpenTelemetry
@@ -38,12 +28,7 @@ pip install arize-phoenix-evals
 **Error**: `ImportError: cannot import name 'TracerProvider'`
 
 **Fix**:
-```bash
-# Ensure compatible versions
-pip install opentelemetry-api>=1.20.0
-pip install opentelemetry-sdk>=1.20.0
-pip install arize-phoenix-otel
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Server Issues
 

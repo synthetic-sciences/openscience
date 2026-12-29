@@ -23,19 +23,7 @@ Generate publication-quality molecular images for drug discovery, medicinal chem
 
 All scripts require Python 3.8+ and the following packages:
 
-```bash
-# Core (required for all scripts)
-pip install rdkit-pypi pillow matplotlib
-
-# For protein-ligand interaction diagrams
-pip install biopython
-
-# For 3D interactive views
-pip install py3Dmol
-
-# Full installation
-pip install rdkit-pypi pillow matplotlib biopython py3Dmol
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

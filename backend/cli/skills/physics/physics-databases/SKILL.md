@@ -102,7 +102,6 @@ find_constant("magnetic moment")
 ### 4. Materials Project API
 
 ```python
-# pip install mp-api
 # Requires API key: https://materialsproject.org/api
 
 def query_materials_project(formula, api_key=None):
@@ -129,7 +128,7 @@ def query_materials_project(formula, api_key=None):
                 print(f"    Density: {doc.density:.3f} g/cm³")
             return docs
     except ImportError:
-        print("Install mp-api: pip install mp-api")
+        print("mp-api is not installed. Install the official package")
         return None
 
 # Example: query_materials_project("Si")

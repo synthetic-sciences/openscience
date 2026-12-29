@@ -22,16 +22,7 @@ KvikIO is part of the RAPIDS ecosystem and interoperates with CuPy, cuDF, Numba,
 
 ## Installation
 
-```bash
-# CUDA 12.x
-uv add "kvikio-cu12==26.6.*"
-
-# CUDA 13.x
-uv add "kvikio-cu13==26.6.*"
-
-# For Zarr support (optional)
-uv add "zarr==3.*"
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 Verify installation:
 
@@ -278,7 +269,7 @@ Zarr + KvikIO is useful for:
 - Bioinformatics (genomic arrays)
 - Any workload using chunked arrays that need GPU processing
 
-Requires: `uv add "zarr==3.*"` in addition to KvikIO 26.06.
+Requires Zarr 3 in addition to KvikIO 26.06.
 
 ---
 

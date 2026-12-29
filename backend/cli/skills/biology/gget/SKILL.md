@@ -26,12 +26,6 @@ gget is a command-line bioinformatics tool and Python package providing unified 
 Install gget in a clean virtual environment to avoid conflicts:
 
 ```bash
-# Using uv (recommended)
-uv uv pip install gget
-
-# Or using pip
-uv pip install --upgrade gget
-
 # In Python/Jupyter
 import gget
 ```
@@ -312,9 +306,6 @@ Predict 3D protein structures using simplified AlphaFold2.
 
 **Setup Required**:
 ```bash
-# Install OpenMM first
-uv pip install openmm
-
 # Then setup AlphaFold
 gget setup alphafold
 ```
@@ -840,7 +831,7 @@ gget ref -w dna -d homo_sapiens
 - Check PDB database first before running AlphaFold predictions
 
 ### Error Handling
-- Database structures change; update gget regularly: `uv pip install --upgrade gget`
+- Database structures change; update gget regularly
 - Process max ~1000 Ensembl IDs at once with gget info
 - For large-scale analyses, implement rate limiting for API queries
 - Use virtual environments to avoid dependency conflicts

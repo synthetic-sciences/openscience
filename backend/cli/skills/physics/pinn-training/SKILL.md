@@ -31,11 +31,7 @@ Solve PDEs using Physics-Informed Neural Networks. A neural network approximates
 
 ## Installation
 
-```bash
-pip install deepxde
-# DeepXDE auto-detects backend: TensorFlow, PyTorch, or JAX
-# Set backend: export DDE_BACKEND=pytorch
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Core Workflows
 

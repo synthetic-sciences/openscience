@@ -44,7 +44,7 @@ def smiles_to_sdf_block(smiles):
     Uses RDKit to generate 3D coordinates via ETKDG embedding.
     """
     if Chem is None:
-        print("Error: RDKit is required to convert SMILES to 3D. Install with: pip install rdkit-pypi",
+        print("Error: RDKit is required to convert SMILES to 3D. Install the official package",
               file=sys.stderr)
         sys.exit(1)
 

@@ -24,9 +24,7 @@ metadata:
 vLLM achieves 24x higher throughput than standard transformers through PagedAttention (block-based KV cache) and continuous batching (mixing prefill/decode requests).
 
 **Installation**:
-```bash
-pip install vllm
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **Basic offline inference**:
 ```python
@@ -101,13 +99,7 @@ vllm serve meta-llama/Llama-3-8B-Instruct \
 
 Run load test before production:
 
-```bash
-# Install load testing tool
-pip install locust
-
-# Create test_load.py with sample requests
-# Run: locust -f test_load.py --host http://localhost:8000
-```
+Install the packages that this section uses, from their confirmed official names.
 
 Verify TTFT (time to first token) < 500ms and throughput > 100 req/sec.
 

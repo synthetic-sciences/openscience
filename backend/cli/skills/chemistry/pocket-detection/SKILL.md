@@ -51,10 +51,7 @@ Trigger phrases: "find binding pocket", "detect active site", "druggability asse
 
 ### Required Dependencies
 
-```bash
-# Core (required for all modes)
-pip install biopython numpy scipy
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Optional Dependencies
 
@@ -67,12 +64,6 @@ pip install biopython numpy scipy
 # P2Rank method (external binary)
 # Download from: https://github.com/rdk/p2rank/releases
 # Set P2RANK_HOME environment variable to installation directory
-
-# Visualization
-pip install matplotlib
-
-# RDKit (optional, for enhanced hydrogen bond analysis)
-pip install rdkit-pypi
 ```
 
 ### Quick Verification

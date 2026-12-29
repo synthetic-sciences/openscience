@@ -14,7 +14,7 @@ from pathlib import Path
 try:
     import pydicom
 except ImportError:
-    print("Error: pydicom is not installed. Install it with: pip install pydicom")
+    print("Error: pydicom is not installed. Install the official package")
     sys.exit(1)
 
 

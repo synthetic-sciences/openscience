@@ -83,7 +83,7 @@ def main():
     try:
         from transformers import AutoTokenizer
     except ImportError:
-        print("pip install transformers to use tokenization", file=sys.stderr)
+        print("install the official package", file=sys.stderr)
         sys.exit(1)
 
     print(f"Loading tokenizer: {model_info['tokenizer']}...", file=sys.stderr)

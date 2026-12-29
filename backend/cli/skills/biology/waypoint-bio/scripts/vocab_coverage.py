@@ -92,7 +92,7 @@ def load_tokenizer(model: str):
     except ImportError as exc:  # pragma: no cover - environment dependent
         raise SystemExit(
             "Neither waypoint-bio nor transformers is installed. "
-            "Install with: pip install waypoint-bio"
+            "Install the official package"
         ) from exc
     return AutoTokenizer.from_pretrained(model, trust_remote_code=True)
 

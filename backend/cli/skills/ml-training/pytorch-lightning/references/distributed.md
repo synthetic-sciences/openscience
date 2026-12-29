@@ -272,9 +272,6 @@ trainer = L.Trainer(
 ### FP8 (H100)
 
 ```python
-# Requires transformer_engine
-# pip install transformer-engine[pytorch]
-
 trainer = L.Trainer(
     precision='transformer-engine',
     accelerator='gpu'

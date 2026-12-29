@@ -6,47 +6,17 @@ This document covers installation, configuration, instance management, storage o
 
 ### Basic Installation
 
-```bash
-# Install LaminDB
-pip install lamindb
-
-# Or with pip3
-pip3 install lamindb
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Installation with Extras
 
 Install optional dependencies for specific functionality:
 
-```bash
-# Google Cloud Platform support
-pip install 'lamindb[gcp]'
-
-# Flow cytometry formats
-pip install 'lamindb[fcs]'
-
-# Array storage and streaming (Zarr support)
-pip install 'lamindb[zarr]'
-
-# AWS S3 support (usually included by default)
-pip install 'lamindb[aws]'
-
-# Multiple extras
-pip install 'lamindb[gcp,zarr,fcs]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Module Plugins
 
-```bash
-# Biological ontologies (Bionty)
-pip install bionty
-
-# Wet lab functionality
-pip install lamindb-wetlab
-
-# Clinical data (OMOP CDM)
-pip install lamindb-clinical
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ### Verify Installation
 
@@ -693,9 +663,6 @@ lamin cache set /larger/disk/cache
 ### Upgrading LaminDB
 
 ```bash
-# Upgrade to latest version
-pip install --upgrade lamindb
-
 # Upgrade database schema
 lamin migrate deploy
 ```

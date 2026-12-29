@@ -21,7 +21,7 @@ try:
     from rdkit.Chem import Draw, AllChem, Descriptors
     from rdkit.Chem.Draw import rdMolDraw2D
 except ImportError:
-    print("Error: RDKit is required. Install with: pip install rdkit-pypi", file=sys.stderr)
+    print("Error: RDKit is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 try:

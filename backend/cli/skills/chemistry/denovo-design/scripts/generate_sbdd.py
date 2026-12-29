@@ -27,13 +27,13 @@ try:
     from rdkit import RDLogger
     RDLogger.logger().setLevel(RDLogger.ERROR)
 except ImportError:
-    print("ERROR: RDKit is required. Install with: pip install rdkit-pypi")
+    print("ERROR: RDKit is required. Install the official package")
     sys.exit(1)
 
 try:
     import numpy as np
 except ImportError:
-    print("ERROR: numpy is required. Install with: pip install numpy")
+    print("ERROR: numpy is required. Install the official package")
     sys.exit(1)
 
 # Optional: BioPython for PDB parsing

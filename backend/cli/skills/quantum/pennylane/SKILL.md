@@ -23,28 +23,11 @@ PennyLane is a quantum computing library that enables training quantum computers
 
 Install using uv:
 
-```bash
-uv pip install pennylane
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 For quantum hardware access, install device plugins:
 
-```bash
-# IBM Quantum
-uv pip install pennylane-qiskit
-
-# Amazon Braket
-uv pip install amazon-braket-pennylane-plugin
-
-# Google Cirq
-uv pip install pennylane-cirq
-
-# Rigetti Forest
-uv pip install pennylane-rigetti
-
-# IonQ
-uv pip install pennylane-ionq
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ## Quick Start
 

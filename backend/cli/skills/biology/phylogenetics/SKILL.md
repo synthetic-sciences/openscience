@@ -26,15 +26,7 @@ Phylogenetic analysis reconstructs the evolutionary history of biological sequen
 4. **ETE3** — Python library for tree manipulation and visualization
 
 **Installation:**
-```bash
-# Conda (recommended for CLI tools)
-conda install -c bioconda mafft iqtree fasttree
-uv pip install ete3
-
-# ete3's TreeStyle/NodeStyle rendering lives in its Qt backend, so image output
-# needs PyQt5 as well; tree parsing and statistics work without it.
-uv pip install PyQt5
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## When to Use This Skill
 

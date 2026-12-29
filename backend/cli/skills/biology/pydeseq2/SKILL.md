@@ -539,9 +539,7 @@ Load these references into context when users need:
 
 ## Installation and Requirements
 
-```bash
-uv pip install pydeseq2
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 **System requirements:**
 - Python 3.10-3.11

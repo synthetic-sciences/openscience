@@ -49,13 +49,7 @@ Build teams of autonomous AI agents that collaborate to solve complex tasks.
 
 ### Installation
 
-```bash
-# Core framework
-pip install crewai
-
-# With 50+ built-in tools
-pip install 'crewai[tools]'
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ### Create project with CLI
 
@@ -211,9 +205,7 @@ crew = Crew(
 
 ### Built-in tools (50+)
 
-```bash
-pip install 'crewai[tools]'
-```
+Install the packages that this section uses, from their confirmed official names.
 
 ```python
 from crewai_tools import (

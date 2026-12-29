@@ -6,7 +6,6 @@ version: 1.0.0
 author: Synthetic Sciences
 license: MIT
 tags: [Infrastructure, GPU Cloud, RunPod, Pods, SSH]
-dependencies: [runpodctl]
 ---
 
 # RunPod GPU Cloud

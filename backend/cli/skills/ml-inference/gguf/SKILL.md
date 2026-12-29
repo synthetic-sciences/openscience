@@ -60,9 +60,6 @@ make GGML_CUDA=1
 
 # Build with Metal (Apple Silicon)
 make GGML_METAL=1
-
-# Install Python bindings (optional)
-pip install llama-cpp-python
 ```
 
 ### Convert model to GGUF

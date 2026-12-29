@@ -69,7 +69,7 @@ This skill provides comprehensive tools for AI engineers and researchers to publ
 The skill includes Python scripts in `scripts/` for paper publishing operations.
 
 ### Prerequisites
-- Install dependencies: `uv add huggingface_hub pyyaml requests markdown python-dotenv`
+- Install the dependencies that the scripts import
 - Set `HF_TOKEN` environment variable with Write-access token
 - Activate virtual environment: `source .venv/bin/activate`
 

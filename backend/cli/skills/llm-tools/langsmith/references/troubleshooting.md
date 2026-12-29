@@ -8,8 +8,6 @@
 
 **Fix**:
 ```bash
-pip install langsmith
-
 # Verify installation
 python -c "import langsmith; print(langsmith.__version__)"
 ```
@@ -20,16 +18,12 @@ python -c "import langsmith; print(langsmith.__version__)"
 
 **Fix**:
 ```bash
-# Upgrade to latest version
-pip install -U langsmith
-
 # Check for conflicts
 pip check
 
 # If conflicts exist, create clean environment
 python -m venv venv
 source venv/bin/activate
-pip install langsmith
 ```
 
 ## Authentication Issues

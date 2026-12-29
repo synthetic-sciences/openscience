@@ -324,8 +324,8 @@ def parse_vcf(vcf_path, min_qual=30, min_depth=10, min_af=0.05, gene_list_path=N
         except ImportError:
             print("ERROR: Neither cyvcf2 nor pyvcf3 is installed.", file=sys.stderr)
             print("Install one with:", file=sys.stderr)
-            print("  pip install cyvcf2", file=sys.stderr)
-            print("  pip install pyvcf3", file=sys.stderr)
+            print("  install the official package", file=sys.stderr)
+            print("  install the official package", file=sys.stderr)
             sys.exit(1)
 
     df = pd.DataFrame(records)

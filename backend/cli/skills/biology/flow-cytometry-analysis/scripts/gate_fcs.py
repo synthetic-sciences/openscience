@@ -39,7 +39,7 @@ import pandas as pd
 try:
     import flowio
 except ImportError:
-    print("ERROR: flowio is required. Install with: pip install flowio", file=sys.stderr)
+    print("ERROR: flowio is required. Install the official package", file=sys.stderr)
     sys.exit(1)
 
 

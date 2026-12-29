@@ -406,13 +406,7 @@ Modern fingerprint generation API (RDKit 2020.09+).
 
 ## Installation
 
-```bash
-# Using conda (recommended)
-conda install -c conda-forge rdkit
-
-# Using pip
-pip install rdkit-pypi
-```
+Install the packages that these examples import. Before you install a package, confirm its name in the official documentation of the project.
 
 ## Importing
 

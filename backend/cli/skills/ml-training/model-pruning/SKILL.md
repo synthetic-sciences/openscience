@@ -44,9 +44,6 @@ pip install -r requirements.txt
 git clone https://github.com/IST-DASLab/sparsegpt
 cd sparsegpt
 pip install -e .
-
-# Dependencies
-pip install torch transformers accelerate
 ```
 
 ## Quick Start

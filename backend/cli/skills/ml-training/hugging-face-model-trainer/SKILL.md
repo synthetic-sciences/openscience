@@ -344,9 +344,6 @@ hf jobs cancel <job-id>           # Cancel a job
 The `trl-jobs` package provides optimized defaults and one-liner training.
 
 ```bash
-# Install
-pip install trl-jobs
-
 # Train with SFT (simplest possible)
 trl-jobs sft \
   --model_name Qwen/Qwen2.5-0.5B \
