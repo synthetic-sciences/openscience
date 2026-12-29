@@ -204,3 +204,36 @@ the OFL text sits next to each font.
 CookieConsent 3.3.0 by Orest Bida (website only)
 https://github.com/orestbida/cookieconsent
 MIT License. The full license is in frontend/landing/public/growth/vendor/LICENSE-cookieconsent.
+
+--------------------------------------------------------------------------------
+node-gyp
+https://github.com/nodejs/node-gyp
+
+The node-gyp 12.4.0 patch backports the tar 8 download extraction code from
+node-gyp 13.2.0 (6eb30adbf676daa2d862a5bd85242c0234e85604). Remove the patch
+and the node-gyp override when Electron Rebuild supports node-gyp 13 or later.
+
+(The MIT License)
+
+Copyright (c) 2012 Nathan Rajlich <nathan@tootallnate.net>
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.

@@ -111,15 +111,17 @@
     "fast-uri": "3.1.9",
     "js-yaml": "4.3.3",
     "nanoid": "3.3.18",
+    "node-gyp": "12.4.0",
     "postcss": "8.5.23",
     "proxy-addr": "2.0.8",
     "socket.io-parser": "4.2.7",
-    "tar": "7.5.21",
+    "tar": "8.2.3",
     "undici": "7.30.5",
     "ws": "8.23.4",
     "zod": "4.6.7"
   },
   "patchedDependencies": {
+    "node-gyp@12.4.0": "tooling/patches/node-gyp@12.4.0.patch",
     "@openrouter/ai-sdk-provider@1.5.2": "tooling/patches/@openrouter%2Fai-sdk-provider@1.5.2.patch",
     "ghostty-web@0.3.0": "tooling/patches/ghostty-web@0.3.0.patch",
     "@ai-sdk/anthropic@2.0.119": "tooling/patches/@ai-sdk%2Fanthropic@2.0.119.patch",
