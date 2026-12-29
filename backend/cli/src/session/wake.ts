@@ -47,6 +47,16 @@ export namespace SessionWake {
     return {}
   }
 
+  /** Run the session's loop until it has answered this message. */
+  export async function answer(input: { sessionID: string; messageID: string }) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await SessionPrompt.loop(input.sessionID).catch(() => undefined)
+      const messages = await Session.messages({ sessionID: input.sessionID })
+      if (messages.some((item) => item.info.role === "assistant" && item.info.parentID === input.messageID)) return true
+    }
+    return false
+  }
+
   /** Write the message, then make sure a loop answers it: a wake that lands as
    * the session's turn is ending can slip past that loop's final read, so run
    * the loop again until the message has a reply. */
@@ -77,12 +87,7 @@ export namespace SessionWake {
         },
       ],
     })
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await SessionPrompt.loop(input.sessionID).catch(() => undefined)
-      const messages = await Session.messages({ sessionID: input.sessionID })
-      const answered = messages.some((item) => item.info.role === "assistant" && item.info.parentID === message.info.id)
-      if (answered) return
-    }
+    if (await answer({ sessionID: input.sessionID, messageID: message.info.id })) return
     log.warn("a detached completion was recorded but the session did not answer it", {
       sessionID: input.sessionID,
       what: input.describe,

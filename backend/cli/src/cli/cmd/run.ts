@@ -21,9 +21,11 @@ import { RunEvents } from "../run-events"
 import { SafeFileIO } from "../../file/safe-io"
 import { SubtaskAttachments } from "../../session/subtask-attachments"
 import { detectImageMime } from "../../util/image"
-import type { MessageV2 } from "@/session/message-v2"
+import { MessageV2 } from "@/session/message-v2"
 import os from "node:os"
 import { Session } from "@/session"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionWake } from "@/session/wake"
 import { SessionFilesystem } from "@/session/filesystem"
 import { SessionWorkspace } from "@/session/workspace"
 import { Instance } from "@/project/instance"
@@ -102,6 +104,8 @@ export type RunInput = {
   deadline?: number
   /** Stream child-session events and roll their usage into done (default true). */
   workers?: boolean
+  /** More messages for the agent while it works, one JSON object per line. */
+  messages?: ReadableStream<Uint8Array>
   /** Sink for JSON events; defaults to the process stdout. */
   stdout?: { write(text: string): unknown }
 }
@@ -332,6 +336,26 @@ export function claimToolPartEmission(emitted: Set<string>, part: MessageV2.Tool
   return true
 }
 
+function parseLine(line: string): unknown {
+  try {
+    return JSON.parse(line)
+  } catch {
+    return undefined
+  }
+}
+
+async function readLines(stream: ReadableStream<Uint8Array>, each: (line: string) => void) {
+  const decoder = new TextDecoder()
+  let rest = ""
+  const take = (text: string) => {
+    const lines = (rest + text).split("\n")
+    rest = lines.pop()!
+    lines.filter((line) => line.trim()).forEach(each)
+  }
+  for await (const bytes of stream) take(decoder.decode(bytes, { stream: true }))
+  take(decoder.decode() + "\n")
+}
+
 /** Run one prompt (or command) to completion and return the process exit code. */
 export async function execute(input: RunInput): Promise<number> {
   const sdk = input.sdk
@@ -445,6 +469,10 @@ export async function execute(input: RunInput): Promise<number> {
   let tokens = RunEvents.tokens()
   let cost = 0
   const errored = Promise.withResolvers<void>()
+  // The session works, or the run ended before it did.
+  const begun = Promise.withResolvers<void>()
+  // Messages from stdin on their way into the session.
+  let writing = 0
 
   // The root session plus every descendant created by delegation; requests
   // from unrelated sessions on a shared server are left alone.
@@ -541,13 +569,19 @@ export async function execute(input: RunInput): Promise<number> {
   // a turn that started meanwhile ends the run at its own idle.
   const guard = () =>
     setTimeout(async () => {
-      if (finished || (await rootBusy())) return
+      if (finished || (await rootBusy()) || writing > 0) return
       finished = true
       controller.abort()
     }, IDLE_GRACE_MS.settled)
   const processor = (async () => {
     for await (const event of events.stream) {
       if (finished) break
+      if (
+        event.type === "session.status" &&
+        event.properties.sessionID === sessionID &&
+        event.properties.status.type !== "idle"
+      )
+        begun.resolve()
       if (event.type === "message.part.updated") {
         const part = event.properties.part
         if (part.sessionID !== sessionID) {
@@ -663,7 +697,11 @@ export async function execute(input: RunInput): Promise<number> {
 
       if (event.type === "session.idle" && event.properties.sessionID === sessionID) {
         if (pendingBackground.size === 0 && pendingCompute.size === 0) {
-          if (!(await turnOwed())) break
+          if (!(await turnOwed()) && writing === 0) {
+            // From here on a message from stdin is too late.
+            finished = true
+            break
+          }
           guard()
           continue
         }
@@ -775,6 +813,39 @@ export async function execute(input: RunInput): Promise<number> {
     ...(delegationSettings ? { delegationSettings } : {}),
     ...(deadline ? { deadline } : {}),
   }
+  // A follow-up is a request like the first one, with the same settings. Each
+  // is written before the next, so the agent reads them in order.
+  const receive = async (line: string) => {
+    const incoming = RunEvents.Incoming.safeParse(parseLine(line))
+    const id = incoming.data?.id ?? RunEvents.Incoming.pick({ id: true }).safeParse(parseLine(line)).data?.id
+    const answer = (status: RunEvents.Message["status"], error?: string) => {
+      if (emit({ type: "message", id, status, error })) return
+      printEvent(UI.Style.TEXT_INFO_BOLD, "Message", [status.replace("_", " "), error].filter(Boolean).join(": "))
+    }
+    if (!incoming.success) return answer("failed", 'expected one JSON object per line: {"id": "1", "message": "text"}')
+    await begun.promise
+    if (finished) return answer("too_late")
+    writing++
+    await SessionPrompt.prompt({
+      sessionID,
+      agent,
+      model,
+      parts: [{ type: "text", text: incoming.data.message }],
+      ...controls,
+      delegationSettings: delegationSettings && MessageV2.DelegationSettings.parse(delegationSettings),
+      ...(input.bare ? { tools: { "*": false } } : {}),
+      noReply: true,
+    })
+      .then((message) => {
+        answer("accepted")
+        void SessionWake.answer({ sessionID, messageID: message.info.id })
+      })
+      .catch((error: unknown) => answer("failed", error instanceof Error ? error.message : String(error)))
+      .finally(() => writing--)
+  }
+  let received = Promise.resolve()
+  const reading = input.messages && readLines(input.messages, (line) => (received = received.then(() => receive(line))))
+  reading?.catch(() => undefined)
   const result = input.command
     ? await sdk.session.command({
         sessionID,
@@ -817,6 +888,8 @@ export async function execute(input: RunInput): Promise<number> {
   }
   finished = true
   controller.abort()
+  begun.resolve()
+  await received
 
   if (failed && (!settled || !started)) {
     await settle(errored.promise, 250)
@@ -909,6 +982,11 @@ export const RunCommand = cmd({
         type: "boolean",
         describe: "reject every permission request for this run (the default when stdin is not a terminal)",
       })
+      .option("stdin-messages", {
+        type: "boolean",
+        describe:
+          'read more messages for the agent from stdin while it works, one JSON object per line: {"id": "1", "message": "text"}',
+      })
       .option("sandbox-read", {
         type: "string",
         describe: "file or folder this run may read but never write (repeatable)",
@@ -979,6 +1057,10 @@ export const RunCommand = cmd({
       UI.error("--auto-approve and --deny-prompts are mutually exclusive")
       process.exit(RunEvents.ExitCode.usage)
     }
+    if (args.stdinMessages && args.attach) {
+      UI.error("--stdin-messages does not work with --attach")
+      process.exit(RunEvents.ExitCode.usage)
+    }
     try {
       takeRunPaths(args)
     } catch (error) {
@@ -1038,7 +1120,7 @@ export const RunCommand = cmd({
     }
 
     const typed = runMessage([...args.message, ...(args["--"] || [])])
-    const piped = await pipedInput(typed.trim().length > 0)
+    const piped = args.stdinMessages ? undefined : await pipedInput(typed.trim().length > 0)
     const message = piped === undefined ? typed : typed + "\n" + piped
 
     if (message.trim().length === 0 && !args.command) {
@@ -1048,7 +1130,7 @@ export const RunCommand = cmd({
 
     const policy: RunPolicy = args.autoApprove
       ? "allow"
-      : args.denyPrompts || !process.stdin.isTTY
+      : args.denyPrompts || args.stdinMessages || !process.stdin.isTTY
         ? "deny"
         : "interactive"
 
@@ -1083,6 +1165,7 @@ export const RunCommand = cmd({
         workerModel: args.workerModel,
         autonomy: args.autonomy,
         deadline: args.deadline,
+        messages: args.stdinMessages ? Bun.stdin.stream() : undefined,
         skipped: args.attach ? [] : await Config.skippedAgents(),
       })
     }

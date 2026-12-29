@@ -8,6 +8,8 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 
 ## Unreleased
 
+- `openscience run --stdin-messages` lets the program that started a run send more messages to its main agent while it works, one JSON object per line. The JSON output says for each message whether it was accepted or came too late.
+
 - Settings has a **Subagents** page for worker models, limits and messages between agents. They were at the end of **General**.
 
 - Experimental, off by default: a main agent and its workers can send messages to each other while they work. Each direction (main agent to subagents, subagents to main agent, between subagents) has its own switch in **Settings → Subagents** and its own field in `experimental.agent_messages`. A main agent can correct a worker that runs in the background, and a worker can ask a question during its work, which the main agent can pass on to you.

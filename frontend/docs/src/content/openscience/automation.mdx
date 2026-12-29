@@ -35,6 +35,24 @@ openscience run --format json --auto-approve --workspace project \
 
 Use a clearly scoped project and request. The command's ability to run still depends on installed tools, account access, and applicable policy.
 
+## Send messages to a running task
+
+With `--stdin-messages`, a program that started the run can write to its main agent while it works, for example to correct it. Write one JSON object per line to the standard input of the run. `id` is optional and is your own name for the message.
+
+```text
+{"id": "1", "message": "Use data_2025.csv, not data_2024.csv."}
+```
+
+The agent reads the message in its next step, as a further request from you. With `--format json`, the run writes one `message` event for each line, with your `id` and a `status`:
+
+| Status     | Meaning                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| `accepted` | The agent has the message. The run does not end before the agent answers it.              |
+| `too_late` | The run was already ending. The agent did not get the message.                            |
+| `failed`   | The line is not valid, or the message could not be saved. `error` gives the reason.        |
+
+`done` is always the last event. A message that has no `message` event before `done` did not reach the agent. An open standard input does not keep the run alive. Give the first request as an argument: with this option, the run does not add its standard input to that request. The option does not work with `--attach`.
+
 ## Set which files a run can reach
 
 A run starts with access to its project folder and its scratch folder. It asks before it uses another folder, and **`--auto-approve` says yes to those requests**, so a folder that you do not name is not blocked. These options of `openscience run` set the access to a path for one run, on Linux and macOS. Each takes a file or a folder, and you can repeat it.
