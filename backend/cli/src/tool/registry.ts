@@ -195,7 +195,7 @@ export namespace ToolRegistry {
 
   async function all(): Promise<Tool.Info[]> {
     const custom = await state().then((x) => x.custom)
-    const messages = (await Config.get()).experimental?.agent_messages === true
+    const messages = Object.values((await Config.get()).experimental?.agent_messages ?? {}).includes(true)
 
     return [
       InvalidTool,
@@ -339,6 +339,7 @@ export namespace ToolRegistry {
       BrowserSettings.get().catch(() => undefined),
     ])
     const usePatch = usesPatch(model.modelID)
+    const toSubagent = (await Config.get()).experimental?.agent_messages?.to_subagent === true
     const result = await Promise.all(
       tools
         .filter((t) => {
@@ -355,6 +356,8 @@ export namespace ToolRegistry {
           if (t.id === "github_source") return hasGitHubFiles
           // The readout is about the person's Deep/Fast lists: no list, no tool.
           if (t.id === "worker_status") return hasWorkerList
+          // A main agent has only its subagents to write to.
+          if (t.id === "send_message") return agent?.mode !== "primary" || toSubagent
           // Likewise without an image account: the environment already says
           // image generation is unavailable, and a skill that unlocks the
           // tool anyway would only add a failing call and a tool-set change.

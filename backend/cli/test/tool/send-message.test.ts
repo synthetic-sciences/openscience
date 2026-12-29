@@ -89,12 +89,14 @@ async function until(check: () => unknown) {
   throw new Error("The expected state was not reached")
 }
 
-async function run(scripts: Record<string, Script>, check: Check, on = true) {
+const all = { to_subagent: true, to_parent: true, between_subagents: true }
+
+async function run(scripts: Record<string, Script>, check: Check, allowed: Partial<typeof all> = all) {
   const at = { directory: "" }
   using model = provider(scripts, at)
   await using tmp = await tmpdir({
     git: true,
-    config: { ...stressProviderConfig(model.url), ...(on ? { experimental: { agent_messages: true } } : {}) },
+    config: { ...stressProviderConfig(model.url), experimental: { agent_messages: allowed } },
   })
   at.directory = tmp.path
   await Instance.provide({
@@ -121,7 +123,7 @@ test("the tool is not offered unless the setting is on", async () => {
       expect(seen.LEAD![0]!.tools).toContain("task")
       expect(seen.LEAD![0]!.tools).not.toContain("send_message")
     },
-    false,
+    {},
   )
 }, 30_000)
 
@@ -391,9 +393,9 @@ test("the switch in Settings changes the offered tools at once and leaves runnin
       fn: async () => {
         const running = work()
         expect(await ToolRegistry.ids()).not.toContain("send_message")
-        await Config.updateGlobal({ experimental: { agent_messages: true } })
+        await Config.updateGlobal({ experimental: { agent_messages: { to_parent: true } } })
         expect(await ToolRegistry.ids()).toContain("send_message")
-        await Config.updateGlobal({ experimental: { agent_messages: false } })
+        await Config.updateGlobal({ experimental: { agent_messages: { to_parent: false } } })
         expect(await ToolRegistry.ids()).not.toContain("send_message")
         expect(work()).toBe(running)
         expect(disposed).toEqual([])
@@ -402,4 +404,71 @@ test("the switch in Settings changes the offered tools at once and leaves runnin
   } finally {
     await Config.unsetGlobal(["experimental"])
   }
+}, 30_000)
+
+test("with only questions to the parent, a subagent reaches no other subagent and nobody answers by message", async () => {
+  const ready = Promise.withResolvers<void>()
+  const done = Promise.withResolvers<void>()
+  await run(
+    {
+      LEAD: (_, turn) => (turn === 1 ? [start("ALPHA"), start("BETA")] : "Done."),
+      ALPHA: async (_, turn) => {
+        if (turn === 1) {
+          await ready.promise
+          return send("list", "Who is there?")
+        }
+        if (turn === 2) return ask
+        if (turn === 3) return send("parent", "FOUND-A-PROBLEM")
+        done.resolve()
+        return "REPORT-A"
+      },
+      BETA: async () => {
+        ready.resolve()
+        await done.promise
+        return "REPORT-B"
+      },
+    },
+    async ({ seen, id }) => {
+      await until(() => seen.LEAD!.some((request) => request.text.includes("REPORT-B")))
+      await idle(id)
+      // The main agent cannot write to a subagent, so it does not get the tool.
+      expect(seen.LEAD![0]!.tools).not.toContain("send_message")
+      expect(seen.ALPHA![0]!.tools).toContain("send_message")
+      expect(seen.ALPHA![1]!.results[0]).toContain("- parent")
+      expect(seen.ALPHA![1]!.results[0]).not.toContain("ses_")
+      expect(seen.ALPHA![2]!.results[1]).toContain("cannot answer")
+      expect(seen.ALPHA![3]!.results[2]).toContain("Sent.")
+      const told = seen.LEAD!.find((request) => request.text.includes("FOUND-A-PROBLEM"))!
+      expect(told.text).not.toContain("use send_message")
+    },
+    { to_parent: true },
+  )
+}, 30_000)
+
+test("with only messages to subagents, a subagent gets the correction and cannot write back", async () => {
+  const sent = Promise.withResolvers<void>()
+  await run(
+    {
+      LEAD: async (request, turn) => {
+        if (turn === 1) return [start("ALPHA")]
+        if (turn === 2) {
+          await until(async () => SessionPrompt.activeController(taskID(request)))
+          return send(taskID(request), "USE-THE-NEW-FILE")
+        }
+        sent.resolve()
+        return "Done."
+      },
+      ALPHA: async (_, turn) => {
+        if (turn === 1) await sent.promise
+        return "REPORT"
+      },
+    },
+    async ({ seen, id }) => {
+      await until(() => seen.LEAD!.some((request) => request.text.includes("REPORT")))
+      await idle(id)
+      expect(seen.ALPHA![1]!.text).toContain("USE-THE-NEW-FILE")
+      expect(seen.ALPHA![1]!.text).not.toContain("use send_message")
+    },
+    { to_subagent: true },
+  )
 }, 30_000)

@@ -72275,8 +72275,23 @@
                 "type": "boolean"
               },
               "agent_messages": {
-                "description": "Let an agent and its subagents send messages to each other while they work",
-                "type": "boolean"
+                "description": "Messages that agents of one task can send to each other while they work",
+                "type": "object",
+                "properties": {
+                  "to_subagent": {
+                    "description": "An agent can write to its running subagents",
+                    "type": "boolean"
+                  },
+                  "to_parent": {
+                    "description": "A subagent can write to the agent that started it",
+                    "type": "boolean"
+                  },
+                  "between_subagents": {
+                    "description": "Subagents of the same agent can write to each other",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
               },
               "mcp_timeout": {
                 "description": "Timeout in milliseconds for model context protocol (MCP) requests",

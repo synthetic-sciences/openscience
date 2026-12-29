@@ -76,15 +76,25 @@ A delegated task shows as one line (what it is doing, which agent, its state and
 
 #### Messages between agents
 
-This is experimental and off by default. Open **Settings → Subagents**, switch on **Messages between agents**, and choose **Save subagent defaults**. Running agents get or lose the tool in their next step. The switch also applies to `openscience run`, and you can set it in `openscience.json`:
+This is experimental and off by default. Open **Settings → Subagents**, switch on the directions you want under **Messages between agents**, and choose **Save subagent defaults**. Running agents get or lose the tool in their next step. The switches also apply to `openscience run`, and you can set them in `openscience.json`:
 
 ```json
 {
-  "experimental": { "agent_messages": true }
+  "experimental": {
+    "agent_messages": { "to_subagent": true, "to_parent": true, "between_subagents": true }
+  }
 }
 ```
 
-Workers stay independent: each one gets a complete brief and returns one report. Turn this on when you want agents to work together during a task. Agents then get `send_message`. The main agent can write to a worker that runs in the background, for example when you change the request, a worker can ask the agent that started it a question during its work (only the main agent can ask you), and workers of the same agent can write to each other. The receiver reads the message in its next step; the sender does not wait. Only a background worker that cannot continue without an answer can wait for it, for at most 5 minutes. After that it ends with the question in its report, and the main agent can continue it with your answer. A worker's message also wakes a main agent that has ended its turn. A worker that has ended does not get the message, and the sender is told so. An agent can send at most 20 messages for one request, and each message can start model calls that you pay for.
+| Setting | Switch | What it allows |
+| --- | --- | --- |
+| `to_subagent` | Main agent to subagents | An agent writes to its running workers |
+| `to_parent` | Subagents to main agent | A worker writes to the agent that started it |
+| `between_subagents` | Between subagents | Workers of the same agent write to each other |
+
+A worker can wait for an answer only when `to_parent` and `to_subagent` are both on.
+
+Workers stay independent: each one gets a complete brief and returns one report. Turn messages on when you want agents to work together during a task. Agents then get `send_message`. The main agent can write to a worker that runs in the background, for example when you change the request, a worker can ask the agent that started it a question during its work (only the main agent can ask you), and workers of the same agent can write to each other. The receiver reads the message in its next step; the sender does not wait. Only a background worker that cannot continue without an answer can wait for it, for at most 5 minutes. After that it ends with the question in its report, and the main agent can continue it with your answer. A worker's message also wakes a main agent that has ended its turn. A worker that has ended does not get the message, and the sender is told so. An agent can send at most 20 messages for one request, and each message can start model calls that you pay for.
 
 Only the latest assistant message's text after its final tool call counts as the
 result; earlier progress text cannot make an unfinished worker look complete. A

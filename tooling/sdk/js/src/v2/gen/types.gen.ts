@@ -2974,9 +2974,22 @@ export type Config = {
      */
     plan_mode?: boolean
     /**
-     * Let an agent and its subagents send messages to each other while they work
+     * Messages that agents of one task can send to each other while they work
      */
-    agent_messages?: boolean
+    agent_messages?: {
+      /**
+       * An agent can write to its running subagents
+       */
+      to_subagent?: boolean
+      /**
+       * A subagent can write to the agent that started it
+       */
+      to_parent?: boolean
+      /**
+       * Subagents of the same agent can write to each other
+       */
+      between_subagents?: boolean
+    }
     /**
      * Timeout in milliseconds for model context protocol (MCP) requests
      */

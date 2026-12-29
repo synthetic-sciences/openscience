@@ -1,5 +1,6 @@
 import z from "zod"
 import { Tool } from "./tool"
+import { Config } from "@/config/config"
 import { Session } from "@/session"
 import { SessionLoopState } from "@/session/loop-state"
 import { MessageV2 } from "@/session/message-v2"
@@ -33,12 +34,13 @@ async function blocked(parentID: string, childID: string) {
   return false
 }
 
-function envelope(input: { from: string; reply: string; message: string; subagent: boolean }) {
+function envelope(input: { from: string; reply?: string | false; message: string; subagent: boolean }) {
   return [
     `<agent-message from="${input.from}">`,
     input.message,
     "</agent-message>",
-    `This message is from another agent of this task, not from the user. Continue your work with it. If it needs a reply, use send_message with to="${input.reply}".`,
+    "This message is from another agent of this task, not from the user. Continue your work with it.",
+    ...(input.reply ? [`If it needs a reply, use send_message with to="${input.reply}".`] : []),
     ...(input.subagent
       ? ["Only your last answer is returned as your report: if you already gave the report, give it again in full."]
       : []),
@@ -81,23 +83,32 @@ export const SendMessageTool = Tool.define("send_message", {
   async execute(params, ctx) {
     const self = await Session.get(ctx.sessionID)
     const parent = self.parentID ? await Session.get(self.parentID) : undefined
-    const own = await Session.children(self.id)
-    const siblings = parent ? (await Session.children(parent.id)).filter((item) => item.id !== self.id) : []
+    // The user switches each direction on or off in Settings.
+    const allowed = (await Config.get()).experimental?.agent_messages ?? {}
+    const own = allowed.to_subagent ? await Session.children(self.id) : []
+    const siblings =
+      parent && allowed.between_subagents
+        ? (await Session.children(parent.id)).filter((item) => item.id !== self.id)
+        : []
+    const up = allowed.to_parent ? parent : undefined
     const refuse = (reason: string) => ({
       title: "not sent",
       metadata: { sent: false },
       output: [
         `Not sent: ${reason}`,
         "You can reach:",
-        ...(parent ? ["- parent"] : []),
+        ...(up ? ["- parent"] : []),
         ...[...own, ...siblings]
           .filter((item) => SessionPrompt.activeController(item.id))
           .map((item) => `- ${item.id}: ${item.title}`),
       ].join("\n"),
     })
 
-    const target = params.to === "parent" ? parent : [...own, ...siblings].find((item) => item.id === params.to.trim())
-    if (!target) return refuse(params.to === "list" ? "this is the list." : `there is no agent "${params.to}" here.`)
+    const target = params.to === "parent" ? up : [...own, ...siblings].find((item) => item.id === params.to.trim())
+    if (!target)
+      return refuse(
+        params.to === "list" ? "this is the list." : `there is no agent "${params.to}" that you can write to.`,
+      )
 
     const sent = SessionLoopState.epochMessages(ctx.messages)
       .flatMap((message) => message.parts)
@@ -112,16 +123,18 @@ export const SendMessageTool = Tool.define("send_message", {
       return refuse(`you reached the limit of ${LIMIT} messages for this request. Finish with what you have.`)
 
     const wait = params.wait === true && target.id === parent?.id
-    if (wait && (await blocked(target.id, self.id)))
+    if (wait && (!allowed.to_subagent || (await blocked(target.id, self.id))))
       return refuse(
-        "your parent waits for your report and cannot answer before you end. End now and put the question in your final answer: your parent can continue you with the answer.",
+        "your parent cannot answer before you end. End now and put the question in your final answer: your parent can continue you with the answer.",
       )
 
     const down = target.parentID === self.id
     const from = down ? "your parent agent" : `subagent ${self.id}`
     const text = envelope({
       from,
-      reply: down ? "parent" : self.id,
+      reply: down
+        ? allowed.to_parent && "parent"
+        : (target.id === parent?.id ? allowed.to_subagent : allowed.between_subagents) && self.id,
       message: params.message,
       subagent: Boolean(target.parentID),
     })

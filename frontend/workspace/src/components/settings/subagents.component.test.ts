@@ -254,24 +254,26 @@ test("saving converts minutes and writes only user-global subagent defaults", as
   expect(app.state.requests.some((request) => request.path === "/config")).toBe(false)
 })
 
-test("messages between agents are off until switched on, and a save that does not change them leaves them out", async () => {
+test("each direction of messages is off until switched on, and a save sends only what changed", async () => {
   const app = await mount()
-  const messages = () => app.host.querySelectorAll<HTMLInputElement>('input[role="switch"]')[1]!
+  const names = ["Main agent to subagents", "Subagents to main agent", "Between subagents"]
+  const direction = (index: number) => app.host.querySelectorAll<HTMLInputElement>('input[role="switch"]')[index + 1]!
+  const states = () => names.map((_, index) => direction(index).checked)
   const saved = async (count: number) => {
     app.save()
     await ready(() => app.state.writes.length === count && app.button("Save subagent defaults")?.disabled === false)
     return (app.state.writes.at(-1) as { experimental?: unknown }).experimental
   }
-  expect(app.host.textContent).toContain("Messages between agents")
-  expect(messages().checked).toBe(false)
-  messages().click()
-  expect(await saved(1)).toEqual({ agent_messages: true })
-  expect(messages().checked).toBe(true)
+  names.forEach((name) => expect(app.host.textContent).toContain(name))
+  expect(states()).toEqual([false, false, false])
+  direction(1).click()
+  expect(await saved(1)).toEqual({ agent_messages: { to_subagent: false, to_parent: true, between_subagents: false } })
+  expect(states()).toEqual([false, true, false])
   app.fill("Paid allowance (USD)", "3")
   expect(await saved(2)).toBeUndefined()
-  messages().click()
-  expect(await saved(3)).toEqual({ agent_messages: false })
-  expect(messages().checked).toBe(false)
+  direction(1).click()
+  expect(await saved(3)).toEqual({ agent_messages: { to_subagent: false, to_parent: false, between_subagents: false } })
+  expect(states()).toEqual([false, false, false])
 })
 
 test("a failed save keeps all edits available for an explicit retry", async () => {

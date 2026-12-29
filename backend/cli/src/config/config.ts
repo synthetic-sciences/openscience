@@ -1608,9 +1608,14 @@ export namespace Config {
           continue_loop_on_deny: z.boolean().optional().describe("Continue the agent loop when a tool call is denied"),
           plan_mode: z.boolean().optional().describe("Replace TodoWrite with PlanWrite and show plan panel in sidebar"),
           agent_messages: z
-            .boolean()
+            .object({
+              to_subagent: z.boolean().optional().describe("An agent can write to its running subagents"),
+              to_parent: z.boolean().optional().describe("A subagent can write to the agent that started it"),
+              between_subagents: z.boolean().optional().describe("Subagents of the same agent can write to each other"),
+            })
+            .strict()
             .optional()
-            .describe("Let an agent and its subagents send messages to each other while they work"),
+            .describe("Messages that agents of one task can send to each other while they work"),
           mcp_timeout: z
             .number()
             .int()
