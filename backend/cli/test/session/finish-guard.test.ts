@@ -33,7 +33,7 @@ const reason = (parts: LanguageModelV2StreamPart[]) => (parts.at(-1) as Finish).
 
 describe("finishGuard", () => {
   test.each([
-    ["a complete call with no finish reason runs", [call, finish("unknown")], "tool-calls"],
+    ["a call with no finish reason stays blocked, even with usage", [call, finish("unknown")], "unknown"],
     ["text with no finish reason stays unknown", [text, finish("unknown")], "unknown"],
     ["an explicit abnormal finish stays blocked", [call, finish("other")], "other"],
     ["a truncated reply stays blocked", [call, finish("length")], "length"],
@@ -43,9 +43,12 @@ describe("finishGuard", () => {
     expect(reason(await pass([...parts], { textOnly: false }))).toBe(expected)
   })
 
-  test("a reply the caller calls incomplete is not promoted", async () => {
-    const parts = await pass([call, finish("unknown")], { textOnly: false, acceptUnknownFinish: () => false })
-    expect(reason(parts)).toBe("unknown")
+  test.each([
+    ["runs a call with no finish reason", [call, finish("unknown")], "tool-calls"],
+    ["still blocks an explicit abnormal finish", [call, finish("other")], "other"],
+    ["still blocks a call after an error", [call, error, finish("unknown")], "error"],
+  ] as const)("a provider that opts out %s", async (_name, parts, expected) => {
+    expect(reason(await pass([...parts], { textOnly: false, allowUnknownFinish: true }))).toBe(expected)
   })
 
   test("a text-only request keeps the answer and usage, and drops the call", async () => {
@@ -72,7 +75,7 @@ function chunk(delta: Record<string, unknown>, reason: string | null = null, cou
 }
 
 /** The first reply calls the tool and ends as `ending` says; the next answers. */
-async function run(ending: string, requireStreamCompletion = false) {
+async function run(ending: string, requireStreamCompletion?: boolean) {
   const seen = { requests: 0, runs: 0 }
   using server = Bun.serve({
     hostname: "127.0.0.1",
@@ -99,7 +102,13 @@ async function run(ending: string, requireStreamCompletion = false) {
       ...base,
       provider: {
         ...base.provider,
-        [STRESS_PROVIDER_ID]: { ...provider, options: { ...provider.options, requireStreamCompletion } },
+        [STRESS_PROVIDER_ID]: {
+          ...provider,
+          options: {
+            ...provider.options,
+            ...(requireStreamCompletion === undefined ? {} : { requireStreamCompletion }),
+          },
+        },
       },
     },
   })
@@ -138,15 +147,28 @@ async function run(ending: string, requireStreamCompletion = false) {
   })
 }
 
-test.each([
+const ENDINGS = [
   ["no finish reason and no usage", ""],
   ["no finish reason", chunk({}, null, true)],
   ["an unrecognized finish reason", chunk({}, "eos_token", true)],
-])("a complete tool call runs after %s", async (_name, ending) => {
-  expect(await run(ending)).toEqual({ requests: 2, runs: 1, error: undefined })
+] as const
+
+test.each(ENDINGS)("a tool call does not run after %s, and the turn says why", async (_name, ending) => {
+  const result = await run(ending)
+  expect(result).toMatchObject({ requests: 1, runs: 0 })
+  expect(result.error).toMatchObject({
+    data: {
+      message: expect.stringContaining("requireStreamCompletion"),
+      metadata: { code: "provider_stream_incomplete" },
+    },
+  })
 })
 
-test("a cut-off reply runs nothing and says so when the provider guarantees a final event", async () => {
+test.each(ENDINGS)("a provider that opts out runs the tool call after %s", async (_name, ending) => {
+  expect(await run(ending, false)).toEqual({ requests: 2, runs: 1, error: undefined })
+})
+
+test("a provider that guarantees a final event runs nothing from a cut-off reply", async () => {
   const result = await run("", true)
   expect(result.runs).toBe(0)
   expect(result.error).toMatchObject({ data: { metadata: { code: "provider_stream_incomplete" } } })

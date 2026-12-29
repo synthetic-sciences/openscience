@@ -9,6 +9,7 @@ tagged release also ships native binaries for Linux, macOS, and Windows.
 ## Unreleased
 
 - Local tools wait for the model provider to finish its reply safely before starting. If the reply stalls or you press Stop before that point, pending calls are marked as unstarted. Stop still cancels a running tool.
+- A tool call no longer runs when the provider ends its reply without a known finish reason, because a lost connection looks the same. The turn stops with an explanation. For a custom provider that never sends one, set `requireStreamCompletion` to `false` in its options.
 
 - The agent can find and read everything said in a project's past sessions. `recall` now also searches the steps on the way to an answer, can search inside one session, and opens a session at any message. Long results say how much is left and how to continue, so an early finding in a long task is no longer lost.
 - `openscience run` takes `--sandbox-read`, `--sandbox-read-write` and `--sandbox-hide`. They let one run read or write more files and folders, or hide some from it, without an approval card and without a change to your settings. The rules cover commands, notebooks, file tools, compute jobs and delegated workers. They need the sandbox, so they do not work on Windows. A session that ran with them continues only through `openscience run --session` with the options again.

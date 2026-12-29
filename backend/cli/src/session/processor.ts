@@ -422,7 +422,8 @@ export namespace SessionProcessor {
 
   /** Raised when a model stream ends without the provider's final event. */
   export class StreamIncompleteError extends Error {
-    constructor() {
+    /** @param withheldTools the reply asked for tools, which did not run. */
+    constructor(readonly withheldTools = false) {
       super("The model's reply ended before the provider finished it")
       this.name = "StreamIncompleteError"
     }
@@ -449,8 +450,9 @@ export namespace SessionProcessor {
   export function incompleteError(error: unknown) {
     if (!(error instanceof StreamIncompleteError)) return
     return new MessageV2.APIError({
-      message:
-        "The model's reply ended before the provider finished it (the connection was probably lost). Partial output and completed tool results are kept; resubmitting starts a new request.",
+      message: error.withheldTools
+        ? "The model asked for a tool, but the provider did not confirm that the reply was complete, so the tool did not run. The connection was probably lost; resubmitting starts a new request. If this provider never sends a finish reason, set `requireStreamCompletion` to `false` in its options."
+        : "The model's reply ended before the provider finished it (the connection was probably lost). Partial output and completed tool results are kept; resubmitting starts a new request.",
       isRetryable: false,
       metadata: {
         code: "provider_stream_incomplete",
@@ -1121,7 +1123,8 @@ export namespace SessionProcessor {
             const provider = await Provider.getProvider(input.model.providerID)
             // Ace-managed streams always end with a finish reason and usage;
             // other providers opt in (some local OpenAI-compatible servers
-            // end complete replies without either).
+            // end complete replies without either). Unset, only a reply with
+            // tool calls needs a finish reason; false waives that too.
             const requireCompletion =
               requiresWalletBalance(credentialSource) || provider?.options?.["requireStreamCompletion"] === true
             const deadline = Provider.resolveOutputIdleTimeout(provider.options.outputIdleTimeout)
@@ -1157,7 +1160,7 @@ export namespace SessionProcessor {
                 ...request,
                 route: traceRoute,
                 trace: { messageID: input.assistantMessage.id, attempt: attempt + 1 },
-                acceptUnknownFinish: (step) => !requireCompletion || !incompleteStep(step),
+                allowUnknownFinish: !requireCompletion && provider?.options?.["requireStreamCompletion"] === false,
                 onResponse: () => progress("waiting_first_token"),
                 onModelResolved: (model) => {
                   resolved.model = model
@@ -1485,9 +1488,9 @@ export namespace SessionProcessor {
                     overflow = true
                     input.assistantMessage.finish = "compact"
                   }
-                  // The SDK runs no local call after an abnormal finish. Say so
+                  // The SDK runs no local call without a confirmed finish. Say so
                   // instead of ending the turn as if the model had answered.
-                  if (value.finishReason === "other" && toolOutcomes.unstarted()) throw new StreamIncompleteError()
+                  if (value.finishReason === "other" && toolOutcomes.unstarted()) throw new StreamIncompleteError(true)
                   break
 
                 case "text-start":

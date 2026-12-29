@@ -38,8 +38,6 @@ import { SubagentDispatch } from "./subagent-dispatch"
 import { SubagentInput } from "./subagent-input"
 import { CallLink } from "@/provider/call-link"
 
-type LanguageModelV2StreamFinish = Extract<LanguageModelV2StreamPart, { type: "finish" }>
-
 export namespace LLM {
   const log = Log.create({ service: "llm" })
 
@@ -61,9 +59,9 @@ export namespace LLM {
     retries?: number
     trace?: { messageID: string; attempt: number }
     route?: string
-    /** Whether a stream that ended cleanly without a recognized finish reason
-     * is a complete reply. Its tool calls run only then. Default: yes. */
-    acceptUnknownFinish?: (step: Pick<LanguageModelV2StreamFinish, "finishReason" | "usage">) => boolean
+    /** Run the tool calls of a stream that ended cleanly without a recognized
+     * finish reason. Off by default: a reply that was cut off looks the same. */
+    allowUnknownFinish?: boolean
     onModelResolved?: (model: Provider.Model) => void
     onReasoningEffortResolved?: (effort: string | undefined) => void | Promise<void>
     /** Response headers arrived for a provider stream request; the body may
@@ -489,7 +487,7 @@ export namespace LLM {
           input.onResponse?.()
           const guard = finishGuard({
             textOnly: params.toolChoice?.type === "none",
-            acceptUnknownFinish: input.acceptUnknownFinish,
+            allowUnknownFinish: input.allowUnknownFinish,
           })
           return { ...result, stream: result.stream.pipeThrough(guard) }
         },
@@ -532,10 +530,7 @@ export namespace LLM {
   /** Decides what the SDK may do at the provider finish. It runs local tools
    * only after "stop" or "tool-calls" and treats a tool call under
    * `toolChoice: "none"` as fatal. */
-  export function finishGuard(input: {
-    textOnly: boolean
-    acceptUnknownFinish?: (step: LanguageModelV2StreamFinish) => boolean
-  }) {
+  export function finishGuard(input: { textOnly: boolean; allowUnknownFinish?: boolean }) {
     const seen = { error: false, call: false, text: false }
     return new TransformStream<LanguageModelV2StreamPart, LanguageModelV2StreamPart>({
       transform(part, controller) {
@@ -560,9 +555,9 @@ export namespace LLM {
           })
           return controller.enqueue({ ...part, finishReason: "error" })
         }
-        // Some OpenAI-compatible servers end a complete tool call with no finish
-        // reason, or with one the adapter does not know.
-        if (part.finishReason === "unknown" && seen.call && (input.acceptUnknownFinish?.(part) ?? true))
+        // Some OpenAI-compatible servers never send a finish reason the adapter
+        // knows. The person vouches for such a server in the provider's options.
+        if (part.finishReason === "unknown" && seen.call && input.allowUnknownFinish)
           return controller.enqueue({ ...part, finishReason: "tool-calls" })
         controller.enqueue(part)
       },
