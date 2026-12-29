@@ -2234,6 +2234,8 @@ export namespace SessionPrompt {
           await enqueue({ user: lastUser, kind: "harness", epoch: turn, text: finish.message })
           continue
         }
+        // Another agent wrote meanwhile, and was told that it is read.
+        if (state()[sessionID]?.told) continue
         break
       }
       if (result === "stop") break

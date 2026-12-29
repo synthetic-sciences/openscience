@@ -272,15 +272,42 @@ test("two agents cannot write to each other without end", async () => {
   )
 }, 60_000)
 
+/** Run `fn` when a turn of a session is about to end. */
+function beforeFinish(fn: (sessionID: string) => Promise<void>) {
+  const trigger = Plugin.trigger
+  const wrapped = async (...args: Parameters<typeof trigger>) => {
+    const result = await trigger(...args)
+    if (args[0] === "loop.before_finish") await fn((args[1] as { sessionID: string }).sessionID)
+    return result
+  }
+  return spyOn(Plugin, "trigger").mockImplementation(wrapped as typeof trigger)
+}
+
+test("a message is read also when a repetition guard ends the turn", async () => {
+  const state = { told: 0 }
+  using _ = beforeFinish(async (sessionID) => {
+    if (!state.told++) await SessionPrompt.tell({ sessionID, text: "AT-THE-GUARD" })
+  })
+  await run(
+    {
+      LEAD: (request, turn) =>
+        turn > 20 || request.text.includes("AT-THE-GUARD")
+          ? "Done."
+          : [{ name: "read", input: { filePath: `missing-${turn}.txt` } }],
+    },
+    async ({ seen, id }) => {
+      await idle(id)
+      expect(seen.LEAD!.length).toBeLessThan(20)
+      expect(seen.LEAD!.at(-1)!.text).toContain("AT-THE-GUARD")
+    },
+  )
+}, 30_000)
+
 test("a message that arrives while the turn ends is answered, or refused, but never lost", async () => {
   const state = { told: [] as (string | undefined)[] }
-  const trigger = Plugin.trigger
-  using _ = spyOn(Plugin, "trigger").mockImplementation((async (name: string, input: any, output: any) => {
-    const result = await (trigger as any)(name, input, output)
-    if (name === "loop.before_finish" && !state.told.length)
-      state.told.push(await SessionPrompt.tell({ sessionID: input.sessionID, text: "AT-THE-END" }))
-    return result
-  }) as typeof Plugin.trigger)
+  using _ = beforeFinish(async (sessionID) => {
+    if (!state.told.length) state.told.push(await SessionPrompt.tell({ sessionID, text: "AT-THE-END" }))
+  })
   await run({ LEAD: () => "Done." }, async ({ seen, id }) => {
     await idle(id)
     expect(state.told[0]).toBeDefined()
@@ -468,6 +495,8 @@ test("with only messages to subagents, a subagent gets the correction and cannot
       await idle(id)
       expect(seen.ALPHA![1]!.text).toContain("USE-THE-NEW-FILE")
       expect(seen.ALPHA![1]!.text).not.toContain("use send_message")
+      // It has nobody to write to.
+      expect(seen.ALPHA![0]!.tools).not.toContain("send_message")
     },
     { to_subagent: true },
   )
@@ -522,7 +551,7 @@ test.each(single)(
           between_subagents: received("BETA", "MESSAGE-SIDE"),
         }).toEqual(allowed)
         expect(seen.LEAD![0]!.tools.includes("send_message")).toBe(allowed.to_subagent)
-        expect(seen.ALPHA![0]!.tools.includes("send_message")).toBe(Object.values(allowed).includes(true))
+        expect(seen.ALPHA![0]!.tools.includes("send_message")).toBe(allowed.to_parent || allowed.between_subagents)
       },
       allowed,
     )

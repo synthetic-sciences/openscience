@@ -147,7 +147,9 @@ export const SendMessageTool = Tool.define("send_message", {
         (await wake({ sessionID: target.id, text, label, abort: ctx.abort })))
     if (!delivered)
       return refuse(
-        "this agent does not work now. If you have just started it, send the message again after your next step. If it has ended, call task with its task_id.",
+        down
+          ? "this agent does not work now. If you have just started it, send the message again after your next step. If it has ended, call task with its task_id."
+          : "this agent does not work now.",
       )
     const title = target.id === parent?.id ? "to the parent agent" : `to "${target.title}"`
     const metadata = { sent: true, sessionId: target.id }
