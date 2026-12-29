@@ -1,4 +1,5 @@
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import { OpenScience } from "@/openscience"
 import { managedApiBase } from "@/endpoints"
 import { UsageLogging } from "./usage-logging"
@@ -9,9 +10,9 @@ export namespace LoggingHealth {
     .object({
       schema_version: z.literal(1),
       scope: z.literal("account_installation_workspace"),
-      since: z.string().datetime({ offset: true }),
-      until: z.string().datetime({ offset: true }),
-      checked_at: z.string().datetime({ offset: true }),
+      since: datetime({ offset: true }),
+      until: datetime({ offset: true }),
+      checked_at: datetime({ offset: true }),
       status: z.enum(["healthy", "attention", "no_data", "incomplete"]),
       receipts: z.object({
         deliveries: Count,

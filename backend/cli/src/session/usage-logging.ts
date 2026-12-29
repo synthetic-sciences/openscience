@@ -2,6 +2,7 @@ import path from "node:path"
 import { createHash } from "node:crypto"
 import type { LanguageModelUsage, ProviderMetadata } from "ai"
 import z from "zod"
+import { datetime } from "@/util/datetime"
 import { Global } from "@/global"
 import { CredentialLifecycle } from "@/credentials/lifecycle"
 import { OpenScience } from "@/openscience"
@@ -182,7 +183,7 @@ export namespace UsageLogging {
     quarantined: z.number().int(),
     delivered: z.number().int(),
     lastDelivery: z.string().optional(),
-    oldestQueuedAt: z.string().datetime().optional(),
+    oldestQueuedAt: datetime().optional(),
     stalled: z.boolean().optional(),
     lastAttempt: TraceQueue.Attempt.optional(),
     rejection: TraceQueue.Rejection.optional(),
