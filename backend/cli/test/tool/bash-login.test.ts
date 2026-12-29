@@ -124,6 +124,11 @@ describe.skipIf(!Sandbox.available())("the login of an approved network command"
       )
     }))
 
+  test("of SSH does not go to hf", () =>
+    project(async ({ run }) => {
+      expect(await run(`hf version; ${SHOW}`)).toContain("github- hf-set ssh-\n")
+    }))
+
   test("does not reach a hook of the project, but the hooks in .git still run", () =>
     project(async ({ directory, run }) => {
       const git = (...args: string[]) => Bun.$`git ${args}`.cwd(directory).quiet()

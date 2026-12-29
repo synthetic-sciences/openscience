@@ -625,7 +625,9 @@ export const BashTool = Tool.define("bash", async () => {
         const credentialEnv: Record<string, string> = {}
         if (login) {
           const tokens = (await HostCredentials.discover()).filter((item) => logins.services.has(item.service))
-          const published = await HostCredentials.publishEnv(sandbox.temporary, tokens).catch(() => ({}))
+          // git and gh use SSH too, for a remote with an SSH address; hf does not.
+          const ssh = logins.services.has("ssh") || logins.services.has("github")
+          const published = await HostCredentials.publishEnv(sandbox.temporary, tokens, ssh).catch(() => ({}))
           const hooks = await loginHooks(cwd, published)
           withheld.hooks = hooks.skipped
           Object.assign(credentialEnv, hooks.env, {
