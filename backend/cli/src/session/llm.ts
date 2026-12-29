@@ -1,3 +1,4 @@
+import type { LanguageModelV2StreamPart } from "@ai-sdk/provider"
 import { Installation } from "@/installation"
 import { Provider } from "@/provider/provider"
 import { Log } from "@/util/log"
@@ -481,7 +482,18 @@ export namespace LLM {
         async doStream(params) {
           const result = await Provider.withRequestContext(calls.context, () => language.doStream(normalize(params)))
           input.onResponse?.()
-          return result
+          // Some adapters replay an earlier tool_calls finish reason when flushing
+          // after a provider error. Preserve usage, but never authorize those calls.
+          let failed = false
+          const stream = result.stream.pipeThrough(
+            new TransformStream<LanguageModelV2StreamPart, LanguageModelV2StreamPart>({
+              transform(part, controller) {
+                if (part.type === "error") failed = true
+                controller.enqueue(failed && part.type === "finish" ? { ...part, finishReason: "error" } : part)
+              },
+            }),
+          )
+          return { ...result, stream }
         },
       },
       experimental_telemetry: {
