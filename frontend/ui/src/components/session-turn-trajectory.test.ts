@@ -2571,6 +2571,8 @@ describe("trace control", () => {
     const line = host.querySelector<HTMLButtonElement>('[data-kind="notice"] button')!
     expect(line.querySelector('[data-slot="trace-note-icon"]')).not.toBeNull()
     expect(line.querySelector('[data-slot="trace-row-label"]')!.textContent).toBe("Worker completed")
+    // Closed, the report is not in the page: an image it names must not load.
+    expect(host.querySelector('[data-kind="notice"] [data-slot="trace-note-text"]')).toBeNull()
     line.click()
     await ready(() => line.getAttribute("aria-expanded") === "true")
     const body = () => host.querySelector('[data-kind="notice"] [data-slot="trace-note-text"]')!.textContent!.trim()

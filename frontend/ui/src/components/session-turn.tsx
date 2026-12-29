@@ -245,7 +245,10 @@ function TraceGroupRow(props: {
         </div>
       </Collapsible.Trigger>
       <Collapsible.Content>
-        <div data-slot="trace-group-body">{props.children}</div>
+        <div data-slot="trace-group-body">
+          {/* Another agent's text can name remote images: they load only once the reader opens it. */}
+          <Show when={!props.message || open()}>{props.children}</Show>
+        </div>
       </Collapsible.Content>
     </Collapsible>
   )
