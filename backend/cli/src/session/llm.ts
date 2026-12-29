@@ -3,9 +3,7 @@ import { Provider } from "@/provider/provider"
 import { Log } from "@/util/log"
 import {
   streamText,
-  wrapLanguageModel,
   type ModelMessage,
-  type StreamTextResult,
   type Tool,
   type ToolSet,
   tool,
@@ -66,8 +64,6 @@ export namespace LLM {
      * still be a keepalive-only prefix, so this is not first output. */
     onResponse?: () => void
   }
-
-  export type StreamOutput = StreamTextResult<ToolSet, unknown>
 
   // Share the exact header selection with context preflight. An agent with a
   // prompt of its own replaces the model-family header. Codex sends the header
@@ -347,7 +343,11 @@ export namespace LLM {
     if (allowance?.notice && !input.small)
       providerMessages.push({ role: "user", content: `<system-reminder>${allowance.notice}</system-reminder>` })
     const maxOutputTokens = isCodex ? undefined : (allowance?.maxOutputTokens ?? requestedOutputTokens)
-    const activeTools = allowance?.wrapup ? [] : configuredTools
+    const activeTools = allowance?.wrapup
+      ? []
+      : configuredTools.length && tools.invalid
+        ? [...configuredTools, "invalid"]
+        : configuredTools
     const calls = ModelCallTrace.create({
       context: {
         ...parent,
@@ -372,6 +372,17 @@ export namespace LLM {
             l.warn("could not persist trace record"),
           )
         : undefined
+    function normalize(params: Parameters<typeof language.doStream>[0]) {
+      // The provider boundary also handles binary data in file parts.
+      const prompt = ProviderTransform.message(params.prompt as ModelMessage[], input.model, options)
+      return {
+        ...params,
+        prompt: prompt as typeof params.prompt,
+        // SDK 6 validates repaired calls against its active tools. The repair
+        // tool is available to that validator but never sent to the provider.
+        tools: params.tools?.filter((tool) => tool.name !== "invalid"),
+      }
+    }
     const result = streamText({
       onChunk({ chunk }) {
         if (!binding || (chunk.type !== "text-delta" && chunk.type !== "reasoning-delta")) return
@@ -456,34 +467,23 @@ export namespace LLM {
         ...headers,
       },
       maxRetries: input.retries ?? 0,
+      // The prompt builder above owns the system blocks and their cache boundaries.
+      allowSystemInMessages: true,
       messages: providerMessages,
-      model: wrapLanguageModel({
-        model: language,
-        middleware: [
-          {
-            async transformParams(args) {
-              // Apply for both stream and generate: message normalization does
-              // caching, image-mime correction, unsupported-part downgrade, and
-              // the providerOptions remap. Gating on "stream" only meant any
-              // non-stream call (structured output, a provider that internally
-              // does doGenerate) would bypass all of it and could crash on an
-              // unsupported file part.
-              if (args.type === "stream" || args.type === "generate") {
-                // @ts-expect-error
-                args.params.prompt = ProviderTransform.message(args.params.prompt, input.model, options)
-              }
-              return args.params
-            },
-            async wrapStream(args) {
-              // doStream settles when the response headers arrive, before any
-              // body chunk is read: the exact "waiting for first token" edge.
-              const result = await Provider.withRequestContext(calls.context, () => args.doStream())
-              input.onResponse?.()
-              return result
-            },
-          },
-        ],
-      }),
+      // AI SDK 6 adapts V2 providers inside streamText. Keep request tracing
+      // on the original model so it covers the provider fetch and its headers.
+      model: {
+        specificationVersion: language.specificationVersion,
+        modelId: language.modelId,
+        provider: language.provider,
+        supportedUrls: language.supportedUrls,
+        doGenerate: (params) => language.doGenerate(normalize(params)),
+        async doStream(params) {
+          const result = await Provider.withRequestContext(calls.context, () => language.doStream(normalize(params)))
+          input.onResponse?.()
+          return result
+        },
+      },
       experimental_telemetry: {
         isEnabled: false,
         recordInputs: false,

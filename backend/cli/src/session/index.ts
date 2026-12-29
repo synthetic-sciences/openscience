@@ -6,7 +6,7 @@ import { Bus } from "@/bus"
 import { Decimal } from "decimal.js"
 import { SubagentBudget } from "./subagent-budget"
 import z from "zod"
-import { type LanguageModelUsage, type ProviderMetadata } from "ai"
+import { type ProviderMetadata } from "ai"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 
@@ -943,7 +943,7 @@ export namespace Session {
     z.object({
       model: z.custom<Provider.Model>(),
       tier: z.string().optional(),
-      usage: z.custom<LanguageModelUsage>(),
+      usage: z.custom<UsageLogging.Usage>(),
       metadata: z.custom<ProviderMetadata>().optional(),
       /** Basis points the Wallet adds to a provider-reported cost on a
        * managed route; absent on routes the provider bills directly. */
@@ -964,7 +964,9 @@ export namespace Session {
       }
       // The SDK can use NaN for omitted cached usage. Sanitize before
       // subtracting so an unknown cache count cannot erase known input.
-      const cacheReadInputTokens = safe(input.usage.cachedInputTokens ?? 0)
+      const cacheReadInputTokens = safe(
+        input.usage.inputTokenDetails?.cacheReadTokens ?? input.usage.cachedInputTokens ?? 0,
+      )
       const observed = UsageLogging.reported(input.usage, input.metadata, input.model.providerID).usage
       const cacheWriteInputTokens = observed.cache_creation_input_tokens ?? 0
 
@@ -982,7 +984,7 @@ export namespace Session {
       const adjustedInputTokens = implicitWrite ? 0 : uncachedInputTokens
       const adjustedCacheWriteTokens = implicitWrite ? uncachedInputTokens : cacheWriteInputTokens
       const outputTokens = safe(input.usage.outputTokens ?? 0)
-      const reasoningTokens = safe(input.usage?.reasoningTokens ?? 0)
+      const reasoningTokens = safe(input.usage.outputTokenDetails?.reasoningTokens ?? input.usage.reasoningTokens ?? 0)
       // TokenUsage treats reasoning as a subset of output. Gemini
       // (candidatesTokenCount beside thoughtsTokenCount) and xAI chat
       // (completion_tokens beside reasoning_tokens) bill it outside
@@ -994,7 +996,7 @@ export namespace Session {
       const reportedInput = safe(input.usage.inputTokens ?? 0)
       const prompt = cacheReadInputTokens > reportedInput ? reportedInput + cacheReadInputTokens : reportedInput
       const separate =
-        reasoningTokens > 0 && safe(input.usage.totalTokens ?? 0) >= prompt + outputTokens + reasoningTokens
+        reasoningTokens > 0 && safe(observed.total_tokens ?? 0) >= prompt + outputTokens + reasoningTokens
       const tokens = {
         input: safe(adjustedInputTokens),
         output: separate ? outputTokens + reasoningTokens : outputTokens,

@@ -64,9 +64,9 @@ describe("SessionPrompt.toolInputSchema", () => {
         nested: z.object({ enabled: z.boolean().default(true) }).optional(),
       }),
     })
-    expect(input.jsonSchema.required).toEqual(["source"])
-    expect(input.jsonSchema.properties?.nested).toMatchObject({ properties: { enabled: { default: true } } })
-    expect(input.jsonSchema.properties?.nested).not.toHaveProperty("required")
+    expect((await input.jsonSchema).required).toEqual(["source"])
+    expect((await input.jsonSchema).properties?.nested).toMatchObject({ properties: { enabled: { default: true } } })
+    expect((await input.jsonSchema).properties?.nested).not.toHaveProperty("required")
     expect(await input.validate?.({ source: "fixture", nested: {} })).toEqual({
       success: true,
       value: { source: "fixture", count: 3, mode: "fast", nested: { enabled: true } },
@@ -126,9 +126,9 @@ describe("SessionPrompt.toolInputSchema", () => {
   test("keeps numeric provider hints for coerced Read inputs while accepting numeric strings", async () => {
     const read = await ReadTool.init()
     const input = SessionPrompt.toolInputSchema(model, { id: "read", ...read })
-    expect(input.jsonSchema.required).toEqual(["filePath"])
-    expect(input.jsonSchema.properties?.offset).toMatchObject({ type: "integer", minimum: 0 })
-    expect(input.jsonSchema.properties?.limit).toMatchObject({ type: "integer", minimum: 0, maximum: 10_000 })
+    expect((await input.jsonSchema).required).toEqual(["filePath"])
+    expect((await input.jsonSchema).properties?.offset).toMatchObject({ type: "integer", minimum: 0 })
+    expect((await input.jsonSchema).properties?.limit).toMatchObject({ type: "integer", minimum: 0, maximum: 10_000 })
     expect(await input.validate?.({ filePath: "fixture.txt", offset: "2", limit: "3" })).toEqual({
       success: true,
       value: { filePath: "fixture.txt", offset: 2, limit: 3 },

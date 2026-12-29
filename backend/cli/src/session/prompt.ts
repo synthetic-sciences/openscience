@@ -2139,7 +2139,7 @@ export namespace SessionPrompt {
           system: turnSystem,
           // Older media becomes text placeholders to bound the input window.
           messages: SystemPrompt.withSessionContext(
-            MessageV2.toModelMessages(sessionMessages, model, {
+            await MessageV2.toModelMessages(sessionMessages, model, {
               keepRecentImages: SessionCompaction.recentImages(config),
               imageBytes: SessionCompaction.imageBytes(await resolveAccessRoute(model.providerID, model.id)),
               reduceInputs: config.compaction?.pruneInputs === true,
@@ -4333,7 +4333,7 @@ or internal reasoning. Call plan_exit when the plan is ready for approval.`)
           },
           ...(hasOnlySubtaskParts
             ? [{ role: "user" as const, content: subtaskParts.map((p) => p.prompt).join("\n") }]
-            : MessageV2.toModelMessages(input.context, model)),
+            : await MessageV2.toModelMessages(input.context, model)),
         ],
       })
       return result.text

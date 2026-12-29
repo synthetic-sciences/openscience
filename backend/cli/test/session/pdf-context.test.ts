@@ -90,14 +90,14 @@ function transcript(attached: string, ...opened: string[]) {
 }
 
 const payload = (url: string) => url.slice(url.indexOf(",") + 1)
-const copies = (input: MessageV2.WithParts[], target: Provider.Model) =>
-  JSON.stringify(MessageV2.toModelMessages(input, target)).split(payload(paper)).length - 1
+const copies = async (input: MessageV2.WithParts[], target: Provider.Model) =>
+  JSON.stringify(await MessageV2.toModelMessages(input, target)).split(payload(paper)).length - 1
 
 describe("a PDF in the request", () => {
-  test("travels as a note when the person attached it, and is counted as one", () => {
+  test("travels as a note when the person attached it, and is counted as one", async () => {
     const messages = transcript(paper)
-    expect(copies(messages, model())).toBe(0)
-    const sent = JSON.stringify(MessageV2.toModelMessages(messages, model()))
+    expect(await copies(messages, model())).toBe(0)
+    const sent = JSON.stringify(await MessageV2.toModelMessages(messages, model()))
     expect(sent).toContain("PDF attached: paper.pdf")
     expect(sent).toContain("read tool")
     const counted = MessageV2.composition(messages, { model: model() })
@@ -106,14 +106,14 @@ describe("a PDF in the request", () => {
     expect(SessionCompaction.messageTokens(messages[0])).toBe(counted.total)
   })
 
-  test("without text is sent once when it is opened twice", () => {
+  test("without text is sent once when it is opened twice", async () => {
     const messages = transcript(paper, paper, paper)
-    expect(copies(messages, model())).toBe(1)
-    expect(JSON.stringify(MessageV2.toModelMessages(messages, model()))).toContain(MessageV2.DUPLICATE_PDF)
+    expect(await copies(messages, model())).toBe(1)
+    expect(JSON.stringify(await MessageV2.toModelMessages(messages, model()))).toContain(MessageV2.DUPLICATE_PDF)
   })
 
-  test("is still sent when another PDF came first", () => {
-    expect(copies(transcript(pdfDataURL(2), paper), model())).toBe(1)
+  test("is still sent when another PDF came first", async () => {
+    expect(await copies(transcript(pdfDataURL(2), paper), model())).toBe(1)
   })
 
   test("is counted once when it is opened twice", () => {
@@ -128,14 +128,14 @@ describe("a PDF in the request", () => {
     expect(MessageV2.composition(one, { model: model({ npm: "@ai-sdk/anthropic" }) }).document).toBe(33 * 3_000)
   })
 
-  test("is not counted on a route that never sends it", () => {
+  test("is not counted on a route that never sends it", async () => {
     const managed = model({
       npm: "@openrouter/ai-sdk-provider",
       providerID: "openrouter",
       url: managedOpenRouterBaseURL(),
       pdf: false,
     })
-    expect(copies(transcript(paper, paper), managed)).toBe(0)
+    expect(await copies(transcript(paper, paper), managed)).toBe(0)
     expect(MessageV2.composition(transcript(paper, paper), { model: managed }).document).toBe(0)
     expect(
       MessageV2.composition(transcript(paper, paper), { model: model({ pdf: false, attachment: false }) }).document,
@@ -174,10 +174,10 @@ describe("a PDF that leaves no room to work", () => {
   const held = (messages: MessageV2.WithParts[], context: number, target = model()) =>
     SessionCompaction.withheldDocuments(messages, target, usable(context))
 
-  test("travels as a note", () => {
+  test("travels as a note", async () => {
     const messages = transcript(paper, paper)
     const withheld = held(messages, 100_000)
-    const sent = JSON.stringify(MessageV2.toModelMessages(messages, model(), { withheld }))
+    const sent = JSON.stringify(await MessageV2.toModelMessages(messages, model(), { withheld }))
     expect(sent).not.toContain(payload(paper))
     expect(sent).toContain("PDF not attached: paper.pdf")
     expect(sent).toContain("image")
@@ -196,11 +196,11 @@ describe("a PDF that leaves no room to work", () => {
     expect(held(transcript(longest, longest), 272_000).size).toBe(0)
   })
 
-  test("does not hold back a short one opened beside it", () => {
+  test("does not hold back a short one opened beside it", async () => {
     const short = pdfDataURL(2)
     const messages = transcript(paper, paper, short)
     const withheld = held(messages, 100_000)
-    const sent = JSON.stringify(MessageV2.toModelMessages(messages, model(), { withheld }))
+    const sent = JSON.stringify(await MessageV2.toModelMessages(messages, model(), { withheld }))
     expect(sent).toContain(payload(short))
     expect(sent).not.toContain(payload(paper))
   })

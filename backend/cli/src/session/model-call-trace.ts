@@ -1,4 +1,4 @@
-import type { LanguageModelUsage, ProviderMetadata } from "ai"
+import type { ProviderMetadata } from "ai"
 import { Provider } from "@/provider/provider"
 import type { CallLink } from "@/provider/call-link"
 import type { AccessRoute } from "./access-route"
@@ -121,7 +121,7 @@ export namespace ModelCallTrace {
       current: () => [...calls.keys()].at(-1),
       async complete(
         call: ReturnType<typeof CallLink.fromResponse>,
-        usage: LanguageModelUsage,
+        usage: UsageLogging.Usage,
         metadata?: ProviderMetadata,
         outcome: "completed" | "failed" = "completed",
       ) {

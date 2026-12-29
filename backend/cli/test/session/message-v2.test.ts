@@ -137,14 +137,14 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
     },
   ]
 
-  test("keepRecentImages keeps only the last N images; older ones become placeholders", () => {
-    const out = MessageV2.toModelMessages(imagesInput(), model, { keepRecentImages: 1 })
+  test("keepRecentImages keeps only the last N images; older ones become placeholders", async () => {
+    const out = await MessageV2.toModelMessages(imagesInput(), model, { keepRecentImages: 1 })
     const s = JSON.stringify(out)
     expect((s.match(/"type":"file"/g) ?? []).length).toBe(1) // only the newest image kept in full
     expect((s.match(/older image omitted/g) ?? []).length).toBe(2) // the two older ones stripped
   })
 
-  test("the image window releases its older half at once, so a new figure does not rewrite an earlier message", () => {
+  test("the image window releases its older half at once, so a new figure does not rewrite an earlier message", async () => {
     const names = ["a", "b", "c", "d", "e", "f"]
     const input = (count: number): MessageV2.WithParts[] => [
       {
@@ -152,24 +152,20 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
         parts: names.slice(0, count).map((name, index) => imagePart(`i${index}`, `${name}.png`)) as MessageV2.Part[],
       },
     ]
-    const kept = (count: number) =>
-      names
-        .slice(0, count)
-        .filter((name) =>
-          JSON.stringify(MessageV2.toModelMessages(input(count), model, { keepRecentImages: 4 })).includes(
-            `"filename":"${name}.png"`,
-          ),
-        )
+    const kept = async (count: number) => {
+      const rendered = JSON.stringify(await MessageV2.toModelMessages(input(count), model, { keepRecentImages: 4 }))
+      return names.slice(0, count).filter((name) => rendered.includes(`"filename":"${name}.png"`))
+    }
     // Four images fit. The fifth spills the window, which keeps its newest half.
-    expect(kept(4)).toEqual(["a", "b", "c", "d"])
-    expect(kept(5)).toEqual(["d", "e"])
+    expect(await kept(4)).toEqual(["a", "b", "c", "d"])
+    expect(await kept(5)).toEqual(["d", "e"])
     // The sixth joins without touching what the fifth settled: a, b, c stay
     // placeholders and d stays in full, so the request prefix is unchanged.
-    expect(kept(6)).toEqual(["d", "e", "f"])
+    expect(await kept(6)).toEqual(["d", "e", "f"])
     expect(MessageV2.retainedImages(["1", "2", "3"], 0).size).toBe(0)
   })
 
-  test("imageBytes bounds what one request carries; the newest image always travels and a lone giant is nudged instead", () => {
+  test("imageBytes bounds what one request carries; the newest image always travels and a lone giant is nudged instead", async () => {
     // Three 3 MB figures were read in a row; a count window of 20 keeps all
     // of them, so the request body is what the gateway rejects.
     const big = (id: string, name: string) => ({
@@ -186,11 +182,11 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
       },
     ]
     const direct = JSON.stringify(
-      MessageV2.toModelMessages(input, model, { keepRecentImages: 20, imageBytes: 12 * 1024 * 1024 }),
+      await MessageV2.toModelMessages(input, model, { keepRecentImages: 20, imageBytes: 12 * 1024 * 1024 }),
     )
     expect((direct.match(/"type":"file"/g) ?? []).length).toBe(3)
 
-    const capped = MessageV2.toModelMessages(input, model, { keepRecentImages: 20, imageBytes: 7 * 1024 * 1024 })
+    const capped = await MessageV2.toModelMessages(input, model, { keepRecentImages: 20, imageBytes: 7 * 1024 * 1024 })
     const s = JSON.stringify(capped)
     // 9 MB over a 7 MB budget releases down to half: only the newest stays.
     expect((s.match(/"type":"file"/g) ?? []).length).toBe(1)
@@ -201,7 +197,7 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
     // On the managed route a single 3 MB figure is over the per-image cap too:
     // it is replaced by the resize nudge rather than shipped to a certain 502.
     const managed = JSON.stringify(
-      MessageV2.toModelMessages(input, model, {
+      await MessageV2.toModelMessages(input, model, {
         keepRecentImages: 20,
         imageBytes: SessionCompaction.IMAGE_BYTES_MANAGED,
       }),
@@ -219,7 +215,7 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
     expect(MessageV2.decodedBytes("https://example.com/x.png")).toBe(0)
   })
 
-  test("toolOutputMaxChars cuts long tool results head-and-tail for a reduced-fidelity handoff", () => {
+  test("toolOutputMaxChars cuts long tool results head-and-tail for a reduced-fidelity handoff", async () => {
     const long = `${"A".repeat(2_500)}MIDDLE${"Z".repeat(2_500)}`
     const input: MessageV2.WithParts[] = [
       { info: userInfo("m-u"), parts: [{ ...basePart("m-u", "u1"), type: "text", text: "run" }] as MessageV2.Part[] },
@@ -243,9 +239,9 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
         ] as MessageV2.Part[],
       },
     ]
-    const full = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const full = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(full).toContain("MIDDLE")
-    const reduced = JSON.stringify(MessageV2.toModelMessages(input, model, { toolOutputMaxChars: 2_000 }))
+    const reduced = JSON.stringify(await MessageV2.toModelMessages(input, model, { toolOutputMaxChars: 2_000 }))
     expect(reduced).not.toContain("MIDDLE")
     expect(reduced).toContain("characters of this result omitted for the handoff")
     expect(reduced.length).toBeLessThan(full.length - 900)
@@ -260,21 +256,21 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
     expect(SessionCompaction.imageBytes(undefined)).toBe(12 * 1024 * 1024)
   })
 
-  test("stripMedia replaces every image with a placeholder (compaction summary path)", () => {
-    const out = MessageV2.toModelMessages(imagesInput(), model, { stripMedia: true })
+  test("stripMedia replaces every image with a placeholder (compaction summary path)", async () => {
+    const out = await MessageV2.toModelMessages(imagesInput(), model, { stripMedia: true })
     const s = JSON.stringify(out)
     expect(s).not.toContain('"type":"file"')
     expect((s.match(/image omitted/g) ?? []).length).toBe(3)
     expect(s).not.toContain("Zm9v") // no base64 reaches the summarizer
   })
 
-  test("no options → all images pass through unchanged (back-compat)", () => {
-    const s = JSON.stringify(MessageV2.toModelMessages(imagesInput(), model))
+  test("no options → all images pass through unchanged (back-compat)", async () => {
+    const s = JSON.stringify(await MessageV2.toModelMessages(imagesInput(), model))
     expect((s.match(/"type":"file"/g) ?? []).length).toBe(3)
     expect(s).not.toContain("image omitted")
   })
 
-  test("ships byte-identical image content once even when it is attached twice", () => {
+  test("ships byte-identical image content once even when it is attached twice", async () => {
     const duplicate = imagePart("i2", "a.png")
     duplicate.url = imagePart("i1", "a.png").url
     const input: MessageV2.WithParts[] = [
@@ -283,7 +279,7 @@ describe("session.message-v2.toModelMessage — media budgeting", () => {
         parts: [imagePart("i1", "a.png"), duplicate] as MessageV2.Part[],
       },
     ]
-    const serialized = JSON.stringify(MessageV2.toModelMessages(input, model, { keepRecentImages: 1 }))
+    const serialized = JSON.stringify(await MessageV2.toModelMessages(input, model, { keepRecentImages: 1 }))
     expect((serialized.match(/"type":"file"/g) ?? []).length).toBe(1)
     expect(serialized).toContain(MessageV2.DUPLICATE_IMAGE)
   })
@@ -337,24 +333,24 @@ describe("session.message-v2.toModelMessage — a compaction head rendered again
     },
   ]
 
-  test("the head keeps the conversation's reasoning boundary, so its bytes are the cached prefix", () => {
+  test("the head keeps the conversation's reasoning boundary, so its bytes are the cached prefix", async () => {
     const all = conversation()
-    const full = MessageV2.toModelMessages(all, model)
+    const full = await MessageV2.toModelMessages(all, model)
     // The tail starts at the newest request; everything before it is the head.
     const head = all.slice(0, 2)
-    const rendered = MessageV2.toModelMessages(head, model, { conversation: all })
+    const rendered = await MessageV2.toModelMessages(head, model, { conversation: all })
     expect(JSON.stringify(rendered)).toBe(JSON.stringify(full.slice(0, rendered.length)))
     expect(JSON.stringify(rendered)).not.toContain("thinking about")
     // Rendered on its own, the boundary moves to the head's newest request and
     // the reply behind it replays the reasoning the conversation never sent.
-    expect(JSON.stringify(MessageV2.toModelMessages(head, model))).toContain("thinking about EDA")
+    expect(JSON.stringify(await MessageV2.toModelMessages(head, model))).toContain("thinking about EDA")
   })
 
-  test("a head that ends after a runtime carrier still renders every reply as an earlier turn", () => {
+  test("a head that ends after a runtime carrier still renders every reply as an earlier turn", async () => {
     const all = conversation()
-    const full = MessageV2.toModelMessages(all, model)
+    const full = await MessageV2.toModelMessages(all, model)
     const head = all.slice(0, 6)
-    const rendered = MessageV2.toModelMessages(head, model, { conversation: all })
+    const rendered = await MessageV2.toModelMessages(head, model, { conversation: all })
     expect(JSON.stringify(rendered)).toBe(JSON.stringify(full.slice(0, rendered.length)))
     // Inside the conversation the boundary is u2, so a2 and a3 replay their
     // reasoning there and here alike; a1 does not.
@@ -362,7 +358,7 @@ describe("session.message-v2.toModelMessage — a compaction head rendered again
     expect(JSON.stringify(rendered)).toContain("thinking about Baseline")
   })
 
-  test("the image budget is the conversation's, so a head image the tail pushed out stays a placeholder", () => {
+  test("the image budget is the conversation's, so a head image the tail pushed out stays a placeholder", async () => {
     const all: MessageV2.WithParts[] = [
       {
         info: typed("u1", "Plot it.").info,
@@ -374,23 +370,23 @@ describe("session.message-v2.toModelMessage — a compaction head rendered again
         parts: [textPart("u2", "u2-t", "Again."), imagePart("u2", "u2-i", "new.png")],
       },
     ]
-    const full = MessageV2.toModelMessages(all, model, { keepRecentImages: 1 })
-    const rendered = MessageV2.toModelMessages(all.slice(0, 2), model, { keepRecentImages: 1, conversation: all })
+    const full = await MessageV2.toModelMessages(all, model, { keepRecentImages: 1 })
+    const rendered = await MessageV2.toModelMessages(all.slice(0, 2), model, { keepRecentImages: 1, conversation: all })
     expect(JSON.stringify(rendered)).toBe(JSON.stringify(full.slice(0, rendered.length)))
     expect(JSON.stringify(rendered)).toContain("older image omitted")
   })
 
-  test("without a conversation the head is rendered as before", () => {
+  test("without a conversation the head is rendered as before", async () => {
     const all = conversation()
     const head = all.slice(0, 2)
-    expect(JSON.stringify(MessageV2.toModelMessages(head, model, { conversation: head }))).toBe(
-      JSON.stringify(MessageV2.toModelMessages(head, model)),
+    expect(JSON.stringify(await MessageV2.toModelMessages(head, model, { conversation: head }))).toBe(
+      JSON.stringify(await MessageV2.toModelMessages(head, model)),
     )
   })
 })
 
 describe("session.message-v2.toModelMessage", () => {
-  test("filters out messages with no parts", () => {
+  test("filters out messages with no parts", async () => {
     const input: MessageV2.WithParts[] = [
       {
         info: userInfo("m-empty"),
@@ -408,7 +404,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "user",
         content: [{ type: "text", text: "hello" }],
@@ -416,7 +412,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("filters out messages with only ignored parts", () => {
+  test("filters out messages with only ignored parts", async () => {
     const messageID = "m-user"
 
     const input: MessageV2.WithParts[] = [
@@ -433,10 +429,10 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([])
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([])
   })
 
-  test("drops ignored assistant text the same way it drops ignored user text", () => {
+  test("drops ignored assistant text the same way it drops ignored user text", async () => {
     // A slash-command notice pair (/status, /stop): the user line and the
     // assistant answer are both display-only and must not reach the model.
     const input: MessageV2.WithParts[] = [
@@ -452,10 +448,10 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([])
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([])
   })
 
-  test("includes synthetic text parts", () => {
+  test("includes synthetic text parts", async () => {
     const messageID = "m-user"
 
     const input: MessageV2.WithParts[] = [
@@ -483,7 +479,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "user",
         content: [{ type: "text", text: "hello" }],
@@ -495,7 +491,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("converts user text/file parts and injects compaction/subtask prompts", () => {
+  test("converts user text/file parts and injects compaction/subtask prompts", async () => {
     const messageID = "m-user"
 
     const input: MessageV2.WithParts[] = [
@@ -554,7 +550,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input.slice(0, 2), model).slice(0, 1)).toStrictEqual([
+    expect((await MessageV2.toModelMessages(input.slice(0, 2), model)).slice(0, 1)).toStrictEqual([
       {
         role: "user",
         content: [
@@ -572,7 +568,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("a compaction that was stopped or failed does not say the conversation was replaced", () => {
+  test("a compaction that was stopped or failed does not say the conversation was replaced", async () => {
     const input = (summary: object, text: string): MessageV2.WithParts[] => [
       { info: userInfo("u1"), parts: [{ ...basePart("u1", "p1"), type: "text", text: "RULE" }] as MessageV2.Part[] },
       {
@@ -584,14 +580,15 @@ describe("session.message-v2.toModelMessage", () => {
         parts: [{ ...basePart("s1", "p3"), type: "text", text }] as MessageV2.Part[],
       },
     ]
-    const sent = (messages: MessageV2.WithParts[]) => JSON.stringify(MessageV2.toModelMessages(messages, model))
+    const sent = async (messages: MessageV2.WithParts[]) =>
+      JSON.stringify(await MessageV2.toModelMessages(messages, model))
     const done = input({ finish: "stop" }, "HANDOFF")
-    expect(sent(done)).toContain("RECORD")
+    expect(await sent(done)).toContain("RECORD")
     const aborted = new MessageV2.AbortedError({ message: "stopped" }).toObject()
     for (const failed of [input({ error: aborted }, "half"), input({ finish: "stop" }, ""), done.slice(0, 2)]) {
-      expect(sent(failed)).toContain("RULE")
-      expect(sent(failed)).not.toContain("RECORD")
-      expect(sent(failed)).not.toContain(MessageV2.COMPACTION_INTRO)
+      expect(await sent(failed)).toContain("RULE")
+      expect(await sent(failed)).not.toContain("RECORD")
+      expect(await sent(failed)).not.toContain(MessageV2.COMPACTION_INTRO)
       expect(MessageV2.composition(failed).total).toBeLessThan(MessageV2.composition(done).total)
     }
   })
@@ -601,7 +598,7 @@ describe("session.message-v2.toModelMessage", () => {
     expect(MessageV2.COMPACTION_INTRO).toContain("the person told you")
   })
 
-  test("converts assistant tool completion into tool-call + tool-result messages with attachments", () => {
+  test("converts assistant tool completion into tool-call + tool-result messages with attachments", async () => {
     const userID = "m-user"
     const assistantID = "m-assistant"
 
@@ -653,7 +650,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "user",
         content: [{ type: "text", text: "run tool" }],
@@ -693,7 +690,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("omits provider metadata when assistant model differs", () => {
+  test("omits provider metadata when assistant model differs", async () => {
     const userID = "m-user"
     const assistantID = "m-assistant"
 
@@ -736,7 +733,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "user",
         content: [{ type: "text", text: "run tool" }],
@@ -768,7 +765,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("replaces compacted tool output with a 1-line tool-aware summary", () => {
+  test("replaces compacted tool output with a 1-line tool-aware summary", async () => {
     const userID = "m-user"
     const assistantID = "m-assistant"
 
@@ -804,7 +801,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "user",
         content: [{ type: "text", text: "run tool" }],
@@ -835,7 +832,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("converts assistant tool error into error-text tool result", () => {
+  test("converts assistant tool error into error-text tool result", async () => {
     const userID = "m-user"
     const assistantID = "m-assistant"
 
@@ -871,7 +868,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "user",
         content: [{ type: "text", text: "run tool" }],
@@ -904,7 +901,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("filters assistant messages with non-abort errors", () => {
+  test("filters assistant messages with non-abort errors", async () => {
     const assistantID = "m-assistant"
 
     const input: MessageV2.WithParts[] = [
@@ -924,10 +921,10 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([])
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([])
   })
 
-  test("includes aborted assistant messages only when they have non-step-start/reasoning content", () => {
+  test("includes aborted assistant messages only when they have non-step-start/reasoning content", async () => {
     const assistantID1 = "m-assistant-1"
     const assistantID2 = "m-assistant-2"
 
@@ -967,7 +964,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "assistant",
         content: [
@@ -978,7 +975,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("splits assistant messages on step-start boundaries", () => {
+  test("splits assistant messages on step-start boundaries", async () => {
     const assistantID = "m-assistant"
 
     const input: MessageV2.WithParts[] = [
@@ -1003,7 +1000,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([
       {
         role: "assistant",
         content: [{ type: "text", text: "first" }],
@@ -1015,7 +1012,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("drops messages that only contain step-start parts", () => {
+  test("drops messages that only contain step-start parts", async () => {
     const assistantID = "m-assistant"
 
     const input: MessageV2.WithParts[] = [
@@ -1030,10 +1027,10 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    expect(MessageV2.toModelMessages(input, model)).toStrictEqual([])
+    expect(await MessageV2.toModelMessages(input, model)).toStrictEqual([])
   })
 
-  test("converts pending/running tool calls to error results to prevent dangling tool_use", () => {
+  test("converts pending/running tool calls to error results to prevent dangling tool_use", async () => {
     const userID = "m-user"
     const assistantID = "m-assistant"
 
@@ -1077,7 +1074,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    const result = MessageV2.toModelMessages(input, model)
+    const result = await MessageV2.toModelMessages(input, model)
 
     expect(result).toStrictEqual([
       {
@@ -1123,7 +1120,7 @@ describe("session.message-v2.toModelMessage", () => {
     ])
   })
 
-  test("forwards one complete OpenRouter reasoning signature across tool turns", () => {
+  test("forwards one complete OpenRouter reasoning signature across tool turns", async () => {
     const assistantID = "m-openrouter"
     const metadata = {
       openrouter: {
@@ -1203,7 +1200,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    const result = MessageV2.toModelMessages(input, openrouter)
+    const result = await MessageV2.toModelMessages(input, openrouter)
     const assistant = result.find((message) => message.role === "assistant")
     const options =
       assistant && Array.isArray(assistant.content)
@@ -1216,7 +1213,7 @@ describe("session.message-v2.toModelMessage", () => {
     expect(JSON.stringify(result)).not.toContain('"format":"anthropic-claude-v1","index":0}}')
   })
 
-  test("replays the encrypted reasoning of the turn in progress and nothing of earlier turns, without per-token summaries", () => {
+  test("replays the encrypted reasoning of the turn in progress and nothing of earlier turns, without per-token summaries", async () => {
     const openrouter = {
       ...model,
       id: "openai/gpt-6-astra",
@@ -1288,7 +1285,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
       step("a3", "u3", "rs_after_worker"),
     ]
-    const serialized = JSON.stringify(MessageV2.toModelMessages(input, openrouter))
+    const serialized = JSON.stringify(await MessageV2.toModelMessages(input, openrouter))
     // The work since the person's last request keeps its encrypted items; the earlier turn's reasoning is gone.
     expect(serialized).toContain("encrypted-rs_now")
     expect(serialized).toContain("encrypted-rs_after_worker")
@@ -1304,7 +1301,7 @@ describe("session.message-v2.toModelMessage", () => {
     expect(MessageV2.replayableOpenRouterReplay(signed)).toBe(signed)
   })
 
-  test("does not replay an unsigned OpenRouter Anthropic reasoning detail", () => {
+  test("does not replay an unsigned OpenRouter Anthropic reasoning detail", async () => {
     const assistantID = "m-openrouter-unsigned"
     const openrouter = {
       ...model,
@@ -1346,7 +1343,7 @@ describe("session.message-v2.toModelMessage", () => {
       },
     ]
 
-    const result = MessageV2.toModelMessages(input, openrouter)
+    const result = await MessageV2.toModelMessages(input, openrouter)
     const assistant = result.find((message) => message.role === "assistant")
     const options =
       assistant && Array.isArray(assistant.content)

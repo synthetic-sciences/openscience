@@ -147,7 +147,7 @@ describe("session.message-v2.toolSummary", () => {
 })
 
 describe("session.message-v2.toModelMessages — compacted tool rendering (P2.2)", () => {
-  test("a compacted tool part renders the 1-line tool-aware summary, not the blunt stub", () => {
+  test("a compacted tool part renders the 1-line tool-aware summary, not the blunt stub", async () => {
     const input: MessageV2.WithParts[] = [
       {
         info: assistantInfo("a1", "u1"),
@@ -161,12 +161,12 @@ describe("session.message-v2.toModelMessages — compacted tool rendering (P2.2)
         ],
       },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s).toContain("[bash] npm test → cleared (3 lines)")
     expect(s).not.toContain("[Old tool result content cleared]")
   })
 
-  test("a non-compacted tool part still renders its full output", () => {
+  test("a non-compacted tool part still renders its full output", async () => {
     const input: MessageV2.WithParts[] = [
       {
         info: assistantInfo("a1", "u1"),
@@ -180,12 +180,12 @@ describe("session.message-v2.toModelMessages — compacted tool rendering (P2.2)
         ],
       },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s).toContain("full output here")
     expect(s).not.toContain("cleared")
   })
 
-  test("a compacted Task still renders its retained child findings", () => {
+  test("a compacted Task still renders its retained child findings", async () => {
     const input: MessageV2.WithParts[] = [
       {
         info: assistantInfo("a1", "u1"),
@@ -203,7 +203,7 @@ describe("session.message-v2.toModelMessages — compacted tool rendering (P2.2)
         ],
       },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
 
     expect(s).toContain("retained child handoff")
     expect(s).toContain("missing seed 3")
@@ -227,28 +227,28 @@ describe("legacy argument history recognition", () => {
 })
 
 describe("session.message-v2.toModelMessages — compacted tool args (P2.3)", () => {
-  test("keeps every argument exact after output compaction without mutating stored input", () => {
+  test("keeps every argument exact after output compaction without mutating stored input", async () => {
     const state = completedTool("write", { filePath: "/a", content: "x".repeat(1000) }, "ok", { compacted: true })
     const input: MessageV2.WithParts[] = [
       { info: assistantInfo("a1", "u1"), parts: [toolPart("a1", "t1", "write", state)] },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s).toContain("x".repeat(1000))
     expect(s).not.toContain("chars]")
     expect(s).toContain("/a")
     expect(state.input).toEqual({ filePath: "/a", content: "x".repeat(1000) })
   })
 
-  test("does NOT truncate args of a live (non-compacted) tool call", () => {
+  test("does NOT truncate args of a live (non-compacted) tool call", async () => {
     const state = completedTool("write", { filePath: "/a", content: "x".repeat(1000) }, "ok")
     const input: MessageV2.WithParts[] = [
       { info: assistantInfo("a1", "u1"), parts: [toolPart("a1", "t1", "write", state)] },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s).toContain("x".repeat(1000))
   })
 
-  test("keeps a compacted Task assignment byte-exact", () => {
+  test("keeps a compacted Task assignment byte-exact", async () => {
     const prompt = `Collect six exact identifiers:\n${"🧬ßλ".repeat(400)}`
     const state = completedTool("task", { description: "Collect papers", prompt, subagent_type: "explore" }, "done", {
       compacted: true,
@@ -257,13 +257,13 @@ describe("session.message-v2.toModelMessages — compacted tool args (P2.3)", ()
     const input: MessageV2.WithParts[] = [
       { info: assistantInfo("a1", "u1"), parts: [toolPart("a1", "t1", "task", state)] },
     ]
-    const rendered = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const rendered = JSON.stringify(await MessageV2.toModelMessages(input, model))
 
     expect(rendered).toContain(JSON.stringify(prompt).slice(1, -1))
     expect(rendered).not.toContain("…[+")
   })
 
-  test("keeps duplicate call arguments exact while reducing duplicate results", () => {
+  test("keeps duplicate call arguments exact while reducing duplicate results", async () => {
     const big = "y".repeat(300)
     const content = "z".repeat(1000)
     const input: MessageV2.WithParts[] = [
@@ -276,7 +276,7 @@ describe("session.message-v2.toModelMessages — compacted tool args (P2.3)", ()
         parts: [toolPart("a2", "t2", "write", completedTool("write", { filePath: "/a", content }, big))],
       },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s).not.toContain("chars]")
     expect(s.split(content).length - 1).toBe(2)
     expect(s.split(big).length - 1).toBe(1)
@@ -361,7 +361,7 @@ describe("session.message-v2.supersededOutputs (P2.1)", () => {
 })
 
 describe("session.message-v2.toModelMessages — duplicate output back-reference (P2.1)", () => {
-  test("the LATER identical read becomes the back-reference; the earliest keeps the full body", () => {
+  test("the LATER identical read becomes the back-reference; the earliest keeps the full body", async () => {
     const big = "y".repeat(300)
     const input: MessageV2.WithParts[] = [
       {
@@ -373,7 +373,7 @@ describe("session.message-v2.toModelMessages — duplicate output back-reference
         parts: [toolPart("a2", "t2", "read", completedTool("read", { p: "x" }, big))],
       },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s.split(big).length - 1).toBe(1) // full body shipped exactly once (the earliest)
     // The full body must come BEFORE the stub — i.e. the first read is full and the re-read
     // is the stub. That ordering is what stops the model perceiving the two reads as
@@ -408,7 +408,7 @@ describe("session.message-v2.oversizedImageNudge (P2.4)", () => {
 describe("session.message-v2.toModelMessages — oversized image guard (P2.4)", () => {
   const bigUrl = "data:image/png;base64," + "A".repeat(7_000_000) // ~5.25 MB decoded > 5 MB cap
 
-  test("replaces an oversized tool-attachment image with the nudge; base64 never ships", () => {
+  test("replaces an oversized tool-attachment image with the nudge; base64 never ships", async () => {
     const att = [
       { id: "att", sessionID, messageID: "a1", type: "file", mime: "image/png", filename: "big.png", url: bigUrl },
     ] as unknown as MessageV2.FilePart[]
@@ -416,12 +416,12 @@ describe("session.message-v2.toModelMessages — oversized image guard (P2.4)", 
     const input: MessageV2.WithParts[] = [
       { info: assistantInfo("a1", "u1"), parts: [toolPart("a1", "t1", "read", state)] },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s).not.toContain("AAAA") // the base64 is not sent
     expect(s).toContain("too large to send")
   })
 
-  test("replaces an oversized user file-part image with the nudge", () => {
+  test("replaces an oversized user file-part image with the nudge", async () => {
     const input: MessageV2.WithParts[] = [
       {
         info: userInfo("u1"),
@@ -438,7 +438,7 @@ describe("session.message-v2.toModelMessages — oversized image guard (P2.4)", 
         ],
       },
     ]
-    const s = JSON.stringify(MessageV2.toModelMessages(input, model))
+    const s = JSON.stringify(await MessageV2.toModelMessages(input, model))
     expect(s).not.toContain("AAAA")
     expect(s).toContain("too large to send")
   })

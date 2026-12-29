@@ -50,7 +50,7 @@
       "@tailwindcss/vite": "4.3.5",
       "diff": "8.0.4",
       "dompurify": "3.5.2",
-      "ai": "5.0.304",
+      "ai": "6.0.355",
       "hono": "4.13.28",
       "hono-openapi": "1.1.2",
       "fuzzysort": "3.1.0",

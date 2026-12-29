@@ -601,12 +601,9 @@ export namespace SessionProcessor {
     const names = new Map<string, string>()
     const applying = new Set<string>()
     const settled = new Set<string>()
-    // Resolved when the consumer records a call's streamed placeholder. The
-    // provider SDK schedules execute() the moment it parses a call, often
-    // before the consumer has reached that call's tool-input-start event; the
-    // placeholder's id is what orders the part among the step's thoughts, so
-    // a fresh id minted here would sort a fast call ahead of the reasoning
-    // that produced it, and the next request would replay them out of order.
+    // The SDK can schedule execute() before the consumer records the streamed
+    // placeholder. Reuse its ID so a fast call stays after the reasoning
+    // that produced it when the next request replays the transcript.
     const arrivals = new Map<string, { promise: Promise<void>; resolve: () => void }>()
     function arrival(callID: string) {
       const existing = arrivals.get(callID)
@@ -824,6 +821,7 @@ export namespace SessionProcessor {
             type: "tool",
             callID,
             tool: canonical,
+            metadata: previous?.metadata,
             state: {
               status: "running",
               input: args as Record<string, unknown>,
@@ -1001,10 +999,9 @@ export namespace SessionProcessor {
         return toolOutcomes.part(toolCallID)
       },
       /**
-       * Ask before the same call runs a third time. The provider SDK starts
-       * execute() as soon as it parses the call, ahead of this processor's
-       * stream position, so a guard evaluated from the stream saw the tool
-       * already running; only the execution envelope can still stop it.
+       * Ask before the same call runs a third time. The SDK can call execute()
+       * before the processor consumes the call event. The execution envelope
+       * can prevent the action regardless of stream ordering.
        */
       async guardRepeat(toolName: string, args: unknown, ask: Tool.Context["ask"]) {
         if (toolName === "invalid") return
@@ -1265,26 +1262,38 @@ export namespace SessionProcessor {
                   toolOutcomes.claim(value.toolCallId, value.toolName)
                   const match = toolOutcomes.part(value.toolCallId)
                   if (match && !toolOutcomes.closed(value.toolCallId)) {
-                    const part = await Session.updatePart({
-                      ...match,
-                      tool: value.toolName,
-                      state: {
-                        status: "running",
-                        input: value.input,
-                        ...(match.state.status === "pending" && match.state.raw ? { raw: match.state.raw } : {}),
-                        time: {
-                          start: Date.now(),
+                    const metadata = value.providerExecuted
+                      ? { ...value.providerMetadata, providerExecuted: true }
+                      : value.providerMetadata
+                    if (
+                      match.state.status === "pending" &&
+                      request.tools[value.toolName]?.execute &&
+                      !value.providerExecuted &&
+                      !value.invalid
+                    ) {
+                      // The SDK may still reject execution at the provider finish.
+                      // The execution envelope owns the transition to running.
+                      const part: MessageV2.ToolPart = {
+                        ...match,
+                        tool: value.toolName,
+                        metadata,
+                        state: { ...match.state, input: value.input },
+                      }
+                      await toolOutcomes.pending(part, () => Session.updatePart(part))
+                    } else {
+                      const part = await Session.updatePart({
+                        ...match,
+                        tool: value.toolName,
+                        state: {
+                          status: "running",
+                          input: value.input,
+                          ...(match.state.raw ? { raw: match.state.raw } : {}),
+                          time: { start: match.state.status === "running" ? match.state.time.start : Date.now() },
                         },
-                      },
-                      metadata: value.providerExecuted
-                        ? { ...value.providerMetadata, providerExecuted: true }
-                        : value.providerMetadata,
-                    })
-                    // Some providers omit the terminal tool-result event even
-                    // though the execute promise has already settled. The
-                    // execute wrapper records that authoritative outcome, so
-                    // reconcile it as soon as the call part exists.
-                    await toolOutcomes.running(part as MessageV2.ToolPart)
+                        metadata,
+                      })
+                      await toolOutcomes.running(part as MessageV2.ToolPart)
+                    }
                   }
 
                   // The repeated-call guard for executing tools lives in the

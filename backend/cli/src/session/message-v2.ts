@@ -825,7 +825,7 @@ export namespace MessageV2 {
       /** PDFs a note stands in for, from `withheldDocuments`. */
       withheld?: ReadonlySet<string>
     },
-  ): ModelMessage[] {
+  ): Promise<ModelMessage[]> {
     const result: UIMessage[] = []
     const toolNames = new Set<string>()
     const scope = options?.conversation ?? input
@@ -887,7 +887,7 @@ export namespace MessageV2 {
         : `[older image omitted to save context${filename ? `: ${filename}` : ""} — read it again if you need it]`
     }
 
-    const toModelOutput = (output: unknown) => {
+    const toModelOutput = ({ output }: { output: unknown }) => {
       if (typeof output === "string") {
         return { type: "text", value: output }
       }

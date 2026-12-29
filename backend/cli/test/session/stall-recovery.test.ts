@@ -160,8 +160,8 @@ test.each(["silence", "keepalive", "private-reasoning"])(
   20_000,
 )
 
-test.each(["finished-stream", "stop-with-tool", "stop-with-error", "stalled-stream"])(
-  "preserves an actual long-running tool after %s",
+test.each(["finished-stream", "stop-with-tool", "stop-with-error", "stalled-stream", "trailing-error"])(
+  "settles a local tool request after %s",
   async (mode) => {
     let requests = 0
     let executions = 0
@@ -209,6 +209,15 @@ test.each(["finished-stream", "stop-with-tool", "stop-with-error", "stalled-stre
                 encoder.encode(`${call}${chunk({}, mode.startsWith("stop-with-") ? "stop" : "tool_calls")}`),
               )
               if (mode === "stalled-stream") return
+              if (mode === "trailing-error") {
+                controller.enqueue(encoder.encode('data: {"error":{"message":"TRAILING_PROVIDER_ERROR"}}\n\n'))
+              } else {
+                controller.enqueue(
+                  encoder.encode(
+                    'data: {"choices":[],"usage":{"prompt_tokens":21,"completion_tokens":4,"total_tokens":25}}\n\n',
+                  ),
+                )
+              }
               controller.enqueue(encoder.encode("data: [DONE]\n\n"))
               controller.close()
             },
@@ -231,7 +240,7 @@ test.each(["finished-stream", "stop-with-tool", "stop-with-error", "stalled-stre
             ...base.provider[STRESS_PROVIDER_ID].options,
             connectTimeout: 2_000,
             idleTimeout: mode === "stalled-stream" ? 450 : 2_000,
-            outputIdleTimeout: 250,
+            outputIdleTimeout: mode === "stalled-stream" ? 2_000 : 250,
           },
         },
       },
@@ -276,6 +285,29 @@ test.each(["finished-stream", "stop-with-tool", "stop-with-error", "stalled-stre
           .filter((part) => part.type === "tool" && part.callID === "call_long_tool")
         expect(tools).toHaveLength(1)
         const tool = tools[0]
+        expect(SessionStatus.get(session.id)).toEqual({ type: "idle" })
+        expect(SessionPrompt.activeController(session.id)).toBeUndefined()
+        if (result.info.role !== "assistant") throw new Error("Expected an assistant result")
+        if (mode === "stalled-stream" || mode === "trailing-error") {
+          expect(executions).toBe(0)
+          expect(tool).toMatchObject({
+            tool: "stall_fixture",
+            state: { status: "error", metadata: { started: false } },
+          })
+          expect(requests).toBe(1)
+          expect(results).toHaveLength(0)
+          if (mode === "trailing-error") {
+            expect(result.info.error?.data.message).toContain("TRAILING_PROVIDER_ERROR")
+            return
+          }
+          expect(result.info.error).toMatchObject({
+            name: "APIError",
+            data: { isRetryable: false, metadata: { code: "provider_request_timeout", phase: "stream" } },
+          })
+          for (let index = 0; index < 40 && !cancelled; index++) await Bun.sleep(10)
+          expect(cancelled).toBe(true)
+          return
+        }
         expect(tool).toMatchObject({
           tool: "stall_fixture",
           state:
@@ -287,31 +319,22 @@ test.each(["finished-stream", "stop-with-tool", "stop-with-error", "stalled-stre
         if (tool.type !== "tool" || (tool.state.status !== "completed" && tool.state.status !== "error"))
           throw new Error("Expected a settled local tool")
         expect(tool.state.time.end - tool.state.time.start).toBeGreaterThan(900)
-        expect(SessionStatus.get(session.id)).toEqual({ type: "idle" })
-        if (result.info.role !== "assistant") throw new Error("Expected an assistant result")
-        if (mode !== "stalled-stream") {
-          expect(result.info.error).toBeUndefined()
-          expect(requests).toBe(2)
-          expect(results).toHaveLength(1)
-          expect(results[0]).toContain(mode === "stop-with-error" ? "LONG_TOOL_FAILURE" : "LONG_TOOL_COMPLETED")
-          expect(
-            result.parts.some(
-              (part) =>
-                part.type === "text" &&
-                part.text.includes(
-                  mode === "stop-with-error" ? "The local tool failed; revise the input." : "The local tool completed.",
-                ),
-            ),
-          ).toBe(true)
-          return
-        }
-        expect(requests).toBe(1)
-        expect(result.info.error).toMatchObject({
-          name: "APIError",
-          data: { isRetryable: false, metadata: { code: "provider_request_timeout", phase: "stream" } },
+        expect(result.info.error).toBeUndefined()
+        expect(requests).toBe(2)
+        expect(results).toHaveLength(1)
+        expect(results[0]).toContain(mode === "stop-with-error" ? "LONG_TOOL_FAILURE" : "LONG_TOOL_COMPLETED")
+        expect(messages.flatMap((message) => message.parts).find((part) => part.type === "step-finish")).toMatchObject({
+          tokens: { input: 21, output: 4 },
         })
-        for (let index = 0; index < 40 && !cancelled; index++) await Bun.sleep(10)
-        expect(cancelled).toBe(true)
+        expect(
+          result.parts.some(
+            (part) =>
+              part.type === "text" &&
+              part.text.includes(
+                mode === "stop-with-error" ? "The local tool failed; revise the input." : "The local tool completed.",
+              ),
+          ),
+        ).toBe(true)
       },
     })
   },
